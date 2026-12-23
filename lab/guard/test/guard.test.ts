@@ -8,7 +8,14 @@ import { expect, test } from "vite-plus/test";
 import { exit } from "../../../tools/exit.ts";
 import { parseBreak, readFolder, type Reading } from "../break.ts";
 import { requireUntouched, stampOf } from "../copy.ts";
-import { checkNames, describePromises, findListProblems, readContract, takePart } from "../list.ts";
+import {
+  checkNames,
+  describePromises,
+  findListProblems,
+  findTwins,
+  readContract,
+  takePart,
+} from "../list.ts";
 import { promises } from "../promises.ts";
 import { run } from "../run.ts";
 import { onlyDifferent } from "../values.ts";
@@ -165,6 +172,20 @@ test("only the lines that differ are compared, and a long value keeps its finger
 
   expect(first).toMatch(/^2{200} … sha256:[0-9a-f]{16}$/u);
   expect(first).not.toBe(second);
+});
+
+test.each([
+  ["a\n\n", "x\ny"],
+  ["  a  ", "b\t"],
+  ["", " "],
+  ["one", "one "],
+])("the values of %j and %j can be copied into a break", (expected, got) => {
+  const values = onlyDifferent(expected, got);
+
+  expect(read({ Expected: values.expected, Got: values.got })).toMatchObject({
+    tag: "read",
+    planted: { values },
+  });
 });
 
 test("only caught breaks give 0, and a break that could not run gives 2", () => {

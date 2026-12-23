@@ -5,13 +5,15 @@ export type Values = { expected: string; got: string };
 const longest = 200;
 
 function show(lines: Array<string>, clean: (line: string) => string): string {
-  const text = lines
+  const whole = lines
     .map(clean)
     .join(" ")
     .replaceAll(/\p{Cc}/gu, (sign) => JSON.stringify(sign).slice(1, -1));
 
-  if (text.trim() === "") {
-    return text === "" ? "(nothing)" : JSON.stringify(text);
+  const text = whole.trim();
+
+  if (text === "") {
+    return whole === "" ? "(nothing)" : JSON.stringify(whole);
   }
 
   return text.length <= longest
