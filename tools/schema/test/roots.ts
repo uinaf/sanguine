@@ -32,12 +32,12 @@ import {
   type ReadRefusal,
 } from "../../../proto/gen/v1.ts";
 import { custom, parse } from "valibot";
-import { isPlain, type Plain } from "./values.ts";
+import { isPlain, plainOf, type Plain } from "./values.ts";
 
 export type Recoded =
   | {
       readonly ok: true;
-      readonly value: unknown;
+      readonly value: Plain;
       readonly again: Encoded;
       readonly hasUnknown: boolean;
       readonly hasUnknownKind: boolean;
@@ -49,7 +49,7 @@ export interface Root {
   readonly encode: (value: Plain) => Encoded;
 }
 
-const rootOf = <T>(
+const codecOf = <T extends object>(
   decode: (data: Uint8Array) => Decoded<T>,
   encode: (value: T) => Encoded,
   hasUnknown: (value: T) => boolean,
@@ -61,7 +61,7 @@ const rootOf = <T>(
     return decoded.ok
       ? {
           ok: true,
-          value: decoded.value,
+          value: plainOf(decoded.value),
           again: encode(decoded.value),
           hasUnknown: hasUnknown(decoded.value),
           hasUnknownKind: hasUnknownKind(decoded.value),
@@ -72,23 +72,23 @@ const rootOf = <T>(
 });
 
 export const roots: ReadonlyMap<string, Root> = new Map([
-  ["Edit", rootOf(decodeEdit, encodeEdit, hasUnknownEdit, hasUnknownKindEdit)],
+  ["Edit", codecOf(decodeEdit, encodeEdit, hasUnknownEdit, hasUnknownKindEdit)],
   [
     "EditContent",
-    rootOf(decodeEditContent, encodeEditContent, hasUnknownEditContent, hasUnknownKindEditContent),
+    codecOf(decodeEditContent, encodeEditContent, hasUnknownEditContent, hasUnknownKindEditContent),
   ],
-  ["Entry", rootOf(decodeEntry, encodeEntry, hasUnknownEntry, hasUnknownKindEntry)],
+  ["Entry", codecOf(decodeEntry, encodeEntry, hasUnknownEntry, hasUnknownKindEntry)],
   [
     "CoreInput",
-    rootOf(decodeCoreInput, encodeCoreInput, hasUnknownCoreInput, hasUnknownKindCoreInput),
+    codecOf(decodeCoreInput, encodeCoreInput, hasUnknownCoreInput, hasUnknownKindCoreInput),
   ],
   [
     "CoreOutput",
-    rootOf(decodeCoreOutput, encodeCoreOutput, hasUnknownCoreOutput, hasUnknownKindCoreOutput),
+    codecOf(decodeCoreOutput, encodeCoreOutput, hasUnknownCoreOutput, hasUnknownKindCoreOutput),
   ],
   [
     "ClientMessage",
-    rootOf(
+    codecOf(
       decodeClientMessage,
       encodeClientMessage,
       hasUnknownClientMessage,
@@ -97,7 +97,7 @@ export const roots: ReadonlyMap<string, Root> = new Map([
   ],
   [
     "ServerMessage",
-    rootOf(
+    codecOf(
       decodeServerMessage,
       encodeServerMessage,
       hasUnknownServerMessage,
@@ -105,3 +105,13 @@ export const roots: ReadonlyMap<string, Root> = new Map([
     ),
   ],
 ]);
+
+export const rootOf = (name: string): Root => {
+  const root = roots.get(name);
+
+  if (root === undefined) {
+    throw new Error(`no root ${name}`);
+  }
+
+  return root;
+};

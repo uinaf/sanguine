@@ -47,6 +47,7 @@ export type Ranges = Array<number>;
 
 export class Reader {
   at = 0;
+  items = Number.MAX_SAFE_INTEGER;
   refusal: ReadRefusal | undefined;
   readonly data: Uint8Array;
 
@@ -223,9 +224,23 @@ export class Reader {
   }
 
   room(count: number, max: number, start: number): void {
-    if (count >= max) {
+    if (count >= max || this.items === 0) {
       this.stop("too_many", start);
     }
+
+    this.items -= 1;
+  }
+
+  /** Leaves at most this many items for one message. Hand the answer to `release` after it. */
+  hold(max: number): number {
+    const kept = Math.max(this.items - max, 0);
+    this.items -= kept;
+
+    return kept;
+  }
+
+  release(kept: number): void {
+    this.items += kept;
   }
 
   counted(from: number, count: number, end: number): void {
@@ -322,6 +337,11 @@ export interface Budget {
   readonly field: string;
 }
 
+interface Items {
+  readonly left: number;
+  readonly name: string;
+}
+
 const NO_BUDGET: Budget = { end: 0, reason: "message_too_large", field: "" };
 
 const sizeOf = (text: string): number => {
@@ -346,12 +366,16 @@ export class Writer {
   data = new Uint8Array(FIRST_SIZE);
   at = FIRST_SIZE;
   budget = NO_BUDGET;
+  items = Number.MAX_SAFE_INTEGER;
+  itemsOf = "";
   refusal: WriteRefusal | undefined;
 
   reset(maxBytes: number, name: string): void {
     this.at = this.data.length;
     this.refusal = undefined;
     this.budget = { end: maxBytes, reason: "message_too_large", field: name };
+    this.items = Number.MAX_SAFE_INTEGER;
+    this.itemsOf = name;
   }
 
   narrow(maxBytes: number, reason: RefusalReason, field: string): Budget {
@@ -524,6 +548,32 @@ export class Writer {
     if (length > max) {
       this.stop("too_many", field);
     }
+
+    if (length > this.items) {
+      this.stop("too_many", this.itemsOf);
+    }
+
+    this.items -= length;
+  }
+
+  /** Leaves at most this many items for one message. Hand the answer to `release` after it. */
+  hold(max: number, name: string): Items | undefined {
+    if (max >= this.items) {
+      return undefined;
+    }
+
+    const kept = { left: this.items - max, name: this.itemsOf };
+    this.items = max;
+    this.itemsOf = name;
+
+    return kept;
+  }
+
+  release(kept: Items | undefined): void {
+    if (kept !== undefined) {
+      this.items += kept.left;
+      this.itemsOf = kept.name;
+    }
   }
 
   unknown(value: Uint8Array | undefined, known: number, field: string): void {
@@ -602,3 +652,6 @@ export const encode = <T>(
     }
   }
 };
+
+export const total = <T>(items: ReadonlyArray<T>, count: (item: T) => number): number =>
+  items.reduce((sum, item) => sum + count(item), items.length);
