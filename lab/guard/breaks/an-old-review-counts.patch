@@ -7,12 +7,12 @@ Message: expected { code: +0, …(1) } to match object
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -142,7 +142,7 @@ async function checkLink(
-     return `it names ${found.commit}, which is not a commit of this pull request`;
+@@ -150,7 +150,7 @@ async function checkLink(
+     return "it does not name the full id of a commit of this pull request";
    }
  
--  if ((await readChange(base, found.commit)) !== (await readChange(base, head))) {
-+  if ((await readChange(base, found.commit)) === "") {
-     return `it read ${found.commit}, and guarded files changed after that. Ask for a new review`;
+-  if ((await readChange(base, commit)) !== (await readChange(base, head))) {
++  if ((await readChange(base, commit)) === "") {
+     return `it read ${commit}, and guarded files changed after that. Ask for a new review`;
    }
  

@@ -15,7 +15,14 @@ import {
 
 import { thisCheckout } from "./checkout.ts";
 import { CouldNotRun, exit, runMain } from "./exit.ts";
-import { findProblem, isGuarded, type Link, readLinks, type Review } from "./review-policy.ts";
+import {
+  findProblem,
+  isGuarded,
+  type Link,
+  readCommits,
+  readLinks,
+  type Review,
+} from "./review-policy.ts";
 
 const run = promisify(execFile);
 const requestLimitMs = 30_000;
@@ -137,16 +144,17 @@ async function checkLink(
   }
 
   const own = (await git("rev-list", `${base}..${head}`)).split("\n");
+  const commit = readCommits(review.text).find((each) => own.includes(each));
 
-  if (!own.includes(found.commit)) {
-    return `it names ${found.commit}, which is not a commit of this pull request`;
+  if (commit === undefined) {
+    return "it does not name the full id of a commit of this pull request";
   }
 
-  if ((await readChange(base, found.commit)) !== (await readChange(base, head))) {
-    return `it read ${found.commit}, and guarded files changed after that. Ask for a new review`;
+  if ((await readChange(base, commit)) !== (await readChange(base, head))) {
+    return `it read ${commit}, and guarded files changed after that. Ask for a new review`;
   }
 
-  console.log(`Reviewed by ${review.login} with ${found.model} at ${found.commit}: ${link.url}`);
+  console.log(`Reviewed by ${review.login} with ${found.model} at ${commit}: ${link.url}`);
 
   return undefined;
 }

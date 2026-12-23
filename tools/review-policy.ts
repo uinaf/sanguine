@@ -47,18 +47,17 @@ export function readLinks(text: string, repository: string, pull: number): Array
   }));
 }
 
-export function readCommit(text: string): string | undefined {
-  return /(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])/u.exec(text)?.[0];
+export function readCommits(text: string): Array<string> {
+  return text.match(/(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])/gu) ?? [];
 }
 
 export function findProblem(
   review: Review,
   description: string,
-): { problem: string } | { model: string; commit: string } {
+): { problem: string } | { model: string } {
   const model = readModel(review.text);
   const family = model === undefined ? undefined : readFamily(model);
   const author = readModel(description);
-  const commit = readCommit(review.text);
 
   if (!insiders.has(review.association)) {
     return { problem: `${review.login} is not a member of this repository` };
@@ -72,6 +71,13 @@ export function findProblem(
     return { problem: `the model family of ${model} is not in tools/review-policy.ts` };
   }
 
+  if (author === undefined && !/^(?:<sub>)?Written by a person\b/mu.test(description)) {
+    return {
+      problem:
+        'the text of the pull request does not say who wrote it. End it with the agent and its model, or with "Written by a person"',
+    };
+  }
+
   if (author !== undefined && readFamily(author) === undefined) {
     return {
       problem: `the model family of the author, ${author}, is not in tools/review-policy.ts`,
@@ -82,7 +88,5 @@ export function findProblem(
     return { problem: `${model} is of the same model family as the author, ${author}` };
   }
 
-  return commit === undefined
-    ? { problem: "it does not name the full id of the commit that it read" }
-    : { model, commit };
+  return { model };
 }

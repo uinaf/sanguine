@@ -211,13 +211,35 @@ test("a review that names no commit of the pull request does not count", async (
   comment(`Read all of it\n${gpt}`);
   expect(await check()).toMatchObject({
     code: 1,
-    output: expect.stringContaining("does not name the full id"),
+    output: expect.stringContaining("does not name the full id of a commit"),
   });
   comment(`${main}\n${gpt}`);
   expect(await check()).toMatchObject({
     code: 1,
-    output: expect.stringContaining("not a commit of this pull request"),
+    output: expect.stringContaining("does not name the full id of a commit"),
   });
+});
+
+test("the commit that was read is the first one of the pull request", async () => {
+  const main = git("rev-parse", "main");
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(`Compared ${main} with ${seen}\n${gpt}`);
+  describePull(`Review: ${page}\n${claude}`);
+  expect(await check()).toMatchObject({ code: 0 });
+});
+
+test("the text of the pull request must say who wrote it", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(`${seen}\n${gpt}`);
+  describePull(`Review: ${page}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("does not say who wrote it"),
+  });
+  describePull(`Review: ${page}\n\nWritten by a person`);
+  expect(await check()).toMatchObject({ code: 0 });
 });
 
 test("a deleted review does not count", async () => {
