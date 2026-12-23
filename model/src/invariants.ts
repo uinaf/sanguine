@@ -104,6 +104,7 @@ const play = (open: OpenCore, ops: ReadonlyArray<Op>): Played => {
 const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
   let isOpen = false;
   let confirmed: CopyView | null = null;
+  let decided: CopyView | null = null;
   let shown: ReadonlyArray<CanvasObject> = [];
 
   for (const step of steps) {
@@ -129,50 +130,52 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
       return broken(step, invariants.shownResets, expected, seen.shown);
     }
 
-    const undeletable = checkDelete(step);
+    const undeletable = checkDelete(decided, step);
 
     if (undeletable) {
       return undeletable;
     }
 
-    ({ confirmed, shown } = seen);
+    ({ confirmed, decided, shown } = seen);
   }
 
   return null;
 };
 
-const checkDelete = (step: Step): Failure | null => {
-  const { sent, seen } = step;
-
-  if (sent?.kind?.case !== "decide") {
+const checkDelete = (before: CopyView | null, { op, sent, seen }: Step): Failure | null => {
+  if (!before || sent?.kind?.case !== "decide" || seen.output.fault !== null) {
     return null;
   }
 
-  for (const [at, { edit }] of sent.kind.value.proposals.entries()) {
-    const outcome = seen.output.answers[at]?.outcome;
+  const isBefore = new Set<string>();
 
-    if (edit.changes.length !== 1 || edit.changes[0]?.kind.case !== "delete") {
+  for (const { edit } of sent.kind.value.proposals) {
+    const { clientId, number, changes } = edit;
+    const key = JSON.stringify([clientId, number]);
+    const isRepeat = isBefore.has(key) || outcomeIn(before, clientId, number) !== undefined;
+    isBefore.add(key);
+
+    if (isRepeat || changes.length !== 1 || changes[0]?.kind.case !== "delete") {
       continue;
     }
 
-    if (outcome?.case !== "refused") {
-      continue;
-    }
+    const outcome = outcomeIn(seen.decided, clientId, number);
+    const reason = outcome?.case === "refused" ? outcome.value.reason : null;
 
-    const isFirst = settledIn(seen.decided, edit.clientId).some(
-      ({ number, digest }) => number === edit.number && same(digest, edit.digest),
-    );
-
-    const { reason } = outcome.value;
-    const isSize = reason === RefusalReason.objectTooLarge || reason === RefusalReason.editTooLarge;
-
-    if (isFirst && isSize) {
-      return broken(step, invariants.deletable, "another answer", outcome);
+    if (reason === RefusalReason.objectTooLarge || reason === RefusalReason.editTooLarge) {
+      return { step: op, where: invariants.deletable, expected: "another answer", got: reason };
     }
   }
 
   return null;
 };
+
+const outcomeIn = (
+  view: CopyView,
+  clientId: string,
+  wanted: number,
+): SettledNumber["outcome"] | undefined =>
+  settledIn(view, clientId).find(({ number }) => number === wanted)?.outcome;
 
 const settledIn = (view: CopyView, clientId: string): ReadonlyArray<SettledNumber> =>
   view.clients.find((client) => client.clientId === clientId)?.settled ?? [];

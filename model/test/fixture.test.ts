@@ -16,8 +16,14 @@ test("a run that is too short names the cases that never occurred", () => {
   const { coverage, found } = check(() => openCore(), { seed: 1, sequences: 1, steps: 5 });
 
   expect(found).toBeNull();
-  expect(coverage.missing()).toContain("answer forgotten");
+  expect(coverage.missing()).toContain("refused numberReused");
   expect(coverage.missing()).not.toContain("refused canvasFull");
+}, 60_000);
+
+test("a resend with other changes repeats the old refusal, and that breaks no promise", () => {
+  const { found } = check(() => openCore(), { seed: 4150, sequences: 1, steps: 60 });
+
+  expect(found).toBeNull();
 }, 60_000);
 
 test("the model keeps the promises of section 9", () => {
