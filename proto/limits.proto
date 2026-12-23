@@ -27,6 +27,8 @@ message FieldLimits {
   uint64 max = 5;
   // A message without this field is refused.
   bool required = 6;
+  // The items have numbers that follow the number in this field, and the last one must be exact too.
+  string counts_from = 7;
 }
 
 extend google.protobuf.MessageOptions {

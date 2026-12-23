@@ -21,6 +21,20 @@ export const maxSize = {
   entry: 1048576,
 } as const;
 
+/** Largest encoded sizes. The codec checks them. */
+export const maxBytes = {
+  edit: 1048576,
+  editContent: 1048576,
+  entry: 8388608,
+  showOpenEdits: 33554432,
+  coreInput: 33555456,
+  view: 4194304,
+  shown: 4194304,
+  coreOutput: 301989888,
+  clientMessage: 1052672,
+  serverMessage: 16777216,
+} as const;
+
 /** model/SPEC.md says when each one is given. A newer server can send more of them. */
 export const RefusalReason = {
   unspecified: 0,
@@ -44,6 +58,9 @@ export const RefusalReason = {
 /** Also holds numbers that a newer peer sends. */
 export type RefusalReason = number;
 
+export const isKnownRefusalReason = (value: number): value is (typeof RefusalReason)[keyof typeof RefusalReason] =>
+  Number.isInteger(value) && value >= 0 && value < 14;
+
 export const DropReason = {
   unspecified: 0,
   forget: 1,
@@ -53,6 +70,9 @@ export const DropReason = {
 
 /** Also holds numbers that a newer peer sends. */
 export type DropReason = number;
+
+export const isKnownDropReason = (value: number): value is (typeof DropReason)[keyof typeof DropReason] =>
+  Number.isInteger(value) && value >= 0 && value < 4;
 
 export const StateCopy = {
   unspecified: 0,
@@ -64,6 +84,9 @@ export const StateCopy = {
 /** Also holds numbers that a newer peer sends. */
 export type StateCopy = number;
 
+export const isKnownStateCopy = (value: number): value is (typeof StateCopy)[keyof typeof StateCopy] =>
+  Number.isInteger(value) && value >= 0 && value < 4;
+
 export const Fault = {
   unspecified: 0,
   batchOpen: 1,
@@ -72,12 +95,17 @@ export const Fault = {
   noBatch: 4,
   /** Stored or Dropped names another head than the open group has. */
   wrongHead: 5,
-  /** The bytes of the input are not a message that this core knows. */
+  /** The bytes are not a CoreInput, or it has a kind, a copy or a drop reason that this core does not know. An entry that cannot be read is BAD_ENTRY. */
   unreadable: 6,
+  /** Another input came between two pages, or the page is not the next one. */
+  readInterrupted: 7,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type Fault = number;
+
+export const isKnownFault = (value: number): value is (typeof Fault)[keyof typeof Fault] =>
+  Number.isInteger(value) && value >= 0 && value < 8;
 
 export const ReconnectReason = {
   unspecified: 0,
@@ -87,6 +115,9 @@ export const ReconnectReason = {
 
 /** Also holds numbers that a newer peer sends. */
 export type ReconnectReason = number;
+
+export const isKnownReconnectReason = (value: number): value is (typeof ReconnectReason)[keyof typeof ReconnectReason] =>
+  Number.isInteger(value) && value >= 0 && value < 3;
 
 /** A field that someone set to nothing. A field that nobody wrote is not listed at all. */
 export interface Nothing {
@@ -169,13 +200,13 @@ export interface Edit {
   readonly clientId: string;
   /** Each client counts from 1. */
   readonly number: number;
-  /** SHA-256 of an encoded EditContent with the same changes. */
+  /** SHA-256 of the bytes that the client's encoder wrote for EditContent. The client computes it once, stores it with the edit and sends the same 32 bytes on every resend. The server never computes it again. It only compares. */
   readonly digest: Uint8Array;
   readonly changes: readonly Change[];
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** What the digest of an edit covers. It is never sent. */
+/** What the client hashes for the digest of an edit. It is never sent. */
 export interface EditContent {
   readonly changes: readonly Change[];
   readonly unknown?: Uint8Array | undefined;
@@ -219,7 +250,7 @@ export interface Entry {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Entries in order. The first one has position after + 1, and there are no gaps. */
+/** Entries in order. The first one has position after + 1, and there are no gaps. Positions are not sent, so whoever packs rows of the journal must check first that they are consecutive. */
 export interface Entries {
   readonly after: number;
   /** Each item is an encoded Entry, so that a host can store and send it without reading it. */
@@ -281,14 +312,16 @@ export interface Dropped {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** A client's open edits, to show and not to settle. */
+/** All open edits of one tab, to show and not to settle. Its size limit is the limit on unsaved work in one tab: a client refuses a new local edit that would not fit here any more, and says so. */
 export interface ShowOpenEdits {
   readonly proposals: readonly Proposal[];
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** Asks for one page of a copy. The host starts with page 0 and asks for the next number while the last page said more. Any other input ends the reading, and the next page is then the fault read_interrupted. Page 0 always starts again. */
 export interface Read {
   readonly copy: StateCopy;
+  readonly page: number;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -345,18 +378,20 @@ export interface ClientRecord {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** The confirmed or the decided copy. */
+/** One page of the confirmed or the decided copy. All pages together hold the objects, then the deleted ids, then the clients, each in the order of model/SPEC.md. A client whose settled numbers do not fit comes again on the next page, with the same floor and the numbers that follow. The core decides where a page ends. One full object always fits. */
 export interface View {
   readonly head: number;
   readonly objects: readonly CanvasObject[];
   readonly deletedIds: readonly string[];
   readonly clients: readonly ClientRecord[];
+  readonly more: boolean;
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** The shown copy. */
+/** One page of the shown copy. */
 export interface Shown {
   readonly objects: readonly CanvasObject[];
+  readonly more: boolean;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -516,7 +551,7 @@ const writeValue = (writer: Writer, value: Value): void => {
     case "nothing": {
       const before = writer.used;
       writeNothing(writer, value.kind.value);
-      writer.message(10, before, 9007199254740991, "Value.nothing");
+      writer.message(10, before);
       break;
     }
     case "flag": {
@@ -608,7 +643,7 @@ const writeField = (writer: Writer, value: Field): void => {
   {
     const before = writer.used;
     writeValue(writer, value.value);
-    writer.message(18, before, 9007199254740991, "Field.value");
+    writer.message(18, before);
   }
   {
     writer.text(10, value.name, 1, 64, "Field.name");
@@ -657,12 +692,12 @@ const writeStoredField = (writer: Writer, value: StoredField): void => {
   {
     const before = writer.used;
     writeAuthor(writer, value.writer);
-    writer.message(26, before, 9007199254740991, "StoredField.writer");
+    writer.message(26, before);
   }
   {
     const before = writer.used;
     writeValue(writer, value.value);
-    writer.message(18, before, 9007199254740991, "StoredField.value");
+    writer.message(18, before);
   }
   {
     writer.text(10, value.name, 1, 64, "StoredField.name");
@@ -714,7 +749,7 @@ const writeCanvasObject = (writer: Writer, value: CanvasObject): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeStoredField(writer, item);
-      writer.message(26, before, 9007199254740991, "CanvasObject.fields");
+      writer.message(26, before);
     }
   }
   {
@@ -770,7 +805,7 @@ const writeCreate = (writer: Writer, value: Create): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeField(writer, item);
-      writer.message(26, before, 9007199254740991, "Create.fields");
+      writer.message(26, before);
     }
   }
   {
@@ -817,7 +852,7 @@ const writeSetField = (writer: Writer, value: SetField): void => {
   {
     const before = writer.used;
     writeField(writer, value.field);
-    writer.message(18, before, 9007199254740991, "SetField.field");
+    writer.message(18, before);
   }
   {
     writer.text(10, value.objectId, 1, 64, "SetField.objectId");
@@ -893,19 +928,19 @@ const writeChange = (writer: Writer, value: Change): void => {
     case "create": {
       const before = writer.used;
       writeCreate(writer, value.kind.value);
-      writer.message(10, before, 9007199254740991, "Change.create");
+      writer.message(10, before);
       break;
     }
     case "setField": {
       const before = writer.used;
       writeSetField(writer, value.kind.value);
-      writer.message(18, before, 9007199254740991, "Change.setField");
+      writer.message(18, before);
       break;
     }
     case "delete": {
       const before = writer.used;
       writeDelete(writer, value.kind.value);
-      writer.message(26, before, 9007199254740991, "Change.delete");
+      writer.message(26, before);
       break;
     }
     case "unknown":
@@ -963,7 +998,7 @@ const writeEdit = (writer: Writer, value: Edit): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeChange(writer, item);
-      writer.message(34, before, 9007199254740991, "Edit.changes");
+      writer.message(34, before);
     }
   }
   {
@@ -1009,7 +1044,7 @@ const writeEditContent = (writer: Writer, value: EditContent): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeChange(writer, item);
-      writer.message(10, before, 9007199254740991, "EditContent.changes");
+      writer.message(10, before);
     }
   }
 };
@@ -1061,17 +1096,17 @@ const writeFieldSet = (writer: Writer, value: FieldSet): void => {
   if (value.replacedWriter !== undefined) {
     const before = writer.used;
     writeAuthor(writer, value.replacedWriter);
-    writer.message(34, before, 9007199254740991, "FieldSet.replacedWriter");
+    writer.message(34, before);
   }
   {
     const before = writer.used;
     writeValue(writer, value.replaced);
-    writer.message(26, before, 9007199254740991, "FieldSet.replaced");
+    writer.message(26, before);
   }
   {
     const before = writer.used;
     writeField(writer, value.field);
-    writer.message(18, before, 9007199254740991, "FieldSet.field");
+    writer.message(18, before);
   }
   {
     writer.text(10, value.objectId, 1, 64, "FieldSet.objectId");
@@ -1108,7 +1143,7 @@ const writeDeleted = (writer: Writer, value: Deleted): void => {
   {
     const before = writer.used;
     writeCanvasObject(writer, value.object);
-    writer.message(10, before, 9007199254740991, "Deleted.object");
+    writer.message(10, before);
   }
 };
 
@@ -1149,19 +1184,19 @@ const writeStoredChange = (writer: Writer, value: StoredChange): void => {
     case "created": {
       const before = writer.used;
       writeCreate(writer, value.kind.value);
-      writer.message(10, before, 9007199254740991, "StoredChange.created");
+      writer.message(10, before);
       break;
     }
     case "fieldSet": {
       const before = writer.used;
       writeFieldSet(writer, value.kind.value);
-      writer.message(18, before, 9007199254740991, "StoredChange.fieldSet");
+      writer.message(18, before);
       break;
     }
     case "deleted": {
       const before = writer.used;
       writeDeleted(writer, value.kind.value);
-      writer.message(26, before, 9007199254740991, "StoredChange.deleted");
+      writer.message(26, before);
       break;
     }
     case "unknown":
@@ -1230,7 +1265,7 @@ const writeEntry = (writer: Writer, value: Entry): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeStoredChange(writer, item);
-      writer.message(50, before, 9007199254740991, "Entry.changes");
+      writer.message(50, before);
     }
   }
   {
@@ -1245,7 +1280,7 @@ const writeEntry = (writer: Writer, value: Entry): void => {
   {
     const before = writer.used;
     writeAuthor(writer, value.author);
-    writer.message(18, before, 9007199254740991, "Entry.author");
+    writer.message(18, before);
   }
   {
     writer.unsigned(8, value.format, 1, 4294967295, "Entry.format");
@@ -1277,10 +1312,13 @@ const readEntries = (reader: Reader, end: number): Entries => {
     }
   }
 
+  reader.counted(after, entries.length, end);
+
   return { after, entries, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 const writeEntries = (writer: Writer, value: Entries): void => {
+  writer.counted(value.after, value.entries.length, "Entries.entries");
   writer.unknown(value.unknown, 6, "Entries.unknown");
   writer.count(value.entries.length, 10000, "Entries.entries");
 
@@ -1430,19 +1468,19 @@ const writeAnswer = (writer: Writer, value: Answer): void => {
     case "saved": {
       const before = writer.used;
       writeSaved(writer, value.outcome.value);
-      writer.message(26, before, 9007199254740991, "Answer.saved");
+      writer.message(26, before);
       break;
     }
     case "refused": {
       const before = writer.used;
       writeRefused(writer, value.outcome.value);
-      writer.message(34, before, 9007199254740991, "Answer.refused");
+      writer.message(34, before);
       break;
     }
     case "forgotten": {
       const before = writer.used;
       writeForgotten(writer, value.outcome.value);
-      writer.message(42, before, 9007199254740991, "Answer.forgotten");
+      writer.message(42, before);
       break;
     }
     case "unknown":
@@ -1497,8 +1535,10 @@ const writeProposal = (writer: Writer, value: Proposal): void => {
   writer.unknown(value.unknown, 14, "Proposal.unknown");
   {
     const before = writer.used;
+    const outer = writer.narrow(1048576, "too_long", "Proposal.edit");
     writeEdit(writer, value.edit);
-    writer.message(26, before, 1048576, "Proposal.edit");
+    writer.widen(outer);
+    writer.message(26, before);
   }
   {
     writer.unsigned(16, value.oldestOpenEdit, 1, 9007199254740991, "Proposal.oldestOpenEdit");
@@ -1506,7 +1546,7 @@ const writeProposal = (writer: Writer, value: Proposal): void => {
   {
     const before = writer.used;
     writeAuthor(writer, value.author);
-    writer.message(10, before, 9007199254740991, "Proposal.author");
+    writer.message(10, before);
   }
 };
 
@@ -1542,7 +1582,7 @@ const writeDecide = (writer: Writer, value: Decide): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeProposal(writer, item);
-      writer.message(10, before, 9007199254740991, "Decide.proposals");
+      writer.message(10, before);
     }
   }
 };
@@ -1651,13 +1691,14 @@ const writeShowOpenEdits = (writer: Writer, value: ShowOpenEdits): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeProposal(writer, item);
-      writer.message(10, before, 9007199254740991, "ShowOpenEdits.proposals");
+      writer.message(10, before);
     }
   }
 };
 
 const readRead = (reader: Reader, end: number): Read => {
   let copy: StateCopy = 0;
+  let page: number = 0;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1670,19 +1711,26 @@ const readRead = (reader: Reader, end: number): Read => {
         seen = reader.once(seen, 2, 2, start);
         copy = reader.unsigned(end, 1, 2147483647);
         break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        page = reader.unsigned(end, 0, 4294967295);
+        break;
       default:
-        reader.skip(key, 2, start, end);
+        reader.skip(key, 6, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   if ((seen & 2) !== 2) return reader.stop("missing", end);
 
-  return { copy, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { copy, page, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 const writeRead = (writer: Writer, value: Read): void => {
-  writer.unknown(value.unknown, 2, "Read.unknown");
+  writer.unknown(value.unknown, 6, "Read.unknown");
+  if (value.page !== 0) {
+    writer.unsigned(16, value.page, 0, 4294967295, "Read.page");
+  }
   {
     writer.unsigned(8, value.copy, 1, 2147483647, "Read.copy");
   }
@@ -1716,7 +1764,7 @@ const readCoreInput = (reader: Reader, end: number): CoreInput => {
         break;
       case 42:
         seen = reader.once(seen, 126, 32, start);
-        kind = { case: "preview", value: readShowOpenEdits(reader, reader.message(end, 9007199254740991)) };
+        kind = { case: "preview", value: readShowOpenEdits(reader, reader.message(end, 33554432)) };
         break;
       case 50:
         seen = reader.once(seen, 126, 64, start);
@@ -1737,37 +1785,39 @@ const writeCoreInput = (writer: Writer, value: CoreInput): void => {
     case "load": {
       const before = writer.used;
       writeEntries(writer, value.kind.value);
-      writer.message(10, before, 9007199254740991, "CoreInput.load");
+      writer.message(10, before);
       break;
     }
     case "decide": {
       const before = writer.used;
       writeDecide(writer, value.kind.value);
-      writer.message(18, before, 9007199254740991, "CoreInput.decide");
+      writer.message(18, before);
       break;
     }
     case "stored": {
       const before = writer.used;
       writeStored(writer, value.kind.value);
-      writer.message(26, before, 9007199254740991, "CoreInput.stored");
+      writer.message(26, before);
       break;
     }
     case "dropped": {
       const before = writer.used;
       writeDropped(writer, value.kind.value);
-      writer.message(34, before, 9007199254740991, "CoreInput.dropped");
+      writer.message(34, before);
       break;
     }
     case "preview": {
       const before = writer.used;
+      const outer = writer.narrow(33554432, "too_long", "CoreInput.preview");
       writeShowOpenEdits(writer, value.kind.value);
-      writer.message(42, before, 9007199254740991, "CoreInput.preview");
+      writer.widen(outer);
+      writer.message(42, before);
       break;
     }
     case "read": {
       const before = writer.used;
       writeRead(writer, value.kind.value);
-      writer.message(50, before, 9007199254740991, "CoreInput.read");
+      writer.message(50, before);
       break;
     }
     case "unknown":
@@ -1821,10 +1871,13 @@ const readBatch = (reader: Reader, end: number): Batch => {
     }
   }
 
+  reader.counted(expectedHead, entries.length, end);
+
   return { expectedHead, entries, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 const writeBatch = (writer: Writer, value: Batch): void => {
+  writer.counted(value.expectedHead, value.entries.length, "Batch.entries");
   writer.unknown(value.unknown, 6, "Batch.unknown");
   writer.count(value.entries.length, 256, "Batch.entries");
 
@@ -1873,7 +1926,7 @@ const writeReleased = (writer: Writer, value: Released): void => {
   if (value.toSend !== undefined) {
     const before = writer.used;
     writeEntries(writer, value.toSend);
-    writer.message(18, before, 9007199254740991, "Released.toSend");
+    writer.message(18, before);
   }
   writer.count(value.answers.length, 256, "Released.answers");
 
@@ -1883,7 +1936,7 @@ const writeReleased = (writer: Writer, value: Released): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeAnswer(writer, item);
-      writer.message(10, before, 9007199254740991, "Released.answers");
+      writer.message(10, before);
     }
   }
 };
@@ -1933,13 +1986,13 @@ const writeSettledNumber = (writer: Writer, value: SettledNumber): void => {
     case "saved": {
       const before = writer.used;
       writeSaved(writer, value.outcome.value);
-      writer.message(26, before, 9007199254740991, "SettledNumber.saved");
+      writer.message(26, before);
       break;
     }
     case "refused": {
       const before = writer.used;
       writeRefused(writer, value.outcome.value);
-      writer.message(34, before, 9007199254740991, "SettledNumber.refused");
+      writer.message(34, before);
       break;
     }
     case "unknown":
@@ -1998,7 +2051,7 @@ const writeClientRecord = (writer: Writer, value: ClientRecord): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeSettledNumber(writer, item);
-      writer.message(26, before, 9007199254740991, "ClientRecord.settled");
+      writer.message(26, before);
     }
   }
   {
@@ -2014,6 +2067,7 @@ const readView = (reader: Reader, end: number): View => {
   const objects: CanvasObject[] = [];
   const deletedIds: string[] = [];
   const clients: ClientRecord[] = [];
+  let more: boolean = false;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -2031,24 +2085,31 @@ const readView = (reader: Reader, end: number): View => {
         objects.push(readCanvasObject(reader, reader.message(end, 9007199254740991)));
         break;
       case 26:
-        reader.room(deletedIds.length, 4000000, start);
+        reader.room(deletedIds.length, 2000000, start);
         deletedIds.push(reader.text(end, 1, 64));
         break;
       case 34:
         reader.room(clients.length, 1000000, start);
         clients.push(readClientRecord(reader, reader.message(end, 9007199254740991)));
         break;
+      case 40:
+        seen = reader.once(seen, 32, 32, start);
+        more = reader.unsigned(end, 0, 1) === 1;
+        break;
       default:
-        reader.skip(key, 30, start, end);
+        reader.skip(key, 62, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  return { head, objects, deletedIds, clients, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { head, objects, deletedIds, clients, more, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 const writeView = (writer: Writer, value: View): void => {
-  writer.unknown(value.unknown, 30, "View.unknown");
+  writer.unknown(value.unknown, 62, "View.unknown");
+  if (value.more) {
+    writer.flag(40, value.more);
+  }
   writer.count(value.clients.length, 1000000, "View.clients");
 
   for (let index = value.clients.length - 1; index >= 0; index -= 1) {
@@ -2057,10 +2118,10 @@ const writeView = (writer: Writer, value: View): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeClientRecord(writer, item);
-      writer.message(34, before, 9007199254740991, "View.clients");
+      writer.message(34, before);
     }
   }
-  writer.count(value.deletedIds.length, 4000000, "View.deletedIds");
+  writer.count(value.deletedIds.length, 2000000, "View.deletedIds");
 
   for (let index = value.deletedIds.length - 1; index >= 0; index -= 1) {
     const item = value.deletedIds[index];
@@ -2077,7 +2138,7 @@ const writeView = (writer: Writer, value: View): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeCanvasObject(writer, item);
-      writer.message(18, before, 9007199254740991, "View.objects");
+      writer.message(18, before);
     }
   }
   if (value.head !== 0) {
@@ -2087,6 +2148,8 @@ const writeView = (writer: Writer, value: View): void => {
 
 const readShown = (reader: Reader, end: number): Shown => {
   const objects: CanvasObject[] = [];
+  let more: boolean = false;
+  let seen = 0;
   let ranges: Ranges | undefined;
 
   while (reader.at < end) {
@@ -2098,17 +2161,24 @@ const readShown = (reader: Reader, end: number): Shown => {
         reader.room(objects.length, 1000000, start);
         objects.push(readCanvasObject(reader, reader.message(end, 9007199254740991)));
         break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        more = reader.unsigned(end, 0, 1) === 1;
+        break;
       default:
-        reader.skip(key, 2, start, end);
+        reader.skip(key, 6, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  return { objects, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { objects, more, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 const writeShown = (writer: Writer, value: Shown): void => {
-  writer.unknown(value.unknown, 2, "Shown.unknown");
+  writer.unknown(value.unknown, 6, "Shown.unknown");
+  if (value.more) {
+    writer.flag(16, value.more);
+  }
   writer.count(value.objects.length, 1000000, "Shown.objects");
 
   for (let index = value.objects.length - 1; index >= 0; index -= 1) {
@@ -2117,7 +2187,7 @@ const writeShown = (writer: Writer, value: Shown): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeCanvasObject(writer, item);
-      writer.message(10, before, 9007199254740991, "Shown.objects");
+      writer.message(10, before);
     }
   }
 };
@@ -2146,11 +2216,11 @@ const readCoreOutput = (reader: Reader, end: number): CoreOutput => {
         break;
       case 34:
         seen = reader.once(seen, 126, 16, start);
-        kind = { case: "view", value: readView(reader, reader.message(end, 9007199254740991)) };
+        kind = { case: "view", value: readView(reader, reader.message(end, 4194304)) };
         break;
       case 42:
         seen = reader.once(seen, 126, 32, start);
-        kind = { case: "shown", value: readShown(reader, reader.message(end, 9007199254740991)) };
+        kind = { case: "shown", value: readShown(reader, reader.message(end, 4194304)) };
         break;
       case 48:
         seen = reader.once(seen, 126, 64, start);
@@ -2171,31 +2241,35 @@ const writeCoreOutput = (writer: Writer, value: CoreOutput): void => {
     case "done": {
       const before = writer.used;
       writeDone(writer, value.kind.value);
-      writer.message(10, before, 9007199254740991, "CoreOutput.done");
+      writer.message(10, before);
       break;
     }
     case "toStore": {
       const before = writer.used;
       writeBatch(writer, value.kind.value);
-      writer.message(18, before, 9007199254740991, "CoreOutput.toStore");
+      writer.message(18, before);
       break;
     }
     case "released": {
       const before = writer.used;
       writeReleased(writer, value.kind.value);
-      writer.message(26, before, 9007199254740991, "CoreOutput.released");
+      writer.message(26, before);
       break;
     }
     case "view": {
       const before = writer.used;
+      const outer = writer.narrow(4194304, "too_long", "CoreOutput.view");
       writeView(writer, value.kind.value);
-      writer.message(34, before, 9007199254740991, "CoreOutput.view");
+      writer.widen(outer);
+      writer.message(34, before);
       break;
     }
     case "shown": {
       const before = writer.used;
+      const outer = writer.narrow(4194304, "too_long", "CoreOutput.shown");
       writeShown(writer, value.kind.value);
-      writer.message(42, before, 9007199254740991, "CoreOutput.shown");
+      writer.widen(outer);
+      writer.message(42, before);
       break;
     }
     case "fault": {
@@ -2303,7 +2377,7 @@ const writeDragPreview = (writer: Writer, value: DragPreview): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeField(writer, item);
-      writer.message(18, before, 9007199254740991, "DragPreview.fields");
+      writer.message(18, before);
     }
   }
   {
@@ -2355,19 +2429,21 @@ const writeClientMessage = (writer: Writer, value: ClientMessage): void => {
     case "hello": {
       const before = writer.used;
       writeHello(writer, value.kind.value);
-      writer.message(18, before, 9007199254740991, "ClientMessage.hello");
+      writer.message(18, before);
       break;
     }
     case "edit": {
       const before = writer.used;
+      const outer = writer.narrow(1048576, "too_long", "ClientMessage.edit");
       writeEdit(writer, value.kind.value);
-      writer.message(26, before, 1048576, "ClientMessage.edit");
+      writer.widen(outer);
+      writer.message(26, before);
       break;
     }
     case "drag": {
       const before = writer.used;
       writeDragPreview(writer, value.kind.value);
-      writer.message(34, before, 9007199254740991, "ClientMessage.drag");
+      writer.message(34, before);
       break;
     }
     case "unknown":
@@ -2433,7 +2509,7 @@ const writeWelcome = (writer: Writer, value: Welcome): void => {
   {
     const before = writer.used;
     writeAuthor(writer, value.you);
-    writer.message(10, before, 9007199254740991, "Welcome.you");
+    writer.message(10, before);
   }
 };
 
@@ -2479,7 +2555,7 @@ const writePeerDrag = (writer: Writer, value: PeerDrag): void => {
   {
     const before = writer.used;
     writeDragPreview(writer, value.drag);
-    writer.message(26, before, 9007199254740991, "PeerDrag.drag");
+    writer.message(26, before);
   }
   {
     writer.text(18, value.clientId, 1, 64, "PeerDrag.clientId");
@@ -2487,7 +2563,7 @@ const writePeerDrag = (writer: Writer, value: PeerDrag): void => {
   {
     const before = writer.used;
     writeAuthor(writer, value.author);
-    writer.message(10, before, 9007199254740991, "PeerDrag.author");
+    writer.message(10, before);
   }
 };
 
@@ -2612,37 +2688,37 @@ const writeServerMessage = (writer: Writer, value: ServerMessage): void => {
     case "welcome": {
       const before = writer.used;
       writeWelcome(writer, value.kind.value);
-      writer.message(10, before, 9007199254740991, "ServerMessage.welcome");
+      writer.message(10, before);
       break;
     }
     case "entries": {
       const before = writer.used;
       writeEntries(writer, value.kind.value);
-      writer.message(18, before, 9007199254740991, "ServerMessage.entries");
+      writer.message(18, before);
       break;
     }
     case "answer": {
       const before = writer.used;
       writeAnswer(writer, value.kind.value);
-      writer.message(26, before, 9007199254740991, "ServerMessage.answer");
+      writer.message(26, before);
       break;
     }
     case "reconnect": {
       const before = writer.used;
       writeReconnect(writer, value.kind.value);
-      writer.message(34, before, 9007199254740991, "ServerMessage.reconnect");
+      writer.message(34, before);
       break;
     }
     case "drag": {
       const before = writer.used;
       writePeerDrag(writer, value.kind.value);
-      writer.message(42, before, 9007199254740991, "ServerMessage.drag");
+      writer.message(42, before);
       break;
     }
     case "compressed": {
       const before = writer.used;
       writeCompressed(writer, value.kind.value);
-      writer.message(50, before, 9007199254740991, "ServerMessage.compressed");
+      writer.message(50, before);
       break;
     }
     case "unknown":
@@ -2669,10 +2745,10 @@ export const decodeEntry = (data: Uint8Array): Decoded<Entry> =>
   decode(data, 8388608, readEntry);
 
 export const encodeCoreInput = (value: CoreInput): Encoded =>
-  encode(value, 33554432, "CoreInput", writeCoreInput);
+  encode(value, 33555456, "CoreInput", writeCoreInput);
 
 export const decodeCoreInput = (data: Uint8Array): Decoded<CoreInput> =>
-  decode(data, 33554432, readCoreInput);
+  decode(data, 33555456, readCoreInput);
 
 export const encodeCoreOutput = (value: CoreOutput): Encoded =>
   encode(value, 301989888, "CoreOutput", writeCoreOutput);

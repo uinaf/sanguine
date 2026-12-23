@@ -7,6 +7,8 @@ export type Plain = Record<string, unknown>;
 
 const LETTERS = ["a", "b", "Z", "0", "-", "é", "漢", "🩸", "\u0000", "\ufeff", "\uffff"] as const;
 
+const MOST_ITEMS = 3;
+
 const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
 
 const textOf = (random: Random, min: number, max: number): string => {
@@ -131,9 +133,16 @@ export const makeMessage = (schema: Schema, message: Message, random: Random): P
         plain[camel(member.name)] = made.plain;
       }
     } else if (slot.field.maxCount === undefined) {
-      single(slot.field);
+      const { type, name } = slot.field;
+      const isBase = message.fields.some(({ countsFrom }) => countsFrom === name);
+
+      single(
+        isBase && type.kind === "unsigned"
+          ? { ...slot.field, type: { ...type, max: type.max - MOST_ITEMS } }
+          : slot.field,
+      );
     } else {
-      const items = Array.from({ length: below(random, 4) }, () =>
+      const items = Array.from({ length: below(random, MOST_ITEMS + 1) }, () =>
         makeValue(schema, slot.field.type, random),
       );
       value[camel(slot.field.name)] = items.map((item) => item.value);

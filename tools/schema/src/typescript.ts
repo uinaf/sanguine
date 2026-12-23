@@ -78,7 +78,7 @@ const enumOf = ({ name, comment, values }: Enum): string => {
     (value) => `${docs(value.comment, "  ")}  ${camel(value.name)}: ${value.number},`,
   );
 
-  return `${docs(comment)}export const ${name} = {\n${members.join("\n")}\n} as const;\n\n/** Also holds numbers that a newer peer sends. */\nexport type ${name} = number;\n`;
+  return `${docs(comment)}export const ${name} = {\n${members.join("\n")}\n} as const;\n\n/** Also holds numbers that a newer peer sends. */\nexport type ${name} = number;\n\nexport const isKnown${name} = (value: number): value is (typeof ${name})[keyof typeof ${name}] =>\n  Number.isInteger(value) && value >= 0 && value < ${values.length};\n`;
 };
 
 const readValue = (schema: Schema, field: Field): string => {
@@ -165,7 +165,13 @@ const readerOf = (schema: Schema, message: Message): string => {
   const names = slots.map((slot) =>
     camel(slot.kind === "oneof" ? slot.oneof.name : slot.field.name),
   );
+  const counted = message.fields.flatMap(({ name, countsFrom }) =>
+    countsFrom === undefined
+      ? []
+      : [`  reader.counted(${camel(countsFrom)}, ${camel(name)}.length, end);`],
+  );
   const checks = [
+    ...counted,
     ...(scalars.length > 0
       ? [`  if ((seen & ${mask}) !== ${mask}) return reader.stop("missing", end);`]
       : []),
@@ -222,12 +228,24 @@ const writeValue = (
     case "text":
     case "bytes":
       return `${indent}writer.${type.kind}(${key}, ${value}, ${type.minBytes}, ${type.maxBytes}, ${where});`;
-    case "message":
-      return [
-        `${indent}const before = writer.used;`,
-        `${indent}write${type.name}(writer, ${value});`,
-        `${indent}writer.message(${key}, before, ${maxBytesOf(schema, type.name) ?? MAX_NUMBER}, ${where});`,
-      ].join("\n");
+    case "message": {
+      const max = maxBytesOf(schema, type.name);
+      const write = `${indent}write${type.name}(writer, ${value});`;
+
+      return max === undefined
+        ? [
+            `${indent}const before = writer.used;`,
+            write,
+            `${indent}writer.message(${key}, before);`,
+          ].join("\n")
+        : [
+            `${indent}const before = writer.used;`,
+            `${indent}const outer = writer.narrow(${max}, "too_long", ${where});`,
+            write,
+            `${indent}writer.widen(outer);`,
+            `${indent}writer.message(${key}, before);`,
+          ].join("\n");
+    }
   }
 };
 
@@ -296,6 +314,13 @@ const writeSlot = (schema: Schema, message: Message, slot: Slot): string => {
 const writerOf = (schema: Schema, message: Message): string =>
   [
     `const write${message.name} = (writer: Writer, value: ${message.name}): void => {`,
+    ...message.fields.flatMap(({ name, countsFrom }) =>
+      countsFrom === undefined
+        ? []
+        : [
+            `  writer.counted(value.${camel(countsFrom)}, value.${camel(name)}.length, "${message.name}.${camel(name)}");`,
+          ],
+    ),
     `  writer.unknown(value.unknown, ${maskOf(message.fields)}, "${message.name}.unknown");`,
     ...slotsOf(message)
       .toReversed()
@@ -313,12 +338,22 @@ const rootOf = ({ name, root }: Message): string =>
         `  decode(data, ${root.maxBytes}, read${name});\n`,
       ].join("\n");
 
-const sizesOf = (schema: Schema): string => {
-  const sizes = schema.messages.flatMap(({ name, maxSize }) =>
-    maxSize === undefined ? [] : [`  ${lowerFirst(name)}: ${maxSize},`],
-  );
+const limitsOf = (schema: Schema): string => {
+  const table = (pick: (message: Message) => number | undefined): string =>
+    schema.messages
+      .flatMap((message) => {
+        const limit = pick(message);
 
-  return `/** Largest sizes by the formula in model/SPEC.md. The core checks them. */\nexport const maxSize = {\n${sizes.join("\n")}\n} as const;\n`;
+        return limit === undefined ? [] : [`  ${lowerFirst(message.name)}: ${limit},`];
+      })
+      .join("\n");
+
+  return [
+    "/** Largest sizes by the formula in model/SPEC.md. The core checks them. */",
+    `export const maxSize = {\n${table(({ maxSize }) => maxSize)}\n} as const;\n`,
+    "/** Largest encoded sizes. The codec checks them. */",
+    `export const maxBytes = {\n${table(({ maxBytes }) => maxBytes)}\n} as const;\n`,
+  ].join("\n");
 };
 
 export const typescript = (schema: Schema, source: string): string =>
@@ -340,7 +375,7 @@ export const typescript = (schema: Schema, source: string): string =>
     "const NO_BYTES = new Uint8Array(0);",
     'const UNKNOWN_CASE = { case: "unknown" } as const;',
     "",
-    sizesOf(schema),
+    limitsOf(schema),
     ...schema.enums.map(enumOf),
     ...schema.messages.map(interfaceOf),
     ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
