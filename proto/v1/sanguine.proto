@@ -152,8 +152,10 @@ enum RefusalReason {
   REFUSAL_REASON_EDIT_TOO_LARGE = 9;
   REFUSAL_REASON_UNAVAILABLE = 10;
   REFUSAL_REASON_TOO_LARGE = 11;
+  // The core stopped on this edit. Only the host gives this reason.
+  REFUSAL_REASON_TRAPPED = 12;
   // A change or value of a kind that the server does not know.
-  REFUSAL_REASON_UNKNOWN_KIND = 12;
+  REFUSAL_REASON_UNKNOWN_KIND = 13;
 }
 
 message Refused {

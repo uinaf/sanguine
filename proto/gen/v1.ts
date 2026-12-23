@@ -35,8 +35,10 @@ export const RefusalReason = {
   editTooLarge: 9,
   unavailable: 10,
   tooLarge: 11,
+  /** The core stopped on this edit. Only the host gives this reason. */
+  trapped: 12,
   /** A change or value of a kind that the server does not know. */
-  unknownKind: 12,
+  unknownKind: 13,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
