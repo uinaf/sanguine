@@ -8,6 +8,10 @@
     ".": "./src/core.ts"
   },
   "dependencies": {
-    "@sanguine.build/proto": "workspace:*"
+    "@sanguine.build/proto": "workspace:*",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
   }
 }

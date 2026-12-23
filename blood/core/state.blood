@@ -50,18 +50,15 @@ pub fn settled_of(base: State, top: State, id: str, number: u64) -> Option<Settl
     client.settled.get_cloned(number)
 }
 
-/// All settled numbers that are not below the floor, from low to high.
+/// All settled numbers from low to high. Only a layer can hide some, with a higher floor.
 pub fn numbers_of(base: State, top: State, id: str) -> Vec<u64> {
-    let floor = floor_of(base, top, id)
     let numbers: Vec<u64> = []
-    if base.clients.get_view(id) is .Some(client) {
-        for number in client.settled.keys_cloned() { if number >= floor { numbers.push(number) } }
-    }
-    if top.clients.get_view(id) is .Some(changed) {
-        for number in changed.settled.keys_cloned() { numbers.push(number) }
-    }
-    numbers.sort()
-    numbers
+    if base.clients.get_view(id) is .Some(client) { numbers = client.settled.keys_cloned() }
+    let .Some(changed) = top.clients.get_view(id) else { return numbers }
+    let all = changed.settled.keys_cloned()
+    for number in numbers { if number >= changed.floor { all.push(number) } }
+    all.sort()
+    all
 }
 
 priv fn Client.forget_below(mut client: Client, floor: u64) {

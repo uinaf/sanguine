@@ -20,6 +20,7 @@ import {
   type Value,
   type View,
 } from "@sanguine.build/proto/v1";
+import { boolean, is, number, string } from "valibot";
 
 import { ask, type Core, openCore } from "../src/core.ts";
 
@@ -42,15 +43,15 @@ function value(plain: Plain): Value {
     return { kind: { case: "nothing", value: {} } };
   }
 
-  if (typeof plain === "boolean") {
+  if (is(boolean(), plain)) {
     return { kind: { case: "flag", value: plain } };
   }
 
-  if (typeof plain === "number") {
+  if (is(number(), plain)) {
     return { kind: { case: "whole", value: plain } };
   }
 
-  return typeof plain === "string"
+  return is(string(), plain)
     ? { kind: { case: "text", value: plain } }
     : { kind: { case: "data", value: plain } };
 }
@@ -142,7 +143,7 @@ export const fieldSet = (
       objectId,
       field: { name, value: value(content) },
       replaced: value(replaced),
-      ...(writer === undefined ? {} : { replacedWriter: { id: writer } }),
+      ...(writer === undefined ? null : { replacedWriter: { id: writer } }),
     },
   },
 });
@@ -221,8 +222,14 @@ function readEntries(entries: ReadonlyArray<Uint8Array>): Array<Entry> {
   });
 }
 
+type Said =
+  | string
+  | CoreOutputKind
+  | { after: number; toStore: Array<Entry> }
+  | { answers: Array<string>; after?: number; toSend?: Array<Entry> };
+
 /** What the core said, in the words of the specification. */
-export function say(output: CoreOutputKind): unknown {
+export function say(output: CoreOutputKind): Said {
   switch (output.case) {
     case "done":
       return "nothing";
@@ -244,13 +251,9 @@ export function say(output: CoreOutputKind): unknown {
   }
 }
 
-export const tell = (core: Core, input: CoreInputKind): unknown => say(ask(core, input));
+export const tell = (core: Core, input: CoreInputKind): Said => say(ask(core, input));
 
-export const show = ({ id, fields }: CanvasObject): Record<string, unknown> => ({
-  [id]: Object.fromEntries(fields.map((field) => [field.name, plain(field.value)])),
-});
-
-export function shown(core: Core): Record<string, unknown> {
+export function shown(core: Core): Record<string, Record<string, Plain>> {
   const objects: Array<CanvasObject> = [];
 
   for (let page = 0; ; page += 1) {
@@ -263,7 +266,12 @@ export function shown(core: Core): Record<string, unknown> {
     objects.push(...output.value.objects);
 
     if (!output.value.more) {
-      return Object.assign({}, ...objects.map(show));
+      return Object.fromEntries(
+        objects.map(({ id, fields }) => [
+          id,
+          Object.fromEntries(fields.map((field) => [field.name, plain(field.value)])),
+        ]),
+      );
     }
   }
 }

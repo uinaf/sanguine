@@ -4,8 +4,18 @@ import {
   decodeCoreOutput,
   encodeCoreInput,
 } from "@sanguine.build/proto/v1";
+import { bigint, function_ as callable, instance, object, parse } from "valibot";
 
 const alignment = 16;
+
+const Exports = object({
+  memory: instance(WebAssembly.Memory),
+  blood_alloc: callable(),
+  blood_free: callable(),
+  sanguine_open: callable(),
+  sanguine_step: callable(),
+  sanguine_output: callable(),
+});
 
 export interface Core {
   /** Gives one encoded `CoreInput` to the core and returns its encoded `CoreOutput`. */
@@ -19,26 +29,12 @@ export class CoreTrapped extends Error {
 
 /** One instance holds one canvas. `module` is `blood/dist/core.wasm`, compiled by the host. */
 export async function openCore(module: WebAssembly.Module): Promise<Core> {
-  const { exports } = await WebAssembly.instantiate(module, {});
-  const { memory } = exports;
-
-  if (!(memory instanceof WebAssembly.Memory)) {
-    throw new TypeError("this is not the core: it has no memory");
-  }
-
-  const call = (name: string, ...args: ReadonlyArray<number | bigint>): unknown => {
-    const found = exports[name];
-
-    if (typeof found !== "function") {
-      throw new TypeError(`this is not the core: it has no ${name}`);
-    }
-
-    return Reflect.apply(found, undefined, args);
-  };
+  const core = parse(Exports, { ...(await WebAssembly.instantiate(module, {})).exports });
+  const canvas = parse(bigint(), core.sanguine_open());
 
   const withBuffer = <T>(size: number, work: (at: number) => T): T => {
     const room = Math.max(size, 1);
-    const at = Number(call("blood_alloc", room, alignment)) >>> 0;
+    const at = Number(core.blood_alloc(room, alignment)) >>> 0;
 
     if (at === 0) {
       throw new RangeError(`the core has no room for ${size} bytes`);
@@ -46,30 +42,24 @@ export async function openCore(module: WebAssembly.Module): Promise<Core> {
 
     const result = work(at);
 
-    call("blood_free", at, room);
+    core.blood_free(at, room);
 
     return result;
   };
-
-  const canvas = call("sanguine_open");
-
-  if (typeof canvas !== "bigint") {
-    throw new TypeError("this is not the core: it opened no canvas");
-  }
 
   let trapped: CoreTrapped | undefined;
 
   const step = (input: Uint8Array): Uint8Array => {
     const size = withBuffer(input.length, (at) => {
-      new Uint8Array(memory.buffer).set(input, at);
+      new Uint8Array(core.memory.buffer).set(input, at);
 
-      return Number(call("sanguine_step", canvas, at, input.length)) >>> 0;
+      return Number(core.sanguine_step(canvas, at, input.length)) >>> 0;
     });
 
     return withBuffer(size, (at) => {
-      call("sanguine_output", canvas, at, size);
+      core.sanguine_output(canvas, at, size);
 
-      return new Uint8Array(memory.buffer).slice(at, at + size);
+      return new Uint8Array(core.memory.buffer).slice(at, at + size);
     });
   };
 

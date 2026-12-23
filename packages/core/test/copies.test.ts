@@ -1,0 +1,309 @@
+import type { Entry } from "@sanguine.build/proto/v1";
+import { expect, test } from "vite-plus/test";
+
+import { ask, type Core } from "../src/core.ts";
+import {
+  bytesOf,
+  create,
+  created,
+  decide,
+  deleted,
+  edit,
+  entry,
+  fieldSet,
+  load,
+  newCore,
+  object,
+  preview,
+  read,
+  remove,
+  set,
+  shown,
+  stored,
+  tell,
+  view,
+} from "./words.ts";
+
+const card = entry("A1/x", "ann", [created("card", { b: 1, a: null })]);
+const cardNow = object("card", { a: [null, "ann"], b: [1, "ann"] });
+
+async function withCard(): Promise<Core> {
+  const core = await newCore();
+
+  expect(tell(core, load(0, bytesOf(card)))).toBe("nothing");
+
+  return core;
+}
+
+test.for<[string, Entry]>([
+  ["no change", entry("B1/y", "bot", [])],
+  ["another format", entry("B1/y", "bot", [deleted(cardNow)], 2)],
+  ["a number that is saved", entry("A1/x", "ann", [fieldSet("card", "c", 1, null)])],
+  ["an object that exists", entry("B1/y", "bot", [created("card")])],
+  ["a replaced value that is wrong", entry("B1/y", "bot", [fieldSet("card", "b", 2, 9, "ann")])],
+  [
+    "a replaced value of another kind",
+    entry("B1/y", "bot", [fieldSet("card", "a", 2, false, "ann")]),
+  ],
+  ["a writer that is wrong", entry("B1/y", "bot", [fieldSet("card", "b", 2, 1, "bot")])],
+  ["a writer that is absent", entry("B1/y", "bot", [fieldSet("card", "a", 2, null)])],
+  ["a writer that nobody was", entry("B1/y", "bot", [fieldSet("card", "c", 2, null, "ann")])],
+  [
+    "a deleted object without a field",
+    entry("B1/y", "bot", [deleted(object("card", { b: [1, "ann"] }))]),
+  ],
+  [
+    "a deleted object with its fields in another order",
+    entry("B1/y", "bot", [deleted(object("card", { b: [1, "ann"], a: [null, "ann"] }))]),
+  ],
+  [
+    "a deleted object of another type",
+    entry("B1/y", "bot", [deleted({ ...cardNow, type: "note" })]),
+  ],
+  [
+    "a deleted object with another writer",
+    entry("B1/y", "bot", [deleted(object("card", { a: [null, "ann"], b: [1, "bot"] }))]),
+  ],
+  [
+    "a change of an unknown kind",
+    entry("B1/y", "bot", [
+      { kind: { case: "unknown" }, unknown: new Uint8Array([0xf8, 0x07, 0x01]) },
+    ]),
+  ],
+])("an entry with %s does not fit, and nothing before it stays", async ([, wrong]) => {
+  const core = await withCard();
+  const before = view(core, "confirmed").whole;
+  const good = entry("C1/z", "bot", [created("other")]);
+
+  expect(tell(core, load(1, bytesOf(good), bytesOf(wrong)))).toBe("fault badEntry");
+  expect(view(core, "confirmed").whole).toEqual(before);
+  expect(tell(core, load(1, bytesOf(good)))).toBe("nothing");
+});
+
+test("the entry that the wrong ones resemble fits", async () => {
+  const core = await withCard();
+
+  expect(
+    tell(
+      core,
+      load(
+        1,
+        bytesOf(entry("B1/y", "bot", [fieldSet("card", "a", 2, null, "ann")])),
+        bytesOf(entry("B2/y", "bot", [deleted(object("card", { a: [2, "bot"], b: [1, "ann"] }))])),
+      ),
+    ),
+  ).toBe("nothing");
+  expect(view(core, "confirmed").whole).toMatchObject({
+    head: 3,
+    objects: [],
+    deletedIds: ["card"],
+  });
+});
+
+test("an unknown field in a stored entry is ignored and not stored again", async () => {
+  const core = await newCore();
+  const strange = new Uint8Array([0xf8, 0x07, 0x01]);
+
+  const newer: Entry = {
+    ...entry("A1/x", "ann", [
+      {
+        kind: {
+          case: "created",
+          value: { objectId: "card", type: "card", fields: [], unknown: strange },
+        },
+      },
+    ]),
+    unknown: strange,
+  };
+
+  expect(tell(core, load(0, bytesOf(newer)))).toBe("nothing");
+  expect(tell(core, decide(edit("B1/y", "bot", [remove("card")])))).toEqual({
+    after: 1,
+    toStore: [entry("B1/y", "bot", [deleted(object("card"))])],
+  });
+});
+
+const late = (name: string) => load(0, bytesOf(entry(name, "ann", [created("card")])));
+
+test("a number that was refused or is below the floor does not load", async () => {
+  const core = await newCore();
+  tell(core, decide(edit("A5/x", "ann", [remove("none")], 3)));
+  expect(tell(core, late("A5/x"))).toBe("fault badEntry");
+  expect(tell(core, late("A2/x"))).toBe("fault badEntry");
+  expect(tell(core, late("A3/x"))).toBe("nothing");
+});
+
+test("objects and deleted ids are in byte order, not in the order of JavaScript", async () => {
+  const core = await newCore();
+  const ids = ["\u{1f600}", "\uffee", "b", "a", "ab"];
+  const sorted = ["a", "ab", "b", "\uffee", "\u{1f600}"];
+
+  expect(ids.toSorted()).not.toEqual(sorted);
+  tell(
+    core,
+    decide(
+      edit(
+        "A1/x",
+        "ann",
+        ids.map((id) => create(id)),
+      ),
+    ),
+  );
+  tell(core, stored(1));
+  expect(view(core, "confirmed").whole.objects.map(({ id }) => id)).toEqual(sorted);
+  tell(core, decide(edit("A2/x", "ann", [remove("b"), remove("\uffee"), remove("a")])));
+  expect(view(core, "decided").whole.deletedIds).toEqual(["a", "b", "\uffee"]);
+  expect(view(core, "decided").whole.objects.map(({ id }) => id)).toEqual(["ab", "\u{1f600}"]);
+  expect(view(core, "confirmed").whole.deletedIds).toEqual([]);
+});
+
+test("a preview shows open edits and changes nothing that lasts", async () => {
+  const core = await withCard();
+  const before = view(core, "confirmed").whole;
+
+  const guess = preview(
+    edit("A1/x", "ann", [create("card")]),
+    edit("A2/x", "ann", [set("card", "b", 2)]),
+    edit("A3/x", "ann", [remove("none")]),
+    edit("A4/x", "ann", [create("new")]),
+  );
+
+  tell(core, guess);
+  expect(shown(core)).toEqual({ card: { a: null, b: 2 }, new: {} });
+  expect(view(core, "confirmed").whole).toEqual(before);
+  expect(view(core, "decided").whole).toEqual(before);
+  tell(core, preview(edit("A2/x", "ann", [remove("card")])));
+  expect(shown(core)).toEqual({});
+  expect(tell(core, load(1))).toBe("nothing");
+  expect(shown(core)).toEqual({ card: { a: null, b: 1 } });
+  tell(core, guess);
+  expect(tell(core, decide(edit("A2/x", "ann", [set("card", "b", 3)])))).toMatchObject({
+    after: 1,
+  });
+  expect(shown(core)).toEqual({ card: { a: null, b: 1 } });
+  expect(tell(core, guess)).toBe("fault batchOpen");
+  expect(tell(core, load(1))).toBe("fault batchOpen");
+  tell(core, stored(2));
+  expect(shown(core)).toEqual({ card: { a: null, b: 3 } });
+});
+
+test("the log gives the same canvas again", async () => {
+  const core = await newCore();
+  const log: Array<Uint8Array> = [];
+
+  for (const group of [
+    decide(edit("A1/x", "ann", [create("card", { x: 1 })]), edit("B1/x", "bot", [create("note")])),
+    decide(
+      edit("A2/x", "ann", [set("card", "x", 2), set("card", "x", 3)], 2),
+      edit("B2/x", "bot", [remove("note"), create("last", { z: "z", a: true })]),
+    ),
+  ]) {
+    ask(core, group);
+
+    const head = view(core, "decided").whole.head;
+    const sent = ask(core, stored(head));
+
+    if (sent.case === "released") {
+      log.push(...(sent.value.toSend?.entries ?? []));
+    }
+  }
+
+  const again = await newCore();
+  const { head, objects, deletedIds } = view(core, "confirmed").whole;
+
+  expect(tell(again, load(0, ...log))).toBe("nothing");
+  expect(head).toBe(4);
+  expect(objects).toEqual([
+    object("card", { x: [3, "ann"] }),
+    object("last", { a: [true, "bot"], z: ["z", "bot"] }),
+  ]);
+  expect(view(again, "confirmed").whole).toMatchObject({ head, objects, deletedIds });
+  expect(view(again, "confirmed").whole.clients).toMatchObject([
+    { clientId: "A", floor: 1, settled: [{ number: 1 }, { number: 2 }] },
+    { clientId: "B", floor: 1, settled: [{ number: 1 }, { number: 2 }] },
+  ]);
+});
+
+const large = (id: string) => create(id, { a: "a".repeat(65_536), b: "b".repeat(65_536) });
+
+async function withManyPages(): Promise<{ core: Core; ids: Array<string>; gone: Array<string> }> {
+  const core = await newCore();
+  const ids = Array.from({ length: 60 }, (_, index) => `o${String(index).padStart(2, "0")}`);
+  const gone = Array.from({ length: 60_000 }, (_, index) => `x${String(index).padStart(5, "0")}`);
+
+  for (let index = 0; index < ids.length; index += 2) {
+    ask(core, decide(edit(`A${index + 1}/x`, "ann", ids.slice(index, index + 2).map(large))));
+    ask(core, stored(index / 2 + 1));
+  }
+
+  for (let index = 0; index < gone.length; index += 1000) {
+    const some = gone.slice(index, index + 1000);
+
+    ask(
+      core,
+      decide(
+        edit(
+          `B${index + 1}/x`,
+          "bot",
+          some.flatMap((id) => [create(id), remove(id)]),
+        ),
+      ),
+    );
+    ask(core, stored(30 + index / 1000 + 1));
+  }
+
+  for (let first = 1; first <= 100_000; first += 250) {
+    ask(
+      core,
+      decide(...Array.from({ length: 250 }, (_, index) => edit(`C${first + index}/x`, "bot", []))),
+    );
+  }
+
+  return { core, ids, gone };
+}
+
+test("a large copy comes in pages, whole and in order", async () => {
+  const { core, ids, gone } = await withManyPages();
+  const { pages, whole } = view(core, "confirmed");
+
+  expect(pages).toBeGreaterThan(4);
+  expect(whole.head).toBe(90);
+  expect(whole.objects.map(({ id }) => id)).toEqual(ids);
+  expect(whole.deletedIds).toEqual(gone);
+  expect(whole.clients.map(({ clientId }) => clientId)).toEqual(["A", "B", "C"]);
+  expect(whole.clients[2]?.settled.map(({ number }) => number)).toEqual(
+    Array.from({ length: 100_000 }, (_, index) => index + 1),
+  );
+  expect(Object.keys(shown(core))).toEqual(ids);
+
+  const interrupted = "fault readInterrupted";
+
+  const start = () => {
+    expect(ask(core, read("confirmed"))).toMatchObject({ case: "view", value: { more: true } });
+  };
+
+  start();
+  expect(tell(core, read("confirmed", 2))).toBe(interrupted);
+  expect(tell(core, read("confirmed", 1))).toBe(interrupted);
+  start();
+  expect(tell(core, read("decided", 1))).toBe(interrupted);
+  start();
+  expect(tell(core, stored(1))).toBe("fault noBatch");
+  expect(tell(core, read("confirmed", 1))).toBe(interrupted);
+  start();
+  start();
+  expect(ask(core, read("confirmed", 1)).case).toBe("view");
+  expect(tell(core, read("confirmed", 1))).toBe(interrupted);
+  view(core, "confirmed");
+  expect(tell(core, read("confirmed", pages))).toBe(interrupted);
+}, 60_000);
+
+test("an empty copy has one empty page", async () => {
+  const core = await newCore();
+
+  expect(ask(core, read("confirmed"))).toEqual({
+    case: "view",
+    value: { head: 0, objects: [], deletedIds: [], clients: [], more: false },
+  });
+  expect(ask(core, read("shown"))).toEqual({ case: "shown", value: { objects: [], more: false } });
+});
