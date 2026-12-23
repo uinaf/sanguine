@@ -1,0 +1,20 @@
+Break: The text that we look for is only the name of the file
+Promise: the-sample-works
+Rule: #29
+Test: lab/guard/test/sample.test.ts > the sample multiplies two numbers in TypeScript
+Expected: 6
+Got: sample.test.ts
+Expect: other values
+
+diff --git a/lab/guard/sample/sample.ts b/lab/guard/sample/sample.ts
+--- a/lab/guard/sample/sample.ts
++++ b/lab/guard/sample/sample.ts
+@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
+ export function multiply(left: number, right: number): number {
+   const first = left;
+ 
+-  return first * right;
++  return first + right;
+ }
+ 
+ export function multiplyAgain(left: number, right: number): number {

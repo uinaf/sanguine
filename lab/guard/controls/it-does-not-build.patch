@@ -1,8 +1,9 @@
 Break: The sample adds two different types
-Promise: the-guard-works
+Promise: the-sample-works
 Rule: #29
 Test: lab/guard/test/sample.test.ts > the sample adds two numbers in Blood
-Message: to be 5n // Object.is
+Expected: 5n
+Got: 4n
 Expect: does not build
 
 diff --git a/lab/guard/sample/sample.blood b/lab/guard/sample/sample.blood

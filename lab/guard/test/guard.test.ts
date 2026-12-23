@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,9 +7,11 @@ import { expect, test } from "vite-plus/test";
 
 import { exit } from "../../../tools/exit.ts";
 import { parseBreak, readFolder, type Reading } from "../break.ts";
-import { checkNames, describePromises, readContract } from "../list.ts";
+import { requireUntouched, stampOf } from "../copy.ts";
+import { checkNames, describePromises, findListProblems, readContract, takePart } from "../list.ts";
 import { promises } from "../promises.ts";
 import { run } from "../run.ts";
+import { onlyDifferent } from "../values.ts";
 import { exitCode, judge } from "../verdict.ts";
 
 const contract = await readContract(join(import.meta.dirname, "../../.."));
@@ -19,19 +21,21 @@ const lines = {
   Promise: "no-edit-twice",
   Rule: "E3, rules 1, SPEC 4, #39",
   Test: "packages/room/test/room.test.ts > a repeat > gets its first answer",
-  Message: "expected 2 to be 1",
+  Expected: "1 entry",
+  Got: "2 entries",
 };
 
-function read(changes: Partial<Record<string, string>> = {}): Reading {
+function write(changes: Partial<Record<string, string>> = {}): string {
   const head = Object.entries({ ...lines, ...changes })
     .filter(([, value]) => value !== undefined)
     .map(([key, value]) => `${key}: ${value}`)
     .join("\n");
 
-  return checkNames(
-    parseBreak("breaks/twice.patch", `${head}\n\n--- a/room.ts\n+++ b/room.ts\nWrong: line\n`),
-    contract,
-  );
+  return `${head}\n\n--- a/room.ts\n+++ b/room.ts\nWrong: line\n`;
+}
+
+function read(changes: Partial<Record<string, string>> = {}, folder = "breaks"): Reading {
+  return checkNames(parseBreak(`${folder}/twice.patch`, write(changes)), contract);
 }
 
 test("reads what a break says about itself", () => {
@@ -41,46 +45,151 @@ test("reads what a break says about itself", () => {
       name: "twice",
       promise: "no-edit-twice",
       rules: ["E3", "rules 1", "SPEC 4", "#39"],
-      message: "expected 2 to be 1",
+      check: { file: "packages/room/test/room.test.ts", name: "a repeat > gets its first answer" },
+      values: { expected: "1 entry", got: "2 entries" },
       expect: undefined,
+    },
+  });
+  expect(read({ Test: undefined, Script: "model/src/main.ts --seed 7" })).toMatchObject({
+    tag: "read",
+    planted: {
+      check: { tag: "script", file: "model/src/main.ts", args: ["--seed", "7"] },
     },
   });
 });
 
 test.each([
-  ["no message", { Message: undefined }, "each once"],
-  ["a message that fits any failure", { Message: "to be 1" }, "too short"],
+  ["no value", { Got: undefined }, "each once"],
+  ["true and false", { Expected: "true", Got: "false" }, "do not show what went wrong"],
+  ["the same value twice", { Got: "1 entry" }, "look the same"],
+  ["a shortened value", { Got: "{ Object (answers) }" }, "left out a part"],
+  ["no check", { Test: undefined }, "one line Test or one line Script"],
+  ["two checks", { Script: "model/src/main.ts" }, "one line Test or one line Script"],
   ["a test without a file", { Test: "gets its first answer" }, "must look like"],
   ["an unknown line", { Reason: "none" }, "each once"],
   ["an unknown promise", { Promise: "all-is-well" }, 'no promise "all-is-well"'],
+  ["the promise of the controls", { Promise: "the-sample-works" }, "no promise"],
   ["an unknown rule", { Rule: "E3, E99" }, 'no rule "E99"'],
   ["an unknown section", { Rule: "SPEC 99" }, 'no rule "SPEC 99"'],
+  ["a result that it chooses itself", { Expect: "survived" }, "nothing else may have it"],
 ])("does not read a break with %s", (_, changes, why) => {
   expect(read(changes)).toMatchObject({ tag: "unreadable", why: expect.stringContaining(why) });
 });
 
-test("only the expected message is a catch", () => {
-  const message = "expected 2 to be 1";
+test("only a control may say what it expects, and it proves no promise", () => {
+  const control = { Expect: "survived", Promise: "the-sample-works" };
 
-  expect(judge({ tag: "failed", message: `AssertionError: ${message}` }, message).tag).toBe(
-    "caught",
+  expect(read(control, "controls").tag).toBe("read");
+  expect(read({ Promise: "the-sample-works" }, "controls").tag).toBe("unreadable");
+  expect(read({ Expect: "survived" }, "controls").tag).toBe("unreadable");
+});
+
+function whyNot(readings: Array<Reading>, breaks: Array<string>): Array<string> {
+  return findListProblems(readings, [{ id: "no-edit-twice", breaks }]).map((each) =>
+    each.tag === "read" ? "" : each.why,
   );
-  expect(judge({ tag: "failed", message: "Test timed out in 5000ms" }, message).tag).toBe(
-    "another message",
+}
+
+test("the folder must hold exactly the breaks that the list names", async () => {
+  const folder = join(await mkdtemp(join(tmpdir(), "sanguine-breaks-")), "breaks");
+
+  try {
+    await mkdir(folder);
+    expect(whyNot(await readFolder(folder), [])).toEqual([]);
+    expect(whyNot(await readFolder(folder), ["twice"])).toEqual([
+      expect.stringContaining("its file is missing"),
+    ]);
+
+    await writeFile(join(folder, "twice.patch"), write());
+    expect(whyNot(await readFolder(folder), ["twice"])).toEqual([]);
+    expect(whyNot(await readFolder(folder), [])).toEqual([
+      expect.stringContaining("does not name it"),
+    ]);
+    expect(
+      findListProblems(await readFolder(folder), [{ id: "same-canvas", breaks: ["twice"] }]),
+    ).toMatchObject([{ why: expect.stringContaining('its Promise is "no-edit-twice"') }]);
+
+    await writeFile(join(folder, "again.pach"), write());
+    expect(await readFolder(folder)).toMatchObject([
+      { tag: "unreadable", why: expect.stringContaining("must end with .patch") },
+      { tag: "read" },
+    ]);
+  } finally {
+    await rm(join(folder, ".."), { recursive: true, force: true });
+  }
+});
+
+test("the parts together hold every break exactly once", () => {
+  for (const size of [1, 2, 7, 30, 68]) {
+    const all = Array.from({ length: size }, (_, index) => index);
+
+    for (const parts of [1, 2, 3, 5]) {
+      const taken = Array.from({ length: parts }, (_, part) => takePart(all, part, parts));
+
+      expect(taken.flat().toSorted((left, right) => left - right)).toEqual(all);
+    }
+  }
+});
+
+test("only the recorded values are a catch", () => {
+  const values = { expected: "1", got: "2" };
+
+  expect(judge({ tag: "refuted", values }, values).tag).toBe("caught");
+  expect(judge({ tag: "refuted", values: { expected: "1", got: "22" } }, values).tag).toBe(
+    "other values",
   );
-  expect(judge({ tag: "passed" }, message).tag).toBe("survived");
-  expect(judge({ tag: "too slow", why: "" }, message).tag).toBe("too slow");
-  expect(judge({ tag: "could not run", why: "" }, message).tag).toBe("could not run");
+  expect(judge({ tag: "broke", why: "expected 1, got 2" }, values).tag).toBe("another reason");
+  expect(judge({ tag: "passed" }, values).tag).toBe("survived");
+  expect(judge({ tag: "too slow", why: "" }, values).tag).toBe("too slow");
+});
+
+test("only the lines that differ are compared, and a long value keeps its fingerprint", () => {
+  expect(onlyDifferent("a\n  b: 1,\nc", "a\n  b: 2,\nc")).toEqual({
+    expected: "b: 1,",
+    got: "b: 2,",
+  });
+  expect(onlyDifferent("a\nb", "a\nx\nb")).toEqual({ expected: "(nothing)", got: "x" });
+  expect(onlyDifferent("a", " a")).toEqual({ expected: '"a"', got: '" a"' });
+
+  const [first, second] = ["x", "y"].map((end) => onlyDifferent("1", "2".repeat(500) + end).got);
+
+  expect(first).toMatch(/^2{200} … sha256:[0-9a-f]{16}$/u);
+  expect(first).not.toBe(second);
 });
 
 test("only caught breaks give 0, and a break that could not run gives 2", () => {
   expect(exitCode(["caught", "caught"])).toBe(exit.ok);
   expect(exitCode(["caught", "survived"])).toBe(exit.failed);
-  expect(exitCode(["caught", "another message"])).toBe(exit.failed);
+  expect(exitCode(["caught", "other values"])).toBe(exit.failed);
+  expect(exitCode(["caught", "another reason"])).toBe(exit.failed);
   expect(exitCode(["caught", "does not build"])).toBe(exit.failed);
   expect(exitCode(["caught", "too slow"])).toBe(exit.failed);
   expect(exitCode(["survived", "could not run"])).toBe(exit.couldNotRun);
   expect(exitCode([])).toBe(exit.couldNotRun);
+});
+
+test("a shared file that a check changes is noticed", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-shared-"));
+  const file = join(folder, "deep/tool");
+
+  try {
+    await mkdir(join(folder, "deep"));
+    await writeFile(file, "one");
+
+    const base = {
+      folder,
+      tree: folder,
+      browsers: folder,
+      shared: [folder],
+      stamp: await stampOf([folder]),
+    };
+
+    await expect(requireUntouched(base)).resolves.toBeUndefined();
+    await writeFile(file, "two");
+    await expect(requireUntouched(base)).rejects.toThrow("no result counts");
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test("a command that never ends is stopped with everything that it started", async () => {
@@ -119,10 +228,10 @@ test("a command that never ends is stopped with everything that it started", asy
   }
 }, 20_000);
 
-test("every promise has one id, and every planned break has one name and a real rule", () => {
+test("every promise has one id, and every break has one name and a real rule", () => {
   const ids = promises.map(({ id }) => id);
   const planned = promises.flatMap((each) => each.planned);
-  const names = planned.map(({ name }) => name);
+  const names = [...promises.flatMap(({ breaks }) => breaks), ...planned.map(({ name }) => name)];
 
   expect(ids).toEqual([...new Set(ids)]);
   expect(names).toEqual([...new Set(names)]);
@@ -132,16 +241,12 @@ test("every promise has one id, and every planned break has one name and a real 
   }
 });
 
-test("a promise without a written break is listed as not built", () => {
-  expect(describePromises([], contract)).toContain("NOT BUILT  Confirm before storing · R2 · #21");
-});
-
-test("the controls are listed as the proof of the guard", async () => {
+test("a promise without a written break is listed as not built, whatever the controls prove", async () => {
   const readings = await readFolder(join(import.meta.dirname, "../controls"));
   const controls = readings.flatMap((each) => (each.tag === "read" ? [each.planted] : []));
   const list = describePromises(controls, contract);
 
   expect(controls).toHaveLength(readings.length);
-  expect(list).toContain("(nothing-catches-it): survived");
-  expect(list.slice(list.indexOf("(the-guard-works)"))).not.toContain("NOT BUILT");
+  expect(list).toContain("NOT BUILT  Confirm before storing · R2 · #21");
+  expect(list).not.toContain("nothing-catches-it");
 });

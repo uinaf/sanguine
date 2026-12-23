@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1/3, 2/3, 3/3]
+        part: [1, 2, 3]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -68,7 +68,9 @@ jobs:
           package-manager-cache: false
 
       - name: Plant every deliberate break
-        run: pnpm guard --part ${{ matrix.part }}
+        env:
+          PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
+        run: pnpm guard --part "$PART"
 
   verify:
     needs: [checks, breaks]

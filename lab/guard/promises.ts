@@ -1,11 +1,17 @@
 export type Planned = { name: string; what: string; rule: string; issue: number };
 
-export type Promised = { id: string; promise: string; planned: Array<Planned> };
+export type Promised = {
+  id: string;
+  promise: string;
+  breaks: Array<string>;
+  planned: Array<Planned>;
+};
 
 export const promises: Array<Promised> = [
   {
     id: "saved-stays-saved",
     promise: "A saved edit is never lost",
+    breaks: [],
     planned: [
       { name: "confirm-before-storing", what: "Confirm before storing", rule: "R2", issue: 21 },
       { name: "no-disk-flush", what: "Turn off the disk flush", rule: "J6", issue: 36 },
@@ -14,6 +20,7 @@ export const promises: Array<Promised> = [
   {
     id: "no-edit-twice",
     promise: "No edit happens twice",
+    breaks: [],
     planned: [
       {
         name: "a-reconnect-forgets-numbers",
@@ -31,26 +38,62 @@ export const promises: Array<Promised> = [
   },
   {
     id: "every-edit-ends",
-    promise: "Every edit ends as saved or refused, and the answer is true",
+    promise: "Every edit ends as saved or refused, or as unknown after a restore, and that is true",
+    breaks: [],
     planned: [
       { name: "a-timeout-is-refused", what: "Call a timeout refused", rule: "J5", issue: 37 },
+      {
+        name: "unknown-is-refused-after-a-restore",
+        what: "Answer refused when the history is gone",
+        rule: "E12",
+        issue: 39,
+      },
     ],
   },
   {
     id: "wrong-edits-change-nothing",
     promise: "An edit that breaks a rule or a limit is refused, and changes nothing",
+    breaks: [],
     planned: [],
   },
   {
     id: "old-server-writes-nothing",
     promise: "A late write from an old server is refused",
+    breaks: [],
     planned: [
       { name: "no-fence-check", what: "Remove the fence check", rule: "rules 1", issue: 36 },
     ],
   },
   {
+    id: "no-claim-no-sending",
+    promise: "A server whose claim ran out sends no more changes",
+    breaks: [],
+    planned: [
+      {
+        name: "sending-goes-on-without-a-claim",
+        what: "Go on sending after the claim ran out",
+        rule: "O3",
+        issue: 38,
+      },
+    ],
+  },
+  {
+    id: "a-damaged-snapshot-is-not-empty",
+    promise: "A damaged snapshot opens as the older one or not at all, never as an empty canvas",
+    breaks: [],
+    planned: [
+      {
+        name: "a-damaged-snapshot-opens-empty",
+        what: "Open an empty canvas when the snapshot is damaged",
+        rule: "P8",
+        issue: 41,
+      },
+    ],
+  },
+  {
     id: "stop-is-final",
     promise: "After Stop, nothing more from the run is saved",
+    breaks: [],
     planned: [
       { name: "stop-returns-early", what: "Return before Stop is stored", rule: "S1", issue: 44 },
       { name: "stop-only-in-memory", what: "Keep Stop only in memory", rule: "S8", issue: 44 },
@@ -59,6 +102,7 @@ export const promises: Array<Promised> = [
   {
     id: "removed-means-out",
     promise: "After a removal, the person receives and saves nothing",
+    breaks: [],
     planned: [
       {
         name: "no-wait-after-a-takeover",
@@ -77,26 +121,31 @@ export const promises: Array<Promised> = [
   {
     id: "same-canvas",
     promise: "Everyone sees the same canvas",
+    breaks: [],
     planned: [{ name: "a-client-skips-an-entry", what: "Skip one entry", rule: "E9", issue: 25 }],
   },
   {
     id: "bad-log-is-refused",
     promise: "A stored log that does not fit is refused, and nothing of it is loaded",
+    breaks: [],
     planned: [],
   },
   {
     id: "a-guess-stays-a-guess",
     promise: "What a screen shows before the answer never becomes a saved fact",
+    breaks: [],
     planned: [],
   },
   {
     id: "deleted-stays-deleted",
     promise: "The id of a deleted object is never used again",
+    breaks: [],
     planned: [],
   },
   {
     id: "holds-win",
     promise: "An agent never overwrites a hold",
+    breaks: [],
     planned: [
       {
         name: "agents-start-at-once",
@@ -110,6 +159,7 @@ export const promises: Array<Promised> = [
   {
     id: "undo-keeps-later-work",
     promise: "Undo keeps later work and lists it",
+    breaks: [],
     planned: [
       {
         name: "undo-goes-back-too-far",
@@ -123,6 +173,7 @@ export const promises: Array<Promised> = [
   {
     id: "no-orphans",
     promise: "No child exists without its parent",
+    breaks: [],
     planned: [
       {
         name: "undo-removes-a-used-parent",
@@ -142,6 +193,7 @@ export const promises: Array<Promised> = [
   {
     id: "typing-survives",
     promise: "Typing is never lost or mixed",
+    breaks: [],
     planned: [
       { name: "text-in-arrival-order", what: "Use the order of arrival", rule: "T1", issue: 60 },
       {
@@ -155,6 +207,7 @@ export const promises: Array<Promised> = [
   {
     id: "access-is-one-table",
     promise: "The button and the server agree about access, and both are right",
+    breaks: [],
     planned: [
       { name: "no-server-check", what: "Skip the server's check", rule: "S6", issue: 47 },
       { name: "both-sides-wrong", what: "Change one line on both sides", rule: "S6", issue: 47 },
@@ -163,6 +216,7 @@ export const promises: Array<Promised> = [
   {
     id: "artifacts-stay-inside",
     promise: "An artifact cannot reach the app, or the network without permission",
+    breaks: [],
     planned: [
       { name: "an-artifact-escapes", what: "Each break that #79 lists", rule: "#79", issue: 79 },
     ],
@@ -170,6 +224,7 @@ export const promises: Array<Promised> = [
   {
     id: "frames-do-not-drift",
     promise: "Live frames never drift from the canvas",
+    breaks: [],
     planned: [
       { name: "the-canvas-is-late", what: "Delay the canvas by one frame", rule: "#88", issue: 88 },
     ],
@@ -177,11 +232,13 @@ export const promises: Array<Promised> = [
   {
     id: "same-layout",
     promise: "Text has the same layout everywhere",
+    breaks: [],
     planned: [{ name: "another-font", what: "Use Noto Sans 2.010", rule: "#91", issue: 91 }],
   },
   {
     id: "effect-is-optional",
     promise: "Nobody gets Effect without asking for it",
+    breaks: [],
     planned: [
       { name: "core-needs-effect", what: "Add Effect to the core package", rule: "#56", issue: 56 },
     ],
@@ -189,36 +246,63 @@ export const promises: Array<Promised> = [
   {
     id: "messages-are-checked",
     promise: "A damaged or oversized message is refused",
+    breaks: [],
     planned: [],
   },
   {
     id: "no-unsafe-blood",
     promise: "Blood code that compiles to a wrong answer does not get in",
+    breaks: [],
     planned: [],
   },
   {
     id: "checkouts-stay-apart",
     promise: "Two checkouts of the lab never touch each other",
+    breaks: ["every-checkout-has-one-port"],
     planned: [],
   },
   {
     id: "the-lab-cleans-up",
     promise: "The lab leaves nothing running",
+    breaks: ["the-server-outlives-its-command"],
     planned: [],
   },
   {
     id: "licenses-fit",
     promise: "We ship nothing with a license that we cannot ship",
+    breaks: ["an-exception-covers-what-we-ship"],
     planned: [],
   },
   {
     id: "builds-are-new",
     promise: "A build never holds the code from before an edit",
+    breaks: ["a-build-is-warm"],
     planned: [],
   },
-  {
-    id: "the-guard-works",
-    promise: "The guard tells a caught break from every other result",
-    planned: [],
-  },
+];
+
+export const theSample = "the-sample-works";
+
+export const controls = [
+  "a-caught-break",
+  "a-caught-break-in-a-script",
+  "a-caught-break-in-typescript",
+  "a-script-gives-no-result",
+  "a-tool-is-missing",
+  "it-does-not-build",
+  "it-exits-early",
+  "it-is-too-late",
+  "it-needs-another-test",
+  "it-throws",
+  "it-throws-an-assertion",
+  "nothing-catches-it",
+  "nothing-is-left-behind",
+  "other-values",
+  "text-from-the-stack",
+  "the-build-is-the-same",
+  "the-patch-does-not-apply",
+  "the-patch-is-shifted",
+  "the-types-are-wrong",
+  "the-worker-dies",
+  "there-is-no-such-test",
 ];

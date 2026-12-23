@@ -1,10 +1,14 @@
+import { existsSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { bigint, function_ as callable, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 
-import { multiply } from "../sample/sample.ts";
+import { askAnotherProgram, multiply, multiplyLater } from "../sample/sample.ts";
+
+const mark = join(import.meta.dirname, "../../../.cache/guard-mark");
+let runs = 0;
 
 test("the sample adds two numbers in Blood", async () => {
   const file = join(import.meta.dirname, "../sample/dist/sample.wasm");
@@ -15,5 +19,33 @@ test("the sample adds two numbers in Blood", async () => {
 });
 
 test("the sample multiplies two numbers in TypeScript", () => {
-  expect(multiply(2, 3)).toBe(6);
+  const product = multiply(2, 3);
+
+  if (product !== 6 && process.env["GUARD_REPORT"] !== undefined) {
+    writeFileSync(mark, "");
+  }
+
+  expect(product).toBe(6);
+});
+
+test("no earlier break left something here", () => {
+  multiply(2, 3);
+  expect(existsSync(mark) ? "a mark" : "no mark").toBe("no mark");
+});
+
+test("the sample is counted once", () => {
+  runs += multiply(1, 1);
+  expect(runs).toBe(1);
+});
+
+test("the sample was counted before", () => {
+  expect(runs * multiply(1, 1)).toBe(1);
+});
+
+test("the sample answers in time", async () => {
+  expect(await multiplyLater(2, 3)).toBe(6);
+}, 150);
+
+test("the sample asks another program", () => {
+  expect(askAnotherProgram()).toBe("6");
 });

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { Break, Reading } from "./break.ts";
-import { promises } from "./promises.ts";
+import { promises, type Promised, theSample } from "./promises.ts";
 
 export type Contract = { rules: Set<string>; sections: Set<string>; spec: Set<string> };
 
@@ -38,10 +38,10 @@ export function checkNames(reading: Reading, contract: Contract): Reading {
     return reading;
   }
 
-  const { name, promise, rules } = reading.planted;
+  const { name, promise, rules, expect } = reading.planted;
   const unknown = rules.find((rule) => !isKnown(contract, rule));
 
-  if (!promises.some(({ id }) => id === promise)) {
+  if (expect === undefined ? !promises.some(({ id }) => id === promise) : promise !== theSample) {
     return { tag: "unreadable", name, why: `promises.ts has no promise "${promise}"` };
   }
 
@@ -54,36 +54,70 @@ export function checkNames(reading: Reading, contract: Contract): Reading {
       };
 }
 
-function describeBreak({ name, what, rules, test, message, expect }: Break): string {
-  if (expect !== undefined) {
-    return `  control    ${what} (${name}): ${expect}`;
-  }
+export function findListProblems(
+  readings: Array<Reading>,
+  listed: Array<Pick<Promised, "id" | "breaks">>,
+): Array<Reading> {
+  const wanted = listed.flatMap(({ id, breaks }) => breaks.map((name) => ({ id, name })));
+
+  const found = readings.map((each) =>
+    each.tag === "read"
+      ? { name: each.planted.name, promise: each.planted.promise }
+      : { name: each.name, promise: undefined },
+  );
 
   return [
+    ...wanted.flatMap(({ id, name }) => {
+      const mine = found.find((each) => each.name === name);
+
+      if (mine === undefined) {
+        return [{ name, why: `promises.ts names it under "${id}", but its file is missing` }];
+      }
+
+      return mine.promise === undefined || mine.promise === id
+        ? []
+        : [
+            {
+              name,
+              why: `promises.ts names it under "${id}", but its Promise is "${mine.promise}"`,
+            },
+          ];
+    }),
+    ...found.flatMap(({ name }) =>
+      wanted.some((each) => each.name === name)
+        ? []
+        : [{ name, why: "promises.ts does not name it. Add it to the breaks of its promise" }],
+    ),
+  ].map((each) => ({ tag: "unreadable", ...each }));
+}
+
+export function takePart<Item>(items: Array<Item>, part: number, parts: number): Array<Item> {
+  return items.filter((_, index) => index % parts === part);
+}
+
+function describeBreak({ name, what, rules, check, values }: Break): string {
+  return [
     `  break      ${what} (${name})`,
-    `             ${rules.join(", ")} · ${test}`,
-    `             must say: ${message}`,
+    `             ${rules.join(", ")} · ${check.file} ${check.tag === "test" ? `> ${check.name}` : check.args.join(" ")}`,
+    `             ${values.expected} becomes ${values.got}`,
   ].join("\n");
 }
 
 export function describePromises(breaks: Array<Break>, contract: Contract): string {
-  const written = new Set(breaks.map(({ name }) => name));
-
   const rows = promises.map(({ id, promise, planned }) => {
-    const mine = breaks.filter((each) => each.promise === id);
-    const missing = planned.filter(({ name }) => !written.has(name));
+    const mine = breaks.filter((each) => each.promise === id && each.expect === undefined);
 
     return [
       `${promise} (${id})`,
       ...mine.map(describeBreak),
-      ...missing.map(({ what, rule, issue }) => `  NOT BUILT  ${what} · ${rule} · #${issue}`),
-      ...(mine.length + missing.length === 0
+      ...planned.map(({ what, rule, issue }) => `  NOT BUILT  ${what} · ${rule} · #${issue}`),
+      ...(mine.length + planned.length === 0
         ? ["  NOT BUILT  nobody has written a break yet"]
         : []),
     ];
   });
 
-  const named = new Set(breaks.flatMap(({ rules }) => rules));
+  const named = new Set(breaks.flatMap(({ rules, expect }) => (expect === undefined ? rules : [])));
   const open = [...contract.rules].filter((rule) => !named.has(rule));
 
   return [
@@ -92,12 +126,6 @@ export function describePromises(breaks: Array<Break>, contract: Contract): stri
   ].join("\n\n");
 }
 
-export function countNotBuilt(breaks: Array<Break>): number {
-  const written = new Set(breaks.map(({ name }) => name));
-
-  return promises.filter(
-    ({ id, planned }) =>
-      planned.some(({ name }) => !written.has(name)) ||
-      !breaks.some(({ promise }) => promise === id),
-  ).length;
+export function countNotBuilt(): number {
+  return promises.filter(({ breaks, planned }) => breaks.length === 0 || planned.length > 0).length;
 }

@@ -2,7 +2,12 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { text } from "node:stream/consumers";
 
-export type Finished = { ok: boolean; tooSlow: boolean; output: string };
+export type Finished = {
+  ok: boolean;
+  code: number | null;
+  tooSlow: boolean;
+  output: string;
+};
 
 const running = new Set<number>();
 
@@ -21,13 +26,13 @@ export function stopEverything(): void {
 export async function run(
   command: string,
   args: Array<string>,
-  { cwd, limitMs }: { cwd: string; limitMs: number },
+  { cwd, limitMs, env = process.env }: { cwd: string; limitMs: number; env?: NodeJS.ProcessEnv },
 ): Promise<Finished> {
   const child = spawn(command, args, {
     cwd,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: undefined },
+    env: { ...env, NO_COLOR: "1", FORCE_COLOR: undefined },
   });
 
   const { pid } = child;
@@ -35,7 +40,7 @@ export async function run(
   if (pid === undefined) {
     const failed: Array<unknown> = await once(child, "error");
 
-    return { ok: false, tooSlow: false, output: String(failed[0]) };
+    return { ok: false, code: null, tooSlow: false, output: String(failed[0]) };
   }
 
   let tooSlow = false;
@@ -57,5 +62,10 @@ export async function run(
   killGroup(pid);
   running.delete(pid);
 
-  return { ok: child.exitCode === 0, tooSlow, output: `${out}${problems}`.trim() };
+  return {
+    ok: child.exitCode === 0,
+    code: child.exitCode,
+    tooSlow,
+    output: `${out}${problems}`.trim(),
+  };
 }
