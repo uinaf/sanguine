@@ -8,14 +8,14 @@ import { loadBuilt } from "./load.ts";
 await runMain(async () => {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { core: { type: "string", multiple: true, default: [] } },
+    options: { host: { type: "string", multiple: true, default: [] } },
   });
 
   if (positionals.length === 0) {
-    throw new CouldNotRun("name the folders to check: main.ts [--core FOLDER]... FOLDER...");
+    throw new CouldNotRun("name the folders to check: main.ts [--host FOLDER]... FOLDER...");
   }
 
-  const sources = await readSources(positionals, values.core);
+  const sources = await readSources(positionals, values.host);
   const { parser, std } = await loadBuilt();
   const { findings, unreadable } = lint(parser, std, sources);
 

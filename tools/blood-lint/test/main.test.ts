@@ -32,6 +32,7 @@ beforeAll(async () => {
     "broken/b.blood": "namespace a\nfn f( {\n",
     "core/package.blood": 'Package { name: "core", caps: [] }\n',
     "core/a.blood": "namespace a\nfn f(x: f64) { }\n",
+    "core/workspace.blood": 'Workspace { members: ["core"] }\n',
     "empty/readme.txt": "",
   };
 
@@ -68,19 +69,18 @@ test("exits with 2 when it cannot read a file, also beside real findings", async
   expect(output).toContain("could not run: 1 of 2 files were not checked");
 });
 
-test("checks the core rules only in the core folder", async () => {
-  expect((await lint("core")).code).toBe(0);
-
-  const { code, output } = await lint("--core", "core", "clean");
+test("keeps every package pure, except the ones named with --host", async () => {
+  const { code, output } = await lint("core");
 
   expect(code).toBe(1);
   expect(output).toContain("core/a.blood:2:9: core-pure: `f64` is a float.");
+  expect((await lint("--host", "core", "core")).code).toBe(0);
 });
 
 test.each([
   [["missing"], "missing does not exist"],
   [["empty"], "there is no Blood file in empty"],
-  [["--core", "clean", "clean"], "the core folder clean has no package.blood"],
+  [["--host", "clean", "clean"], "the host folder clean has no package.blood"],
   [[], "name the folders to check"],
 ])("exits with 2 for %j", async (args, reason) => {
   const { code, output } = await lint(...args);

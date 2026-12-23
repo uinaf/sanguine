@@ -11,7 +11,7 @@ const argumentCount = new Map([
 
 export const copyShift: Rule = {
   id: "copy-shift",
-  issue: undefined,
+  issue: 2564,
   check: (node, scope, { knowledge, show }) => {
     const receiver = kid(node, "receiver");
     const wanted = argumentCount.get(node.text);

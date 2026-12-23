@@ -7,7 +7,7 @@ export type Verdict = "yes" | "no" | "unknown";
 type Method = {
   owner: string;
   writes: boolean;
-  takesOwner: boolean;
+  receiver: string | undefined;
   returns: Type | "nothing" | "unknown";
 };
 
@@ -21,6 +21,8 @@ export type Knowledge = {
 const copyScalars = new Set(
   "bool u8 u16 u32 u64 i8 i16 i32 i64 f16 f32 f64 integer () simd".split(" "),
 );
+
+const builtInReads = new Set(["clone", "to_owned"]);
 
 export function readType(node: Node | undefined): Type | undefined {
   if (node === undefined) {
@@ -89,10 +91,12 @@ function learnFunction(knowledge: Knowledge, node: Node, trait: string | undefin
     result = returned;
   }
 
+  const receives = new Set([owner, "Self", "str", "[]"]);
+
   add(knowledge.methods, name, {
     owner,
     writes: first?.access === "mut",
-    takesOwner: firstType !== undefined && (firstType.name === owner || firstType.name === "Self"),
+    receiver: receives.has(firstType?.name ?? "") ? firstType?.name : undefined,
     returns: result,
   });
 }
@@ -214,10 +218,14 @@ function candidates(knowledge: Knowledge, name: string, owner: string | undefine
   return owned.length > 0 ? owned : known;
 }
 
-export function mayWrite(knowledge: Knowledge, name: string, receiver: Type | undefined): boolean {
-  const methods = candidates(knowledge, name, receiver?.name).filter((method) => method.takesOwner);
+export function mayWrite(knowledge: Knowledge, name: string, type: Type | undefined): boolean {
+  const methods = (knowledge.methods.get(name) ?? []).filter(
+    ({ receiver }) =>
+      receiver !== undefined &&
+      (type === undefined || receiver === "Self" || receiver === type.name),
+  );
 
-  return methods.length === 0 || methods.some((method) => method.writes);
+  return methods.length === 0 ? !builtInReads.has(name) : methods.some((method) => method.writes);
 }
 
 export function returnsNothing(

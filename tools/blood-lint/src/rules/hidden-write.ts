@@ -59,7 +59,7 @@ export const nestedAlias: Rule = {
           return [
             {
               at: node,
-              message: `This call names \`${twice.binding.name}\` twice, once inside \`${show(call)}\`. The outer call can see the value after the inner one changed it. Write \`let inner = ${show(call)}\` on its own line first, then use \`inner\` here.`,
+              message: `This call names \`${twice.binding.name}\` twice, once inside \`${show(call)}\`. The outer call can see the value after the inner one changed it. Write \`let inner = ${show(call)}\` on its own line first, then use \`inner\` here. If this call needs the old \`${twice.binding.name}\`, clone it before that line.`,
             },
           ];
         }

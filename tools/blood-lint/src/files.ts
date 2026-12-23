@@ -41,20 +41,20 @@ function isInside(folder: string, file: string): boolean {
 
 export async function readSources(
   paths: Array<string>,
-  cores: Array<string>,
+  hosts: Array<string>,
 ): Promise<Array<Source>> {
-  const coreFolders = cores.map((core) => resolve(core));
-  const listed = await Promise.all([...paths, ...cores].map((path) => listFiles(resolve(path))));
+  const hostFolders = hosts.map((host) => resolve(host));
+  const listed = await Promise.all(paths.map((path) => listFiles(resolve(path))));
   const files = [...new Set(listed.flat())].toSorted();
 
   if (files.length === 0) {
     throw new CouldNotRun(`there is no Blood file in ${paths.join(", ")}`);
   }
 
-  for (const core of coreFolders) {
-    if (!files.includes(join(core, "package.blood"))) {
+  for (const host of hostFolders) {
+    if (!files.includes(join(host, "package.blood"))) {
       throw new CouldNotRun(
-        `the core folder ${relative(process.cwd(), core)} has no package.blood`,
+        `the host folder ${relative(process.cwd(), host)} has no package.blood`,
       );
     }
   }
@@ -64,7 +64,8 @@ export async function readSources(
       path: relative(process.cwd(), file),
       bytes: await readFile(file),
       kind: manifests.has(basename(file)) ? ("manifest" as const) : ("source" as const),
-      core: coreFolders.some((core) => isInside(core, file)),
+      core:
+        basename(file) !== "workspace.blood" && !hostFolders.some((host) => isInside(host, file)),
     })),
   );
 }
