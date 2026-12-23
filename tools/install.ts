@@ -107,3 +107,16 @@ export async function removeOldVersions(root: string, platform: Platform): Promi
       .map((path) => rm(path, { recursive: true, force: true })),
   );
 }
+
+export async function installBrowser(root: string): Promise<void> {
+  try {
+    await run(process.execPath, [
+      join(root, "node_modules/playwright/cli.js"),
+      "install",
+      "--only-shell",
+      "chromium",
+    ]);
+  } catch (error) {
+    throw new CouldNotRun("could not install Chromium for the browser tests", { cause: error });
+  }
+}
