@@ -64,7 +64,7 @@ export const wrongAnswers = {
   preview_settles: "settles the refusals of a preview",
   preview_stacks: "starts a preview from the preview before it",
   empty_load_keeps_preview: "keeps the preview after a load without entries",
-  read_ends_preview: "ends the preview when a copy is read",
+  read_ends_preview: "ends the preview when another copy is read",
   interrupted_read_goes_on: "gives the next page after another input",
   page_repeats_object: "gives the last object of a page again on the next one",
 } as const;
@@ -100,6 +100,12 @@ interface Group {
   entries: Uint8Array[];
 }
 
+interface Lists {
+  objects: readonly CanvasObject[];
+  ids: readonly string[];
+  records: readonly ClientRecord[];
+}
+
 const partsInAPage = 3;
 const deletedAnywhere = new Set<string>();
 
@@ -109,7 +115,7 @@ class FixtureCore implements Core {
   #decided: Sheet = copyOf(this.#confirmed);
   #shown: Sheet = copyOf(this.#confirmed);
   #group: Group | null = null;
-  #reading: { copy: number; page: number } | null = null;
+  #reading: { copy: number; page: number; lists: Lists } | null = null;
 
   constructor(wrong: WrongAnswer | undefined) {
     this.#wrong = wrong;
@@ -120,7 +126,8 @@ class FixtureCore implements Core {
     const isKnown = input.ok && (this.#wrong === "unknown_part_ignored" || !hasStrangePart(input.value));
     const kind = isKnown ? input.value.kind : null;
     if (kind?.case === "read") {
-      if (this.#wrong === "read_ends_preview") this.#shown = copyOf(this.#confirmed);
+      const isOther = kind.value.copy !== StateCopy.shown;
+      if (isOther && this.#wrong === "read_ends_preview") this.#shown = copyOf(this.#confirmed);
       return encode(this.#read(kind.value.copy, kind.value.page));
     }
     if (this.#wrong !== "interrupted_read_goes_on") this.#reading = null;
@@ -465,6 +472,29 @@ class FixtureCore implements Core {
       return fault(Fault.readInterrupted);
     }
 
+    const { objects, ids, records } = page > 0 && last ? last.lists : this.#lists(sheet, copy);
+    const start = page * partsInAPage;
+    const end = start + partsInAPage;
+    const inPage = <T>(list: readonly T[], before: number): readonly T[] =>
+      list.slice(Math.max(0, start - before), Math.max(0, end - before));
+    const more = end < objects.length + ids.length + records.length;
+    if (more) this.#reading = { copy, page, lists: { objects, ids, records } };
+    const isRepeated = this.#wrong === "page_repeats_object" && start > 0 && start < objects.length;
+    const found = isRepeated ? objects.slice(start - 1, end) : inPage(objects, 0);
+    if (copy === StateCopy.shown) return { case: "shown", value: { objects: found, more } };
+    return {
+      case: "view",
+      value: {
+        head: sheet.head,
+        objects: found,
+        deletedIds: inPage(ids, objects.length),
+        clients: inPage(records, objects.length + ids.length),
+        more,
+      },
+    };
+  }
+
+  #lists(sheet: Sheet, copy: number): Lists {
     const order =
       this.#wrong === "javascript_order"
         ? (a: string, b: string) => (a < b ? -1 : 1)
@@ -484,26 +514,7 @@ class FixtureCore implements Core {
         return { clientId, floor: client.floor, settled: settled.slice(2 * at, 2 * at + 2) };
       });
     });
-
-    const start = page * partsInAPage;
-    const end = start + partsInAPage;
-    const inPage = <T>(list: readonly T[], before: number): readonly T[] =>
-      list.slice(Math.max(0, start - before), Math.max(0, end - before));
-    const more = end < objects.length + ids.length + records.length;
-    if (more) this.#reading = { copy, page };
-    const isRepeated = this.#wrong === "page_repeats_object" && start > 0 && start < objects.length;
-    const found = isRepeated ? objects.slice(start - 1, end) : inPage(objects, 0);
-    if (isShown) return { case: "shown", value: { objects: found, more } };
-    return {
-      case: "view",
-      value: {
-        head: sheet.head,
-        objects: found,
-        deletedIds: inPage(ids, objects.length),
-        clients: inPage(records, objects.length + ids.length),
-        more,
-      },
-    };
+    return { objects, ids, records };
   }
 }
 

@@ -126,6 +126,7 @@ const readCopy = (core: Core, copy: CopyName): Omit<Page, "more"> => {
     for (const client of page.clients) {
       const last = clients.at(-1);
       if (last?.clientId === client.clientId && last.floor === client.floor) {
+        if (client.settled.length === 0) throw new Error("a client goes on without a number");
         clients.splice(-1, 1, { ...last, settled: [...last.settled, ...client.settled] });
       } else clients.push(client);
     }

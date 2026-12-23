@@ -195,7 +195,7 @@ const checkAgain = (open: OpenCore, steps: Played["steps"]): Failure | null => {
   const replay = (
     where: Invariant,
     isLeftOut: (step: Step, next: Step | undefined) => boolean,
-    look: "everything" | "lasting" | "nothing",
+    look: "everything" | "lasting" | "previews",
   ): Failure | null => {
     let core = open();
     for (const [at, step] of steps.entries()) {
@@ -206,14 +206,18 @@ const checkAgain = (open: OpenCore, steps: Played["steps"]): Failure | null => {
       if (isLeftOut(step, steps[at + 1])) continue;
       const { output } = send(core, step.sent.bytes);
       const isLast = at === steps.length - 1;
+      const isPreview = step.sent.kind?.case === "preview";
       const again: Seen = {
         ...step.seen,
         output,
-        ...((look !== "nothing" || isLast) && {
+        // Read first here and last in the recording, so a read that ends the preview is seen.
+        ...((look === "everything" || (look === "previews" && (isPreview || isLast))) && {
+          shown: readShown(core),
+        }),
+        ...((look !== "previews" || isLast) && {
           decided: readView(core, "decided"),
           confirmed: readView(core, "confirmed"),
         }),
-        ...((look === "everything" || (look === "nothing" && isLast)) && { shown: readShown(core) }),
       };
       if (!same(step.seen, again)) return broken(step, where, step.seen, again);
     }
@@ -222,7 +226,7 @@ const checkAgain = (open: OpenCore, steps: Played["steps"]): Failure | null => {
 
   return (
     replay(invariants.repeatable, () => false, "everything") ??
-    replay(invariants.lightRead, () => false, "nothing") ??
+    replay(invariants.lightRead, () => false, "previews") ??
     replay(invariants.lightPreview, ({ sent }) => sent?.kind?.case === "preview", "lasting") ??
     replay(
       invariants.lastPreview,

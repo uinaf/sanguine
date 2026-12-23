@@ -31,6 +31,7 @@ import type {
 } from "./messages.ts";
 import type { Core } from "./core.ts";
 import { cutPages, partsOf, viewOfPart } from "./pages.ts";
+import type { Part } from "./pages.ts";
 import { hasUnknownKind, hasUnknownOutsideEdits, hasUnknownPart } from "./unknown.ts";
 import { byBytes, same } from "./values.ts";
 
@@ -58,8 +59,12 @@ export interface State {
   readonly confirmed: Copy;
   readonly shown: Copy;
   readonly open: Group | null;
-  /** The page that may be read next. Null when no reading goes on. */
-  readonly nextPage: { readonly copy: StateCopy; readonly page: number } | null;
+  /** The page that may be read next, and all pages of that reading. */
+  readonly nextPage: {
+    readonly copy: StateCopy;
+    readonly page: number;
+    readonly pages: readonly (readonly Part[])[];
+  } | null;
 }
 
 export interface Step {
@@ -289,6 +294,11 @@ const withClient = (copy: Copy, clientId: string, client: Client): Copy => ({
 /** Small, so that views of a few objects already need several pages. */
 const pageSize = 4096;
 
+const pagesOf = (copy: Copy, isShown: boolean): readonly (readonly Part[])[] => {
+  const view = viewCopy(copy);
+  return cutPages(partsOf(isShown ? { ...view, deletedIds: [], clients: [] } : view), pageSize);
+};
+
 const readPage = (state: State, { copy, page }: Read): Step => {
   const fault = (value: Fault): Step => ({
     state: { ...state, nextPage: null },
@@ -306,13 +316,11 @@ const readPage = (state: State, { copy, page }: Read): Step => {
   if (page !== 0 && !isNext) return fault(Fault.readInterrupted);
 
   const isShown = copy === StateCopy.shown;
-  const view = viewCopy(wanted);
-  const parts = partsOf(isShown ? { ...view, deletedIds: [], clients: [] } : view);
-  const pages = cutPages(parts, pageSize);
+  const pages = page === 0 || !nextPage ? pagesOf(wanted, isShown) : nextPage.pages;
   const more = page + 1 < pages.length;
   const { objects, deletedIds, clients } = viewOfPart(pages[page] ?? []);
   return {
-    state: { ...state, nextPage: more ? { copy, page: page + 1 } : null },
+    state: { ...state, nextPage: more ? { copy, page: page + 1, pages } : null },
     output: isShown
       ? { case: "shown", value: { objects, more } }
       : { case: "view", value: { head: wanted.head, objects, deletedIds, clients, more } },

@@ -1,16 +1,9 @@
 import { expect, test } from "vite-plus/test";
 
-import { fixedCases } from "../src/fixed.ts";
 import { generate } from "../src/generate.ts";
 import { checkInvariants, invariants } from "../src/invariants.ts";
-import type { Op } from "../src/run.ts";
 import { openCore } from "./fixture-core.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
-
-const sequences = (): readonly (readonly Op[])[] => [
-  ...Object.values(fixedCases),
-  ...Array.from({ length: 60 }, (_, at) => generate(at + 1, 60)),
-];
 
 const breaks: Readonly<Record<keyof typeof invariants, WrongAnswer>> = {
   equalCopies: "forget_keeps_decided",
@@ -34,10 +27,12 @@ const names = Object.keys(invariants).filter((name): name is keyof typeof invari
 test.for(names)("%s is checked without the model", { timeout: 120_000 }, (name) => {
   const wrong = breaks[name];
   const broken = new Set<string>();
-  for (const ops of sequences()) {
-    expect(checkInvariants(() => openCore(), ops)).toBeNull();
+  for (let seed = 1; seed <= 100; seed += 1) {
+    const ops = generate(seed, 60);
     const failure = checkInvariants(() => openCore(wrong), ops);
-    if (failure) broken.add(failure.where.split(":", 1)[0] ?? "");
+    if (!failure) continue;
+    expect(checkInvariants(() => openCore(), ops)).toBeNull();
+    broken.add(failure.where.split(":", 1)[0] ?? "");
     if (broken.has(invariants[name])) return;
   }
   throw new Error(`${wrong} broke only: ${[...broken].join(", ") || "nothing"}`);

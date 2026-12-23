@@ -81,10 +81,14 @@ const printFound = (found: Found, core: string, wrong: string | undefined, plan:
   ].join("\n");
 };
 
+const print = (text: string): void => {
+  process.stdout.write(`${text}\n`);
+};
+
 const main = async (): Promise<number> => {
   const { core, wrong, plan, partial, help } = readOptions();
   if (help || core === undefined) {
-    console.log(usage);
+    print(usage);
     return help ? 0 : 2;
   }
   const module: unknown = await import(pathToFileURL(resolve(core)).href);
@@ -95,27 +99,27 @@ const main = async (): Promise<number> => {
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
 
   if (found) {
-    console.log(printFound(found, core, wrong, plan));
+    print(printFound(found, core, wrong, plan));
     return 1;
   }
   for (const [name, count] of coverage.counts) {
     const reason = notReachable.get(name);
-    console.log(`${String(count).padStart(9)}  ${name}${reason ? ` (not reachable: ${reason})` : ""}`);
+    print(`${String(count).padStart(9)}  ${name}${reason ? ` (not reachable: ${reason})` : ""}`);
   }
   const { inputs, edits, changes } = coverage;
-  console.log(`\nSeeds ${plan.seed} to ${plan.seed + plan.sequences - 1}, ${sequences} sequences.`);
-  console.log(`${inputs} inputs, ${edits} edits, ${changes} changes in ${seconds} s. No difference.`);
+  print(`\nSeeds ${plan.seed} to ${plan.seed + plan.sequences - 1}, ${sequences} sequences.`);
+  print(`${inputs} inputs, ${edits} edits, ${changes} changes in ${seconds} s. No difference.`);
 
   const missing = coverage.missing();
   if (missing.length === 0 || partial) return 0;
-  console.log(`\nThese cases never occurred, so this run proves nothing about them:`);
-  for (const name of missing) console.log(`  ${name}`);
+  print(`\nThese cases never occurred, so this run proves nothing about them:`);
+  for (const name of missing) print(`  ${name}`);
   return 1;
 };
 
 try {
   process.exitCode = await main();
 } catch (error) {
-  console.error(error instanceof Error ? error.message : error);
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 2;
 }

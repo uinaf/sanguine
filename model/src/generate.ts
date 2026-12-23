@@ -1,6 +1,6 @@
 import { damages, strangeField, unknownValue } from "./damage.ts";
-import { objectSize, valueSize } from "./document.ts";
-import { quiet } from "./core.ts";
+import { objectSize, valueSize, viewObjects } from "./document.ts";
+import type { Document } from "./document.ts";
 import { idLimit, lastNumber, maxSize, valueLimit } from "./messages.ts";
 import type { CanvasObject, Change, Create, Edit, Field, Proposal, Value } from "./messages.ts";
 import { clientOf, openModel } from "./model.ts";
@@ -8,7 +8,7 @@ import type { Model } from "./model.ts";
 import { Random } from "./random.ts";
 import { badTurns, Run, strangeInputs } from "./run.ts";
 import type { Op } from "./run.ts";
-import { nothing, textSize, valueOf } from "./values.ts";
+import { byBytes, nothing, textSize, valueOf } from "./values.ts";
 
 type Kind = "plain" | "crowd" | "large";
 
@@ -287,8 +287,12 @@ class World {
     return [...this.#objects(), ...coming];
   }
 
+  #document(): Document {
+    return this.#run.core.state().decided.document;
+  }
+
   #objects(): readonly CanvasObject[] {
-    return this.#run.look(quiet).decided.objects;
+    return viewObjects(this.#document());
   }
 
   #changes(before: readonly Proposal[]): readonly Change[] {
@@ -338,7 +342,7 @@ class World {
     const choice = random.weighted({ live: 88, dead: 6, missing: 6 });
     if (choice === "live") return random.pickFrom(objects)?.id ?? "missing";
     if (choice === "missing") return "missing";
-    return random.pickFrom(this.#run.look(quiet).decided.deletedIds) ?? "missing";
+    return random.pickFrom([...this.#document().deleted].toSorted(byBytes)) ?? "missing";
   }
 
   #newId(): string {
