@@ -1,4 +1,4 @@
 Workspace {
     toolchain: "0.0.20"
-    members: ["placeholder", "schema", "core", "wasm"]
+    members: ["schema", "core", "wasm"]
 }

@@ -250,6 +250,40 @@ importers:
         specifier: 'catalog:'
         version: 1.11.1(@types/node@26.6.12)(@vitest/ui@5.1.2)(typescript@7.1.2)
 
+  lab:
+    dependencies:
+      '@sanguine.build/client':
+        specifier: workspace:*
+        version: link:../packages/client
+      '@sanguine.build/core':
+        specifier: workspace:*
+        version: link:../packages/core
+      '@sanguine.build/journal':
+        specifier: workspace:*
+        version: link:../packages/journal
+      '@sanguine.build/proto':
+        specifier: workspace:*
+        version: link:../proto
+      '@sanguine.build/room':
+        specifier: workspace:*
+        version: link:../packages/room
+      valibot:
+        specifier: 'catalog:'
+        version: 1.6.0(typescript@7.1.2)
+      vite:
+        specifier: 'catalog:'
+        version: '@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(typescript@7.1.2)'
+      ws:
+        specifier: 8.23.4
+        version: 8.23.4
+    devDependencies:
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.11.1(@types/node@26.6.12)(@vitest/ui@5.1.2)(typescript@7.1.2)
+
   lab/guard:
     dependencies:
       valibot:
@@ -746,6 +780,9 @@ packages:
 
   '@types/spdx-expression-parse@4.0.0':
     resolution: {integrity: sha512-odQzy87phelGS4inXOzjmusx4hoCVD0IbxUANxHzVkmTzMRTNnUPoq1urIl7S1qf09KcDWKLFIftPmLtgbsAHA==}
+
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
   '@typescript/typescript-aix-ppc64@7.1.2':
     resolution: {integrity: sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg==}
@@ -1685,6 +1722,10 @@ snapshots:
       undici-types: 8.9.0
 
   '@types/spdx-expression-parse@4.0.0': {}
+
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 26.6.12
 
   '@typescript/typescript-aix-ppc64@7.1.2':
     optional: true

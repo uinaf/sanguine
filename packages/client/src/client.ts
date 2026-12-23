@@ -78,6 +78,7 @@ export type EditEnd =
 export type EditState = OpenEdit["state"] | EditEnd["state"];
 
 export type Picture = {
+  /** `live` once the tab has every entry that the server had when it said welcome. */
   connection: "offline" | "hello" | "live";
   objects: ReadonlyArray<CanvasObject>;
   /** Numbers without an end, in order. */
@@ -97,11 +98,17 @@ class Broken extends Error {
   override readonly name = "Broken";
 }
 
-type Connection = { socket: Socket | undefined; state: "hello" | "live"; over: AbortController };
+type Connection = {
+  socket: Socket | undefined;
+  state: "hello" | "live";
+  newest: number;
+  over: AbortController;
+};
 
 const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
   one.length === other.length && one.every((byte, index) => byte === other[index]);
 
+/** A mistake in `onChange` stays outside: it never ends the connection. */
 export async function openClient(tab: Tab, onChange: () => void): Promise<Client> {
   const { openCore, device, clock, connect, digest, random, report } = tab;
   const kept = await device.load();
@@ -129,6 +136,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     return turn;
   }
+
+  const announce = () => {
+    queueMicrotask(onChange);
+  };
 
   const keep = () => device.keep({ clientId, historyId, nextNumber, edits });
 
@@ -173,7 +184,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
 
     objects = readShown();
-    onChange();
+    announce();
   }
 
   function send(kind: ClientMessageKind): void {
@@ -246,6 +257,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     ({ clientId, historyId } = value);
     author = value.you.id;
     now.state = "live";
+    now.newest = value.position;
     await keep();
     show();
     await sendEdits(
@@ -391,7 +403,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     connection = undefined;
     now.over.abort();
-    onChange();
+    announce();
     void dialLater();
   }
 
@@ -405,7 +417,12 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       return;
     }
 
-    const now: Connection = { socket: undefined, state: "hello", over: new AbortController() };
+    const now: Connection = {
+      socket: undefined,
+      state: "hello",
+      newest: 0,
+      over: new AbortController(),
+    };
 
     connection = now;
     now.socket = connect({
@@ -426,14 +443,22 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       },
     });
     void waitFor(now, () => now.state === "hello");
-    onChange();
+    announce();
   }
 
   dial();
 
+  function connectionState(): Picture["connection"] {
+    if (connection === undefined) {
+      return "offline";
+    }
+
+    return connection.state === "live" && position >= connection.newest ? "live" : "hello";
+  }
+
   return {
     picture: () => ({
-      connection: connection?.state ?? "offline",
+      connection: connectionState(),
       objects,
       open: edits.map(({ edit, state }) => ({ number: edit.number, state })),
     }),

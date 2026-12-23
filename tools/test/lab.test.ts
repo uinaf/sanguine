@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { access, cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
@@ -20,7 +20,7 @@ async function makeCheckout(server?: string): Promise<string> {
 
   folders.push(root);
   await Promise.all(
-    ["tools", "lab/server.ts", "blood/dist", "package.json", ".node-version"].map((path) =>
+    ["tools", "lab", "blood/dist", "package.json", ".node-version"].map((path) =>
       cp(join(source, path), join(root, path), { recursive: true }),
     ),
   );
@@ -74,7 +74,9 @@ test("two checkouts run side by side, and teardown stops only its own", async ()
   const secondPort = await untilReady(second, secondLab);
 
   expect(firstPort).not.toBe(secondPort);
-  expect(await (await fetch(labAddress(firstPort))).text()).toContain("Blood says 2 + 3 = 5");
+  expect(await (await fetch(labAddress(firstPort))).text()).toContain(
+    "<title>Sanguine lab</title>",
+  );
   expect((await start(first, "teardown.ts").result).code).toBe(0);
   expect(await firstLab.result).toMatchObject({
     code: 0,
@@ -82,7 +84,7 @@ test("two checkouts run side by side, and teardown stops only its own", async ()
   });
   expect(await askHealth(firstPort)).toBeUndefined();
   expect(await askHealth(secondPort)).toBe(describeCheckout(second, undefined).id);
-  expect(await readFile(join(second, ".sanguine/storage/starts.log"), "utf8")).toMatch(/^.+\n$/u);
+  await access(join(second, ".sanguine/storage/lab.db"));
 });
 
 test("an interrupted lab stops its server and keeps its storage", async () => {
@@ -94,7 +96,7 @@ test("an interrupted lab stops its server and keeps its storage", async () => {
   expect((await lab.result).code).toBe(0);
   expect(await askHealth(port)).toBeUndefined();
   expect(await readRecord(describeCheckout(root, undefined))).toBeUndefined();
-  expect(await readFile(join(root, ".sanguine/storage/starts.log"), "utf8")).not.toBe("");
+  await access(join(root, ".sanguine/storage/lab.db"));
 });
 
 test("a second lab in the same checkout is refused and the first keeps running", async () => {

@@ -12,7 +12,7 @@ Install Node, in the version of [`.node-version`](.node-version), and [pnpm](htt
 
 ```sh
 pnpm verify # install everything and run every check
-pnpm lab    # start the lab, only a placeholder page for now
+pnpm lab    # start the lab: one card that every tab shows
 ```
 
 [AGENTS.md](AGENTS.md) has the other commands and says how a change gets in.
