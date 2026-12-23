@@ -10,17 +10,17 @@ Change this page first, then the core and the model.
 
 ## 1. Words
 
-| Word | Meaning |
-|---|---|
-| Text | Valid UTF-8. Two texts are equal only when their bytes are equal. Nothing is normalized, trimmed or changed to lower case |
-| Id | A text of at least one byte that the host passes in. The core never makes one |
+| Word       | Meaning                                                                                                                                                          |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Text       | Valid UTF-8. Two texts are equal only when their bytes are equal. Nothing is normalized, trimmed or changed to lower case                                        |
+| Id         | A text of at least one byte that the host passes in. The core never makes one                                                                                    |
 | Byte order | Compare two texts byte by byte as UTF-8. A text that is the start of a longer one comes first. JavaScript's default sort gives another order for some characters |
-| Value | One of: nothing, yes or no, a whole number, text, bytes |
-| Author | The id of the person or agent that an edit comes from. The host sets it |
-| Edit | A request with a client id, a number, a digest, an oldest open number, an author and a list of changes |
-| Entry | The stored result of one saved edit |
-| Position | The place of an entry in the log. The first entry has position 1 |
-| Head | The position of the last entry in a copy. An empty canvas has head 0 |
+| Value      | One of: nothing, yes or no, a whole number, text, bytes                                                                                                          |
+| Author     | The id of the person or agent that an edit comes from. The host sets it                                                                                          |
+| Edit       | A request with a client id, a number, a digest, an oldest open number, an author and a list of changes                                                           |
+| Entry      | The stored result of one saved edit                                                                                                                              |
+| Position   | The place of an entry in the log. The first entry has position 1                                                                                                 |
+| Head       | The position of the last entry in a copy. An empty canvas has head 0                                                                                             |
 
 Two values are equal only when they have the same kind and the same content. Nothing, no, 0, empty text and empty bytes are five different values.
 
@@ -30,12 +30,12 @@ A missing writer is a missing part of the message, never an empty id.
 
 **Unknown parts.** A message can have a field, a kind of change or a kind of value that this core does not know. It sees that the part is there, but not what it means.
 
-| Where | What the core does |
-|---|---|
-| Anywhere in an edit as the client sent it | Refuses the edit with `unknown_kind` (section 4) |
-| A field inside a stored entry | Ignores it, and never copies it into a new entry |
-| A kind of change or value inside a stored entry | Gives the fault `bad_entry` (section 6) |
-| Anywhere else in an input | Gives the fault `unreadable`, because the host and the core are always built together |
+| Where                                           | What the core does                                                                    |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Anywhere in an edit as the client sent it       | Refuses the edit with `unknown_kind` (section 4)                                      |
+| A field inside a stored entry                   | Ignores it, and never copies it into a new entry                                      |
+| A kind of change or value inside a stored entry | Gives the fault `bad_entry` (section 6)                                               |
+| Anywhere else in an input                       | Gives the fault `unreadable`, because the host and the core are always built together |
 
 An object type or a field name is ordinary text. It is never unknown and always kept.
 
@@ -71,22 +71,22 @@ A new core has empty copies and no open group.
 
 There are six inputs. Each one gives one output. A core that trapped or stopped in the middle of an input is lost and gets no more inputs.
 
-| Input | Carries |
-|---|---|
-| `load` | The position before the first entry, and entries in order. Their positions follow from it without gaps |
-| `decide` | A group of edits in order |
-| `stored` | The head that the group reaches |
-| `dropped` | The head that the group reaches, and what to tell the clients: `forget`, `unavailable` or `too_large` |
-| `preview` | A client's open edits in order |
-| `read` | Which copy to read |
+| Input     | Carries                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------ |
+| `load`    | The position before the first entry, and entries in order. Their positions follow from it without gaps |
+| `decide`  | A group of edits in order                                                                              |
+| `stored`  | The head that the group reaches                                                                        |
+| `dropped` | The head that the group reaches, and what to tell the clients: `forget`, `unavailable` or `too_large`  |
+| `preview` | A client's open edits in order                                                                         |
+| `read`    | Which copy to read                                                                                     |
 
-| Output part | Meaning |
-|---|---|
-| To store | The confirmed head, and the entries for the journal that follow it. Nobody else may see them yet |
-| Answers | Answers that may leave the server now |
-| To send | The head before the group, and its entries. Everyone may see them now |
-| View | What the copy that was read contains (section 8) |
-| Fault | The host broke the order of calls, or the input or the log is damaged |
+| Output part | Meaning                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------ |
+| To store    | The confirmed head, and the entries for the journal that follow it. Nobody else may see them yet |
+| Answers     | Answers that may leave the server now                                                            |
+| To send     | The head before the group, and its entries. Everyone may see them now                            |
+| View        | What the copy that was read contains (section 8)                                                 |
+| Fault       | The host broke the order of calls, or the input or the log is damaged                            |
 
 A part that this page does not mention for an input is empty. When all parts are empty, the output is always the same: the schema calls it `Done`.
 
@@ -212,17 +212,17 @@ More about step 2:
 
 Each change sees the result of the changes before it in the same edit.
 
-| Change | Carries | Refused with, in this order | When |
-|---|---|---|---|
-| Create | Object id, type, fields with a name and a value | `object_deleted` | The id is among the deleted ids |
-| | | `object_exists` | An object has this id |
-| | | `field_twice` | Two of the fields have the same name |
-| | | `object_too_large` | The new object would be above the object limit |
-| Set | Object id, field name, value | `object_deleted` | The id is among the deleted ids |
-| | | `object_missing` | No object has this id |
-| | | `object_too_large` | The object would be above the object limit after this change |
-| Delete | Object id | `object_deleted` | The id is among the deleted ids |
-| | | `object_missing` | No object has this id |
+| Change | Carries                                         | Refused with, in this order | When                                                         |
+| ------ | ----------------------------------------------- | --------------------------- | ------------------------------------------------------------ |
+| Create | Object id, type, fields with a name and a value | `object_deleted`            | The id is among the deleted ids                              |
+|        |                                                 | `object_exists`             | An object has this id                                        |
+|        |                                                 | `field_twice`               | Two of the fields have the same name                         |
+|        |                                                 | `object_too_large`          | The new object would be above the object limit               |
+| Set    | Object id, field name, value                    | `object_deleted`            | The id is among the deleted ids                              |
+|        |                                                 | `object_missing`            | No object has this id                                        |
+|        |                                                 | `object_too_large`          | The object would be above the object limit after this change |
+| Delete | Object id                                       | `object_deleted`            | The id is among the deleted ids                              |
+|        |                                                 | `object_missing`            | No object has this id                                        |
 
 - **Create** makes the object with exactly these fields. The writer of each is the author of the edit. A field that is given as nothing is stored as nothing.
 - **Set** writes the value and makes the author of the edit the writer. Setting the value that is already there is a normal change: it is saved, and the writer changes. The last change wins.
@@ -240,11 +240,11 @@ An entry stores results, never commands. It has:
 
 It does not store the oldest open number. Its position is not inside it either: it follows from the position before the first entry.
 
-| Stored change | Carries |
-|---|---|
-| Created | Object id, type, and the fields with name and value, in the order of the edit |
-| Set | Object id, field name, new value, replaced value, and the writer of the replaced value (E13) |
-| Deleted | The whole object: id, type, and all fields with name, value and writer, in byte order of the name (E13) |
+| Stored change | Carries                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------- |
+| Created       | Object id, type, and the fields with name and value, in the order of the edit                           |
+| Set           | Object id, field name, new value, replaced value, and the writer of the replaced value (E13)            |
+| Deleted       | The whole object: id, type, and all fields with name, value and writer, in byte order of the name (E13) |
 
 For a field that nobody wrote, the replaced value is nothing and the writer is absent. If the same edit wrote the field before, the writer is the author of this edit.
 
@@ -265,12 +265,12 @@ A delete stores the whole object, and many small edits can build a large one. Wi
 
 Sizes are counted from the content, so nobody has to look at an encoding. The size of a text is its number of UTF-8 bytes. The size of a bytes value is its number of bytes. Every other value has size 0.
 
-| Thing | Size |
-|---|---|
-| Object | 256, plus its id and type, plus 256 for each field, plus each field's name and value |
-| Stored change: created or deleted | The size of the object |
-| Stored change: set | 256, plus the object id, the name, the new value and the replaced value |
-| Entry | 1024, plus all its stored changes |
+| Thing                             | Size                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------ |
+| Object                            | 256, plus its id and type, plus 256 for each field, plus each field's name and value |
+| Stored change: created or deleted | The size of the object                                                               |
+| Stored change: set                | 256, plus the object id, the name, the new value and the replaced value              |
+| Entry                             | 1024, plus all its stored changes                                                    |
 
 The fixed amounts cover writers, the author, the client id, the digest and the encoding. So the size does not depend on who writes.
 
@@ -284,29 +284,29 @@ The size of the entry is looked at after all changes, so a refusal from section 
 
 ## 7. Answers
 
-| Answer | Carries |
-|---|---|
-| Saved | Client id, number, position |
-| Refused | Client id, number, reason |
-| Forgotten | Client id, number |
+| Answer    | Carries                     |
+| --------- | --------------------------- |
+| Saved     | Client id, number, position |
+| Refused   | Client id, number, reason   |
+| Forgotten | Client id, number           |
 
 `forgotten` is not a refusal. The edit may be saved. The client no longer waits for that number.
 
-| Reason | Settles the number |
-|---|---|
-| `number_reused` | no |
-| `no_changes` | yes |
-| `unknown_kind` | yes |
-| `canvas_full` | yes |
-| `object_deleted` | yes |
-| `object_exists` | yes |
-| `object_missing` | yes |
-| `field_twice` | yes |
-| `object_too_large` | yes |
-| `edit_too_large` | yes |
-| `unavailable` | yes |
-| `too_large` | yes |
-| `trapped` | the core does not know it |
+| Reason             | Settles the number        |
+| ------------------ | ------------------------- |
+| `number_reused`    | no                        |
+| `no_changes`       | yes                       |
+| `unknown_kind`     | yes                       |
+| `canvas_full`      | yes                       |
+| `object_deleted`   | yes                       |
+| `object_exists`    | yes                       |
+| `object_missing`   | yes                       |
+| `field_twice`      | yes                       |
+| `object_too_large` | yes                       |
+| `edit_too_large`   | yes                       |
+| `unavailable`      | yes                       |
+| `too_large`        | yes                       |
+| `trapped`          | the core does not know it |
 
 `trapped` is for an edit that stops the core. Only the host gives it, never the core.
 
@@ -350,57 +350,57 @@ These follow from the sections above. A test can check them without the model.
 
 **A group with a refusal and a repeat**
 
-| Step | Input | Output |
-|---|---|---|
-| 1 | `decide`: A1/x by ann creates `card` with `x` = 64. B1/y by bot sets `card.x` = 128 and `card.z` = 1. A2/z by ann creates `card`. A1/x again | To store: entry 1, created `card`. Entry 2, set `x` to 128, replaced 64 by ann, and set `z` to 1, replaced nothing by nobody |
-| 2 | `decide`: anything. Then `stored` with head 1 | Fault `batch_open`. Then fault `wrong_head` |
-| 3 | `stored` with head 2 | Answers: A1 saved at 1, B1 saved at 2, A2 refused `object_exists`, A1 saved at 1. To send: entries 1 and 2 |
-| 4 | `decide`: A2/z again, A2/q | Answers: A2 refused `object_exists`, A2 refused `number_reused` |
-| 5 | `stored` with head 2 | Fault `no_batch` |
+| Step | Input                                                                                                                                        | Output                                                                                                                       |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `decide`: A1/x by ann creates `card` with `x` = 64. B1/y by bot sets `card.x` = 128 and `card.z` = 1. A2/z by ann creates `card`. A1/x again | To store: entry 1, created `card`. Entry 2, set `x` to 128, replaced 64 by ann, and set `z` to 1, replaced nothing by nobody |
+| 2    | `decide`: anything. Then `stored` with head 1                                                                                                | Fault `batch_open`. Then fault `wrong_head`                                                                                  |
+| 3    | `stored` with head 2                                                                                                                         | Answers: A1 saved at 1, B1 saved at 2, A2 refused `object_exists`, A1 saved at 1. To send: entries 1 and 2                   |
+| 4    | `decide`: A2/z again, A2/q                                                                                                                   | Answers: A2 refused `object_exists`, A2 refused `number_reused`                                                              |
+| 5    | `stored` with head 2                                                                                                                         | Fault `no_batch`                                                                                                             |
 
 **A refusal that depended on a dropped entry.** `card` exists and is saved.
 
-| Step | Input | Output |
-|---|---|---|
-| 1 | `decide`: A5/x deletes `card`. B7/y sets `card.x` | To store: one entry, with the whole object |
-| 2a | `dropped` with `forget` | Nothing. `card` is there again. A5 and B7 are not settled |
-| 2b | or `dropped` with `unavailable` | Answers: A5 refused `unavailable`, B7 refused `unavailable`. `card` is there again. Both numbers are settled |
+| Step | Input                                             | Output                                                                                                       |
+| ---- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 1    | `decide`: A5/x deletes `card`. B7/y sets `card.x` | To store: one entry, with the whole object                                                                   |
+| 2a   | `dropped` with `forget`                           | Nothing. `card` is there again. A5 and B7 are not settled                                                    |
+| 2b   | or `dropped` with `unavailable`                   | Answers: A5 refused `unavailable`, B7 refused `unavailable`. `card` is there again. Both numbers are settled |
 
 **A late copy**
 
-| Step | Input | Output |
-|---|---|---|
-| 1 | `decide`: A1/x is saved, then `stored` | A1 saved at 1 |
-| 2 | `decide`: A2/y with oldest open number 2 is saved, then `stored` | A2 saved at 2. The answer of A1 is forgotten |
-| 3 | `decide`: A1/x again, with oldest open number 1 | A1 `forgotten` |
-| 4 | A new core loads entries 1 and 2, then `decide`: A1/x again | A1 saved at 1. The log still knows it |
+| Step | Input                                                            | Output                                       |
+| ---- | ---------------------------------------------------------------- | -------------------------------------------- |
+| 1    | `decide`: A1/x is saved, then `stored`                           | A1 saved at 1                                |
+| 2    | `decide`: A2/y with oldest open number 2 is saved, then `stored` | A2 saved at 2. The answer of A1 is forgotten |
+| 3    | `decide`: A1/x again, with oldest open number 1                  | A1 `forgotten`                               |
+| 4    | A new core loads entries 1 and 2, then `decide`: A1/x again      | A1 saved at 1. The log still knows it        |
 
 **A guess that turns out wrong.** This core runs in client A. `card` does not exist in its confirmed copy yet.
 
-| Step | Input | Output | Shown copy |
-|---|---|---|---|
-| 1 | `preview`: A1/x sets `card.x` = 64 | Nothing | No objects. The edit has no effect yet, and A1 is not settled |
-| 2 | `load`: entry 1, B1/y by bot creates `card` | Nothing | `card` without fields |
-| 3 | `preview`: A1/x again | Nothing | `card` with `x` = 64 |
-| 4 | `load`: entry 2, A1/x by ann set `card.x` to 64. Entry 3, B2/z by bot set it to 9 | Nothing | `card` with `x` = 9. The preview is gone, so A1 cannot hide the later change |
+| Step | Input                                                                             | Output  | Shown copy                                                                   |
+| ---- | --------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------- |
+| 1    | `preview`: A1/x sets `card.x` = 64                                                | Nothing | No objects. The edit has no effect yet, and A1 is not settled                |
+| 2    | `load`: entry 1, B1/y by bot creates `card`                                       | Nothing | `card` without fields                                                        |
+| 3    | `preview`: A1/x again                                                             | Nothing | `card` with `x` = 64                                                         |
+| 4    | `load`: entry 2, A1/x by ann set `card.x` to 64. Entry 3, B2/z by bot set it to 9 | Nothing | `card` with `x` = 9. The preview is gone, so A1 cannot hide the later change |
 
 With `decide` in place of `preview`, step 1 would settle A1 as refused with `object_missing`, and step 3 would only repeat that refusal.
 
 **Reading and faults.** `card` is saved at position 1, and no group is open. Each row goes on from the one before.
 
-| Step | Input | Output |
-|---|---|---|
-| 1 | `preview`: A2/x sets `card.x` = 5 | Nothing |
-| 2 | `read` the shown copy | `card` with `x` = 5 |
-| 3 | `read` the shown copy again | `card` with `x` = 5. Reading does not end the preview |
-| 4 | `read` a copy of a kind that this core does not know | Fault `unreadable` |
-| 5 | An input of a kind that this core does not know | Fault `unreadable` |
-| 6 | `dropped` with an answer that this core does not know | Fault `unreadable`, and not `no_batch` |
-| 7 | `load` after position 0, with no entries | Fault `wrong_position` |
-| 8 | `load` after position 0, with an entry that is cut short | Fault `wrong_position`, and not `bad_entry` |
-| 9 | `load` after position 1, with an entry that is cut short | Fault `bad_entry`, and not `unreadable` |
-| 10 | `load` after position 1, with an entry of format 2 | Fault `bad_entry` |
-| 11 | `read` the shown copy | `card` with `x` = 5. No fault has ended the preview |
+| Step | Input                                                    | Output                                                |
+| ---- | -------------------------------------------------------- | ----------------------------------------------------- |
+| 1    | `preview`: A2/x sets `card.x` = 5                        | Nothing                                               |
+| 2    | `read` the shown copy                                    | `card` with `x` = 5                                   |
+| 3    | `read` the shown copy again                              | `card` with `x` = 5. Reading does not end the preview |
+| 4    | `read` a copy of a kind that this core does not know     | Fault `unreadable`                                    |
+| 5    | An input of a kind that this core does not know          | Fault `unreadable`                                    |
+| 6    | `dropped` with an answer that this core does not know    | Fault `unreadable`, and not `no_batch`                |
+| 7    | `load` after position 0, with no entries                 | Fault `wrong_position`                                |
+| 8    | `load` after position 0, with an entry that is cut short | Fault `wrong_position`, and not `bad_entry`           |
+| 9    | `load` after position 1, with an entry that is cut short | Fault `bad_entry`, and not `unreadable`               |
+| 10   | `load` after position 1, with an entry of format 2       | Fault `bad_entry`                                     |
+| 11   | `read` the shown copy                                    | `card` with `x` = 5. No fault has ended the preview   |
 
 ## 11. Not part of this version
 
