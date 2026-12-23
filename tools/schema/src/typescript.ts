@@ -8,15 +8,7 @@ import {
   type Message,
   type Schema,
 } from "./model.ts";
-
-const camel = (name: string): string =>
-  name.replaceAll(/_([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
-
-const pascal = (name: string): string => {
-  const inner = camel(name);
-
-  return inner.charAt(0).toUpperCase() + inner.slice(1);
-};
+import { camel, pascal } from "./names.ts";
 
 const lowerFirst = (name: string): string => name.charAt(0).toLowerCase() + name.slice(1);
 
@@ -354,5 +346,3 @@ export const typescript = (schema: Schema, source: string): string =>
     ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
     ...schema.messages.map(rootOf).filter((text) => text !== ""),
   ].join("\n");
-
-export const typescriptNames = { camel, pascal, lowerFirst };

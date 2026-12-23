@@ -1,0 +1,391 @@
+import {
+  keyOf,
+  maskOf,
+  maxBytesOf,
+  mustAppear,
+  type Slot,
+  slotsOf,
+} from "./layout.ts";
+import {
+  type Enum,
+  type Field,
+  type FieldType,
+  MAX_ENUM,
+  MAX_NUMBER,
+  type Message,
+  type Schema,
+} from "./model.ts";
+import { pascal } from "./names.ts";
+
+const docs = (comment: string | undefined, indent = ""): string =>
+  comment === undefined
+    ? ""
+    : comment
+        .split("\n")
+        .map((line) => `${indent}/// ${line}\n`)
+        .join("");
+
+const oneofName = (message: Message, name: string): string => `${message.name}${pascal(name)}`;
+
+const snake = (name: string): string =>
+  name.replaceAll(/(?<=[a-z0-9])(?=[A-Z])/gu, "_").toLowerCase();
+
+const typeName = (type: FieldType): string => {
+  switch (type.kind) {
+    case "flag":
+      return "bool";
+    case "unsigned":
+      return type.bits === 32 ? "u32" : "u64";
+    case "signed":
+      return "i64";
+    case "text":
+      return "str";
+    case "bytes":
+      return "Vec<u8>";
+    case "enum":
+    case "message":
+      return type.name;
+  }
+};
+
+const isOptional = ({ type, maxCount }: Field): boolean =>
+  maxCount === undefined && type.kind === "message" && !type.required;
+
+const fieldTypeName = (field: Field): string => {
+  const name = typeName(field.type);
+
+  if (field.maxCount !== undefined) return `Vec<${name}>`;
+
+  return isOptional(field) ? `Option<${name}>` : name;
+};
+
+const enumOf = ({ name, comment, values }: Enum): string => {
+  const to = values.map((value) => `        .${pascal(value.name)} => ${value.number},`);
+  const from = values.map((value) => `        ${value.number} => .${pascal(value.name)},`);
+
+  return `${docs(comment)}@derive(Copy, Eq, Show)
+pub enum ${name} {
+${values.map((value) => `${docs(value.comment, "    ")}    ${pascal(value.name)}`).join("\n")}
+    /// A number that a newer peer sent.
+    Other(u32)
+}
+
+pub fn ${name}.to_number(value: ${name}) -> u32 {
+    match value {
+${to.join("\n")}
+        .Other(number) => number,
+    }
+}
+
+pub fn ${name}.from_number(number: u32) -> ${name} {
+    match number {
+${from.join("\n")}
+        other => .Other(other),
+    }
+}
+`;
+};
+
+const structOf = (message: Message): string => {
+  const slots = slotsOf(message);
+  const unions = slots.flatMap((slot) => {
+    if (slot.kind === "field") return [];
+
+    const members = slot.members.map(
+      (member) =>
+        `${docs(member.comment, "    ")}    ${pascal(member.name)}(${typeName(member.type)})`,
+    );
+
+    return [
+      `@derive(Eq, Show)\npub enum ${oneofName(message, slot.oneof.name)} {\n${members.join("\n")}\n    Unknown\n}\n`,
+    ];
+  });
+  const fields = slots.map((slot) =>
+    slot.kind === "oneof"
+      ? `${docs(slot.oneof.comment, "    ")}    pub ${slot.oneof.name}: ${oneofName(message, slot.oneof.name)}`
+      : `${docs(slot.field.comment, "    ")}    pub ${slot.field.name}: ${fieldTypeName(slot.field)}`,
+  );
+
+  return [
+    ...unions,
+    `${docs(message.comment)}@derive(Eq, Show)\npub struct ${message.name} {\n${[...fields, "    /// Fields that this schema does not have, as they arrived.", "    pub unknown: Vec<u8> = []"].join("\n")}\n}\n`,
+  ].join("\n");
+};
+
+const readScalar = (field: Field): string => {
+  const { type } = field;
+
+  switch (type.kind) {
+    case "flag":
+      return "r.unsigned(data, end, 0, 1)? == 1";
+    case "unsigned":
+      return `r.unsigned(data, end, ${type.min}, ${type.max})?${type.bits === 32 ? ".to_u32()" : ""}`;
+    case "signed":
+      return "r.signed(data, end)?";
+    case "text":
+    case "bytes":
+      return `r.${type.kind}(data, end, ${type.minBytes}, ${type.maxBytes})?`;
+    case "enum":
+      return `${type.name}.from_number(number)`;
+    case "message":
+      return `read_${snake(type.name)}(data, mut r, stop)?`;
+  }
+};
+
+const readCase = (schema: Schema, message: Message, field: Field): string => {
+  const { type, maxCount, oneof } = field;
+  const lines: string[] = [];
+
+  if (maxCount === undefined) {
+    const group =
+      oneof === undefined ? [field] : message.fields.filter((member) => member.oneof === oneof);
+    lines.push(`seen = schema.wire.once(seen, ${maskOf(group)}, ${maskOf([field])}, start)?`);
+  } else {
+    lines.push(`schema.wire.room(${field.name}.len(), ${maxCount}, start)?`);
+  }
+
+  if (type.kind === "message") {
+    lines.push(`let stop = r.message(data, end, ${maxBytesOf(schema, type.name) ?? MAX_NUMBER})?`);
+  }
+
+  if (type.kind === "enum") {
+    lines.push(`let number = r.unsigned(data, end, ${type.min}, ${MAX_ENUM})?.to_u32()`);
+  }
+
+  lines.push(`let value = ${readScalar(field)}`);
+
+  if (maxCount !== undefined) lines.push(`${field.name}.push(move value)`);
+  else if (oneof !== undefined) lines.push(`${oneof} = .${pascal(field.name)}(move value)`);
+  else if (type.kind === "message") lines.push(`${field.name} = .Some(move value)`);
+  else lines.push(`${field.name} = move value`);
+
+  return `            ${keyOf(field)} => {\n${lines.map((line) => `                ${line}`).join("\n")}\n            }`;
+};
+
+const initial = (field: Field): string => {
+  if (field.maxCount !== undefined) return "[]";
+
+  switch (field.type.kind) {
+    case "flag":
+      return "false";
+    case "unsigned":
+    case "signed":
+      return "0";
+    case "text":
+      return '""';
+    case "bytes":
+      return "[]";
+    case "enum":
+      return `${field.type.name}.from_number(0)`;
+    case "message":
+      return ".None";
+  }
+};
+
+const declare = (message: Message, slot: Slot): string => {
+  if (slot.kind === "oneof") {
+    const { name } = slot.oneof;
+
+    return `    let ${name}: ${oneofName(message, name)} = .Unknown`;
+  }
+
+  const { field } = slot;
+  const type =
+    field.maxCount === undefined && field.type.kind === "message"
+      ? `Option<${typeName(field.type)}>`
+      : fieldTypeName(field);
+
+  return `    let ${field.name}: ${type} = ${initial(field)}`;
+};
+
+const readerOf = (schema: Schema, message: Message): string => {
+  const slots = slotsOf(message);
+  const must = message.fields.filter(mustAppear);
+  const scalars = must.filter(({ type }) => type.kind !== "message");
+  const required = must.filter(({ type }) => type.kind === "message");
+  const names = slots.map((slot) => (slot.kind === "oneof" ? slot.oneof.name : slot.field.name));
+
+  return [
+    `priv fn read_${snake(message.name)}(data: [u8], mut r: schema.wire.Reader, end: u64) -> ${message.name} fails { schema.wire.ReadRefused } {`,
+    ...slots.map((slot) => declare(message, slot)),
+    ...(message.fields.some(({ maxCount }) => maxCount === undefined)
+      ? ["    let seen: u32 = 0"]
+      : []),
+    "    let unknown: Vec<u8> = []",
+    "    while r.at < end {",
+    "        let start = r.at",
+    "        let key = r.key(data, end)?",
+    "        match key {",
+    ...message.fields.map((field) => readCase(schema, message, field)),
+    "            _ => {",
+    `                r.skip(data, key, ${maskOf(message.fields)}, start, end)?`,
+    "                unknown.push_bytes(data[start..r.at])",
+    "            }",
+    "        }",
+    "    }",
+    ...(scalars.length > 0 ? [`    schema.wire.all_seen(seen, ${maskOf(scalars)}, end)?`] : []),
+    ...required.map(
+      ({ name }) => `    let .Some(${name}) = move ${name} else { fail schema.wire.missing(end) }`,
+    ),
+    `    ${message.name} { ${[...names, "unknown"].map((name) => `${name}: move ${name}`).join(", ")} }`,
+    "}\n",
+  ].join("\n");
+};
+
+const writeValue = (schema: Schema, message: Message, field: Field, value: string): string[] => {
+  const { type } = field;
+  const key = keyOf(field);
+  const where = `"${message.name}.${field.name}"`;
+
+  switch (type.kind) {
+    case "flag":
+      return [`w.flag(${key}, ${value})`];
+    case "unsigned":
+      return [
+        `w.unsigned(${key}, ${value}${type.bits === 32 ? ".to_u64()" : ""}, ${type.min}, ${type.max}, ${where})?`,
+      ];
+    case "enum":
+      return [
+        `let number = ${type.name}.to_number(${value}).to_u64()`,
+        `w.unsigned(${key}, number, ${type.min}, ${MAX_ENUM}, ${where})?`,
+      ];
+    case "signed":
+      return [`w.signed(${key}, ${value}, ${where})?`];
+    case "text":
+    case "bytes":
+      return [`w.${type.kind}(${key}, ${value}, ${type.minBytes}, ${type.maxBytes}, ${where})?`];
+    case "message":
+      return [
+        "let before = w.used()",
+        `write_${snake(type.name)}(${value}, mut w)?`,
+        `w.message(${key}, before, ${maxBytesOf(schema, type.name) ?? MAX_NUMBER}, ${where})?`,
+      ];
+  }
+};
+
+const isPresent = ({ type }: Field, value: string): string | undefined => {
+  switch (type.kind) {
+    case "flag":
+      return value;
+    case "unsigned":
+      return type.min > 0 ? undefined : `${value} != 0`;
+    case "enum":
+      return type.min > 0 ? undefined : `${type.name}.to_number(${value}) != 0`;
+    case "signed":
+      return `${value} != 0`;
+    case "text":
+    case "bytes":
+      return type.minBytes > 0 ? undefined : `${value}.len() > 0`;
+    case "message":
+      return undefined;
+  }
+};
+
+const block = (head: string, lines: readonly string[], indent: string): string[] => [
+  `${indent}${head} {`,
+  ...lines.map((line) => `${indent}    ${line}`),
+  `${indent}}`,
+];
+
+const writeSlot = (schema: Schema, message: Message, slot: Slot): string[] => {
+  if (slot.kind === "oneof") {
+    return [
+      `    match m.${slot.oneof.name} {`,
+      ...slot.members.flatMap((member) =>
+        block(
+          `.${pascal(member.name)}(value) =>`,
+          writeValue(schema, message, member, "value"),
+          "        ",
+        ),
+      ),
+      "        .Unknown => ()",
+      "    }",
+    ];
+  }
+
+  const { field } = slot;
+  const name = `m.${field.name}`;
+
+  if (field.maxCount !== undefined) {
+    const list = `count_${field.name}`;
+
+    return [
+      `    let ${list} = ${name}.len()`,
+      `    schema.wire.count(${list}, ${field.maxCount}, "${message.name}.${field.name}")?`,
+      ...block(
+        `for index in 0..${list}`,
+        writeValue(schema, message, field, `${name}[${list} - 1 - index]`),
+        "    ",
+      ),
+    ];
+  }
+
+  if (isOptional(field)) {
+    return block(
+      `if ${name} is .Some(value)`,
+      writeValue(schema, message, field, "value"),
+      "    ",
+    );
+  }
+
+  const present = isPresent(field, name);
+  const lines = writeValue(schema, message, field, name);
+
+  if (present !== undefined) return block(`if ${present}`, lines, "    ");
+
+  return lines.map((line) =>
+    `    ${line}`
+      .replace("let before", `let before_${field.name}`)
+      .replace(", before,", `, before_${field.name},`)
+      .replace("let number", `let number_${field.name}`)
+      .replace(", number,", `, number_${field.name},`),
+  );
+};
+
+const writerOf = (schema: Schema, message: Message): string =>
+  [
+    `priv fn write_${snake(message.name)}(m: ${message.name}, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {`,
+    `    w.unknown(m.unknown, ${maskOf(message.fields)}, "${message.name}.unknown")?`,
+    ...slotsOf(message)
+      .toReversed()
+      .flatMap((slot) => writeSlot(schema, message, slot)),
+    "}\n",
+  ].join("\n");
+
+const rootOf = ({ name, root }: Message): string =>
+  root === undefined
+    ? ""
+    : `pub fn ${name}.encode(message: ${name}) -> Vec<u8> fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.new()
+    write_${snake(name)}(message, mut w)?
+    w.finish(${root.maxBytes}, "${name}")?
+}
+
+pub fn ${name}.decode(data: [u8]) -> ${name} fails { schema.wire.ReadRefused } {
+    let r = schema.wire.Reader.start(data, ${root.maxBytes})?
+    read_${snake(name)}(data, mut r, data.len())?
+}
+`;
+
+const sizesOf = (schema: Schema): string =>
+  schema.messages
+    .flatMap(({ name, maxSize }) =>
+      maxSize === undefined
+        ? []
+        : [
+            `/// Largest size of ${name} by the formula in model/SPEC.md. The core checks it.\npub const MAX_${snake(name).toUpperCase()}_SIZE: u64 = ${maxSize}\n`,
+          ],
+    )
+    .join("\n");
+
+export const blood = (schema: Schema, source: string, version: string): string =>
+  [
+    `// Generated from ${source} by tools/schema. Do not edit.`,
+    `namespace schema.${version}`,
+    "",
+    sizesOf(schema),
+    ...schema.enums.map(enumOf),
+    ...schema.messages.map(structOf),
+    ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
+    ...schema.messages.map(rootOf).filter((text) => text !== ""),
+  ].join("\n");

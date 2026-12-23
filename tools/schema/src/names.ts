@@ -1,0 +1,8 @@
+export const camel = (name: string): string =>
+  name.replaceAll(/_([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
+
+export const pascal = (name: string): string => {
+  const inner = camel(name);
+
+  return inner.charAt(0).toUpperCase() + inner.slice(1);
+};
