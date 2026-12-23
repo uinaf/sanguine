@@ -1,20 +1,48 @@
+import {
+  type Home,
+  isKnown,
+  type Knowledge,
+  lookUp,
+  readType,
+  scalar,
+  type Type,
+  unknown,
+  variantFields,
+} from "./knowledge.ts";
+import { copiesIn } from "./fresh.ts";
 import { kid, kidsOf, type Node } from "./tree.ts";
-import { type Knowledge, readType, type Type } from "./knowledge.ts";
 import { elementType, typeOf } from "./types.ts";
+
+/**
+ * What a change to the name reaches. `own`: the value itself. `copy`: a copy of `copies`, although it
+ * reads like the original. `read`: a parameter or pattern that only lends the value. `is`: a copy
+ * from an `is` test.
+ */
+export type Origin = "own" | "copy" | "read" | "is";
 
 export type Binding = {
   name: string;
-  type: Type | undefined;
-  origin: "read" | "own" | "is";
-  copyOf: Node | undefined;
+  type: Type;
+  origin: Origin;
+  copies: Array<Node>;
 };
 
-export type Scope = { binding: Binding; outer: Scope } | undefined;
+export type Place = { knowledge: Knowledge; home: Home; names: Names };
+
+type Names = { binding: Binding; outer: Names } | undefined;
+
+export type Scope = Place;
 
 export type Visit = (node: Node, scope: Scope) => void;
 
+export const emptyScope = (knowledge: Knowledge): Scope => ({
+  knowledge,
+  home: { namespace: "", owner: "", generics: new Set() },
+  names: undefined,
+});
+
 export function find(scope: Scope, name: string): Binding | undefined {
-  for (let here = scope; here !== undefined; here = here.outer) {
+  for (let here = scope.names; here !== undefined; here = here.outer) {
     if (here.binding.name === name) {
       return here.binding;
     }
@@ -23,121 +51,123 @@ export function find(scope: Scope, name: string): Binding | undefined {
   return undefined;
 }
 
+export function holds(scope: Scope, binding: Binding): boolean {
+  return find(scope, binding.name) === binding;
+}
+
 function bind(scope: Scope, bindings: Array<Binding>): Scope {
-  let inner = scope;
+  let { names } = scope;
 
   for (const binding of bindings) {
-    inner = { binding, outer: inner };
+    names = { binding, outer: names };
   }
 
-  return inner;
+  return { ...scope, names };
 }
 
-export function rootOf(node: Node): Node | undefined {
-  if (node.kind === "Path") {
-    return node;
+function variantOf(knowledge: Knowledge, type: Type, path: string): Map<string, Type> {
+  return isKnown(type)
+    ? variantFields(knowledge, type, path.slice(path.lastIndexOf(".") + 1))
+    : new Map<string, Type>();
+}
+
+type Named = { name: string; type: Type };
+
+function namesIn(pattern: Node, type: Type, scope: Scope): Array<Named> {
+  switch (pattern.kind) {
+    case "NamePattern":
+      return pattern.text.includes(".") ? [] : [{ name: pattern.text, type }];
+    case "VariantPattern": {
+      const fields = variantOf(scope.knowledge, type, pattern.text);
+      const [only, ...others] = fields.values();
+
+      return kidsOf(pattern, "field").flatMap((field, index) => {
+        const inner = kid(field, "pattern");
+        const alone = others.length === 0 && index === 0 ? only : undefined;
+
+        return inner === undefined
+          ? []
+          : namesIn(inner, fields.get(field.text) ?? alone ?? unknown, scope);
+      });
+    }
+
+    case "TuplePattern":
+      return kidsOf(pattern, "item").flatMap((item, index) =>
+        namesIn(item, (type.name === "(,)" ? type.args[index] : undefined) ?? unknown, scope),
+      );
+    default:
+      return pattern.kids.flatMap((inner) =>
+        namesIn(kid(inner, "pattern") ?? inner, inner.role === "item" ? type : unknown, scope),
+      );
   }
-
-  const base = ["Field", "Index", "ByteSlice"].includes(node.kind) ? kid(node, "base") : undefined;
-
-  return base === undefined ? undefined : rootOf(base);
-}
-
-function patternNames(pattern: Node): Array<string> {
-  const own =
-    pattern.kind === "NamePattern" && /^[a-z_][A-Za-z0-9_]*$/u.test(pattern.text)
-      ? [pattern.text]
-      : [];
-
-  return [...own, ...pattern.kids.flatMap(patternNames)];
 }
 
 function patternBindings(
   node: Node,
-  origin: Binding["origin"],
-  type?: Type,
-  copyOf?: Node,
+  type: Type,
+  origin: Origin,
+  scope: Scope,
+  copies: Array<Node> = [],
 ): Array<Binding> {
   return kidsOf(node, "pattern").flatMap((pattern) =>
-    patternNames(pattern).map((name) => ({
-      name,
-      type: pattern.kind === "NamePattern" ? type : undefined,
-      origin,
-      copyOf,
-    })),
+    namesIn(pattern, type, scope).map((named) => ({ ...named, origin, copies })),
   );
 }
 
-function testBindings(node: Node | undefined): Array<Binding> {
+function taken(value: Node | undefined, scope: Scope): boolean {
+  return value !== undefined && copiesIn(value, scope).length === 0;
+}
+
+function testBindings(node: Node | undefined, scope: Scope): Array<Binding> {
   if (node === undefined || node.kind === "Closure" || node.kind === "Block") {
     return [];
   }
 
-  return node.kind === "Is" ? patternBindings(node, "is") : node.kids.flatMap(testBindings);
+  if (node.kind !== "Is") {
+    return node.kids.flatMap((child) => testBindings(child, scope));
+  }
+
+  const value = kid(node, "value");
+
+  return patternBindings(node, typeOf(value, scope), taken(value, scope) ? "own" : "is", scope);
 }
 
-const paramOrigin = new Map<string, Binding["origin"]>([
-  ["mut", "own"],
-  ["move", "own"],
-]);
-
-function paramBindings(node: Node): Array<Binding> {
+function paramBindings(node: Node, scope: Scope): Array<Binding> {
   return kidsOf(node, "param").map((param) => ({
     name: param.text,
-    type: readType(kid(param, "type")),
-    origin: paramOrigin.get(param.access) ?? "read",
-    copyOf: undefined,
+    type: readType(scope.knowledge, scope.home, kid(param, "type")),
+    origin: param.access === "view" ? "read" : "own",
+    copies: [],
   }));
 }
 
-const resultRoles = new Map([
-  ["Block", ["tail"]],
-  ["Let", ["body"]],
-  ["LetPat", ["body"]],
-  ["Defer", ["body"]],
-  ["If", ["then", "else"]],
-  ["Match", ["arm"]],
-  ["Try", ["body", "arm"]],
-  ["Arm", ["body"]],
-  ["Default", ["operand", "fallback"]],
-]);
-
-function results(node: Node): Array<Node> {
-  const roles = resultRoles.get(node.kind);
-
-  return roles === undefined
-    ? [node]
-    : node.kids.filter((child) => roles.includes(child.role)).flatMap(results);
-}
-
-function hasIndex(node: Node): boolean {
-  const base = kid(node, "base");
-
-  return node.kind === "Index" || (base !== undefined && hasIndex(base));
-}
-
-function hiddenCopy(value: Node, scope: Scope, always: boolean): Node | undefined {
-  return results(value).find((result) => {
-    const root = rootOf(result);
-    const origin = root === undefined ? undefined : find(scope, root.text)?.origin;
-
-    return origin === "own" && (always || hasIndex(result) || resultRoles.has(value.kind));
-  });
-}
-
-function loopBindings(knowledge: Knowledge, node: Node, scope: Scope): Array<Binding> {
+function loopBindings(node: Node, scope: Scope): Array<Binding> {
   const source = kid(node, "source");
-  const written = readType(kid(node, "type"));
+  const written = kid(node, "type");
+  const sourceType = typeOf(source, scope);
 
-  const type =
-    kid(node, "to") === undefined
-      ? elementType(typeOf(knowledge, source, scope))
-      : { name: "integer", args: [] };
+  const own =
+    source?.access !== "view" || (kid(node, "to") === undefined && source.kind === "Move");
 
-  return patternBindings(node, source?.access === "mut" ? "own" : "read", written ?? type);
+  const type = kid(node, "to") === undefined ? elementType(sourceType) : sourceType;
+
+  return patternBindings(
+    node,
+    written === undefined ? type : readType(scope.knowledge, scope.home, written),
+    own ? "own" : "read",
+    scope,
+  );
 }
 
-function bindingsFor(knowledge: Knowledge, node: Node, child: Node, scope: Scope): Array<Binding> {
+function written(node: Node, scope: Scope): Type {
+  const type = kid(node, "type");
+
+  return type === undefined
+    ? typeOf(kid(node, "value"), scope)
+    : readType(scope.knowledge, scope.home, type);
+}
+
+function bindingsFor(node: Node, child: Node, scope: Scope): Array<Binding> {
   const value = kid(node, "value");
 
   switch (node.kind) {
@@ -145,57 +175,94 @@ function bindingsFor(knowledge: Knowledge, node: Node, child: Node, scope: Scope
     case "Test":
     case "Layer":
     case "Closure":
-      return paramBindings(node);
-    case "Let":
-      return child.role === "body" && value !== undefined
-        ? [
-            {
-              name: node.text,
-              type: readType(kid(node, "type")) ?? typeOf(knowledge, value, scope),
-              origin: "own",
-              copyOf: hiddenCopy(value, scope, false),
-            },
-          ]
-        : [];
-    case "LetPat":
-      return child.role === "body" && value !== undefined
-        ? patternBindings(node, "own", undefined, hiddenCopy(value, scope, true))
-        : [];
+      return child.role === "param" ? [] : paramBindings(node, scope);
+    case "Let": {
+      if (child.role !== "body" || value === undefined) {
+        return [];
+      }
+
+      const copies = copiesIn(value, scope);
+
+      return [
+        {
+          name: node.text,
+          type: written(node, scope),
+          origin: copies.length === 0 ? "own" : "copy",
+          copies,
+        },
+      ];
+    }
+
+    case "LetPat": {
+      if (child.role !== "body" || value === undefined) {
+        return [];
+      }
+
+      const copies = copiesIn(value, scope);
+
+      return patternBindings(
+        node,
+        written(node, scope),
+        copies.length === 0 ? "own" : "copy",
+        scope,
+        copies,
+      );
+    }
+
     case "For":
     case "Comprehension":
-      return child.role === "body" || child.role === "guard"
-        ? loopBindings(knowledge, node, scope)
-        : [];
-    case "Arm":
-      return child.role === "pattern" ? [] : patternBindings(node, "read");
+      return child.role === "body" || child.role === "guard" ? loopBindings(node, scope) : [];
     case "Loop":
       return child.role === "body"
-        ? kidsOf(node, "state").map((state) => ({
-            name: state.text,
-            type: readType(kid(state, "type")) ?? typeOf(knowledge, kid(state, "value"), scope),
-            origin: "own",
-            copyOf: undefined,
-          }))
+        ? kidsOf(node, "state").map((state) => {
+            const start = kid(state, "value");
+            const copies = start === undefined ? [] : copiesIn(start, scope);
+
+            return {
+              name: state.text,
+              type: written(state, scope),
+              origin: copies.length === 0 ? "own" : "copy",
+              copies,
+            };
+          })
         : [];
     case "If":
-      return child.role === "then" ? testBindings(kid(node, "condition")) : [];
+      return child.role === "then" ? testBindings(kid(node, "condition"), scope) : [];
     case "While":
-      return child.role === "body" ? testBindings(kid(node, "condition")) : [];
+      return child.role === "body" ? testBindings(kid(node, "condition"), scope) : [];
     case "Binary":
-      return child.role === "right" ? testBindings(kid(node, "left")) : [];
+      return child.role === "right" ? testBindings(kid(node, "left"), scope) : [];
     default:
       return [];
   }
 }
 
-export function scopeOf(knowledge: Knowledge, node: Node, child: Node, scope: Scope): Scope {
-  return bind(scope, bindingsFor(knowledge, node, child, scope));
+function armBindings(match: Node, arm: Node, scope: Scope): Array<Binding> {
+  const value = kid(match, "value");
+  const origin = match.kind === "Match" && !taken(value, scope) ? "read" : "own";
+  const type = match.kind === "Match" ? typeOf(value, scope) : unknown;
+
+  return patternBindings(arm, type, origin, scope);
 }
 
-export function walk(knowledge: Knowledge, node: Node, scope: Scope, visit: Visit): void {
+export function scopeOf(node: Node, child: Node, scope: Scope): Scope {
+  if (child.kind === "Arm") {
+    return bind(scope, armBindings(node, child, scope));
+  }
+
+  if (node.kind === "Arm") {
+    return child.role === "body" ? bind(scope, testBindings(kid(node, "guard"), scope)) : scope;
+  }
+
+  return bind(scope, bindingsFor(node, child, scope));
+}
+
+export function walk(node: Node, scope: Scope, visit: Visit): void {
   visit(node, scope);
 
   for (const child of node.kids) {
-    walk(knowledge, child, scopeOf(knowledge, node, child, scope), visit);
+    walk(child, scopeOf(node, child, scope), visit);
   }
 }
+
+export { lookUp, scalar };

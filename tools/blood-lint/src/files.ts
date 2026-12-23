@@ -1,5 +1,5 @@
 import { readdir, readFile, stat } from "node:fs/promises";
-import { basename, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
 import { CouldNotRun } from "../../exit.ts";
 import type { Source } from "./lint.ts";
@@ -24,8 +24,16 @@ async function listFiles(path: string): Promise<Array<string>> {
     entries.map(async (entry) => {
       const inside = join(path, entry.name);
 
+      if (skipped.has(entry.name)) {
+        return [];
+      }
+
+      if (entry.isSymbolicLink()) {
+        throw new CouldNotRun(`${inside} is a link, and the lint does not follow links`);
+      }
+
       if (entry.isDirectory()) {
-        return skipped.has(entry.name) ? [] : listFiles(inside);
+        return listFiles(inside);
       }
 
       return entry.name.endsWith(".blood") ? [inside] : [];
@@ -35,15 +43,20 @@ async function listFiles(path: string): Promise<Array<string>> {
   return files.flat();
 }
 
-function isInside(folder: string, file: string): boolean {
-  return !relative(folder, file).startsWith("..");
+function packageOf(file: string, packages: Set<string>): string | undefined {
+  for (let folder = dirname(file); folder !== dirname(folder); folder = dirname(folder)) {
+    if (packages.has(folder)) {
+      return folder;
+    }
+  }
+
+  return undefined;
 }
 
 export async function readSources(
   paths: Array<string>,
   hosts: Array<string>,
 ): Promise<Array<Source>> {
-  const hostFolders = hosts.map((host) => resolve(host));
   const listed = await Promise.all(paths.map((path) => listFiles(resolve(path))));
   const files = [...new Set(listed.flat())].toSorted();
 
@@ -51,10 +64,16 @@ export async function readSources(
     throw new CouldNotRun(`there is no Blood file in ${paths.join(", ")}`);
   }
 
-  for (const host of hostFolders) {
-    if (!files.includes(join(host, "package.blood"))) {
+  const packages = new Set(
+    files.flatMap((file) => (basename(file) === "package.blood" ? [dirname(file)] : [])),
+  );
+
+  const hostPackages = new Set(hosts.map((host) => resolve(host)));
+
+  for (const host of hostPackages) {
+    if (!packages.has(host)) {
       throw new CouldNotRun(
-        `the host folder ${relative(process.cwd(), host)} has no package.blood`,
+        `the host package ${relative(process.cwd(), host)} has no package.blood`,
       );
     }
   }
@@ -65,7 +84,7 @@ export async function readSources(
       bytes: await readFile(file),
       kind: manifests.has(basename(file)) ? ("manifest" as const) : ("source" as const),
       core:
-        basename(file) !== "workspace.blood" && !hostFolders.some((host) => isInside(host, file)),
+        basename(file) !== "workspace.blood" && !hostPackages.has(packageOf(file, packages) ?? ""),
     })),
   );
 }

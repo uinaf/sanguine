@@ -307,6 +307,11 @@ pub struct Change {
 
 /// Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds
 /// anything in it.
+/// 
+/// Its items are its changes and the fields of the objects that it creates. By the size formula in
+/// model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above
+/// max_size, so it could never be saved. The client's own codec refuses to write it. The client then
+/// tells the person that the change is too large and never adds it to the open edits.
 @derive(Eq, Show)
 pub struct Edit {
     pub client_id: str
@@ -462,8 +467,9 @@ pub struct Dropped {
     pub unknown: Vec<u8> = []
 }
 
-/// All open edits of one tab, to show and not to settle. Its size limit is the limit on unsaved work
-/// in one tab: a client refuses a new local edit that would not fit here any more, and says so.
+/// All open edits of one tab, to show and not to settle. Its size limit and the item limit of
+/// CoreInput are the limits on unsaved work in one tab: a client refuses a new local edit that would
+/// not fit here any more, and says so.
 @derive(Eq, Show)
 pub struct ShowOpenEdits {
     pub proposals: Vec<Proposal>
@@ -500,6 +506,14 @@ pub enum CoreInputKind {
 
 /// The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
 /// is refused alone, and the encoded entries.
+/// 
+/// Its items are the proposals and everything that counts for the edits in them, or the entries to
+/// load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
+/// this.
+/// 
+/// Reading an input takes at most three times its bytes and 1 KiB for each item, so any input
+/// takes less than 196 MiB. For a load, that holds only while the core frees each entry before it
+/// reads the next one. All entries of a full load at once can need more than 4 GiB.
 @derive(Eq, Show)
 pub struct CoreInput {
     pub kind: CoreInputKind
@@ -698,18 +712,18 @@ pub struct ServerMessage {
 }
 
 priv fn read_nothing(data: [u8], mut r: schema.wire.Reader, end: u64) -> Nothing fails { schema.wire.ReadRefused } {
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
         match key {
             _ => {
                 r.skip(data, key, 0, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    Nothing { unknown: move unknown_ }
+    Nothing { unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_nothing(m: Nothing, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -719,7 +733,7 @@ priv fn write_nothing(m: Nothing, mut w: schema.wire.Writer) fails { schema.wire
 priv fn read_value(data: [u8], mut r: schema.wire.Reader, end: u64) -> Value fails { schema.wire.ReadRefused } {
     let kind_: ValueKind = .Unknown
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -752,11 +766,11 @@ priv fn read_value(data: [u8], mut r: schema.wire.Reader, end: u64) -> Value fai
             }
             _ => {
                 r.skip(data, key, 62, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    Value { kind: move kind_, unknown: move unknown_ }
+    Value { kind: move kind_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_value(m: Value, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -786,7 +800,7 @@ priv fn write_value(m: Value, mut w: schema.wire.Writer) fails { schema.wire.Wri
 priv fn read_author(data: [u8], mut r: schema.wire.Reader, end: u64) -> Author fails { schema.wire.ReadRefused } {
     let id_: str = ""
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -798,12 +812,12 @@ priv fn read_author(data: [u8], mut r: schema.wire.Reader, end: u64) -> Author f
             }
             _ => {
                 r.skip(data, key, 2, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    Author { id: move id_, unknown: move unknown_ }
+    Author { id: move id_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_author(m: Author, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -815,7 +829,7 @@ priv fn read_field(data: [u8], mut r: schema.wire.Reader, end: u64) -> Field fai
     let name_: str = ""
     let value_: Option<Value> = .None
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -833,13 +847,13 @@ priv fn read_field(data: [u8], mut r: schema.wire.Reader, end: u64) -> Field fai
             }
             _ => {
                 r.skip(data, key, 6, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
     let .Some(value_) = move value_ else { fail schema.wire.missing(end) }
-    Field { name: move name_, value: move value_, unknown: move unknown_ }
+    Field { name: move name_, value: move value_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_field(m: Field, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -855,7 +869,7 @@ priv fn read_stored_field(data: [u8], mut r: schema.wire.Reader, end: u64) -> St
     let value_: Option<Value> = .None
     let writer_: Option<Author> = .None
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -879,14 +893,14 @@ priv fn read_stored_field(data: [u8], mut r: schema.wire.Reader, end: u64) -> St
             }
             _ => {
                 r.skip(data, key, 14, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
     let .Some(value_) = move value_ else { fail schema.wire.missing(end) }
     let .Some(writer_) = move writer_ else { fail schema.wire.missing(end) }
-    StoredField { name: move name_, value: move value_, writer: move writer_, unknown: move unknown_ }
+    StoredField { name: move name_, value: move value_, writer: move writer_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_stored_field(m: StoredField, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -905,7 +919,7 @@ priv fn read_canvas_object(data: [u8], mut r: schema.wire.Reader, end: u64) -> C
     let type_: str = ""
     let fields_: Vec<StoredField> = []
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -921,25 +935,25 @@ priv fn read_canvas_object(data: [u8], mut r: schema.wire.Reader, end: u64) -> C
                 type_ = move value
             }
             26 => {
-                schema.wire.room(fields_.len(), 4096, start)?
+                r.room(fields_.len(), 1015, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_stored_field(data, mut r, stop)?
                 fields_.push(move value)
             }
             _ => {
                 r.skip(data, key, 14, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 6, end)?
-    CanvasObject { id: move id_, type: move type_, fields: move fields_, unknown: move unknown_ }
+    CanvasObject { id: move id_, type: move type_, fields: move fields_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_canvas_object(m: CanvasObject, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 14, "CanvasObject.unknown")?
     let count_fields = m.fields.len()
-    schema.wire.few(count_fields, 4096, "CanvasObject.fields")?
+    w.count(count_fields, 1015, "CanvasObject.fields")?
     for index in 0..count_fields {
         let before = w.used()
         write_stored_field(m.fields[count_fields - 1 - index], mut w)?
@@ -954,7 +968,7 @@ priv fn read_create(data: [u8], mut r: schema.wire.Reader, end: u64) -> Create f
     let type_: str = ""
     let fields_: Vec<Field> = []
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -970,25 +984,25 @@ priv fn read_create(data: [u8], mut r: schema.wire.Reader, end: u64) -> Create f
                 type_ = move value
             }
             26 => {
-                schema.wire.room(fields_.len(), 4096, start)?
+                r.room(fields_.len(), 1015, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_field(data, mut r, stop)?
                 fields_.push(move value)
             }
             _ => {
                 r.skip(data, key, 14, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 6, end)?
-    Create { object_id: move object_id_, type: move type_, fields: move fields_, unknown: move unknown_ }
+    Create { object_id: move object_id_, type: move type_, fields: move fields_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_create(m: Create, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 14, "Create.unknown")?
     let count_fields = m.fields.len()
-    schema.wire.few(count_fields, 4096, "Create.fields")?
+    w.count(count_fields, 1015, "Create.fields")?
     for index in 0..count_fields {
         let before = w.used()
         write_field(m.fields[count_fields - 1 - index], mut w)?
@@ -1002,7 +1016,7 @@ priv fn read_set_field(data: [u8], mut r: schema.wire.Reader, end: u64) -> SetFi
     let object_id_: str = ""
     let field_: Option<Field> = .None
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1020,13 +1034,13 @@ priv fn read_set_field(data: [u8], mut r: schema.wire.Reader, end: u64) -> SetFi
             }
             _ => {
                 r.skip(data, key, 6, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
     let .Some(field_) = move field_ else { fail schema.wire.missing(end) }
-    SetField { object_id: move object_id_, field: move field_, unknown: move unknown_ }
+    SetField { object_id: move object_id_, field: move field_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_set_field(m: SetField, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1040,7 +1054,7 @@ priv fn write_set_field(m: SetField, mut w: schema.wire.Writer) fails { schema.w
 priv fn read_delete(data: [u8], mut r: schema.wire.Reader, end: u64) -> Delete fails { schema.wire.ReadRefused } {
     let object_id_: str = ""
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1052,12 +1066,12 @@ priv fn read_delete(data: [u8], mut r: schema.wire.Reader, end: u64) -> Delete f
             }
             _ => {
                 r.skip(data, key, 2, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    Delete { object_id: move object_id_, unknown: move unknown_ }
+    Delete { object_id: move object_id_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_delete(m: Delete, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1068,7 +1082,7 @@ priv fn write_delete(m: Delete, mut w: schema.wire.Writer) fails { schema.wire.W
 priv fn read_change(data: [u8], mut r: schema.wire.Reader, end: u64) -> Change fails { schema.wire.ReadRefused } {
     let kind_: ChangeKind = .Unknown
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1093,11 +1107,11 @@ priv fn read_change(data: [u8], mut r: schema.wire.Reader, end: u64) -> Change f
             }
             _ => {
                 r.skip(data, key, 14, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    Change { kind: move kind_, unknown: move unknown_ }
+    Change { kind: move kind_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_change(m: Change, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1123,12 +1137,13 @@ priv fn write_change(m: Change, mut w: schema.wire.Writer) fails { schema.wire.W
 }
 
 priv fn read_edit(data: [u8], mut r: schema.wire.Reader, end: u64) -> Edit fails { schema.wire.ReadRefused } {
+    let kept = r.hold(4075)
     let client_id_: str = ""
     let number_: u64 = 0
     let digest_: Vec<u8> = []
     let changes_: Vec<Change> = []
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1149,25 +1164,27 @@ priv fn read_edit(data: [u8], mut r: schema.wire.Reader, end: u64) -> Edit fails
                 digest_ = move value
             }
             34 => {
-                schema.wire.room(changes_.len(), 10000, start)?
+                r.room(changes_.len(), 4060, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_change(data, mut r, stop)?
                 changes_.push(move value)
             }
             _ => {
                 r.skip(data, key, 30, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 14, end)?
-    Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, unknown: move unknown_ }
+    r.release(kept)
+    Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_edit(m: Edit, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    let kept = w.hold(4075, "Edit")
     w.unknown(m.unknown, 30, "Edit.unknown")?
     let count_changes = m.changes.len()
-    schema.wire.few(count_changes, 10000, "Edit.changes")?
+    w.count(count_changes, 4060, "Edit.changes")?
     for index in 0..count_changes {
         let before = w.used()
         write_change(m.changes[count_changes - 1 - index], mut w)?
@@ -1176,39 +1193,44 @@ priv fn write_edit(m: Edit, mut w: schema.wire.Writer) fails { schema.wire.Write
     w.bytes(26, m.digest, 32, 32, "Edit.digest")?
     w.unsigned(16, m.number, 1, 9007199254740991, "Edit.number")?
     w.text(10, m.client_id, 1, 64, "Edit.client_id")?
+    w.release(move kept)
 }
 
 priv fn read_edit_content(data: [u8], mut r: schema.wire.Reader, end: u64) -> EditContent fails { schema.wire.ReadRefused } {
+    let kept = r.hold(4075)
     let changes_: Vec<Change> = []
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
         match key {
             10 => {
-                schema.wire.room(changes_.len(), 10000, start)?
+                r.room(changes_.len(), 4060, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_change(data, mut r, stop)?
                 changes_.push(move value)
             }
             _ => {
                 r.skip(data, key, 2, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    EditContent { changes: move changes_, unknown: move unknown_ }
+    r.release(kept)
+    EditContent { changes: move changes_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_edit_content(m: EditContent, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    let kept = w.hold(4075, "EditContent")
     w.unknown(m.unknown, 2, "EditContent.unknown")?
     let count_changes = m.changes.len()
-    schema.wire.few(count_changes, 10000, "EditContent.changes")?
+    w.count(count_changes, 4060, "EditContent.changes")?
     for index in 0..count_changes {
         let before = w.used()
         write_change(m.changes[count_changes - 1 - index], mut w)?
         w.message(10, before)?
     }
+    w.release(move kept)
 }
 
 priv fn read_field_set(data: [u8], mut r: schema.wire.Reader, end: u64) -> FieldSet fails { schema.wire.ReadRefused } {
@@ -1217,7 +1239,7 @@ priv fn read_field_set(data: [u8], mut r: schema.wire.Reader, end: u64) -> Field
     let replaced_: Option<Value> = .None
     let replaced_writer_: Option<Author> = .None
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1247,14 +1269,14 @@ priv fn read_field_set(data: [u8], mut r: schema.wire.Reader, end: u64) -> Field
             }
             _ => {
                 r.skip(data, key, 30, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
     let .Some(field_) = move field_ else { fail schema.wire.missing(end) }
     let .Some(replaced_) = move replaced_ else { fail schema.wire.missing(end) }
-    FieldSet { object_id: move object_id_, field: move field_, replaced: move replaced_, replaced_writer: move replaced_writer_, unknown: move unknown_ }
+    FieldSet { object_id: move object_id_, field: move field_, replaced: move replaced_, replaced_writer: move replaced_writer_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_field_set(m: FieldSet, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1276,7 +1298,7 @@ priv fn write_field_set(m: FieldSet, mut w: schema.wire.Writer) fails { schema.w
 priv fn read_deleted(data: [u8], mut r: schema.wire.Reader, end: u64) -> Deleted fails { schema.wire.ReadRefused } {
     let object_: Option<CanvasObject> = .None
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1289,12 +1311,12 @@ priv fn read_deleted(data: [u8], mut r: schema.wire.Reader, end: u64) -> Deleted
             }
             _ => {
                 r.skip(data, key, 2, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     let .Some(object_) = move object_ else { fail schema.wire.missing(end) }
-    Deleted { object: move object_, unknown: move unknown_ }
+    Deleted { object: move object_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_deleted(m: Deleted, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1307,7 +1329,7 @@ priv fn write_deleted(m: Deleted, mut w: schema.wire.Writer) fails { schema.wire
 priv fn read_stored_change(data: [u8], mut r: schema.wire.Reader, end: u64) -> StoredChange fails { schema.wire.ReadRefused } {
     let kind_: StoredChangeKind = .Unknown
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1332,11 +1354,11 @@ priv fn read_stored_change(data: [u8], mut r: schema.wire.Reader, end: u64) -> S
             }
             _ => {
                 r.skip(data, key, 14, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    StoredChange { kind: move kind_, unknown: move unknown_ }
+    StoredChange { kind: move kind_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_stored_change(m: StoredChange, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1362,6 +1384,7 @@ priv fn write_stored_change(m: StoredChange, mut w: schema.wire.Writer) fails { 
 }
 
 priv fn read_entry(data: [u8], mut r: schema.wire.Reader, end: u64) -> Entry fails { schema.wire.ReadRefused } {
+    let kept = r.hold(4075)
     let format_: u32 = 0
     let author_: Option<Author> = .None
     let client_id_: str = ""
@@ -1369,7 +1392,7 @@ priv fn read_entry(data: [u8], mut r: schema.wire.Reader, end: u64) -> Entry fai
     let digest_: Vec<u8> = []
     let changes_: Vec<StoredChange> = []
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1401,26 +1424,28 @@ priv fn read_entry(data: [u8], mut r: schema.wire.Reader, end: u64) -> Entry fai
                 digest_ = move value
             }
             50 => {
-                schema.wire.room(changes_.len(), 10000, start)?
+                r.room(changes_.len(), 4060, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_stored_change(data, mut r, stop)?
                 changes_.push(move value)
             }
             _ => {
                 r.skip(data, key, 126, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 58, end)?
     let .Some(author_) = move author_ else { fail schema.wire.missing(end) }
-    Entry { format: move format_, author: move author_, client_id: move client_id_, edit_number: move edit_number_, digest: move digest_, changes: move changes_, unknown: move unknown_ }
+    r.release(kept)
+    Entry { format: move format_, author: move author_, client_id: move client_id_, edit_number: move edit_number_, digest: move digest_, changes: move changes_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_entry(m: Entry, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    let kept = w.hold(4075, "Entry")
     w.unknown(m.unknown, 126, "Entry.unknown")?
     let count_changes = m.changes.len()
-    schema.wire.few(count_changes, 10000, "Entry.changes")?
+    w.count(count_changes, 4060, "Entry.changes")?
     for index in 0..count_changes {
         let before = w.used()
         write_stored_change(m.changes[count_changes - 1 - index], mut w)?
@@ -1433,13 +1458,14 @@ priv fn write_entry(m: Entry, mut w: schema.wire.Writer) fails { schema.wire.Wri
     write_author(m.author, mut w)?
     w.message(18, before_author)?
     w.unsigned(8, m.format.to_u64(), 1, 4294967295, "Entry.format")?
+    w.release(move kept)
 }
 
 priv fn read_entries(data: [u8], mut r: schema.wire.Reader, end: u64) -> Entries fails { schema.wire.ReadRefused } {
     let after_: u64 = 0
     let entries_: Vec<Vec<u8>> = []
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1450,25 +1476,25 @@ priv fn read_entries(data: [u8], mut r: schema.wire.Reader, end: u64) -> Entries
                 after_ = move value
             }
             18 => {
-                schema.wire.room(entries_.len(), 10000, start)?
+                r.room(entries_.len(), 10000, start)?
                 let value = r.bytes(data, end, 1, 8388608)?
                 entries_.push(move value)
             }
             _ => {
                 r.skip(data, key, 6, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.counted(after_, entries_.len(), end)?
-    Entries { after: move after_, entries: move entries_, unknown: move unknown_ }
+    Entries { after: move after_, entries: move entries_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_entries(m: Entries, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     schema.wire.followed(m.after, m.entries.len(), "Entries.entries")?
     w.unknown(m.unknown, 6, "Entries.unknown")?
     let count_entries = m.entries.len()
-    schema.wire.few(count_entries, 10000, "Entries.entries")?
+    w.count(count_entries, 10000, "Entries.entries")?
     for index in 0..count_entries {
         w.bytes(18, m.entries[count_entries - 1 - index], 1, 8388608, "Entries.entries")?
     }
@@ -1480,7 +1506,7 @@ priv fn write_entries(m: Entries, mut w: schema.wire.Writer) fails { schema.wire
 priv fn read_saved(data: [u8], mut r: schema.wire.Reader, end: u64) -> Saved fails { schema.wire.ReadRefused } {
     let position_: u64 = 0
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1492,12 +1518,12 @@ priv fn read_saved(data: [u8], mut r: schema.wire.Reader, end: u64) -> Saved fai
             }
             _ => {
                 r.skip(data, key, 2, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    Saved { position: move position_, unknown: move unknown_ }
+    Saved { position: move position_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_saved(m: Saved, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1506,18 +1532,18 @@ priv fn write_saved(m: Saved, mut w: schema.wire.Writer) fails { schema.wire.Wri
 }
 
 priv fn read_forgotten(data: [u8], mut r: schema.wire.Reader, end: u64) -> Forgotten fails { schema.wire.ReadRefused } {
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
         match key {
             _ => {
                 r.skip(data, key, 0, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    Forgotten { unknown: move unknown_ }
+    Forgotten { unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_forgotten(m: Forgotten, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1527,7 +1553,7 @@ priv fn write_forgotten(m: Forgotten, mut w: schema.wire.Writer) fails { schema.
 priv fn read_refused(data: [u8], mut r: schema.wire.Reader, end: u64) -> Refused fails { schema.wire.ReadRefused } {
     let reason_: RefusalReason = RefusalReason.from_number(0)
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1540,12 +1566,12 @@ priv fn read_refused(data: [u8], mut r: schema.wire.Reader, end: u64) -> Refused
             }
             _ => {
                 r.skip(data, key, 2, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    Refused { reason: move reason_, unknown: move unknown_ }
+    Refused { reason: move reason_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_refused(m: Refused, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1559,7 +1585,7 @@ priv fn read_answer(data: [u8], mut r: schema.wire.Reader, end: u64) -> Answer f
     let edit_number_: u64 = 0
     let outcome_: AnswerOutcome = .Unknown
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1594,12 +1620,12 @@ priv fn read_answer(data: [u8], mut r: schema.wire.Reader, end: u64) -> Answer f
             }
             _ => {
                 r.skip(data, key, 62, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 6, end)?
-    Answer { client_id: move client_id_, edit_number: move edit_number_, outcome: move outcome_, unknown: move unknown_ }
+    Answer { client_id: move client_id_, edit_number: move edit_number_, outcome: move outcome_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_answer(m: Answer, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1631,7 +1657,7 @@ priv fn read_proposal(data: [u8], mut r: schema.wire.Reader, end: u64) -> Propos
     let oldest_open_edit_: u64 = 0
     let edit_: Option<Edit> = .None
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1655,14 +1681,14 @@ priv fn read_proposal(data: [u8], mut r: schema.wire.Reader, end: u64) -> Propos
             }
             _ => {
                 r.skip(data, key, 14, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 4, end)?
     let .Some(author_) = move author_ else { fail schema.wire.missing(end) }
     let .Some(edit_) = move edit_ else { fail schema.wire.missing(end) }
-    Proposal { author: move author_, oldest_open_edit: move oldest_open_edit_, edit: move edit_, unknown: move unknown_ }
+    Proposal { author: move author_, oldest_open_edit: move oldest_open_edit_, edit: move edit_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_proposal(m: Proposal, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1680,30 +1706,30 @@ priv fn write_proposal(m: Proposal, mut w: schema.wire.Writer) fails { schema.wi
 
 priv fn read_decide(data: [u8], mut r: schema.wire.Reader, end: u64) -> Decide fails { schema.wire.ReadRefused } {
     let proposals_: Vec<Proposal> = []
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
         match key {
             10 => {
-                schema.wire.room(proposals_.len(), 256, start)?
+                r.room(proposals_.len(), 256, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_proposal(data, mut r, stop)?
                 proposals_.push(move value)
             }
             _ => {
                 r.skip(data, key, 2, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    Decide { proposals: move proposals_, unknown: move unknown_ }
+    Decide { proposals: move proposals_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_decide(m: Decide, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 2, "Decide.unknown")?
     let count_proposals = m.proposals.len()
-    schema.wire.few(count_proposals, 256, "Decide.proposals")?
+    w.count(count_proposals, 256, "Decide.proposals")?
     for index in 0..count_proposals {
         let before = w.used()
         write_proposal(m.proposals[count_proposals - 1 - index], mut w)?
@@ -1714,7 +1740,7 @@ priv fn write_decide(m: Decide, mut w: schema.wire.Writer) fails { schema.wire.W
 priv fn read_stored(data: [u8], mut r: schema.wire.Reader, end: u64) -> Stored fails { schema.wire.ReadRefused } {
     let head_: u64 = 0
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1726,12 +1752,12 @@ priv fn read_stored(data: [u8], mut r: schema.wire.Reader, end: u64) -> Stored f
             }
             _ => {
                 r.skip(data, key, 2, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    Stored { head: move head_, unknown: move unknown_ }
+    Stored { head: move head_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_stored(m: Stored, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1743,7 +1769,7 @@ priv fn read_dropped(data: [u8], mut r: schema.wire.Reader, end: u64) -> Dropped
     let head_: u64 = 0
     let reason_: DropReason = DropReason.from_number(0)
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1761,12 +1787,12 @@ priv fn read_dropped(data: [u8], mut r: schema.wire.Reader, end: u64) -> Dropped
             }
             _ => {
                 r.skip(data, key, 6, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 6, end)?
-    Dropped { head: move head_, reason: move reason_, unknown: move unknown_ }
+    Dropped { head: move head_, reason: move reason_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_dropped(m: Dropped, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1778,30 +1804,30 @@ priv fn write_dropped(m: Dropped, mut w: schema.wire.Writer) fails { schema.wire
 
 priv fn read_show_open_edits(data: [u8], mut r: schema.wire.Reader, end: u64) -> ShowOpenEdits fails { schema.wire.ReadRefused } {
     let proposals_: Vec<Proposal> = []
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
         match key {
             10 => {
-                schema.wire.room(proposals_.len(), 100000, start)?
+                r.room(proposals_.len(), 100000, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_proposal(data, mut r, stop)?
                 proposals_.push(move value)
             }
             _ => {
                 r.skip(data, key, 2, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    ShowOpenEdits { proposals: move proposals_, unknown: move unknown_ }
+    ShowOpenEdits { proposals: move proposals_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_show_open_edits(m: ShowOpenEdits, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 2, "ShowOpenEdits.unknown")?
     let count_proposals = m.proposals.len()
-    schema.wire.few(count_proposals, 100000, "ShowOpenEdits.proposals")?
+    w.count(count_proposals, 100000, "ShowOpenEdits.proposals")?
     for index in 0..count_proposals {
         let before = w.used()
         write_proposal(m.proposals[count_proposals - 1 - index], mut w)?
@@ -1813,7 +1839,7 @@ priv fn read_read(data: [u8], mut r: schema.wire.Reader, end: u64) -> Read fails
     let copy_: StateCopy = StateCopy.from_number(0)
     let page_: u32 = 0
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1831,12 +1857,12 @@ priv fn read_read(data: [u8], mut r: schema.wire.Reader, end: u64) -> Read fails
             }
             _ => {
                 r.skip(data, key, 6, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    Read { copy: move copy_, page: move page_, unknown: move unknown_ }
+    Read { copy: move copy_, page: move page_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_read(m: Read, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1849,9 +1875,10 @@ priv fn write_read(m: Read, mut w: schema.wire.Writer) fails { schema.wire.Write
 }
 
 priv fn read_core_input(data: [u8], mut r: schema.wire.Reader, end: u64) -> CoreInput fails { schema.wire.ReadRefused } {
+    let kept = r.hold(100000)
     let kind_: CoreInputKind = .Unknown
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1894,14 +1921,16 @@ priv fn read_core_input(data: [u8], mut r: schema.wire.Reader, end: u64) -> Core
             }
             _ => {
                 r.skip(data, key, 126, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    CoreInput { kind: move kind_, unknown: move unknown_ }
+    r.release(kept)
+    CoreInput { kind: move kind_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_core_input(m: CoreInput, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    let kept = w.hold(100000, "CoreInput")
     w.unknown(m.unknown, 126, "CoreInput.unknown")?
     match m.kind {
         .Load(value) => {
@@ -1938,21 +1967,22 @@ priv fn write_core_input(m: CoreInput, mut w: schema.wire.Writer) fails { schema
         }
         .Unknown => ()
     }
+    w.release(move kept)
 }
 
 priv fn read_done(data: [u8], mut r: schema.wire.Reader, end: u64) -> Done fails { schema.wire.ReadRefused } {
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
         match key {
             _ => {
                 r.skip(data, key, 0, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    Done { unknown: move unknown_ }
+    Done { unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_done(m: Done, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -1963,7 +1993,7 @@ priv fn read_batch(data: [u8], mut r: schema.wire.Reader, end: u64) -> Batch fai
     let expected_head_: u64 = 0
     let entries_: Vec<Vec<u8>> = []
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -1974,25 +2004,25 @@ priv fn read_batch(data: [u8], mut r: schema.wire.Reader, end: u64) -> Batch fai
                 expected_head_ = move value
             }
             18 => {
-                schema.wire.room(entries_.len(), 256, start)?
+                r.room(entries_.len(), 256, start)?
                 let value = r.bytes(data, end, 1, 8388608)?
                 entries_.push(move value)
             }
             _ => {
                 r.skip(data, key, 6, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.counted(expected_head_, entries_.len(), end)?
-    Batch { expected_head: move expected_head_, entries: move entries_, unknown: move unknown_ }
+    Batch { expected_head: move expected_head_, entries: move entries_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_batch(m: Batch, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     schema.wire.followed(m.expected_head, m.entries.len(), "Batch.entries")?
     w.unknown(m.unknown, 6, "Batch.unknown")?
     let count_entries = m.entries.len()
-    schema.wire.few(count_entries, 256, "Batch.entries")?
+    w.count(count_entries, 256, "Batch.entries")?
     for index in 0..count_entries {
         w.bytes(18, m.entries[count_entries - 1 - index], 1, 8388608, "Batch.entries")?
     }
@@ -2005,13 +2035,13 @@ priv fn read_released(data: [u8], mut r: schema.wire.Reader, end: u64) -> Releas
     let answers_: Vec<Answer> = []
     let to_send_: Option<Entries> = .None
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
         match key {
             10 => {
-                schema.wire.room(answers_.len(), 256, start)?
+                r.room(answers_.len(), 256, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_answer(data, mut r, stop)?
                 answers_.push(move value)
@@ -2024,11 +2054,11 @@ priv fn read_released(data: [u8], mut r: schema.wire.Reader, end: u64) -> Releas
             }
             _ => {
                 r.skip(data, key, 6, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    Released { answers: move answers_, to_send: move to_send_, unknown: move unknown_ }
+    Released { answers: move answers_, to_send: move to_send_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_released(m: Released, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -2039,7 +2069,7 @@ priv fn write_released(m: Released, mut w: schema.wire.Writer) fails { schema.wi
         w.message(18, before)?
     }
     let count_answers = m.answers.len()
-    schema.wire.few(count_answers, 256, "Released.answers")?
+    w.count(count_answers, 256, "Released.answers")?
     for index in 0..count_answers {
         let before = w.used()
         write_answer(m.answers[count_answers - 1 - index], mut w)?
@@ -2052,7 +2082,7 @@ priv fn read_settled_number(data: [u8], mut r: schema.wire.Reader, end: u64) -> 
     let digest_: Vec<u8> = []
     let outcome_: SettledNumberOutcome = .Unknown
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -2081,12 +2111,12 @@ priv fn read_settled_number(data: [u8], mut r: schema.wire.Reader, end: u64) -> 
             }
             _ => {
                 r.skip(data, key, 30, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 6, end)?
-    SettledNumber { number: move number_, digest: move digest_, outcome: move outcome_, unknown: move unknown_ }
+    SettledNumber { number: move number_, digest: move digest_, outcome: move outcome_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_settled_number(m: SettledNumber, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -2113,7 +2143,7 @@ priv fn read_client_record(data: [u8], mut r: schema.wire.Reader, end: u64) -> C
     let floor_: u64 = 0
     let settled_: Vec<SettledNumber> = []
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -2129,25 +2159,25 @@ priv fn read_client_record(data: [u8], mut r: schema.wire.Reader, end: u64) -> C
                 floor_ = move value
             }
             26 => {
-                schema.wire.room(settled_.len(), 1000000, start)?
+                r.room(settled_.len(), 1000000, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_settled_number(data, mut r, stop)?
                 settled_.push(move value)
             }
             _ => {
                 r.skip(data, key, 14, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 6, end)?
-    ClientRecord { client_id: move client_id_, floor: move floor_, settled: move settled_, unknown: move unknown_ }
+    ClientRecord { client_id: move client_id_, floor: move floor_, settled: move settled_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_client_record(m: ClientRecord, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 14, "ClientRecord.unknown")?
     let count_settled = m.settled.len()
-    schema.wire.few(count_settled, 1000000, "ClientRecord.settled")?
+    w.count(count_settled, 1000000, "ClientRecord.settled")?
     for index in 0..count_settled {
         let before = w.used()
         write_settled_number(m.settled[count_settled - 1 - index], mut w)?
@@ -2164,7 +2194,7 @@ priv fn read_view(data: [u8], mut r: schema.wire.Reader, end: u64) -> View fails
     let clients_: Vec<ClientRecord> = []
     let more_: bool = false
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -2175,18 +2205,18 @@ priv fn read_view(data: [u8], mut r: schema.wire.Reader, end: u64) -> View fails
                 head_ = move value
             }
             18 => {
-                schema.wire.room(objects_.len(), 1000000, start)?
+                r.room(objects_.len(), 1000000, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_canvas_object(data, mut r, stop)?
                 objects_.push(move value)
             }
             26 => {
-                schema.wire.room(deleted_ids_.len(), 2000000, start)?
+                r.room(deleted_ids_.len(), 2000000, start)?
                 let value = r.text(data, end, 1, 64)?
                 deleted_ids_.push(move value)
             }
             34 => {
-                schema.wire.room(clients_.len(), 1000000, start)?
+                r.room(clients_.len(), 1000000, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_client_record(data, mut r, stop)?
                 clients_.push(move value)
@@ -2198,11 +2228,11 @@ priv fn read_view(data: [u8], mut r: schema.wire.Reader, end: u64) -> View fails
             }
             _ => {
                 r.skip(data, key, 62, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    View { head: move head_, objects: move objects_, deleted_ids: move deleted_ids_, clients: move clients_, more: move more_, unknown: move unknown_ }
+    View { head: move head_, objects: move objects_, deleted_ids: move deleted_ids_, clients: move clients_, more: move more_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_view(m: View, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -2211,19 +2241,19 @@ priv fn write_view(m: View, mut w: schema.wire.Writer) fails { schema.wire.Write
         w.flag(40, m.more)?
     }
     let count_clients = m.clients.len()
-    schema.wire.few(count_clients, 1000000, "View.clients")?
+    w.count(count_clients, 1000000, "View.clients")?
     for index in 0..count_clients {
         let before = w.used()
         write_client_record(m.clients[count_clients - 1 - index], mut w)?
         w.message(34, before)?
     }
     let count_deleted_ids = m.deleted_ids.len()
-    schema.wire.few(count_deleted_ids, 2000000, "View.deleted_ids")?
+    w.count(count_deleted_ids, 2000000, "View.deleted_ids")?
     for index in 0..count_deleted_ids {
         w.text(26, m.deleted_ids[count_deleted_ids - 1 - index], 1, 64, "View.deleted_ids")?
     }
     let count_objects = m.objects.len()
-    schema.wire.few(count_objects, 1000000, "View.objects")?
+    w.count(count_objects, 1000000, "View.objects")?
     for index in 0..count_objects {
         let before = w.used()
         write_canvas_object(m.objects[count_objects - 1 - index], mut w)?
@@ -2238,13 +2268,13 @@ priv fn read_shown(data: [u8], mut r: schema.wire.Reader, end: u64) -> Shown fai
     let objects_: Vec<CanvasObject> = []
     let more_: bool = false
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
         match key {
             10 => {
-                schema.wire.room(objects_.len(), 1000000, start)?
+                r.room(objects_.len(), 1000000, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_canvas_object(data, mut r, stop)?
                 objects_.push(move value)
@@ -2256,11 +2286,11 @@ priv fn read_shown(data: [u8], mut r: schema.wire.Reader, end: u64) -> Shown fai
             }
             _ => {
                 r.skip(data, key, 6, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    Shown { objects: move objects_, more: move more_, unknown: move unknown_ }
+    Shown { objects: move objects_, more: move more_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_shown(m: Shown, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -2269,7 +2299,7 @@ priv fn write_shown(m: Shown, mut w: schema.wire.Writer) fails { schema.wire.Wri
         w.flag(16, m.more)?
     }
     let count_objects = m.objects.len()
-    schema.wire.few(count_objects, 1000000, "Shown.objects")?
+    w.count(count_objects, 1000000, "Shown.objects")?
     for index in 0..count_objects {
         let before = w.used()
         write_canvas_object(m.objects[count_objects - 1 - index], mut w)?
@@ -2280,7 +2310,7 @@ priv fn write_shown(m: Shown, mut w: schema.wire.Writer) fails { schema.wire.Wri
 priv fn read_core_output(data: [u8], mut r: schema.wire.Reader, end: u64) -> CoreOutput fails { schema.wire.ReadRefused } {
     let kind_: CoreOutputKind = .Unknown
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -2323,11 +2353,11 @@ priv fn read_core_output(data: [u8], mut r: schema.wire.Reader, end: u64) -> Cor
             }
             _ => {
                 r.skip(data, key, 126, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    CoreOutput { kind: move kind_, unknown: move unknown_ }
+    CoreOutput { kind: move kind_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_core_output(m: CoreOutput, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -2376,7 +2406,7 @@ priv fn read_hello(data: [u8], mut r: schema.wire.Reader, end: u64) -> Hello fai
     let history_id_: str = ""
     let position_: u64 = 0
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -2403,12 +2433,12 @@ priv fn read_hello(data: [u8], mut r: schema.wire.Reader, end: u64) -> Hello fai
             }
             _ => {
                 r.skip(data, key, 30, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    Hello { protocol: move protocol_, client_id: move client_id_, history_id: move history_id_, position: move position_, unknown: move unknown_ }
+    Hello { protocol: move protocol_, client_id: move client_id_, history_id: move history_id_, position: move position_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_hello(m: Hello, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -2429,7 +2459,7 @@ priv fn read_drag_preview(data: [u8], mut r: schema.wire.Reader, end: u64) -> Dr
     let object_id_: str = ""
     let fields_: Vec<Field> = []
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -2440,25 +2470,25 @@ priv fn read_drag_preview(data: [u8], mut r: schema.wire.Reader, end: u64) -> Dr
                 object_id_ = move value
             }
             18 => {
-                schema.wire.room(fields_.len(), 4096, start)?
+                r.room(fields_.len(), 1015, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_field(data, mut r, stop)?
                 fields_.push(move value)
             }
             _ => {
                 r.skip(data, key, 6, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    DragPreview { object_id: move object_id_, fields: move fields_, unknown: move unknown_ }
+    DragPreview { object_id: move object_id_, fields: move fields_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_drag_preview(m: DragPreview, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 6, "DragPreview.unknown")?
     let count_fields = m.fields.len()
-    schema.wire.few(count_fields, 4096, "DragPreview.fields")?
+    w.count(count_fields, 1015, "DragPreview.fields")?
     for index in 0..count_fields {
         let before = w.used()
         write_field(m.fields[count_fields - 1 - index], mut w)?
@@ -2471,7 +2501,7 @@ priv fn read_client_message(data: [u8], mut r: schema.wire.Reader, end: u64) -> 
     let oldest_open_edit_: u64 = 0
     let kind_: ClientMessageKind = .Unknown
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -2501,12 +2531,12 @@ priv fn read_client_message(data: [u8], mut r: schema.wire.Reader, end: u64) -> 
             }
             _ => {
                 r.skip(data, key, 30, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    ClientMessage { oldest_open_edit: move oldest_open_edit_, kind: move kind_, unknown: move unknown_ }
+    ClientMessage { oldest_open_edit: move oldest_open_edit_, kind: move kind_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_client_message(m: ClientMessage, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -2540,7 +2570,7 @@ priv fn read_welcome(data: [u8], mut r: schema.wire.Reader, end: u64) -> Welcome
     let history_id_: str = ""
     let position_: u64 = 0
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -2568,13 +2598,13 @@ priv fn read_welcome(data: [u8], mut r: schema.wire.Reader, end: u64) -> Welcome
             }
             _ => {
                 r.skip(data, key, 30, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 12, end)?
     let .Some(you_) = move you_ else { fail schema.wire.missing(end) }
-    Welcome { you: move you_, client_id: move client_id_, history_id: move history_id_, position: move position_, unknown: move unknown_ }
+    Welcome { you: move you_, client_id: move client_id_, history_id: move history_id_, position: move position_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_welcome(m: Welcome, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -2594,7 +2624,7 @@ priv fn read_peer_drag(data: [u8], mut r: schema.wire.Reader, end: u64) -> PeerD
     let client_id_: str = ""
     let drag_: Option<DragPreview> = .None
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -2618,14 +2648,14 @@ priv fn read_peer_drag(data: [u8], mut r: schema.wire.Reader, end: u64) -> PeerD
             }
             _ => {
                 r.skip(data, key, 14, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 4, end)?
     let .Some(author_) = move author_ else { fail schema.wire.missing(end) }
     let .Some(drag_) = move drag_ else { fail schema.wire.missing(end) }
-    PeerDrag { author: move author_, client_id: move client_id_, drag: move drag_, unknown: move unknown_ }
+    PeerDrag { author: move author_, client_id: move client_id_, drag: move drag_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_peer_drag(m: PeerDrag, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -2642,7 +2672,7 @@ priv fn write_peer_drag(m: PeerDrag, mut w: schema.wire.Writer) fails { schema.w
 priv fn read_reconnect(data: [u8], mut r: schema.wire.Reader, end: u64) -> Reconnect fails { schema.wire.ReadRefused } {
     let reason_: ReconnectReason = ReconnectReason.from_number(0)
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -2655,12 +2685,12 @@ priv fn read_reconnect(data: [u8], mut r: schema.wire.Reader, end: u64) -> Recon
             }
             _ => {
                 r.skip(data, key, 2, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    Reconnect { reason: move reason_, unknown: move unknown_ }
+    Reconnect { reason: move reason_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_reconnect(m: Reconnect, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -2673,7 +2703,7 @@ priv fn read_compressed(data: [u8], mut r: schema.wire.Reader, end: u64) -> Comp
     let size_: u32 = 0
     let deflate_: Vec<u8> = []
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -2690,12 +2720,12 @@ priv fn read_compressed(data: [u8], mut r: schema.wire.Reader, end: u64) -> Comp
             }
             _ => {
                 r.skip(data, key, 6, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
     schema.wire.all_seen(seen, 6, end)?
-    Compressed { size: move size_, deflate: move deflate_, unknown: move unknown_ }
+    Compressed { size: move size_, deflate: move deflate_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_compressed(m: Compressed, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -2707,7 +2737,7 @@ priv fn write_compressed(m: Compressed, mut w: schema.wire.Writer) fails { schem
 priv fn read_server_message(data: [u8], mut r: schema.wire.Reader, end: u64) -> ServerMessage fails { schema.wire.ReadRefused } {
     let kind_: ServerMessageKind = .Unknown
     let seen: u32 = 0
-    let unknown_: Vec<u8> = []
+    let ranges: Vec<u64> = []
     while r.at < end {
         let start = r.at
         let key = r.key(data, end)?
@@ -2750,11 +2780,11 @@ priv fn read_server_message(data: [u8], mut r: schema.wire.Reader, end: u64) -> 
             }
             _ => {
                 r.skip(data, key, 126, start, end)?
-                unknown_.push_bytes(data[start..r.at])
+                schema.wire.keep(mut ranges, start, r.at)
             }
         }
     }
-    ServerMessage { kind: move kind_, unknown: move unknown_ }
+    ServerMessage { kind: move kind_, unknown: schema.wire.joined(data, ranges) }
 }
 
 priv fn write_server_message(m: ServerMessage, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -3461,86 +3491,100 @@ pub fn ServerMessage.has_unknown_kind(m: ServerMessage) -> bool {
     false
 }
 
+const EDIT_BYTES: u64 = 1048576
+
 pub fn Edit.encode(message: Edit) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(1048576, "Edit")
+    let w = schema.wire.Writer.new(EDIT_BYTES, "Edit")
     write_edit(message, mut w)?
     w.finish()
 }
 
 pub fn Edit.decode(data: [u8]) -> Edit fails { schema.wire.ReadRefused } {
-    let r = schema.wire.Reader.start(data, 1048576)?
+    let r = schema.wire.Reader.start(data, EDIT_BYTES)?
     let end = data.len()
     read_edit(data, mut r, end)?
 }
 
+const EDIT_CONTENT_BYTES: u64 = 1048576
+
 pub fn EditContent.encode(message: EditContent) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(1048576, "EditContent")
+    let w = schema.wire.Writer.new(EDIT_CONTENT_BYTES, "EditContent")
     write_edit_content(message, mut w)?
     w.finish()
 }
 
 pub fn EditContent.decode(data: [u8]) -> EditContent fails { schema.wire.ReadRefused } {
-    let r = schema.wire.Reader.start(data, 1048576)?
+    let r = schema.wire.Reader.start(data, EDIT_CONTENT_BYTES)?
     let end = data.len()
     read_edit_content(data, mut r, end)?
 }
 
+const ENTRY_BYTES: u64 = 8388608
+
 pub fn Entry.encode(message: Entry) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(8388608, "Entry")
+    let w = schema.wire.Writer.new(ENTRY_BYTES, "Entry")
     write_entry(message, mut w)?
     w.finish()
 }
 
 pub fn Entry.decode(data: [u8]) -> Entry fails { schema.wire.ReadRefused } {
-    let r = schema.wire.Reader.start(data, 8388608)?
+    let r = schema.wire.Reader.start(data, ENTRY_BYTES)?
     let end = data.len()
     read_entry(data, mut r, end)?
 }
 
+const CORE_INPUT_BYTES: u64 = 33555456
+
 pub fn CoreInput.encode(message: CoreInput) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(33555456, "CoreInput")
+    let w = schema.wire.Writer.new(CORE_INPUT_BYTES, "CoreInput")
     write_core_input(message, mut w)?
     w.finish()
 }
 
 pub fn CoreInput.decode(data: [u8]) -> CoreInput fails { schema.wire.ReadRefused } {
-    let r = schema.wire.Reader.start(data, 33555456)?
+    let r = schema.wire.Reader.start(data, CORE_INPUT_BYTES)?
     let end = data.len()
     read_core_input(data, mut r, end)?
 }
 
+const CORE_OUTPUT_BYTES: u64 = 301989888
+
 pub fn CoreOutput.encode(message: CoreOutput) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(301989888, "CoreOutput")
+    let w = schema.wire.Writer.new(CORE_OUTPUT_BYTES, "CoreOutput")
     write_core_output(message, mut w)?
     w.finish()
 }
 
 pub fn CoreOutput.decode(data: [u8]) -> CoreOutput fails { schema.wire.ReadRefused } {
-    let r = schema.wire.Reader.start(data, 301989888)?
+    let r = schema.wire.Reader.start(data, CORE_OUTPUT_BYTES)?
     let end = data.len()
     read_core_output(data, mut r, end)?
 }
 
+const CLIENT_MESSAGE_BYTES: u64 = 1052672
+
 pub fn ClientMessage.encode(message: ClientMessage) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(1052672, "ClientMessage")
+    let w = schema.wire.Writer.new(CLIENT_MESSAGE_BYTES, "ClientMessage")
     write_client_message(message, mut w)?
     w.finish()
 }
 
 pub fn ClientMessage.decode(data: [u8]) -> ClientMessage fails { schema.wire.ReadRefused } {
-    let r = schema.wire.Reader.start(data, 1052672)?
+    let r = schema.wire.Reader.start(data, CLIENT_MESSAGE_BYTES)?
     let end = data.len()
     read_client_message(data, mut r, end)?
 }
 
+const SERVER_MESSAGE_BYTES: u64 = 16777216
+
 pub fn ServerMessage.encode(message: ServerMessage) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(16777216, "ServerMessage")
+    let w = schema.wire.Writer.new(SERVER_MESSAGE_BYTES, "ServerMessage")
     write_server_message(message, mut w)?
     w.finish()
 }
 
 pub fn ServerMessage.decode(data: [u8]) -> ServerMessage fails { schema.wire.ReadRefused } {
-    let r = schema.wire.Reader.start(data, 16777216)?
+    let r = schema.wire.Reader.start(data, SERVER_MESSAGE_BYTES)?
     let end = data.len()
     read_server_message(data, mut r, end)?
 }

@@ -5,11 +5,12 @@ import { slotsOf } from "../src/layout.ts";
 import type { Field, FieldType, Message, Schema } from "../src/model.ts";
 import { camel } from "../src/names.ts";
 import type { CodecRefusal } from "../../../proto/gen/v1.ts";
-import { messageOf, type Plain } from "./values.ts";
+import { asItems, asPlain, messageOf, type Plain, type PlainValue } from "./values.ts";
+import { custom, function_ as callable, instance, is, object, parse } from "valibot";
 
 const file = resolve(import.meta.dirname, "../../../blood/dist/schemacheck.wasm");
 
-const reasons: readonly CodecRefusal[] = [
+const reasons: ReadonlyArray<CodecRefusal> = [
   "message_too_large",
   "cut_short",
   "bad_varint",
@@ -25,6 +26,22 @@ const reasons: readonly CodecRefusal[] = [
   "bad_text",
   "bad_unknown",
 ];
+
+const NO_HANDLE = 0xff_ff_ff_ff;
+
+const exported = <F>() => custom<F>((value) => is(callable(), value));
+
+const exportsSchema = object({
+  memory: instance(WebAssembly.Memory),
+  blood_alloc: exported<(size: number, align: number) => number>(),
+  blood_free: exported<(at: number, size: number) => void>(),
+  check_open: exported<() => bigint>(),
+  check_recode:
+    exported<(handle: bigint, root: number, mode: number, at: number, size: number) => number>(),
+  check_load: exported<(handle: bigint, keep: number, at: number, size: number) => number>(),
+  check_encode: exported<(handle: bigint, root: number, at: number, size: number) => number>(),
+  check_read: exported<(handle: bigint, at: number, size: number) => number>(),
+});
 
 export type Answer =
   | { readonly kind: "value"; readonly bytes: Uint8Array; readonly about: string }
@@ -48,6 +65,7 @@ const answerOf = (reply: Uint8Array): Answer => {
 
       return { kind: "value", bytes: reply.slice(5, end), about: text.decode(reply.slice(end)) };
     }
+
     case 1:
       return {
         kind: "unreadable",
@@ -63,6 +81,7 @@ const answerOf = (reply: Uint8Array): Answer => {
         field: field === undefined ? message : `${message}.${camel(field)}`,
       };
     }
+
     default:
       throw new Error("Blood gave no answer");
   }
@@ -74,6 +93,8 @@ export interface Blood {
   /** The same without the names. */
   readonly rewrite: (root: string, data: Uint8Array) => Answer;
   readonly read: (root: string, data: Uint8Array) => Answer;
+  /** Reads an input with entries, then each entry. Says how many it read. */
+  readonly load: (data: Uint8Array, keep: boolean) => number;
   readonly encode: (root: string, described: Uint8Array) => Answer;
   readonly memory: () => number;
 }
@@ -81,55 +102,51 @@ export interface Blood {
 export const loadBlood = async (schema: Schema): Promise<Blood> => {
   const names = schema.messages.filter(({ root }) => root !== undefined).map(({ name }) => name);
   assert.ok(existsSync(file), `${file} is missing. Run the build script of tools/schema first.`);
-  const { instance } = await WebAssembly.instantiate(readFileSync(file), {});
-  const { memory } = instance.exports;
-  assert.ok(memory instanceof WebAssembly.Memory);
-
-  const call = (name: string, ...args: readonly (number | bigint)[]): unknown => {
-    const found = instance.exports[name];
-    assert.ok(typeof found === "function", `no export ${name}`);
-
-    return Reflect.apply(found, undefined, args);
-  };
-  const handle = call("check_open");
-  assert.ok(typeof handle === "bigint");
+  const made = await WebAssembly.instantiate(readFileSync(file), {});
+  const wasm = parse(exportsSchema, { ...made.instance.exports });
+  const { memory } = wasm;
+  const handle = wasm.check_open();
 
   const withBuffer = <T>(size: number, work: (at: number) => T): T => {
-    const at = Number(call("blood_alloc", Math.max(size, 1), 16)) >>> 0;
+    const at = wasm.blood_alloc(Math.max(size, 1), 16) >>> 0;
     assert.notEqual(at, 0, `no room for ${size} bytes`);
 
     try {
       return work(at);
     } finally {
-      call("blood_free", at, Math.max(size, 1));
+      wasm.blood_free(at, Math.max(size, 1));
     }
   };
 
-  const ask = (
-    name: string,
-    root: string,
-    data: Uint8Array,
-    ...mode: readonly number[]
-  ): Answer => {
-    const size = withBuffer(data.length, (at) => {
-      new Uint8Array(memory.buffer).set(data, at);
-
-      return Number(call(name, handle, names.indexOf(root), ...mode, at, data.length)) >>> 0;
-    });
-    assert.notEqual(size, 0xffff_ffff, "Blood lost its session");
+  const reply = (size: number): Answer => {
+    assert.notEqual(size, NO_HANDLE, "Blood lost its session");
 
     return withBuffer(size, (at) => {
-      assert.equal(call("check_read", handle, at, size), size);
+      assert.equal(wasm.check_read(handle, at, size), size);
 
       return answerOf(new Uint8Array(memory.buffer).slice(at, at + size));
     });
   };
 
+  const give = (data: Uint8Array, work: (at: number, size: number) => number): number =>
+    withBuffer(data.length, (at) => {
+      new Uint8Array(memory.buffer).set(data, at);
+
+      return work(at, data.length) >>> 0;
+    });
+
+  const recode = (root: string, mode: number, data: Uint8Array): Answer =>
+    reply(give(data, (at, size) => wasm.check_recode(handle, names.indexOf(root), mode, at, size)));
+
   return {
-    recode: (root, data) => ask("check_recode", root, data, 2),
-    rewrite: (root, data) => ask("check_recode", root, data, 1),
-    read: (root, data) => ask("check_recode", root, data, 0),
-    encode: (root, described) => ask("check_encode", root, described),
+    recode: (root, data) => recode(root, 2, data),
+    rewrite: (root, data) => recode(root, 1, data),
+    read: (root, data) => recode(root, 0, data),
+    load: (data, keep) => give(data, (at, size) => wasm.check_load(handle, keep ? 1 : 0, at, size)),
+    encode: (root, described) =>
+      reply(
+        give(described, (at, size) => wasm.check_encode(handle, names.indexOf(root), at, size)),
+      ),
     memory: () => memory.buffer.byteLength,
   };
 };
@@ -137,25 +154,9 @@ export const loadBlood = async (schema: Schema): Promise<Blood> => {
 const isOptional = ({ type }: Field): boolean => type.kind === "message" && !type.required;
 const hex = (value: Uint8Array): string => Buffer.from(value).toString("hex");
 
-const asPlain = (value: unknown): Plain => {
-  assert.ok(typeof value === "object" && value !== null);
+const asBytes = (value: PlainValue): Uint8Array => parse(instance(Uint8Array), value);
 
-  return value as Plain;
-};
-
-const asList = (value: unknown): readonly unknown[] => {
-  assert.ok(Array.isArray(value));
-
-  return value;
-};
-
-const asBytes = (value: unknown): Uint8Array => {
-  assert.ok(value instanceof Uint8Array);
-
-  return value;
-};
-
-const nameValue = (schema: Schema, type: FieldType, value: unknown): string => {
+const nameValue = (schema: Schema, type: FieldType, value: PlainValue): string => {
   switch (type.kind) {
     case "flag":
       return value === true ? "f1" : "f0";
@@ -168,17 +169,17 @@ const nameValue = (schema: Schema, type: FieldType, value: unknown): string => {
     case "bytes":
       return `b${hex(asBytes(value))}`;
     case "message":
-      return nameFields(schema, messageOf(schema, type.name), value);
+      return nameFields(schema, messageOf(schema, type.name), asPlain(value));
   }
 };
 
 /** The value with the name of every field, as `describe` in Blood writes it. */
-export const nameFields = (schema: Schema, message: Message, value: unknown): string => {
-  const plain = asPlain(value);
+export const nameFields = (schema: Schema, message: Message, plain: Plain): string => {
   const parts = slotsOf(message).map((slot) => {
     if (slot.kind === "oneof") {
       const chosen = asPlain(plain[camel(slot.oneof.name)]);
       const member = slot.members.find(({ name }) => camel(name) === chosen["case"]);
+
       const shown =
         member === undefined
           ? "?"
@@ -191,14 +192,18 @@ export const nameFields = (schema: Schema, message: Message, value: unknown): st
     const found = plain[camel(field.name)];
 
     if (field.maxCount !== undefined) {
-      const items = asList(found).map((item) => `${nameValue(schema, field.type, item)},`);
+      const items = asItems(found).map((item) => `${nameValue(schema, field.type, item)},`);
 
       return `${field.name}=[${items.join("")}];`;
     }
-    if (isOptional(field) && found === undefined) return `${field.name}=-;`;
+
+    if (isOptional(field) && found === undefined) {
+      return `${field.name}=-;`;
+    }
 
     return `${field.name}=${nameValue(schema, field.type, found)};`;
   });
+
   const { unknown } = plain;
 
   return `{${parts.join("")}unknown=b${unknown === undefined ? "" : hex(asBytes(unknown))}}`;
@@ -218,7 +223,12 @@ const number64 = (value: number): Uint8Array => {
   return out;
 };
 
-const packValue = (schema: Schema, type: FieldType, value: unknown, out: Uint8Array[]): void => {
+const packValue = (
+  schema: Schema,
+  type: FieldType,
+  value: PlainValue,
+  out: Array<Uint8Array>,
+): void => {
   switch (type.kind) {
     case "flag":
       out.push(number32(value === true ? 1 : 0));
@@ -245,24 +255,26 @@ const packValue = (schema: Schema, type: FieldType, value: unknown, out: Uint8Ar
 
       return;
     case "message":
-      pack(schema, messageOf(schema, type.name), value, out);
+      pack(schema, messageOf(schema, type.name), asPlain(value), out);
   }
 };
 
-const packBytes = (value: Uint8Array, out: Uint8Array[]): void => {
+const packBytes = (value: Uint8Array, out: Array<Uint8Array>): void => {
   out.push(number32(value.length), value);
 };
 
-const pack = (schema: Schema, message: Message, value: unknown, out: Uint8Array[]): void => {
-  const plain = asPlain(value);
-
+const pack = (schema: Schema, message: Message, plain: Plain, out: Array<Uint8Array>): void => {
   for (const slot of slotsOf(message)) {
     if (slot.kind === "oneof") {
       const chosen = asPlain(plain[camel(slot.oneof.name)]);
       const index = slot.members.findIndex(({ name }) => camel(name) === chosen["case"]);
       const member = slot.members[index];
       out.push(number32(index + 1));
-      if (member !== undefined) packValue(schema, member.type, chosen["value"], out);
+
+      if (member !== undefined) {
+        packValue(schema, member.type, chosen["value"], out);
+      }
+
       continue;
     }
 
@@ -270,12 +282,18 @@ const pack = (schema: Schema, message: Message, value: unknown, out: Uint8Array[
     const found = plain[camel(field.name)];
 
     if (field.maxCount !== undefined) {
-      const items = asList(found);
+      const items = asItems(found);
       out.push(number32(items.length));
-      for (const item of items) packValue(schema, field.type, item, out);
+
+      for (const item of items) {
+        packValue(schema, field.type, item, out);
+      }
     } else if (isOptional(field)) {
       out.push(number32(found === undefined ? 0 : 1));
-      if (found !== undefined) packValue(schema, field.type, found, out);
+
+      if (found !== undefined) {
+        packValue(schema, field.type, found, out);
+      }
     } else {
       packValue(schema, field.type, found, out);
     }
@@ -285,9 +303,9 @@ const pack = (schema: Schema, message: Message, value: unknown, out: Uint8Array[
 };
 
 /** The value without keys and limits, as `take` in Blood reads it. */
-export const packed = (schema: Schema, message: Message, value: unknown): Uint8Array => {
-  const out: Uint8Array[] = [];
-  pack(schema, message, value, out);
+export const packed = (schema: Schema, message: Message, plain: Plain): Uint8Array => {
+  const out: Array<Uint8Array> = [];
+  pack(schema, message, plain, out);
 
   return Uint8Array.from(Buffer.concat(out));
 };

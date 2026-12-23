@@ -1,6 +1,6 @@
 Break: A settled number is lost between two pages
 Promise: no-edit-twice
-Rule: SPEC 8
+Rule: E4, SPEC 8
 Test: packages/core/test/copies.test.ts > a large copy comes in pages, whole and in order
 Message: to deeply equal [ 1, 2, 3, 4, 5, 6, 7, 8, 9, …(99991) ]
 

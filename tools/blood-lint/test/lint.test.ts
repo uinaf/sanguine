@@ -49,10 +49,14 @@ describe.each(rules)("$id", ({ id, issue }) => {
       expect([...new Set(report.findings.map(({ rule }) => rule))], name).toEqual([id]);
 
       if (issue !== undefined) {
-        expect(report.findings[0]?.message, name).toContain(
-          `https://github.com/anomalyco/blood/issues/${issue}`,
+        expect(report.findings[0]?.message, name).toMatch(
+          /See https:\/\/github\.com\/anomalyco\/blood\/issues\/\d+$/u,
         );
       }
+    }
+
+    if (issue !== undefined) {
+      expect(JSON.stringify(wrong)).toContain(`anomalyco/blood/issues/${issue}`);
     }
   });
 
@@ -75,7 +79,7 @@ test("names the line, the column and what to write instead", () => {
       column: 5,
       rule: "lost-update",
       message:
-        "The right side can change `c`, and this assignment then overwrites that change. Write `let step = ...` with the right side on its own line first, then `c.at += step`. See https://github.com/anomalyco/blood/issues/1215",
+        "This assignment can also change `c` on the way, and then one of the two changes is lost. Write `let step = ...` with the right side on its own line first, then assign `step`. See https://github.com/anomalyco/blood/issues/1215",
     },
   ]);
 });
@@ -112,4 +116,35 @@ test("a very long function is still read", () => {
 
   expect(unreadable).toEqual([]);
   expect(findings).toHaveLength(1);
+});
+
+test("the message for a picked copy names the original in each branch", () => {
+  const { findings } = check(readFileSync(join(examples, "element-copy/wrong/if.blood"), "utf8"));
+
+  expect(findings.map(({ message }) => message)).toEqual([
+    "`c` can be a silent copy of `a` or `b`, so `c.read()` can change only the copy. Write the change once in each branch, with the original name there: `a`, `b`. If you want a copy, write `.clone()`. If you want to take the value, write `move`. See https://github.com/anomalyco/blood/issues/2791",
+  ]);
+});
+
+const shiftText = "fn f(mut v: Vec<Spot>) { v.insert(0, Spot {}) }";
+
+test("a name means the declaration in its own namespace", () => {
+  const { findings } = check(
+    `namespace a\nstruct Spot {}\n${shiftText}\nnamespace b\n@derive(Copy)\nstruct Spot {}\n${shiftText}\n`,
+  );
+
+  expect(findings.map(({ line, rule }) => ({ line, rule }))).toEqual([
+    { line: 7, rule: "copy-shift" },
+  ]);
+});
+
+test("a name with two declarations is unknown, and the message says where they are", () => {
+  const { findings } = check(
+    `namespace a\nstruct Spot {}\n@derive(Copy)\nstruct Spot {}\n${shiftText}\n`,
+  );
+
+  expect(findings.map(({ rule }) => rule)).toEqual(["copy-shift"]);
+  expect(findings[0]?.message).toContain(
+    "`a.Spot` is declared at example.blood:2 and example.blood:3.",
+  );
 });

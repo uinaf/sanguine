@@ -2,12 +2,11 @@ import { slotsOf } from "../src/layout.ts";
 import type { Field, FieldType, Message, Schema } from "../src/model.ts";
 import { camel } from "../src/names.ts";
 import { below, pick, type Random } from "./random.ts";
-import { makeMessage, messageOf, type Plain } from "./values.ts";
+import { asItems, asPlain, makeMessage, messageOf, type Plain, type PlainValue } from "./values.ts";
 
-/** Breaks one thing. Says whether the message is now too long to break more. */
 type Spoiler = () => boolean | undefined;
 
-const spoiled = (type: FieldType, random: Random): readonly unknown[] => {
+const spoiled = (type: FieldType, random: Random): ReadonlyArray<PlainValue> => {
   switch (type.kind) {
     case "unsigned": {
       const widest = type.bits === 32 ? 2 ** 32 - 1 : 2 ** 53;
@@ -17,6 +16,7 @@ const spoiled = (type: FieldType, random: Random): readonly unknown[] => {
         ...(type.max < widest ? [type.max + 1] : []),
       ];
     }
+
     case "signed":
       return [2 ** 53, -(2 ** 53)];
     case "enum":
@@ -51,7 +51,7 @@ const collect = (
   message: Message,
   value: Plain,
   random: Random,
-  out: Spoiler[],
+  out: Array<Spoiler>,
 ): void => {
   const visit = (field: Field, holder: Plain, name: string): void => {
     for (const next of spoiled(field.type, random)) {
@@ -65,7 +65,7 @@ const collect = (
     const held = holder[name];
 
     if (field.type.kind === "message" && held !== undefined) {
-      collect(schema, messageOf(schema, field.type.name), held as Plain, random, out);
+      collect(schema, messageOf(schema, field.type.name), asPlain(held), random, out);
     }
   };
 
@@ -77,9 +77,13 @@ const collect = (
 
   for (const slot of slotsOf(message)) {
     if (slot.kind === "oneof") {
-      const chosen = value[camel(slot.oneof.name)] as Plain;
+      const chosen = asPlain(value[camel(slot.oneof.name)]);
       const member = slot.members.find(({ name }) => camel(name) === chosen["case"]);
-      if (member !== undefined) visit(member, chosen, "value");
+
+      if (member !== undefined) {
+        visit(member, chosen, "value");
+      }
+
       continue;
     }
 
@@ -91,21 +95,28 @@ const collect = (
       continue;
     }
 
-    const items = value[name] as unknown[];
-    const holder = { ...items } as Plain;
+    const items = asItems(value[name]);
     const { maxCount } = field;
 
-    for (const index of items.keys()) {
-      visit(field, holder, String(index));
+    if (field.type.kind === "message") {
+      const child = messageOf(schema, field.type.name);
+
+      for (const item of items) {
+        collect(schema, child, asPlain(item), random, out);
+      }
     }
 
     out.push(() => {
-      if (maxCount > 10_000) return false;
+      if (maxCount > 10_000) {
+        return false;
+      }
+
       const one = smallest(schema, field.type);
       value[name] = Array.from({ length: maxCount + 1 }, () => one);
 
       return true;
     });
+
     for (const spoil of spoiled(field.type, random)) {
       out.push(() => {
         value[name] = [...items, spoil];
@@ -116,7 +127,7 @@ const collect = (
   }
 };
 
-const smallest = (schema: Schema, type: FieldType): unknown => {
+export const smallest = (schema: Schema, type: FieldType): PlainValue => {
   switch (type.kind) {
     case "flag":
       return false;
@@ -154,9 +165,12 @@ export const spoiledMessage = (schema: Schema, message: Message, random: Random)
   const { value } = makeMessage(schema, message, random);
 
   for (let count = 1 + below(random, 3); count > 0; count -= 1) {
-    const spoilers: Spoiler[] = [];
+    const spoilers: Array<Spoiler> = [];
     collect(schema, message, value, random, spoilers);
-    if (spoilers[below(random, spoilers.length)]?.() === true) break;
+
+    if (spoilers[below(random, spoilers.length)]?.() === true) {
+      break;
+    }
   }
 
   return value;
