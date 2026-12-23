@@ -2,16 +2,18 @@ Break: New entries go only to the tab that wrote them
 Promise: same-canvas
 Rule: rules 1
 Test: lab/test/browser.test.ts > a move in one tab appears in the other
-Message: bob waited for {"card":"280 180","status":"Nothing to save"}, but saw {"card":"80 80"
+Message: what bob sees: expected { card: '80 80', status: 'Nothing to save' } to deeply equal { card: '280 180', status: 'Nothing to save' }
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -154,7 +154,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-     const live = [...connections].filter((connection) => connection.state === "live");
- 
-     for (const connection of live) {
--      for (const value of pieces) {
-+      for (const value of answers.some((each) => each.clientId === connection.client) ? pieces : []) {
-         send(connection, { case: "entries", value });
+@@ -169,7 +169,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        }
+     }
  
+-    sendEntries(connection, sent, log.length);
++    if (mine.length > 0) {
++      sendEntries(connection, sent, log.length);
++    }
+ 
+     for (const value of mine.filter(isSaved)) {
+       send(connection, { case: "answer", value });

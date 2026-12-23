@@ -2,11 +2,11 @@ Break: The server confirms before it stores, seen in the browser
 Promise: saved-stays-saved
 Rule: R2
 Test: lab/test/browser.test.ts > a tab says saved only when the file has the move
-Message: ann saw "Saved" with the card at
+Message: ann sees "Saved", so the file has the card: expected '80 80' to be '280 180'
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -203,6 +203,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -225,6 +225,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      const { expectedHead, entries } = output.value;
      const head = expectedHead + entries.length;
  
@@ -15,3 +15,11 @@ Message: ann saw "Saved" with the card at
      const outcome = await store(
        journal,
        {
+@@ -244,7 +246,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+ 
+     switch (outcome.tag) {
+       case "stored":
+-        releaseFrom(ask(core, { case: "stored", value: { head: outcome.head } }));
+         state = "serving";
+         break;
+       case "stepped down":

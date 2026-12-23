@@ -2,7 +2,7 @@ Break: The server starts with an empty file
 Promise: saved-stays-saved
 Rule: E11
 Test: lab/test/browser.test.ts > the card survives kill -9 and a restart
-Message: cat waited for {"card":"280 180","status":"Nothing to save"}, but saw {"card":"80 80"
+Message: what cat sees: expected { card: '80 80', status: 'Nothing to save' } to deeply equal { card: '280 180', status: 'Nothing to save' }
 
 --- a/lab/storage.ts
 +++ b/lab/storage.ts
