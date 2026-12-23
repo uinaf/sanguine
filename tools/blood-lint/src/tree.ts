@@ -89,12 +89,14 @@ export function dottedName(node: Node): string | undefined {
 
       return base === undefined ? undefined : dottedName(base);
     }
+
     case "Field": {
       const base = kid(node, "base");
       const before = base === undefined ? undefined : dottedName(base);
 
       return before === undefined ? undefined : `${before}.${node.text}`;
     }
+
     default:
       return undefined;
   }

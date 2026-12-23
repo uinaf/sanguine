@@ -105,7 +105,10 @@ export function checkCoreManifest(root: Node): Array<Problem> {
     });
   }
 
-  for (const given of [valueOf(manifest, "test_caps"), ...deps.map((dep) => valueOf(dep, "caps"))]) {
+  for (const given of [
+    valueOf(manifest, "test_caps"),
+    ...deps.map((dep) => valueOf(dep, "caps")),
+  ]) {
     if (given !== undefined && !isEmptyList(given)) {
       problems.push({
         at: given,

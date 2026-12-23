@@ -17,6 +17,11 @@ export default defineConfig({
         },
         dependsOn: setup,
       },
+      probe: {
+        command: "node probe/main.ts",
+        cache: false,
+        dependsOn: setup,
+      },
       verify: {
         command: "node src/main.ts ../../blood",
         cache: false,

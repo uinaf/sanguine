@@ -5,7 +5,7 @@ import { elementType, typeOf } from "./types.ts";
 export type Binding = {
   name: string;
   type: Type | undefined;
-  origin: "read" | "mut" | "own" | "is";
+  origin: "read" | "own" | "is";
   copyOf: Node | undefined;
 };
 
@@ -77,7 +77,7 @@ function testBindings(node: Node | undefined): Array<Binding> {
 }
 
 const paramOrigin = new Map<string, Binding["origin"]>([
-  ["mut", "mut"],
+  ["mut", "own"],
   ["move", "own"],
 ]);
 
@@ -121,22 +121,20 @@ function hiddenCopy(value: Node, scope: Scope, always: boolean): Node | undefine
     const root = rootOf(result);
     const origin = root === undefined ? undefined : find(scope, root.text)?.origin;
 
-    return (
-      origin === "mut" ||
-      (origin === "own" && (always || hasIndex(result) || resultRoles.has(value.kind)))
-    );
+    return origin === "own" && (always || hasIndex(result) || resultRoles.has(value.kind));
   });
 }
 
 function loopBindings(knowledge: Knowledge, node: Node, scope: Scope): Array<Binding> {
   const source = kid(node, "source");
   const written = readType(kid(node, "type"));
+
   const type =
     kid(node, "to") === undefined
       ? elementType(typeOf(knowledge, source, scope))
       : { name: "integer", args: [] };
 
-  return patternBindings(node, source?.access === "mut" ? "mut" : "read", written ?? type);
+  return patternBindings(node, source?.access === "mut" ? "own" : "read", written ?? type);
 }
 
 function bindingsFor(knowledge: Knowledge, node: Node, child: Node, scope: Scope): Array<Binding> {

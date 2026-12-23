@@ -30,6 +30,7 @@ function literalType(text: string): Type {
 
 function constructedType(knowledge: Knowledge, head: Node): Type | undefined {
   const parts = (dottedName(head) ?? "").split(".");
+
   const name = [parts.at(-1), parts.at(-2)].find(
     (part) => part !== undefined && knowledge.types.has(part),
   );
@@ -99,6 +100,7 @@ export function typeOf(
 
       return head === undefined ? undefined : constructedType(knowledge, head);
     }
+
     case "Call": {
       const name = dottedName(kid(node, "callee") ?? node);
 
@@ -106,6 +108,7 @@ export function typeOf(
         ? undefined
         : returnType(knowledge, name, "");
     }
+
     case "DotCall":
       return methodType(knowledge, node, scope);
     default:

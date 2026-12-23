@@ -19,6 +19,7 @@ async function listFiles(path: string): Promise<Array<string>> {
   }
 
   const entries = await readdir(path, { withFileTypes: true });
+
   const files = await Promise.all(
     entries.map(async (entry) => {
       const inside = join(path, entry.name);
@@ -52,7 +53,9 @@ export async function readSources(
 
   for (const core of coreFolders) {
     if (!files.includes(join(core, "package.blood"))) {
-      throw new CouldNotRun(`the core folder ${relative(process.cwd(), core)} has no package.blood`);
+      throw new CouldNotRun(
+        `the core folder ${relative(process.cwd(), core)} has no package.blood`,
+      );
     }
   }
 

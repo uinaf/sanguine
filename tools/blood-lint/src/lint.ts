@@ -95,7 +95,7 @@ export function lint(parser: Parser, std: Array<Node>, sources: Array<Source>): 
 
   const knowledge = learn([
     ...std,
-    ...trees.filter(({ source }) => source.kind === "source").map(({ root }) => root),
+    ...trees.flatMap(({ source, root }) => (source.kind === "source" ? [root] : [])),
   ]);
 
   return {

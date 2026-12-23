@@ -7,16 +7,18 @@ import type { Node } from "./tree.ts";
 
 const built = join(import.meta.dirname, "../dist");
 
+function readBuilt(name: string): Promise<Uint8Array<ArrayBuffer>> {
+  return readFile(join(built, name)).catch((error: unknown) => {
+    throw new CouldNotRun(
+      "the Blood parser is not built. Run: vp run @sanguine.build/blood-lint#build",
+      { cause: error },
+    );
+  });
+}
+
 export async function loadBuilt(): Promise<{ parser: Parser; std: Array<Node> }> {
-  const read = (name: string): Promise<Uint8Array<ArrayBuffer>> =>
-    readFile(join(built, name)).catch((error: unknown) => {
-      throw new CouldNotRun(
-        "the Blood parser is not built. Run: vp run @sanguine.build/blood-lint#build",
-        { cause: error },
-      );
-    });
-  const parser = await loadParser(await read("parser.wasm"));
-  const std = parser.source(await read("std.blood"));
+  const parser = await loadParser(await readBuilt("parser.wasm"));
+  const std = parser.source(await readBuilt("std.blood"));
 
   if (std.tag === "refused") {
     throw new CouldNotRun(`cannot read the signatures of std: ${std.reason}`);

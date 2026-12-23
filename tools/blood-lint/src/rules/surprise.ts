@@ -17,8 +17,10 @@ const endsWithNothing = new Set([
 
 function tailOf(node: Node, scope: Scope, context: Context): Node | undefined {
   const { knowledge } = context;
+
   const role = (...names: Array<string>): Array<Node> =>
     node.kids.filter((child) => names.includes(child.role));
+
   const firstOf = (nodes: Array<Node>): Node | undefined => {
     for (const next of nodes) {
       const found = tailOf(next, scope, context);
@@ -67,19 +69,23 @@ function tailOf(node: Node, scope: Scope, context: Context): Node | undefined {
 
       return valued ? node : undefined;
     }
+
     case "Call": {
       const name = dottedName(kid(node, "callee") ?? node);
 
       return name !== undefined && returnsNothing(knowledge, name, "") ? undefined : node;
     }
+
     case "DotCall": {
       const receiver = kid(node, "receiver");
+
       const owner =
         typeOf(knowledge, receiver, scope)?.name ??
         lastName((receiver === undefined ? undefined : dottedName(receiver)) ?? "");
 
       return returnsNothing(knowledge, node.text, owner) ? undefined : node;
     }
+
     default:
       return node;
   }
@@ -108,12 +114,13 @@ export const minusLiteral: Rule = {
   issue: 1740,
   check: (node, _scope, { show }) => {
     const receiver = kid(node, "receiver");
+    const number = receiver?.kind === "Lit" ? show(receiver) : "";
 
-    return node.kind === "DotCall" && receiver?.kind === "Lit" && receiver.text.startsWith("-")
+    return node.kind === "DotCall" && number.startsWith("-")
       ? [
           {
             at: node,
-            message: `Blood reads \`${show(node)}\` as \`(${receiver.text}).${node.text}(...)\`, not as minus the result. Give the number a name first, then call \`${node.text}\` on it.`,
+            message: `Blood applies the minus first: \`${show(node)}\` means \`(${number}).${node.text}(...)\`. Write \`(${number}).${node.text}(...)\` if you want that, or \`-(${number.slice(1).trim()}.${node.text}(...))\` if you want minus the result.`,
           },
         ]
       : [];

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "vite-plus/test";
 
 import { lint, type Report, type Source } from "../src/lint.ts";
 import { loadBuilt } from "../src/load.ts";
@@ -105,6 +105,7 @@ test("a method that no file declares counts as one that writes", () => {
 
 test("a very long function is still read", () => {
   const lines = Array.from({ length: 2000 }, (_, index) => `    let n${index} = ${index}`);
+
   const { findings, unreadable } = check(
     `namespace a\nfn f(mut c: C) {\n${lines.join("\n")}\n    c.at += c.mystery()\n}\n`,
   );

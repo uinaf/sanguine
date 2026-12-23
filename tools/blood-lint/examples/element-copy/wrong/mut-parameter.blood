@@ -13,15 +13,15 @@ fn step(mut at: u64) -> u64 {
     10
 }
 
-struct Reader { cursor: Cursor }
+struct Reader { all: Vec<Cursor> }
 
 fn advance(mut r: Reader) {
-    let c = r.cursor
+    let c = r.all[0]
     let _ = c.read()
 }
 
 pub fn case() -> u64 {
-    let r = Reader { cursor: Cursor { at: 0 } }
+    let r = Reader { all: [Cursor { at: 0 }] }
     advance(mut r)
-    r.cursor.at
+    r.all[0].at
 }

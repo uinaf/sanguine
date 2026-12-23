@@ -75,8 +75,10 @@ function learnFunction(knowledge: Knowledge, node: Node, trait: string | undefin
   const firstType = readType(first === undefined ? undefined : kid(first, "type"));
   const returns = kid(node, "return");
   const generics = new Set(kidsOf(node, "generic").map((generic) => generic.text));
+
   const mentionsGeneric = (type: Type): boolean =>
     generics.has(type.name) || type.name === "Self" || type.args.some(mentionsGeneric);
+
   const returned = readType(returns);
 
   let result: Method["returns"] = "unknown";

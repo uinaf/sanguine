@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -14,6 +15,7 @@ const source = {
   commit: "aca318dd3399d2e5fd63f1c4ac201eb34419c615",
   repository: "https://github.com/anomalyco/blood.git",
 };
+
 const folders = ["std", "compiler", "pkg"];
 
 const run = promisify(execFile);
@@ -23,15 +25,15 @@ const cache = join(cacheFolder(root), "blood-lint");
 
 async function fetchCompiler(): Promise<string> {
   const target = join(cache, source.commit);
-  const present = await readdir(cache).catch(() => []);
 
-  if (present.includes(source.commit)) {
+  if (existsSync(target)) {
     return target;
   }
 
   await mkdir(cache, { recursive: true });
 
   const scratch = await mkdtemp(join(cache, ".new-"));
+
   const git = (...args: Array<string>): Promise<{ stdout: string }> =>
     run("git", ["-C", scratch, ...args]);
 
@@ -101,6 +103,7 @@ async function bloodFiles(folder: string): Promise<Array<string>> {
 function signature(bytes: Uint8Array, item: Node): string {
   const text = (lo: number, hi: number): string =>
     new TextDecoder().decode(bytes.subarray(lo, hi)).trim();
+
   const body = item.kind === "Fn" ? kid(item, "body") : undefined;
 
   if (body === undefined) {

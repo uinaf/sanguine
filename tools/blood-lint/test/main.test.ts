@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { object, parse, string } from "valibot";
+import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 
 const main = join(import.meta.dirname, "../src/main.ts");
+const printed = object({ stdout: string(), stderr: string() });
 const run = promisify(execFile);
 let folder = "";
 
@@ -14,9 +16,7 @@ type Result = { code: number; output: string };
 
 async function lint(...args: Array<string>): Promise<Result> {
   const child = run("node", [main, ...args], { cwd: folder });
-  const { stdout, stderr } = await child.catch(
-    (error: { stdout: string; stderr: string }) => error,
-  );
+  const { stdout, stderr } = await child.catch((error: unknown) => parse(printed, error));
 
   return { code: child.child.exitCode ?? -1, output: stdout + stderr };
 }
