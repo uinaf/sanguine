@@ -24,7 +24,11 @@ Change this page first, then the core and the model.
 
 Two values are equal only when they have the same kind and the same content. Nothing, no, 0, empty text and empty bytes are five different values.
 
-The schema sets the limits on lengths, counts and number ranges. A message outside them never reaches the core. The core gives a correct answer for every message inside them and never traps on one.
+[The schema](https://github.com/uinaf/sanguine/issues/23) sets the limits on lengths, counts and number ranges. Input bytes that are not a message inside these limits give the fault `unreadable`. The core gives a correct answer for every message inside them and never traps on one.
+
+Client ids have at most 64 bytes and author ids at most 128. A digest has exactly 32 bytes. A group has at most 256 edits.
+
+**Unknown parts.** A newer client can send something that this core does not know: a kind of change, a kind of value, or a field of the message. The core can see that it is there, but not what it means. An object type or a field name is ordinary text. It is never unknown and always kept.
 
 Types and field names also have at least one byte. A missing writer is a missing part of the message, never an empty id.
 
@@ -62,7 +66,7 @@ There are five inputs. Each one gives one output. A core that trapped or stopped
 
 | Input | Carries |
 |---|---|
-| `load` | Entries in order, each with its position |
+| `load` | The position before the first entry, and entries in order. Their positions follow from it without gaps |
 | `decide` | A group of edits in order |
 | `stored` | The head that the group reaches |
 | `dropped` | The head that the group reaches, and what to tell the clients: `forget`, `unavailable` or `too_large` |
@@ -70,10 +74,10 @@ There are five inputs. Each one gives one output. A core that trapped or stopped
 
 | Output part | Meaning |
 |---|---|
-| To store | Entries for the journal. Nobody else may see them yet |
+| To store | The confirmed head, and the entries for the journal that follow it. Nobody else may see them yet |
 | Answers | Answers that may leave the server now |
-| To send | Entries that everyone may see now |
-| Fault | The host broke the order of calls, or the log is damaged |
+| To send | The head before the group, and its entries. Everyone may see them now |
+| Fault | The host broke the order of calls, or the input or the log is damaged |
 
 A part that this page does not mention for an input is empty.
 
@@ -84,11 +88,9 @@ Used to rebuild a room from the journal, and by every client and follower to app
 **Before it is sent:** the entries are stored. A server loads only into a new core, before its first `decide`.
 
 1. If a group is open, the fault is `batch_open`.
-2. Take the entries in order. For each one:
-   1. If its position is not the head plus 1, the fault is `wrong_position`.
-   2. If it does not fit (section 6), the fault is `bad_entry`.
-   3. Apply it (section 6).
-3. The decided and the confirmed copy become the result.
+2. If the position before the first entry is not the head, the fault is `wrong_position`, also when there are no entries.
+3. Take the entries in order. If one does not fit (section 6), the fault is `bad_entry`. Otherwise apply it (section 6).
+4. The decided and the confirmed copy become the result.
 
 The output is empty. Loading no entries is allowed. The decided and the confirmed copy then stay as they are.
 
@@ -153,6 +155,8 @@ Every other input that gives no fault ends the preview. After a `load`, the clie
 
 ### Faults
 
+Input bytes that are not a message of the schema give the fault `unreadable`, before anything else is looked at.
+
 A step with a fault changes nothing in the state. Its output has the fault and nothing else. A fault is never an answer to a client.
 
 ## 4. Decide one edit
@@ -165,10 +169,11 @@ Take these steps in order. The first one that gives an answer ends the work on t
    - Another digest: refuse with `number_reused`. This changes nothing, also not the floor.
 3. **Raise the floor.** From here on the edit is new.
 4. **Does it have changes?** If not, refuse with `no_changes`.
-5. **Is there a next position?** If the head is 2^53 - 1, refuse with `canvas_full`. At a million entries a second this takes 285 years, so no test reaches it.
-6. **Apply the changes** in order (section 5). If one of them is refused, refuse the whole edit with that reason. No change of this edit stays in the copy, and the head does not move.
-7. **Is the entry too large?** If its size (section 6) is above the entry limit, refuse the whole edit with `edit_too_large`, in the same way.
-8. **Save.** The head goes up by 1. The entry gets the new head as its position. The answer is saved, with that position.
+5. **Does this core know all of it?** If any part of the edit is unknown, refuse with `unknown_kind`: a kind of change, a kind of value, or a field anywhere in the edit as the client sent it. So nothing unknown is ever stored, and the size of an entry is always right.
+6. **Is there a next position?** If the head is 2^53 - 1, refuse with `canvas_full`. At a million entries a second this takes 285 years, so no test reaches it.
+7. **Apply the changes** in order (section 5). If one of them is refused, refuse the whole edit with that reason. No change of this edit stays in the copy, and the head does not move.
+8. **Is the entry too large?** If its size (section 6) is above the entry limit, refuse the whole edit with `edit_too_large`, in the same way.
+9. **Save.** The head goes up by 1. The entry gets the new head as its position. The answer is saved, with that position.
 
 **To raise the floor:** create the client's record if it does not exist. Take the smaller of the edit's oldest open number and the edit's own number. If it is above the floor, it becomes the floor, and every settled number below it is forgotten (E4). **Chosen here:** the edit's own number is the upper bound, because an edit that is being sent is still open.
 
@@ -176,7 +181,7 @@ Take these steps in order. The first one that gives an answer ends the work on t
 
 What the core remembers:
 
-- The answers of steps 4 to 8 settle the number, with the edit's digest.
+- The answers of steps 4 to 9 settle the number, with the edit's digest.
 - `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer.
 
 More about step 2:
@@ -205,16 +210,17 @@ Each change sees the result of the changes before it in the same edit.
 - **Set** writes the value and makes the author of the edit the writer. Setting the value that is already there is a normal change: it is saved, and the writer changes. The last change wins.
 - **Delete** removes the object and adds its id to the deleted ids. The id never comes back, whatever its type was. This also holds inside one edit: create, delete and create again is refused.
 
-The core does not check types, names or kinds of values yet. Any text of at least one byte is a valid type or name.
+The core does not check types, names or kinds of values yet. Any text inside the limits is a valid type or name.
 
 ## 6. Entries
 
 An entry stores results, never commands. It has:
 
-- the position, the author, the client id, the number and the digest
+- the author, the client id, the number and the digest
+- the format, which is 1 for everything on this page
 - one stored change for each change of the edit, in the same order. Two changes to the same field stay two stored changes
 
-It does not store the oldest open number.
+It does not store the oldest open number. Its position is not inside it either: it follows from the position before the first entry.
 
 | Stored change | Carries |
 |---|---|
@@ -226,7 +232,8 @@ For a field that nobody wrote, the replaced value is nothing and the writer is a
 
 **An entry fits** a copy when all of these are true:
 
-- It has at least one change.
+- Its format is 1.
+- It has at least one change, and no change or value of an unknown kind. An unknown field in it does not matter, because a new meaning gets a new format. **Chosen here.**
 - Its number is not below the client's floor, and it is not settled, neither as saved nor as refused.
 - Each stored change, in order, would be allowed by section 5. The size limits do not count here: a stored entry is a fact, also for a client with older limits.
 - Each replaced value and its writer, and each deleted object, is equal to what the copy holds at that moment.
@@ -252,7 +259,6 @@ The fixed amounts cover writers, the author, the client id, the digest and the e
 There are two limits: the object limit and the entry limit. A size equal to the limit is allowed. The schema file owns both numbers, and these must hold:
 
 - The entry limit is at least 1024 plus two times the object limit. Then an edit with one change to an object within the object limit is never refused with `edit_too_large`: a set holds at most the old and the new value. Every such object can be deleted. Only `load` can bring in a larger object, from a server with higher limits.
-- Author ids and client ids have at most 128 bytes, and digests at most 64.
 - An encoded entry is never longer than its size.
 - The limits on counts allow every object within the object limit in one entry, whole. A field costs at least 257, so an object can have up to the object limit divided by 257 fields, also when they came one by one.
 - A limit can go up in a later version, never down.
@@ -277,6 +283,7 @@ Every answer names its edit by client id and number (T3).
 |---|---|
 | `number_reused` | no |
 | `no_changes` | yes |
+| `unknown_kind` | yes |
 | `canvas_full` | yes |
 | `object_deleted` | yes |
 | `object_exists` | yes |
