@@ -1,5 +1,6 @@
 import { CoreTrapped } from "@sanguine.build/core";
 import type { Answer } from "@sanguine.build/journal";
+import { type CoreInputKind, decodeCoreInput } from "@sanguine.build/proto/v1";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import {
@@ -319,43 +320,123 @@ test("a room that lost its claim refuses nothing, and the next one knows what wa
   expect(here.batches).toHaveLength(1);
 });
 
-test("a core that traps loses no saved edit, and nobody hears refused", async () => {
-  let traps = 1;
-
-  const here = world({
+function worldWithTraps(isPoison: (input: CoreInputKind) => boolean): World {
+  return world({
     openCore: async () => {
       const core = await newCore();
 
       return {
-        step: (input) => {
-          const output = core.step(input);
+        step: (bytes) => {
+          const input = decodeCoreInput(bytes);
 
-          if (output.length > 200 && traps > 0) {
-            traps -= 1;
+          if (input.ok && isPoison(input.value.kind)) {
             throw new CoreTrapped("planted");
           }
 
-          return output;
+          return core.step(bytes);
         },
       };
     },
   });
+}
 
-  const ann = await joined(here, "A");
-  const long = edit("A2/x", "ann", [set("card", "t", "t".repeat(200))]);
+const decides = (kind: CoreInputKind, name: string): boolean =>
+  kind.case === "decide" &&
+  kind.value.proposals.some(({ edit: { clientId, number } }) => `${clientId}${number}` === name);
 
+test("an edit that traps the core is refused alone, and the room stops at most twice for it", async () => {
+  const here = worldWithTraps((kind) => decides(kind, "A2"));
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+  const stored = Promise.withResolvers<undefined>();
+  const poison = edit("A2/x", "ann", [set("card", "t", "poison")]);
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
   ann.edit(card);
-  await until(ann.heard, "A1 saved");
-  ann.edit(long);
-  await until(ann.heard, "reconnect");
-  expect(here.problems.map(({ message }) => message)).toEqual(['the room "canvas" stopped']);
+  await settle();
+  bot.edit(move);
+  ann.edit(poison);
+  stored.resolve(undefined);
+  await until(bot.heard, "reconnect");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved", "reconnect"]);
 
   const again = await joined(here, "A", { position: 1 });
 
+  again.edit(poison);
+  await until(again.heard, "reconnect");
+  expect(again.heard).toEqual(["welcome ann as A at 1", "reconnect"]);
+
+  const [last, other] = [
+    await joined(here, "A", { position: 1 }),
+    await joined(here, "B", { author: "bot", position: 1 }),
+  ];
+
+  last.edit(poison);
+  other.edit(move);
+  last.edit(poison);
+  last.edit(edit("A3/x", "ann", [set("card", "y", 1)]));
+  await until(last.heard, "A3 saved");
+  expect(last.heard.filter((line) => line.startsWith("A"))).toEqual([
+    "A2 refused trapped",
+    "A2 refused trapped",
+    "A3 saved",
+  ]);
+  expect(other.heard).toContain("B1 saved");
+  expect(here.problems).toHaveLength(2);
+});
+
+test("edits that trapped together are decided one at a time", async () => {
+  const here = worldWithTraps((kind) => kind.case === "decide" && kind.value.proposals.length > 1);
+  const ann = await joined(here, "A");
+
+  const edits = [
+    edit("A2/x", "ann", [set("card", "x", 1)]),
+    edit("A3/x", "ann", [set("card", "x", 2)]),
+  ];
+
+  ann.edit(card);
+
+  for (const each of edits) {
+    ann.edit(each);
+  }
+
+  await until(ann.heard, "reconnect");
+
+  const again = await joined(here, "A", { position: 1 });
+
+  for (const each of edits) {
+    again.edit(each);
+  }
+
+  await until(again.heard, "A3 saved");
+  expect(again.heard.filter((line) => line.startsWith("A"))).toEqual(["A2 saved", "A3 saved"]);
+  expect(here.problems).toHaveLength(1);
+});
+
+test("an edit that is stored is never refused, also when the core traps on it", async () => {
+  let poison: CoreInputKind["case"] | undefined = "stored";
+  const here = worldWithTraps((kind) => kind.case === poison);
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await until(ann.heard, "reconnect");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
+  poison = "decide";
+
+  const again = await joined(here, "A");
+
   again.edit(card);
-  again.edit(long);
-  await until(again.heard, "A2 saved");
-  expect(again.heard).toEqual(["welcome ann as A at 1", "A1 saved", "entry 2 is A2", "A2 saved"]);
+  await until(again.heard, "reconnect");
+  poison = undefined;
+
+  const last = await joined(here, "A", { position: 1 });
+
+  last.edit(card);
+  await until(last.heard, "A1 saved");
+  expect(last.heard).toEqual(["welcome ann as A at 1", "A1 saved"]);
 });
 
 test("the newest connection of a client counts, and the older one is closed", async () => {

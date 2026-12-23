@@ -9,12 +9,14 @@ import {
   type Hello,
   type Proposal,
   ReconnectReason,
+  RefusalReason,
   type Released,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
 import { type BatchState, type Clock, store } from "./commit.ts";
 import { fitsAlone, inPieces, takeGroup, type Waiting } from "./groups.ts";
+import { blame, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./commit.ts";
 
@@ -64,7 +66,7 @@ class Broken extends Error {
 }
 
 /** Claims first and reads second (O1). */
-export async function openRoom(canvas: string, host: Host): Promise<Room> {
+export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {
   const claim = await host.journal.claim(canvas);
   const reading = await host.journal.read(canvas, claim.history, 0);
 
@@ -83,12 +85,19 @@ export async function openRoom(canvas: string, host: Host): Promise<Room> {
     }
   }
 
-  return runRoom({ canvas, claim, core, log, host });
+  return runRoom({ canvas, claim, core, log, host, traps });
 }
 
-type Start = { canvas: string; claim: Claim; core: Core; log: Array<Uint8Array>; host: Host };
+type Start = {
+  canvas: string;
+  claim: Claim;
+  core: Core;
+  log: Array<Uint8Array>;
+  host: Host;
+  traps: Traps;
+};
 
-function runRoom({ canvas, claim, core, log, host }: Start): Room {
+function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const { journal, clients, newId, clock, report } = host;
   const connections = new Set<Connection>();
   const waiting: Array<Waiting> = [];
@@ -165,8 +174,25 @@ function runRoom({ canvas, claim, core, log, host }: Start): Room {
     release(output.value);
   }
 
+  function askToDecide(proposals: ReadonlyArray<Proposal>): CoreOutputKind {
+    const edits = proposals.map(({ edit }) => edit);
+
+    try {
+      const output = ask(core, { case: "decide", value: { proposals } });
+
+      for (const edit of edits) {
+        traps.alone.delete(nameOf(edit));
+      }
+
+      return output;
+    } catch (error) {
+      blame(traps, edits, log);
+      throw error;
+    }
+  }
+
   async function decide(proposals: ReadonlyArray<Proposal>): Promise<void> {
-    const output = ask(core, { case: "decide", value: { proposals } });
+    const output = askToDecide(proposals);
 
     if (output.case !== "toStore") {
       releaseFrom(output);
@@ -290,10 +316,15 @@ function runRoom({ canvas, claim, core, log, host }: Start): Room {
       connection.state === "live" &&
       kind.value.clientId === connection.client
     ) {
+      const { clientId, number } = kind.value;
       const proposal = { author: { id: connection.peer.author }, oldestOpenEdit, edit: kind.value };
 
-      if (fitsAlone(proposal)) {
-        waiting.push({ proposal, bytes });
+      if (traps.refused.has(nameOf(kind.value))) {
+        const outcome = { case: "refused", value: { reason: RefusalReason.trapped } } as const;
+
+        send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+      } else if (fitsAlone(proposal)) {
+        waiting.push({ proposal, bytes: traps.alone.has(nameOf(kind.value)) ? Infinity : bytes });
         void decideAll();
       } else {
         drop(connection);

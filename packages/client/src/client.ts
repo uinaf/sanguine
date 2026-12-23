@@ -317,7 +317,13 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   async function add(number: number, next: ReadonlyArray<OpenEdit>): Promise<void> {
     const before = edits;
 
-    preview(next);
+    try {
+      preview(next);
+    } catch (error) {
+      await startOver();
+      throw new Broken("the core does not take the edit", { cause: error });
+    }
+
     edits = next;
     nextNumber = number + 1;
     ends.delete(number);
@@ -389,10 +395,19 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       await take(now, message.value.kind);
     } catch (error) {
       report(new Broken("the tab starts again from the first entry", { cause: error }));
-      core = await openCore();
-      position = 0;
-      now.socket?.close();
-      hangUp(now);
+      await startOver();
+    }
+  }
+
+  async function startOver(): Promise<void> {
+    const last = connection;
+
+    core = await openCore();
+    position = 0;
+    last?.socket?.close();
+
+    if (last !== undefined) {
+      hangUp(last);
     }
   }
 

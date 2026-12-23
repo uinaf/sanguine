@@ -1,3 +1,4 @@
+import { CoreTrapped } from "@sanguine.build/core";
 import {
   type Answer,
   type ClientMessage,
@@ -65,7 +66,7 @@ function newDevice(kept?: Kept) {
   return device;
 }
 
-async function newTab(device = newDevice()) {
+async function newTab(device = newDevice(), openCore = newCore) {
   const clock = newClock();
   const lines: Array<Line> = [];
   const problems: Array<string> = [];
@@ -112,7 +113,7 @@ async function newTab(device = newDevice()) {
   };
 
   const tab: Tab = {
-    ...{ openCore: newCore, device, clock, connect },
+    ...{ openCore, device, clock, connect },
     digest: async (content) =>
       new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
     random: () => 0.5,
@@ -167,8 +168,8 @@ const entries = (after: number, ...list: ReadonlyArray<Uint8Array>): ServerMessa
   value: { after, entries: list },
 });
 
-async function liveTab(device = newDevice()) {
-  const tab = await newTab(device);
+async function liveTab(device = newDevice(), openCore = newCore) {
+  const tab = await newTab(device, openCore);
   const line = await tab.line(0);
 
   line.tell(welcome(1));
@@ -388,6 +389,42 @@ test("a gap or a message that makes no sense starts again from the first entry",
   again.tellBytes(new Uint8Array([255, 255]));
   await settle();
   expect(problems[1]).toContain("cannot be read");
+});
+
+test("an edit that traps the core is not taken, and the tab goes on with a new core", async () => {
+  let isPoison = false;
+
+  const { client, clock, server, line, shows } = await liveTab(newDevice(), async () => {
+    const core = await newCore();
+
+    return {
+      step: (input) => {
+        if (isPoison) {
+          throw new CoreTrapped("planted");
+        }
+
+        return core.step(input);
+      },
+    };
+  });
+
+  await client.change([set("card", "y", 1)]);
+  isPoison = true;
+  await expect(client.change([set("card", "x", 64)])).rejects.toThrow("does not take the edit");
+  isPoison = false;
+  expect(server.said).toHaveLength(2);
+  expect(server.isClosed).toBe(true);
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  expect(again.said[0]).toMatchObject({ kind: { value: { historyId: "", position: 0 } } });
+  again.tell(welcome(1));
+  again.tell(entries(0, card));
+  await vi.waitFor(() => {
+    expect(shows()).toEqual({ card: { x: 0, y: 1 } });
+  });
+  expect(await client.change([set("card", "x", 128)])).toBe(2);
 });
 
 test("an edit that the device cannot keep is not taken", async () => {

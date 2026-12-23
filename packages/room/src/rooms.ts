@@ -1,4 +1,5 @@
 import { type Host, openRoom, type Peer, type Room, type RoomState, type Seat } from "./room.ts";
+import { newTraps, type Traps } from "./traps.ts";
 
 export type { Clients, Clock, Host, Peer, Room, RoomState, Seat } from "./room.ts";
 
@@ -13,6 +14,7 @@ export interface Rooms {
 export function openRooms(host: Host): Rooms {
   const opening = new Map<string, Promise<Room>>();
   const open = new Map<string, Room>();
+  const traps = new Map<string, Traps>();
 
   function roomOf(canvas: string): Promise<Room> {
     const known = opening.get(canvas);
@@ -26,7 +28,11 @@ export function openRooms(host: Host): Rooms {
       open.delete(canvas);
     };
 
-    const next = openRoom(canvas, host).then((room) => {
+    const remembered = traps.get(canvas) ?? newTraps();
+
+    traps.set(canvas, remembered);
+
+    const next = openRoom(canvas, host, remembered).then((room) => {
       open.set(canvas, room);
       void room.ended.then(forget);
 
