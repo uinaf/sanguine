@@ -227,6 +227,40 @@ test("a group that is too large is decided again, one edit at a time", async () 
   expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(5);
 });
 
+test("a room that loses its claim halfway through a large group stops there", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+  const first = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    if (batch.expectedHead === 0) {
+      await first.promise;
+
+      return really(batch);
+    }
+
+    return batch.entries.length > 1
+      ? { tag: "failed", reason: "too_large" }
+      : { tag: "fenced", fence: 9 };
+  });
+  ann.edit(card);
+  await settle();
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 1)]));
+  ann.edit(edit("A3/x", "ann", [set("card", "x", 2)]));
+  first.resolve(undefined);
+
+  for (let round = 0; round < patience.attempts; round += 1) {
+    await settle();
+    here.clock.pass(patience.longestBetweenMs);
+  }
+
+  await until(ann.heard, "reconnect");
+  await settle();
+  expect(ann.heard.slice(1)).toEqual(["entry 1 is A1", "A1 saved", "reconnect"]);
+  expect(here.problems).toEqual([]);
+  expect(here.rooms.state("canvas")).toBe("closed");
+});
+
 test("a room that lost its claim refuses nothing, and the next one knows what was stored", async () => {
   const here = world();
   const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];

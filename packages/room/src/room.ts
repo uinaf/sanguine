@@ -205,10 +205,7 @@ function runRoom({ canvas, claim, core, log, host }: Start): Room {
       case "not stored":
         if (outcome.tooLarge && proposals.length > 1) {
           ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
-
-          for (const proposal of proposals) {
-            await decide([proposal]);
-          }
+          waiting.unshift(...proposals.map((proposal) => ({ proposal, bytes: Infinity })));
         } else {
           const reason =
             outcome.reason === "too_large" ? DropReason.tooLarge : DropReason.unavailable;
