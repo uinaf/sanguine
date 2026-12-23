@@ -239,15 +239,10 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     await lab.start();
     await play({ lab, opensTab });
   } catch (error) {
-    const problem = Error.isError(error) ? error.message : String(error);
     const kept = await keepEvidence().catch((failure: unknown) => `nowhere: ${String(failure)}`);
+    const failure = Error.isError(error) ? error : new Error(String(error));
 
-    const text = `${problem}\nWhat the tabs saw, sent and stored is in ${kept}`;
-
-    if (Error.isError(error) && error.name === "AssertionError") {
-      expect.fail(text);
-    }
-
-    throw new Error(text, { cause: error });
+    failure.message += `\nWhat the tabs saw, sent and stored is in ${kept}`;
+    throw failure;
   }
 }
