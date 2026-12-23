@@ -7,7 +7,7 @@ import { Fault } from "./messages.ts";
 import type { CanvasObject, SettledNumber } from "./messages.ts";
 import { entriesOf, Run } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
-import { same } from "./values.ts";
+import { findDifference, same } from "./values.ts";
 
 /** Section 9 of SPEC.md. */
 export const invariants = {
@@ -55,12 +55,11 @@ export const checkInvariants = (open: OpenCore, ops: readonly Op[]): Failure | n
   }
 };
 
-const broken = (step: Step, where: Invariant, expected: unknown, got: unknown): Failure => ({
-  step: step.op,
-  where,
-  expected,
-  got,
-});
+const broken = (step: Step, name: Invariant, expected: unknown, got: unknown): Failure => {
+  const found = findDifference(expected, got);
+  const where = found && found.path !== "" ? `${name}: ${found.path}` : name;
+  return { step: step.op, where, expected: found?.model, got: found?.core };
+};
 
 const play = (open: OpenCore, ops: readonly Op[]): Played => {
   const run = new Run<Core>(open);
@@ -226,7 +225,7 @@ const checkAgain = (open: OpenCore, steps: Played["steps"]): Failure | null => {
           decided: readView(core, "decided"),
           confirmed: readView(core, "confirmed"),
         }),
-        ...((look === "everything" || isLast) && { shown: readShown(core) }),
+        ...((look === "everything" || (look === "nothing" && isLast)) && { shown: readShown(core) }),
       };
       if (!same(step.seen, again)) return broken(step, where, step.seen, again);
     }

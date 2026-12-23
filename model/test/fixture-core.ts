@@ -254,7 +254,9 @@ class FixtureCore implements Core {
     entries: Uint8Array[],
   ): Settled["outcome"] {
     if (edit.changes.length === 0) return refused(RefusalReason.noChanges);
-    const text = JSON.stringify(edit, (key, value: unknown) => (key === "unknown" ? "?" : value));
+    const text = JSON.stringify(edit, (key, value: unknown) =>
+      key === "unknown" && value !== undefined ? "?" : value,
+    );
     const isUnknown = text.includes('"unknown":"?"') || text.includes('"case":"unknown"');
     const isOnlyField = !text.includes('"case":"unknown"');
     if (isUnknown && !(this.#wrong === "unknown_kept" && isOnlyField)) {
