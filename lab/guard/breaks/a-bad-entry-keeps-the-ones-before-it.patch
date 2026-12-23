@@ -1,6 +1,6 @@
 Break: A `load` that fails keeps the entries before the bad one
 Promise: bad-log-is-refused
-Rule: SPEC 3
+Rule: SPEC 6
 Test: packages/core/test/copies.test.ts > an entry with no change does not fit, and nothing before it stays
 Message: to deeply equal
 
