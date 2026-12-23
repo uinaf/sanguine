@@ -54,7 +54,7 @@ test.each([
     name: "a loop calls the journal in a wrong way",
     code: 5,
     args: planted(join(guardBreaks, "a-resend-gets-a-new-batch-id.patch")),
-    says: "while nobody knows about",
+    says: "after one attempt, and must send the same batch again",
   },
   {
     name: "a case never occurs",
