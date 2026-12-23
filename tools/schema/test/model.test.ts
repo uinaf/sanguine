@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readSchema } from "../src/model.ts";
+
+const file = (body: string): string => `syntax = "proto3";\npackage sanguine.v9;\n${body}`;
+const root = "option (sanguine.limits.message) = {root: true, max_bytes: 10, max_depth: 1};";
+const limit = (text: string): string => `[(sanguine.limits.field) = {${text}}]`;
+
+const refused: readonly (readonly [string, string, RegExp])[] = [
+  ["text without a limit", `message A { ${root} string a = 1; }`, /A\.a: needs max_bytes/u],
+  [
+    "a list without a limit",
+    `message A { ${root} repeated B b = 1; } message B {}`,
+    /A\.b: needs max_count/u,
+  ],
+  [
+    "a root without a size",
+    "message A { option (sanguine.limits.message) = {root: true}; }",
+    /A: a root needs/u,
+  ],
+  [
+    "a limit that does not exist",
+    `message A { ${root} string a = 1 ${limit("max_byte: 1")}; }`,
+    /max_byte does not fit/u,
+  ],
+  [
+    "a limit on the wrong type",
+    `message A { ${root} bool a = 1 ${limit("max: 1")}; }`,
+    /max does not fit/u,
+  ],
+  [
+    "a limit past 2^53 - 1",
+    `message A { ${root} uint64 a = 1 ${limit("max: 9007199254740993")}; }`,
+    /A\.a/u,
+  ],
+  [
+    "a message in itself",
+    `message A { ${root} B b = 1; } message B { B b = 1; }`,
+    /B: contains itself/u,
+  ],
+  [
+    "nesting past max_depth",
+    `message A { ${root} B b = 1; } message B { C c = 1; } message C {}`,
+    /A: nests 2 deep/u,
+  ],
+  ["a message that no root uses", `message A { ${root} } message B {}`, /B: is not reachable/u],
+  ["a float", `message A { ${root} double a = 1; }`, /double is not supported/u],
+  ["a plain int64", `message A { ${root} int64 a = 1; }`, /int64 is not supported/u],
+  ["a map", `message A { ${root} map<string, string> a = 1; }`, /maps are not supported/u],
+  ["a high field number", `message A { ${root} bool a = 31; }`, /end at 30/u],
+  ["an enum without zero", `message A { ${root} } enum E { E_ONE = 1; }`, /E/u],
+];
+
+for (const [what, body, why] of refused) {
+  test(`the generator refuses ${what}`, () => {
+    assert.throws(() => readSchema(file(body)), why);
+  });
+}

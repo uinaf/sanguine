@@ -1,0 +1,19 @@
+{
+  "name": "@sanguine.build/schema-tool",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "generate": "node src/main.ts generate",
+    "check": "node src/main.ts check",
+    "memory": "node bench/memory.ts",
+    "test": "node --test test/*.test.ts",
+    "types": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "26.1.0",
+    "protobufjs": "8.8.1",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,109 @@
+namespace schemacheck
+
+const NO_HANDLE: u32 = 0xffff_ffff
+const VALUE: u8 = 0
+const READ_REFUSED: u8 = 1
+const WRITE_REFUSED: u8 = 2
+const HEX: [u8; 16] = b"0123456789abcdef"
+
+pub fn put_hex(mut out: std.bytes.Bytes, bytes: [u8]) {
+    for byte in bytes {
+        out.push_byte(HEX[(byte >> 4).to_u64()])
+        out.push_byte(HEX[(byte & 15).to_u64()])
+    }
+}
+
+pub fn put_value(mut out: std.bytes.Bytes, encoded: [u8]) {
+    out.push_byte(VALUE)
+    out.push_u32_le(encoded.len().to_u32())
+    out.push_bytes(encoded)
+}
+
+pub fn put_read_refused(mut out: std.bytes.Bytes, refused: schema.wire.ReadRefused) {
+    out.push_byte(READ_REFUSED)
+    out.push_byte(refused.reason.code())
+    out.push_u64_le(refused.at)
+}
+
+pub fn put_write_refused(mut out: std.bytes.Bytes, refused: schema.wire.WriteRefused) {
+    out.push_byte(WRITE_REFUSED)
+    out.push_byte(refused.reason.code())
+    out.push_str(refused.field)
+}
+
+/// A test writes a message as its fields in order, without keys and without limits. Whole numbers
+/// are little endian, and text, bytes and lists start with a 32-bit count.
+pub fn take_u32(data: [u8], mut at: u64) -> u32 {
+    let value: u32 = 0
+    for index in 0..4 { value |= data[at + index].to_u32() << (8 * index).to_u32() }
+    at += 4
+    value
+}
+
+pub fn take_u64(data: [u8], mut at: u64) -> u64 {
+    let low = take_u32(data, mut at).to_u64()
+    let high = take_u32(data, mut at).to_u64()
+    low | (high << 32)
+}
+
+pub fn take_i64(data: [u8], mut at: u64) -> i64 {
+    let negative = take_u32(data, mut at) == 1
+    let size = take_u64(data, mut at).to_i64()
+    if negative { -size } else { size }
+}
+
+pub fn take_bytes(data: [u8], mut at: u64) -> Vec<u8> {
+    let size = take_u32(data, mut at).to_u64()
+    let start = at
+    at += size
+    data[start..start + size].to_vec()
+}
+
+pub fn take_text(data: [u8], mut at: u64) -> str {
+    let size = take_u32(data, mut at).to_u64()
+    let start = at
+    at += size
+    try { std.bytes.to_str(data[start..start + size])? } catch {
+        std.Malformed { .. } => "not text"
+    }
+}
+
+struct Session { reply: std.bytes.Bytes }
+
+@export("check_open")
+pub fn check_open() -> u64 {
+    std.hot.box_new<Session>(Session { reply: std.bytes.Bytes.new() })
+}
+
+/// Reads one message. Mode 1 also writes it again, and mode 2 also names every field.
+/// The reply waits for `check_read`.
+@export("check_recode")
+pub fn check_recode(handle: u64, root: u32, mode: u32, data: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return NO_HANDLE }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    s.reply.clear()
+    schemacheck.v1.recode(root, mode, data, mut s.reply)
+    s.reply.len().to_u32()
+}
+
+/// Writes one message that the test describes. The reply waits for `check_read`.
+@export("check_encode")
+pub fn check_encode(handle: u64, root: u32, data: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return NO_HANDLE }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    s.reply.clear()
+    schemacheck.v1.encode(root, data, mut s.reply)
+    s.reply.len().to_u32()
+}
+
+@export("check_read")
+pub fn check_read(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return NO_HANDLE }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    let size = if s.reply.len() < out.len() { s.reply.len() } else { out.len() }
+    for index in 0..size { out[index] = s.reply.byte(index) }
+    size.to_u32()
+}
+
+@export("check_root")
+pub fn root() -> u32 { 0 }
