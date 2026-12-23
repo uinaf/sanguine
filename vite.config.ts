@@ -40,7 +40,7 @@ export default defineConfig({
     exclude: ["**/node_modules/**", ...generated],
     passWithNoTests: false,
   },
-  fmt: { ignorePatterns: [...generated, "pnpm-lock.yaml"] },
+  fmt: { ignorePatterns: [...generated, "docs/rules.md", "pnpm-lock.yaml"] },
   lint: {
     extends: [uinaf],
     env,
