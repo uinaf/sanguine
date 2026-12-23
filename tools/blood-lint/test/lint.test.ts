@@ -154,6 +154,15 @@ test.each([
   expect(findings[0]?.message).toContain(`Change ${advice} by its own name.`);
 });
 
+test("does not repeat a hidden name in the advice for several branches", () => {
+  const { findings } = check(
+    "namespace a\nstruct Bag { at: u64 }\nfn f(mut all: Vec<Bag>, mut other: Vec<Bag>) {\n    let p = all[0]\n    let all: Vec<Bag> = []\n    let c = if true { p } else { other[0] }\n    c.at = 1\n}\n",
+  );
+
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.message).toContain("with the original name there. If you want a copy");
+});
+
 const shiftText = "fn f(mut v: Vec<Spot>) { v.insert(0, Spot {}) }";
 
 test("a name means the declaration in its own namespace", () => {

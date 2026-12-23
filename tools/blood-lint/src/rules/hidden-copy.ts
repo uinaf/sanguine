@@ -99,7 +99,7 @@ function silentCopy(node: Node, write: Write, show: (node: Node) => string): Arr
     return [
       {
         at: node,
-        message: `${start} Write the change once in each branch, with the original name there: ${sources.join(", ")}. ${meant}`,
+        message: `${start} Write the change once in each branch, with the original name there${named ? `: ${sources.join(", ")}` : ""}. ${meant}`,
         issue: 2791,
       },
     ];
