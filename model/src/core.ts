@@ -1,3 +1,4 @@
+import { CoreStopped, RuleBroken } from "./failure.ts";
 import { decodeCoreOutput, decodeEntry, encodeCoreInput, StateCopy } from "./messages.ts";
 import type {
   Answer,
@@ -8,6 +9,8 @@ import type {
   Entry,
   Fault,
 } from "./messages.ts";
+import { hasUnknownPart } from "./unknown.ts";
+import type { Part } from "./values.ts";
 
 /** Takes one encoded CoreInput and gives one encoded CoreOutput. */
 export interface Core {
@@ -45,17 +48,33 @@ export const encodeInput = (kind: CoreInputKind): Uint8Array => {
   throw new Error(`the schema refuses this input: ${reason} in ${field}`);
 };
 
-const ask = (core: Core, input: Uint8Array): CoreOutputKind => {
-  const output = decodeCoreOutput(core.step(input));
+const refusalText = ({ reason, at }: { reason: string; at: number }): string =>
+  `${reason} at byte ${at}`;
 
-  if (output.ok) {
-    return output.value.kind;
+const ask = (core: Core, input: Uint8Array): CoreOutputKind => {
+  let bytes: Uint8Array;
+
+  try {
+    bytes = core.step(input);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new CoreStopped(message, { cause: error });
   }
 
-  throw new Error(`the output is not a message: ${output.refusal.reason} at ${output.refusal.at}`);
+  const output = decodeCoreOutput(bytes);
+
+  if (!output.ok) {
+    throw new RuleBroken("output: a CoreOutput", "a message", refusalText(output.refusal));
+  }
+
+  if (hasUnknownPart(output.value)) {
+    throw new RuleBroken("output: nothing unknown", "only known parts", output.value);
+  }
+
+  return output.value.kind;
 };
 
-export const quiet: Output = { toStore: null, answers: [], toSend: null, fault: null };
+export const quiet: Output = { fault: null, toStore: null, answers: [], toSend: null };
 
 export const send = (core: Core, input: Uint8Array): Reply => {
   const output = ask(core, input);
@@ -73,8 +92,8 @@ export const send = (core: Core, input: Uint8Array): Reply => {
       const { answers, toSend } = output.value;
       const entries = toSend?.entries ?? [];
 
-      if (answers.length === 0 && entries.length === 0) {
-        throw new Error("an empty output must be Done");
+      if (answers.length === 0) {
+        throw new RuleBroken("output.answers: at least one when released", 1, 0);
       }
 
       const sent = toSend && readEntries(toSend.after, entries);
@@ -87,7 +106,7 @@ export const send = (core: Core, input: Uint8Array): Reply => {
     case "view":
     case "shown":
     case "unknown":
-      throw new Error(`an input got the output ${output.case}`);
+      throw new RuleBroken("output: the kind for this input", "no page", output.case);
   }
 };
 
@@ -96,11 +115,15 @@ const readEntries = (after: number, entries: ReadonlyArray<Uint8Array>): Entries
   entries: entries.map((bytes) => {
     const entry = decodeEntry(bytes);
 
-    if (entry.ok) {
-      return entry.value;
+    if (!entry.ok) {
+      throw new RuleBroken("entry: an Entry", "a message", refusalText(entry.refusal));
     }
 
-    throw new Error(`an entry is not a message: ${entry.refusal.reason} at ${entry.refusal.at}`);
+    if (hasUnknownPart(entry.value)) {
+      throw new RuleBroken("entry: nothing unknown", "only known parts", entry.value);
+    }
+
+    return entry.value;
   }),
 });
 
@@ -133,98 +156,134 @@ export const readPage = (core: Core, copy: CopyName, page: number): PageReply =>
     return { tag: "page", page: output.value };
   }
 
-  throw new Error(`a read of the ${copy} copy got the output ${output.case}`);
+  throw new RuleBroken(`pages.${copy}: the kind for this copy`, "a page", output.case);
 };
 
-class CopyReader {
-  readonly objects: Array<CanvasObject> = [];
-  readonly deletedIds: Array<string> = [];
-  readonly clients: Array<ClientRecord> = [];
+/** Joins pages that follow each other, and holds them to what the schema says about View. */
+export class CopyReader {
+  readonly #copy: CopyName;
+  readonly #objects: Array<CanvasObject> = [];
+  readonly #deletedIds: Array<string> = [];
+  readonly #clients: Array<ClientRecord> = [];
   readonly #seen = new Set<string>();
+  #head: number | null = null;
+  #pages = 0;
 
-  add({ objects, deletedIds, clients, more }: Page): void {
-    if (objects.length > 0 && this.deletedIds.length + this.clients.length > 0) {
-      throw new Error("an object comes after the deleted ids or the clients");
+  constructor(copy: CopyName) {
+    this.#copy = copy;
+  }
+
+  add({ head, objects, deletedIds, clients, more }: Page): void {
+    if (this.#pages > 0 && head !== this.#head) {
+      throw this.#broken("the same head on every page", this.#head, head);
     }
 
-    if (deletedIds.length > 0 && this.clients.length > 0) {
-      throw new Error("a deleted id comes after the clients");
+    if (objects.length > 0 && this.#deletedIds.length + this.#clients.length > 0) {
+      throw this.#broken("objects come first", "no object", objects[0]?.id);
+    }
+
+    if (deletedIds.length > 0 && this.#clients.length > 0) {
+      throw this.#broken("clients come last", "no deleted id", deletedIds[0]);
     }
 
     if (more && objects.length + deletedIds.length + clients.length === 0) {
-      throw new Error("a page is empty and says more");
+      throw this.#broken("no empty page before the last", "a part", "nothing");
     }
 
+    this.#head = head;
+    this.#pages += 1;
+
     for (const object of objects) {
-      this.#once("object", object.id);
-      this.objects.push(object);
+      this.#once("objects", object.id);
+      this.#objects.push(object);
     }
 
     for (const id of deletedIds) {
-      this.#once("deleted id", id);
-      this.deletedIds.push(id);
+      this.#once("deletedIds", id);
+      this.#deletedIds.push(id);
     }
 
-    for (const client of clients) {
-      this.#addClient(client);
+    for (const [at, client] of clients.entries()) {
+      const last = this.#clients.at(-1);
+
+      if (at === 0 && last?.clientId === client.clientId) {
+        this.#goOn(last, client);
+      } else {
+        this.#once("clients", client.clientId);
+        this.#clients.push(client);
+      }
     }
   }
 
-  #once(what: string, id: string): void {
-    const key = `${what} ${id}`;
+  view(): Omit<Page, "more"> {
+    return {
+      head: this.#head,
+      objects: this.#objects,
+      deletedIds: this.#deletedIds,
+      clients: this.#clients,
+    };
+  }
+
+  #goOn(last: ClientRecord, client: ClientRecord): void {
+    const number = client.settled[0]?.number ?? 0;
+    const before = last.settled.at(-1)?.number ?? 0;
+
+    if (last.floor !== client.floor) {
+      throw this.#broken("the same floor when a client goes on", last.floor, client.floor);
+    }
+
+    if (number <= before) {
+      throw this.#broken("the numbers that follow when a client goes on", before + 1, number);
+    }
+
+    this.#clients.splice(-1, 1, { ...last, settled: [...last.settled, ...client.settled] });
+  }
+
+  #once(list: string, id: string): void {
+    const key = `${list} ${id}`;
 
     if (this.#seen.has(key)) {
-      throw new Error(`the pages give the ${key} twice`);
+      throw this.#broken(`each of ${list} once`, "a new id", id);
     }
 
     this.#seen.add(key);
   }
 
-  #addClient(client: ClientRecord): void {
-    const last = this.clients.at(-1);
-
-    if (last?.clientId !== client.clientId) {
-      this.#once("client", client.clientId);
-      this.clients.push(client);
-
-      return;
-    }
-
-    const [next] = client.settled;
-    const before = last.settled.at(-1)?.number ?? 0;
-
-    if (!next || next.number <= before || last.floor !== client.floor) {
-      throw new Error(`the client ${client.clientId} does not go on where the last page ended`);
-    }
-
-    this.clients.splice(-1, 1, { ...last, settled: [...last.settled, ...client.settled] });
+  #broken(rule: string, expected: Part, got: Part): RuleBroken {
+    return new RuleBroken(`pages.${this.#copy}: ${rule}`, expected, got);
   }
 }
 
+/** The same number of objects, ids and clients from the start of a whole view. */
+export const beginningLike = (
+  whole: Omit<Page, "more">,
+  { objects, deletedIds, clients }: Omit<Page, "more">,
+): Omit<Page, "more"> => ({
+  head: whole.head,
+  objects: whole.objects.slice(0, objects.length),
+  deletedIds: whole.deletedIds.slice(0, deletedIds.length),
+  clients: whole.clients.slice(0, clients.length).map((client, at) => {
+    const isCut = at === clients.length - 1;
+    const count = clients[at]?.settled.length;
+
+    return isCut ? { ...client, settled: client.settled.slice(0, count) } : client;
+  }),
+});
+
 const readCopy = (core: Core, copy: CopyName): Omit<Page, "more"> => {
-  const reader = new CopyReader();
-  let head: number | null = null;
+  const reader = new CopyReader(copy);
 
   for (let number = 0; ; number += 1) {
     const reply = readPage(core, copy, number);
 
     if (reply.tag === "fault") {
-      throw new Error(`page ${number} got the fault ${reply.fault}`);
+      throw new RuleBroken(`pages.${copy}: the page that follows`, "a page", reply.fault);
     }
 
-    const { page } = reply;
+    reader.add(reply.page);
 
-    if (number > 0 && page.head !== head) {
-      throw new Error("the head changed between two pages");
-    }
-
-    ({ head } = page);
-    reader.add(page);
-
-    if (!page.more) {
-      const { objects, deletedIds, clients } = reader;
-
-      return { head, objects, deletedIds, clients };
+    if (!reply.page.more) {
+      return reader.view();
     }
   }
 };

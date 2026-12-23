@@ -1,42 +1,93 @@
 import { expect, test } from "vite-plus/test";
 
-import { check } from "../src/check.ts";
+import { compare } from "../src/compare.ts";
+import type { OpenCore } from "../src/core.ts";
+import { placeOf } from "../src/failure.ts";
+import type { Failure } from "../src/failure.ts";
+import { fixedCases } from "../src/fixed.ts";
+import { generate } from "../src/generate.ts";
 import { printFailure, printOps } from "../src/print.ts";
+import type { Op } from "../src/run.ts";
+import { shrink } from "../src/shrink.ts";
+import type { Shrunk } from "../src/shrink.ts";
+import { same } from "../src/values.ts";
+import { mismatches } from "./expected.ts";
+import type { Mismatch } from "./expected.ts";
 import { isWrongAnswer, openCore, wrongAnswers } from "./fixture-core.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
 
-const atTheLimits: ReadonlySet<WrongAnswer> = new Set([
-  "entry_limit_off_by_one",
-  "size_before_changes",
-  "names_have_no_size",
-  "full_object_stays",
-]);
+const longest = 8;
 
-const longest = 6;
+const isWanted = (failure: Failure, wanted: Mismatch): boolean =>
+  failure.op === wanted.op &&
+  placeOf(failure) === wanted.where &&
+  (!("expected" in wanted) || same(failure.expected ?? null, wanted.expected)) &&
+  (!("got" in wanted) || same(failure.got ?? null, wanted.got));
+
+const sequencesFor = function* sequencesFor({ fixed }: Mismatch): Generator<ReadonlyArray<Op>> {
+  if (fixed !== undefined) {
+    const ops = fixedCases[fixed];
+
+    if (!ops) {
+      throw new Error(`no fixed case has the name ${fixed}`);
+    }
+
+    yield ops;
+
+    return;
+  }
+
+  for (let seed = 1; seed <= 100; seed += 1) {
+    yield generate(seed, 60);
+  }
+};
+
+/**
+ * Looks for the one mismatch that this break must give. Other mismatches do not count, and a core
+ * that stops ends the search, because it proves nothing about the promise.
+ */
+export const findPlanted = (open: OpenCore, wrong: WrongAnswer): Shrunk => {
+  const wanted = mismatches[wrong];
+  const others = new Set<string>();
+
+  for (const ops of sequencesFor(wanted)) {
+    const failure = compare(open, ops);
+
+    if (failure?.how === "stops") {
+      throw new Error(`${wrong} stopped instead of a wrong answer:\n${printFailure(failure)}`);
+    }
+
+    if (failure && isWanted(failure, wanted)) {
+      return shrink(ops, failure, (some) => compare(open, some), { work: 400_000 });
+    }
+
+    if (failure) {
+      others.add(`${failure.op} ${placeOf(failure)}`);
+    }
+  }
+
+  throw new Error(`${wrong} never gave its mismatch, only: ${[...others].join(", ") || "none"}`);
+};
+
+export const plantedNames = Object.keys(wrongAnswers).filter(isWrongAnswer);
 
 const expectCaught = (wrong: WrongAnswer): void => {
-  const sequences = atTheLimits.has(wrong) ? 0 : 60;
-  const plan = { seed: 1, sequences, steps: 60, fixed: atTheLimits.has(wrong) };
-  const { found } = check(() => openCore(wrong), plan);
-
-  if (!found) {
-    throw new Error(`${wrong} got through ${sequences} sequences`);
-  }
+  const { ops, failure, trouble } = findPlanted(() => openCore(wrong), wrong);
+  expect(trouble).toBeNull();
 
   if (wrong === "shared_between_cores") {
     return;
   }
 
-  const text = `${printOps(found.ops)}\n${printFailure(found.failure)}`;
-  expect(found.ops.length, text).toBeLessThanOrEqual(longest);
+  const text = `${printOps(ops)}\n${printFailure(failure)}`;
+  expect(isWanted(failure, mismatches[wrong]), text).toBeTruthy();
+  expect(ops.length, text).toBeLessThanOrEqual(longest);
 };
 
 /** Two files share the wrong answers, because files run at the same time. */
 export const testHalf = (half: 0 | 1): void => {
-  const names = Object.keys(wrongAnswers).filter(isWrongAnswer);
-
-  test.for(names.filter((_, at) => at % 2 === half))(
-    "catches %s",
+  test.for(plantedNames.filter((_, at) => at % 2 === half))(
+    "%s gives its own mismatch",
     { timeout: 120_000 },
     expectCaught,
   );

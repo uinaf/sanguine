@@ -1,6 +1,8 @@
 import { expect, test } from "vite-plus/test";
 
 import { check } from "../src/check.ts";
+import { generate } from "../src/generate.ts";
+import { checkInvariants } from "../src/invariants.ts";
 import { openModel } from "../src/model.ts";
 import { printFailure, printOps } from "../src/print.ts";
 import { openCore } from "./fixture-core.ts";
@@ -22,7 +24,7 @@ test("a run that is too short names the cases that never occurred", () => {
   const { coverage, found } = check(() => openCore(), {
     seed: 1,
     sequences: 1,
-    steps: 5,
+    steps: 1,
     fixed: false,
   });
 
@@ -38,6 +40,7 @@ test("a resend with other changes repeats the old refusal, and that breaks no pr
 }, 60_000);
 
 test("the model keeps the promises of section 9", () => {
-  const { found } = check(openModel, { seed: 1000, sequences: 20, steps: 60, fixed: false });
-  expect(found).toBeNull();
+  for (let seed = 1000; seed < 1020; seed += 1) {
+    expect(checkInvariants(openModel, generate(seed, 60)), `seed ${seed}`).toBeNull();
+  }
 }, 600_000);

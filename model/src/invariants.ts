@@ -1,7 +1,7 @@
-import { stopped } from "./compare.ts";
-import type { Failure } from "./compare.ts";
 import { encodeInput, quiet, readShown, readView, send } from "./core.ts";
 import type { Core, CopyView, OpenCore } from "./core.ts";
+import { failureOf } from "./failure.ts";
+import type { Failure } from "./failure.ts";
 import { Fault, RefusalReason } from "./messages.ts";
 import type { CanvasObject, SettledNumber } from "./messages.ts";
 import { entriesOf, Run } from "./run.ts";
@@ -52,7 +52,11 @@ export const checkInvariants = (open: OpenCore, ops: ReadonlyArray<Op>): Failure
       checkAgain(open, record.steps)
     );
   } catch (error) {
-    return stopped(ops.length - 1, error instanceof Error ? error.message : String(error));
+    if (error instanceof Error) {
+      return failureOf(error, ops.length - 1, null);
+    }
+
+    throw error;
   }
 };
 
@@ -60,7 +64,14 @@ const broken = (step: Step, name: Invariant, expected: Part, got: Part): Failure
   const found = findDifference(expected, got);
   const where = found && found.path !== "" ? `${name}: ${found.path}` : name;
 
-  return { step: step.op, where, expected: found?.model, got: found?.core };
+  return {
+    step: step.op,
+    op: null,
+    how: "breaks a rule",
+    where,
+    expected: found?.model,
+    got: found?.core,
+  };
 };
 
 const play = (open: OpenCore, ops: ReadonlyArray<Op>): Played => {
@@ -163,7 +174,14 @@ const checkDelete = (before: CopyView | null, { op, sent, seen }: Step): Failure
     const reason = outcome?.case === "refused" ? outcome.value.reason : null;
 
     if (reason === RefusalReason.objectTooLarge || reason === RefusalReason.editTooLarge) {
-      return { step: op, where: invariants.deletable, expected: "another answer", got: reason };
+      return {
+        step: op,
+        op: null,
+        how: "breaks a rule",
+        where: invariants.deletable,
+        expected: "another answer",
+        got: reason,
+      };
     }
   }
 

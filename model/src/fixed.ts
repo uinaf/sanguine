@@ -1,10 +1,10 @@
 import { repeatedWrites } from "./generate.ts";
 import { objectSize } from "./document.ts";
 import { idLimit, maxSize } from "./messages.ts";
-import type { Change, Field } from "./messages.ts";
+import type { Change, Field, Proposal } from "./messages.ts";
 import { badTurns } from "./run.ts";
 import type { Op } from "./run.ts";
-import { nothing, valueOf } from "./values.ts";
+import { nothing, textSize, valueOf } from "./values.ts";
 
 const id = "o";
 const field: Field = { name: "x", value: valueOf({ case: "text", value: "v".repeat(2000) }) };
@@ -29,6 +29,8 @@ const missing: Change = {
 };
 
 const stored: Op = { tag: "stored", headOff: 0 };
+
+const reloaded: Op = { tag: "restart", landed: false, chunk: 0 };
 
 const wholeObject = (objectId: string, size: number): Change => {
   const names = ["a", "b", "c", "d"];
@@ -141,6 +143,128 @@ const numbersOverPages: ReadonlyArray<Op> = [
   }),
 ];
 
+const proposal = (
+  number: number,
+  changes: ReadonlyArray<Change>,
+  { oldestOpenEdit = 1, digest = new Uint8Array(32).with(31, number & 255) } = {},
+): Proposal => ({
+  author: { id: "ann" },
+  oldestOpenEdit,
+  edit: { clientId: "A", number, digest, changes },
+});
+
+const group = (proposals: ReadonlyArray<Proposal>): Op => ({ tag: "decide", proposals });
+
+const numbers = (from: number, count: number): ReadonlyArray<number> =>
+  Array.from({ length: count }, (_, at) => from + at);
+
+const digests = (): ReadonlyArray<Op> => {
+  const digest = new Uint8Array(32).fill(7);
+  const others = digest.map((_, at) => at);
+  const again = [...others].map((at) => proposal(1, [], { digest: digest.with(at, 8) }));
+  const first = proposal(1, [create], { digest });
+
+  return [group([first]), stored, group([...again, first])];
+};
+
+const manyNumbers: ReadonlyArray<Op> = [
+  ...numbers(0, 9).map((at) =>
+    group(numbers(1 + at * groupLimit, groupLimit).map((number) => proposal(number, []))),
+  ),
+  group([proposal(257, []), proposal(1000, [create]), proposal(9 * groupLimit + 1, [])]),
+  group([proposal(9 * groupLimit + 2, [], { oldestOpenEdit: 2000 }), proposal(1999, [])]),
+];
+
+const setNothing: Change = {
+  kind: { case: "setField", value: { objectId: id, field: { name: "y", value: nothing } } },
+};
+
+const times = (count: number, change: Change): ReadonlyArray<Change> =>
+  Array.from({ length: count }, () => change);
+
+const most = { changes: 10_000, fields: 4096, entries: 10_000 };
+
+const manyChanges = (): ReadonlyArray<Op> => {
+  const fit = Math.floor((entry - 1024) / (256 + 2));
+
+  return [
+    group([proposal(1, [create, ...times(999, setNothing)])]),
+    stored,
+    group([proposal(2, times(fit, setNothing))]),
+    stored,
+    reloaded,
+    group([proposal(3, times(fit + 1, setNothing))]),
+    group([proposal(4, times(most.changes, setNothing))]),
+    group([proposal(5, [...times(most.changes - 1, setNothing), missing])]),
+  ];
+};
+
+const objectWithFields = (names: ReadonlyArray<string>): Change => ({
+  kind: {
+    case: "create",
+    value: { objectId: id, type: "t", fields: names.map((name) => ({ name, value: nothing })) },
+  },
+});
+
+const manyFields = (): ReadonlyArray<Op> => {
+  const names = numbers(0, 2048).map((code) => String.fromCodePoint(code));
+  const more = numbers(2048, most.fields - names.length).map((at) => `n${at}`);
+  let size = 256 + 2;
+
+  const fit = names.findIndex((name) => {
+    size += 256 + textSize(name);
+
+    return size > canvasObject;
+  });
+
+  return [
+    group([proposal(1, [objectWithFields(names.slice(0, fit + 1))])]),
+    group([proposal(2, [objectWithFields([...names, ...more])])]),
+    group([proposal(3, [objectWithFields([...names, ...more.slice(1), "a"])])]),
+    group([proposal(4, [objectWithFields(names.slice(0, fit))])]),
+    stored,
+    group([proposal(5, [remove(id)])]),
+    stored,
+    reloaded,
+  ];
+};
+
+const shortNames = numbers(0, 128).map((code) => String.fromCodePoint(code));
+
+const manyItems = (over: number): ReadonlyArray<Op> => {
+  const field = 256 + 1;
+  const object = 256 + 2;
+  const full = shortNames.length;
+  const items = Math.floor((entry - 1024 - 32 * object) / field) + over;
+
+  const objects = shortNames.slice(0, 32).map((objectId, at): Change => {
+    const names = shortNames.slice(0, Math.max(0, Math.min(full, items - at * full)));
+    const fields = names.map((name) => ({ name, value: nothing }));
+
+    return { kind: { case: "create", value: { objectId, type: "t", fields } } };
+  });
+
+  return [group([proposal(1, objects)]), ...(over > 0 ? [] : [stored, reloaded])];
+};
+
+const manyEntries = (): ReadonlyArray<Op> => {
+  const groups = Math.ceil(most.entries / groupLimit);
+
+  return [
+    ...numbers(0, groups).flatMap((at) => {
+      const from = 1 + at * groupLimit;
+      const count = Math.min(groupLimit, most.entries + 1 - from);
+
+      const proposals = numbers(from, count).map((number) =>
+        proposal(number, [number === 1 ? create : setNothing], { oldestOpenEdit: number }),
+      );
+
+      return [group(proposals), stored];
+    }),
+    reloaded,
+  ];
+};
+
 const manyPages: ReadonlyArray<Op> = [1, 2, 3, 4, 5].flatMap((number) => [
   decide(
     number,
@@ -159,6 +283,7 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     stored,
     decide(4, fullEntry("e", 0)),
     stored,
+    reloaded,
     decide(5, fullEntry("f", 1)),
   ],
   "repeated writes, one below and one above the entry limit": [
@@ -174,10 +299,17 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "an entry of more bytes than the schema allows": [
     { tag: "strange", what: "entry_of_too_many_bytes" },
   ],
-  "an entry of deletes at the limit": deletes(0),
+  "an entry of deletes at the limit": [...deletes(0), stored, reloaded],
   "an entry of deletes 1 above the limit": deletes(1),
-  "an entry of writes at the limit": writes(0),
+  "an entry of writes at the limit": [...writes(0), stored, reloaded],
   "an entry of writes 1 above the limit": writes(1),
+  "digests that differ in one byte": digests(),
+  "one client with more settled numbers than a group has edits": manyNumbers,
+  "as many changes as an edit can have": manyChanges(),
+  "as many fields as an object can have": manyFields(),
+  "as many items as an entry can have": manyItems(0),
+  "1 item more than an entry can have": manyItems(1),
+  "as many entries as a load can have": manyEntries(),
   "settled numbers of one client on two pages": numbersOverPages,
   "a view that no core can give in one page": [
     ...manyPages,

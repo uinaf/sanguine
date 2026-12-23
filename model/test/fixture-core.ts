@@ -33,6 +33,7 @@ import type { Part } from "../src/values.ts";
 export const wrongAnswers = {
   one_value: "stores 128 as 129",
   resend_saved_twice: "does not know a number that it has saved",
+  digest_ends_only: "compares only the last two bytes of a digest",
   digest_ignored: "gives the first answer also to another digest",
   highest_number_only: "treats every number below the highest one as settled",
   forgotten_is_refused: "refuses a forgotten number",
@@ -46,6 +47,7 @@ export const wrongAnswers = {
   drop_keeps_group: "keeps the decided copy after a drop",
   drop_not_remembered: "forgets the refusals of a batch that was too large",
   late_head_accepted: "confirms the open group for any head",
+  full_entry_not_loaded: "refuses to load an entry that is exactly at the limit",
   limits_not_loaded: "loads an entry that is above a limit",
   load_limit_off_by_one: "loads an entry that is 1 above the limit",
   unknown_part_ignored: "decides although the input has an unknown field outside the edit",
@@ -59,6 +61,7 @@ export const wrongAnswers = {
   javascript_order: "sorts objects the way JavaScript does",
   characters_not_bytes: "counts characters in the size of an object",
   entry_limit_off_by_one: "refuses an entry that is exactly at the limit",
+  thousand_changes_refused: "refuses an edit with 1,000 changes",
   size_before_changes: "looks at the entry size before all changes are checked",
   unknown_kept: "saves an edit with an unknown field",
   entry_not_checked: "does not compare the replaced value of a loaded entry",
@@ -71,6 +74,11 @@ export const wrongAnswers = {
   empty_load_keeps_preview: "keeps the preview after a load without entries",
   read_ends_preview: "ends the preview when another copy is read",
   interrupted_read_goes_on: "gives the next page after another input",
+  settled_numbers_cut: "lists only 256 settled numbers of a client",
+  client_twice_on_page: "gives one client in two records on one page",
+  unknown_field_sent: "gives every output an unknown field",
+  reading_not_restarted: "goes on with the reading before when page 0 is asked again",
+  first_page_alone_empty: "gives an empty page when only the first page is read",
   page_never_ends: "gives the first page again and always says more",
   page_repeats_object: "gives the last object of a page again on the next one",
 } as const;
@@ -126,6 +134,7 @@ class FixtureCore implements Core {
   #decided: Sheet = copyOf(this.#confirmed);
   #shown: Sheet = copyOf(this.#confirmed);
   #group: Group | null = null;
+  #lastRead: number | null = null;
   #reading: { copy: number; page: number; lists: Lists } | null = null;
 
   constructor(wrong: WrongAnswer | undefined) {
@@ -133,6 +142,12 @@ class FixtureCore implements Core {
   }
 
   readonly step = (bytes: Uint8Array): Uint8Array => {
+    const output = this.#answer(bytes);
+
+    return this.#wrong === "unknown_field_sent" ? new Uint8Array([...output, 0xa0, 6, 1]) : output;
+  };
+
+  #answer(bytes: Uint8Array): Uint8Array {
     const input = decodeCoreInput(bytes);
 
     const isKnown =
@@ -147,8 +162,17 @@ class FixtureCore implements Core {
         this.#shown = copyOf(this.#confirmed);
       }
 
+      const isAgain = this.#lastRead === StateCopy.shown && kind.value.copy === StateCopy.shown;
+      this.#lastRead = kind.value.copy;
+
+      if (isAgain && kind.value.page === 0 && this.#wrong === "first_page_alone_empty") {
+        return encode({ case: "shown", value: { objects: [], more: false } });
+      }
+
       return encode(this.#read(kind.value.copy, kind.value.page));
     }
+
+    this.#lastRead = null;
 
     if (this.#wrong !== "interrupted_read_goes_on") {
       this.#reading = null;
@@ -172,7 +196,7 @@ class FixtureCore implements Core {
     }
 
     return encode(output);
-  };
+  }
 
   #take(input: CoreInputKind): CoreOutputKind {
     if (input.case === "load") {
@@ -360,7 +384,8 @@ class FixtureCore implements Core {
     const isUnknown = this.#wrong === "resend_saved_twice" && settled?.outcome.case === "saved";
 
     if (settled && !isUnknown) {
-      const isSame = Buffer.compare(settled.digest, digest) === 0;
+      const from = this.#wrong === "digest_ends_only" ? 30 : 0;
+      const isSame = Buffer.compare(settled.digest.slice(from), digest.slice(from)) === 0;
 
       if (!isSame && this.#wrong !== "digest_ignored") {
         if (this.#wrong === "reused_raises_floor") {
@@ -397,6 +422,10 @@ class FixtureCore implements Core {
   ): Settled["outcome"] {
     if (edit.changes.length === 0) {
       return refused(RefusalReason.noChanges);
+    }
+
+    if (edit.changes.length >= 1000 && this.#wrong === "thousand_changes_refused") {
+      return refused(RefusalReason.editTooLarge);
     }
 
     const hasField = edit.unknown !== undefined || edit.changes.some(hasStrangeField);
@@ -668,7 +697,9 @@ class FixtureCore implements Core {
 
     const size = changes.reduce((sum, change) => sum + this.#sizeOfStored(change), 1024);
 
-    const limit = maxSize.entry + (this.#wrong === "load_limit_off_by_one" ? 1 : 0);
+    const above = this.#wrong === "load_limit_off_by_one" ? 1 : 0;
+    const below = this.#wrong === "full_entry_not_loaded" ? 1 : 0;
+    const limit = maxSize.entry + above - below;
 
     if (size > limit && this.#wrong !== "limits_not_loaded") {
       return false;
@@ -722,7 +753,8 @@ class FixtureCore implements Core {
       return fault(Fault.readInterrupted);
     }
 
-    const { objects, ids, records } = page > 0 && last ? last.lists : this.#lists(sheet, copy);
+    const isOld = page > 0 || this.#wrong === "reading_not_restarted";
+    const { objects, ids, records } = isOld && last ? last.lists : this.#lists(sheet, copy);
     const isEndless = this.#wrong === "page_never_ends" && objects.length > 0;
     const start = isEndless ? 0 : page * partsInAPage;
     const end = start + partsInAPage;
@@ -743,13 +775,15 @@ class FixtureCore implements Core {
       return { case: "shown", value: { objects: found, more } };
     }
 
+    const inTwo = inPage(records, objects.length + ids.length);
+
     return {
       case: "view",
       value: {
         head: sheet.head,
         objects: found,
         deletedIds: inPage(ids, objects.length),
-        clients: inPage(records, objects.length + ids.length),
+        clients: this.#wrong === "client_twice_on_page" ? inTwo : joined(inTwo),
         more,
       },
     };
@@ -772,7 +806,8 @@ class FixtureCore implements Core {
     const records = clients.flatMap(([clientId, client]) => {
       const settled = [...client.settled]
         .toSorted(([a], [b]) => a - b)
-        .map(([number, one]): SettledNumber => ({ number, ...one }));
+        .map(([number, one]): SettledNumber => ({ number, ...one }))
+        .slice(0, this.#wrong === "settled_numbers_cut" ? 256 : undefined);
 
       const cut = Math.max(1, Math.ceil(settled.length / 2));
 
@@ -784,6 +819,17 @@ class FixtureCore implements Core {
     return { objects, ids, records };
   }
 }
+
+const joined = (records: ReadonlyArray<ClientRecord>): ReadonlyArray<ClientRecord> => {
+  const clients = new Map<string, ClientRecord>();
+
+  for (const record of records) {
+    const settled = [...(clients.get(record.clientId)?.settled ?? []), ...record.settled];
+    clients.set(record.clientId, { ...record, settled });
+  }
+
+  return [...clients.values()];
+};
 
 const copyOf = ({ head, objects, deleted, clients }: Sheet): Sheet => ({
   head,

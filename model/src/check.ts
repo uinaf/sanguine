@@ -1,7 +1,7 @@
 import { compare } from "./compare.ts";
-import type { Failure } from "./compare.ts";
 import type { OpenCore } from "./core.ts";
 import { Coverage } from "./coverage.ts";
+import type { Failure } from "./failure.ts";
 import { fixedCases } from "./fixed.ts";
 import { generate } from "./generate.ts";
 import { checkInvariants } from "./invariants.ts";
@@ -24,6 +24,22 @@ export type Source =
 export interface Found extends Shrunk {
   readonly by: "model" | "invariants";
   readonly source: Source;
+  /** The failure of the whole sequence, before it was made shorter. */
+  readonly first: Failure;
+}
+
+/** This package failed, not the core. It still says which sequence did it. */
+export class CheckerBroken extends Error {
+  readonly source: Source;
+
+  constructor(source: Source, cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.source = source;
+  }
+
+  static is(error: Error): error is CheckerBroken {
+    return error.constructor === CheckerBroken;
+  }
 }
 
 export interface Result {
@@ -34,17 +50,27 @@ export interface Result {
 export const check = (open: OpenCore, { seed, sequences, steps, fixed }: Plan): Result => {
   const coverage = new Coverage();
 
-  const run = (source: Source, ops: ReadonlyArray<Op>): Found | null => {
+  if (sequences === 0 && !fixed) {
+    throw new Error("a plan needs at least one sequence");
+  }
+
+  const run = (source: Source, makeOps: () => ReadonlyArray<Op>): Found | null => {
     coverage.startSequence();
 
-    return (
-      find("model", source, ops, (some) => compare(open, some), compare(open, ops, coverage)) ??
-      find("invariants", source, ops, (some) => checkInvariants(open, some))
-    );
+    try {
+      const ops = makeOps();
+
+      return (
+        find("model", source, ops, (some) => compare(open, some), compare(open, ops, coverage)) ??
+        find("invariants", source, ops, (some) => checkInvariants(open, some))
+      );
+    } catch (error) {
+      throw new CheckerBroken(source, error);
+    }
   };
 
-  for (let at = 0; at < sequences; at += 1) {
-    const found = run({ tag: "seed", seed: seed + at }, generate(seed + at, steps));
+  for (let at = seed; at < seed + sequences; at += 1) {
+    const found = run({ tag: "seed", seed: at }, () => generate(at, steps));
 
     if (found) {
       return { coverage, found };
@@ -52,7 +78,7 @@ export const check = (open: OpenCore, { seed, sequences, steps, fixed }: Plan): 
   }
 
   for (const [name, ops] of Object.entries(fixed ? fixedCases : {})) {
-    const found = run({ tag: "fixed", name }, ops);
+    const found = run({ tag: "fixed", name }, () => ops);
 
     if (found) {
       return { coverage, found };
@@ -68,4 +94,4 @@ const find = (
   ops: ReadonlyArray<Op>,
   again: (ops: ReadonlyArray<Op>) => Failure | null,
   first: Failure | null = again(ops),
-): Found | null => first && { by, source, ...shrink(ops, first, again) };
+): Found | null => first && { by, source, first, ...shrink(ops, first, again) };

@@ -1,19 +1,12 @@
 import { quiet } from "./core.ts";
 import type { OpenCore } from "./core.ts";
+import { failureOf } from "./failure.ts";
+import type { Failure } from "./failure.ts";
 import { openModel } from "./model.ts";
 import type { State } from "./model.ts";
 import { Run } from "./run.ts";
 import type { BadTurn, Op, Seen, Sent } from "./run.ts";
 import { findDifference } from "./values.ts";
-import type { Part } from "./values.ts";
-
-export interface Failure {
-  /** Index of the op that failed. */
-  readonly step: number;
-  readonly where: string;
-  readonly expected: Part;
-  readonly got: Part;
-}
 
 /** Told what the model did, and for a reading out of turn whether the core had more pages. */
 export interface Watcher {
@@ -35,9 +28,22 @@ export const compare = (
       try {
         const found = findDifference(expected, got());
 
-        return found && { step, where: found.path, expected: found.model, got: found.core };
+        return (
+          found && {
+            step,
+            op: op.tag,
+            how: "differs",
+            where: found.path,
+            expected: found.model,
+            got: found.core,
+          }
+        );
       } catch (error) {
-        return stopped(step, error instanceof Error ? error.message : String(error));
+        if (error instanceof Error) {
+          return failureOf(error, step, op.tag);
+        }
+
+        throw error;
       }
     };
 
@@ -83,10 +89,3 @@ export const compare = (
 
   return null;
 };
-
-export const stopped = (step: number, message: string): Failure => ({
-  step,
-  where: "the core stopped",
-  expected: "an output",
-  got: message,
-});

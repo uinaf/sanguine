@@ -1,37 +1,56 @@
-import type { Failure } from "./compare.ts";
 import { valueSize } from "./document.ts";
+import { signatureOf } from "./failure.ts";
+import type { Failure } from "./failure.ts";
 import type { Change, Field, Proposal, Value } from "./messages.ts";
 import type { Op } from "./run.ts";
 import { valueOf } from "./values.ts";
 
 export interface Shrunk {
+  /** The shortest sequence that still fails in the same way. */
   readonly ops: ReadonlyArray<Op>;
   readonly failure: Failure;
+  /** The first error of the shrinker itself. The sequence is good, but it can be longer. */
+  readonly trouble: Error | null;
 }
 
 export type Check = (ops: ReadonlyArray<Op>) => Failure | null;
 
-/** Removes and simplifies as long as the same part of the output stays wrong. */
+/** Removes and simplifies as long as the same input gets the same wrong part of the output. */
 export const shrink = (
   ops: ReadonlyArray<Op>,
   first: Failure,
   check: Check,
-  work = 1_500_000,
+  { work = 1_500_000, passes = allPasses }: { work?: number; passes?: ReadonlyArray<Pass> } = {},
 ): Shrunk => {
-  let best: Shrunk = { ops: ops.slice(0, first.step + 1), failure: first };
+  const wanted = signatureOf(first);
+  let best = { ops: ops.slice(0, first.step + 1), failure: first };
+  let trouble: Error | null = null;
   let left = work;
 
-  const accept = (candidate: ReadonlyArray<Op>): boolean => {
-    left -= workOf(candidate);
-    const failure = check(candidate);
+  const next = (pass: Pass, at: number): "end" | "same" | "shorter" => {
+    try {
+      const candidate = pass(best.ops, at);
 
-    if (!failure || partOf(failure) !== partOf(first)) {
-      return false;
+      if (!candidate) {
+        return "end";
+      }
+
+      left -= workOf(candidate);
+      const failure = check(candidate);
+
+      if (!failure || signatureOf(failure) !== wanted) {
+        return "same";
+      }
+
+      best = { ops: candidate.slice(0, failure.step + 1), failure };
+
+      return "shorter";
+    } catch (error) {
+      trouble ??= error instanceof Error ? error : new Error(String(error));
+      left -= 50;
+
+      return "same";
     }
-
-    best = { ops: candidate.slice(0, failure.step + 1), failure };
-
-    return true;
   };
 
   let isImproved = true;
@@ -43,22 +62,19 @@ export const shrink = (
       let at = 0;
 
       while (left > 0) {
-        const candidate = pass(best.ops, at);
+        const result = next(pass, at);
 
-        if (!candidate) {
+        if (result === "end") {
           break;
         }
 
-        if (accept(candidate)) {
-          isImproved = true;
-        } else {
-          at += 1;
-        }
+        isImproved ||= result === "shorter";
+        at += result === "shorter" ? 0 : 1;
       }
     }
   }
 
-  return best;
+  return { ...best, trouble };
 };
 
 const workOf = (ops: ReadonlyArray<Op>): number => {
@@ -77,7 +93,9 @@ const workOf = (ops: ReadonlyArray<Op>): number => {
 };
 
 const sizeOf = (changes: ReadonlyArray<Change>): number =>
-  changes.flatMap(fieldsOf).reduce((sum, { value }) => sum + valueSize(value), changes.length);
+  changes
+    .flatMap(fieldsOf)
+    .reduce((sum, { value }) => sum + valueSize(value), 100 * changes.length);
 
 const fieldsOf = ({ kind }: Change): ReadonlyArray<Field> => {
   if (kind.case === "create") {
@@ -87,9 +105,7 @@ const fieldsOf = ({ kind }: Change): ReadonlyArray<Field> => {
   return kind.case === "setField" ? [kind.value.field] : [];
 };
 
-const partOf = (failure: Failure): string => failure.where.split(/[.[]/, 1)[0] ?? failure.where;
-
-type Pass = (ops: ReadonlyArray<Op>, at: number) => ReadonlyArray<Op> | null;
+export type Pass = (ops: ReadonlyArray<Op>, at: number) => ReadonlyArray<Op> | null;
 
 const without = <T>(list: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> => {
   const half = list.length >> 1;
@@ -180,9 +196,16 @@ const simplerValues = ({ kind }: Value): ReadonlyArray<Value> => {
     case "flag":
       return [one];
     case "text": {
-      const half = kind.value.slice(0, kind.value.length >> 1);
+      const points = Array.from(kind.value);
+      const middle = points.length >> 1;
 
-      return half === "" ? [one] : [one, valueOf({ case: "text", value: half })];
+      const halves = [points.slice(0, middle), points.slice(middle)].flatMap((half) =>
+        half.length === 0 || half.length === points.length
+          ? []
+          : [valueOf({ case: "text", value: half.join("") })],
+      );
+
+      return [one, ...halves];
     }
 
     case "data": {
@@ -340,7 +363,7 @@ const mapProposals = (
 ): ReadonlyArray<Op> =>
   ops.map((op) => ("proposals" in op ? { ...op, proposals: op.proposals.map(change) } : op));
 
-const passes: ReadonlyArray<Pass> = [
+const allPasses: ReadonlyArray<Pass> = [
   withoutRun(32),
   withoutRun(8),
   withoutRun(2),

@@ -278,7 +278,7 @@ There are two limits: the object limit and the entry limit. A size equal to the 
 
 - The entry limit is at least 1024 plus two times the object limit. Then an edit with one change is never refused with `edit_too_large`: a set holds at most the old and the new value. So every object can be deleted.
 - The encoding of an entry that this core makes is never longer than its size.
-- The limits on counts never stop an object that is within the object limit.
+- The limits on counts never stop an object that is within the object limit, or an edit on its own whose entry is within the entry limit. A group of such edits can still be too much for one input, and then the host splits it.
 
 The size of the entry is looked at after all changes, so a refusal from section 5 always wins, also when it comes from a later change. A core can stop building an entry that is already too large, but it must still check the changes that are left.
 

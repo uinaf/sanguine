@@ -55,6 +55,8 @@ const cases = [
   "input between two pages, and more would follow",
   "page skipped, and more would follow",
   "page of another copy, and more would follow",
+  "reading started again, and more would follow",
+  "reading of another copy started, and more would follow",
 
   "resend below the floor",
   "resend at the floor",
@@ -70,7 +72,9 @@ const cases = [
   "number with a gap before it",
   "number lower than one already settled",
   "largest number",
+  "reused number with a digest that ends the same",
   "same number and digest from two clients",
+  "client with more than 256 settled numbers",
   "20 clients or more",
 
   "unknown kind of change",
@@ -112,10 +116,16 @@ const cases = [
   "object 1 above the limit",
   "entry at the limit",
   "entry 1 above the limit",
+  "entry with 1,000 changes or more",
+  "entry with 4,060 changes",
+  "entry with 4,075 items",
+  "object with 1,015 fields",
   "delete of an object at the limit",
 
   "load of 0",
   "load of 2 or more",
+  "load of 1,000 or more",
+  "load of an entry at the limit",
   "load with a number below the floor",
   "load with a number settled as refused",
   "load with a number settled as saved",
@@ -194,6 +204,11 @@ export class Coverage implements Watcher {
     this.#saw("input between two pages, and more would follow", more && turn === "interrupted");
     this.#saw("page skipped, and more would follow", more && turn === "skipped");
     this.#saw("page of another copy, and more would follow", more && turn === "other_copy");
+    this.#saw("reading started again, and more would follow", more && turn === "started_again");
+    this.#saw(
+      "reading of another copy started, and more would follow",
+      more && turn === "other_started",
+    );
   };
 
   readonly stepped: Watcher["stepped"] = (op, sent, before, seen) => {
@@ -288,11 +303,12 @@ export class Coverage implements Watcher {
         this.#saw("group of 1", length === 1);
         this.#saw("group of 20 or more", length >= 20);
         this.#saw("group with only refusals and repeats", length > 0 && saved === 0);
-        this.#saw("refusal held back with an entry", saved > 0 && saved < length);
         this.#saw("decide that ends a preview", this.#isPreviewed);
         this.#saw("20 clients or more", decided.clients.length >= 20);
         this.#saw("ids that JavaScript sorts in another order", sortsDifferently(decided.objects));
-        this.#sawEdits(copy, proposals);
+        const isMany = decided.clients.some(({ settled }) => settled.length > 256);
+        this.#saw("client with more than 256 settled numbers", isMany);
+        this.#sawEdits(copy, proposals, saved > 0);
         break;
       }
 
@@ -319,6 +335,8 @@ export class Coverage implements Watcher {
         const { length } = kind.value.entries;
         this.#saw("load of 0", length === 0);
         this.#saw("load of 2 or more", length >= 2);
+        this.#saw("load of 1,000 or more", length >= 1000);
+        this.#saw("load of an entry at the limit", kind.value.entries.some(isFullEntry));
         this.#saw("load that ends a preview", this.#isPreviewed);
         this.#saw("empty load that ends a preview", this.#isPreviewed && length === 0);
 
@@ -356,7 +374,7 @@ export class Coverage implements Watcher {
     }
   }
 
-  #sawEdits(start: Copy, proposals: ReadonlyArray<Proposal>): void {
+  #sawEdits(start: Copy, proposals: ReadonlyArray<Proposal>, isHeld: boolean): void {
     let copy = start;
     const inGroup = new Map<string, Proposal>();
 
@@ -370,8 +388,10 @@ export class Coverage implements Watcher {
       const isRaised = clientOf(decided.copy, clientId).floor > floor;
       const key = JSON.stringify([clientId, number]);
       const twin = inGroup.get(key);
+      const isRefused = decided.answer.outcome.case === "refused";
 
       this.changes += edit.changes.length;
+      this.#saw("refusal held back with an entry", isHeld && isRefused);
       this.#saw("oldest open number above the edit's number", oldestOpenEdit > number);
       this.#saw("largest number", number === lastNumber);
       this.#saw("resend below the floor", number < floor);
@@ -387,6 +407,8 @@ export class Coverage implements Watcher {
         this.#saw("resend with other changes and the same digest", isOther);
       } else if (first) {
         const wouldErase = numbers.some((other) => other < Math.min(oldestOpenEdit, number));
+        const isEndSame = same(first.digest.slice(-2), digest.slice(-2));
+        this.#saw("reused number with a digest that ends the same", isEndSame);
         this.#saw("reused number with a floor that would erase answers", wouldErase);
       } else if (number >= floor) {
         const isLower = numbers.some((other) => other > number);
@@ -455,6 +477,10 @@ export class Coverage implements Watcher {
 
   #sawEntry(stored: ReadonlyArray<StoredChange>): void {
     this.#saw("entry at the limit", entrySize(stored) === maxSize.entry);
+    const items = stored.map(({ kind }) => (kind.case === "created" ? kind.value.fields : []));
+    this.#saw("entry with 1,000 changes or more", stored.length >= 1000);
+    this.#saw("entry with 4,060 changes", stored.length === 4060);
+    this.#saw("entry with 4,075 items", stored.length + items.flat().length === 4075);
     const written = new Set<string>();
     const created = new Set<string>();
 
@@ -464,6 +490,7 @@ export class Coverage implements Watcher {
         created.add(objectId);
         this.#saw("create");
         this.#saw("create with no fields", fields.length === 0);
+        this.#saw("object with 1,015 fields", fields.length === 1015);
         const isFull = objectSize({ id: objectId, type, fields }) === maxSize.canvasObject;
         this.#saw("object at the limit", isFull);
 
@@ -506,6 +533,16 @@ export class Coverage implements Watcher {
     this.#saw("empty data", kind.case === "data" && kind.value.length === 0);
   }
 }
+
+const isFullEntry = (bytes: Uint8Array): boolean => {
+  if (bytes.length < 100_000) {
+    return false;
+  }
+
+  const entry = decodeEntry(bytes);
+
+  return entry.ok && entrySize(entry.value.changes) === maxSize.entry;
+};
 
 const sortsDifferently = (objects: ReadonlyArray<CanvasObject>): boolean => {
   const ids = objects.map(({ id }) => id);

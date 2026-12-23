@@ -1,4 +1,5 @@
 import { damages, strangeField, unknownValue } from "./damage.ts";
+import type { Damage } from "./damage.ts";
 import { objectSize, valueSize, viewObjects } from "./document.ts";
 import type { Document } from "./document.ts";
 import { idLimit, lastNumber, maxSize, valueLimit } from "./messages.ts";
@@ -157,7 +158,7 @@ class World {
       case "load": {
         const damage = random.chance(50) ? "none" : random.pick(damages);
         const some = random.chance(12) ? [] : this.#proposals(random.between(1, 3));
-        const proposals = damage.startsWith("deleted") ? [...some, ...this.#deletion()] : some;
+        const proposals = [...some, ...this.#editToDamage(damage)];
         const afterOff = random.chance(88) ? 0 : random.pick([-1, 1]);
 
         return { tag: "load", proposals, damage, afterOff };
@@ -223,15 +224,19 @@ class World {
     return proposal;
   }
 
-  #deletion(): ReadonlyArray<Proposal> {
+  #editToDamage(damage: Damage): ReadonlyArray<Proposal> {
     const target = this.#random.pickFrom(this.#objects().filter(({ fields }) => fields.length > 1));
+    const field = this.#random.pickFrom(target?.fields ?? []);
+    const isDelete = damage.startsWith("deleted");
 
-    if (!target) {
+    if (!target || !field || !(isDelete || damage.startsWith("replaced"))) {
       return [];
     }
 
+    const name = damage === "replaced_writer_added" ? "nobody wrote this" : field.name;
+    const change = isDelete ? remove(target.id) : set(target.id, name, this.#value());
     const proposal = this.#proposal([]);
-    const edit = { ...proposal.edit, number: lastNumber - 2, changes: [remove(target.id)] };
+    const edit = { ...proposal.edit, number: lastNumber - 2, changes: [change] };
 
     return [{ ...proposal, oldestOpenEdit: 1, edit }];
   }
@@ -261,7 +266,7 @@ class World {
     });
 
     if (random.chance(25)) {
-      return again({ digest: otherDigest(edit.digest) });
+      return again({ digest: this.#otherDigest(edit.digest) });
     }
 
     return again(random.chance(25) ? { changes: this.#changes([]) } : {});
@@ -354,10 +359,16 @@ class World {
     const digest = new Uint8Array(32);
 
     if (this.#random.chance(80)) {
-      digest.set([this.#made >>> 8, this.#made & 255], 30);
+      digest.set([this.#made >>> 8, this.#made & 255], this.#random.between(0, 30));
     }
 
     return digest;
+  }
+
+  #otherDigest(digest: Uint8Array): Uint8Array {
+    const at = this.#random.between(0, digest.length - 1);
+
+    return digest.with(at, (digest[at] ?? 0) ^ 1);
   }
 
   #liveObjects(before: ReadonlyArray<Proposal>): ReadonlyArray<CanvasObject> {
@@ -619,9 +630,6 @@ const createdIn = (changes: ReadonlyArray<Change>): ReadonlyArray<CanvasObject> 
   changes.flatMap(({ kind }) =>
     kind.case === "create" ? [{ id: kind.value.objectId, type: kind.value.type, fields: [] }] : [],
   );
-
-const otherDigest = (digest: Uint8Array): Uint8Array =>
-  digest.with(digest.length - 1, (digest.at(-1) ?? 0) ^ 1);
 
 /** As many writes of the value that is already there as one entry holds, and some more. */
 export const repeatedWrites = (id: string, field: Field, extra: number): ReadonlyArray<Change> => {

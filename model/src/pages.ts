@@ -63,26 +63,11 @@ export const cutPages = (
   return pages;
 };
 
+/** No page holds two parts of one client, because a full part is larger than a page. */
 export const viewOfPart = (parts: ReadonlyArray<Part>): Omit<View, "head" | "more"> => {
-  const clients: Array<ClientRecord> = [];
-
-  for (const part of parts) {
-    if (part.tag !== "client") {
-      continue;
-    }
-
-    const last = clients.at(-1);
-
-    if (last?.clientId === part.client.clientId) {
-      clients.splice(-1, 1, { ...last, settled: [...last.settled, ...part.client.settled] });
-    } else {
-      clients.push(part.client);
-    }
-  }
-
   return {
     objects: parts.flatMap((part) => (part.tag === "object" ? [part.object] : [])),
     deletedIds: parts.flatMap((part) => (part.tag === "deleted" ? [part.id] : [])),
-    clients,
+    clients: parts.flatMap((part) => (part.tag === "client" ? [part.client] : [])),
   };
 };

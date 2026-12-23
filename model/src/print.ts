@@ -1,4 +1,4 @@
-import type { Failure } from "./compare.ts";
+import type { Failure } from "./failure.ts";
 import type { Change, Field, Proposal, Value } from "./messages.ts";
 import type { Op } from "./run.ts";
 import { isBytes } from "./values.ts";
@@ -7,9 +7,9 @@ import type { Part } from "./values.ts";
 export const printOps = (ops: ReadonlyArray<Op>): string =>
   ops.map((op, at) => `  ${at + 1}. ${printOp(op)}`).join("\n");
 
-export const printFailure = ({ step, where, expected, got }: Failure): string =>
+export const printFailure = ({ step, how, where, expected, got }: Failure): string =>
   [
-    `  step ${step + 1}: ${where}`,
+    `  step ${step + 1} ${how}: ${where}`,
     `    expected ${show(expected)}`,
     `    got      ${show(got)}`,
   ].join("\n");
@@ -115,7 +115,7 @@ const printValue = ({ kind }: Value): string => {
 
 const short = (text: string): string => (/^[\w-]{1,20}$/.test(text) ? text : show(text));
 
-const show = (value: Part, most = 240): string => {
+export const show = (value: Part, most = 240): string => {
   if (value === undefined || value === null) {
     return "nothing";
   }

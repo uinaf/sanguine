@@ -28,19 +28,19 @@ export const findDifference = (model: Part, core: Part, path = ""): Difference |
   }
 
   if (isList(model) && isList(core)) {
-    for (let at = 0; at < Math.min(model.length, core.length); at += 1) {
-      const found = findDifference(model[at], core[at], `${path}[${at}]`);
+    if (model.length !== core.length) {
+      return { path: `${path}.length`, model: model.length, core: core.length };
+    }
+
+    for (const [at, part] of model.entries()) {
+      const found = findDifference(part, core[at], `${path}[${at}]`);
 
       if (found) {
         return found;
       }
     }
 
-    if (model.length === core.length) {
-      return null;
-    }
-
-    return { path: `${path}.length`, model: model.length, core: core.length };
+    return null;
   }
 
   if (isRecord(model) && isRecord(core)) {

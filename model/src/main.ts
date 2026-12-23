@@ -4,8 +4,8 @@ import { parseArgs } from "node:util";
 
 import { custom, function_, is, object, safeParse } from "valibot";
 
-import { check } from "./check.ts";
-import type { Found, Plan } from "./check.ts";
+import { check, CheckerBroken } from "./check.ts";
+import type { Found, Result, Source } from "./check.ts";
 import type { Core } from "./core.ts";
 import { notReachable } from "./coverage.ts";
 import { fixedCases } from "./fixed.ts";
@@ -21,7 +21,7 @@ const usage = `node model/src/main.ts --core <file> [options]
   --partial          do not fail when a case never occurred
 
 It exits with 0 for good, 1 for a difference or a case that never occurred,
-and 2 when it could not run.`;
+and 2 when it could not run. A core that never ends needs a time limit from outside.`;
 
 const CoreModule = object({
   openCore: custom<(wrong?: string) => Core>((value) => is(function_(), value)),
@@ -61,37 +61,51 @@ const readOptions = () => {
   };
 };
 
-const printFound = (found: Found, core: string, wrong: string | undefined, plan: Plan): string => {
-  const { source } = found;
+type Options = ReturnType<typeof readOptions>;
 
-  const replay = [
-    `node ${relative(process.cwd(), import.meta.filename)}`,
-    `--core ${core}`,
-    ...(wrong === undefined ? [] : [`--wrong ${wrong}`]),
+const quoted = (text: string): string =>
+  /^[\w./:-]+$/.test(text) ? text : `'${text.replaceAll("'", String.raw`'\''`)}'`;
+
+const nameOf = (source: Source): string =>
+  source.tag === "seed" ? `Seed ${source.seed}` : `Fixed case: ${source.name}`;
+
+const replayOf = (source: Source, { core, wrong, plan }: Options & { core: string }): string =>
+  [
+    `Replay: node ${quoted(relative(process.cwd(), import.meta.filename))}`,
+    `--core ${quoted(core)}`,
+    ...(wrong === undefined ? [] : [`--wrong ${quoted(wrong)}`]),
     ...(source.tag === "seed"
       ? [`--seed ${source.seed} --sequences 1 --steps ${plan.steps}`]
       : ["--sequences 0"]),
     "--partial",
-  ];
+  ].join(" ");
 
-  return [
-    found.by === "model" ? "The core and the model differ." : "The core breaks its own promise.",
-    source.tag === "seed" ? `Seed ${source.seed}` : `Fixed case: ${source.name}`,
+const headlines = {
+  differs: "The core and the model differ.",
+  "breaks a rule": "The core breaks a rule that needs no model.",
+  stops: "The core stopped.",
+} as const;
+
+const printFound = ({ source, first, ops, failure, trouble }: Found, replay: string): string =>
+  [
+    headlines[first.how],
+    `${nameOf(source)} failed first at step ${first.step + 1}: ${first.where}`,
     "",
-    printOps(found.ops),
+    printOps(ops),
     "",
-    printFailure(found.failure),
+    printFailure(failure),
     "",
-    `Replay: ${replay.join(" ")}`,
+    ...(trouble ? [`It may not be the shortest, because shrinking broke: ${trouble.message}`] : []),
+    replay,
   ].join("\n");
-};
 
 const print = (text: string): void => {
   process.stdout.write(`${text}\n`);
 };
 
 const main = async (): Promise<number> => {
-  const { core, wrong, plan, partial, help } = readOptions();
+  const options = readOptions();
+  const { core, wrong, plan, partial, help } = options;
 
   if (help || core === undefined) {
     print(usage);
@@ -106,11 +120,24 @@ const main = async (): Promise<number> => {
   }
 
   const start = performance.now();
-  const { coverage, found } = check(() => module.output.openCore(wrong), plan);
+  let result: Result;
+
+  try {
+    result = check(() => module.output.openCore(wrong), plan);
+  } catch (error) {
+    if (error instanceof Error && CheckerBroken.is(error)) {
+      print(`The comparison itself broke at ${nameOf(error.source)}.`);
+      print(replayOf(error.source, { ...options, core }));
+    }
+
+    throw error;
+  }
+
+  const { coverage, found } = result;
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
 
   if (found) {
-    print(printFound(found, core, wrong, plan));
+    print(printFound(found, replayOf(found.source, { ...options, core })));
 
     return 1;
   }

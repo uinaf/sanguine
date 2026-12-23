@@ -1,10 +1,20 @@
-import { encodeInput, quiet, readPage, readShown, readView, send } from "./core.ts";
-import type { Core, CopyName, CopyView, Output } from "./core.ts";
+import {
+  beginningLike,
+  CopyReader,
+  encodeInput,
+  quiet,
+  readPage,
+  readShown,
+  readView,
+  send,
+} from "./core.ts";
+import type { Core, CopyName, CopyView, Output, Page } from "./core.ts";
 import { damage, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
-import { decodeEntry, DropReason } from "./messages.ts";
-import type { CanvasObject, CoreInputKind, Entry, Fault, Proposal } from "./messages.ts";
-import { same } from "./values.ts";
+import { RuleBroken } from "./failure.ts";
+import { decodeEntry, DropReason, Fault } from "./messages.ts";
+import type { CanvasObject, CoreInputKind, Entry, Proposal } from "./messages.ts";
+import { findDifference, same } from "./values.ts";
 
 export const strangeInputs = [
   "cut_short",
@@ -27,6 +37,8 @@ export const badTurns = [
   "skipped",
   "other_copy",
   "interrupted",
+  "started_again",
+  "other_started",
 ] as const;
 
 const mostPages = 100_000;
@@ -142,6 +154,10 @@ export class Run<C extends Core> {
       }
 
       if (kind.case === "stored") {
+        if (!same(entries, this.open)) {
+          throw new RuleBroken("output.toSend: the bytes that were stored", this.open, entries);
+        }
+
         this.log = [...this.log, ...entries];
       }
 
@@ -155,40 +171,79 @@ export class Run<C extends Core> {
     return this.look(output);
   }
 
-  /** Ends with the wrong page and gives the answer to it. */
+  /**
+   * Ends with the wrong page and gives the answer to it. The pages before that must be the beginning
+   * of the view that a whole reading gives.
+   */
   readOutOfTurn(copy: CopyName, turn: BadTurn): OutOfTurn {
     const other = copy === "shown" ? "confirmed" : "shown";
-
-    const hasMore = (page: number): boolean => {
-      const reply = readPage(this.core, copy, page);
-
-      return reply.tag === "page" && reply.page.more;
-    };
+    const readings: Array<Reading> = [];
 
     if (turn === "no_start") {
-      send(this.core, this.#strange("empty").bytes);
+      this.#interrupt();
+    } else {
+      readings.push(this.#read(copy, turn === "past_the_end" ? mostPages : 1));
     }
 
-    let more = turn !== "no_start" && hasMore(0);
-    let next = 1;
-
-    while (more && next < mostPages && turn === "past_the_end") {
-      more = hasMore(next);
-      next += 1;
-    }
-
-    if (turn === "skipped") {
-      next = 2;
+    if (turn === "started_again" || turn === "other_started") {
+      readings.push(this.#read(turn === "started_again" ? copy : other, 1));
     }
 
     if (turn === "interrupted") {
-      send(this.core, this.#strange("empty").bytes);
+      this.#interrupt();
     }
+
+    const [first] = readings;
+
+    const next = {
+      no_start: 1,
+      past_the_end: first?.pages ?? 1,
+      skipped: 2,
+      other_copy: 1,
+      interrupted: 1,
+      started_again: 2,
+      other_started: 1,
+    }[turn];
 
     const last = readPage(this.core, turn === "other_copy" ? other : copy, next);
     const fault = last.tag === "fault" ? last.fault : null;
+    const seen = this.look(quiet);
 
-    return { fault, more, seen: this.look(quiet) };
+    for (const reading of readings) {
+      checkBeginning(reading, seen[reading.copy]);
+    }
+
+    return { fault, more: first?.more ?? false, seen };
+  }
+
+  #read(copy: CopyName, most: number): Reading {
+    const reader = new CopyReader(copy);
+    let more = true;
+    let pages = 0;
+
+    while (more && pages < most) {
+      const reply = readPage(this.core, copy, pages);
+
+      if (reply.tag === "fault") {
+        throw new RuleBroken(`pages.${copy}: the page that follows`, "a page", reply.fault);
+      }
+
+      reader.add(reply.page);
+      ({ more } = reply.page);
+      pages += 1;
+    }
+
+    return { copy, view: reader.view(), more, pages };
+  }
+
+  #interrupt(): void {
+    const { output } = send(this.core, this.#strange("empty").bytes);
+    const found = findDifference({ ...quiet, fault: Fault.unreadable }, output);
+
+    if (found) {
+      const { path, model, core } = found;
+      throw new RuleBroken(`output between two pages: ${path}`, model, core);
+    }
   }
 
   look(output: Output): Seen {
@@ -238,6 +293,33 @@ export class Run<C extends Core> {
     return { bytes, kind: null, isDamaged: true };
   }
 }
+
+interface Reading {
+  readonly copy: CopyName;
+  readonly view: Omit<Page, "more">;
+  readonly more: boolean;
+  readonly pages: number;
+}
+
+const checkBeginning = (
+  { copy, view, more }: Reading,
+  seen: CopyView | ReadonlyArray<CanvasObject>,
+): void => {
+  const isShown = "length" in seen;
+  const whole = isShown ? { head: null, objects: seen, deletedIds: [], clients: [] } : seen;
+  const isWhole = same(whole, view);
+
+  if (more && isWhole) {
+    throw new RuleBroken(`pages.${copy}: more only when a part is left`, false, true);
+  }
+
+  const found = findDifference(more ? beginningLike(whole, view) : whole, view);
+
+  if (found) {
+    const { path, model, core } = found;
+    throw new RuleBroken(`pages.${copy}: the same in each reading: ${path}`, model, core);
+  }
+};
 
 const one = (kind: CoreInputKind): Work => ({
   fresh: false,
