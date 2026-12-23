@@ -11,7 +11,7 @@ Change this page first, then the core and the model.
 | Word | Meaning |
 |---|---|
 | Text | Valid UTF-8. Two texts are equal only when their bytes are equal. Nothing is normalized, trimmed or changed to lower case |
-| Id | A text that the host passes in. The core never makes one |
+| Id | A text of at least one byte that the host passes in. The core never makes one |
 | Byte order | Compare two texts byte by byte as UTF-8. A text that is the start of a longer one comes first. JavaScript's default sort gives another order for some characters |
 | Value | One of: nothing, yes or no, a whole number, text, bytes |
 | Author | The id of the person or agent that an edit comes from. The host sets it |
@@ -23,6 +23,10 @@ Change this page first, then the core and the model.
 Two values are equal only when they have the same kind and the same content. Nothing, no, 0, empty text and empty bytes are five different values.
 
 The schema sets the limits on lengths, counts and number ranges. A message outside them never reaches the core. The core gives a correct answer for every message inside them and never traps on one.
+
+Types and field names also have at least one byte. A missing writer is a missing part of the message, never an empty id.
+
+Positions and edit numbers are whole numbers from 1 to 2^53 - 1. The core never adds to a client's number. A client that has used the last one asks for a new id.
 
 ## 2. State
 
@@ -80,7 +84,7 @@ Used to rebuild a room from the journal, and by every client and follower to app
    1. If its position is not the head plus 1, the fault is `wrong_position`.
    2. If it does not fit (section 6), the fault is `bad_entry`.
    3. Apply it (section 6).
-3. Both copies become the result.
+3. The decided and the confirmed copy become the result.
 
 The output is empty. Loading no entries is allowed and changes nothing.
 
@@ -153,8 +157,10 @@ Take these steps in order. The first one that gives an answer ends the work on t
    - Another digest: refuse with `number_reused`. This changes nothing, also not the floor.
 3. **Raise the floor.** From here on the edit is new.
 4. **Does it have changes?** If not, refuse with `no_changes`.
-5. **Apply the changes** in order (section 5). If one of them is refused, refuse the whole edit with that reason. No change of this edit stays in the copy, and the head does not move.
-6. **Save.** The head goes up by 1. The entry gets the new head as its position. The answer is saved, with that position.
+5. **Is there a next position?** If the head is 2^53 - 1, refuse with `canvas_full`. At a million entries a second this takes 285 years, so no test reaches it.
+6. **Apply the changes** in order (section 5). If one of them is refused, refuse the whole edit with that reason. No change of this edit stays in the copy, and the head does not move.
+7. **Is the entry too large?** If its size (section 6) is above the entry limit, refuse the whole edit with `edit_too_large`, in the same way.
+8. **Save.** The head goes up by 1. The entry gets the new head as its position. The answer is saved, with that position.
 
 **To raise the floor:** create the client's record if it does not exist. Take the smaller of the edit's oldest open number and the edit's own number. If it is above the floor, it becomes the floor, and every settled number below it is forgotten (E4). **Chosen here:** the edit's own number is the upper bound, because an edit that is being sent is still open.
 
@@ -162,7 +168,7 @@ Take these steps in order. The first one that gives an answer ends the work on t
 
 What the core remembers:
 
-- The answers of steps 4, 5 and 6 settle the number, with the edit's digest.
+- The answers of steps 4 to 8 settle the number, with the edit's digest.
 - `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer.
 
 More about step 2:
@@ -180,8 +186,10 @@ Each change sees the result of the changes before it in the same edit.
 | Create | Object id, type, fields with a name and a value | `object_deleted` | The id is among the deleted ids |
 | | | `object_exists` | An object has this id |
 | | | `field_twice` | Two of the fields have the same name |
+| | | `object_too_large` | The new object would be above the object limit |
 | Set | Object id, field name, value | `object_deleted` | The id is among the deleted ids |
 | | | `object_missing` | No object has this id |
+| | | `object_too_large` | The object would be above the object limit after this change |
 | Delete | Object id | `object_deleted` | The id is among the deleted ids |
 | | | `object_missing` | No object has this id |
 
@@ -189,7 +197,7 @@ Each change sees the result of the changes before it in the same edit.
 - **Set** writes the value and makes the author of the edit the writer. Setting the value that is already there is a normal change: it is saved, and the writer changes. The last change wins.
 - **Delete** removes the object and adds its id to the deleted ids. The id never comes back, whatever its type was. This also holds inside one edit: create, delete and create again is refused.
 
-The core does not check types, names or kinds of values yet. Any text is a valid type or name.
+The core does not check types, names or kinds of values yet. Any text of at least one byte is a valid type or name.
 
 ## 6. Entries
 
@@ -212,11 +220,35 @@ For a field that nobody wrote, the replaced value is nothing and the writer is a
 
 - It has at least one change.
 - Its number is not below the client's floor, and it is not settled, neither as saved nor as refused.
-- Each stored change, in order, would be allowed by section 5.
+- Each stored change, in order, would be allowed by section 5. The size limits do not count here: a stored entry is a fact, also for a client with older limits.
 - Each replaced value and its writer, and each deleted object, is equal to what the copy holds at that moment.
 - The fields of a deleted object are in byte order of the name.
 
 **To apply an entry:** make its changes with the entry's author as the writer, and set the head to its position. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The floor does not move.
+
+### Sizes
+
+A delete stores the whole object, and many small edits can build a large one. Without a limit, an object could grow until no entry can hold it, and then nobody could delete it. **Chosen here.**
+
+Sizes are counted from the content, so nobody has to look at an encoding. The size of a text is its number of UTF-8 bytes. The size of a bytes value is its number of bytes. Every other value has size 0.
+
+| Thing | Size |
+|---|---|
+| Object | 256, plus its id and type, plus 256 for each field, plus each field's name and value |
+| Stored change: created or deleted | The size of the object |
+| Stored change: set | 256, plus the object id, the name, the new value and the replaced value |
+| Entry | 1024, plus all its stored changes |
+
+The fixed amounts cover writers, the author, the client id, the digest and the encoding. So the size does not depend on who writes.
+
+There are two limits: the object limit and the entry limit. A size equal to the limit is allowed. The schema file owns both numbers, and these must hold:
+
+- The entry limit is at least 1024 plus two times the object limit. Then an edit with one change is never refused with `edit_too_large`: a set holds at most the old and the new value. Every object can be deleted.
+- Author ids and client ids have at most 128 bytes, and digests at most 64.
+- An encoded entry is never longer than its size.
+- A limit can go up in a later version, never down.
+
+An undo is one entry with up to 10,000 changes (U7). #43 gives it its own limit.
 
 ## 7. Answers
 
@@ -234,12 +266,17 @@ Every answer names its edit by client id and number (T3).
 |---|---|
 | `number_reused` | no |
 | `no_changes` | yes |
+| `canvas_full` | yes |
 | `object_deleted` | yes |
 | `object_exists` | yes |
 | `object_missing` | yes |
 | `field_twice` | yes |
+| `object_too_large` | yes |
+| `edit_too_large` | yes |
 | `unavailable` | yes |
 | `too_large` | yes |
+
+`too_large` comes from the journal and is about the batch. The core finds the other two sizes itself.
 
 A client that hears `number_reused` has learned nothing about the first edit with that number.
 
@@ -268,6 +305,7 @@ These follow from the sections above. A test can check them without the model.
 - The shown copy depends only on the confirmed copy and the last `preview`. An older preview leaves no trace.
 - An edit is saved at most once.
 - An object id is created at most once.
+- An edit that only deletes one existing object is never refused for its size, as long as that object is within the object limit.
 
 ## 10. Examples
 
