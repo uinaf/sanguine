@@ -123,9 +123,16 @@ A client uses this to show its open edits before the server has answered. A serv
 3. Decide the edits in order on the shown copy (section 4). An edit that is refused changes no object, and the next edit continues. An edit that the confirmed copy already has as saved is not applied again, because of step 2 of section 4.
 4. The decided and the confirmed copy do not change. No group opens. The output is empty: a guess is not an answer.
 
-Every other input that gives no fault ends the preview. After `load`, the client sends `preview` again with the edits that are still open. A client never sends `decide`, `stored` or `dropped`.
+Every other input that gives no fault ends the preview. A client never sends `decide`, `stored` or `dropped`.
 
-An edit that has no effect in the preview is still open. The client keeps it until the server answers (E5).
+The client keeps its open edits in a list, in the order of their numbers:
+
+- After every `load`, and after every change to the list, it sends `preview` with the whole list.
+- It takes an edit out of the list when it loads the entry with its client id and that number. "Saved" alone does not take it out: the entry may still be on its way, and the picture would jump back.
+- A refusal from the server takes the edit out at once, except `number_reused`, which says nothing about it.
+- An edit that has no effect in the preview stays in the list. Only the server decides (E5).
+
+The list on the screen is not the copy on the device. That one follows E5.
 
 ### Order of answers and entries
 
@@ -300,7 +307,7 @@ These follow from the sections above. A test can check them without the model.
 | 1 | `preview`: A1/x sets `card.x` = 64 | Nothing | No objects. The edit has no effect yet, and A1 is not settled |
 | 2 | `load`: entry 1, B1/y by bot creates `card` | Nothing | `card` without fields |
 | 3 | `preview`: A1/x again | Nothing | `card` with `x` = 64 |
-| 4 | `load`: entry 2, A1/x by ann set `card.x` to 64 | Nothing | `card` with `x` = 64, now confirmed |
+| 4 | `load`: entry 2, A1/x by ann set `card.x` to 64. Entry 3, B2/z by bot set it to 9 | Nothing | `card` with `x` = 9. A1 leaves the list, so it cannot hide the later change |
 
 With `decide` in place of `preview`, step 1 would settle A1 as refused with `object_missing`, and step 3 would only repeat that refusal.
 
