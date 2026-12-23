@@ -153,18 +153,124 @@ test("a review by another model family of the last guarded change counts", async
   });
 });
 
-test("the review still counts after other files changed and main was merged", async () => {
-  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
-
-  await commit({ "README.md": "Hello you\n" });
+async function changeMain(files: Record<string, string>): Promise<void> {
   git("checkout", "main");
-  await commit({ "model/SPEC.md": "new on main\n" });
+  await commit(files);
   git("update-ref", "refs/remotes/origin/main", "HEAD");
   git("checkout", "lane");
-  git("merge", "--no-edit", "main");
+}
+
+function rules(changes: Record<number, string> = {}): string {
+  return Array.from({ length: 12 }, (_, at) => `${changes[at] ?? `- R${at}. Rule`}\n`).join("");
+}
+
+function link(seen: string): void {
   comment(`${seen}\n${gpt}`);
   describePull(`Review: ${page}\n${claude}`);
+}
+
+const staleReview = {
+  code: 1,
+  output: expect.stringContaining("guarded files changed after that"),
+};
+
+test("a clean merge of main with other guarded changes keeps the review", async () => {
+  await changeMain({ "docs/rules.md": rules() });
+  git("merge", "main");
+
+  const seen = await commit({ "docs/rules.md": rules({ 6: "- R6. Ours" }) });
+
+  await changeMain({
+    "docs/rules.md": rules({ 0: "- R0. Theirs\n- New", 4: "- R4. Theirs" }),
+    "model/SPEC.md": "new on main\n",
+  });
+  git("merge", "--no-edit", "main");
+  link(seen);
   expect(await check()).toMatchObject({ code: 0 });
+});
+
+test("main that moved on without a merge keeps the review", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. Ours\n" });
+
+  await changeMain({ "docs/rules.md": "- R1. Theirs\n" });
+  link(seen);
+  expect(await check()).toMatchObject({ code: 0 });
+});
+
+test.each([
+  ["both sides", "- R1. Both\n"],
+  ["our side", "- R1. Ours\n"],
+])("a conflict in a guarded file that is fixed with %s needs a new review", async (_, fixed) => {
+  const seen = await commit({ "docs/rules.md": "- R1. Ours\n" });
+
+  await changeMain({ "docs/rules.md": "- R1. Theirs\n" });
+  expect(() => git("merge", "main")).toThrow("Command failed");
+  await commit({ "docs/rules.md": fixed });
+  link(seen);
+  expect(await check()).toMatchObject(staleReview);
+});
+
+test("a guarded file that main deleted and we kept needs a new review", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. Ours\n" });
+
+  git("checkout", "main");
+  git("rm", "docs/rules.md");
+  await changeMain({ "README.md": "No more rules\n" });
+  expect(() => git("merge", "main")).toThrow("Command failed");
+  await commit({ "docs/rules.md": "- R1. Ours\n" });
+  link(seen);
+  expect(await check()).toMatchObject(staleReview);
+});
+
+test("a conflict in another file keeps the review", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. Ours\n", "README.md": "Ours\n" });
+
+  await changeMain({ "README.md": "Theirs\n" });
+  expect(() => git("merge", "main")).toThrow("Command failed");
+  await commit({ "README.md": "Both\n" });
+  link(seen);
+  expect(await check()).toMatchObject({ code: 0 });
+});
+
+test("a merge of main that also edits a guarded file needs a new review", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. Ours\n" });
+
+  await changeMain({ "model/SPEC.md": "new on main\n" });
+  git("merge", "--no-commit", "--no-ff", "main");
+  await commit({ "model/SPEC.md": "not what main says\n" });
+  link(seen);
+  expect(await check()).toMatchObject(staleReview);
+});
+
+test("a commit after the review that changes only another file keeps the review", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  await commit({ "README.md": "Hello you\n", "packages/core/src/core.ts": "export {};\n" });
+  link(seen);
+  expect(await check()).toMatchObject({ code: 0 });
+});
+
+test("the same line at another place needs a new review", async () => {
+  await changeMain({ "docs/rules.md": rules() });
+  git("merge", "main");
+
+  const seen = await commit({ "docs/rules.md": rules({ 2: "- R2. Rule\n- Except on Sunday" }) });
+
+  await commit({ "docs/rules.md": rules({ 9: "- R9. Rule\n- Except on Sunday" }) });
+  link(seen);
+  expect(await check()).toMatchObject(staleReview);
+});
+
+test("a review of a commit that is no longer in the branch does not count", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  git("reset", "--hard", "main");
+  await commit({ "docs/rules.md": "- R1. One\n", "README.md": "Again\n" });
+  link(seen);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("does not name the full id of a commit"),
+  });
 });
 
 test("a guarded change after the review needs a new one", async () => {
@@ -283,20 +389,41 @@ test.each([
   "model/.hidden/plan.ts",
   "lab/guard/breaks/a.patch",
   "lab/guard/.hidden",
+  "lab/sim/src/judge.ts",
+  "lab/sim/package.json",
+  "lab/budget.json",
+  "lab/bench/budgets/messages.json",
   "proto/limits.proto",
   "proto/v1/sanguine.proto",
-  ".github/workflows/ci.yml",
+  "packages/access/src/pass.ts",
+  "blood/core/access.blood",
+  ".github/workflows/release.yml",
+  ".gitignore",
+  "package.json",
+  "pnpm-workspace.yaml",
   "vite.config.ts",
   "blood/vite.config.ts",
-  "tools/review.ts",
-  "tools/license-policy.ts",
+  "tools/a-new-tool.ts",
+  "tools/licenses.ts",
+  "tools/blood-lint/src/rule.ts",
+  "tools/schema/src/main.ts",
+  "tools/test/licenses.test.ts",
 ])("%s is guarded", (path) => {
   expect(isGuarded(path)).toBe(true);
 });
 
-test.each(["README.md", "packages/core/src/core.ts", "proto/gen/v1.ts"])(
-  "%s is not guarded",
-  (path) => {
-    expect(isGuarded(path)).toBe(false);
-  },
-);
+test.each([
+  "README.md",
+  "pnpm-lock.yaml",
+  "packages/core/package.json",
+  "packages/core/src/core.ts",
+  "packages/core/test/sizes.test.ts",
+  "packages/canvas/src/budget.ts",
+  "blood/core/document.blood",
+  "proto/gen/v1.ts",
+  "lab/page/page.ts",
+  "tools/schema/src/blood.ts",
+  "tools/lab.ts",
+])("%s is not guarded", (path) => {
+  expect(isGuarded(path)).toBe(false);
+});

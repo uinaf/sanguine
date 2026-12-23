@@ -4,12 +4,14 @@ import { promisify } from "node:util";
 import {
   type GenericSchema,
   type InferOutput,
+  literal,
   nullable,
   number,
   object,
   parse,
   pipe,
   regex,
+  safeParse,
   string,
 } from "valibot";
 
@@ -35,6 +37,8 @@ const Pull = object({
   base: object({ ref: string() }),
   head: object({ sha: Commit }),
 });
+
+const Conflict = object({ code: literal(1), stdout: string() });
 
 const Post = object({
   body: string(),
@@ -93,19 +97,28 @@ async function listGuarded(base: string, commit: string): Promise<Array<string>>
   return changed.split("\0").filter((path) => path !== "" && isGuarded(path));
 }
 
-async function readChange(base: string, commit: string): Promise<string> {
-  const paths = await listGuarded(base, commit);
+async function mergeAgain(commit: string, main: string): Promise<Array<string>> {
+  const args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", commit, main];
 
-  if (paths.length === 0) {
-    return "";
+  try {
+    return (await git(...args)).split("\0");
+  } catch (error) {
+    const conflict = safeParse(Conflict, error instanceof Error ? error.cause : undefined);
+
+    if (conflict.success) {
+      return conflict.output.stdout.split("\0");
+    }
+
+    throw error;
   }
+}
 
-  const diff = await git(
-    ...["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-renames"],
-    ...["--no-color", "--binary", `${base}...${commit}`, "--", ...paths],
-  );
+async function listUnreviewed(base: string, commit: string, head: string): Promise<Array<string>> {
+  const main = (await git("merge-base", base, head)).trim();
+  const [tree = "", ...conflicts] = await mergeAgain(commit, main);
+  const changed = await git("diff", "--name-only", "--no-renames", "-z", tree, head);
 
-  return diff.replaceAll(/^(?:index |@@ ).*$/gmu, "");
+  return [...new Set([...conflicts, ...changed.split("\0")])].filter((path) => isGuarded(path));
 }
 
 async function readReview(pull: number, { kind, id }: Link): Promise<Review | undefined> {
@@ -150,8 +163,10 @@ async function checkLink(
     return "it does not name the full id of a commit of this pull request";
   }
 
-  if ((await readChange(base, commit)) !== (await readChange(base, head))) {
-    return `it read ${commit}, and guarded files changed after that. Ask for a new review`;
+  const unreviewed = await listUnreviewed(base, commit, head);
+
+  if (unreviewed.length > 0) {
+    return `it read ${commit}, and guarded files changed after that. Ask for a new review of ${JSON.stringify(unreviewed)}`;
   }
 
   console.log(`Reviewed by ${review.login} with ${found.model} at ${commit}: ${link.url}`);

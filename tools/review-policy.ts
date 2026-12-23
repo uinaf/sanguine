@@ -2,13 +2,15 @@ const guarded = [
   /^docs\/rules\.md$/u,
   /^model\//u,
   /^proto\/(?:.*\/)?[^/]+\.proto$/u,
-  /^lab\/guard\//u,
-  /^tools\/blood-lint\//u,
-  /^tools\/(?:license|review)-policy\.ts$/u,
-  /^tools\/review\.ts$/u,
-  /^\.github\//u,
-  /^package\.json$/u,
+  /^lab\/(?:guard|sim)\//u,
+  /^lab\/(?:.*\/)?budgets?(?:\/|\.[^/]+$)/u,
+  /(?:^|\/)access(?:\/|\.[a-z]+$)/u,
+  /^tools\/(?!schema\/|lab|teardown\.ts$|test\/lab\.test\.ts$)/u,
+  /^tools\/schema\/src\/main\.ts$/u,
+  /^(?:lab|tools)\/(?:.*\/)?package\.json$/u,
   /(?:^|\/)vite\.config\.ts$/u,
+  /^(?:package\.json|pnpm-workspace\.yaml|tsconfig\.json|\.node-version)$/u,
+  /^\.git(?:hub\/|ignore$|attributes$)/u,
 ];
 
 const families = ["claude", "gpt", "gemini", "grok", "deepseek", "qwen", "kimi", "glm", "mistral"];
