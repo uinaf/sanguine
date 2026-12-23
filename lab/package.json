@@ -10,11 +10,11 @@
     "@sanguine.build/proto": "workspace:*",
     "@sanguine.build/room": "workspace:*",
     "valibot": "catalog:",
-    "vite": "catalog:",
     "ws": "8.23.4"
   },
   "devDependencies": {
     "@types/ws": "8.18.2",
+    "vite": "catalog:",
     "vite-plus": "catalog:"
   }
 }

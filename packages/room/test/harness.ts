@@ -66,6 +66,8 @@ export type World = {
   /** What the journal does with the next batches. */
   answer: (commit: Commit) => void;
   clients: Set<string>;
+  /** What happens just before the journal takes the next claims. */
+  beforeClaim: (step: () => Promise<void>) => void;
   close: () => void;
 };
 
@@ -80,6 +82,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
   const clients = new Set<string>();
   let ids = 0;
   let commit = honest;
+  let claiming: (() => Promise<void>) | undefined;
 
   database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL");
 
@@ -88,6 +91,11 @@ export function newWorld(changed: Partial<Host> = {}): World {
   const rooms = openRooms({
     journal: {
       ...journal,
+      claim: async (canvas) => {
+        await claiming?.();
+
+        return journal.claim(canvas);
+      },
       commit: (batch) => {
         batches.push(batch);
 
@@ -113,6 +121,9 @@ export function newWorld(changed: Partial<Host> = {}): World {
     ...{ rooms, clock, journal, batches, problems, clients },
     answer: (next) => {
       commit = next;
+    },
+    beforeClaim: (next) => {
+      claiming = next;
     },
     close: () => {
       rooms.close();

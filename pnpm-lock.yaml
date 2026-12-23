@@ -270,9 +270,6 @@ importers:
       valibot:
         specifier: 'catalog:'
         version: 1.6.0(typescript@7.1.2)
-      vite:
-        specifier: 'catalog:'
-        version: '@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(typescript@7.1.2)'
       ws:
         specifier: 8.23.4
         version: 8.23.4
@@ -280,6 +277,9 @@ importers:
       '@types/ws':
         specifier: 8.18.2
         version: 8.18.2
+      vite:
+        specifier: 'catalog:'
+        version: '@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(typescript@7.1.2)'
       vite-plus:
         specifier: 'catalog:'
         version: 1.11.1(@types/node@26.6.12)(@vitest/ui@5.1.2)(typescript@7.1.2)

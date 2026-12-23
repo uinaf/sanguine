@@ -1,7 +1,18 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { maxBytes } from "@sanguine.build/proto/v1";
-import { array, instance, nullable, number, object, optional, parse, string } from "valibot";
+import {
+  array,
+  instance,
+  is,
+  literal,
+  nullable,
+  number,
+  object,
+  optional,
+  parse,
+  string,
+} from "valibot";
 
 import type { Answer, Batch, Claim, Journal, Reading } from "./journal.ts";
 
@@ -48,9 +59,7 @@ function requireDurable(database: DatabaseSync): void {
   }
 }
 
-function isTooBig(error: unknown): boolean {
-  return Error.isError(error) && "errcode" in error && error.errcode === tooBig;
-}
+const TooBig = object({ errcode: literal(tooBig) });
 
 /** Refuses a database that may confirm before the disk has the data (J6). */
 export function openSqliteJournal(database: DatabaseSync, newHistory: () => string): Journal {
@@ -131,7 +140,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
         database.exec("ROLLBACK");
       }
 
-      return { tag: "failed", reason: isTooBig(error) ? "too_large" : "unavailable" };
+      return { tag: "failed", reason: is(TooBig, error) ? "too_large" : "unavailable" };
     }
 
     try {

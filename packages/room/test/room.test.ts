@@ -2,7 +2,16 @@ import { CoreTrapped } from "@sanguine.build/core";
 import type { Answer } from "@sanguine.build/journal";
 import { afterEach, expect, test } from "vite-plus/test";
 
-import { create, edit, newCore, remove, set } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  create,
+  created,
+  edit,
+  entry,
+  newCore,
+  remove,
+  set,
+} from "../../core/test/words.ts";
 import { patience } from "../src/commit.ts";
 import type { Host } from "../src/rooms.ts";
 import { joined, newTab, newWorld, settle, until, type World } from "./harness.ts";
@@ -225,6 +234,30 @@ test("a group that is too large is decided again, one edit at a time", async () 
     "A4 saved",
   ]);
   expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(5);
+});
+
+test("a room knows an entry that the old owner stored just before it lost its claim", async () => {
+  const here = world();
+  const old = await here.journal.claim("canvas");
+
+  here.beforeClaim(async () => {
+    await here.journal.commit({
+      ...{ canvas: "canvas", history: old.history, fence: old.fence },
+      ...{ expectedHead: 0, batchId: "old" },
+      entries: [bytesOf(entry("S1/s", "ann", [created("card", { x: 0 })]))],
+    });
+  });
+
+  const ann = await joined(here, "A");
+
+  ann.edit(edit("A1/x", "ann", [set("card", "x", 64)]));
+  await until(ann.heard, "A1 saved");
+  expect(ann.heard).toEqual([
+    "welcome ann as A at 1",
+    "entry 1 is S1",
+    "entry 2 is A1",
+    "A1 saved",
+  ]);
 });
 
 test("a room that loses its claim halfway through a large group stops there", async () => {

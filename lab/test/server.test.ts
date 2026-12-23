@@ -254,7 +254,16 @@ test("another site cannot open the canvas", async () => {
     origin: "https://example.com",
   });
 
-  const [problem] = await once(socket, "error");
+  const result = await new Promise((resolve) => {
+    socket.once("open", () => {
+      resolve("another site is connected");
+    });
+    socket.once("error", ({ message }) => {
+      resolve(message);
+    });
+  });
 
-  expect(problem).toMatchObject({ message: expect.stringContaining("socket hang up") });
+  socket.on("error", () => {});
+  socket.terminate();
+  expect(result).toBe("socket hang up");
 }, 30_000);
