@@ -1,0 +1,699 @@
+/// Prints the syntax tree of Blood's own parser. Every `match` names every kind, so a Blood version
+/// with a new kind of syntax fails to build here instead of going unseen.
+///
+/// A node is byte 1, its role, access, kind, start, end and text, then its children, then byte 0.
+/// A refusal is byte 2, the offset and the reason. Text is a length and UTF-8 bytes; every number is
+/// 32 bits, low byte first.
+namespace sanguine_parser
+
+const CLOSE: u8 = 0
+const OPEN: u8 = 1
+const REFUSED: u8 = 2
+
+struct Tree { out: std.bytes.Bytes }
+
+fn Tree.text(mut t: Tree, s: str) {
+    t.out.push_u32_le(s.len().to_u32())
+    t.out.push_str(s)
+}
+
+fn Tree.edge(mut t: Tree, role: str, access: str) {
+    t.out.push_byte(OPEN)
+    t.text(role)
+    t.text(access)
+}
+
+fn Tree.open(mut t: Tree, kind: str, span: blood.TextSpan, text: str) {
+    t.text(kind)
+    t.out.push_u32_le(span.lo)
+    t.out.push_u32_le(span.hi)
+    t.text(text)
+}
+
+fn Tree.close(mut t: Tree) { t.out.push_byte(CLOSE) }
+
+fn access_word(b: blood.Binder) -> str {
+    match b { .View => "view", .Mut => "mut", .Move => "move" }
+}
+
+fn unary_word(op: std.meta.UnOp) -> str {
+    match op { .Neg => "-", .Not => "!", .BitNot => "~" }
+}
+
+fn binary_word(op: std.meta.BinOp) -> str {
+    match op {
+        .Add => "+", .Sub => "-", .Mul => "*", .Div => "/", .Rem => "%"
+        .BitAnd => "&", .BitOr => "|", .BitXor => "^", .Shl => "<<", .Shr => ">>"
+        .And => "&&", .Or => "||"
+        .Eq => "==", .Ne => "!=", .Lt => "<", .Le => "<=", .Gt => ">", .Ge => ">="
+    }
+}
+
+fn scalar_word(s: std.meta.Scalar) -> str {
+    match s {
+        .U8 => "u8", .U16 => "u16", .U32 => "u32", .U64 => "u64"
+        .I8 => "i8", .I16 => "i16", .I32 => "i32", .I64 => "i64"
+        .F16 => "f16", .F32 => "f32", .F64 => "f64", .Bool => "bool"
+    }
+}
+
+/// The last child of a block or a `let` is printed by the loop, because a long function nests one
+/// level per `let` and WebAssembly has a small stack.
+fn expr(mut t: Tree, s: blood.Surface, role: str, access: str, id: blood.SurfaceExprId) {
+    t.edge(role, access)
+    let open: u64 = 1
+    let at = id
+    while open_expr(mut t, s, at) is .Some(last) {
+        t.edge(last.role, "view")
+        at = last.id
+        open += 1
+    }
+    for _ in 0..open { t.close() }
+}
+
+struct Last { role: str, id: blood.SurfaceExprId }
+
+/// Prints one expression up to its last child, which it returns when the loop above can print it.
+fn open_expr(mut t: Tree, s: blood.Surface, id: blood.SurfaceExprId) -> Option<Last> {
+    let e = s.exprs[id.index()]
+    match e.kind {
+        .Lit { spelling } => t.open("Lit", e.span, spelling)
+        .Format { spelling, parts } => {
+            t.open("Format", e.span, spelling)
+            holes(mut t, s, parts)
+        }
+        .TaggedFormat { tag, spelling, parts } => {
+            t.open("TaggedFormat", e.span, spelling)
+            expr(mut t, s, "tag", "view", tag)
+            holes(mut t, s, parts)
+        }
+        .Path { name } => t.open("Path", e.span, name)
+        .Pinned { name, .. } => t.open("Pinned", e.span, name)
+        .Unary { op, operand } => {
+            t.open("Unary", e.span, unary_word(op))
+            expr(mut t, s, "operand", "view", operand)
+        }
+        .Binary { op, lhs, rhs } => {
+            t.open("Binary", e.span, binary_word(op))
+            expr(mut t, s, "left", "view", lhs)
+            expr(mut t, s, "right", "view", rhs)
+        }
+        .Field { base, name } => {
+            t.open("Field", e.span, name)
+            expr(mut t, s, "base", "view", base)
+        }
+        .Call { callee, type_args, args } => {
+            t.open("Call", e.span, "")
+            expr(mut t, s, "callee", "view", callee)
+            types(mut t, s, "type_arg", type_args)
+            arguments(mut t, s, "arg", args)
+        }
+        .DotCall { recv, member, type_args, args, .. } => {
+            t.open("DotCall", e.span, member)
+            expr(mut t, s, "receiver", "view", recv)
+            types(mut t, s, "type_arg", type_args)
+            arguments(mut t, s, "arg", args)
+        }
+        .Index { base, index } => {
+            t.open("Index", e.span, "")
+            expr(mut t, s, "base", "view", base)
+            expr(mut t, s, "index", "view", index)
+        }
+        .ByteSlice { base, lo, hi } => {
+            t.open("ByteSlice", e.span, "")
+            expr(mut t, s, "base", "view", base)
+            maybe(mut t, s, "from", lo)
+            maybe(mut t, s, "to", hi)
+        }
+        .Is { value, pat } => {
+            t.open("Is", e.span, "")
+            expr(mut t, s, "value", "view", value)
+            pattern(mut t, s, "pattern", pat)
+        }
+        .Closure { params, ret, body } => {
+            t.open("Closure", e.span, "")
+            for p in params {
+                t.edge("param", access_word(p.binder))
+                t.open("Param", p.span, p.name)
+                if p.ty is .Some(ty) { type_node(mut t, s, "type", "view", ty) }
+                t.close()
+            }
+            if ret is .Some(ty) { type_node(mut t, s, "return", "view", ty) }
+            expr(mut t, s, "body", "view", body)
+        }
+        .Provide { items, body } => {
+            t.open("Provide", e.span, "")
+            arguments(mut t, s, "item", items)
+            expr(mut t, s, "body", "view", body)
+        }
+        .Applied { base, type_args } => {
+            t.open("Applied", e.span, "")
+            expr(mut t, s, "base", "view", base)
+            types(mut t, s, "type_arg", type_args)
+        }
+        .Return { value } => {
+            t.open("Return", e.span, "")
+            maybe(mut t, s, "value", value)
+        }
+        .Hole { name, ty } => {
+            t.open("Hole", e.span, name)
+            if ty is .Some(id) { type_node(mut t, s, "type", "view", id) }
+        }
+        .Quote { body } => {
+            t.open("Quote", e.span, "")
+            expr(mut t, s, "body", "view", body)
+        }
+        .Splice { expr: value } => {
+            t.open("Splice", e.span, "")
+            expr(mut t, s, "value", "view", value)
+        }
+        .SpliceList { expr: value } => {
+            t.open("SpliceList", e.span, "")
+            expr(mut t, s, "value", "view", value)
+        }
+        .QuoteRecord { head, fields } => {
+            t.open("QuoteRecord", e.span, "")
+            expr(mut t, s, "head", "view", head)
+            expr(mut t, s, "field", "view", fields)
+        }
+        .SpliceField { base, name } => {
+            t.open("SpliceField", e.span, "")
+            expr(mut t, s, "base", "view", base)
+            expr(mut t, s, "name", "view", name)
+        }
+        .ImplicitVariant { name } => t.open("ImplicitVariant", e.span, name)
+        .QuoteMatch { scrutinee, arms: quoted } => {
+            t.open("QuoteMatch", e.span, "")
+            expr(mut t, s, "value", "view", scrutinee)
+            for q in quoted {
+                match q {
+                    .Arm { arm: one } => arm(mut t, s, e.span, one)
+                    .Splice { expr: value } => expr(mut t, s, "splice", "view", value)
+                }
+            }
+        }
+        .TryResult { operand } => {
+            t.open("TryResult", e.span, "")
+            expr(mut t, s, "operand", "view", operand)
+        }
+        .LetPat { pat, ty, value, otherwise, body } => {
+            t.open("LetPat", e.span, "")
+            pattern(mut t, s, "pattern", pat)
+            if ty is .Some(id) { type_node(mut t, s, "type", "view", id) }
+            expr(mut t, s, "value", "view", value)
+            maybe(mut t, s, "else", otherwise)
+            return .Some(Last { role: "body", id: body })
+        }
+        .Construct { head, fields, update } => {
+            t.open("Construct", e.span, "")
+            expr(mut t, s, "head", "view", head)
+            for f in fields {
+                t.edge("field", "view")
+                t.open("FieldValue", s.exprs[f.value.index()].span, f.name)
+                expr(mut t, s, "value", "view", f.value)
+                t.close()
+            }
+            maybe(mut t, s, "update", update)
+        }
+        .Propagate { operand } => {
+            t.open("Propagate", e.span, "")
+            expr(mut t, s, "operand", "view", operand)
+        }
+        .Fail { value } => {
+            t.open("Fail", e.span, "")
+            expr(mut t, s, "value", "view", value)
+        }
+        .Default { operand, fallback } => {
+            t.open("Default", e.span, "")
+            expr(mut t, s, "operand", "view", operand)
+            expr(mut t, s, "fallback", "view", fallback)
+        }
+        .Assign { place, value } => {
+            t.open("Assign", e.span, "")
+            expr(mut t, s, "place", "view", place)
+            expr(mut t, s, "value", "view", value)
+        }
+        .List { items } => {
+            t.open("List", e.span, "")
+            exprs(mut t, s, "item", items)
+        }
+        .Comprehension { item, pat, ty, source, end, filter } => {
+            t.open("Comprehension", e.span, "")
+            pattern(mut t, s, "pattern", pat)
+            if ty is .Some(id) { type_node(mut t, s, "type", "view", id) }
+            expr(mut t, s, "source", "view", source)
+            maybe(mut t, s, "to", end)
+            maybe(mut t, s, "guard", filter)
+            expr(mut t, s, "body", "view", item)
+        }
+        .Repeat { value, .. } => {
+            t.open("Repeat", e.span, "")
+            expr(mut t, s, "value", "view", value)
+        }
+        .Tuple { items } => {
+            t.open("Tuple", e.span, "")
+            exprs(mut t, s, "item", items)
+        }
+        .Let { name, ty, value, body } => {
+            t.open("Let", e.span, name)
+            if ty is .Some(id) { type_node(mut t, s, "type", "view", id) }
+            expr(mut t, s, "value", "view", value)
+            return .Some(Last { role: "body", id: body })
+        }
+        .Block { stmts, tail } => {
+            t.open("Block", e.span, "")
+            exprs(mut t, s, "statement", stmts)
+            if tail is .Some(last) { return .Some(Last { role: "tail", id: last }) }
+        }
+        .If { cond, then_branch, else_branch } => {
+            t.open("If", e.span, "")
+            expr(mut t, s, "condition", "view", cond)
+            expr(mut t, s, "then", "view", then_branch)
+            maybe(mut t, s, "else", else_branch)
+        }
+        .Match { scrutinee, arms } => {
+            t.open("Match", e.span, "")
+            expr(mut t, s, "value", "view", scrutinee)
+            for one in arms { arm(mut t, s, e.span, one) }
+        }
+        .Try { body, arms, .. } => {
+            t.open("Try", e.span, "")
+            expr(mut t, s, "body", "view", body)
+            for one in arms { arm(mut t, s, e.span, one) }
+        }
+        .For { pat, ty, access: binder, start, end, body, otherwise } => {
+            t.open("For", e.span, "")
+            pattern(mut t, s, "pattern", pat)
+            if ty is .Some(id) { type_node(mut t, s, "type", "view", id) }
+            expr(mut t, s, "source", access_word(binder), start)
+            maybe(mut t, s, "to", end)
+            expr(mut t, s, "body", "view", body)
+            maybe(mut t, s, "else", otherwise)
+        }
+        .TailLoop { init, body } => {
+            t.open("Loop", e.span, "")
+            for i in init {
+                t.edge("state", "view")
+                t.open("State", s.exprs[i.value.index()].span, i.name)
+                if i.ty is .Some(id) { type_node(mut t, s, "type", "view", id) }
+                expr(mut t, s, "value", "view", i.value)
+                t.close()
+            }
+            expr(mut t, s, "body", "view", body)
+        }
+        .While { cond, body } => {
+            t.open("While", e.span, "")
+            expr(mut t, s, "condition", "view", cond)
+            expr(mut t, s, "body", "view", body)
+        }
+        .Recur { args } => {
+            t.open("Continue", e.span, "")
+            exprs(mut t, s, "value", args)
+        }
+        .Break { value } => {
+            t.open("Break", e.span, "")
+            maybe(mut t, s, "value", value)
+        }
+        .Assert { cond } => {
+            t.open("Assert", e.span, "")
+            expr(mut t, s, "condition", "view", cond)
+        }
+        .Defer { action, body } => {
+            t.open("Defer", e.span, "")
+            expr(mut t, s, "action", "view", action)
+            return .Some(Last { role: "body", id: body })
+        }
+        .Scope { body, .. } => {
+            t.open("Scope", e.span, "")
+            expr(mut t, s, "body", "view", body)
+        }
+        .All { arms } => {
+            t.open("All", e.span, "")
+            exprs(mut t, s, "item", arms)
+        }
+        .Race { arms, .. } => {
+            t.open("Race", e.span, "")
+            exprs(mut t, s, "item", arms)
+        }
+        .Fork { body } => {
+            t.open("Fork", e.span, "")
+            expr(mut t, s, "body", "view", body)
+        }
+        .WithTimeout { duration, body } => {
+            t.open("WithTimeout", e.span, "")
+            expr(mut t, s, "value", "view", duration)
+            expr(mut t, s, "body", "view", body)
+        }
+        .Errdefer { action, body } => {
+            t.open("Errdefer", e.span, "")
+            expr(mut t, s, "action", "view", action)
+            return .Some(Last { role: "body", id: body })
+        }
+        .Move { value } => {
+            t.open("Move", e.span, "")
+            expr(mut t, s, "value", "move", value)
+        }
+    }
+    .None
+}
+
+fn exprs(mut t: Tree, s: blood.Surface, role: str, ids: Vec<blood.SurfaceExprId>) {
+    for id in ids { expr(mut t, s, role, "view", id) }
+}
+
+fn maybe(mut t: Tree, s: blood.Surface, role: str, id: Option<blood.SurfaceExprId>) {
+    if id is .Some(one) { expr(mut t, s, role, "view", one) }
+}
+
+fn arguments(mut t: Tree, s: blood.Surface, role: str, args: Vec<blood.SurfaceArg>) {
+    for a in args { expr(mut t, s, role, access_word(a.binder), a.value) }
+}
+
+fn holes(mut t: Tree, s: blood.Surface, parts: Vec<blood.SurfaceStringPart>) {
+    for p in parts {
+        match p {
+            .Text { .. } => ()
+            .Hole { expr: id } => expr(mut t, s, "hole", "view", id)
+        }
+    }
+}
+
+fn arm(mut t: Tree, s: blood.Surface, span: blood.TextSpan, a: blood.SurfaceArm) {
+    t.edge("arm", "view")
+    t.open("Arm", span, "")
+    pattern(mut t, s, "pattern", a.pat)
+    maybe(mut t, s, "guard", a.guard)
+    expr(mut t, s, "body", "view", a.body)
+    t.close()
+}
+
+fn pattern(mut t: Tree, s: blood.Surface, role: str, id: blood.SurfacePatId) {
+    t.edge(role, "view")
+    let p = s.pats[id.index()]
+    match p.kind {
+        .Wildcard => t.open("AnyPattern", p.span, "")
+        .Name { path } => t.open("NamePattern", p.span, path)
+        .Lit { spelling } => t.open("LitPattern", p.span, spelling)
+        .Variant { path, fields, .. } => {
+            t.open("VariantPattern", p.span, path)
+            for f in fields { pattern(mut t, s, "field", f.pat) }
+        }
+        .Tuple { items } => {
+            t.open("TuplePattern", p.span, "")
+            for i in items { pattern(mut t, s, "item", i) }
+        }
+        .Or { alts } => {
+            t.open("OrPattern", p.span, "")
+            for a in alts { pattern(mut t, s, "item", a) }
+        }
+        .Splice { expr: value } => {
+            t.open("SplicePattern", p.span, "")
+            expr(mut t, s, "value", "view", value)
+        }
+        .QuoteVariant { owner, variant, fields, .. } => {
+            t.open("QuotePattern", p.span, "")
+            expr(mut t, s, "value", "view", owner)
+            maybe(mut t, s, "name", variant)
+            for f in fields { pattern(mut t, s, "field", f.pat) }
+        }
+    }
+    t.close()
+}
+
+fn types(mut t: Tree, s: blood.Surface, role: str, ids: Vec<blood.SurfaceTyId>) {
+    for id in ids { type_node(mut t, s, role, "view", id) }
+}
+
+fn type_node(mut t: Tree, s: blood.Surface, role: str, access: str, id: blood.SurfaceTyId) {
+    t.edge(role, access)
+    let ty = s.types[id.index()]
+    match ty.kind {
+        .Unit => t.open("UnitType", ty.span, "")
+        .Path { name, args } => {
+            t.open("NamedType", ty.span, name)
+            types(mut t, s, "type_arg", args)
+        }
+        .Slice { elem } => {
+            t.open("SliceType", ty.span, "")
+            type_node(mut t, s, "element", "view", elem)
+        }
+        .Buf { elem } => {
+            t.open("BufType", ty.span, "")
+            type_node(mut t, s, "element", "view", elem)
+        }
+        .Array { elem, .. } => {
+            t.open("ArrayType", ty.span, "")
+            type_node(mut t, s, "element", "view", elem)
+        }
+        .Tuple { items } => {
+            t.open("TupleType", ty.span, "")
+            types(mut t, s, "item", items)
+        }
+        .Fn { params, ret } => {
+            t.open("FnType", ty.span, "")
+            for p in params { type_node(mut t, s, "param", access_word(p.binder), p.ty) }
+            if ret is .Some(r) { type_node(mut t, s, "return", "view", r) }
+        }
+        .Closure { params, ret, .. } => {
+            t.open("ClosureType", ty.span, "")
+            for p in params { type_node(mut t, s, "param", access_word(p.binder), p.ty) }
+            if ret is .Some(r) { type_node(mut t, s, "return", "view", r) }
+        }
+        .Simd { lane, .. } => t.open("SimdType", ty.span, scalar_word(lane))
+        .View { elem } => {
+            t.open("ViewType", ty.span, "")
+            type_node(mut t, s, "element", "view", elem)
+        }
+        .Splice { expr: value } => {
+            t.open("SpliceType", ty.span, "")
+            expr(mut t, s, "value", "view", value)
+        }
+        .Any { ty: inner } => {
+            t.open("DynType", ty.span, "")
+            type_node(mut t, s, "element", "view", inner)
+        }
+    }
+    t.close()
+}
+
+fn attributes(mut t: Tree, s: blood.Surface, attrs: Vec<blood.SurfaceAttr>) {
+    for a in attrs {
+        t.edge("attribute", "view")
+        t.open("Attribute", a.span, a.path)
+        for x in a.args { expr(mut t, s, "arg", "view", x.value) }
+        t.close()
+    }
+}
+
+fn generics(mut t: Tree, s: blood.Surface, all: Vec<blood.SurfaceGeneric>) {
+    for g in all {
+        t.edge("generic", "view")
+        t.open("Generic", g.span, g.name)
+        types(mut t, s, "bound", g.bounds)
+        types(mut t, s, "bound", g.relaxed)
+        if g.default is .Some(d) { type_node(mut t, s, "type", "view", d) }
+        t.close()
+    }
+}
+
+fn parameters(mut t: Tree, s: blood.Surface, params: Vec<blood.SurfaceParam>) {
+    for p in params {
+        t.edge("param", access_word(p.binder))
+        t.open("Param", p.span, p.name)
+        attributes(mut t, s, p.attrs)
+        type_node(mut t, s, "type", "view", p.ty)
+        maybe(mut t, s, "value", p.default)
+        t.close()
+    }
+}
+
+fn fields(mut t: Tree, s: blood.Surface, all: Vec<blood.SurfaceField>) {
+    for f in all {
+        t.edge("field", "view")
+        t.open("FieldItem", f.span, f.name)
+        attributes(mut t, s, f.attrs)
+        type_node(mut t, s, "type", "view", f.ty)
+        maybe(mut t, s, "value", f.default)
+        t.close()
+    }
+}
+
+fn signature(
+    mut t: Tree, s: blood.Surface, params: Vec<blood.SurfaceParam>, ret: Option<blood.SurfaceTyId>,
+    needs_row: Option<Vec<blood.SurfaceTyId>>, fails_row: blood.FailsRow,
+) {
+    parameters(mut t, s, params)
+    if ret is .Some(r) { type_node(mut t, s, "return", "view", r) }
+    if needs_row is .Some(row) { types(mut t, s, "needs", row) }
+    match fails_row {
+        .None => ()
+        .Declared { errors } => types(mut t, s, "fails", errors)
+        .Forwarded { errors } => types(mut t, s, "fails", errors)
+    }
+}
+
+fn members(mut t: Tree, s: blood.Surface, ids: Vec<blood.SurfaceMemberId>) {
+    for id in ids { item(mut t, s, s.members[id.index()]) }
+}
+
+fn item(mut t: Tree, s: blood.Surface, it: blood.SurfaceItem) {
+    t.edge("item", "view")
+    match it.kind {
+        .Fn { generics: g, params, ret, needs_row, fails_row, body } => {
+            t.open("Fn", it.span, it.name)
+            generics(mut t, s, g)
+            signature(mut t, s, params, ret, needs_row, fails_row)
+            expr(mut t, s, "body", "view", body)
+        }
+        .Struct { fields: all } => {
+            t.open("Struct", it.span, it.name)
+            fields(mut t, s, all)
+        }
+        .Enum { variants } => {
+            t.open("Enum", it.span, it.name)
+            for v in variants {
+                t.edge("variant", "view")
+                t.open("Variant", v.span, v.name)
+                attributes(mut t, s, v.attrs)
+                fields(mut t, s, v.fields)
+                t.close()
+            }
+        }
+        .Const { ty, value } => {
+            t.open("Const", it.span, it.name)
+            type_node(mut t, s, "type", "view", ty)
+            expr(mut t, s, "value", "view", value)
+        }
+        .Test { params, body, guard, .. } => {
+            t.open("Test", it.span, it.name)
+            parameters(mut t, s, params)
+            maybe(mut t, s, "guard", guard)
+            expr(mut t, s, "body", "view", body)
+        }
+        .Sig { generics: g, params, ret, needs_row, fails_row } => {
+            t.open("Sig", it.span, it.name)
+            generics(mut t, s, g)
+            signature(mut t, s, params, ret, needs_row, fails_row)
+        }
+        .Trait { generics: g, members: all } => {
+            t.open("Trait", it.span, it.name)
+            generics(mut t, s, g)
+            members(mut t, s, all)
+        }
+        .Service { members: all, default_layer, .. } => {
+            t.open("Service", it.span, it.name)
+            members(mut t, s, all)
+            if default_layer is .Some(d) { type_node(mut t, s, "type", "view", d) }
+        }
+        .Layer { params, services, needs_row, fails_row, members: all, .. } => {
+            t.open("Layer", it.span, it.name)
+            signature(mut t, s, params, .None, needs_row, fails_row)
+            types(mut t, s, "service", services)
+            members(mut t, s, all)
+        }
+        .LayerLet { ty, value } => {
+            t.open("LayerLet", it.span, it.name)
+            type_node(mut t, s, "type", "view", ty)
+            expr(mut t, s, "value", "view", value)
+        }
+        .Bundle { items } => {
+            t.open("Bundle", it.span, it.name)
+            types(mut t, s, "service", items)
+        }
+        .Impl { generics: g, trait_ty, for_ty, members: all } => {
+            t.open("Impl", it.span, "")
+            generics(mut t, s, g)
+            type_node(mut t, s, "trait", "view", trait_ty)
+            type_node(mut t, s, "type", "view", for_ty)
+            members(mut t, s, all)
+        }
+        .DerivedImpl { generics: g, trait_ty, for_ty } => {
+            t.open("DerivedImpl", it.span, "")
+            generics(mut t, s, g)
+            type_node(mut t, s, "trait", "view", trait_ty)
+            type_node(mut t, s, "type", "view", for_ty)
+        }
+        .Alias { ty, rule } => {
+            t.open("Alias", it.span, it.name)
+            type_node(mut t, s, "type", "view", ty)
+            maybe(mut t, s, "guard", rule)
+        }
+        .Cleanup { action, .. } => {
+            t.open("Cleanup", it.span, "")
+            expr(mut t, s, "action", "view", action)
+        }
+    }
+    attributes(mut t, s, it.attrs)
+    generics(mut t, s, it.generics)
+    for c in it.contracts { expr(mut t, s, "contract", "view", c.cond) }
+    t.close()
+}
+
+fn refusal(mut t: Tree, r: blood.Rejected) {
+    t.out.clear()
+    let lo: u32 = 0
+    let why = "syntax error"
+    if r.diags.len() > 0 {
+        let d = r.diags[0]
+        if d.site is .Text { lo: at, .. } { lo = at }
+        for a in d.args { if a is .Word { text } { why = text.clone() } }
+    }
+    t.refuse(lo, why)
+}
+
+fn Tree.refuse(mut t: Tree, lo: u32, why: str) {
+    t.out.push_byte(REFUSED)
+    t.out.push_u32_le(lo)
+    t.text(why)
+}
+
+fn whole(src: str) -> blood.TextSpan { blood.TextSpan { lo: 0, hi: src.len().to_u32() } }
+
+fn print_file(mut t: Tree, src: str) fails { blood.Rejected } {
+    let s = blood.parse(src)?
+    t.edge("file", "view")
+    t.open("File", whole(src), s.ns)
+    for it in s.items { item(mut t, s, it) }
+    t.close()
+}
+
+fn print_manifest(mut t: Tree, src: str) fails { blood.Rejected } {
+    let (s, root) = blood.parse_data_expr(src)?
+    t.edge("file", "view")
+    t.open("File", whole(src), "")
+    expr(mut t, s, "body", "view", root)
+    t.close()
+}
+
+fn print(src: [u8], manifest: bool) -> u64 {
+    let t = Tree { out: std.bytes.Bytes.new() }
+    try {
+        let text = std.text.from_utf8_slice(src)?
+        if manifest { print_manifest(mut t, text)? } else { print_file(mut t, text)? }
+    } catch {
+        blood.Rejected { diags } => refusal(mut t, blood.Rejected { diags })
+        std.Malformed { .. } => t.refuse(0u32, "the file is not UTF-8")
+    }
+    std.hot.box_new<std.bytes.Bytes>(move t.out)
+}
+
+@export("parse_source")
+pub fn parse_source(src: [u8]) -> u64 { print(src, false) }
+
+@export("parse_manifest")
+pub fn parse_manifest(src: [u8]) -> u64 { print(src, true) }
+
+/// Copies the tree into `to` and frees it. With an empty `to` it only returns the length.
+@export("read_tree")
+pub fn read_tree(handle: u64, mut to: [u8]) -> u32 {
+    let .Some(tree) = std.hot.try_box_take<std.bytes.Bytes>(handle) else { return 0u32 }
+    let n = tree.len()
+    if to.len() == 0 {
+        std.hot.box_put<std.bytes.Bytes>(handle, move tree)
+    } else {
+        for i in 0..n { to[i] = tree.byte(i) }
+        std.hot.box_put<std.bytes.Bytes>(handle, move tree)
+        let _ = std.hot.try_box_drop<std.bytes.Bytes>(handle)
+    }
+    n.to_u32()
+}

@@ -1,0 +1,10 @@
+namespace example
+
+struct Bag { items: Vec<str> }
+
+pub fn case() -> u64 {
+    let all: Option<Bag> = .Some(Bag { items: ["a"] })
+    let .Some(bag) = move all else { return 9 }
+    let _ = try { bag.items.remove(0)? } catch { _ => return 9 }
+    0
+}

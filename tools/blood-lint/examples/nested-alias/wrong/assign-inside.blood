@@ -1,0 +1,17 @@
+// right: 0
+namespace example
+
+fn push_len(mut v: Vec<u64>) -> u64 {
+    v.push(7)
+    v.len()
+}
+
+fn length(v: Vec<u64>, _added: u64) -> u64 { v.len() }
+
+pub fn case() -> u64 {
+    let v: Vec<u64> = []
+    length(v, {
+        v = [1, 2]
+        1
+    })
+}

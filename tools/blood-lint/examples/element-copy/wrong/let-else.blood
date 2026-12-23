@@ -1,0 +1,9 @@
+// right: 2
+namespace example
+
+pub fn case() -> u64 {
+    let o: Option<Vec<u64>> = .Some([1])
+    let .Some(v) = o else { return 0 }
+    v.push(2)
+    if o is .Some(all) { all.len() } else { 0 }
+}
