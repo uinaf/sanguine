@@ -1,0 +1,50 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import uinaf, { env, ignorePatterns, options } from "@uinaf/oxlint-config/vite-plus";
+import { defineConfig } from "vite-plus";
+
+const ignoredByGit = readFileSync(join(import.meta.dirname, ".gitignore"), "utf8")
+  .split("\n")
+  .filter((line) => line !== "")
+  .map((line) => (line.endsWith("/") ? `**/${line}**` : `**/${line}`));
+
+export default defineConfig({
+  run: {
+    tasks: {
+      check: { command: "vp check", cache: false },
+      test: {
+        command: "vp test run",
+        cache: false,
+        dependsOn: ["@sanguine.build/blood#build"],
+      },
+      licenses: { command: "node tools/licenses.ts", cache: false },
+      workflows: {
+        command: [
+          "node tools/pinned.ts actionlint -shellcheck= -pyflakes=",
+          "node tools/pinned.ts zizmor --offline --no-progress .github",
+        ],
+        cache: false,
+        dependsOn: ["setup"],
+      },
+      ready: {
+        command: "node tools/doctor.ts",
+        cache: false,
+        dependsOn: ["check", "test", "licenses", "workflows"],
+      },
+    },
+  },
+  test: {
+    include: ["**/*.test.ts"],
+    exclude: ignoredByGit,
+    passWithNoTests: false,
+  },
+  fmt: { ignorePatterns: [...ignoredByGit, "docs/rules.md", "pnpm-lock.yaml", "proto/gen/**"] },
+  lint: {
+    extends: [uinaf],
+    env,
+    ignorePatterns: [...ignorePatterns, ...ignoredByGit, "proto/gen/**"],
+    options: { ...options, typeCheck: true },
+    overrides: [{ files: ["lab/**", "tools/**"], rules: { "no-console": "off" } }],
+  },
+});

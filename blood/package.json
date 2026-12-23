@@ -1,0 +1,12 @@
+{
+  "name": "@sanguine.build/blood",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "blood": "node ../tools/pinned.ts blood"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  }
+}

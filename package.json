@@ -1,0 +1,26 @@
+{
+  "name": "sanguine-workspace",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "doctor": "node tools/doctor.ts",
+    "prelab": "vp run @sanguine.build/blood#build",
+    "lab": "node tools/lab.ts",
+    "setup": "node tools/setup.ts",
+    "teardown": "node tools/teardown.ts",
+    "verify": "vp run ready && vp run --filter \"!sanguine-workspace\" verify"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/spdx-expression-parse": "catalog:",
+    "@uinaf/oxlint-config": "catalog:",
+    "spdx-expression-parse": "catalog:",
+    "typescript": "catalog:",
+    "valibot": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:",
+    "vitest": "catalog:"
+  },
+  "packageManager": "pnpm@12.30.1"
+}
