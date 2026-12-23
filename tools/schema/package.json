@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "freeze": "node src/main.ts freeze",
     "generate": "node src/main.ts generate",
     "memory": "node bench/memory.ts",
     "verify": "node src/main.ts check"
