@@ -86,6 +86,29 @@ pub fn check_recode(handle: u64, root: u32, mode: u32, data: [u8]) -> u32 {
     s.reply.len().to_u32()
 }
 
+/// Reads an input with entries and then each entry. With `keep`, all of them stay in memory at once.
+/// Says how many entries it could read.
+@export("check_load")
+pub fn check_load(handle: u64, keep: u32, data: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return NO_HANDLE }
+    defer { std.hot.box_put<Session>(handle, move s) }
+    try { read_entries(data, keep == 1)? } catch { schema.wire.ReadRefused { .. } => 0 }
+}
+
+priv fn read_entries(data: [u8], keep: bool) -> u32 fails { schema.wire.ReadRefused } {
+    let input = schema.v1.CoreInput.decode(data)?
+    let count: u32 = 0
+    let kept: Vec<schema.v1.Entry> = []
+    if input.kind is .Load(entries) {
+        for bytes in entries.entries {
+            let entry = schema.v1.Entry.decode(bytes)?
+            count += 1
+            if keep { kept.push(move entry) }
+        }
+    }
+    count
+}
+
 /// Writes one message that the test describes. The reply waits for `check_read`.
 @export("check_encode")
 pub fn check_encode(handle: u64, root: u32, data: [u8]) -> u32 {

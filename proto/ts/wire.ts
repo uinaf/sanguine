@@ -32,39 +32,23 @@ export type Encoded =
   | { readonly ok: true; readonly bytes: Uint8Array }
   | { readonly ok: false; readonly refusal: WriteRefusal };
 
-class ReadStop extends Error {
-  readonly refusal: ReadRefusal;
-
-  constructor(reason: RefusalReason, at: number) {
-    super(`${reason} at byte ${at}`);
-    this.refusal = { reason, at };
-  }
-}
-
-class WriteStop extends Error {
-  readonly refusal: WriteRefusal;
-
-  constructor(reason: RefusalReason, field: string) {
-    super(`${reason} in ${field}`);
-    this.refusal = { reason, field };
-  }
-}
-
 const VARINT = 0;
 const FIXED64 = 1;
 const LENGTH = 2;
 const FIXED32 = 5;
-const MAX_KEY = 0xffff_ffff;
+const MAX_KEY = 0xff_ff_ff_ff;
 const MAX_FIELD_NUMBER_IN_SCHEMA = 30;
 const SHORT_TEXT = 32;
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const toUtf8 = new TextEncoder();
 
-export type Ranges = number[];
+export type Ranges = Array<number>;
 
 export class Reader {
   at = 0;
+  items = Number.MAX_SAFE_INTEGER;
+  refusal: ReadRefusal | undefined;
   readonly data: Uint8Array;
 
   constructor(data: Uint8Array) {
@@ -72,13 +56,17 @@ export class Reader {
   }
 
   stop(reason: RefusalReason, at: number): never {
-    throw new ReadStop(reason, at);
+    this.refusal = { reason, at };
+    throw new Error(`${reason} at byte ${at}`);
   }
 
   byte(end: number): number {
     const value = this.at < end ? this.data[this.at] : undefined;
 
-    if (value === undefined) return this.stop("cut_short", this.at);
+    if (value === undefined) {
+      return this.stop("cut_short", this.at);
+    }
+
     this.at += 1;
 
     return value;
@@ -88,14 +76,20 @@ export class Reader {
     const start = this.at;
     let byte = this.byte(end);
 
-    if (byte < 128) return byte;
+    if (byte < 128) {
+      return byte;
+    }
 
     let value = byte & 127;
     let scale = 128;
 
     for (let count = 2; count <= 10; count += 1) {
       byte = this.byte(end);
-      if (count === 10 && byte > 1) break;
+
+      if (count === 10 && byte > 1) {
+        break;
+      }
+
       value += (byte & 127) * scale;
       scale *= 128;
 
@@ -122,16 +116,25 @@ export class Reader {
     let scale = 64;
 
     for (let count = 2; byte >= 128; count += 1) {
-      if (count > 10) return this.stop("bad_varint", start);
+      if (count > 10) {
+        return this.stop("bad_varint", start);
+      }
+
       byte = this.byte(end);
-      if (count === 10 && byte > 1) return this.stop("bad_varint", start);
+
+      if (count === 10 && byte > 1) {
+        return this.stop("bad_varint", start);
+      }
+
       half += (byte & 127) * scale;
       scale *= 128;
     }
 
     const size = negative ? half + 1 : half;
 
-    if (size > Number.MAX_SAFE_INTEGER) return this.stop("number_too_large", start);
+    if (size > Number.MAX_SAFE_INTEGER) {
+      return this.stop("number_too_large", start);
+    }
 
     return negative ? -size : size;
   }
@@ -155,9 +158,17 @@ export class Reader {
     const start = this.at;
     const length = this.varint(end);
 
-    if (length > max) return this.stop("too_long", start);
-    if (length < min) return this.stop("too_short", start);
-    if (length > end - this.at) return this.stop("cut_short", start);
+    if (length > max) {
+      return this.stop("too_long", start);
+    }
+
+    if (length < min) {
+      return this.stop("too_short", start);
+    }
+
+    if (length > end - this.at) {
+      return this.stop("cut_short", start);
+    }
 
     return length;
   }
@@ -181,11 +192,16 @@ export class Reader {
       for (; index < stop; index += 1) {
         const byte = this.data[index] ?? 128;
 
-        if (byte >= 128) break;
+        if (byte >= 128) {
+          break;
+        }
+
         text += String.fromCharCode(byte);
       }
 
-      if (index === stop) return text;
+      if (index === stop) {
+        return text;
+      }
     }
 
     try {
@@ -208,11 +224,29 @@ export class Reader {
   }
 
   room(count: number, max: number, start: number): void {
-    if (count >= max) this.stop("too_many", start);
+    if (count >= max || this.items === 0) {
+      this.stop("too_many", start);
+    }
+
+    this.items -= 1;
+  }
+
+  /** Leaves at most this many items for one message. Hand the answer to `release` after it. */
+  hold(max: number): number {
+    const kept = Math.max(this.items - max, 0);
+    this.items -= kept;
+
+    return kept;
+  }
+
+  release(kept: number): void {
+    this.items += kept;
   }
 
   counted(from: number, count: number, end: number): void {
-    if (count > Number.MAX_SAFE_INTEGER - from) this.stop("out_of_range", end);
+    if (count > Number.MAX_SAFE_INTEGER - from) {
+      this.stop("out_of_range", end);
+    }
   }
 
   skip(key: number, known: number, start: number, end: number): void {
@@ -232,7 +266,10 @@ export class Reader {
     } else if (wire === FIXED64 || wire === FIXED32) {
       const width = wire === FIXED64 ? 8 : 4;
 
-      if (width > end - this.at) this.stop("cut_short", this.at);
+      if (width > end - this.at) {
+        this.stop("cut_short", this.at);
+      }
+
       this.at += width;
     } else {
       this.stop("bad_key", start);
@@ -245,15 +282,22 @@ export class Reader {
     for (let count = 1; count <= 10; count += 1) {
       const byte = this.byte(end);
 
-      if (count === 10 && byte > 1) break;
-      if (byte < 128) return;
+      if (count === 10 && byte > 1) {
+        break;
+      }
+
+      if (byte < 128) {
+        return;
+      }
     }
 
     this.stop("bad_varint", start);
   }
 
   keep(ranges: Ranges | undefined, start: number): Ranges {
-    if (ranges === undefined) return [start, this.at];
+    if (ranges === undefined) {
+      return [start, this.at];
+    }
 
     if (ranges[ranges.length - 1] === start) {
       ranges[ranges.length - 1] = this.at;
@@ -293,6 +337,11 @@ export interface Budget {
   readonly field: string;
 }
 
+interface Items {
+  readonly left: number;
+  readonly name: string;
+}
+
 const NO_BUDGET: Budget = { end: 0, reason: "message_too_large", field: "" };
 
 const sizeOf = (text: string): number => {
@@ -301,9 +350,13 @@ const sizeOf = (text: string): number => {
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
 
-    if (code >= 0xd800 && code < 0xe000) size += 1;
-    else if (code >= 0x800) size += 2;
-    else if (code >= 0x80) size += 1;
+    if (code >= 0xd8_00 && code < 0xe0_00) {
+      size += 1;
+    } else if (code >= 0x8_00) {
+      size += 2;
+    } else if (code >= 0x80) {
+      size += 1;
+    }
   }
 
   return size;
@@ -313,17 +366,25 @@ export class Writer {
   data = new Uint8Array(FIRST_SIZE);
   at = FIRST_SIZE;
   budget = NO_BUDGET;
+  items = Number.MAX_SAFE_INTEGER;
+  itemsOf = "";
+  refusal: WriteRefusal | undefined;
 
   reset(maxBytes: number, name: string): void {
     this.at = this.data.length;
+    this.refusal = undefined;
     this.budget = { end: maxBytes, reason: "message_too_large", field: name };
+    this.items = Number.MAX_SAFE_INTEGER;
+    this.itemsOf = name;
   }
 
   narrow(maxBytes: number, reason: RefusalReason, field: string): Budget {
     const outer = this.budget;
     const end = this.used + maxBytes;
 
-    if (end < outer.end) this.budget = { end, reason, field };
+    if (end < outer.end) {
+      this.budget = { end, reason, field };
+    }
 
     return outer;
   }
@@ -333,7 +394,9 @@ export class Writer {
   }
 
   counted(from: number, count: number, field: string): void {
-    if (count > Number.MAX_SAFE_INTEGER - from) this.stop("out_of_range", field);
+    if (count > Number.MAX_SAFE_INTEGER - from) {
+      this.stop("out_of_range", field);
+    }
   }
 
   finish(): Uint8Array {
@@ -341,14 +404,20 @@ export class Writer {
   }
 
   stop(reason: RefusalReason, field: string): never {
-    throw new WriteStop(reason, field);
+    this.refusal = { reason, field };
+    throw new Error(`${reason} in ${field}`);
   }
 
   reserve(size: number): void {
     const { used, budget } = this;
 
-    if (used + size > budget.end) this.stop(budget.reason, budget.field);
-    if (size <= this.at) return;
+    if (used + size > budget.end) {
+      this.stop(budget.reason, budget.field);
+    }
+
+    if (size <= this.at) {
+      return;
+    }
 
     const grown = new Uint8Array(Math.max(Math.min(this.data.length * 2, budget.end), used + size));
     grown.set(this.data.subarray(this.at), grown.length - used);
@@ -367,7 +436,10 @@ export class Writer {
 
     let size = 1;
 
-    for (let rest = value; rest >= 128; rest = Math.floor(rest / 128)) size += 1;
+    for (let rest = value; rest >= 128; rest = Math.floor(rest / 128)) {
+      size += 1;
+    }
+
     this.reserve(size);
     this.at -= size;
 
@@ -397,7 +469,9 @@ export class Writer {
   }
 
   signed(key: number, value: number, field: string): void {
-    if (!Number.isSafeInteger(value)) this.stop("out_of_range", field);
+    if (!Number.isSafeInteger(value)) {
+      this.stop("out_of_range", field);
+    }
 
     const negative = value < 0;
     const half = negative ? -value - 1 : value;
@@ -417,13 +491,23 @@ export class Writer {
   }
 
   sized(length: number, min: number, max: number, field: string): void {
-    if (length > max) this.stop("too_long", field);
-    if (length < min) this.stop("too_short", field);
+    if (length > max) {
+      this.stop("too_long", field);
+    }
+
+    if (length < min) {
+      this.stop("too_short", field);
+    }
   }
 
   text(key: number, value: string, min: number, max: number, field: string): void {
-    if (value.length > max) this.stop("too_long", field);
-    if (!value.isWellFormed()) this.stop("bad_text", field);
+    if (value.length > max) {
+      this.stop("too_long", field);
+    }
+
+    if (!value.isWellFormed()) {
+      this.stop("bad_text", field);
+    }
 
     const size = sizeOf(value);
     this.sized(size, min, max, field);
@@ -461,11 +545,41 @@ export class Writer {
   }
 
   count(length: number, max: number, field: string): void {
-    if (length > max) this.stop("too_many", field);
+    if (length > max) {
+      this.stop("too_many", field);
+    }
+
+    if (length > this.items) {
+      this.stop("too_many", this.itemsOf);
+    }
+
+    this.items -= length;
+  }
+
+  /** Leaves at most this many items for one message. Hand the answer to `release` after it. */
+  hold(max: number, name: string): Items | undefined {
+    if (max >= this.items) {
+      return undefined;
+    }
+
+    const kept = { left: this.items - max, name: this.itemsOf };
+    this.items = max;
+    this.itemsOf = name;
+
+    return kept;
+  }
+
+  release(kept: Items | undefined): void {
+    if (kept !== undefined) {
+      this.items += kept.left;
+      this.itemsOf = kept.name;
+    }
   }
 
   unknown(value: Uint8Array | undefined, known: number, field: string): void {
-    if (value === undefined || value.length === 0) return;
+    if (value === undefined || value.length === 0) {
+      return;
+    }
 
     const reader = new Reader(value);
 
@@ -475,7 +589,10 @@ export class Writer {
         reader.skip(reader.key(value.length), known, start, value.length);
       }
     } catch (error) {
-      if (error instanceof ReadStop) this.stop("bad_unknown", field);
+      if (reader.refusal !== undefined) {
+        this.stop("bad_unknown", field);
+      }
+
       throw error;
     }
 
@@ -494,12 +611,15 @@ export const decode = <T>(
     return { ok: false, refusal: { reason: "message_too_large", at: 0 } };
   }
 
-  try {
-    const plain = new Uint8Array(data.buffer, data.byteOffset, data.length);
+  const reader = new Reader(new Uint8Array(data.buffer, data.byteOffset, data.length));
 
-    return { ok: true, value: read(new Reader(plain), plain.length) };
+  try {
+    return { ok: true, value: read(reader, data.length) };
   } catch (error) {
-    if (error instanceof ReadStop) return { ok: false, refusal: error.refusal };
+    if (reader.refusal !== undefined) {
+      return { ok: false, refusal: reader.refusal };
+    }
+
     throw error;
   }
 };
@@ -521,9 +641,17 @@ export const encode = <T>(
 
     return { ok: true, bytes: writer.finish() };
   } catch (error) {
-    if (error instanceof WriteStop) return { ok: false, refusal: error.refusal };
+    if (writer.refusal !== undefined) {
+      return { ok: false, refusal: writer.refusal };
+    }
+
     throw error;
   } finally {
-    if (writer.data.length <= LARGEST_KEPT) idle = writer;
+    if (writer.data.length <= LARGEST_KEPT) {
+      idle = writer;
+    }
   }
 };
+
+export const total = <T>(items: ReadonlyArray<T>, count: (item: T) => number): number =>
+  items.reduce((sum, item) => sum + count(item), items.length);

@@ -2,7 +2,7 @@ import { hidesUnknownKind, type Slot, slotsOf } from "./layout.ts";
 import type { Field, FieldType, Message, Schema } from "./model.ts";
 import { oneofName, pascal, snake } from "./names.ts";
 
-const describeValue = (type: FieldType, value: string): string[] => {
+const describeValue = (type: FieldType, value: string): Array<string> => {
   switch (type.kind) {
     case "flag":
       return [`out.push_str(if ${value} { "f1" } else { "f0" })`];
@@ -21,12 +21,12 @@ const describeValue = (type: FieldType, value: string): string[] => {
   }
 };
 
-const indent = (lines: readonly string[], depth: number): string[] =>
+const indent = (lines: ReadonlyArray<string>, depth: number): Array<string> =>
   lines.map((line) => `${"    ".repeat(depth)}${line}`);
 
 const isOptional = ({ type }: Field): boolean => type.kind === "message" && !type.required;
 
-const describeSlot = (slot: Slot): string[] => {
+const describeSlot = (slot: Slot): Array<string> => {
   if (slot.kind === "oneof") {
     return [
       `    out.push_str("${slot.oneof.name}=")`,
@@ -118,7 +118,7 @@ const takeOne = (type: FieldType): string => {
   }
 };
 
-const takeSlot = (message: Message, slot: Slot): string[] => {
+const takeSlot = (message: Message, slot: Slot): Array<string> => {
   if (slot.kind === "oneof") {
     const { name } = slot.oneof;
 
@@ -203,7 +203,7 @@ const encode = (message: Message): string =>
     "}\n",
   ].join("\n");
 
-export const rootsOf = (schema: Schema): readonly Message[] =>
+export const rootsOf = (schema: Schema): ReadonlyArray<Message> =>
   schema.messages.filter(({ root }) => root !== undefined);
 
 export const bloodCheck = (schema: Schema, source: string, version: string): string => {
