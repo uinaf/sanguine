@@ -62,7 +62,7 @@ A new core has empty copies and no open group.
 
 ## 3. Inputs and outputs
 
-There are five inputs. Each one gives one output. A core that trapped or stopped in the middle of an input is lost and gets no more inputs.
+There are six inputs. Each one gives one output. A core that trapped or stopped in the middle of an input is lost and gets no more inputs.
 
 | Input | Carries |
 |---|---|
@@ -71,12 +71,14 @@ There are five inputs. Each one gives one output. A core that trapped or stopped
 | `stored` | The head that the group reaches |
 | `dropped` | The head that the group reaches, and what to tell the clients: `forget`, `unavailable` or `too_large` |
 | `preview` | A client's open edits in order |
+| `read` | Which copy to read, and the place where the page before it stopped. The first page has no place |
 
 | Output part | Meaning |
 |---|---|
 | To store | The confirmed head, and the entries for the journal that follow it. Nobody else may see them yet |
 | Answers | Answers that may leave the server now |
 | To send | The head before the group, and its entries. Everyone may see them now |
+| Page | A part of the copy that was read, and the place to go on. The last page has no place |
 | Fault | The host broke the order of calls, or the input or the log is damaged |
 
 A part that this page does not mention for an input is empty.
@@ -146,7 +148,11 @@ A client uses this to show its open edits before the server has answered. **Chos
 3. Decide the edits in order on the shown copy (section 4). An edit that is refused changes no object, and the next edit continues. An edit that the confirmed copy already has as saved is not applied again, because of step 2 of section 4.
 4. The decided and the confirmed copy do not change. No group opens. The output is empty: a guess is not an answer.
 
-Every other input that gives no fault ends the preview. After a `load`, the client sends `preview` again with the edits that are still open.
+Every other input that gives no fault ends the preview, except `read`. After a `load`, the client sends `preview` again with the edits that are still open.
+
+### `read`
+
+Reads one of the three copies (section 8). It changes no copy, opens and closes nothing, and never ends a preview. It is allowed while a group is open.
 
 ### Order of answers and entries
 
@@ -155,7 +161,12 @@ Every other input that gives no fault ends the preview. After a `load`, the clie
 
 ### Faults
 
-Input bytes that are not a message of the schema give the fault `unreadable`, before anything else is looked at.
+For every input, the core looks for faults in this order and gives the first one:
+
+1. `unreadable`: the bytes are not an input of the schema, or the input has a kind, a copy or an answer for `dropped` that this core does not know.
+2. `batch_open` or `no_batch`.
+3. `wrong_position`, `wrong_head` or `stale_page`.
+4. `bad_entry`. The bytes of each entry are only looked at here, so an entry that cannot be read is a `bad_entry` and not `unreadable`.
 
 A step with a fault changes nothing in the state. Its output has the fault and nothing else. A fault is never an answer to a client.
 
@@ -232,6 +243,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is a
 
 **An entry fits** a copy when all of these are true:
 
+- Its bytes are an entry of the schema.
 - Its format is 1.
 - It has at least one change, and no change or value of an unknown kind. An unknown field in it does not matter, because a new meaning gets a new format. **Chosen here.**
 - Its number is not below the client's floor, and it is not settled, neither as saved nor as refused.
@@ -303,7 +315,7 @@ A client that hears `number_reused` has learned nothing about the first edit wit
 
 ## 8. Reading the state
 
-The host can ask for a full view of the decided or the confirmed copy. Reading changes nothing, and it is allowed while a group is open. The view has no choices in it, so two correct cores give equal views:
+The host can read a full view of the decided or the confirmed copy. The view has no choices in it, so two correct cores give equal views:
 
 - the head
 - all objects in byte order of the id: id, type, and all fields in byte order of the name, each with value and writer
@@ -314,6 +326,11 @@ Joining clients, snapshots and followers get only the confirmed copy (R1).
 
 A view of the shown copy has the objects and nothing else, in the same order. Its head, deleted ids and client records are guesses, so they cannot be read.
 
+**Pages.** A view can be too large for one output, so it comes in pages. All pages of one reading, put together in order, are the view. Where a view is cut is free, also inside an object or a client record. So two correct cores can give different pages, but never different views.
+
+- A `read` without a place starts a new reading. Only one reading goes on at a time, so it ends the one before.
+- To go on, the next `read` names the same copy and the place from the last page. If it names anything else, or if any input other than `read` came in between, also one with a fault, the fault is `stale_page`. The reader then starts again.
+
 ## 9. What must always be true
 
 These follow from the sections above. A test can check them without the model.
@@ -323,7 +340,8 @@ These follow from the sections above. A test can check them without the model.
 - The same inputs in the same order give the same outputs and the same views, on every host.
 - Load all entries from position 1 to the confirmed head into a new core. It then has the same head, objects and deleted ids as the confirmed copy. It has no refusals, and all its floors are 1. It has every saved number that the confirmed copy has.
 - `preview` changes nothing that lasts. Take any sequence of inputs, add `preview` steps anywhere, and compare. Every other step gives the same output, and the decided and confirmed views are the same after every step.
-- After any input without a fault that is not a `preview`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`. An older preview leaves no trace. A fault does not change it.
+- After any input without a fault that is not a `preview` or a `read`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`. An older preview leaves no trace. A `read` or a fault does not change it.
+- `read` changes no copy and no output of another input, wherever it is added.
 - An edit is saved at most once.
 - An object id is created at most once.
 - An edit that only deletes one existing object is never refused for its size, as long as that object is within the object limit.
@@ -369,6 +387,23 @@ These follow from the sections above. A test can check them without the model.
 | 4 | `load`: entry 2, A1/x by ann set `card.x` to 64. Entry 3, B2/z by bot set it to 9 | Nothing | `card` with `x` = 9. The preview is gone, so A1 cannot hide the later change |
 
 With `decide` in place of `preview`, step 1 would settle A1 as refused with `object_missing`, and step 3 would only repeat that refusal.
+
+**Reading and faults.** `card` is saved at position 1, and no group is open. Each row goes on from the one before.
+
+| Step | Input | Output |
+|---|---|---|
+| 1 | `preview`: A2/x sets `card.x` = 5 | Nothing |
+| 2 | `read` the shown copy | `card` with `x` = 5 |
+| 3 | `read` the shown copy again | `card` with `x` = 5. The first reading did not end the preview |
+| 4 | `read` the confirmed copy, which is so large that more follows. Then `preview` again, then `read` the next page | A page and a place, then nothing, then fault `stale_page` |
+| 5 | `read` a copy of a kind that this core does not know | Fault `unreadable` |
+| 6 | An input of a kind that this core does not know | Fault `unreadable` |
+| 7 | `dropped` with an answer that this core does not know | Fault `unreadable`, and not `no_batch` |
+| 8 | `load` after position 0, with no entries | Fault `wrong_position` |
+| 9 | `load` after position 0, with an entry that is cut short | Fault `wrong_position`, and not `bad_entry` |
+| 10 | `load` after position 1, with an entry that is cut short | Fault `bad_entry`, and not `unreadable` |
+| 11 | `load` after position 1, with an entry of format 2 | Fault `bad_entry` |
+| 12 | `read` the shown copy | `card` with `x` = 5. No fault has ended the preview |
 
 ## 11. Not part of this version
 
