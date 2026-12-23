@@ -18,10 +18,10 @@ pub enum Value {
     Data(Vec<u8>)
 }
 
-pub struct Field { pub name: str, pub value: Value, pub writer: str }
+pub struct WrittenField { pub name: str, pub value: Value, pub writer: str }
 
 /// Fields are in byte order of the name. `size` follows from the rest.
-pub struct Object { pub id: str, pub type: str, pub fields: Vec<Field>, pub size: u64 }
+pub struct Object { pub id: str, pub type: str, pub fields: Vec<WrittenField>, pub size: u64 }
 
 pub struct Document {
     pub objects: std.BTreeMap<str, Object>
@@ -78,7 +78,7 @@ priv fn Value.size(value: Value) -> u64 {
     }
 }
 
-priv fn Field.size(field: Field) -> u64 {
+priv fn WrittenField.size(field: WrittenField) -> u64 {
     let content = field.value.size()
     FIELD_BASE + field.name.len() + content
 }
@@ -160,10 +160,10 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Document, author: str, ch
     let id = change.object_id.clone()
     if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
     if d.has(base, top, id) { fail refusal(.ObjectExists) }
-    let fields: Vec<Field> = []
+    let fields: Vec<WrittenField> = []
     for field in change.fields {
         let value = value_from(field.value)
-        fields.push(Field { name: field.name.clone(), value: move value, writer: author.clone() })
+        fields.push(WrittenField { name: field.name.clone(), value: move value, writer: author.clone() })
     }
     fields.sort_by({ a, b => a.name.cmp(b.name) })
     for index in 1..fields.len() {
@@ -189,7 +189,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Document, author: str, id: s
         let writer = std.mem.replace(mut object.fields[at].writer, author.clone())
         Replaced { value: move old, writer: .Some(move writer) }
     } else {
-        let field = Field { name: name.clone(), value: move value, writer: author.clone() }
+        let field = WrittenField { name: name.clone(), value: move value, writer: author.clone() }
         let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
         assert placed
         object.size += FIELD_BASE + name.len()

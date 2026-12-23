@@ -156,7 +156,9 @@ test("the floor forgets every number below it, never above the edit's own number
   expect(known()).toEqual([1, numbers]);
   answersTo(core, wrong(5, 4));
   expect(known()).toEqual([4, [4, 5]]);
-  answersTo(core, wrong(5, 2));
+  expect(answersTo(core, wrong(5, 2), wrong(3, 2))).toEqual({
+    answers: ["A5 refused objectMissing", "A3 forgotten"],
+  });
   expect(known()).toEqual([4, [4, 5]]);
   answersTo(core, wrong(6, 900));
   expect(known()).toEqual([6, [6]]);

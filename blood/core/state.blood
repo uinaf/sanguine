@@ -61,6 +61,13 @@ pub fn numbers_of(base: State, top: State, id: str) -> Vec<u64> {
     all
 }
 
+priv fn put(mut settled: std.BTreeMap<u64, Settled>, number: u64, answer: Settled) { settled.insert(number, answer) }
+
+priv fn Client.settle(mut client: Client, pair: (u64, Settled)) {
+    let (number, answer) = pair
+    put(mut client.settled, number, answer)
+}
+
 priv fn Client.forget_below(mut client: Client, floor: u64) {
     if floor <= client.floor { return }
     client.floor = floor
@@ -72,23 +79,40 @@ priv fn Client.forget_below(mut client: Client, floor: u64) {
     }
 }
 
-/// The layer's record of a client. It starts with the floor that the client already has.
-priv fn State.take_client(mut top: State, base: State, id: str) -> Client {
-    if top.clients.remove(id) is .Some(client) { return move client }
-    let .Some(client) = base.clients.get_view(id) else { return Client.new(1) }
-    Client.new(client.floor)
+/// Changes a client's record in the layer. A record that starts there has the floor that the client
+/// already has.
+priv fn change(mut layer: std.BTreeMap<str, Client>, base: std.BTreeMap<str, Client>, id: str, floor: u64, settled: Option<(u64, Settled)>) {
+    let client = match layer.remove(id) {
+        .Some(changed) => move changed
+        .None => match base.get_view(id) {
+            .Some(known) => Client.new(known.floor)
+            .None => Client.new(1)
+        }
+    }
+    client.forget_below(floor)
+    if settled is .Some(pair) { client.settle(pair) }
+    layer.insert(id.clone(), move client)
 }
 
 pub fn State.raise_floor(mut top: State, base: State, id: str, floor: u64) {
-    let client = top.take_client(base, id)
-    client.forget_below(floor)
-    top.clients.insert(id.clone(), move client)
+    change(mut top.clients, base.clients, id, floor, .None)
 }
 
 pub fn State.settle(mut top: State, base: State, id: str, number: u64, settled: Settled) {
-    let client = top.take_client(base, id)
-    client.settled.insert(number, settled)
-    top.clients.insert(id.clone(), move client)
+    change(mut top.clients, base.clients, id, 1, .Some((number, settled)))
+}
+
+priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTreeMap<str, Client>) {
+    while above.pop_first() is .Some(entry) {
+        let (id, changed) = move entry
+        let client = match below.remove(id) {
+            .Some(known) => move known
+            .None => Client.new(1)
+        }
+        client.forget_below(changed.floor)
+        while changed.settled.pop_first() is .Some(pair) { client.settle(pair) }
+        below.insert(move id, move client)
+    }
 }
 
 /// Makes the layer part of the copy below it.
@@ -96,17 +120,5 @@ pub fn State.absorb(mut base: State, move top: State) {
     let State { head, document, clients } = move top
     base.head = head
     base.document.absorb(move document)
-    while clients.pop_first() is .Some(entry) {
-        let (id, changed) = move entry
-        let client = match base.clients.remove(id) {
-            .Some(known) => move known
-            .None => Client.new(1)
-        }
-        client.forget_below(changed.floor)
-        while changed.settled.pop_first() is .Some(pair) {
-            let (number, settled) = pair
-            client.settled.insert(number, settled)
-        }
-        base.clients.insert(move id, move client)
-    }
+    absorb_clients(mut base.clients, move clients)
 }
