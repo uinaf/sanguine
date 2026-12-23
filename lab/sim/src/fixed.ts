@@ -98,6 +98,21 @@ export const fixed: ReadonlyArray<Fixed> = [
       },
     ]),
   },
+  {
+    name: "a page that asks again after a refusal hears the same reason",
+    rule: "E4",
+    story: calm(1, 1, [
+      { do: "journal", at: 0, server: 1, how: "too large", times: 5 },
+      edit(1000, "Ann", 1, "create", 1),
+      {
+        ...{ do: "moment", at: 2000, tab: 1, when: "during a write", how: "crash" },
+        ...{ skip: 0, lasts: 619 },
+      },
+      edit(2000, "Bo", 2, "create", 1),
+      { do: "journal", at: 2000, server: 1, how: "unavailable", times: 5 },
+      edit(2000, "Bo", 3, "move", 1),
+    ]),
+  },
 ];
 
 export type Known = Fixed & {

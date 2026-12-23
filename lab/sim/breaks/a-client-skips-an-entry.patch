@@ -6,7 +6,7 @@ Message: canvases differ
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -303,7 +303,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -318,7 +318,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      const copy = next ?? shown;
  
      if (after !== copy.position) {
@@ -14,4 +14,4 @@ Message: canvases differ
 +      return;
      }
  
-     const output = ask(copy.core, { case: "load", value: { after, entries } });
+     if (copy.core === undefined) {

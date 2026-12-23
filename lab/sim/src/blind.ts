@@ -11,7 +11,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     "another promise",
     "a page that comes back gets a new id and loses its edits before one is saved twice",
   ],
-  "an-old-connection-is-heard": ["another promise", "the picture goes back before an edit is lost"],
+  "an-old-connection-is-heard": ["stopped", "the page notices the gap and starts again"],
 
   "a-resend-gets-a-new-batch-id": ["stopped", "the head check of the journal keeps the promise"],
   "an-older-connection-goes-on": ["stopped", "the page ignores the older connection too"],
@@ -28,6 +28,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["stopped", "the room gives up too early, but its refusal is true"],
   ),
 
+  "a-new-client-uses-a-number-again": ["not seen", "no server forgets a client id"],
   "a-lost-claim-is-refused": ["not seen", "a server alone keeps its claim while it lives (#38)"],
   "no-fence-check": ["not seen", "the head check refuses the same batches"],
   "no-head-check": ["not seen", "the fence and the key of the table refuse the same batches"],

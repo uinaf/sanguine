@@ -202,6 +202,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
   const deleted = new Map<string, number>();
   const seen = new Map<number, Seen>();
   const owners = new Map<string, Owner>();
+  const lastTryOf = new Map<string, Open>();
   const batches = new Set<string>();
   const clients = new Set<string>();
   const clientOf = new Map<string, string>();
@@ -426,8 +427,8 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
     }
   }
 
-  function expectRefusal(server: string, reason: string): void {
-    const last = owners.get(server)?.open;
+  function expectRefusal(server: string, reason: string, edit: string): void {
+    const last = lastTryOf.get(edit);
 
     if ((reason !== "unavailable" && reason !== "tooLarge") || last?.heard !== "failed") {
       return;
@@ -510,7 +511,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
 
           saw(`refused ${reason}`);
           refusals.add(`${tab} ${editNumber}`);
-          expectRefusal(server, reason);
+          expectRefusal(server, reason, `${clientId} ${editNumber}`);
 
           if (at !== -1 && outcome.value.reason !== RefusalReason.numberReused) {
             fail(
@@ -653,6 +654,14 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
       }
 
       owner.open = next;
+
+      for (const bytes of batch.entries) {
+        const entry = decodeEntry(bytes);
+
+        if (entry.ok) {
+          lastTryOf.set(`${entry.value.clientId} ${entry.value.editNumber}`, next);
+        }
+      }
 
       const isAwaited = () => owner.open === next && now() - next.sentAt < patience.answerMs;
 
