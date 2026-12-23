@@ -2,11 +2,11 @@ Break: The server does not store the client ids that it gives out
 Promise: no-edit-twice
 Rule: E1
 Test: packages/room/test/room.test.ts > a new client gets an id that is stored first, and everyone hears a saved edit
-Message: to deeply equal Set{ 'id-1' }
+Message: expected Set{} to deeply equal Set{ 'id-1' }
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -268,7 +268,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -290,7 +290,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      const client = isKnown ? hello.clientId : newId();
  
      if (!isKnown) {

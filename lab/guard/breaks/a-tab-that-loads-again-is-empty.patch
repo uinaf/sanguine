@@ -2,7 +2,7 @@ Break: A tab that loads the log again shows what it has so far
 Promise: same-canvas
 Rule: E9
 Test: packages/client/test/client.test.ts > a tab that loads again keeps its picture until the new one is complete
-Message: the picture before the log: expected {} to deeply equal
+Message: the picture before the log: expected {} to deeply equal { card: { x: +0 }, other: { x: 5 } }
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts

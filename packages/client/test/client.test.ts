@@ -35,7 +35,7 @@ type Line = {
   tell: (kind: ServerMessageKind) => void;
   tellBytes: (bytes: Uint8Array) => void;
   cut: () => void;
-  isClosed: boolean;
+  state: "open" | "closed";
 };
 
 const clients: Array<Client> = [];
@@ -84,7 +84,7 @@ async function newTab(device = newDevice(), openCore = newCore) {
   const connect = (listener: Listener) => {
     const line: Line = {
       said: [],
-      isClosed: false,
+      state: "open",
       tell: (kind) => {
         const message = encodeServerMessage({ kind });
 
@@ -117,7 +117,7 @@ async function newTab(device = newDevice(), openCore = newCore) {
         );
       },
       close: () => {
-        line.isClosed = true;
+        line.state = "closed";
       },
     };
   };
@@ -190,6 +190,9 @@ async function liveTab(device = newDevice(), openCore = newCore) {
 
   return { ...tab, server: line };
 }
+
+const wordsOf = ({ said }: Line): Array<string> =>
+  said.map(({ kind }) => (kind.case === "edit" ? `edit ${kind.value.number}` : kind.case));
 
 function digestIn({ said }: Line): Uint8Array {
   const sent = said.find(({ kind }) => kind.case === "edit")?.kind;
@@ -301,7 +304,7 @@ test("a tab that loads again keeps its picture until the new one is complete", a
   server.tell(refused(1, "unavailable"));
   await settle();
   device.isFull = false;
-  expect(server.isClosed).toBe(true);
+  expect(server.state).toBe("closed");
   expect(shows(), "the picture after a full device").toEqual({
     card: { x: 0, y: 1 },
     other: { x: 5 },
@@ -340,7 +343,7 @@ test("a shorter history takes the place of the picture, also after a gap", async
   again.tell(welcome(1, "A", "restored"));
   again.tell(entries(7, card));
   await settle();
-  expect(again.isClosed).toBe(true);
+  expect(again.state).toBe("closed");
   clock.pass(patience.longestPauseMs);
 
   const last = await line(2);
@@ -391,9 +394,8 @@ test("a lost connection sends the same edits again, and names the oldest open on
     },
   ]);
   again.tell(welcome(1));
-  await vi.waitFor(() => {
-    expect(again.said).toHaveLength(3);
-  });
+  await settle();
+  expect(wordsOf(again)).toEqual(["hello", "edit 2", "edit 3"]);
 
   const second = server.said.filter(({ kind }) => kind.case === "edit")[1];
 
@@ -412,10 +414,10 @@ test("a server that does not answer is left, and the edit is never called refuse
   await client.change([set("card", "x", 64)]);
   clock.pass(patience.answerMs - 1);
   await settle();
-  expect(server.isClosed).toBe(false);
+  expect(server.state).toBe("open");
   clock.pass(1);
   await settle();
-  expect(server.isClosed, "the client leaves the silent server").toBe(true);
+  expect(server.state, "the connection to the silent server").toBe("closed");
   expect(client.edit(1)).toEqual({ state: "sent" });
   clock.pass(patience.longestPauseMs);
 
@@ -423,7 +425,7 @@ test("a server that does not answer is left, and the edit is never called refuse
 
   clock.pass(patience.answerMs);
   await settle();
-  expect(silent.isClosed).toBe(true);
+  expect(silent.state).toBe("closed");
 });
 
 test("a page that opens again goes on with the edits that the device kept", async () => {
@@ -516,7 +518,7 @@ test("an edit that traps the core is not taken, and the tab goes on with a new c
   await expect(client.change([set("card", "x", 64)])).rejects.toThrow("does not take the edit");
   isPoison = false;
   expect(server.said).toHaveLength(2);
-  expect(server.isClosed, "the tab connects again").toBe(true);
+  expect(server.state, "the connection of the lost core").toBe("closed");
   clock.pass(patience.longestPauseMs);
 
   const again = await line(1);
@@ -540,7 +542,7 @@ test("an edit that does not fit beside the open ones is not taken, and nothing e
 
   await expect(client.change(changes)).rejects.toThrow("does not take the edit");
   expect(client.picture().open).toHaveLength(24);
-  expect(server.isClosed, "the tab connects again for nothing").toBe(false);
+  expect(server.state).toBe("open");
   expect(await client.change([set("card", "x", 1)])).toBe(25);
 }, 30_000);
 

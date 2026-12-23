@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setImmediate } from "node:timers/promises";
 
 import type { Answer as Stored, Batch, Journal } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
@@ -12,8 +13,9 @@ import {
   type Proposal,
   RefusalReason,
 } from "@sanguine.build/proto/v1";
-import { vi } from "vite-plus/test";
+import { expect } from "vite-plus/test";
 
+import "../../core/test/whole.ts";
 import { newCore, readEntries } from "../../core/test/words.ts";
 import { type Clock, type Host, openRooms, type Rooms } from "../src/rooms.ts";
 
@@ -139,12 +141,12 @@ export type Tab = {
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
   sayBytes: (bytes: Uint8Array) => void;
   edit: (proposal: Proposal) => void;
-  isClosed: () => boolean;
+  connection: () => "open" | "closed";
 };
 
 export function newTab({ rooms }: World, author = "ann"): Tab {
   const heard: Array<string> = [];
-  let isClosed = false;
+  let connection: "open" | "closed" = "open";
 
   const seat = rooms.join("canvas", {
     author,
@@ -194,7 +196,7 @@ export function newTab({ rooms }: World, author = "ann"): Tab {
       }
     },
     close: () => {
-      isClosed = true;
+      connection = "closed";
     },
   });
 
@@ -215,7 +217,7 @@ export function newTab({ rooms }: World, author = "ann"): Tab {
     edit: ({ edit, oldestOpenEdit }) => {
       say({ case: "edit", value: edit }, oldestOpenEdit);
     },
-    isClosed: () => isClosed,
+    connection: () => connection,
   };
 }
 
@@ -232,28 +234,30 @@ export async function joined(
     case: "hello",
     value: { protocol: 1, clientId, historyId: position === 0 ? "" : "history", position },
   });
-  await vi.waitFor(() => {
-    if (!tab.heard.some((line) => line.startsWith("welcome"))) {
-      throw new Error(`no welcome for ${clientId}: ${tab.heard.join(", ")}`);
-    }
-  });
+  const deadline = performance.now() + 2000;
+
+  while (tab.heard.length === 0 && performance.now() < deadline) {
+    await setImmediate();
+  }
+
+  expect(tab.heard.join(", ")).toContain(`as ${clientId} at`);
 
   return tab;
 }
 
-export const until = async (heard: Array<string>, line: string): Promise<void> => {
-  await vi.waitFor(() => {
-    if (!heard.includes(line)) {
-      throw new Error(`"${line}" was not heard, only: ${heard.join(", ")}`);
-    }
-  });
-};
+export async function until(heard: ReadonlyArray<string>, line: string): Promise<void> {
+  const deadline = performance.now() + 2000;
+
+  while (!heard.includes(line) && performance.now() < deadline) {
+    await setImmediate();
+  }
+
+  expect(heard.join(", ")).toContain(line);
+}
 
 /** Long enough for everything that can happen without the clock. */
 export const settle = async (): Promise<void> => {
   for (let round = 0; round < 20; round += 1) {
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
+    await setImmediate();
   }
 };
