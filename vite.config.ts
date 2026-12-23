@@ -39,11 +39,11 @@ export default defineConfig({
     exclude: ignoredByGit,
     passWithNoTests: false,
   },
-  fmt: { ignorePatterns: [...ignoredByGit, "docs/rules.md", "pnpm-lock.yaml"] },
+  fmt: { ignorePatterns: [...ignoredByGit, "docs/rules.md", "pnpm-lock.yaml", "proto/gen/**"] },
   lint: {
     extends: [uinaf],
     env,
-    ignorePatterns: [...ignorePatterns, ...ignoredByGit],
+    ignorePatterns: [...ignorePatterns, ...ignoredByGit, "proto/gen/**"],
     options: { ...options, typeCheck: true },
     overrides: [{ files: ["lab/**", "tools/**"], rules: { "no-console": "off" } }],
   },

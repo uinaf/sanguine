@@ -1,0 +1,245 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { test } from "vite-plus/test";
+import {
+  type Author,
+  type Change,
+  type CoreInput,
+  decodeCoreInput,
+  decodeEntry,
+  type Edit,
+  encodeCoreInput,
+  encodeEntry,
+  type Entry,
+  type Field,
+  hasUnknownCoreInput,
+  hasUnknownEdit,
+  hasUnknownEntry,
+  hasUnknownKindEntry,
+  type Proposal,
+  type StoredChange,
+  type Value,
+} from "../../../proto/gen/v1.ts";
+import { slotsOf } from "../src/layout.ts";
+import { type FieldType, type Message, readSchema } from "../src/model.ts";
+import { camel } from "../src/names.ts";
+import { below, seeded } from "./random.ts";
+import { roots } from "./roots.ts";
+import {
+  asItems,
+  asPlain,
+  makeMessage,
+  messageOf,
+  places,
+  type Plain,
+  type PlainValue,
+} from "./values.ts";
+
+const schema = readSchema(
+  readFileSync(resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"), "utf8"),
+);
+
+const bytes = (...values: ReadonlyArray<number>): Uint8Array => Uint8Array.from(values);
+const newField = bytes(0xf8, 0x07, 1);
+const digest = new Uint8Array(32);
+const author: Author = { id: "a" };
+const field: Field = { name: "n", value: { kind: { case: "whole", value: 1 } } };
+
+const editWith = (change: Change, unknown?: Uint8Array): Edit => ({
+  clientId: "c",
+  number: 1,
+  digest,
+  changes: [change],
+  unknown,
+});
+
+const plainChange: Change = { kind: { case: "setField", value: { objectId: "o", field } } };
+
+const read = (input: CoreInput): CoreInput => {
+  const written = encodeCoreInput(input);
+  assert.ok(written.ok);
+  const back = decodeCoreInput(written.bytes);
+  assert.ok(back.ok);
+
+  return back.value;
+};
+
+const decide = (edit: Edit, more: Partial<Proposal> = {}): CoreInput => ({
+  kind: {
+    case: "decide",
+    value: { proposals: [{ author, oldestOpenEdit: 1, edit, ...more }] },
+  },
+});
+
+const unknownEdits: ReadonlyArray<readonly [string, Edit]> = [
+  ["a field of the edit", editWith(plainChange, newField)],
+  ["a field of a change", editWith({ ...plainChange, unknown: newField })],
+  ["a kind of change", editWith({ kind: { case: "unknown" }, unknown: bytes(0x4a, 0) })],
+  [
+    "a field of an object field",
+    editWith({
+      kind: {
+        case: "setField",
+        value: { objectId: "o", field: { ...field, unknown: newField } },
+      },
+    }),
+  ],
+  [
+    "a kind of value",
+    editWith({
+      kind: {
+        case: "create",
+        value: {
+          objectId: "o",
+          type: "t",
+          fields: [{ name: "n", value: { kind: { case: "unknown" }, unknown: bytes(0x4a, 0) } }],
+        },
+      },
+    }),
+  ],
+];
+
+test("an edit without unknown parts has none", () => {
+  const edit = editWith(plainChange);
+  assert.equal(hasUnknownEdit(edit), false);
+  assert.equal(hasUnknownCoreInput(read(decide(edit))), false);
+});
+
+for (const [what, edit] of unknownEdits) {
+  test(`${what} is unknown in the edit and not in the input around it`, () => {
+    const input = read(decide(edit));
+    assert.equal(hasUnknownCoreInput(input), false);
+    assert.ok(input.kind.case === "decide");
+    const [proposal] = input.kind.value.proposals;
+    assert.ok(proposal !== undefined);
+    assert.equal(hasUnknownEdit(proposal.edit), true);
+  });
+}
+
+const unknownInputs: ReadonlyArray<readonly [string, CoreInput]> = [
+  ["a kind of input", { kind: { case: "unknown" }, unknown: bytes(0x4a, 0) }],
+  ["no kind of input", { kind: { case: "unknown" } }],
+  ["a field of the input", { ...decide(editWith(plainChange)), unknown: newField }],
+  ["a field of a proposal", decide(editWith(plainChange), { unknown: newField })],
+  [
+    "a field of an author",
+    decide(editWith(plainChange), { author: { id: "a", unknown: newField } }),
+  ],
+  ["a copy", { kind: { case: "read", value: { copy: 9, page: 0 } } }],
+  ["a drop reason", { kind: { case: "dropped", value: { head: 1, reason: 9 } } }],
+];
+
+for (const [what, input] of unknownInputs) {
+  test(`${what} is unknown in the input`, () => {
+    assert.equal(hasUnknownCoreInput(read(input)), true);
+  });
+}
+
+const storedChange = (value: Value, unknown?: Uint8Array): StoredChange => ({
+  kind: {
+    case: "fieldSet",
+    value: {
+      objectId: "o",
+      field: { name: "n", value },
+      replaced: { kind: { case: "nothing", value: {} } },
+      replacedWriter: undefined,
+    },
+  },
+  unknown,
+});
+
+const throughLoad = (stored: StoredChange): Entry => {
+  const written = encodeEntry({
+    format: 1,
+    author,
+    clientId: "c",
+    editNumber: 1,
+    digest,
+    changes: [stored],
+  });
+
+  assert.ok(written.ok);
+  const load = read({ kind: { case: "load", value: { after: 0, entries: [written.bytes] } } });
+  assert.equal(hasUnknownCoreInput(load), false);
+  const back = decodeEntry(written.bytes);
+  assert.ok(back.ok);
+
+  return back.value;
+};
+
+test("an entry can have an unknown field and still no unknown kind", () => {
+  const whole: Value = { kind: { case: "whole", value: 1 } };
+
+  const newerField = throughLoad(storedChange(whole, newField));
+  assert.equal(hasUnknownEntry(newerField), true);
+  assert.equal(hasUnknownKindEntry(newerField), false);
+
+  const newerValue = storedChange({ kind: { case: "unknown" }, unknown: bytes(0x4a, 0) });
+  assert.equal(hasUnknownKindEntry(throughLoad(newerValue)), true);
+  const newerChange: StoredChange = { kind: { case: "unknown" }, unknown: bytes(0x4a, 0) };
+  assert.equal(hasUnknownKindEntry(throughLoad(newerChange)), true);
+});
+
+const enumSize = (name: string): number =>
+  schema.enums.find((candidate) => candidate.name === name)?.values.length ?? 0;
+
+const expected = (message: Message, value: Plain, onlyKinds: boolean): boolean => {
+  const inValue = (type: FieldType, item: PlainValue): boolean => {
+    if (type.kind === "enum") {
+      return Number(item) >= enumSize(type.name);
+    }
+
+    if (type.kind !== "message" || type.name === "Edit" || item === undefined) {
+      return false;
+    }
+
+    return expected(messageOf(schema, type.name), asPlain(item), onlyKinds);
+  };
+
+  return (
+    (!onlyKinds && value["unknown"] !== undefined) ||
+    slotsOf(message).some((slot) => {
+      if (slot.kind === "oneof") {
+        const chosen = asPlain(value[camel(slot.oneof.name)]);
+        const member = slot.members.find(({ name }) => camel(name) === chosen["case"]);
+
+        return member === undefined || inValue(member.type, chosen["value"]);
+      }
+
+      const found = value[camel(slot.field.name)];
+      const items = slot.field.maxCount === undefined ? [found] : asItems(found);
+
+      return items.some((item) => inValue(slot.field.type, item));
+    })
+  );
+};
+
+for (const [name, { recode, encode }] of roots) {
+  test(`${name}: unknown parts are found wherever they are`, () => {
+    const random = seeded(26);
+    const message = messageOf(schema, name);
+    const seen = new Set<string>();
+
+    for (let round = 0; round < 2000; round += 1) {
+      const { value } = makeMessage(schema, message, random);
+
+      if (random() < 0.5) {
+        const all = places(schema, message, value);
+        const place = all[below(random, all.length)];
+        assert.ok(place !== undefined);
+        place["unknown"] = newField;
+      }
+
+      const written = encode(value);
+      assert.ok(written.ok);
+      const back = recode(written.bytes);
+      assert.ok(back.ok);
+      const wanted = [expected(message, value, false), expected(message, value, true)];
+      assert.deepEqual([back.hasUnknown, back.hasUnknownKind], wanted, `round ${round}`);
+      seen.add(wanted.join());
+    }
+
+    assert.ok(seen.size > 1);
+  });
+}
