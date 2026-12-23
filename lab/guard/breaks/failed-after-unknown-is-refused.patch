@@ -2,7 +2,8 @@ Break: A batch that may be stored is refused after enough failed answers
 Promise: every-edit-ends
 Rule: J5, rules 1
 Test: packages/room/test/room.test.ts > after one unknown, no number of failed answers refuses the edit
-Message: expected 'welcome ann as A at 0, A1 refused unavailable' to contain 'A1 saved'
+Expected: A1 saved
+Got: welcome ann as A at 0, A1 refused unavailable
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
