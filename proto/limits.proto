@@ -14,6 +14,8 @@ message MessageLimits {
   uint32 max_depth = 3;
   // Largest size by the formula in model/SPEC.md. The core checks this one, not the codec.
   uint32 max_size = 4;
+  // has_unknown of a message around this one leaves it out, because the core answers for it alone.
+  bool unknown_apart = 5;
 }
 
 message FieldLimits {
