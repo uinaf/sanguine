@@ -683,6 +683,9 @@ pub struct Reconnect {
     pub unknown: Vec<u8> = []
 }
 
+/// Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a
+/// broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the
+/// stream in small parts: Chromium unpacks a whole part before anyone can stop it.
 @derive(Eq, Show)
 pub struct Compressed {
     /// Exact size after decompression.
