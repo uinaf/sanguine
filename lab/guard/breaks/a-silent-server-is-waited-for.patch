@@ -11,7 +11,7 @@ Message: the client leaves the silent server: expected false to be true
      await clock.sleep(patience.answerMs, now.over.signal);
  
 -    if (connection === now && isWaiting()) {
-+    if (connection === now && !isWaiting()) {
++    if (connection !== now && isWaiting()) {
        now.socket?.close();
        hangUp(now);
      }

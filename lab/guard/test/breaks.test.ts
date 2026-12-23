@@ -51,12 +51,12 @@ test("a break counts as caught only by its own test and message", async () => {
   expect(judge(planted, [{ ...right, message: "timeout" }])).toMatchObject({ tag: "survived" });
 });
 
-test("every break says what is wrong and which test must fail", async () => {
+test("every break says what is wrong, which rule it breaks and which test must fail", async () => {
   const breaks = await readBreaks();
 
   expect(breaks.length).toBeGreaterThan(0);
 
-  for (const { what, test: name, message } of breaks) {
-    expect([what, name, message]).not.toContain("");
+  for (const { what, promise, rule, test: name, message } of breaks) {
+    expect([what, promise, rule, name, message]).not.toContain("");
   }
 });
