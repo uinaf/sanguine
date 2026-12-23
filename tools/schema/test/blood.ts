@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { slotsOf } from "../src/layout.ts";
 import type { Field, FieldType, Message, Schema } from "../src/model.ts";
@@ -80,6 +80,7 @@ export interface Blood {
 
 export const loadBlood = async (schema: Schema): Promise<Blood> => {
   const names = schema.messages.filter(({ root }) => root !== undefined).map(({ name }) => name);
+  assert.ok(existsSync(file), `${file} is missing. Run the build script of tools/schema first.`);
   const { instance } = await WebAssembly.instantiate(readFileSync(file), {});
   const { memory } = instance.exports;
   assert.ok(memory instanceof WebAssembly.Memory);

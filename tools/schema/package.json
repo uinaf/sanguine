@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "build": "cd ../../blood && BLOOD_QUERY_V2_COLD=1 node ../tools/pinned.ts blood build schemacheck.root --emit cdylib --target wasm32-unknown-unknown -o dist/schemacheck.wasm",
     "generate": "node src/main.ts generate",
     "check": "node src/main.ts check",
     "memory": "node bench/memory.ts",
