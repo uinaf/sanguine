@@ -40,6 +40,7 @@ const exportsSchema = object({
     exported<(handle: bigint, root: number, mode: number, at: number, size: number) => number>(),
   check_load: exported<(handle: bigint, keep: number, at: number, size: number) => number>(),
   check_encode: exported<(handle: bigint, root: number, at: number, size: number) => number>(),
+  check_size: exported<(message: number) => number>(),
   check_read: exported<(handle: bigint, at: number, size: number) => number>(),
 });
 
@@ -96,6 +97,8 @@ export interface Blood {
   /** Reads an input with entries, then each entry. Says how many it read. */
   readonly load: (data: Uint8Array, keep: boolean) => number;
   readonly encode: (root: string, described: Uint8Array) => Answer;
+  /** The bytes of one message in a list, by its place in the schema. */
+  readonly sizeOf: (message: number) => number;
   readonly memory: () => number;
 }
 
@@ -147,6 +150,7 @@ export const loadBlood = async (schema: Schema): Promise<Blood> => {
       reply(
         give(described, (at, size) => wasm.check_encode(handle, names.indexOf(root), at, size)),
       ),
+    sizeOf: (message) => wasm.check_size(message),
     memory: () => memory.buffer.byteLength,
   };
 };

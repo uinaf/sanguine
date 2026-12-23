@@ -227,15 +227,15 @@ const readerOf = (schema: Schema, message: Message): string => {
     ...(message.fields.some(({ maxCount }) => maxCount === undefined)
       ? ["    let seen: u32 = 0"]
       : []),
-    "    let ranges: Vec<u64> = []",
+    "    let from = r.at",
+    "    let newer: u64 = 0",
     "    while r.at < end {",
     "        let start = r.at",
     "        let key = r.key(data, end)?",
     "        match key {",
     ...message.fields.map((field) => readCase(schema, message, field)),
     "            _ => {",
-    `                r.skip(data, key, ${maskOf(message.fields)}, start, end)?`,
-    "                schema.wire.keep(mut ranges, start, r.at)",
+    `                newer = newer + r.skip(data, key, ${maskOf(message.fields)}, start, end)?`,
     "            }",
     "        }",
     "    }",
@@ -250,7 +250,7 @@ const readerOf = (schema: Schema, message: Message): string => {
         `    let .Some(${local(name)}) = move ${local(name)} else { fail schema.wire.missing(end) }`,
     ),
     ...(message.maxItems === undefined ? [] : ["    r.release(kept)"]),
-    `    ${message.name} { ${[...names.map((name) => `${name}: move ${local(name)}`), "unknown: schema.wire.joined(data, ranges)"].join(", ")} }`,
+    `    ${message.name} { ${[...names.map((name) => `${name}: move ${local(name)}`), `unknown: r.unknown(data, from, end, ${maskOf(message.fields)}, newer)`].join(", ")} }`,
     "}\n",
   ].join("\n");
 };
@@ -462,7 +462,7 @@ const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string
   ].join("\n");
 };
 
-const rootOf = ({ name, root }: Message): string =>
+const rootOf = ({ name, root, dropsUnknown }: Message): string =>
   root === undefined
     ? ""
     : `const ${snake(name).toUpperCase()}_BYTES: u64 = ${root.maxBytes}
@@ -474,7 +474,7 @@ pub fn ${name}.encode(message: ${name}) -> Vec<u8> fails { schema.wire.WriteRefu
 }
 
 pub fn ${name}.decode(data: [u8]) -> ${name} fails { schema.wire.ReadRefused } {
-    let r = schema.wire.Reader.start(data, ${snake(name).toUpperCase()}_BYTES)?
+    let r = schema.wire.Reader.start(data, ${snake(name).toUpperCase()}_BYTES, ${!dropsUnknown})?
     let end = data.len()
     read_${snake(name)}(data, mut r, end)?
 }
@@ -501,7 +501,7 @@ export const blood = (schema: Schema, source: string, version: string): string =
     ...schema.messages.map(structOf),
     ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
     ...schema.messages.flatMap((message) => [
-      unknownOf(schema, message, false),
+      ...(message.dropsUnknown ? [] : [unknownOf(schema, message, false)]),
       ...(hidesUnknownKind(schema, message) ? [unknownOf(schema, message, true)] : []),
     ]),
     ...schema.messages.map(rootOf).filter((text) => text !== ""),

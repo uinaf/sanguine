@@ -51,13 +51,15 @@ for (const place of limited) {
   });
 }
 
-for (const { what, root, limit, value } of largeItems) {
+for (const { what, root, limit, value, tooLong } of largeItems) {
   const { encode, recode } = rootOf(root);
 
   test(`${what} may have ${limit} bytes and not one more`, () => {
     const full = encode(plainOf(value(new Uint8Array(limit))));
     assert.ok(full.ok, full.ok ? "" : `${full.refusal.reason} ${full.refusal.field}`);
     assert.ok(recode(full.bytes).ok);
-    assert.equal(encode(plainOf(value(new Uint8Array(limit + 1)))).ok, false);
+    const refused = encode(plainOf(value(new Uint8Array(limit + 1))));
+    assert.ok(!refused.ok);
+    assert.equal(refused.refusal.reason, tooLong);
   });
 }

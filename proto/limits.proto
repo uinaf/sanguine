@@ -19,6 +19,9 @@ message MessageLimits {
   // Most items in all lists of this message and of the messages inside it, together. A list of
   // encoded messages counts its own items and not what is inside them.
   uint32 max_items = 6;
+  // Only for a root. Its reader steps over unknown fields in it and in the messages inside it, and
+  // does not keep them. An unknown kind is still found.
+  bool drops_unknown = 7;
 }
 
 message FieldLimits {
