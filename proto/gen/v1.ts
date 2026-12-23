@@ -91,13 +91,14 @@ export const Fault = {
   unspecified: 0,
   batchOpen: 1,
   wrongPosition: 2,
+  /** An entry that cannot be read, has an unknown kind, does not fit the copy, or makes an object or an entry larger than its size limit. */
   badEntry: 3,
   noBatch: 4,
   /** Stored or Dropped names another head than the open group has. */
   wrongHead: 5,
-  /** The bytes are not a CoreInput, or it has a kind, a copy or a drop reason that this core does not know. An entry that cannot be read is BAD_ENTRY. */
+  /** The bytes are not a CoreInput, or something in it is unknown outside of an edit and an entry. */
   unreadable: 6,
-  /** Another input came between two pages, or the page is not the next one. */
+  /** The page does not follow the last one. See Read. */
   readInterrupted: 7,
 } as const;
 
@@ -158,7 +159,7 @@ export interface StoredField {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** An object as the canvas holds it. Fields are sorted by the bytes of their names. */
+/** An object as the canvas holds it. Fields are sorted by the bytes of their names. Its size limit holds for every edit and also for every entry that is loaded. */
 export interface CanvasObject {
   readonly id: string;
   readonly type: string;
@@ -195,7 +196,7 @@ export interface Change {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Saved as a whole or refused as a whole. */
+/** Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it. */
 export interface Edit {
   readonly clientId: string;
   /** Each client counts from 1. */
@@ -238,7 +239,7 @@ export interface StoredChange {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** One line of the log. Entries carries its position. */
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format: the core ignores it and never copies it into a new entry. An unknown kind is BAD_ENTRY, and has_unknown_kind finds it. */
 export interface Entry {
   /** Version of the meaning of an entry. This file is 1. */
   readonly format: number;
@@ -318,7 +319,7 @@ export interface ShowOpenEdits {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Asks for one page of a copy. The host starts with page 0 and asks for the next number while the last page said more. Any other input ends the reading, and the next page is then the fault read_interrupted. Page 0 always starts again. */
+/** Asks for one page of a copy. Page 0 starts a reading, also while another one goes on. While a page says more, the host asks for the next number of the same copy. Any other page number or copy is the fault READ_INTERRUPTED. Every input other than read ends the reading, also one that gives a fault, and so does a read that gives a fault.  All pages of one reading, put together in order, are the copy. Where the core cuts it is free, but a page that says more always goes on: it has an object, a deleted id, a client that was not there yet, or the next settled number of one. An object is never cut. An empty copy has one empty page. */
 export interface Read {
   readonly copy: StateCopy;
   readonly page: number;
@@ -334,12 +335,13 @@ export type CoreInputKind =
   | { readonly case: "read"; readonly value: Read }
   | { readonly case: "unknown" };
 
+/** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries. */
 export interface CoreInput {
   readonly kind: CoreInputKind;
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** The core did what the input asked and has nothing to say. */
+/** The core did what the input asked and has nothing to say, also after a Decide without proposals. */
 export interface Done {
   readonly unknown?: Uint8Array | undefined;
 }
@@ -352,6 +354,7 @@ export interface Batch {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** Always has at least one answer. */
 export interface Released {
   readonly answers: readonly Answer[];
   /** Absent when nothing new was confirmed. */
@@ -378,7 +381,7 @@ export interface ClientRecord {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** One page of the confirmed or the decided copy. All pages together hold the objects, then the deleted ids, then the clients, each in the order of model/SPEC.md. A client whose settled numbers do not fit comes again on the next page, with the same floor and the numbers that follow. The core decides where a page ends. One full object always fits. */
+/** One page of the confirmed or the decided copy: the objects, then the deleted ids, then the clients, each in the order of model/SPEC.md. Every page has the head. A client whose settled numbers do not fit comes again on the next page, with the same floor and the numbers that follow. An object of the largest size always fits. */
 export interface View {
   readonly head: number;
   readonly objects: readonly CanvasObject[];
@@ -388,7 +391,7 @@ export interface View {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** One page of the shown copy. */
+/** One page of the shown copy. An object of the largest size always fits. */
 export interface Shown {
   readonly objects: readonly CanvasObject[];
   readonly more: boolean;
@@ -2725,6 +2728,330 @@ const writeServerMessage = (writer: Writer, value: ServerMessage): void => {
       break;
   }
 };
+
+const hasUnknownNothing = (value: Nothing): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+const hasUnknownValue = (value: Value): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.kind.case === "unknown" ||
+  (value.kind.case === "nothing" && hasUnknownNothing(value.kind.value));
+
+const hasUnknownKindValue = (value: Value): boolean =>
+  value.kind.case === "unknown";
+
+const hasUnknownAuthor = (value: Author): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+const hasUnknownField = (value: Field): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  hasUnknownValue(value.value);
+
+const hasUnknownKindField = (value: Field): boolean =>
+  hasUnknownKindValue(value.value);
+
+const hasUnknownStoredField = (value: StoredField): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  hasUnknownValue(value.value) ||
+  hasUnknownAuthor(value.writer);
+
+const hasUnknownKindStoredField = (value: StoredField): boolean =>
+  hasUnknownKindValue(value.value);
+
+const hasUnknownCanvasObject = (value: CanvasObject): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.fields.some(hasUnknownStoredField);
+
+const hasUnknownKindCanvasObject = (value: CanvasObject): boolean =>
+  value.fields.some(hasUnknownKindStoredField);
+
+const hasUnknownCreate = (value: Create): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.fields.some(hasUnknownField);
+
+const hasUnknownKindCreate = (value: Create): boolean =>
+  value.fields.some(hasUnknownKindField);
+
+const hasUnknownSetField = (value: SetField): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  hasUnknownField(value.field);
+
+const hasUnknownKindSetField = (value: SetField): boolean =>
+  hasUnknownKindField(value.field);
+
+const hasUnknownDelete = (value: Delete): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+const hasUnknownChange = (value: Change): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.kind.case === "unknown" ||
+  (value.kind.case === "create" && hasUnknownCreate(value.kind.value)) ||
+  (value.kind.case === "setField" && hasUnknownSetField(value.kind.value)) ||
+  (value.kind.case === "delete" && hasUnknownDelete(value.kind.value));
+
+const hasUnknownKindChange = (value: Change): boolean =>
+  value.kind.case === "unknown" ||
+  (value.kind.case === "create" && hasUnknownKindCreate(value.kind.value)) ||
+  (value.kind.case === "setField" && hasUnknownKindSetField(value.kind.value));
+
+/** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
+export const hasUnknownEdit = (value: Edit): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.changes.some(hasUnknownChange);
+
+/** Whether a oneof or an enum in here has a value that this schema does not have. */
+export const hasUnknownKindEdit = (value: Edit): boolean =>
+  value.changes.some(hasUnknownKindChange);
+
+/** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
+export const hasUnknownEditContent = (value: EditContent): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.changes.some(hasUnknownChange);
+
+/** Whether a oneof or an enum in here has a value that this schema does not have. */
+export const hasUnknownKindEditContent = (value: EditContent): boolean =>
+  value.changes.some(hasUnknownKindChange);
+
+const hasUnknownFieldSet = (value: FieldSet): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  hasUnknownField(value.field) ||
+  hasUnknownValue(value.replaced) ||
+  (value.replacedWriter !== undefined && hasUnknownAuthor(value.replacedWriter));
+
+const hasUnknownKindFieldSet = (value: FieldSet): boolean =>
+  hasUnknownKindField(value.field) ||
+  hasUnknownKindValue(value.replaced);
+
+const hasUnknownDeleted = (value: Deleted): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  hasUnknownCanvasObject(value.object);
+
+const hasUnknownKindDeleted = (value: Deleted): boolean =>
+  hasUnknownKindCanvasObject(value.object);
+
+const hasUnknownStoredChange = (value: StoredChange): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.kind.case === "unknown" ||
+  (value.kind.case === "created" && hasUnknownCreate(value.kind.value)) ||
+  (value.kind.case === "fieldSet" && hasUnknownFieldSet(value.kind.value)) ||
+  (value.kind.case === "deleted" && hasUnknownDeleted(value.kind.value));
+
+const hasUnknownKindStoredChange = (value: StoredChange): boolean =>
+  value.kind.case === "unknown" ||
+  (value.kind.case === "created" && hasUnknownKindCreate(value.kind.value)) ||
+  (value.kind.case === "fieldSet" && hasUnknownKindFieldSet(value.kind.value)) ||
+  (value.kind.case === "deleted" && hasUnknownKindDeleted(value.kind.value));
+
+/** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
+export const hasUnknownEntry = (value: Entry): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  hasUnknownAuthor(value.author) ||
+  value.changes.some(hasUnknownStoredChange);
+
+/** Whether a oneof or an enum in here has a value that this schema does not have. */
+export const hasUnknownKindEntry = (value: Entry): boolean =>
+  value.changes.some(hasUnknownKindStoredChange);
+
+const hasUnknownEntries = (value: Entries): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+const hasUnknownSaved = (value: Saved): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+const hasUnknownForgotten = (value: Forgotten): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+const hasUnknownRefused = (value: Refused): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  !isKnownRefusalReason(value.reason);
+
+const hasUnknownKindRefused = (value: Refused): boolean =>
+  !isKnownRefusalReason(value.reason);
+
+const hasUnknownAnswer = (value: Answer): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.outcome.case === "unknown" ||
+  (value.outcome.case === "saved" && hasUnknownSaved(value.outcome.value)) ||
+  (value.outcome.case === "refused" && hasUnknownRefused(value.outcome.value)) ||
+  (value.outcome.case === "forgotten" && hasUnknownForgotten(value.outcome.value));
+
+const hasUnknownKindAnswer = (value: Answer): boolean =>
+  value.outcome.case === "unknown" ||
+  (value.outcome.case === "refused" && hasUnknownKindRefused(value.outcome.value));
+
+const hasUnknownProposal = (value: Proposal): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  hasUnknownAuthor(value.author);
+
+const hasUnknownDecide = (value: Decide): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.proposals.some(hasUnknownProposal);
+
+const hasUnknownStored = (value: Stored): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+const hasUnknownDropped = (value: Dropped): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  !isKnownDropReason(value.reason);
+
+const hasUnknownKindDropped = (value: Dropped): boolean =>
+  !isKnownDropReason(value.reason);
+
+const hasUnknownShowOpenEdits = (value: ShowOpenEdits): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.proposals.some(hasUnknownProposal);
+
+const hasUnknownRead = (value: Read): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  !isKnownStateCopy(value.copy);
+
+const hasUnknownKindRead = (value: Read): boolean =>
+  !isKnownStateCopy(value.copy);
+
+/** Whether anything in here is not in this schema: a field, a kind or a number of an enum. It does not look into Edit. */
+export const hasUnknownCoreInput = (value: CoreInput): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.kind.case === "unknown" ||
+  (value.kind.case === "load" && hasUnknownEntries(value.kind.value)) ||
+  (value.kind.case === "decide" && hasUnknownDecide(value.kind.value)) ||
+  (value.kind.case === "stored" && hasUnknownStored(value.kind.value)) ||
+  (value.kind.case === "dropped" && hasUnknownDropped(value.kind.value)) ||
+  (value.kind.case === "preview" && hasUnknownShowOpenEdits(value.kind.value)) ||
+  (value.kind.case === "read" && hasUnknownRead(value.kind.value));
+
+/** Whether a oneof or an enum in here has a value that this schema does not have. It does not look into Edit. */
+export const hasUnknownKindCoreInput = (value: CoreInput): boolean =>
+  value.kind.case === "unknown" ||
+  (value.kind.case === "dropped" && hasUnknownKindDropped(value.kind.value)) ||
+  (value.kind.case === "read" && hasUnknownKindRead(value.kind.value));
+
+const hasUnknownDone = (value: Done): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+const hasUnknownBatch = (value: Batch): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+const hasUnknownReleased = (value: Released): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.answers.some(hasUnknownAnswer) ||
+  (value.toSend !== undefined && hasUnknownEntries(value.toSend));
+
+const hasUnknownKindReleased = (value: Released): boolean =>
+  value.answers.some(hasUnknownKindAnswer);
+
+const hasUnknownSettledNumber = (value: SettledNumber): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.outcome.case === "unknown" ||
+  (value.outcome.case === "saved" && hasUnknownSaved(value.outcome.value)) ||
+  (value.outcome.case === "refused" && hasUnknownRefused(value.outcome.value));
+
+const hasUnknownKindSettledNumber = (value: SettledNumber): boolean =>
+  value.outcome.case === "unknown" ||
+  (value.outcome.case === "refused" && hasUnknownKindRefused(value.outcome.value));
+
+const hasUnknownClientRecord = (value: ClientRecord): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.settled.some(hasUnknownSettledNumber);
+
+const hasUnknownKindClientRecord = (value: ClientRecord): boolean =>
+  value.settled.some(hasUnknownKindSettledNumber);
+
+const hasUnknownView = (value: View): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.objects.some(hasUnknownCanvasObject) ||
+  value.clients.some(hasUnknownClientRecord);
+
+const hasUnknownKindView = (value: View): boolean =>
+  value.objects.some(hasUnknownKindCanvasObject) ||
+  value.clients.some(hasUnknownKindClientRecord);
+
+const hasUnknownShown = (value: Shown): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.objects.some(hasUnknownCanvasObject);
+
+const hasUnknownKindShown = (value: Shown): boolean =>
+  value.objects.some(hasUnknownKindCanvasObject);
+
+/** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
+export const hasUnknownCoreOutput = (value: CoreOutput): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.kind.case === "unknown" ||
+  (value.kind.case === "done" && hasUnknownDone(value.kind.value)) ||
+  (value.kind.case === "toStore" && hasUnknownBatch(value.kind.value)) ||
+  (value.kind.case === "released" && hasUnknownReleased(value.kind.value)) ||
+  (value.kind.case === "view" && hasUnknownView(value.kind.value)) ||
+  (value.kind.case === "shown" && hasUnknownShown(value.kind.value)) ||
+  (value.kind.case === "fault" && !isKnownFault(value.kind.value));
+
+/** Whether a oneof or an enum in here has a value that this schema does not have. */
+export const hasUnknownKindCoreOutput = (value: CoreOutput): boolean =>
+  value.kind.case === "unknown" ||
+  (value.kind.case === "released" && hasUnknownKindReleased(value.kind.value)) ||
+  (value.kind.case === "view" && hasUnknownKindView(value.kind.value)) ||
+  (value.kind.case === "shown" && hasUnknownKindShown(value.kind.value)) ||
+  (value.kind.case === "fault" && !isKnownFault(value.kind.value));
+
+const hasUnknownHello = (value: Hello): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+const hasUnknownDragPreview = (value: DragPreview): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.fields.some(hasUnknownField);
+
+const hasUnknownKindDragPreview = (value: DragPreview): boolean =>
+  value.fields.some(hasUnknownKindField);
+
+/** Whether anything in here is not in this schema: a field, a kind or a number of an enum. It does not look into Edit. */
+export const hasUnknownClientMessage = (value: ClientMessage): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.kind.case === "unknown" ||
+  (value.kind.case === "hello" && hasUnknownHello(value.kind.value)) ||
+  (value.kind.case === "drag" && hasUnknownDragPreview(value.kind.value));
+
+/** Whether a oneof or an enum in here has a value that this schema does not have. It does not look into Edit. */
+export const hasUnknownKindClientMessage = (value: ClientMessage): boolean =>
+  value.kind.case === "unknown" ||
+  (value.kind.case === "drag" && hasUnknownKindDragPreview(value.kind.value));
+
+const hasUnknownWelcome = (value: Welcome): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  hasUnknownAuthor(value.you);
+
+const hasUnknownPeerDrag = (value: PeerDrag): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  hasUnknownAuthor(value.author) ||
+  hasUnknownDragPreview(value.drag);
+
+const hasUnknownKindPeerDrag = (value: PeerDrag): boolean =>
+  hasUnknownKindDragPreview(value.drag);
+
+const hasUnknownReconnect = (value: Reconnect): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  !isKnownReconnectReason(value.reason);
+
+const hasUnknownKindReconnect = (value: Reconnect): boolean =>
+  !isKnownReconnectReason(value.reason);
+
+const hasUnknownCompressed = (value: Compressed): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
+/** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
+export const hasUnknownServerMessage = (value: ServerMessage): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.kind.case === "unknown" ||
+  (value.kind.case === "welcome" && hasUnknownWelcome(value.kind.value)) ||
+  (value.kind.case === "entries" && hasUnknownEntries(value.kind.value)) ||
+  (value.kind.case === "answer" && hasUnknownAnswer(value.kind.value)) ||
+  (value.kind.case === "reconnect" && hasUnknownReconnect(value.kind.value)) ||
+  (value.kind.case === "drag" && hasUnknownPeerDrag(value.kind.value)) ||
+  (value.kind.case === "compressed" && hasUnknownCompressed(value.kind.value));
+
+/** Whether a oneof or an enum in here has a value that this schema does not have. */
+export const hasUnknownKindServerMessage = (value: ServerMessage): boolean =>
+  value.kind.case === "unknown" ||
+  (value.kind.case === "answer" && hasUnknownKindAnswer(value.kind.value)) ||
+  (value.kind.case === "reconnect" && hasUnknownKindReconnect(value.kind.value)) ||
+  (value.kind.case === "drag" && hasUnknownKindPeerDrag(value.kind.value));
 
 export const encodeEdit = (value: Edit): Encoded =>
   encode(value, 1048576, "Edit", writeEdit);

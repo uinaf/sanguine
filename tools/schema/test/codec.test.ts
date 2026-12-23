@@ -39,7 +39,7 @@ test("every root has a codec in this test", () => {
   assert.deepEqual([...roots.keys()].toSorted(), names.toSorted());
 });
 
-for (const [name, recode] of roots) {
+for (const [name, { recode }] of roots) {
   test(`${name}: another protobuf library writes the same bytes`, () => {
     const type = other.lookupType(`sanguine.v1.${name}`);
     const random = seeded(23);
