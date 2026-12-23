@@ -1,4 +1,5 @@
 import type { Failure } from "./compare.ts";
+import { valueSize } from "./document.ts";
 import type { Change, Field, Proposal, Value } from "./messages.ts";
 import type { Op } from "./run.ts";
 import { valueOf } from "./values.ts";
@@ -15,13 +16,13 @@ export const shrink = (
   ops: ReadonlyArray<Op>,
   first: Failure,
   check: Check,
-  tries = 4000,
+  work = 1_500_000,
 ): Shrunk => {
   let best: Shrunk = { ops: ops.slice(0, first.step + 1), failure: first };
-  let left = tries;
+  let left = work;
 
   const accept = (candidate: ReadonlyArray<Op>): boolean => {
-    left -= 1;
+    left -= workOf(candidate);
     const failure = check(candidate);
 
     if (!failure || partOf(failure) !== partOf(first)) {
@@ -58,6 +59,32 @@ export const shrink = (
   }
 
   return best;
+};
+
+const workOf = (ops: ReadonlyArray<Op>): number => {
+  let held = 0;
+  let total = 50;
+
+  for (const op of ops) {
+    if ("proposals" in op) {
+      held += op.proposals.reduce((sum, { edit }) => sum + 1 + sizeOf(edit.changes) / 500, 0);
+    }
+
+    total += held;
+  }
+
+  return total;
+};
+
+const sizeOf = (changes: ReadonlyArray<Change>): number =>
+  changes.flatMap(fieldsOf).reduce((sum, { value }) => sum + valueSize(value), changes.length);
+
+const fieldsOf = ({ kind }: Change): ReadonlyArray<Field> => {
+  if (kind.case === "create") {
+    return kind.value.fields;
+  }
+
+  return kind.case === "setField" ? [kind.value.field] : [];
 };
 
 const partOf = (failure: Failure): string => failure.where.split(/[.[]/, 1)[0] ?? failure.where;

@@ -47,6 +47,7 @@ export const wrongAnswers = {
   drop_not_remembered: "forgets the refusals of a batch that was too large",
   late_head_accepted: "confirms the open group for any head",
   limits_not_loaded: "loads an entry that is above a limit",
+  load_limit_off_by_one: "loads an entry that is 1 above the limit",
   unknown_part_ignored: "decides although the input has an unknown field outside the edit",
   unknown_field_copied: "copies an unknown field from a loaded entry into a new one",
   empty_decide_released: "answers an empty group with an empty release",
@@ -61,6 +62,8 @@ export const wrongAnswers = {
   size_before_changes: "looks at the entry size before all changes are checked",
   unknown_kept: "saves an edit with an unknown field",
   entry_not_checked: "does not compare the replaced value of a loaded entry",
+  entry_writer_not_checked: "does not compare the writers in a loaded entry",
+  names_have_no_size: "leaves the names out of the size of a write",
   half_a_load: "keeps the good entries of a load that has a bad one",
   bad_entry_first: "looks at the entries before the position",
   preview_settles: "settles the refusals of a preview",
@@ -73,7 +76,7 @@ export const wrongAnswers = {
 
 export type WrongAnswer = keyof typeof wrongAnswers;
 
-const isWrongAnswer = (name: string): name is WrongAnswer => name in wrongAnswers;
+export const isWrongAnswer = (name: string): name is WrongAnswer => name in wrongAnswers;
 
 interface Settled {
   digest: Uint8Array;
@@ -420,7 +423,7 @@ class FixtureCore implements Core {
       }
 
       stored.push(result);
-      size += sizeOfStored(result);
+      size += this.#sizeOfStored(result);
 
       if (this.#wrong === "size_before_changes" && tooLarge()) {
         break;
@@ -568,6 +571,26 @@ class FixtureCore implements Core {
     };
   }
 
+  #plain(stored: StoredChange): string {
+    return JSON.stringify(stored, (key, value: Part) => {
+      const isWriter = key === "writer" || key === "replacedWriter";
+
+      if (key === "unknown" || (isWriter && this.#wrong === "entry_writer_not_checked")) {
+        return undefined;
+      }
+
+      return isBytes(value) ? Buffer.from(value).toString("hex") : value;
+    });
+  }
+
+  #sizeOfStored(stored: StoredChange): number {
+    const { kind } = stored;
+    const isNameless = this.#wrong === "names_have_no_size" && kind.case === "fieldSet";
+    const names = isNameless ? kind.value.objectId.length + kind.value.field.name.length : 0;
+
+    return sizeOfStored(stored) - names;
+  }
+
   #kept(value: Value): Value {
     const { kind } = value;
 
@@ -642,9 +665,11 @@ class FixtureCore implements Core {
       return false;
     }
 
-    const size = changes.reduce((sum, change) => sum + sizeOfStored(change), 1024);
+    const size = changes.reduce((sum, change) => sum + this.#sizeOfStored(change), 1024);
 
-    if (size > maxSize.entry && this.#wrong !== "limits_not_loaded") {
+    const limit = maxSize.entry + (this.#wrong === "load_limit_off_by_one" ? 1 : 0);
+
+    if (size > limit && this.#wrong !== "limits_not_loaded") {
       return false;
     }
 
@@ -663,7 +688,7 @@ class FixtureCore implements Core {
         return false;
       }
 
-      if (this.#wrong !== "entry_not_checked" && plain(again) !== plain(stored)) {
+      if (this.#wrong !== "entry_not_checked" && this.#plain(again) !== this.#plain(stored)) {
         return false;
       }
     }
@@ -776,15 +801,6 @@ const fault = (value: number): CoreOutputKind => ({ case: "fault", value });
 
 const sorted = (fields: ReadonlyArray<StoredField>): Array<StoredField> =>
   fields.toSorted((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)));
-
-const plain = (stored: StoredChange): string =>
-  JSON.stringify(stored, (key, value: Part) => {
-    if (key === "unknown") {
-      return undefined;
-    }
-
-    return isBytes(value) ? Buffer.from(value).toString("hex") : value;
-  });
 
 const asked = ({ kind }: StoredChange): Change | null => {
   if (kind.case === "created") {

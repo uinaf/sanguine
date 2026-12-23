@@ -13,6 +13,8 @@ export interface Plan {
   readonly seed: number;
   readonly sequences: number;
   readonly steps: number;
+  /** Also runs the fixed cases, which are large. */
+  readonly fixed: boolean;
 }
 
 export type Source =
@@ -30,7 +32,7 @@ export interface Result {
   readonly found: Found | null;
 }
 
-export const check = (open: OpenCore, { seed, sequences, steps }: Plan): Result => {
+export const check = (open: OpenCore, { seed, sequences, steps, fixed }: Plan): Result => {
   const coverage = new Coverage();
   let done = 0;
 
@@ -52,7 +54,7 @@ export const check = (open: OpenCore, { seed, sequences, steps }: Plan): Result 
     }
   }
 
-  for (const [name, ops] of Object.entries(fixedCases)) {
+  for (const [name, ops] of Object.entries(fixed ? fixedCases : {})) {
     const found = run({ tag: "fixed", name }, ops);
 
     if (found) {

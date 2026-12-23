@@ -55,6 +55,7 @@ const readOptions = () => {
       seed: wholeNumber(values.seed, "seed"),
       sequences: wholeNumber(values.sequences, "sequences"),
       steps: wholeNumber(values.steps, "steps"),
+      fixed: true,
     },
   };
 };
