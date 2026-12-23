@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+import { checkBrowser } from "./browser.ts";
 import { type Checkout, thisCheckout } from "./checkout.ts";
 import { exit, runMain } from "./exit.ts";
 import { askHealth, isRunning, labAddress, readRecord } from "./lab-process.ts";
@@ -98,6 +99,7 @@ await runMain(async () => {
     ...(
       await Promise.all(Object.values(tools).map((tool) => checkTool(checkout.root, tool)))
     ).flat(),
+    await checkBrowser(checkout.root),
     await checkLab(checkout),
   ];
 
