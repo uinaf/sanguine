@@ -60,6 +60,12 @@ const refused: ReadonlyArray<readonly [string, string, string, ReadonlyArray<str
     "max_items: 21",
     ["Note: max_items was 20 and is 21"],
   ],
+  [
+    "a reader that drops unknown fields",
+    "max_items: 20",
+    "max_items: 20, drops_unknown: true",
+    ["Note: drops_unknown was false and is true"],
+  ],
   ["a removed limit", ", max_items: 20", "", ["Note: max_items was 20 and is not set"]],
   [
     "a new limit",
