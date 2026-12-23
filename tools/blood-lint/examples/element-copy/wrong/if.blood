@@ -1,0 +1,23 @@
+// right: 1
+namespace example
+
+struct Cursor { at: u64 }
+
+fn Cursor.read(mut c: Cursor) -> u64 {
+    c.at += 1
+    10
+}
+
+fn step(mut at: u64) -> u64 {
+    at += 1
+    10
+}
+
+pub fn case() -> u64 {
+    let left = true
+    let a = Cursor { at: 0 }
+    let b = Cursor { at: 0 }
+    let c = if left { a } else { b }
+    let _ = c.read()
+    a.at
+}
