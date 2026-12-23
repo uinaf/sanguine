@@ -172,7 +172,20 @@ export function answerLater<T>(
 
     stage.after(ms, `${process.name}: ${what}`, () => {
       if (process.isAlive) {
-        stage.wait(act().then(resolve, reject));
+        stage.wait(
+          act().then(
+            (value) => {
+              if (process.isAlive) {
+                resolve(value);
+              }
+            },
+            (error: unknown) => {
+              if (process.isAlive) {
+                reject(error);
+              }
+            },
+          ),
+        );
       }
     });
   });

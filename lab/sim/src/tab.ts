@@ -10,6 +10,8 @@ import { nameOf, type Step } from "./story.ts";
 
 type Act = Extract<Step, { do: "edit" }>["act"];
 
+type Moment = Extract<Step, { do: "moment" }>;
+
 export type Tab = {
   readonly name: string;
   readonly open: () => void;
@@ -18,6 +20,11 @@ export type Tab = {
   readonly fill: (times: number) => void;
   readonly slowDown: (ms: number, until: number) => void;
   readonly stopCore: () => void;
+  /** Something happens in the next moment of a kind. */
+  readonly arm: (moment: Moment) => void;
+  /** No more faults. */
+  readonly calmDown: () => void;
+  readonly look: () => void;
   readonly client: () => Client | undefined;
   readonly kept: () => Kept | undefined;
 };
@@ -105,6 +112,100 @@ export function newTab(number: number, room: Room): Tab {
     };
   }
 
+  let armed: Array<{ moment: Moment; skip: number }> = [];
+  let isStartingOver = false;
+
+  function strike({ how, when, lasts }: Moment, me: Process): void {
+    if (!me.isAlive) {
+      return;
+    }
+
+    stage.note(`${me.name}: ${how} ${when}`);
+    stage.saw(`page: ${how} ${when}`);
+
+    switch (how) {
+      case "crash":
+        close(true);
+        stage.after(lasts, `${name} opens the page again`, open);
+        break;
+      case "cut":
+        network.sever(number);
+        break;
+      case "core stops":
+        mustStop = true;
+        break;
+      case "device full":
+        isFull += 1;
+        break;
+    }
+  }
+
+  function momentAt(when: Moment["when"]): Moment | undefined {
+    const found = armed.find(({ moment }) => moment.when === when);
+
+    if (found === undefined) {
+      return undefined;
+    }
+
+    if (found.skip > 0) {
+      found.skip -= 1;
+
+      return undefined;
+    }
+
+    armed = armed.filter((each) => each !== found);
+
+    return found.moment;
+  }
+
+  function keep(me: Process, next: Kept): Promise<void> {
+    const ms = deviceMs();
+    const during = momentAt(
+      isStartingOver ? "during a write while it starts over" : "during a write",
+    );
+
+    if (during !== undefined) {
+      stage.after(ms / 2, `${me.name}: in the middle of a write`, () => {
+        strike(during, me);
+      });
+    }
+
+    return answerLater(stage, me, ms, "keeps", async () => {
+      if (isFull > 0) {
+        isFull -= 1;
+        stage.saw("device full");
+        throw new Planted("the device is full");
+      }
+
+      kept = next;
+
+      const after = momentAt(
+        isStartingOver ? "after a write while it starts over" : "after a write",
+      );
+
+      if (after !== undefined) {
+        strike(after, me);
+      }
+    });
+  }
+
+  async function newCore(me: Process, isFirst: boolean): Promise<Core> {
+    const core = watchCore(await openCore(module));
+
+    if (!isFirst) {
+      isStartingOver = true;
+      stage.saw("page starts over");
+
+      const moment = momentAt("at a new core");
+
+      if (moment !== undefined) {
+        strike(moment, me);
+      }
+    }
+
+    return core;
+  }
+
   function open(): void {
     if (process.isAlive) {
       return;
@@ -112,27 +213,24 @@ export function newTab(number: number, room: Room): Tab {
 
     const me: Process = { name: `${name}.${(life += 1)}`, isAlive: true };
 
+    let cores = 0;
+
     process = me;
+    isStartingOver = false;
     judge.opens(number);
 
     const opening = openClient(
       {
-        openCore: () =>
-          answerLater(stage, me, stage.delay("core"), "opens a core", async () =>
-            watchCore(await openCore(module)),
-          ),
+        openCore: () => {
+          const isFirst = (cores += 1) === 1;
+
+          return answerLater(stage, me, stage.delay("core"), "opens a core", () =>
+            newCore(me, isFirst),
+          );
+        },
         device: {
           load: () => answerLater(stage, me, stage.delay("device"), "loads", async () => kept),
-          keep: (next) =>
-            answerLater(stage, me, deviceMs(), "keeps", async () => {
-              if (isFull > 0) {
-                isFull -= 1;
-                stage.saw("device full");
-                throw new Planted("the device is full");
-              }
-
-              kept = next;
-            }),
+          keep: (next) => keep(me, next),
         },
         clock: clockOf(stage, me),
         connect: (listener) =>
@@ -160,25 +258,27 @@ export function newTab(number: number, room: Room): Tab {
     );
   }
 
+  function close(crashes: boolean): void {
+    if (!process.isAlive) {
+      return;
+    }
+
+    stage.saw(crashes ? "page crashed" : "page closed");
+
+    if (!crashes) {
+      client?.close();
+    }
+
+    process.isAlive = false;
+    client = undefined;
+    network.loseTab(number, crashes && stage.luck("page vanishes") < 0.5);
+    judge.closes(number, kept);
+  }
+
   return {
     name,
     open,
-    close: (crashes) => {
-      if (!process.isAlive) {
-        return;
-      }
-
-      stage.saw(crashes ? "page crashed" : "page closed");
-
-      if (!crashes) {
-        client?.close();
-      }
-
-      process.isAlive = false;
-      client = undefined;
-      network.loseTab(number, crashes && stage.luck("page vanishes") < 0.5);
-      judge.closes(number, kept);
-    },
+    close,
     edit: (act, card, id) => {
       const now = client;
 
@@ -214,6 +314,18 @@ export function newTab(number: number, room: Room): Tab {
     },
     stopCore: () => {
       mustStop = client !== undefined;
+    },
+    arm: (moment) => {
+      armed.push({ moment, skip: moment.skip });
+    },
+    calmDown: () => {
+      isFull = 0;
+      slow = { ms: 0, until: 0 };
+      armed = [];
+      mustStop = false;
+    },
+    look: () => {
+      isStartingOver &&= client?.picture().connection !== "live";
     },
     client: () => client,
     kept: () => kept,

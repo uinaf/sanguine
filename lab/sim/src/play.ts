@@ -20,7 +20,6 @@ export type Plan = {
   readonly from: number;
   readonly stories: number;
   readonly servers: number;
-  readonly real?: boolean;
   /** Go on after a trouble. */
   readonly all?: boolean;
 };
@@ -35,16 +34,15 @@ function* storiesOf({ from, stories, servers }: Plan): Generator<{ name: string;
   }
 }
 
-export async function play(module: WebAssembly.Module, plan: Plan): Promise<Played> {
-  const { real = false, all = false } = plan;
+export async function play(options: Options, plan: Plan): Promise<Played> {
+  const { all = false } = plan;
   const counts = new Map<string, number>();
   const found: Array<Found> = [];
   const digest = createHash("sha256");
-  const options: Options = { module, counts, real };
   let events = 0;
 
   for (const { name, story } of storiesOf(plan)) {
-    const result = await runStory(story, options);
+    const result = await runStory(story, { ...options, counts });
 
     events += result.events;
     digest.update(result.digest);

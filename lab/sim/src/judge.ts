@@ -198,6 +198,8 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
   const clients = new Set<string>();
   const clientOf = new Map<string, string>();
   const lineOf = new Map<string, string>();
+  /** Refusals on their way to a page. It may close after it wrote them down and before it says so. */
+  const refusals = new Set<string>();
   let looks = 0;
 
   const expect = (isRight: boolean, why: string) => {
@@ -469,6 +471,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
             String(outcome.value.reason);
 
           saw(`refused ${reason}`);
+          refusals.add(`${tab} ${editNumber}`);
           expectRefusal(server, reason);
 
           if (at !== -1 && outcome.value.reason !== RefusalReason.numberReused) {
@@ -537,6 +540,10 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
             edit.number = found.edit.number;
           } else if (edit.told === "asking") {
             edit.told = "not taken";
+          } else if (positions.has(edit.id)) {
+            edit.told = "saved";
+          } else if (refusals.has(`${tab} ${edit.number}`)) {
+            edit.told = "refused";
           } else {
             fail("the device lost an edit", `${who(edit)} has no answer, and the device dropped it`);
           }

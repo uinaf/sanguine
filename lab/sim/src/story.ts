@@ -4,6 +4,7 @@ import {
   array,
   boolean,
   integer,
+  is,
   literal,
   type InferOutput,
   maxValue,
@@ -15,6 +16,8 @@ import {
   pipe,
   variant,
 } from "valibot";
+
+import { CouldNotRun } from "../../../tools/exit.ts";
 
 const whole = pipe(number(), integer(), minValue(0), maxValue(2 ** 32));
 const place = pipe(number(), integer(), minValue(1), maxValue(9));
@@ -51,6 +54,30 @@ export const troubles = [
   "client id fails",
 ] as const;
 
+/** Between two steps of the client. Most bugs that the simulator found were here. */
+export const pageMoments = [
+  "during a write",
+  "after a write",
+  "during a write while it starts over",
+  "after a write while it starts over",
+  "at a new core",
+] as const;
+
+export const strikes = ["crash", "cut", "core stops", "device full"] as const;
+
+/** A full device shows during a write, and a core can only stop when it is asked something. */
+export const strikesAt: Readonly<
+  Record<(typeof pageMoments)[number], readonly [Strike, ...Array<Strike>]>
+> = {
+  "during a write": ["crash", "cut", "device full"],
+  "after a write": ["crash", "cut", "core stops"],
+  "during a write while it starts over": ["crash", "cut", "device full"],
+  "after a write while it starts over": ["crash", "cut", "core stops"],
+  "at a new core": ["crash", "cut", "core stops"],
+};
+
+type Strike = (typeof strikes)[number];
+
 const Step = variant("do", [
   object({ do: literal("edit"), at: whole, tab: place, act: picklist(acts), card: place, id: whole }),
   object({ do: literal("cut"), at: whole, tab: place, how: picklist(cuts) }),
@@ -84,6 +111,17 @@ const Step = variant("do", [
   object({ do: literal("device"), at: whole, tab: place, ms: whole, lasts: whole }),
   object({ do: literal("page core"), at: whole, tab: place }),
   object({ do: literal("full"), at: whole, tab: place, times: place }),
+  object({
+    do: literal("moment"),
+    at: whole,
+    tab: place,
+    when: picklist(pageMoments),
+    how: picklist(strikes),
+    /** So many moments of this kind pass first. */
+    skip: whole,
+    /** How long a page that crashes stays closed. */
+    lasts: whole,
+  }),
 ]);
 
 const Story = object({
@@ -107,15 +145,21 @@ export const toToken = (story: Story): string =>
 
 export function fromToken(token: string): Story {
   if (!token.startsWith("sim1_")) {
-    throw new Error("a token starts with sim1_");
+    throw new CouldNotRun("a token starts with sim1_");
   }
 
-  const text = inflateRawSync(Buffer.from(token.slice(5), "base64url"), {
-    maxOutputLength: 1_000_000,
-  });
+  try {
+    const text = inflateRawSync(Buffer.from(token.slice(5), "base64url"), {
+      maxOutputLength: 1_000_000,
+    });
 
-  return parse(Story, JSON.parse(text.toString("utf8")));
+    return parse(Story, JSON.parse(text.toString("utf8")));
+  } catch (cause) {
+    throw new CouldNotRun("this token does not hold a story", { cause });
+  }
 }
+
+export const isStory = (value: unknown): value is Story => is(Story, value);
 
 const names = ["Ann", "Bo", "Cem", "Dee", "Eli", "Fay", "Gus", "Hal", "Ivy"];
 
@@ -172,6 +216,17 @@ export function inWords(step: Step): string {
       return `the core in ${nameOf(step.tab)}'s page stops at its next input`;
     case "device":
       return `the device of ${nameOf(step.tab)} needs ${seconds(step.ms)} for each write, for ${seconds(step.lasts)}`;
+    case "moment": {
+      const what = {
+        crash: `page crashes, and opens again after ${seconds(step.lasts)}`,
+        cut: "connection closes",
+        "core stops": "core stops",
+        "device full": "device is full",
+      }[step.how];
+
+      return `${nameOf(step.tab)}'s ${what}: ${step.when}${step.skip > 0 ? `, after ${step.skip} others` : ""}`;
+    }
+
     case "full":
       return `the device of ${nameOf(step.tab)} is full, ${step.times} time(s)`;
   }

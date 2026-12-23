@@ -29,6 +29,12 @@ function* simplerSteps(step: Step): Generator<Step> {
       }
 
       break;
+    case "moment":
+      if (step.skip > 0) {
+        yield { ...step, skip: 0 };
+      }
+
+      break;
     case "journal":
     case "full":
       if (step.times > 1) {

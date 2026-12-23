@@ -1,5 +1,5 @@
 import { newRandom, type Random } from "./random.ts";
-import { cuts, moments, type Step, type Story, tampers, troubles } from "./story.ts";
+import { cuts, moments, pageMoments, type Step, type Story, strikesAt, tampers, troubles } from "./story.ts";
 
 type Fault = Exclude<Step["do"], "edit">;
 
@@ -25,7 +25,47 @@ const faults: readonly [Fault, ...Array<Fault>] = [
   "full",
   "device",
   "page core",
+  "moment",
+  "moment",
+  "moment",
 ];
+
+const whileStartingOver = [
+  "during a write while it starts over",
+  "after a write while it starts over",
+  "at a new core",
+] as const;
+
+type Moment = Extract<Step, { do: "moment" }>;
+
+function newMoment({ between, pick }: Random, at: number, tab: number, when: Moment["when"]): Moment {
+  return {
+    ...{ do: "moment", at, tab, when, how: pick(...strikesAt[when]) },
+    ...{ skip: pick(0, 0, 0, 1, 2), lasts: between(0, 2000) },
+  };
+}
+
+/** Something that makes a page start over, and one or two things that hit it while it does. */
+function newStartOver(random: Random, at: number, tab: number): Array<Step> {
+  const { between, chance, pick } = random;
+
+  const causes: readonly [Step, ...Array<Step>] = [
+    { do: "full", at, tab, times: 1 },
+    { do: "page core", at, tab },
+    { do: "message", at, tab, way: "down", how: pick(...tampers) },
+    newMoment(random, at, tab, "after a write"),
+  ];
+
+  const device: Step = { do: "device", at, tab, ms: between(100, 1500), lasts: 5000 };
+
+  return [
+    pick(...causes),
+    ...Array.from({ length: between(1, 2) }, () =>
+      newMoment(random, at, tab, pick(...whileStartingOver)),
+    ),
+    ...(chance(40) ? [device] : []),
+  ];
+}
 
 function newFault(random: Random, at: number, tabs: number, servers: number): Step {
   const { between, chance, pick } = random;
@@ -58,6 +98,8 @@ function newFault(random: Random, at: number, tabs: number, servers: number): St
       return { do: "page core", at, tab };
     case "device":
       return { do: "device", at, tab, ms: between(100, 1500), lasts: between(500, 5000) };
+    case "moment":
+      return newMoment(random, at, tab, pick(...pageMoments));
     case "full":
       return { do: "full", at, tab, times: pick(1, 2) };
   }
@@ -88,6 +130,10 @@ export function newStory(seed: number, servers: number): Story {
 
   for (let count = between(0, 9); count > 0; count -= 1) {
     steps.push(newFault(random, between(0, lengthMs), tabs, servers));
+  }
+
+  for (let count = pick(0, 0, 1, 2); count > 0; count -= 1) {
+    steps.push(...newStartOver(random, between(0, lengthMs), between(1, tabs)));
   }
 
   return {

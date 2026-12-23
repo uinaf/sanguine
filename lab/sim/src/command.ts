@@ -9,7 +9,7 @@ import { type Found, play } from "./play.ts";
 import { shrink } from "./shrink.ts";
 import { fromToken, type Story, tell, toToken } from "./story.ts";
 import { codeOf, exitCodes, kindOf, tellTrouble } from "./verdict.ts";
-import { runStory } from "./world.ts";
+import { type Options, runStory } from "./world.ts";
 
 const root = join(import.meta.dirname, "../../..");
 
@@ -23,6 +23,7 @@ export type Values = {
   readonly partial: boolean;
   readonly replay?: string | undefined;
   readonly trace: boolean;
+  readonly counts: boolean;
   readonly json: boolean;
   readonly known: boolean;
   readonly breaks: boolean;
@@ -49,12 +50,12 @@ async function openModule(core: string): Promise<WebAssembly.Module> {
 }
 
 async function replay(
-  module: WebAssembly.Module,
+  options: Options,
   token: string,
-  { real, trace, json }: Values,
+  { trace, json }: Values,
 ): Promise<number> {
   const story = fromToken(token);
-  const { trouble, digest, lines } = await runStory(story, { module, real, keepLines: trace });
+  const { trouble, digest, lines } = await runStory(story, { ...options, keepLines: trace });
 
   if (json) {
     console.log(JSON.stringify({ token, trouble: trouble ?? null, digest }));
@@ -75,12 +76,12 @@ async function replay(
 }
 
 async function explain(
-  module: WebAssembly.Module,
+  options: Options,
   { name, story, trouble }: Found,
   values: Values,
 ): Promise<void> {
   const { real, quick, json } = values;
-  const tryStory = async (next: Story) => (await runStory(next, { module, real })).trouble;
+  const tryStory = async (next: Story) => (await runStory(next, options)).trouble;
 
   if ((await tryStory(story))?.seen !== trouble.seen) {
     throw new CouldNotRun(`${name} broke once and not again, so a run is not repeatable`);
@@ -109,11 +110,11 @@ async function explain(
   console.log(`Replay: ${command}`);
 }
 
-async function playKnown(module: WebAssembly.Module): Promise<number> {
+async function playKnown(options: Options): Promise<number> {
   let wrong = 0;
 
   for (const { name, issues, what, seen, story } of known) {
-    const { trouble } = await runStory(story, { module });
+    const { trouble } = await runStory(story, options);
 
     if (trouble?.tag === "broken" && trouble.what === what && trouble.seen === seen) {
       console.log(`still fails: ${name} (${issues})`);
@@ -132,24 +133,24 @@ async function playKnown(module: WebAssembly.Module): Promise<number> {
   return wrong > 0 ? exitCodes.incomplete : exitCodes.kept;
 }
 
-async function playStories(module: WebAssembly.Module, values: Values): Promise<number> {
-  const { real, all, json } = values;
+async function playStories(options: Options, values: Values): Promise<number> {
+  const { all, json } = values;
 
   const plan = {
-    ...{ real, all },
+    all,
     from: wholeNumber("from", values.from),
     stories: wholeNumber("stories", values.stories),
     servers: wholeNumber("servers", values.servers, 2),
   };
 
   const start = performance.now();
-  const { counts, found, events, digest } = await play(module, plan);
+  const { counts, found, events, digest } = await play(options, plan);
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
   const kinds = Map.groupBy(found, ({ trouble }) => kindOf(trouble));
 
   for (const [, [first]] of kinds) {
     if (first !== undefined) {
-      await explain(module, first, values);
+      await explain(options, first, values);
     }
   }
 
@@ -164,7 +165,7 @@ async function playStories(module: WebAssembly.Module, values: Values): Promise<
     return whole;
   }
 
-  if (values.trace) {
+  if (values.counts) {
     for (const [name, count] of [...counts].toSorted()) {
       console.log(`${String(count).padStart(9)}  ${name}`);
     }
@@ -186,16 +187,19 @@ async function playStories(module: WebAssembly.Module, values: Values): Promise<
   return whole;
 }
 
-export async function runCommand(values: Values): Promise<number> {
+export async function runCommand(
+  values: Values,
+  onStart: (story: Story) => void,
+): Promise<number> {
   if (values.breaks) {
     return tryBreaks(root);
   }
 
-  const module = await openModule(values.core);
+  const options = { module: await openModule(values.core), real: values.real, onStart };
 
   if (values.replay !== undefined) {
-    return replay(module, values.replay, values);
+    return replay(options, values.replay, values);
   }
 
-  return values.known ? playKnown(module) : playStories(module, values);
+  return values.known ? playKnown(options) : playStories(options, values);
 }

@@ -39,12 +39,15 @@ type Line = {
   /** The other machine is gone. With `quietly`, this end does not hear it. */
   readonly lose: (end: End, quietly: boolean) => void;
   readonly notice: () => void;
+  readonly sever: () => void;
   isTampered: boolean;
 };
 
 export type Network = {
   readonly dial: (caller: Caller, address: Address | undefined, listener: Listener) => Socket;
   readonly cut: (tab: number, how: Cut) => void;
+  /** The connection is gone, and the tab knows it in this moment. */
+  readonly sever: (tab: number) => void;
   readonly tamper: (tab: number, way: Way, how: How) => void;
   readonly slow: (tab: number, ms: number, until: number) => void;
   readonly loseServer: (process: Process, quietly: boolean) => void;
@@ -305,6 +308,13 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
 
         finish();
       },
+      sever: () => {
+        stop("up");
+        stop("down");
+        closeWire("server");
+        tabHears();
+        stage.after(stage.delay("cut"), `${name}: the server notices the cut`, serverHears);
+      },
       notice: () => {
         if (isDead) {
           closeWire("server");
@@ -420,6 +430,11 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     cut: (tab, how) => {
       for (const line of linesOf(tab)) {
         line.cut(how);
+      }
+    },
+    sever: (tab) => {
+      for (const line of linesOf(tab)) {
+        line.sever();
       }
     },
     tamper: (tab, way, how) => {

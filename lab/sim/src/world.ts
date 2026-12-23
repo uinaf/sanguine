@@ -19,7 +19,6 @@ const restMs = 30_000;
 
 /** Far above what any story needs. A story that gets here has no verdict. */
 const mostEvents = 100_000;
-const mostMs = 60_000;
 
 export type Options = {
   readonly module: WebAssembly.Module;
@@ -27,6 +26,7 @@ export type Options = {
   readonly keepLines?: boolean;
   /** Real SQLite and a real socket in place of the fakes. */
   readonly real?: boolean;
+  readonly onStart?: ((story: Story) => void) | undefined;
 };
 
 export type Result = {
@@ -40,11 +40,19 @@ function causes(error: unknown): Array<unknown> {
   return Error.isError(error) ? [error, ...causes(error.cause)] : [error];
 }
 
+/** The first line of our own code in the stack. */
+const placeOf = (error: unknown): string =>
+  /at .*?(?<place>[\w-]+\/[\w-]+\.ts:\d+)/u.exec(Error.isError(error) ? (error.stack ?? "") : "")
+    ?.groups?.["place"] ?? "somewhere";
+
 const sha256 = (content: Uint8Array): Uint8Array =>
   new Uint8Array(createHash("sha256").update(content).digest());
 
 export async function runStory(story: Story, options: Options): Promise<Result> {
   const { module, counts = new Map(), keepLines = false, real = false } = options;
+
+  options.onStart?.(story);
+
   const run = newRun(story, counts, keepLines);
   const { stage } = run;
   const disk = real ? openSqlite(canvas) : openMemory(canvas);
@@ -133,6 +141,9 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       case "page core":
         tabs.get(step.tab)?.stopCore();
         break;
+      case "moment":
+        tabs.get(step.tab)?.arm(step);
+        break;
       case "full":
         tabs.get(step.tab)?.fill(step.times);
         break;
@@ -157,8 +168,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
 
     for (const [number, tab] of tabs) {
       routes.set(number, story.last);
-      tab.fill(0);
-      tab.slowDown(0, 0);
+      tab.calmDown();
       tab.open();
     }
 
@@ -182,17 +192,20 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   process.on("unhandledRejection", unhandled);
 
   try {
-    const start = performance.now();
     let quietSince: number | undefined;
 
     while (run.trouble() === undefined && (await run.step())) {
       judge.look();
 
+      for (const tab of tabs.values()) {
+        tab.look();
+      }
+
       for (const server of servers.values()) {
         stage.saw(`room ${server.state()}`);
       }
 
-      if (run.events() > mostEvents || performance.now() - start > mostMs) {
+      if (run.events() > mostEvents) {
         stage.stop("timed out", `the story is not over after ${run.events()} events`);
       }
 
@@ -212,10 +225,13 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       judge.finish();
     }
 
-    return { trouble: run.trouble(), events: run.events(), ...run.end() };
+  } catch (error) {
+    stage.stop("crashed", `${sayError(error)}, thrown ${placeOf(error)}`);
   } finally {
     process.off("unhandledRejection", unhandled);
     disk.close();
     await wires.close();
   }
+
+  return { trouble: run.trouble(), events: run.events(), ...run.end() };
 }
