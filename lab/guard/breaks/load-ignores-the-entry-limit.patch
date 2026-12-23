@@ -1,4 +1,6 @@
 Break: `load` accepts an entry above the limit
+Promise: bad-log-is-refused
+Rule: SPEC 3
 Test: packages/core/test/sizes.test.ts > a stored entry above a limit is never applied
 Message: to be 'fault badEntry'
 

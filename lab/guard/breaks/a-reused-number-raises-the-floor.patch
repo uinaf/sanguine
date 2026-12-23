@@ -1,4 +1,6 @@
 Break: An edit with a reused number raises the floor
+Promise: no-edit-twice
+Rule: E3, E4
 Test: packages/core/test/refusals.test.ts > only the same number and digest get the first answer again
 Message: to deeply equal { answers: [ 'A3 saved at 1', …(3) ] }
 

@@ -12,7 +12,16 @@ const notSource = new Set(["dist", ".blood", "node_modules"]);
 
 export const breaksFolder = join(import.meta.dirname, "breaks");
 
-export type Break = { name: string; patch: string; what: string; test: string; message: string };
+export type Break = {
+  name: string;
+  patch: string;
+  isInCore: boolean;
+  what: string;
+  promise: string;
+  rule: string;
+  test: string;
+  message: string;
+};
 
 export type Verdict =
   | { tag: "caught" }
@@ -53,13 +62,16 @@ async function run(command: string, args: Array<string>, cwd: string, core?: str
 
 export async function readBreak(file: string): Promise<Break> {
   const patch = resolve(file);
-  const [head = ""] = (await readFile(patch, "utf8")).split("\n--- ");
+  const [head = "", ...changed] = (await readFile(patch, "utf8")).split("\n--- ");
   const line = (key: string): string => new RegExp(`^${key}: (.+)$`, "mu").exec(head)?.[1] ?? "";
 
   return {
     name: basename(patch, ".patch"),
     patch,
+    isInCore: changed.some((file) => file.startsWith("a/blood/")),
     what: line("Break"),
+    promise: line("Promise"),
+    rule: line("Rule"),
     test: line("Test"),
     message: line("Message"),
   };

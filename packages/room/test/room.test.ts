@@ -74,7 +74,7 @@ test("nobody hears anything before the batch is stored", async () => {
   ann.edit(card);
   await settle();
   expect(here.rooms.state("canvas")).toBe("waiting");
-  expect([ann.heard, bot.heard]).toEqual([["welcome ann as A at 0"], ["welcome bot as B at 0"]]);
+  expect([ann, bot].flatMap(({ heard }) => heard.slice(1)).join(), "heard too early").toBe("");
 
   const late = await joined(here, "C");
 
@@ -444,7 +444,7 @@ test("the newest connection of a client counts, and the older one is closed", as
   const older = await joined(here, "A");
   const newer = await joined(here, "A");
 
-  expect(older.isClosed()).toBe(true);
+  expect(older.isClosed(), "the older connection is closed").toBe(true);
   older.edit(card);
   await settle();
   expect(here.batches).toHaveLength(0);

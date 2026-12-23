@@ -1,4 +1,6 @@
 Break: An edit with an unknown part goes on
+Promise: wrong-edits-change-nothing
+Rule: SPEC 4
 Test: packages/core/test/refusals.test.ts > an edit with an unknown field deep inside is refused and changes nothing
 Message: to deeply equal { Object (answers) }
 

@@ -66,7 +66,9 @@ await runMain(async () => {
   });
 
   const breaks =
-    positionals.length === 0 ? await readBreaks() : await Promise.all(positionals.map(readBreak));
+    positionals.length === 0
+      ? (await readBreaks()).filter(({ isInCore }) => isInCore)
+      : await Promise.all(positionals.map(readBreak));
 
   if (breaks.length === 0) {
     throw new CouldNotRun("there are no breaks");

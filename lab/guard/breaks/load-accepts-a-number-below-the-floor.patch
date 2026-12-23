@@ -1,4 +1,6 @@
 Break: `load` accepts a number below the floor
+Promise: bad-log-is-refused
+Rule: SPEC 3
 Test: packages/core/test/copies.test.ts > a number that was refused or is below the floor does not load
 Message: to be 'fault badEntry'
 
