@@ -118,7 +118,7 @@ The host sends this when the batch is not stored, or when it stops being the own
 
 The host may use `unavailable` and `too_large` only when every attempt to store the batch answered `failed`. After `fenced` or `conflict` it uses `forget`, because the batch may be stored. **Chosen here:** the core gives these refusals itself, so that it can repeat them (E3).
 
-**When a batch is too large.** `dropped` with `too_large` refuses every new edit of the group, also a small one that did nothing wrong. So the host uses it only for a group of one edit. For a larger group, when every attempt answered `failed`, it sends `dropped` with `forget` and decides the same edits again in the same order, one edit per `decide`. Each of these is a new decision with a new batch id (J2), and each waits for its answer before the next one starts (J1). Then only the edit that is too large by itself is refused. R3 does the same after a trap. For `unavailable`, smaller groups do not help, and the host refuses the whole group.
+**When a batch is too large.** `dropped` with `too_large` refuses every new edit of the group, also a small one that did nothing wrong. So the host uses it only for a group of one edit. For a larger group, when every attempt answered `failed` and at least one said `too_large`, it sends `dropped` with `forget` and decides the same edits again in the same order, one edit per `decide`. Each of these is a new decision with a new batch id (J2), and each waits for its answer before the next one starts (J1). Then only the edit that is too large by itself is refused. This is safe in the same core: nobody has heard an answer of this group, and the confirmed copy still has every earlier one. After a trap it is not safe (section 11). For `unavailable`, smaller groups do not help, and the host refuses the whole group.
 
 ### `preview`
 
@@ -378,9 +378,9 @@ The core trusts the host with these. A core cannot notice when one of them is br
 **Journal**
 
 - One batch id for each decision, new for each `decide` and the same for each resend (J2). Match every answer to its batch id, use one answer for each decision, and ignore later ones. The head in `stored` and `dropped` catches most mistakes, but after `forget` a new group can reach the same head.
-- `unknown`, and every timeout: send the same batch with the same id again. Decide nothing until it is answered (J1).
+- `unknown`, and every timeout: from now on, only send the same batch with the same id again, until the answer is `stored`, `fenced` or `conflict` (J1). A later `failed` does not count, because the first attempt can still land. If this takes too long, step down as after `fenced`.
 - Not finding a batch in the log proves nothing (J5). Never send `dropped` because of an empty read.
-- `unavailable` and `too_large` only when every attempt answered `failed`.
+- Every attempt answered `failed`: if one of them said `too_large` and the group has more than one edit, split the group (section 3, `dropped`). In every other case send `dropped` with the reason of the last attempt.
 - `fenced` or `conflict`: `forget`, then stop using this core. Tell the clients to reconnect and refuse nothing. To serve again, claim, read the journal and load it into a new core (O1). Its floors and refusals start empty.
 
 **After a trap**
@@ -411,7 +411,7 @@ An edit that traps when it is alone in its `decide` is a **trapping edit**. The 
 - An id that it did not give out gets `expired` (E12) and never reaches the core. In the lab no id expires.
 - Messages from an older connection of the same client are ignored (E7).
 - The digest is the same for every resend of an edit. It does not cover the oldest open number, because that can change between two sends.
-- The oldest open number in the first message after a reconnect (E6) does not go to the core. The next edit carries it again.
+- The oldest open number in the first message after a reconnect (E6) does not go to the core yet. The next edit carries it. Until then the core remembers more than it has to, and that never gives a wrong answer: a late copy gets its true first answer. If the answers of quiet clients grow too large, #39 adds an input for it.
 
 ## 12. Not part of this version
 
