@@ -55,8 +55,6 @@ export async function install(root: string, tool: Tool, platform: Platform): Pro
     return;
   }
 
-  await rm(target, { recursive: true, force: true });
-
   const archive = tool.archives[platform];
 
   await mkdir(dirname(target), { recursive: true });
@@ -85,6 +83,7 @@ export async function install(root: string, tool: Tool, platform: Platform): Pro
       `--strip-components=${tool.strip}`,
       ...tool.members(platform),
     ]);
+    await rm(target, { recursive: true, force: true });
     await rename(unpacked, target).catch((error: unknown) => {
       if (!isComplete(target, tool)) {
         throw error;

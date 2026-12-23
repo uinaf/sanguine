@@ -13,6 +13,12 @@ const programs = new Map([
   ["zizmor", { tool: tools.zizmor, path: "zizmor" }],
 ]);
 
+function linksCode(args: Array<string>): boolean {
+  const [verb = ""] = args;
+
+  return !["check", "lint"].includes(verb) && !(verb === "test" && args.includes("vm"));
+}
+
 await runMain(async () => {
   const [name = "", ...args] = process.argv.slice(2);
   const { root } = thisCheckout();
@@ -30,7 +36,11 @@ await runMain(async () => {
 
   const child = spawn(file, args, {
     stdio: "inherit",
-    env: { ...process.env, ...toolEnvironment(root) },
+    env: {
+      ...process.env,
+      ...toolEnvironment(root),
+      ...(linksCode(args) ? { BLOOD_QUERY_V2_COLD: "1" } : null),
+    },
   });
 
   await once(child, "exit");

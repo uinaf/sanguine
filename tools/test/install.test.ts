@@ -79,3 +79,15 @@ test("refuses an archive with the wrong checksum, also when an older one is inst
   expect(existsSync(toolFolder(root, wrong, platform))).toBe(false);
   expect(await readdir(dirname(toolFolder(root, right, platform)))).toHaveLength(1);
 });
+
+test("keeps the other programs when the download of a repair fails", async () => {
+  const tool = describeTool(digest());
+  const folder = toolFolder(root, tool, platform);
+
+  await install(root, tool, platform);
+  await writeFile(join(folder, "other"), "still works");
+  await rm(join(folder, "program"));
+  archive = Buffer.from("damaged");
+  await expect(install(root, tool, platform)).rejects.toThrow("has the wrong SHA-256");
+  expect(await readFile(join(folder, "other"), "utf8")).toBe("still works");
+});
