@@ -1,5 +1,5 @@
 import { hasView, isBuiltInRead, isKnown, lookUp, methodsOf, type Type } from "./knowledge.ts";
-import { find, holds, type Scope, scopeOf } from "./scope.ts";
+import { find, holds, type Scope, scopeOf, type Source } from "./scope.ts";
 import { dottedName, kid, kidsOf, type Node } from "./tree.ts";
 import { calledFunctions, isStatic, typeOf } from "./types.ts";
 
@@ -142,26 +142,36 @@ function canBeView(argument: Node, scope: Scope): boolean {
   });
 }
 
-/** The results of `value` that Blood can copy without a word. */
-export function copiesIn(value: Node, scope: Scope): Array<Node> {
+/** The places that Blood can copy into the result of `value` without a word. */
+export function copiesIn(value: Node, scope: Scope): Array<Source> {
   return resultsOf(value, scope).flatMap((leaf) => {
-    const moved = leaf.node.kind === "Move" ? kid(leaf.node, "value") : undefined;
-    const root = rootOf(moved ?? leaf.node);
+    const node = (leaf.node.kind === "Move" ? kid(leaf.node, "value") : undefined) ?? leaf.node;
+    const root = rootOf(node);
     const binding = root.kind === "Path" ? find(leaf.scope, root.text) : undefined;
+    const itself = { node, steps: [], root: binding };
 
     if (binding?.origin === "copy") {
-      return binding.copies;
+      return binding.copies.map((source) =>
+        canName(source, leaf.scope)
+          ? { ...source, steps: [...source.steps, { ...node, lo: root.hi }] }
+          : itself,
+      );
     }
 
-    return isNew(leaf, scope) ? [] : [leaf.node];
+    return isNew(leaf, scope) ? [] : [itself];
   });
+}
+
+/** Whether the words of the source still mean the same place here. */
+export function canName({ root }: Source, scope: Scope): boolean {
+  return root !== undefined && holds(scope, root);
 }
 
 const holders = new Set(["Tuple", "List", "Construct"]);
 const partRoles = new Set(["item", "arg", "field", "update"]);
 
 /** The same for a pattern: it also gives names to the parts of a new tuple or a new struct. */
-export function copiesInParts(value: Node, scope: Scope): Array<Node> {
+export function copiesInParts(value: Node, scope: Scope): Array<Source> {
   const parts = resultsOf(value, scope).flatMap((leaf) => {
     const { node } = leaf;
 

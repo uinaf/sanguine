@@ -1,4 +1,4 @@
-import { copiesIn, rootOf } from "../fresh.ts";
+import { canName, copiesIn, rootOf } from "../fresh.ts";
 import { isCopy } from "../knowledge.ts";
 import { type Write, writesOf } from "../places.ts";
 import type { Problem, Rule } from "../rule.ts";
@@ -84,22 +84,32 @@ function silentCopy(node: Node, write: Write, show: (node: Node) => string): Arr
     ];
   }
 
-  const sources = [...new Set(copies.map((copy) => `\`${show(copy)}\``))];
+  const sources = [
+    ...new Set(copies.map(({ node: from, steps }) => `\`${[from, ...steps].map(show).join("")}\``)),
+  ];
+
+  const named = copies.every((source) => canName(source, scope));
 
   const meant =
     "If you want a copy, write `.clone()`. If you want to take the value, write `move`.";
 
+  const start = `\`${name}\` can be a silent copy of ${sources.join(" or ")}, so \`${change}\` can change only the copy.`;
+
+  if (sources.length > 1) {
+    return [
+      {
+        at: node,
+        message: `${start} Write the change once in each branch, with the original name there: ${sources.join(", ")}. ${meant}`,
+        issue: 2791,
+      },
+    ];
+  }
+
   return [
-    sources.length > 1
-      ? {
-          at: node,
-          message: `\`${name}\` can be a silent copy of ${sources.join(" or ")}, so \`${change}\` can change only the copy. Write the change once in each branch, with the original name there: ${sources.join(", ")}. ${meant}`,
-          issue: 2791,
-        }
-      : {
-          at: node,
-          message: `\`${name}\` can be a silent copy of ${sources.join()}, so \`${change}\` can change only the copy. Change ${sources.join()} by its own name. ${meant}`,
-        },
+    {
+      at: node,
+      message: `${start} Change ${named ? sources.join() : "the original"} by its own name. ${meant}`,
+    },
   ];
 }
 

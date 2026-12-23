@@ -136,6 +136,20 @@ test("the message for a copy of a copy names the first original", () => {
   ]);
 });
 
+test.each([
+  ["let p = all[0]\n    let c = p.items\n    c.push(1)", "`all[0].items`", "`all[0].items`"],
+  ["let p = all[0]\n    let all: Vec<Bag> = []\n    let c = p\n    c.at = 1", "`p`", "`p`"],
+  ["let c = all[0]\n    let all: Vec<Bag> = []\n    c.at = 1", "`all[0]`", "the original"],
+])("names the right original for %j", (body, source, advice) => {
+  const { findings } = check(
+    `namespace a\nstruct Bag { items: Vec<u64>, at: u64 }\nfn f(mut all: Vec<Bag>) {\n    ${body}\n}\n`,
+  );
+
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.message).toContain(`\`c\` can be a silent copy of ${source}, so`);
+  expect(findings[0]?.message).toContain(`Change ${advice} by its own name.`);
+});
+
 const shiftText = "fn f(mut v: Vec<Spot>) { v.insert(0, Spot {}) }";
 
 test("a name means the declaration in its own namespace", () => {

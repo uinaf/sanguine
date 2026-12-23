@@ -20,11 +20,14 @@ import { elementType, typeOf } from "./types.ts";
  */
 export type Origin = "own" | "copy" | "read" | "is";
 
+/** The place that a copy came from. `steps` are the parts that later names took from it. */
+export type Source = { node: Node; steps: Array<Node>; root: Binding | undefined };
+
 export type Binding = {
   name: string;
   type: Type;
   origin: Origin;
-  copies: Array<Node>;
+  copies: Array<Source>;
 };
 
 export type Place = { knowledge: Knowledge; home: Home; names: Names };
@@ -107,7 +110,7 @@ function patternBindings(
   type: Type,
   origin: Origin,
   scope: Scope,
-  copies: Array<Node> = [],
+  copies: Array<Source> = [],
 ): Array<Binding> {
   return kidsOf(node, "pattern").flatMap((pattern) =>
     namesIn(pattern, type, scope).map((named) => ({ ...named, origin, copies })),
