@@ -1,4 +1,6 @@
 Break: A reading goes on in another copy
+Promise: same-canvas
+Rule: SPEC 8
 Test: packages/core/test/copies.test.ts > a large copy comes in pages, whole and in order
 Message: to be 'fault readInterrupted'
 

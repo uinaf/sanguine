@@ -1,4 +1,6 @@
 Break: A repeated edit does not raise the floor
+Promise: no-edit-twice
+Rule: E4
 Test: packages/core/test/refusals.test.ts > the floor forgets every number below it, never above the edit's own number
 Message: to deeply equal [ 4, [ 4, 5 ] ]
 

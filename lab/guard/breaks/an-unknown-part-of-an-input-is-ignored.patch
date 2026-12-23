@@ -1,4 +1,6 @@
 Break: An unknown part of an input is not `unreadable`
+Promise: messages-are-checked
+Rule: SPEC 3
 Test: packages/core/test/examples.test.ts > reading and faults
 Message: to be 'fault unreadable'
 

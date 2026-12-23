@@ -1,4 +1,6 @@
 Break: A client's floor is lost in the next group
+Promise: no-edit-twice
+Rule: E4
 Test: packages/core/test/refusals.test.ts > the floor forgets every number below it, never above the edit's own number
 Message: to deeply equal { answers: [ …(2) ] }
 

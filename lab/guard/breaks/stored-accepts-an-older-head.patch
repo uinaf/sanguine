@@ -1,4 +1,6 @@
 Break: `stored` accepts the head of an older batch
+Promise: saved-stays-saved
+Rule: SPEC 3
 Test: packages/core/test/examples.test.ts > a group with a refusal and a repeat
 Message: to be 'fault wrongHead'
 

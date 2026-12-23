@@ -1,4 +1,6 @@
 Break: The decided copy lists numbers below its floor
+Promise: no-edit-twice
+Rule: E4
 Test: packages/core/test/refusals.test.ts > an open group already shows its new floor in the decided copy only
 Message: to deeply equal [ [ 'A', 3, [ 3, 4 ] ], …(2) ]
 
