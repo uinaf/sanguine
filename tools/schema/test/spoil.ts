@@ -4,7 +4,8 @@ import { camel } from "../src/names.ts";
 import { below, pick, type Random } from "./random.ts";
 import { makeMessage, messageOf, type Plain } from "./values.ts";
 
-type Spoiler = () => void;
+/** Breaks one thing. Says whether the message is now too long to break more. */
+type Spoiler = () => boolean | undefined;
 
 const spoiled = (type: FieldType, random: Random): readonly unknown[] => {
   switch (type.kind) {
@@ -53,6 +54,8 @@ const collect = (
     for (const next of spoiled(field.type, random)) {
       out.push(() => {
         holder[name] = next;
+
+        return false;
       });
     }
 
@@ -65,6 +68,8 @@ const collect = (
 
   out.push(() => {
     value["unknown"] = strangeUnknown(random);
+
+    return false;
   });
 
   for (const slot of slotsOf(message)) {
@@ -92,22 +97,54 @@ const collect = (
     }
 
     out.push(() => {
-      if (maxCount > 10_000) return;
-      const one = items[0] ?? makeItem(schema, field, random);
+      if (maxCount > 10_000) return false;
+      const one = smallest(schema, field.type);
       value[name] = Array.from({ length: maxCount + 1 }, () => one);
+
+      return true;
     });
     for (const spoil of spoiled(field.type, random)) {
       out.push(() => {
         value[name] = [...items, spoil];
+
+        return false;
       });
     }
   }
 };
 
-const makeItem = (schema: Schema, field: Field, random: Random): unknown =>
-  field.type.kind === "message"
-    ? makeMessage(schema, messageOf(schema, field.type.name), random).value
-    : new Uint8Array(1);
+const smallest = (schema: Schema, type: FieldType): unknown => {
+  switch (type.kind) {
+    case "flag":
+      return false;
+    case "unsigned":
+    case "enum":
+      return type.min;
+    case "signed":
+      return 0;
+    case "text":
+      return "x".repeat(type.minBytes);
+    case "bytes":
+      return new Uint8Array(type.minBytes);
+    case "message": {
+      const out: Plain = { unknown: undefined };
+
+      for (const slot of slotsOf(messageOf(schema, type.name))) {
+        if (slot.kind === "oneof") {
+          out[camel(slot.oneof.name)] = { case: "unknown" };
+        } else if (slot.field.maxCount !== undefined) {
+          out[camel(slot.field.name)] = [];
+        } else {
+          const { type: inner } = slot.field;
+          const isAbsent = inner.kind === "message" && !inner.required;
+          out[camel(slot.field.name)] = isAbsent ? undefined : smallest(schema, inner);
+        }
+      }
+
+      return out;
+    }
+  }
+};
 
 /** Makes a message and breaks one to three things in it. */
 export const spoiledMessage = (schema: Schema, message: Message, random: Random): Plain => {
@@ -116,7 +153,7 @@ export const spoiledMessage = (schema: Schema, message: Message, random: Random)
   for (let count = 1 + below(random, 3); count > 0; count -= 1) {
     const spoilers: Spoiler[] = [];
     collect(schema, message, value, random, spoilers);
-    spoilers[below(random, spoilers.length)]?.();
+    if (spoilers[below(random, spoilers.length)]?.() === true) break;
   }
 
   return value;
