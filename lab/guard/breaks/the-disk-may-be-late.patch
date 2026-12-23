@@ -2,7 +2,8 @@ Break: The journal starts when SQLite may confirm before the disk has the data
 Promise: saved-stays-saved
 Rule: J6
 Test: packages/journal/test/sqlite.test.ts > a journal in mode WAL with synchronous NORMAL does not start
-Message: expected 'the journal starts' to contain 'synchronous is 1'
+Expected: synchronous is 1
+Got: the journal starts
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

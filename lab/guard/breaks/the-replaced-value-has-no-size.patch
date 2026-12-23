@@ -2,7 +2,8 @@ Break: The size of an entry leaves out the replaced value
 Promise: bad-log-is-refused
 Rule: SPEC 6
 Test: packages/core/test/sizes.test.ts > a stored entry above a limit is never applied
-Message: to be 'fault badEntry'
+Expected: fault badEntry
+Got: nothing
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood

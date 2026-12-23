@@ -2,7 +2,8 @@ Break: A page of another site can open the canvas
 Promise: removed-means-out
 Rule: #21
 Test: lab/test/server.test.ts > another site cannot open the canvas
-Message: expected 'another site is connected' to be 'socket hang up'
+Expected: socket hang up
+Got: another site is connected
 
 --- a/lab/server.ts
 +++ b/lab/server.ts

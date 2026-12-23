@@ -2,7 +2,8 @@ Break: `edit_too_large` wins over the refusal of a later change
 Promise: wrong-edits-change-nothing
 Rule: SPEC 6
 Test: packages/core/test/sizes.test.ts > an entry may be as large as the limit, and no larger
-Message: to match object { answers: [ …(3) ] }
+Expected: "A2 refused objectMissing",
+Got: "A2 refused editTooLarge",
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood

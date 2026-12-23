@@ -2,7 +2,8 @@ Break: New entries leave the server before they are stored
 Promise: saved-stays-saved
 Rule: R2
 Test: packages/room/test/room.test.ts > nobody hears anything before the batch is stored
-Message: heard too early: expected 'entry 1 is A1,entry 1 is A1' to be ''
+Expected: (nothing)
+Got: entry 1 is A1,entry 1 is A1
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

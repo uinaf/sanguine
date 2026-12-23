@@ -2,7 +2,8 @@ Break: A copy lists objects that its open group deleted
 Promise: same-canvas
 Rule: SPEC 8
 Test: packages/core/test/copies.test.ts > objects and deleted ids are in byte order, not in the order of JavaScript
-Message: to deeply equal [ 'ab', '😀' ]
+Expected: "ab",
+Got: "a", "ab", "b", "￮",
 
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood

@@ -2,7 +2,8 @@ Break: The fields of an object stay in the order of the edit
 Promise: same-canvas
 Rule: SPEC 6
 Test: packages/core/test/copies.test.ts > an entry with a deleted object with its fields in another order does not fit, and nothing before it stays
-Message: to be 'fault badEntry'
+Expected: fault badEntry
+Got: nothing
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood

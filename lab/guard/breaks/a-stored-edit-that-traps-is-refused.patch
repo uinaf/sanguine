@@ -2,7 +2,8 @@ Break: An edit that is stored is refused when the core traps on it
 Promise: every-edit-ends
 Rule: R3
 Test: packages/room/test/room.test.ts > an edit that is stored is never refused, also when the core traps on it
-Message: expected 'welcome ann as A at 1, A1 refused trapped' to contain 'A1 saved'
+Expected: A1 saved
+Got: welcome ann as A at 1, A1 refused trapped
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts

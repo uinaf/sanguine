@@ -2,7 +2,8 @@ Break: The client waits forever for an answer
 Promise: every-edit-ends
 Rule: E8
 Test: packages/client/test/client.test.ts > a server that does not answer is left, and the edit is never called refused
-Message: the connection to the silent server: expected 'open' to be 'closed'
+Expected: closed
+Got: open
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
