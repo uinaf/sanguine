@@ -1,0 +1,61 @@
+import {
+  type Field,
+  type FieldType,
+  type Message,
+  type Oneof,
+  type Schema,
+  SchemaError,
+} from "./model.ts";
+
+export type Slot =
+  | { readonly kind: "field"; readonly field: Field }
+  | { readonly kind: "oneof"; readonly oneof: Oneof; readonly members: readonly Field[] };
+
+export const slotsOf = (message: Message): readonly Slot[] => {
+  const slots: Slot[] = [];
+  const placed = new Set<string>();
+
+  for (const field of message.fields) {
+    if (field.oneof === undefined) {
+      slots.push({ kind: "field", field });
+      continue;
+    }
+
+    if (placed.has(field.oneof)) continue;
+    placed.add(field.oneof);
+
+    const oneof = message.oneofs.find(({ name }) => name === field.oneof);
+
+    if (oneof === undefined)
+      throw new SchemaError(`${message.name}: lost the oneof ${field.oneof}`);
+
+    slots.push({
+      kind: "oneof",
+      oneof,
+      members: message.fields.filter((member) => member.oneof === field.oneof),
+    });
+  }
+
+  return slots;
+};
+
+const bitOf = ({ number }: Field): number => 2 ** number;
+
+export const maskOf = (fields: readonly Field[]): number =>
+  fields.reduce((mask, field) => mask + bitOf(field), 0);
+
+export const wireTypeOf = ({ kind }: FieldType): number =>
+  kind === "text" || kind === "bytes" || kind === "message" ? 2 : 0;
+
+export const keyOf = (field: Field): number => field.number * 8 + wireTypeOf(field.type);
+
+export const mustAppear = ({ type, maxCount, oneof }: Field): boolean => {
+  if (maxCount !== undefined || oneof !== undefined) return false;
+  if (type.kind === "unsigned" || type.kind === "enum") return type.min > 0;
+  if (type.kind === "text" || type.kind === "bytes") return type.minBytes > 0;
+
+  return type.kind === "message" && type.required;
+};
+
+export const maxBytesOf = (schema: Schema, name: string): number | undefined =>
+  schema.messages.find((message) => message.name === name)?.maxBytes;

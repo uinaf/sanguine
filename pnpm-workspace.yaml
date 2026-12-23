@@ -1,0 +1,25 @@
+packages:
+  - "blood"
+  - "model"
+  - "proto"
+  - "lab"
+  - "lab/*"
+  - "packages/*"
+  - "apps/*"
+  - "tools/*"
+catalog:
+  "@types/node": 26.6.12
+  "@types/spdx-expression-parse": 4.0.0
+  "@uinaf/oxlint-config": 1.0.6
+  spdx-expression-parse: 4.0.0
+  typescript: 7.1.2
+  valibot: 1.6.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  vite-plus: 1.11.1
+  vitest: 5.1.2
+overrides:
+  vite@*: "catalog:"
+  vitest@*: "catalog:"
+minimumReleaseAgeExclude:
+  - "@uinaf/*"
+verifyDepsBeforeRun: install

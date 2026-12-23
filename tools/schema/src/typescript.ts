@@ -1,0 +1,358 @@
+import { keyOf, maskOf, maxBytesOf, mustAppear, type Slot, slotsOf } from "./layout.ts";
+import {
+  type Enum,
+  type Field,
+  type FieldType,
+  MAX_ENUM,
+  MAX_NUMBER,
+  type Message,
+  type Schema,
+} from "./model.ts";
+
+const camel = (name: string): string =>
+  name.replaceAll(/_([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
+
+const pascal = (name: string): string => {
+  const inner = camel(name);
+
+  return inner.charAt(0).toUpperCase() + inner.slice(1);
+};
+
+const lowerFirst = (name: string): string => name.charAt(0).toLowerCase() + name.slice(1);
+
+const docs = (comment: string | undefined, indent = ""): string =>
+  comment === undefined ? "" : `${indent}/** ${comment.replaceAll("\n", ` `)} */\n`;
+
+const oneofName = (message: Message, name: string): string => `${message.name}${pascal(name)}`;
+
+const typeName = (type: FieldType): string => {
+  switch (type.kind) {
+    case "flag":
+      return "boolean";
+    case "unsigned":
+    case "signed":
+      return "number";
+    case "text":
+      return "string";
+    case "bytes":
+      return "Uint8Array";
+    case "enum":
+    case "message":
+      return type.name;
+  }
+};
+
+const isOptional = ({ type, maxCount }: Field): boolean =>
+  maxCount === undefined && type.kind === "message" && !type.required;
+
+const fieldTypeName = (field: Field): string =>
+  field.maxCount === undefined ? typeName(field.type) : `readonly ${typeName(field.type)}[]`;
+
+const interfaceOf = (message: Message): string => {
+  const slots = slotsOf(message);
+  const lines = slots.map((slot) => {
+    if (slot.kind === "oneof") {
+      const { name, comment } = slot.oneof;
+
+      return `${docs(comment, "  ")}  readonly ${camel(name)}: ${oneofName(message, name)};`;
+    }
+
+    const { field } = slot;
+    const optional = isOptional(field);
+
+    return `${docs(field.comment, "  ")}  readonly ${camel(field.name)}${optional ? "?" : ""}: ${fieldTypeName(field)}${optional ? " | undefined" : ""};`;
+  });
+  const unions = slots.flatMap((slot) => {
+    if (slot.kind === "field") return [];
+
+    const members = slot.members.map(
+      (member) =>
+        `${docs(member.comment, "  ")}  | { readonly case: "${camel(member.name)}"; readonly value: ${typeName(member.type)} }`,
+    );
+
+    return [
+      `export type ${oneofName(message, slot.oneof.name)} =\n${members.join("\n")}\n  | { readonly case: "unknown" };\n`,
+    ];
+  });
+
+  return [
+    ...unions,
+    `${docs(message.comment)}export interface ${message.name} {\n${[...lines, "  readonly unknown?: Uint8Array | undefined;"].join("\n")}\n}\n`,
+  ].join("\n");
+};
+
+const enumOf = ({ name, comment, values }: Enum): string => {
+  const members = values.map(
+    (value) => `${docs(value.comment, "  ")}  ${camel(value.name)}: ${value.number},`,
+  );
+
+  return `${docs(comment)}export const ${name} = {\n${members.join("\n")}\n} as const;\n\n/** Also holds numbers that a newer peer sends. */\nexport type ${name} = number;\n`;
+};
+
+const readValue = (schema: Schema, field: Field): string => {
+  const { type } = field;
+
+  switch (type.kind) {
+    case "flag":
+      return "reader.unsigned(end, 0, 1) === 1";
+    case "unsigned":
+      return `reader.unsigned(end, ${type.min}, ${type.max})`;
+    case "signed":
+      return "reader.signed(end)";
+    case "text":
+      return `reader.text(end, ${type.minBytes}, ${type.maxBytes})`;
+    case "bytes":
+      return `reader.bytes(end, ${type.minBytes}, ${type.maxBytes})`;
+    case "enum":
+      return `reader.unsigned(end, ${type.min}, ${MAX_ENUM})`;
+    case "message":
+      return `read${type.name}(reader, reader.message(end, ${maxBytesOf(schema, type.name) ?? MAX_NUMBER}))`;
+  }
+};
+
+const initial = ({ kind }: FieldType): string => {
+  switch (kind) {
+    case "flag":
+      return "false";
+    case "unsigned":
+    case "signed":
+    case "enum":
+      return "0";
+    case "text":
+      return '""';
+    case "bytes":
+      return "NO_BYTES";
+    case "message":
+      return "undefined";
+  }
+};
+
+const declare = (message: Message, slot: Slot): string => {
+  if (slot.kind === "oneof") {
+    return `  let ${camel(slot.oneof.name)}: ${oneofName(message, slot.oneof.name)} = UNKNOWN_CASE;`;
+  }
+
+  const { field } = slot;
+  const name = camel(field.name);
+
+  if (field.maxCount !== undefined) return `  const ${name}: ${typeName(field.type)}[] = [];`;
+
+  const type = typeName(field.type);
+
+  return `  let ${name}: ${type}${field.type.kind === "message" ? " | undefined" : ""} = ${initial(field.type)};`;
+};
+
+const readCase = (schema: Schema, message: Message, field: Field): string => {
+  const value = readValue(schema, field);
+  const name = camel(field.name);
+  const head = `      case ${keyOf(field)}:`;
+
+  if (field.maxCount !== undefined) {
+    return `${head}\n        reader.room(${name}.length, ${field.maxCount}, start);\n        ${name}.push(${value});\n        break;`;
+  }
+
+  const group =
+    field.oneof === undefined
+      ? [field]
+      : message.fields.filter(({ oneof }) => oneof === field.oneof);
+  const once = `        seen = reader.once(seen, ${maskOf(group)}, ${maskOf([field])}, start);`;
+  const assign =
+    field.oneof === undefined
+      ? `        ${name} = ${value};`
+      : `        ${camel(field.oneof)} = { case: "${name}", value: ${value} };`;
+
+  return `${head}\n${once}\n${assign}\n        break;`;
+};
+
+const readerOf = (schema: Schema, message: Message): string => {
+  const slots = slotsOf(message);
+  const single = message.fields.some(({ maxCount }) => maxCount === undefined);
+  const must = message.fields.filter(mustAppear);
+  const scalars = must.filter(({ type }) => type.kind !== "message");
+  const mask = maskOf(scalars);
+  const names = slots.map((slot) =>
+    camel(slot.kind === "oneof" ? slot.oneof.name : slot.field.name),
+  );
+  const checks = [
+    ...(scalars.length > 0
+      ? [`  if ((seen & ${mask}) !== ${mask}) return reader.stop("missing", end);`]
+      : []),
+    ...must
+      .filter(({ type }) => type.kind === "message")
+      .map(({ name }) => `  if (${camel(name)} === undefined) return reader.stop("missing", end);`),
+  ];
+
+  return [
+    `const read${message.name} = (reader: Reader, end: number): ${message.name} => {`,
+    ...slots.map((slot) => declare(message, slot)),
+    ...(single ? ["  let seen = 0;"] : []),
+    "  let ranges: Ranges | undefined;",
+    "",
+    "  while (reader.at < end) {",
+    "    const start = reader.at;",
+    "    const key = reader.key(end);",
+    "",
+    "    switch (key) {",
+    ...message.fields.map((field) => readCase(schema, message, field)),
+    "      default:",
+    `        reader.skip(key, ${maskOf(message.fields)}, start, end);`,
+    "        ranges = reader.keep(ranges, start);",
+    "    }",
+    "  }",
+    "",
+    ...checks,
+    ...(checks.length > 0 ? [""] : []),
+    `  return { ${[...names, "unknown: ranges === undefined ? undefined : reader.joined(ranges)"].join(", ")} };`,
+    "};\n",
+  ].join("\n");
+};
+
+const writeValue = (
+  schema: Schema,
+  message: Message,
+  field: Field,
+  value: string,
+  indent: string,
+): string => {
+  const { type } = field;
+  const key = keyOf(field);
+  const where = `"${message.name}.${camel(field.name)}"`;
+
+  switch (type.kind) {
+    case "flag":
+      return `${indent}writer.flag(${key}, ${value});`;
+    case "unsigned":
+      return `${indent}writer.unsigned(${key}, ${value}, ${type.min}, ${type.max}, ${where});`;
+    case "enum":
+      return `${indent}writer.unsigned(${key}, ${value}, ${type.min}, ${MAX_ENUM}, ${where});`;
+    case "signed":
+      return `${indent}writer.signed(${key}, ${value}, ${where});`;
+    case "text":
+    case "bytes":
+      return `${indent}writer.${type.kind}(${key}, ${value}, ${type.minBytes}, ${type.maxBytes}, ${where});`;
+    case "message":
+      return [
+        `${indent}const before = writer.used;`,
+        `${indent}write${type.name}(writer, ${value});`,
+        `${indent}writer.message(${key}, before, ${maxBytesOf(schema, type.name) ?? MAX_NUMBER}, ${where});`,
+      ].join("\n");
+  }
+};
+
+const isPresent = ({ type }: Field, value: string): string | undefined => {
+  switch (type.kind) {
+    case "flag":
+      return value;
+    case "unsigned":
+    case "enum":
+      return type.min > 0 ? undefined : `${value} !== 0`;
+    case "signed":
+      return `${value} !== 0`;
+    case "text":
+    case "bytes":
+      return type.minBytes > 0 ? undefined : `${value}.length > 0`;
+    case "message":
+      return type.required ? undefined : `${value} !== undefined`;
+  }
+};
+
+const writeSlot = (schema: Schema, message: Message, slot: Slot): string => {
+  if (slot.kind === "oneof") {
+    const name = `value.${camel(slot.oneof.name)}`;
+    const cases = slot.members.map((member) =>
+      [
+        `    case "${camel(member.name)}": {`,
+        writeValue(schema, message, member, `${name}.value`, "      "),
+        "      break;",
+        "    }",
+      ].join("\n"),
+    );
+
+    return [
+      `  switch (${name}.case) {`,
+      ...cases,
+      '    case "unknown":',
+      "      break;",
+      "  }",
+    ].join("\n");
+  }
+
+  const { field } = slot;
+  const name = `value.${camel(field.name)}`;
+
+  if (field.maxCount !== undefined) {
+    return [
+      `  writer.count(${name}.length, ${field.maxCount}, "${message.name}.${camel(field.name)}");`,
+      "",
+      `  for (let index = ${name}.length - 1; index >= 0; index -= 1) {`,
+      `    const item = ${name}[index];`,
+      "",
+      "    if (item !== undefined) {",
+      writeValue(schema, message, field, "item", "      "),
+      "    }",
+      "  }",
+    ].join("\n");
+  }
+
+  const present = isPresent(field, name);
+
+  return present === undefined
+    ? `  {\n${writeValue(schema, message, field, name, "    ")}\n  }`
+    : `  if (${present}) {\n${writeValue(schema, message, field, name, "    ")}\n  }`;
+};
+
+const writerOf = (schema: Schema, message: Message): string =>
+  [
+    `const write${message.name} = (writer: Writer, value: ${message.name}): void => {`,
+    `  writer.unknown(value.unknown, ${maskOf(message.fields)}, "${message.name}.unknown");`,
+    ...slotsOf(message)
+      .toReversed()
+      .map((slot) => writeSlot(schema, message, slot)),
+    "};\n",
+  ].join("\n");
+
+const rootOf = ({ name, root }: Message): string =>
+  root === undefined
+    ? ""
+    : [
+        `export const encode${name} = (value: ${name}): Encoded =>`,
+        `  encode(value, ${root.maxBytes}, "${name}", write${name});\n`,
+        `export const decode${name} = (data: Uint8Array): Decoded<${name}> =>`,
+        `  decode(data, ${root.maxBytes}, read${name});\n`,
+      ].join("\n");
+
+const sizesOf = (schema: Schema): string => {
+  const sizes = schema.messages.flatMap(({ name, maxSize }) =>
+    maxSize === undefined ? [] : [`  ${lowerFirst(name)}: ${maxSize},`],
+  );
+
+  return `/** Largest sizes by the formula in model/SPEC.md. The core checks them. */\nexport const maxSize = {\n${sizes.join("\n")}\n} as const;\n`;
+};
+
+export const typescript = (schema: Schema, source: string): string =>
+  [
+    `// Generated from ${source} by tools/schema. Do not edit.`,
+    "",
+    "import {",
+    "  decode,",
+    "  type Decoded,",
+    "  encode,",
+    "  type Encoded,",
+    "  type Ranges,",
+    "  type Reader,",
+    "  type Writer,",
+    '} from "../ts/wire.ts";',
+    "",
+    'export type { Decoded, Encoded, ReadRefusal, RefusalReason as CodecRefusal, WriteRefusal } from "../ts/wire.ts";',
+    "",
+    "const NO_BYTES = new Uint8Array(0);",
+    'const UNKNOWN_CASE = { case: "unknown" } as const;',
+    "",
+    sizesOf(schema),
+    ...schema.enums.map(enumOf),
+    ...schema.messages.map(interfaceOf),
+    ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
+    ...schema.messages.map(rootOf).filter((text) => text !== ""),
+  ].join("\n");
+
+export const typescriptNames = { camel, pascal, lowerFirst };
