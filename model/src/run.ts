@@ -14,6 +14,7 @@ import type { Damage } from "./damage.ts";
 import { RuleBroken } from "./failure.ts";
 import { decodeEntry, DropReason, Fault } from "./messages.ts";
 import type { CanvasObject, CoreInputKind, Entry, Proposal } from "./messages.ts";
+import { aboveCounts, inputAbove } from "./raw.ts";
 import { findDifference, same } from "./values.ts";
 
 export const strangeInputs = [
@@ -26,6 +27,7 @@ export const strangeInputs = [
   "unknown_field_beside_the_edit",
   "entry_of_no_bytes",
   "entry_of_too_many_bytes",
+  ...aboveCounts,
 ] as const;
 
 export type StrangeInput = (typeof strangeInputs)[number];
@@ -288,6 +290,10 @@ export class Run<C extends Core> {
       },
       entry_of_no_bytes: () => loadOf(0),
       entry_of_too_many_bytes: () => loadOf(8 * 1024 * 1024 + 1),
+      too_many_changes: () => inputAbove("too_many_changes"),
+      too_many_fields: () => inputAbove("too_many_fields"),
+      too_many_items: () => inputAbove("too_many_items"),
+      too_many_items_together: () => inputAbove("too_many_items_together"),
     }[what]();
 
     return { bytes, kind: null, isDamaged: true };

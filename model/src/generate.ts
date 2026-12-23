@@ -616,7 +616,9 @@ class World {
 
 const limit = maxSize.canvasObject;
 
-const cheapInputs = strangeInputs.filter((what) => what !== "entry_of_too_many_bytes");
+const cheapInputs = strangeInputs.filter(
+  (what) => what !== "entry_of_too_many_bytes" && what !== "too_many_items_together",
+);
 
 const create = (value: Create): Change => ({ kind: { case: "create", value } });
 
