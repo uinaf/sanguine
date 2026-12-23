@@ -62,14 +62,14 @@ priv fn unreadable(reason: Reason, at: u64) -> ReadRefused { ReadRefused { reaso
 @cold
 priv fn unwritable(reason: Reason, field: str) -> WriteRefused { WriteRefused { reason, field: field.clone() } }
 
-/// A place in one message. Every call takes the bytes of that message and the end of the part
-/// that it may read.
+/// A place in one message, and how many items its lists may still have. Every call takes the bytes
+/// of that message and the end of the part that it may read.
 @derive(Copy)
-pub struct Reader { pub at: u64 }
+pub struct Reader { pub at: u64, priv items: u64 }
 
 pub fn Reader.start(data: [u8], max_bytes: u64) -> Reader fails { ReadRefused } {
     if data.len() > max_bytes { fail unreadable(.MessageTooLarge, 0) }
-    Reader { at: 0 }
+    Reader { at: 0, items: MAX_NUMBER }
 }
 
 @inline
@@ -173,9 +173,20 @@ pub fn once(seen: u32, group: u32, bit: u32, start: u64) -> u32 fails { ReadRefu
 }
 
 @inline
-pub fn room(count: u64, max: u64, start: u64) fails { ReadRefused } {
-    if count >= max { fail unreadable(.TooMany, start) }
+pub fn Reader.room(mut r: Reader, count: u64, max: u64, start: u64) fails { ReadRefused } {
+    if count >= max || r.items == 0 { fail unreadable(.TooMany, start) }
+    r.items = r.items - 1
 }
+
+/// Leaves at most this many items for one message. Hand the answer to `release` after it.
+pub fn Reader.hold(mut r: Reader, max: u64) -> u64 {
+    if r.items <= max { return 0 }
+    let kept = r.items - max
+    r.items = max
+    kept
+}
+
+pub fn Reader.release(mut r: Reader, kept: u64) { r.items = r.items + kept }
 
 @inline
 pub fn all_seen(seen: u32, must: u32, end: u64) fails { ReadRefused } {
@@ -210,11 +221,39 @@ pub fn Reader.skip(mut r: Reader, data: [u8], key: u32, known: u32, start: u64, 
     }
 }
 
+/// Notes a field that the schema does not have. Neighbours share one range, so there are never more
+/// ranges than known fields and one.
+pub fn keep(mut ranges: Vec<u64>, start: u64, end: u64) {
+    let last = ranges.len()
+    if last > 0 && ranges[last - 1] == start {
+        ranges[last - 1] = end
+    } else {
+        ranges.push(start)
+        ranges.push(end)
+    }
+}
+
+/// Copies the ranges into one buffer of exactly their size.
+pub fn joined(data: [u8], ranges: [u64]) -> Vec<u8> {
+    let count = ranges.len() / 2
+    let size: u64 = 0
+    for index in 0..count { size += ranges[2 * index + 1] - ranges[2 * index] }
+    let all: Vec<u8> = Vec.with_capacity<u8>(size)
+    for index in 0..count { all.push_bytes(data[ranges[2 * index]..ranges[2 * index + 1]]) }
+    all
+}
+
 /// How far a writer may go, and what it says when it would go further.
 pub struct Budget {
     priv end: u64
     priv reason: Reason
     priv field: str
+}
+
+/// How many items the lists around a message may still have, and whose limit that is.
+pub struct Items {
+    priv left: u64
+    priv name: str
 }
 
 /// Writes a message from its end to its start, so that every length is known when it is written.
@@ -223,6 +262,7 @@ pub struct Writer {
     priv data: std.bytes.Bytes
     priv at: u64
     priv budget: Budget
+    priv items: Items
 }
 
 pub fn Writer.new(max_bytes: u64, name: str) -> Writer {
@@ -230,6 +270,7 @@ pub fn Writer.new(max_bytes: u64, name: str) -> Writer {
         data: std.bytes.Bytes.zeroed(FIRST_SIZE)
         at: FIRST_SIZE
         budget: Budget { end: max_bytes, reason: .MessageTooLarge, field: name.clone() }
+        items: Items { left: MAX_NUMBER, name: name.clone() }
     }
 }
 
@@ -340,9 +381,27 @@ pub fn Writer.message(mut w: Writer, key: u32, before: u64) fails { WriteRefused
     w.key(key)?
 }
 
-@inline
-pub fn few(length: u64, max: u64, field: str) fails { WriteRefused } {
+pub fn Writer.count(mut w: Writer, length: u64, max: u64, field: str) fails { WriteRefused } {
     if length > max { fail unwritable(.TooMany, field) }
+    if length > w.items.left { fail unwritable(.TooMany, w.items.name) }
+    w.items.left = w.items.left - length
+}
+
+/// Leaves at most this many items for one message. Hand the answer to `release` after it.
+pub fn Writer.hold(mut w: Writer, max: u64, name: str) -> Option<Items> {
+    if max >= w.items.left { return .None }
+    let rest = w.items.left - max
+    let outer = std.mem.replace(mut w.items, Items { left: max, name: name.clone() })
+    outer.left = rest
+    .Some(move outer)
+}
+
+pub fn Writer.release(mut w: Writer, move outer: Option<Items>) {
+    if move outer is .Some(items) {
+        let left = w.items.left + items.left
+        w.items = move items
+        w.items.left = left
+    }
 }
 
 @inline
@@ -351,7 +410,7 @@ pub fn followed(from: u64, count: u64, field: str) fails { WriteRefused } {
 }
 
 priv fn check_unknown(value: [u8], known: u32) fails { ReadRefused } {
-    let r = Reader { at: 0 }
+    let r = Reader { at: 0, items: 0 }
     let end = value.len()
     while r.at < end {
         let start = r.at

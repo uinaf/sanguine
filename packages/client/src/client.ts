@@ -355,7 +355,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     try {
       preview(shown.core, more);
     } catch (error) {
-      if (next === undefined) {
+      if (next === undefined && Error.isError(error) && error.name === "CoreTrapped") {
         await startOver();
       }
 

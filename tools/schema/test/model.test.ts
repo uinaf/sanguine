@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { readSchema } from "../src/model.ts";
 
 const file = (body: string): string => `syntax = "proto3";\npackage sanguine.v9;\n${body}`;
 const root = "option (sanguine.limits.message) = {root: true, max_bytes: 10, max_depth: 1};";
 const limit = (text: string): string => `[(sanguine.limits.field) = {${text}}]`;
 
-const refused: readonly (readonly [string, string, RegExp])[] = [
+const refused: ReadonlyArray<readonly [string, string, RegExp]> = [
   ["text without a limit", `message A { ${root} string a = 1; }`, /A\.a: needs max_bytes/u],
   [
     "a list without a limit",

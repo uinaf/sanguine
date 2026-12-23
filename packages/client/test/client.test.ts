@@ -530,6 +530,20 @@ test("an edit that traps the core is not taken, and the tab goes on with a new c
   expect(await client.change([set("card", "x", 128)])).toBe(2);
 });
 
+test("an edit that does not fit beside the open ones is not taken, and nothing else changes", async () => {
+  const { client, server } = await liveTab();
+  const changes = Array.from({ length: 4000 }, (_, index) => set("card", "x", index));
+
+  for (let edit = 1; edit <= 24; edit += 1) {
+    await client.change(changes);
+  }
+
+  await expect(client.change(changes)).rejects.toThrow("does not take the edit");
+  expect(client.picture().open).toHaveLength(24);
+  expect(server.isClosed, "the tab connects again for nothing").toBe(false);
+  expect(await client.change([set("card", "x", 1)])).toBe(25);
+}, 30_000);
+
 test("an edit that the device cannot keep is not taken", async () => {
   const { client, device, server, shows } = await liveTab();
 

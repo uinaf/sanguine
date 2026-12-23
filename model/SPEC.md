@@ -1,0 +1,410 @@
+# What the core must answer
+
+This page says exactly what the lab's core does with each input. The core and the model are both written from it, by different authors.
+
+It adds detail to [the rules](../docs/rules.md) and names them by number. If this page and the rules disagree, the rules win and this page has a mistake. Where the rules leave something open, this page settles it. The larger choices are marked **Chosen here**.
+
+It describes the core only. Each input names what must be true before a host sends it, because the core cannot check that. [The rules](../docs/rules.md) bind the host, and #36, #37 and #39 hold its details.
+
+Change this page first, then the core and the model.
+
+## 1. Words
+
+| Word       | Meaning                                                                                                                                                          |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Text       | Valid UTF-8. Two texts are equal only when their bytes are equal. Nothing is normalized, trimmed or changed to lower case                                        |
+| Id         | A text of at least one byte that the host passes in. The core never makes one                                                                                    |
+| Byte order | Compare two texts byte by byte as UTF-8. A text that is the start of a longer one comes first. JavaScript's default sort gives another order for some characters |
+| Value      | One of: nothing, yes or no, a whole number, text, bytes                                                                                                          |
+| Author     | The id of the person or agent that an edit comes from. The host sets it                                                                                          |
+| Edit       | A request with a client id, a number, a digest, an oldest open number, an author and a list of changes                                                           |
+| Entry      | The stored result of one saved edit                                                                                                                              |
+| Position   | The place of an entry in the log. The first entry has position 1                                                                                                 |
+| Head       | The position of the last entry in a copy. An empty canvas has head 0                                                                                             |
+
+Two values are equal only when they have the same kind and the same content. Nothing, no, 0, empty text and empty bytes are five different values.
+
+[The schema](../proto/v1/sanguine.proto) sets the limits on lengths, counts and number ranges, and says how each message travels. This page repeats none of it. The core gives a correct answer for every message inside these limits and never traps on one.
+
+A missing writer is a missing part of the message, never an empty id.
+
+**Unknown parts.** A message can have a field, a kind of change or a kind of value that this core does not know. It sees that the part is there, but not what it means.
+
+| Where                                           | What the core does                                                                    |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Anywhere in an edit as the client sent it       | Refuses the edit with `unknown_kind` (section 4)                                      |
+| A field inside a stored entry                   | Ignores it, and never copies it into a new entry                                      |
+| A kind of change or value inside a stored entry | Gives the fault `bad_entry` (section 6)                                               |
+| Anywhere else in an input                       | Gives the fault `unreadable`, because the host and the core are always built together |
+
+An object type or a field name is ordinary text. It is never unknown and always kept.
+
+Positions and edit numbers are whole numbers from 1 to 2^53 - 1. The core never adds to a client's number.
+
+## 2. State
+
+The core keeps two copies of the same shape, **decided** and **confirmed** (R1). Each copy holds:
+
+- the head
+- the objects
+- the ids of all deleted objects
+- one record per client
+
+**An object** has an id, a type and fields. The type never changes. Each field has a name, a value and a writer.
+
+- The writer is the author of the entry that last wrote the field.
+- A field that nobody wrote is not stored. It counts as nothing, with no writer.
+- A field that someone set to nothing is stored: it has the value nothing and a writer. The two cases are different, because undo needs the writer (E13, U4). **Chosen here.**
+
+**A client record** has a floor and a list of settled numbers. It exists from the first edit or entry of that client. A new record has floor 1 and no settled numbers.
+
+- A settled number has the digest and the first answer: saved at a position, or refused with a reason (E4).
+- The floor is the oldest number that the client may still ask about. No settled number below the floor is kept (E4).
+
+The core also remembers one **open group**, or none (J1). While a group is open, its answers are held back.
+
+A client also has a third copy, **shown**: the confirmed copy with the client's open edits on top. It is a guess for the screen. Nothing in it ever reaches the other two copies, because only the server's decision settles a number. When no preview is in use, the shown copy is equal to the confirmed one.
+
+A new core has empty copies and no open group.
+
+## 3. Inputs and outputs
+
+There are six inputs. Each one gives one output. A core that trapped or stopped in the middle of an input is lost and gets no more inputs.
+
+| Input     | Carries                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------ |
+| `load`    | The position before the first entry, and entries in order. Their positions follow from it without gaps |
+| `decide`  | A group of edits in order                                                                              |
+| `stored`  | The head that the group reaches                                                                        |
+| `dropped` | The head that the group reaches, and what to tell the clients: `forget`, `unavailable` or `too_large`  |
+| `preview` | A client's open edits in order                                                                         |
+| `read`    | Which copy to read                                                                                     |
+
+| Output part | Meaning                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------ |
+| To store    | The confirmed head, and the entries for the journal that follow it. Nobody else may see them yet |
+| Answers     | Answers that may leave the server now                                                            |
+| To send     | The head before the group, and its entries. Everyone may see them now                            |
+| View        | What the copy that was read contains (section 8)                                                 |
+| Fault       | The host broke the order of calls, or the input or the log is damaged                            |
+
+A part that this page does not mention for an input is empty. When all parts are empty, the output is always the same: the schema calls it `Done`.
+
+### `load`
+
+Used to rebuild a room from the journal, and by every client and follower to apply confirmed entries.
+
+**Before it is sent:** the entries are stored. A server loads only into a new core, before its first `decide`.
+
+1. If a group is open, the fault is `batch_open`.
+2. If the position before the first entry is not the head, the fault is `wrong_position`, also when there are no entries.
+3. Take the entries in order. If one does not fit (section 6), the fault is `bad_entry`. Otherwise apply it (section 6).
+4. The decided and the confirmed copy become the result.
+
+The output is empty. Loading no entries is allowed. The decided and the confirmed copy then stay as they are.
+
+A `load` without a fault always ends the preview, also with no entries: the shown copy becomes equal to the confirmed one.
+
+### `decide`
+
+**Before it is sent:**
+
+- The client id of each edit was given out by the server, and the message comes from the newest connection of that client (E1, E7, E12).
+- No permission was checked, because that comes after the look at settled numbers (section 4).
+- An edit has the same digest each time it is sent. The digest does not cover the oldest open number, because that can change between two sends.
+
+1. If a group is open, the fault is `batch_open` (J1).
+2. Decide the edits in order, each on the decided copy that the edit before it left behind (section 4). Each edit gives exactly one answer.
+3. If there is at least one entry, the group is now open. The output has the entries under **to store** and nothing else. All answers are held back, also refusals and repeated answers, because they can depend on an entry that is not stored yet (R2). **Chosen here.**
+4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one. The output has all answers. No group is open.
+
+An empty group is allowed. Its output is empty, and it opens nothing.
+
+### `stored`
+
+**Before it is sent:** the journal has stored the batch of the open group (R2). The head is the position of the last entry in that batch. It catches most answers for an older batch, but after `forget` a new group can reach the same head.
+
+1. If no group is open, the fault is `no_batch`.
+2. If the head is not the decided head, the fault is `wrong_head`. The answer belongs to an older batch.
+3. The confirmed copy becomes equal to the decided one. The group closes.
+4. The output has the held answers and, under **to send**, the entries of the group.
+
+### `dropped`
+
+**Before it is sent:**
+
+- `unavailable` and `too_large`: the batch is certainly not stored and can never be stored later.
+- `forget`: nobody has heard an answer of this group. If the batch may still be stored, this core gets no more inputs. If it is certainly not stored, the core can go on, also with the same edits in smaller groups.
+
+1. If no group is open, the fault is `no_batch`.
+2. If the head is not the decided head, the fault is `wrong_head`.
+3. The decided copy becomes equal to the confirmed one. The group closes.
+4. With `forget`, the output is empty. The core has forgotten every trace of the group, also the floors that it raised.
+5. With `unavailable` or `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with that reason. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one. The output has the answers.
+
+**Chosen here:** the core gives these refusals itself, so that it can repeat them (E3).
+
+### `preview`
+
+A client uses this to show its open edits before the server has answered. **Chosen here.**
+
+**Before it is sent:** these are all open edits, in the order of their numbers. The schema limits how large they can be together, and the client refuses a new local edit that would not fit. The core belongs to a client, which never sends `decide`, `stored` or `dropped`.
+
+1. If a group is open, the fault is `batch_open`.
+2. The shown copy becomes equal to the confirmed one. The preview before this one is gone.
+3. Decide the edits in order on the shown copy (section 4). An edit that is refused changes no object, and the next edit continues. An edit that the confirmed copy already has as saved is not applied again, because of step 2 of section 4.
+4. The decided and the confirmed copy do not change. No group opens. The output is empty: a guess is not an answer.
+
+Every other input that gives no fault ends the preview, except `read`. After a `load`, the client sends `preview` again with the edits that are still open.
+
+### `read`
+
+Reads one of the three copies (section 8). It changes no copy, opens and closes no group, and never ends a preview. It is allowed while a group is open.
+
+### Order of answers and entries
+
+- Answers have the order of the edits in the group. An edit that occurs twice in the group is answered twice.
+- Entries have the order of the edits that they come from. Their positions follow the head without gaps.
+
+### Faults
+
+For every input, the core looks for faults in this order and gives the first one:
+
+1. `unreadable`: the bytes are not an input of the schema. This includes an entry of zero bytes or with more bytes than the schema allows for one entry, an unknown part outside an edit and an entry, and an unknown kind of input, copy or answer for `dropped`.
+2. `batch_open` or `no_batch`.
+3. `wrong_position` or `wrong_head`.
+4. `bad_entry`. The core looks into an entry only here. So an entry that has an allowed length and cannot be read is a `bad_entry`.
+
+A step with a fault changes no copy and leaves the group and the preview as they are. Its output has the fault and nothing else. A fault is never an answer to a client.
+
+## 4. Decide one edit
+
+Take these steps in order. The first one that gives an answer ends the work on this edit.
+
+1. **Is the number below the floor?** The answer is `forgotten`. The client has said that it already knows the answer to this number, so this is a late copy. The core no longer knows what the answer was. **Chosen here.**
+2. **Is the number settled?** (E3)
+   - Same digest: raise the floor, then give the first answer again. It is equal to the first one in every part.
+   - Another digest: refuse with `number_reused`. This changes nothing, also not the floor.
+3. **Raise the floor.** From here on the edit is new.
+4. **Does it have changes?** If not, refuse with `no_changes`.
+5. **Does this core know all of it?** If any part of the edit is unknown, refuse with `unknown_kind`: a kind of change, a kind of value, or a field anywhere in the edit as the client sent it. So nothing unknown is ever stored, and the size of an entry is always right.
+6. **Is there a next position?** If the head is 2^53 - 1, refuse with `canvas_full`. At a million entries a second this takes 285 years, so no test reaches it.
+7. **Apply the changes** in order (section 5). If one of them is refused, refuse the whole edit with that reason. No change of this edit stays in the copy, and the head does not move.
+8. **Is the entry too large?** If its size (section 6) is above the entry limit, refuse the whole edit with `edit_too_large`, in the same way.
+9. **Save.** The head goes up by 1. The entry gets the new head as its position. The answer is saved, with that position.
+
+**To raise the floor:** create the client's record if it does not exist. Take the smaller of the edit's oldest open number and the edit's own number. If it is above the floor, it becomes the floor, and every settled number below it is forgotten (E4). **Chosen here:** the edit's own number is the upper bound, because an edit that is being sent is still open.
+
+**Permission checks belong in the core, directly after step 2.** The lab has none yet. #31 and #47 add them there. Checked earlier, they could hide the truth: an edit can be saved, its answer lost, and the permission removed before the client asks again. That client must still hear "saved" (E3, S5).
+
+What the core remembers:
+
+- The answers of steps 4 to 9 settle the number, with the edit's digest. So do the refusals `unavailable` and `too_large` from `dropped`.
+- `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer.
+
+More about step 2:
+
+- The core compares only the digest. It does not compare the author, the changes or the oldest open number.
+- Numbers may arrive in any order and may have gaps. Only the exact number counts, never the highest one (E4).
+- Two clients can use the same number and the same digest. They have nothing to do with each other (E1).
+
+## 5. Changes
+
+Each change sees the result of the changes before it in the same edit.
+
+| Change | Carries                                         | Refused with, in this order | When                                                         |
+| ------ | ----------------------------------------------- | --------------------------- | ------------------------------------------------------------ |
+| Create | Object id, type, fields with a name and a value | `object_deleted`            | The id is among the deleted ids                              |
+|        |                                                 | `object_exists`             | An object has this id                                        |
+|        |                                                 | `field_twice`               | Two of the fields have the same name                         |
+|        |                                                 | `object_too_large`          | The new object would be above the object limit               |
+| Set    | Object id, field name, value                    | `object_deleted`            | The id is among the deleted ids                              |
+|        |                                                 | `object_missing`            | No object has this id                                        |
+|        |                                                 | `object_too_large`          | The object would be above the object limit after this change |
+| Delete | Object id                                       | `object_deleted`            | The id is among the deleted ids                              |
+|        |                                                 | `object_missing`            | No object has this id                                        |
+
+- **Create** makes the object with exactly these fields. The writer of each is the author of the edit. A field that is given as nothing is stored as nothing.
+- **Set** writes the value and makes the author of the edit the writer. Setting the value that is already there is a normal change: it is saved, and the writer changes. The last change wins.
+- **Delete** removes the object and adds its id to the deleted ids. The id never comes back, whatever its type was. This also holds inside one edit: create, delete and create again is refused.
+
+The core does not check yet whether a type, a field name or a kind of value makes sense for the app (#31).
+
+## 6. Entries
+
+An entry stores results, never commands. It has:
+
+- the author, the client id, the number and the digest
+- the format, which is 1 for everything on this page
+- one stored change for each change of the edit, in the same order. Two changes to the same field stay two stored changes
+
+It does not store the oldest open number. Its position is not inside it either: it follows from the position before the first entry.
+
+| Stored change | Carries                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------- |
+| Created       | Object id, type, and the fields with name and value, in the order of the edit                           |
+| Set           | Object id, field name, new value, replaced value, and the writer of the replaced value (E13)            |
+| Deleted       | The whole object: id, type, and all fields with name, value and writer, in byte order of the name (E13) |
+
+For a field that nobody wrote, the replaced value is nothing and the writer is absent. If the same edit wrote the field before, the writer is the author of this edit.
+
+**An entry fits** a copy when all of these are true:
+
+- Its bytes are an entry of the schema, and its format is 1. A new meaning gets a new format.
+- It has at least one change, and no change or value of an unknown kind.
+- Its number is not below the client's floor, and it is not settled, neither as saved nor as refused.
+- Each stored change, in order, would be allowed by section 5, and the entry is not above the entry limit. All limits count here too. They only ever go up, so no correct log breaks one.
+- Each replaced value and its writer, and each deleted object, is equal to what the copy holds at that moment.
+- The fields of a deleted object are in byte order of the name.
+
+**To apply an entry:** make its changes with the entry's author as the writer, and set the head to its position. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The floor does not move.
+
+### Sizes
+
+A delete stores the whole object, and many small edits can build a large one. Without a limit, an object could grow until no entry can hold it, and then nobody could delete it. **Chosen here.**
+
+Sizes are counted from the content, so nobody has to look at an encoding. The size of a text is its number of UTF-8 bytes. The size of a bytes value is its number of bytes. Every other value has size 0.
+
+| Thing                             | Size                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------ |
+| Object                            | 256, plus its id and type, plus 256 for each field, plus each field's name and value |
+| Stored change: created or deleted | The size of the object                                                               |
+| Stored change: set                | 256, plus the object id, the name, the new value and the replaced value              |
+| Entry                             | 1024, plus all its stored changes                                                    |
+
+The fixed amounts cover writers, the author, the client id, the digest and the encoding. So the size does not depend on who writes.
+
+There are two limits: the object limit and the entry limit. A size equal to the limit is allowed. The schema owns both numbers. These must hold:
+
+- The entry limit is at least 1024 plus two times the object limit. Then an edit with one change is never refused with `edit_too_large`: a set holds at most the old and the new value. So every object can be deleted.
+- The encoding of an entry that this core makes is never longer than its size.
+- The limits on counts never stop an object that is within the object limit.
+
+The size of the entry is looked at after all changes, so a refusal from section 5 always wins, also when it comes from a later change. A core can stop building an entry that is already too large, but it must still check the changes that are left.
+
+## 7. Answers
+
+| Answer    | Carries                     |
+| --------- | --------------------------- |
+| Saved     | Client id, number, position |
+| Refused   | Client id, number, reason   |
+| Forgotten | Client id, number           |
+
+`forgotten` is not a refusal. The edit may be saved. The client no longer waits for that number.
+
+| Reason             | Settles the number        |
+| ------------------ | ------------------------- |
+| `number_reused`    | no                        |
+| `no_changes`       | yes                       |
+| `unknown_kind`     | yes                       |
+| `canvas_full`      | yes                       |
+| `object_deleted`   | yes                       |
+| `object_exists`    | yes                       |
+| `object_missing`   | yes                       |
+| `field_twice`      | yes                       |
+| `object_too_large` | yes                       |
+| `edit_too_large`   | yes                       |
+| `unavailable`      | yes                       |
+| `too_large`        | yes                       |
+| `trapped`          | the core does not know it |
+
+`trapped` is for an edit that stops the core. Only the host gives it, never the core.
+
+`too_large` comes from the journal and is about the batch. The core finds the other two sizes itself.
+
+A client that hears `number_reused` has learned nothing about the first edit with that number.
+
+## 8. Reading the state
+
+The host can read the decided or the confirmed copy. The view has no choices in it, so two correct cores give equal views:
+
+- the head
+- all objects in byte order of the id: id, type, and all fields in byte order of the name, each with value and writer
+- all deleted ids in byte order
+- all client records in byte order of the client id: the floor, and the settled numbers from low to high, each with its digest and its answer
+
+Joining clients, snapshots and followers get only the confirmed copy (R1).
+
+A view of the shown copy has the objects and nothing else, in the same order. Its head, deleted ids and client records are guesses, so they cannot be read.
+
+This page always means the whole view. The schema says how a large view travels in pages, and which faults belong to that.
+
+## 9. What must always be true
+
+These follow from the sections above. A test can check them without the model.
+
+- While no group is open, the decided and the confirmed copy are equal.
+- While a group is open, the confirmed copy does not change.
+- The same inputs in the same order give the same answers, entries, faults and views, on every host.
+- Load all entries from position 1 to the confirmed head into a new core. It then has the same head, objects and deleted ids as the confirmed copy. It has no refusals, and all its floors are 1. It has every saved number that the confirmed copy has.
+- `preview` changes nothing that lasts. Add `preview` steps anywhere: the answers, the entries, and the views of the decided and the confirmed copy stay the same.
+- `read` changes nothing. Add `read` steps anywhere: the answers, the entries and all three views stay the same.
+- After any input without a fault that is not a `preview` or a `read`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`.
+- An edit is saved at most once.
+- An object id is created at most once.
+- An edit that only deletes one existing object is never refused for its size.
+
+## 10. Examples
+
+`A` and `B` are clients, `ann` and `bot` are authors. `A1/x` is edit 1 of client A with digest x. The oldest open number is 1 unless it is shown.
+
+**A group with a refusal and a repeat**
+
+| Step | Input                                                                                                                                        | Output                                                                                                                       |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `decide`: A1/x by ann creates `card` with `x` = 64. B1/y by bot sets `card.x` = 128 and `card.z` = 1. A2/z by ann creates `card`. A1/x again | To store: entry 1, created `card`. Entry 2, set `x` to 128, replaced 64 by ann, and set `z` to 1, replaced nothing by nobody |
+| 2    | `decide`: anything. Then `stored` with head 1                                                                                                | Fault `batch_open`. Then fault `wrong_head`                                                                                  |
+| 3    | `stored` with head 2                                                                                                                         | Answers: A1 saved at 1, B1 saved at 2, A2 refused `object_exists`, A1 saved at 1. To send: entries 1 and 2                   |
+| 4    | `decide`: A2/z again, A2/q                                                                                                                   | Answers: A2 refused `object_exists`, A2 refused `number_reused`                                                              |
+| 5    | `stored` with head 2                                                                                                                         | Fault `no_batch`                                                                                                             |
+
+**A refusal that depended on a dropped entry.** `card` exists and is saved.
+
+| Step | Input                                             | Output                                                                                                       |
+| ---- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 1    | `decide`: A5/x deletes `card`. B7/y sets `card.x` | To store: one entry, with the whole object                                                                   |
+| 2a   | `dropped` with `forget`                           | Nothing. `card` is there again. A5 and B7 are not settled                                                    |
+| 2b   | or `dropped` with `unavailable`                   | Answers: A5 refused `unavailable`, B7 refused `unavailable`. `card` is there again. Both numbers are settled |
+
+**A late copy**
+
+| Step | Input                                                            | Output                                       |
+| ---- | ---------------------------------------------------------------- | -------------------------------------------- |
+| 1    | `decide`: A1/x is saved, then `stored`                           | A1 saved at 1                                |
+| 2    | `decide`: A2/y with oldest open number 2 is saved, then `stored` | A2 saved at 2. The answer of A1 is forgotten |
+| 3    | `decide`: A1/x again, with oldest open number 1                  | A1 `forgotten`                               |
+| 4    | A new core loads entries 1 and 2, then `decide`: A1/x again      | A1 saved at 1. The log still knows it        |
+
+**A guess that turns out wrong.** This core runs in client A. `card` does not exist in its confirmed copy yet.
+
+| Step | Input                                                                             | Output  | Shown copy                                                                   |
+| ---- | --------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------- |
+| 1    | `preview`: A1/x sets `card.x` = 64                                                | Nothing | No objects. The edit has no effect yet, and A1 is not settled                |
+| 2    | `load`: entry 1, B1/y by bot creates `card`                                       | Nothing | `card` without fields                                                        |
+| 3    | `preview`: A1/x again                                                             | Nothing | `card` with `x` = 64                                                         |
+| 4    | `load`: entry 2, A1/x by ann set `card.x` to 64. Entry 3, B2/z by bot set it to 9 | Nothing | `card` with `x` = 9. The preview is gone, so A1 cannot hide the later change |
+
+With `decide` in place of `preview`, step 1 would settle A1 as refused with `object_missing`, and step 3 would only repeat that refusal.
+
+**Reading and faults.** `card` is saved at position 1, and no group is open. Each row goes on from the one before.
+
+| Step | Input                                                    | Output                                                |
+| ---- | -------------------------------------------------------- | ----------------------------------------------------- |
+| 1    | `preview`: A2/x sets `card.x` = 5                        | Nothing                                               |
+| 2    | `read` the shown copy                                    | `card` with `x` = 5                                   |
+| 3    | `read` the shown copy again                              | `card` with `x` = 5. Reading does not end the preview |
+| 4    | `read` a copy of a kind that this core does not know     | Fault `unreadable`                                    |
+| 5    | An input of a kind that this core does not know          | Fault `unreadable`                                    |
+| 6    | `dropped` with an answer that this core does not know    | Fault `unreadable`, and not `no_batch`                |
+| 7    | `load` after position 0, with no entries                 | Fault `wrong_position`                                |
+| 8    | `load` after position 0, with an entry that is cut short | Fault `wrong_position`, and not `bad_entry`           |
+| 9    | `load` after position 1, with an entry that is cut short | Fault `bad_entry`, and not `unreadable`               |
+| 10   | `load` after position 1, with an entry of format 2       | Fault `bad_entry`                                     |
+| 11   | `read` the shown copy                                    | `card` with `x` = 5. No fault has ended the preview   |
+
+## 11. Not part of this version
+
+- **The host's work.** The core does not know the canvas id, the history id, the fence or the batch id. The rules say what the host does with them.
+- **The floor after a reconnect.** The first message after a reconnect names the oldest open edit (E6), and the floor must then rise (E4). There is no input for this yet. #39 adds it. Until then the core forgets later than it should, which gives no wrong answer.
+- **Runs.** The writer is only an author for now. Undo needs the run as well, and #43 adds it.
+- **Later issues.** Parents and order (#30), field types, defaults, limits and permissions (#31), snapshots, forgetting old clients and old deleted ids (E10, P9, #35), stop, holds and undo (S1 to S8, H1 to H8, U1 to U9), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.

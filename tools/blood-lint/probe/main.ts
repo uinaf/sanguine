@@ -1,41 +1,13 @@
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { availableParallelism, tmpdir } from "node:os";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
 
-import { function_ as callable, literal, object, parse, string } from "valibot";
-
-import { thisCheckout } from "../../checkout.ts";
 import { CouldNotRun, exit, runMain } from "../../exit.ts";
-import { toolEnvironment, toolFolder, tools } from "../../toolchain.ts";
+import { type Outcome, runCases } from "../search/compile.ts";
 
-type Example = { name: string; side: string; right: string; text: string };
-
-type Answers = { refused: string } | { refused: undefined; native: string; wasm: string };
-
-const refusal = object({ code: literal(exit.failed), stderr: string() });
-const exported = object({ case: callable() });
-const run = promisify(execFile);
-const { root } = thisCheckout();
-const blood = join(toolFolder(root, tools.blood), tools.blood.programs[0].path);
-const { BLOOD_CC: wasmCompiler, ...shared } = toolEnvironment(root);
-const environment = { ...process.env, ...shared };
 const examples = join(import.meta.dirname, "../examples");
+const heading = /^\/\/ right: (\d+)\r?\nnamespace example\r?\n/u;
 
-const manifest = `Package {
-    name: "example"
-    caps: [.Stdio]
-    ffi: Ffi { symbols: ["case"] }
-}
-`;
-
-const program = `
-pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("\${case()}")?
-    0
-}
-`;
+type Example = { id: string; name: string; right: string; text: string };
 
 async function findExamples(): Promise<Array<Example>> {
   const files = await readdir(examples, { recursive: true });
@@ -44,112 +16,57 @@ async function findExamples(): Promise<Array<Example>> {
     files
       .filter((file) => file.endsWith(".blood"))
       .toSorted()
-      .map(async (name) => {
+      .map(async (name, index) => {
         const text = await readFile(join(examples, name), "utf8");
-        const right = /^\/\/ right: (\d+)\r?\n/u.exec(text)?.[1];
+        const right = heading.exec(text)?.[1];
 
-        return right === undefined ? [] : [{ name, side: name.split("/")[1] ?? "", right, text }];
+        return right === undefined
+          ? []
+          : [{ id: `e${index}`, name, right, text: text.replace(heading, "") }];
       }),
   );
 
   return found.flat();
 }
 
-async function answers(text: string): Promise<Answers> {
-  const folder = await mkdtemp(join(tmpdir(), "blood-probe-"));
-
-  const call = async (file: string, args: Array<string>, extra = {}): Promise<string> => {
-    const env = { ...environment, ...extra };
-    const { stdout } = await run(file, args, { cwd: folder, env, timeout: 120_000 });
-
-    return stdout.trim();
-  };
-
-  try {
-    await mkdir(join(folder, ".git"));
-    await writeFile(join(folder, "package.blood"), manifest);
-    await writeFile(
-      join(folder, "example.blood"),
-      text.replace("pub fn case()", '@export("case")\npub fn case()') + program,
-    );
-
-    const refused = await call(blood, ["check"]).then(
-      () => undefined,
-      (error: unknown) => parse(refusal, error).stderr.split("\n", 1).join(),
-    );
-
-    if (refused !== undefined) {
-      return { refused };
-    }
-
-    await call(blood, ["build", "example.main", "-o", "native"]);
-    await call(
-      blood,
-      [
-        "build",
-        "example.case",
-        "--emit=cdylib",
-        "--target=wasm32-unknown-unknown",
-        "-o",
-        "case.wasm",
-      ],
-      { BLOOD_CC: wasmCompiler },
-    );
-
-    const { instance } = await WebAssembly.instantiate(await readFile(join(folder, "case.wasm")));
-    const { case: inWasm } = parse(exported, instance.exports);
-
-    return {
-      refused,
-      native: await call(join(folder, "native"), []),
-      wasm: String(inWasm()),
-    };
-  } finally {
-    await rm(folder, { recursive: true, force: true });
+function describe(outcome: Outcome | undefined, right: string): string {
+  if (outcome?.tag !== "ran") {
+    return `Blood refuses it: ${outcome?.reason ?? "no answer"}`;
   }
+
+  const isRight = outcome.native === right && outcome.wasm === right;
+
+  return `${isRight ? "right" : "WRONG"}: native ${outcome.native ?? "?"}, wasm ${outcome.wasm}, right ${right}`;
 }
 
 await runMain(async () => {
-  const waiting = await findExamples();
+  const found = await findExamples();
 
-  if (waiting.length === 0) {
+  if (found.length === 0) {
     throw new CouldNotRun("no example says which answer is right");
   }
 
-  const lines: Array<string> = [];
-  let failed = false;
+  const outcomes = await runCases(found, true).catch((cause: unknown) => {
+    throw new CouldNotRun(
+      "cannot build the examples. Install the pinned tools with: pnpm run setup",
+      { cause },
+    );
+  });
 
-  const worker = async (): Promise<void> => {
-    for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
-      const { name, side, right, text } = next;
+  const lines = found.map(({ id, name, right }) => ({
+    name,
+    text: describe(outcomes.get(id), right),
+  }));
 
-      const got = await answers(text).catch((cause: unknown) => {
-        throw new CouldNotRun(
-          `cannot build ${name}. Install the pinned tools with: pnpm run setup`,
-          { cause },
-        );
-      });
+  console.log(lines.map(({ name, text }) => `${name}: ${text}`).join("\n"));
 
-      if (got.refused !== undefined) {
-        failed ||= side === "safe";
-        lines.push(`${name}: Blood refuses it: ${got.refused}`);
-      } else {
-        const isRight = got.native === right && got.wasm === right;
+  const broken = lines.filter(
+    ({ name, text }) => name.includes("/safe/") && !text.startsWith("right"),
+  );
 
-        failed ||= side === "safe" && !isRight;
-        lines.push(
-          `${name}: ${isRight ? "right" : "WRONG"}: native ${got.native}, wasm ${got.wasm}, right ${right}`,
-        );
-      }
-    }
-  };
-
-  await Promise.all(Array.from({ length: availableParallelism() }, worker));
-  console.log(lines.toSorted().join("\n"));
-
-  if (failed) {
-    console.error("a safe example gives a wrong answer");
+  if (broken.length > 0) {
+    console.error(`safe examples without the right answer: ${broken.length}`);
   }
 
-  return failed ? exit.failed : exit.ok;
+  return broken.length > 0 ? exit.failed : exit.ok;
 });

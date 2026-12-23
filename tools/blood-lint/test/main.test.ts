@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -32,8 +32,15 @@ beforeAll(async () => {
     "broken/b.blood": "namespace a\nfn f( {\n",
     "core/package.blood": 'Package { name: "core", caps: [] }\n',
     "core/a.blood": "namespace a\nfn f(x: f64) { }\n",
+    "edge/package.blood": 'Package { name: "edge", ffi: Ffi { symbols: ["f"] } }\n',
+    "edge/a.blood": "namespace a\nfn f(x: f64) { }\n",
+    "edge/inner/package.blood": 'Package { name: "inner", caps: [] }\n',
+    "edge/inner/deep/b.blood": "namespace b\nfn f(x: f64) { }\n",
+    "edge-two/package.blood": 'Package { name: "two", caps: [], ffi: Ffi { symbols: ["f"] } }\n',
+    "edge-two/a.blood": "namespace a\nfn f(x: f64) { }\n",
     "core/workspace.blood": 'Workspace { members: ["core"] }\n',
     "empty/readme.txt": "",
+    "linked/a.blood": "namespace a\n",
   };
 
   for (const [name, text] of Object.entries(files)) {
@@ -70,17 +77,37 @@ test("exits with 2 when it cannot read a file, also beside real findings", async
 });
 
 test("keeps every package pure, except the ones named with --host", async () => {
-  const { code, output } = await lint("core");
+  const { code, output } = await lint("edge");
 
   expect(code).toBe(1);
-  expect(output).toContain("core/a.blood:2:9: core-pure: `f64` is a float.");
-  expect((await lint("--host", "core", "core")).code).toBe(0);
+  expect(output).toContain("edge/a.blood:2:9: core-pure: `f64` is a float or holds one.");
+});
+
+test("--host stops at the border of the package that it names", async () => {
+  const { code, output } = await lint("--host", "edge", "edge", "edge-two");
+
+  expect(code).toBe(1);
+  expect(output).not.toContain("edge/a.blood");
+  expect(output).toContain("edge/inner/deep/b.blood:2:9: core-pure:");
+  expect(output).toContain("edge-two/a.blood:2:9: core-pure:");
+  expect(output).toContain("Unsafe patterns: 2.");
+});
+
+test("does not follow links", async () => {
+  await symlink(join(folder, "clean"), join(folder, "linked/there"));
+
+  const { code, output } = await lint("linked");
+
+  expect(code).toBe(2);
+  expect(output).toContain("is a link, and the lint does not follow links");
 });
 
 test.each([
   [["missing"], "missing does not exist"],
   [["empty"], "there is no Blood file in empty"],
-  [["--host", "clean", "clean"], "the host folder clean has no package.blood"],
+  [["--host", "clean", "clean"], "the host package clean has no package.blood"],
+  [["--host", "edge/inner/deep", "edge"], "the host package edge/inner/deep has no package.blood"],
+  [["--host", "core", "core"], "core/package.blood has no `ffi`, so it is a part of the core"],
   [[], "name the folders to check"],
 ])("exits with 2 for %j", async (args, reason) => {
   const { code, output } = await lint(...args);

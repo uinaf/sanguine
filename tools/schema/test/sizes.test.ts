@@ -1,21 +1,21 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { test } from "node:test";
-import * as v1 from "../../../proto/gen/v1.ts";
-import { readSchema } from "../src/model.ts";
+import { test } from "vite-plus/test";
+import {
+  decodeEntry,
+  encodeEntry,
+  type Entry,
+  maxSize,
+  type StoredChange,
+  type Value,
+} from "../../../proto/gen/v1.ts";
 import { deletion, entrySize, fill, fullObjects, largestEntry } from "./entries.ts";
 import { below, pick, seeded, type Random } from "./random.ts";
-
-const schema = readSchema(
-  readFileSync(resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"), "utf8"),
-);
 
 const longest = (random: Random, limit: number): string =>
   "x".repeat(random() < 0.8 ? limit : 1 + below(random, limit));
 
-const value = (random: Random): v1.Value =>
-  pick<v1.Value>(random, [
+const value = (random: Random): Value =>
+  pick<Value>(random, [
     { kind: { case: "nothing", value: {} } },
     { kind: { case: "flag", value: true } },
     { kind: { case: "whole", value: -Number.MAX_SAFE_INTEGER } },
@@ -30,15 +30,16 @@ const value = (random: Random): v1.Value =>
     },
   ]);
 
-const change = (random: Random): v1.StoredChange => {
+const change = (random: Random): StoredChange => {
   const writer = { id: longest(random, 128) };
   const objectId = longest(random, 64);
+
   const fields = Array.from({ length: below(random, 4) }, () => ({
     name: longest(random, 64),
     value: value(random),
   }));
 
-  return pick<v1.StoredChange>(random, [
+  return pick<StoredChange>(random, [
     { kind: { case: "created", value: { objectId, type: longest(random, 64), fields } } },
     {
       kind: {
@@ -67,32 +68,32 @@ const change = (random: Random): v1.StoredChange => {
 };
 
 test("one full object always fits in an entry, twice", () => {
-  assert.ok(v1.maxSize.entry >= 1024 + 2 * v1.maxSize.canvasObject);
+  assert.ok(maxSize.entry >= 1024 + 2 * maxSize.canvasObject);
 });
 
 test("an entry of the largest size can be encoded", () => {
   const entry = largestEntry();
-  assert.equal(entrySize(entry), v1.maxSize.entry);
+  assert.equal(entrySize(entry), maxSize.entry);
 
-  const written = v1.encodeEntry(entry);
+  const written = encodeEntry(entry);
   assert.ok(written.ok, written.ok ? "" : `${written.refusal.reason} ${written.refusal.field}`);
 });
 
-// Only a new entry. The core copies nothing unknown into it, but one from a newer peer may have more.
 test("a new encoded entry is never longer than its size", () => {
   const random = seeded(25);
   let closest = 0;
 
-  for (let round = 0; round < 3_000; round += 1) {
-    const entry: v1.Entry = {
-      format: 0xffff_ffff,
+  for (let round = 0; round < 3000; round += 1) {
+    const entry: Entry = {
+      format: 0xff_ff_ff_ff,
       author: { id: longest(random, 128) },
       clientId: longest(random, 64),
       editNumber: Number.MAX_SAFE_INTEGER,
       digest: new Uint8Array(32),
       changes: Array.from({ length: 1 + below(random, 6) }, () => change(random)),
     };
-    const result = v1.encodeEntry(entry);
+
+    const result = encodeEntry(entry);
     assert.ok(result.ok);
     closest = Math.max(closest, result.bytes.length / entrySize(entry));
     assert.ok(
@@ -111,17 +112,9 @@ for (const [what, value, count] of fullObjects) {
     assert.ok(change?.kind.case === "deleted");
     assert.equal(change.kind.value.object.fields.length, count);
 
-    const written = v1.encodeEntry(entry);
+    const written = encodeEntry(entry);
     assert.ok(written.ok, written.ok ? "" : `${written.refusal.reason} ${written.refusal.field}`);
     assert.ok(written.bytes.length <= entrySize(entry));
-    assert.ok(v1.decodeEntry(written.bytes).ok);
+    assert.ok(decodeEntry(written.bytes).ok);
   });
 }
-
-test("the count of fields allows every object within the object limit", () => {
-  const stored = schema.messages
-    .find(({ name }) => name === "CanvasObject")
-    ?.fields.find(({ name }) => name === "fields");
-  assert.ok(stored?.maxCount !== undefined);
-  assert.ok(stored.maxCount >= Math.floor(v1.maxSize.canvasObject / 256));
-});

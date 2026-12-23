@@ -16,7 +16,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import { type BatchState, type Clock, store } from "./commit.ts";
-import { fitsAlone, inPieces, takeGroup, type Waiting } from "./groups.ts";
+import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { blame, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./commit.ts";
@@ -343,11 +343,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         const outcome = { case: "refused", value: { reason: RefusalReason.trapped } } as const;
 
         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
-      } else if (fitsAlone(proposal)) {
+      } else {
         waiting.push({ proposal, bytes: traps.alone.has(nameOf(kind.value)) ? Infinity : bytes });
         void decideAll();
-      } else {
-        drop(connection);
       }
     } else if (kind.case !== "drag") {
       drop(connection);

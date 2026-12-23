@@ -8,7 +8,7 @@ Open-source infrastructure for building collaborative canvases that people and a
 
 ## Work on it
 
-Install Node, in the version of [`.node-version`](.node-version), and [pnpm](https://pnpm.io/installation). Then run one of these. It works on Linux and on a Mac with Apple silicon.
+Install Node, in the version of [`.node-version`](.node-version), and [pnpm](https://pnpm.io/installation). Then run one of these. It works on Linux and on a Mac with Apple silicon. On a small Linux, Chromium can miss system packages. `pnpm run setup` then names the command that adds them.
 
 ```sh
 pnpm verify # install everything and run every check

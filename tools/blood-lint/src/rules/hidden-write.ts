@@ -1,36 +1,28 @@
-import type { Knowledge } from "../knowledge.ts";
-import { overlap, type Place, placesIn, samePlace, placeOf, writesIn } from "../places.ts";
+import { type Place, overlap, placeOf, placesIn, writesIn } from "../places.ts";
 import type { Rule } from "../rule.ts";
 import { type Scope, walk } from "../scope.ts";
-import { dottedName, kid, lastName, type Node, startsUpper } from "../tree.ts";
+import { kid, type Node } from "../tree.ts";
+import { calledFunctions } from "../types.ts";
 
-function isConstructor(node: Node): boolean {
-  const callee = kid(node, "callee");
-
-  if (node.kind === "DotCall") {
-    return startsUpper(node.text);
-  }
-
+function isCall(node: Node, scope: Scope): boolean {
   return (
-    callee?.kind === "ImplicitVariant" ||
-    (callee !== undefined && startsUpper(lastName(dottedName(callee) ?? "")))
+    (node.kind === "Call" || node.kind === "DotCall") &&
+    calledFunctions(node, scope) !== "constructor"
   );
-}
-
-function isCall(node: Node): boolean {
-  return (node.kind === "Call" || node.kind === "DotCall") && !isConstructor(node);
 }
 
 type Nested = { call: Node; places: Array<Place> };
 
-function nestedIn(knowledge: Knowledge, operand: Node, scope: Scope): Array<Nested> {
+function nestedIn(operand: Node, scope: Scope): Array<Nested> {
   const found: Array<Nested> = [];
 
-  walk(knowledge, operand, scope, (node, itsScope) => {
-    if (isCall(node)) {
-      found.push({ call: node, places: placesIn(knowledge, node, itsScope) });
+  walk(operand, scope, (node, itsScope) => {
+    if (isCall(node, itsScope)) {
+      found.push({ call: node, places: placesIn(node, itsScope) });
     } else if (node.kind === "Assign") {
-      found.push({ call: node, places: writesIn(knowledge, node, itsScope) });
+      const places = writesIn(node, itsScope).flatMap(({ place }) => place ?? []);
+
+      found.push({ call: node, places });
     }
   });
 
@@ -40,8 +32,8 @@ function nestedIn(knowledge: Knowledge, operand: Node, scope: Scope): Array<Nest
 export const nestedAlias: Rule = {
   id: "nested-alias",
   issue: 917,
-  check: (node, scope, { knowledge, show }) => {
-    if (!isCall(node)) {
+  check: (node, scope, { show }) => {
+    if (!isCall(node, scope)) {
       return [];
     }
 
@@ -50,9 +42,9 @@ export const nestedAlias: Rule = {
     for (const operand of operands) {
       const named = operands
         .filter((other) => other !== operand)
-        .flatMap((other) => placesIn(knowledge, other, scope));
+        .flatMap((other) => placesIn(other, scope));
 
-      for (const { call, places } of nestedIn(knowledge, operand, scope)) {
+      for (const { call, places } of nestedIn(operand, scope)) {
         const twice = named.find((place) => places.some((inside) => overlap(place, inside)));
 
         if (twice !== undefined) {
@@ -70,35 +62,28 @@ export const nestedAlias: Rule = {
   },
 };
 
-function firstOperand(node: Node): Node {
-  const left = node.kind === "Binary" ? kid(node, "left") : undefined;
-
-  return left === undefined ? node : firstOperand(left);
-}
-
 export const lostUpdate: Rule = {
   id: "lost-update",
   issue: 1215,
-  check: (node, scope, { knowledge, show }) => {
-    const value = kid(node, "value");
-    const place = node.kind === "Assign" ? placeOf(kid(node, "place"), scope) : undefined;
+  check: (node, scope, { show }) => {
+    const target = node.kind === "Assign" ? kid(node, "place") : undefined;
+    const place = placeOf(target, scope);
 
-    if (place === undefined || value?.kind !== "Binary") {
+    if (target === undefined || place === undefined) {
       return [];
     }
 
-    const read = placeOf(firstOperand(value), scope);
-    const write = writesIn(knowledge, value, scope).find((other) => overlap(place, other));
+    const write = [target, ...node.kids.filter(({ role }) => role === "value")]
+      .flatMap((side) => writesIn(side, scope))
+      .find((other) => other.place !== undefined && overlap(place, other.place));
 
-    if (read === undefined || !samePlace(place, read) || write === undefined) {
-      return [];
-    }
-
-    return [
-      {
-        at: node,
-        message: `The right side can change \`${show(write.node)}\`, and this assignment then overwrites that change. Write \`let step = ...\` with the right side on its own line first, then \`${show(place.node)} ${value.text}= step\`.`,
-      },
-    ];
+    return write === undefined
+      ? []
+      : [
+          {
+            at: node,
+            message: `This assignment can also change \`${show(write.node)}\` on the way, and then one of the two changes is lost. Write \`let step = ...\` with the right side on its own line first, then assign \`step\`.`,
+          },
+        ];
   },
 };
