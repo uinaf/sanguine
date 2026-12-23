@@ -1,16 +1,16 @@
 Break: The sample subtracts, but we expected another mistake
 Promise: the-guard-works
 Rule: #29
-Test: lab/guard/test/sample.test.ts > the sample adds two numbers
+Test: lab/guard/test/sample.test.ts > the sample adds two numbers in Blood
 Message: expected 6n to be 5n
 Expect: another message
 
-diff --git a/blood/placeholder/placeholder.blood b/blood/placeholder/placeholder.blood
---- a/blood/placeholder/placeholder.blood
-+++ b/blood/placeholder/placeholder.blood
-@@ -2,7 +2,7 @@ namespace placeholder
+diff --git a/lab/guard/sample/sample.blood b/lab/guard/sample/sample.blood
+--- a/lab/guard/sample/sample.blood
++++ b/lab/guard/sample/sample.blood
+@@ -2,7 +2,7 @@ namespace sample
  
- @export("placeholder_add")
+ @export("sample_add")
  pub fn add(left: i32, right: i32) -> i64 {
 -    left.to_i64() + right.to_i64()
 +    left.to_i64() - right.to_i64()

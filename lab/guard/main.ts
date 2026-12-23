@@ -7,7 +7,15 @@ import { parseArgs } from "node:util";
 import { CouldNotRun, exit, runMain } from "../../tools/exit.ts";
 import { type Break, type Reading, readBreak, readFolder } from "./break.ts";
 import { runChecks } from "./check.ts";
-import { buildGood, type Desk, setUpDesk, shareBuilds, tryBreak } from "./desk.ts";
+import {
+  buildGood,
+  type Desk,
+  listTouched,
+  requireGoodTypes,
+  setUpDesk,
+  shareBuilds,
+  tryBreak,
+} from "./desk.ts";
 import { checkNames, countNotBuilt, describePromises, readContract } from "./list.ts";
 import { stopEverything } from "./run.ts";
 import { exitCode, type Outcome, type Verdict } from "./verdict.ts";
@@ -94,6 +102,10 @@ async function tryAll(breaks: Array<Break>, folder: string, jobs: number) {
 
   await buildGood(good, first);
   await shareBuilds(good, desks);
+  await requireGoodTypes(
+    good,
+    (await Promise.all(breaks.map(({ file }) => listTouched(file)))).flat(),
+  );
 
   const outcomes = await runChecks(
     good.root,

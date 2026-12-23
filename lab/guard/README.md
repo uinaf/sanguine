@@ -36,15 +36,20 @@ Message: to deeply equal [ 4, [ 4, 5 ] ]
 
 ## What it does
 
-It copies the checkout twice, builds both without a cache, and compares the two builds. Then the named tests must pass on the unbroken code. For each break it applies the patch in a copy, builds again without a cache if Blood code changed, and runs only the named test.
+1. It copies the checkout, builds it twice without a cache, and compares the two builds.
+2. Every named test must pass on the unbroken code.
+3. For each break it applies the patch in a copy. It builds Blood again without a cache only if Blood code changed, and the new build must differ from the good one. It checks the types only of the packages that the break touches.
+4. It runs only the named test, and compares the message.
+
+A break can be in any code, Blood or TypeScript. Several breaks run side by side, each in its own copy.
 
 | Result            | Meaning                                                                                                                | Exit code |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------- | --------- |
 | `caught`          | The named test failed with the named message                                                                           | 0         |
 | `survived`        | The named test still passes                                                                                            | 1         |
 | `another message` | It failed, but for another reason                                                                                      | 1         |
-| `does not build`  | The compiler refused the break                                                                                         | 1         |
+| `does not build`  | The Blood compiler or the type check refused it                                                                        | 1         |
 | `too slow`        | The build or the test ran longer than 3 minutes                                                                        | 1         |
 | `could not run`   | The patch does not apply, the build is the same as the good one, or the test did not start. This says nothing about it | 2         |
 
-The [`controls`](controls) are breaks with a known result, such as one that nothing catches. They run every time. If one gives another result, the guard itself is wrong and exits with 2.
+The [`controls`](controls) are breaks of a small [`sample`](sample) with a known result, such as one that nothing catches. They run every time. If one gives another result, the guard itself is wrong and exits with 2.

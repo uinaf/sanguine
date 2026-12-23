@@ -1,0 +1,15 @@
+Break: The sample returns text where it promises a number
+Promise: the-guard-works
+Rule: #29
+Test: lab/guard/test/sample.test.ts > the sample multiplies two numbers in TypeScript
+Message: to be 6 // Object.is
+Expect: does not build
+
+diff --git a/lab/guard/sample/sample.ts b/lab/guard/sample/sample.ts
+--- a/lab/guard/sample/sample.ts
++++ b/lab/guard/sample/sample.ts
+@@ -1,3 +1,3 @@
+ export function multiply(left: number, right: number): number {
+-  return left * right;
++  return `${left * right}`;
+ }

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
 import { cacheFolder } from "../../tools/toolchain.ts";
@@ -19,13 +20,19 @@ const builds = [
     output: "blood/dist",
     stores: ["blood/.blood", ".cache/blood"],
   },
+  {
+    task: "@sanguine.build/guard#build",
+    sources: "lab/guard/sample/",
+    output: "lab/guard/sample/dist",
+    stores: ["lab/guard/sample/.blood", ".cache/blood"],
+  },
 ];
 
 type Build = (typeof builds)[number];
 
 export type Desk = { root: string };
 
-const isCheck = /(?:^|\/)tests?\/|\.test\.ts$|^lab\/guard\//u;
+const isCheck = /(?:^|\/)tests?\/|\.test\.ts$|^lab\/guard\/(?!sample\/)/u;
 
 async function must(command: string, args: Array<string>, cwd: string): Promise<string> {
   const { ok, output } = await run(command, args, { cwd, limitMs });
@@ -165,6 +172,54 @@ async function rebuild(desk: Desk, good: Desk, build: Build): Promise<Verdict | 
     : undefined;
 }
 
+export async function listTouched(file: string): Promise<Array<string>> {
+  const { ok, output } = await run("git", ["apply", "--numstat", file], { cwd: tmpdir(), limitMs });
+  const touched = output.split("\n").map((line) => line.split("\t")[2] ?? "");
+
+  return ok && !touched.includes("") ? touched : [];
+}
+
+function findProjects({ root }: Desk, touched: Array<string>): Array<string> {
+  const above = (folder: string): string =>
+    folder === "." || existsSync(join(root, folder, "tsconfig.json"))
+      ? folder
+      : above(dirname(folder));
+
+  return [
+    ...new Set(touched.flatMap((path) => (path.endsWith(".ts") ? [above(dirname(path))] : []))),
+  ];
+}
+
+async function checkTypes({ root }: Desk, projects: Array<string>): Promise<Verdict | undefined> {
+  for (const project of projects) {
+    const { ok, tooSlow, output } = await run(
+      join(root, "node_modules/.bin/tsc"),
+      [
+        ...["--noEmit", "--project", project],
+        ...["--noUnusedLocals", "false", "--noUnusedParameters", "false"],
+      ],
+      { cwd: root, limitMs },
+    );
+
+    if (!ok) {
+      return {
+        tag: tooSlow ? "too slow" : "does not build",
+        why: `types in ${project}: ${output}`,
+      };
+    }
+  }
+
+  return undefined;
+}
+
+export async function requireGoodTypes(good: Desk, touched: Array<string>): Promise<void> {
+  const problem = await checkTypes(good, findProjects(good, touched));
+
+  if (problem !== undefined) {
+    throw new CouldNotRun(`the unbroken code has a problem: ${problem.why}`);
+  }
+}
+
 export async function tryBreak(desk: Desk, good: Desk, planted: Break): Promise<Verdict> {
   const patch = await readFile(planted.file, "utf8");
 
@@ -189,7 +244,9 @@ export async function tryBreak(desk: Desk, good: Desk, planted: Break): Promise<
     return { tag: "could not run", why: `a break must not change a check, and ${check} is one` };
   }
 
-  const affected = builds.filter(({ sources }) => touched.some((path) => path.startsWith(sources)));
+  const affected = builds.filter(({ sources }) =>
+    touched.some((path) => path.startsWith(sources) && path.endsWith(".blood")),
+  );
 
   try {
     const problem = await plant(desk, good, planted.file, touched);
@@ -204,6 +261,12 @@ export async function tryBreak(desk: Desk, good: Desk, planted: Break): Promise<
       if (verdict !== undefined) {
         return verdict;
       }
+    }
+
+    const mistake = await checkTypes(desk, findProjects(desk, touched));
+
+    if (mistake !== undefined) {
+      return mistake;
     }
 
     const outcome = (await runChecks(desk.root, [planted.test], limitMs)).get(planted.test);
