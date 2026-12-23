@@ -1,0 +1,280 @@
+import { execFile, execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { number, object, parse } from "valibot";
+import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+
+import { isGuarded, readLinks } from "../review-policy.ts";
+
+const script = join(import.meta.dirname, "../review.ts");
+const page = "https://github.com/uinaf/sanguine/pull/7#issuecomment-1";
+const claude = "<sub>Written by an AI agent (OpenCode, claude-opus-5-6)</sub>";
+const gpt = "<sub>Written by an AI agent (OpenCode, gpt-6.3-astra-medium)</sub>";
+
+let root = "";
+let server: Server;
+let answers: Map<string, { status: number; body: unknown }>;
+
+function git(...args: Array<string>): string {
+  return execFileSync(
+    "git",
+    [
+      ...[
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+      ],
+      ...["-c", "core.hooksPath=/dev/null", ...args],
+    ],
+    { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  ).trim();
+}
+
+async function commit(files: Record<string, string>): Promise<string> {
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), content);
+  }
+
+  git("add", "--all");
+  git("commit", "--message", "change");
+
+  return git("rev-parse", "HEAD");
+}
+
+function describePull(text: string): void {
+  answers.set("/repos/uinaf/sanguine/pulls/7", {
+    status: 200,
+    body: {
+      number: 7,
+      body: text,
+      base: { ref: "main" },
+      head: { sha: git("rev-parse", "HEAD") },
+    },
+  });
+}
+
+function comment(
+  text: string,
+  changes: { author_association?: string; html_url?: string } = {},
+): void {
+  answers.set("/repos/uinaf/sanguine/issues/comments/1", {
+    status: 200,
+    body: {
+      body: text,
+      user: { login: "reviewer" },
+      author_association: "MEMBER",
+      html_url: page,
+      ...changes,
+    },
+  });
+}
+
+async function check(pull = "7"): Promise<{ code: number; output: string }> {
+  const { port } = parse(object({ port: number() }), server.address());
+
+  return new Promise((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [script, pull, root],
+      {
+        env: {
+          ...process.env,
+          GITHUB_API_URL: `http://127.0.0.1:${port}`,
+          GITHUB_REPOSITORY: "uinaf/sanguine",
+        },
+      },
+      (_, out, problems) => {
+        resolve({ code: child.exitCode ?? -1, output: out + problems });
+      },
+    );
+  });
+}
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "sanguine-review-"));
+  answers = new Map();
+  server = createServer((request, response) => {
+    const answer = answers.get(request.url ?? "") ?? { status: 404, body: {} };
+
+    response.statusCode = answer.status;
+    response.end(JSON.stringify(answer.body));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  git("init", "--initial-branch", "main");
+  await commit({ "docs/rules.md": "- R1. One\n- R2. Two\n", "README.md": "Hello\n" });
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("checkout", "-b", "lane");
+});
+
+afterEach(async () => {
+  server.close();
+  await rm(root, { recursive: true, force: true });
+});
+
+test("a change without guarded files needs no review", async () => {
+  await commit({ "README.md": "Hello you\n" });
+  describePull(claude);
+  expect(await check()).toMatchObject({ code: 0 });
+});
+
+test("a guarded change without a link is refused, and the file is named", async () => {
+  await commit({ "docs/rules.md": "- R1. One\n" });
+  describePull(claude);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining('"docs/rules.md"'),
+  });
+});
+
+test("a guarded file that only moved away needs a review", async () => {
+  git("mv", "docs/rules.md", "old.md");
+  await commit({});
+  describePull(claude);
+  expect(await check()).toMatchObject({ code: 1 });
+});
+
+test("a review by another model family of the last guarded change counts", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(`**Ready** at \`${seen}\`\n\n${gpt}`);
+  describePull(`What it does\r\n\r\nReview: ${page}\r\n\r\n${claude}`);
+  expect(await check()).toMatchObject({
+    code: 0,
+    output: expect.stringContaining(`Reviewed by reviewer with gpt-6.3-astra-medium at ${seen}`),
+  });
+});
+
+test("the review still counts after other files changed and main was merged", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  await commit({ "README.md": "Hello you\n" });
+  git("checkout", "main");
+  await commit({ "model/SPEC.md": "new on main\n" });
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("checkout", "lane");
+  git("merge", "--no-edit", "main");
+  comment(`${seen}\n${gpt}`);
+  describePull(`Review: ${page}\n${claude}`);
+  expect(await check()).toMatchObject({ code: 0 });
+});
+
+test("a guarded change after the review needs a new one", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  await commit({ "docs/rules.md": "- R1. Zero\n" });
+  comment(`${seen}\n${gpt}`);
+  describePull(`Review: ${page}\n${claude}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("guarded files changed after that"),
+  });
+});
+
+test.each([
+  [
+    "of the same model family",
+    claude.replace("opus-5-6", "sonnet-5-6"),
+    {},
+    "is of the same model family as the author",
+  ],
+  ["without a signature", "Looks good", {}, "not signed by an AI agent"],
+  ["of an unknown family", gpt.replace("gpt", "other"), {}, "is not in tools/review-policy.ts"],
+  ["by an outsider", gpt, { author_association: "CONTRIBUTOR" }, "is not a member"],
+  [
+    "on another pull request",
+    gpt,
+    { html_url: page.replace("/7#", "/8#") },
+    "this pull request has no such comment",
+  ],
+])("a review %s does not count", async (_, signature, changes, problem) => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(`${seen}\n${signature}`, changes);
+  describePull(`Review: ${page}\n${claude}`);
+  expect(await check()).toMatchObject({ code: 1, output: expect.stringContaining(problem) });
+});
+
+test("a review that names no commit of the pull request does not count", async () => {
+  const main = git("rev-parse", "main");
+
+  await commit({ "docs/rules.md": "- R1. One\n" });
+  describePull(`Review: ${page}\n${claude}`);
+  comment(`Read all of it\n${gpt}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("does not name the full id"),
+  });
+  comment(`${main}\n${gpt}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("not a commit of this pull request"),
+  });
+});
+
+test("a deleted review does not count", async () => {
+  await commit({ "docs/rules.md": "- R1. One\n" });
+  describePull(`Review: ${page}\n${claude}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("no such comment"),
+  });
+});
+
+test("it could not run without an answer, a pull request or the commits", async () => {
+  await commit({ "docs/rules.md": "- R1. One\n" });
+  expect(await check("")).toMatchObject({ code: 2 });
+  expect(await check()).toMatchObject({ code: 2 });
+  answers.set("/repos/uinaf/sanguine/pulls/7", { status: 500, body: {} });
+  expect(await check()).toMatchObject({ code: 2 });
+  describePull(claude);
+  git("update-ref", "-d", "refs/remotes/origin/main");
+  expect(await check()).toMatchObject({
+    code: 2,
+    output: expect.stringContaining("whole history"),
+  });
+});
+
+function read(text: string): Array<string> {
+  return readLinks(text, "uinaf/sanguine", 7).map(({ url }) => url);
+}
+
+test("only a visible link to this pull request is read", () => {
+  expect(read(`Review: ${page}`)).toEqual([page]);
+  expect(read(`<!-- Review: ${page} -->`)).toEqual([]);
+  expect(read(`<!--\nReview: ${page}\n`)).toEqual([]);
+  expect(read(`Review: ${page.replace("/7#", "/8#")}`)).toEqual([]);
+  expect(read(`Review: ${page.replace("github.com", "github.com.example")}`)).toEqual([]);
+});
+
+test.each([
+  "docs/rules.md",
+  "model/SPEC.md",
+  "model/.hidden/plan.ts",
+  "lab/guard/breaks/a.patch",
+  "lab/guard/.hidden",
+  "proto/limits.proto",
+  "proto/v1/sanguine.proto",
+  ".github/workflows/ci.yml",
+  "vite.config.ts",
+  "blood/vite.config.ts",
+  "tools/review.ts",
+  "tools/license-policy.ts",
+])("%s is guarded", (path) => {
+  expect(isGuarded(path)).toBe(true);
+});
+
+test.each(["README.md", "packages/core/src/core.ts", "proto/gen/v1.ts"])(
+  "%s is not guarded",
+  (path) => {
+    expect(isGuarded(path)).toBe(false);
+  },
+);

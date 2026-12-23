@@ -217,6 +217,11 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "nobody-reviews-alone",
+    promise: "A change to a guarded file has a review by another model family",
+    planned: [],
+  },
+  {
     id: "the-guard-works",
     promise: "The guard tells a caught break from every other result",
     planned: [],

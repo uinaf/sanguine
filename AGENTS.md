@@ -9,6 +9,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | Command             | What it does                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------------- |
 | `pnpm verify`       | Installs what is missing and runs every check. CI runs the same                                 |
+| `pnpm run review N` | Checks that pull request N has the review it needs. CI runs it too                              |
 | `pnpm guard`        | Plants every deliberate break and demands that its check catches it. CI runs it beside `verify` |
 | `pnpm lab`          | Builds Blood and starts the lab. It stops with the process that started it                      |
 | `pnpm run teardown` | Stops the lab of this checkout, also after a crash. It keeps its files                          |
@@ -31,16 +32,17 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 
 `pnpm verify` runs all of them except the guard, which CI runs beside it. While you work, run the one that fits.
 
-| You change                                     | Proven by                                                      | Run                              |
-| ---------------------------------------------- | -------------------------------------------------------------- | -------------------------------- |
-| Messages: `proto/`, `tools/schema/`            | Random, damaged and oversized messages through the codec       | `pnpm exec vp test tools/schema` |
-| The lab, setup, doctor, licenses: `tools/`     | The real commands in temporary checkouts                       | `pnpm exec vp test tools/test`   |
-| A check, or code that a deliberate break names | [The guard](lab/guard/README.md) plants each break             | `pnpm guard`                     |
-| The core: `blood/`                             | Examples from [its page](model/SPEC.md), and a model beside it | Not built: #21, #22              |
-| What a person sees                             | A real browser and SQLite                                      | Not built: #21                   |
-| Reconnects, kills, late answers                | Generated runs from one seed                                   | Not built: #25                   |
-| Rules about two events at once                 | A model of the states                                          | Not built: #35                   |
-| Cost and speed                                 | Work counts in CI, and two builds that take turns              | Not built: #27, #28              |
+| You change                                     | Proven by                                                      | Run                                   |
+| ---------------------------------------------- | -------------------------------------------------------------- | ------------------------------------- |
+| Messages: `proto/`, `tools/schema/`            | Random, damaged and oversized messages through the codec       | `pnpm exec vp test tools/schema`      |
+| The lab, setup, doctor, licenses: `tools/`     | The real commands in temporary checkouts                       | `pnpm exec vp test tools/test`        |
+| The need for a review: `tools/review.ts`       | A real Git repository and a stand-in for GitHub                | `pnpm exec vp test tools/test/review` |
+| A check, or code that a deliberate break names | [The guard](lab/guard/README.md) plants each break             | `pnpm guard`                          |
+| The core: `blood/`                             | Examples from [its page](model/SPEC.md), and a model beside it | Not built: #21, #22                   |
+| What a person sees                             | A real browser and SQLite                                      | Not built: #21                        |
+| Reconnects, kills, late answers                | Generated runs from one seed                                   | Not built: #25                        |
+| Rules about two events at once                 | A model of the states                                          | Not built: #35                        |
+| Cost and speed                                 | Work counts in CI, and two builds that take turns              | Not built: #27, #28                   |
 
 `pnpm guard --list` shows every promise, the deliberate break for it, and what is not built. Add a row or a break with the check that you add.
 
@@ -55,6 +57,8 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 - One issue, one branch, one pull request. Short [Conventional Commits](https://www.conventionalcommits.org), signed. Squash merge.
 - Merge your own pull request when `verify` is green, the deliberate breaks still fail and every review finding is fixed or answered.
 - Do not merge your own change to the model, the rules, deliberate breaks, limits, budgets, CI, access or release code, or to a check that guards them. A reviewer from another model family reads it, and the lead merges it.
+- Such a pull request needs a line `Review: LINK` in its text, with the link to the comment of that reviewer. The comment names the full id of the commit that it read, and ends with the reviewer's agent and model. `verify` refuses a missing link, a reviewer of the author's model family, and a guarded file that changed after the review. [`tools/review-policy.ts`](tools/review-policy.ts) lists the guarded files. Add the budgets, access and release code there when they exist.
+- `verify` proves that such a comment was there when it ran. It does not prove who wrote it, because agents share one account, and it does not judge what the review says. It runs again when the text of the pull request changes, but not when the comment does. A pull request can also change the check itself. So whoever merges opens the link and reads every change to CI.
 - Never force-push, skip a check or weaken one to make it pass.
 - The repository is public. Keep host names, private paths, costs and credentials out of it.
 - A new dependency needs a license on the list in [`tools/license-policy.ts`](tools/license-policy.ts).
