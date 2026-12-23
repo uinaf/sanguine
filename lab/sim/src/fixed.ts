@@ -63,6 +63,19 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a page that starts again twice keeps its own saved work on the screen",
+    rule: "E9",
+    story: calm(1, 1, [
+      edit(2000, "Ann", 1, "create", 1),
+      edit(2000, "Ann", 2, "move", 1),
+      { do: "full", at: 2021, tab: 1, times: 1 },
+      {
+        ...{ do: "moment", at: 2021, tab: 1, how: "device full", skip: 2, lasts: 0 },
+        when: "during a write while it starts over",
+      },
+    ]),
+  },
+  {
     name: "a page never sends an edit that it did not take",
     rule: "E5",
     story: calm(1, 1, [

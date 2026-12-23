@@ -145,6 +145,8 @@ export function newTab(number: number, room: Room): Tab {
       case "device full":
         isFull += 1;
         break;
+      case "no core":
+        throw new Planted("the core does not open");
     }
   }
 

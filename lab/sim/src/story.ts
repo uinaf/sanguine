@@ -72,7 +72,7 @@ export const pageMoments = [
   "at a new core",
 ] as const;
 
-export const strikes = ["crash", "cut", "core stops", "device full"] as const;
+export const strikes = ["crash", "cut", "core stops", "device full", "no core"] as const;
 
 /** A full device shows during a write, and a core can only stop when it is asked something. */
 export const strikesAt: Readonly<
@@ -82,7 +82,7 @@ export const strikesAt: Readonly<
   "after a write": ["crash", "cut", "core stops"],
   "during a write while it starts over": ["crash", "cut", "device full"],
   "after a write while it starts over": ["crash", "cut", "core stops"],
-  "at a new core": ["crash", "cut", "core stops"],
+  "at a new core": ["crash", "cut", "core stops", "no core"],
 };
 
 type Strike = (typeof strikes)[number];
@@ -235,6 +235,7 @@ export function inWords(step: Step): string {
         cut: "connection closes",
         "core stops": "core stops",
         "device full": "device is full",
+        "no core": "page gets no core",
       }[step.how];
 
       return `${nameOf(step.tab)}'s ${what}: ${step.when}${step.skip > 0 ? `, after ${step.skip} others` : ""}`;
