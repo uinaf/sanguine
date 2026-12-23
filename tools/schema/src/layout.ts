@@ -59,3 +59,17 @@ export const mustAppear = ({ type, maxCount, oneof }: Field): boolean => {
 
 export const maxBytesOf = (schema: Schema, name: string): number | undefined =>
   schema.messages.find((message) => message.name === name)?.maxBytes;
+
+export const hidesUnknownKind = (schema: Schema, message: Message): boolean =>
+  message.oneofs.length > 0 ||
+  message.fields.some(({ type }) => hidesUnknown(schema, type, true));
+
+export const hidesUnknown = (schema: Schema, type: FieldType, onlyKinds: boolean): boolean => {
+  if (type.kind === "enum") return true;
+  if (type.kind !== "message") return false;
+  if (!onlyKinds) return true;
+
+  const child = schema.messages.find(({ name }) => name === type.name);
+
+  return child !== undefined && hidesUnknownKind(schema, child);
+};

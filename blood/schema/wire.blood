@@ -33,6 +33,26 @@ pub enum Reason {
 @derive(Copy, Eq, Show)
 pub struct ReadRefused { pub reason: Reason, pub at: u64 }
 
+/// The number that stands for a reason outside Blood.
+pub fn Reason.code(reason: Reason) -> u8 {
+    match reason {
+        .MessageTooLarge => 0
+        .CutShort => 1
+        .BadVarint => 2
+        .BadKey => 3
+        .NumberTooLarge => 4
+        .OutOfRange => 5
+        .WrongType => 6
+        .Duplicate => 7
+        .Missing => 8
+        .TooShort => 9
+        .TooLong => 10
+        .TooMany => 11
+        .BadText => 12
+        .BadUnknown => 13
+    }
+}
+
 @derive(Eq, Show)
 pub struct WriteRefused { pub reason: Reason, pub field: str }
 
@@ -162,6 +182,12 @@ pub fn all_seen(seen: u32, must: u32, end: u64) fails { ReadRefused } {
     if (seen & must) != must { fail unreadable(.Missing, end) }
 }
 
+/// The items have numbers that follow `from`. The last one must be exact too.
+@inline
+pub fn counted(from: u64, count: u64, end: u64) fails { ReadRefused } {
+    if count > MAX_NUMBER - from { fail unreadable(.OutOfRange, end) }
+}
+
 @cold
 pub fn missing(end: u64) -> ReadRefused { unreadable(.Missing, end) }
 
@@ -184,33 +210,57 @@ pub fn Reader.skip(mut r: Reader, data: [u8], key: u32, known: u32, start: u64, 
     }
 }
 
+/// How far a writer may go, and what it says when it would go further.
+pub struct Budget {
+    priv end: u64
+    priv reason: Reason
+    priv field: str
+}
+
 /// Writes a message from its end to its start, so that every length is known when it is written.
+/// It checks the budget before the buffer grows.
 pub struct Writer {
     priv data: std.bytes.Bytes
     priv at: u64
+    priv budget: Budget
 }
 
-pub fn Writer.new() -> Writer {
-    Writer { data: std.bytes.Bytes.zeroed(FIRST_SIZE), at: FIRST_SIZE }
+pub fn Writer.new(max_bytes: u64, name: str) -> Writer {
+    Writer {
+        data: std.bytes.Bytes.zeroed(FIRST_SIZE)
+        at: FIRST_SIZE
+        budget: Budget { end: max_bytes, reason: .MessageTooLarge, field: name.clone() }
+    }
 }
 
 /// How many bytes are written.
 @inline
 pub fn Writer.used(w: Writer) -> u64 { w.data.len() - w.at }
 
-pub fn Writer.finish(w: Writer, max_bytes: u64, name: str) -> Vec<u8> fails { WriteRefused } {
-    let size = w.data.len()
-    if size - w.at > max_bytes { fail unwritable(.MessageTooLarge, name) }
-    w.data.view_range(w.at, size).to_vec()
+pub fn Writer.finish(w: Writer) -> Vec<u8> {
+    w.data.view_range(w.at, w.data.len()).to_vec()
+}
+
+/// Gives the next part a smaller budget. Hand the answer to `widen` afterwards.
+pub fn Writer.narrow(mut w: Writer, max_bytes: u64, field: str) -> Option<Budget> {
+    let end = w.used() + max_bytes
+    if end >= w.budget.end { return .None }
+    let inner = Budget { end, reason: .TooLong, field: field.clone() }
+    .Some(std.mem.replace(mut w.budget, move inner))
+}
+
+pub fn Writer.widen(mut w: Writer, move outer: Option<Budget>) {
+    if move outer is .Some(budget) { w.budget = move budget }
 }
 
 @cold
 priv fn Writer.grow(mut w: Writer, size: u64) {
     let length = w.data.len()
     let used = length - w.at
-    let double = length * 2
     let wanted = used + size
-    let next = if double > wanted { double } else { wanted }
+    let double = length * 2
+    let capped = if double < w.budget.end { double } else { w.budget.end }
+    let next = if capped > wanted { capped } else { wanted }
     let grown = std.bytes.Bytes.zeroed(next)
     grown.copy_from_slice(next - used, w.data.view_of(), w.at, used)
     w.data = move grown
@@ -219,21 +269,22 @@ priv fn Writer.grow(mut w: Writer, size: u64) {
 
 /// Makes room for `size` bytes in front and returns where they start.
 @inline
-priv fn Writer.back(mut w: Writer, size: u64) -> u64 {
+priv fn Writer.back(mut w: Writer, size: u64) -> u64 fails { WriteRefused } {
+    if w.used() + size > w.budget.end { fail unwritable(w.budget.reason, w.budget.field) }
     if size > w.at { w.grow(size) }
     let at = w.at - size
     w.at = at
     at
 }
 
-priv fn Writer.varint(mut w: Writer, value: u64) {
+priv fn Writer.varint(mut w: Writer, value: u64) fails { WriteRefused } {
     let size: u64 = 1
     let rest = value >> 7
     while rest > 0 {
         size += 1
         rest = rest >> 7
     }
-    let at = w.back(size)
+    let at = w.back(size)?
     let left = value
     for _ in 1..size {
         w.data.set(at, ((left & 127) | 128).to_u8())
@@ -244,52 +295,56 @@ priv fn Writer.varint(mut w: Writer, value: u64) {
 }
 
 @inline
-priv fn Writer.key(mut w: Writer, key: u32) { w.varint(key.to_u64()) }
+priv fn Writer.key(mut w: Writer, key: u32) fails { WriteRefused } { w.varint(key.to_u64())? }
 
-pub fn Writer.flag(mut w: Writer, key: u32, value: bool) {
-    w.varint(if value { 1 } else { 0 })
-    w.key(key)
+pub fn Writer.flag(mut w: Writer, key: u32, value: bool) fails { WriteRefused } {
+    w.varint(if value { 1 } else { 0 })?
+    w.key(key)?
 }
 
 pub fn Writer.unsigned(mut w: Writer, key: u32, value: u64, min: u64, max: u64, field: str) fails { WriteRefused } {
     if value < min || value > max { fail unwritable(.OutOfRange, field) }
-    w.varint(value)
-    w.key(key)
+    w.varint(value)?
+    w.key(key)?
 }
 
 pub fn Writer.signed(mut w: Writer, key: u32, value: i64, field: str) fails { WriteRefused } {
     let limit = MAX_NUMBER.to_i64()
     if value > limit || value < -limit { fail unwritable(.OutOfRange, field) }
     let bits = if value < 0 { ((-1 - value).to_u64() << 1) | 1 } else { value.to_u64() << 1 }
-    w.varint(bits)
-    w.key(key)
+    w.varint(bits)?
+    w.key(key)?
 }
 
 pub fn Writer.bytes(mut w: Writer, key: u32, value: [u8], min: u64, max: u64, field: str) fails { WriteRefused } {
     let size = value.len()
     if size > max { fail unwritable(.TooLong, field) }
     if size < min { fail unwritable(.TooShort, field) }
-    let at = w.back(size)
+    let at = w.back(size)?
     w.data.copy_from_slice(at, value, 0, size)
-    w.varint(size)
-    w.key(key)
+    w.varint(size)?
+    w.key(key)?
 }
 
 pub fn Writer.text(mut w: Writer, key: u32, value: str, min: u64, max: u64, field: str) fails { WriteRefused } {
-    w.bytes(key, std.bytes.of_str(value), min, max, field)?
+    w.bytes(key, value, min, max, field)?
 }
 
 /// Closes a nested message that began when `before` bytes were written.
-pub fn Writer.message(mut w: Writer, key: u32, before: u64, max: u64, field: str) fails { WriteRefused } {
+pub fn Writer.message(mut w: Writer, key: u32, before: u64) fails { WriteRefused } {
     let size = w.used() - before
-    if size > max { fail unwritable(.TooLong, field) }
-    w.varint(size)
-    w.key(key)
+    w.varint(size)?
+    w.key(key)?
 }
 
 @inline
-pub fn count(length: u64, max: u64, field: str) fails { WriteRefused } {
+pub fn few(length: u64, max: u64, field: str) fails { WriteRefused } {
     if length > max { fail unwritable(.TooMany, field) }
+}
+
+@inline
+pub fn followed(from: u64, count: u64, field: str) fails { WriteRefused } {
+    if from > MAX_NUMBER || count > MAX_NUMBER - from { fail unwritable(.OutOfRange, field) }
 }
 
 priv fn check_unknown(value: [u8], known: u32) fails { ReadRefused } {
@@ -308,6 +363,6 @@ pub fn Writer.unknown(mut w: Writer, value: [u8], known: u32, field: str) fails 
     try { check_unknown(value, known)? } catch {
         ReadRefused { .. } => fail unwritable(.BadUnknown, field)
     }
-    let at = w.back(size)
+    let at = w.back(size)?
     w.data.copy_from_slice(at, value, 0, size)
 }

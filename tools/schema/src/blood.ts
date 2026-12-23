@@ -1,4 +1,6 @@
 import {
+  hidesUnknown,
+  hidesUnknownKind,
   keyOf,
   maskOf,
   maxBytesOf,
@@ -15,7 +17,7 @@ import {
   type Message,
   type Schema,
 } from "./model.ts";
-import { pascal } from "./names.ts";
+import { pascal, snake } from "./names.ts";
 
 const docs = (comment: string | undefined, indent = ""): string =>
   comment === undefined
@@ -26,9 +28,6 @@ const docs = (comment: string | undefined, indent = ""): string =>
         .join("");
 
 const oneofName = (message: Message, name: string): string => `${message.name}${pascal(name)}`;
-
-const snake = (name: string): string =>
-  name.replaceAll(/(?<=[a-z0-9])(?=[A-Z])/gu, "_").toLowerCase();
 
 const typeName = (type: FieldType): string => {
   switch (type.kind) {
@@ -223,6 +222,11 @@ const readerOf = (schema: Schema, message: Message): string => {
     "            }",
     "        }",
     "    }",
+    ...message.fields.flatMap(({ name, countsFrom }) =>
+      countsFrom === undefined
+        ? []
+        : [`    schema.wire.counted(${countsFrom}, ${name}.len(), end)?`],
+    ),
     ...(scalars.length > 0 ? [`    schema.wire.all_seen(seen, ${maskOf(scalars)}, end)?`] : []),
     ...required.map(
       ({ name }) => `    let .Some(${name}) = move ${name} else { fail schema.wire.missing(end) }`,
@@ -232,6 +236,25 @@ const readerOf = (schema: Schema, message: Message): string => {
   ].join("\n");
 };
 
+const childOf = (
+  schema: Schema,
+  name: string,
+  key: number,
+  value: string,
+  where: string,
+): string[] => {
+  const max = maxBytesOf(schema, name);
+  const write = `write_${snake(name)}(${value}, mut w)?`;
+
+  return [
+    "let before = w.used()",
+    ...(max === undefined
+      ? [write]
+      : [`let outer = w.narrow(${max}, ${where})`, write, "w.widen(move outer)"]),
+    `w.message(${key}, before)?`,
+  ];
+};
+
 const writeValue = (schema: Schema, message: Message, field: Field, value: string): string[] => {
   const { type } = field;
   const key = keyOf(field);
@@ -239,7 +262,7 @@ const writeValue = (schema: Schema, message: Message, field: Field, value: strin
 
   switch (type.kind) {
     case "flag":
-      return [`w.flag(${key}, ${value})`];
+      return [`w.flag(${key}, ${value})?`];
     case "unsigned":
       return [
         `w.unsigned(${key}, ${value}${type.bits === 32 ? ".to_u64()" : ""}, ${type.min}, ${type.max}, ${where})?`,
@@ -255,11 +278,7 @@ const writeValue = (schema: Schema, message: Message, field: Field, value: strin
     case "bytes":
       return [`w.${type.kind}(${key}, ${value}, ${type.minBytes}, ${type.maxBytes}, ${where})?`];
     case "message":
-      return [
-        "let before = w.used()",
-        `write_${snake(type.name)}(${value}, mut w)?`,
-        `w.message(${key}, before, ${maxBytesOf(schema, type.name) ?? MAX_NUMBER}, ${where})?`,
-      ];
+      return childOf(schema, type.name, key, value, where);
   }
 };
 
@@ -311,7 +330,7 @@ const writeSlot = (schema: Schema, message: Message, slot: Slot): string[] => {
 
     return [
       `    let ${list} = ${name}.len()`,
-      `    schema.wire.count(${list}, ${field.maxCount}, "${message.name}.${field.name}")?`,
+      `    schema.wire.few(${list}, ${field.maxCount}, "${message.name}.${field.name}")?`,
       ...block(
         `for index in 0..${list}`,
         writeValue(schema, message, field, `${name}[${list} - 1 - index]`),
@@ -337,6 +356,8 @@ const writeSlot = (schema: Schema, message: Message, slot: Slot): string[] => {
     `    ${line}`
       .replace("let before", `let before_${field.name}`)
       .replace(", before,", `, before_${field.name},`)
+      .replace("let outer", `let outer_${field.name}`)
+      .replace("move outer)", `move outer_${field.name})`)
       .replace("let number", `let number_${field.name}`)
       .replace(", number,", `, number_${field.name},`),
   );
@@ -345,6 +366,13 @@ const writeSlot = (schema: Schema, message: Message, slot: Slot): string[] => {
 const writerOf = (schema: Schema, message: Message): string =>
   [
     `priv fn write_${snake(message.name)}(m: ${message.name}, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {`,
+    ...message.fields.flatMap(({ name, countsFrom }) =>
+      countsFrom === undefined
+        ? []
+        : [
+            `    schema.wire.followed(m.${countsFrom}, m.${name}.len(), "${message.name}.${name}")?`,
+          ],
+    ),
     `    w.unknown(m.unknown, ${maskOf(message.fields)}, "${message.name}.unknown")?`,
     ...slotsOf(message)
       .toReversed()
@@ -352,13 +380,59 @@ const writerOf = (schema: Schema, message: Message): string =>
     "}\n",
   ].join("\n");
 
+const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string => {
+  const name = onlyKinds ? "has_unknown_kind" : "has_unknown";
+  const lines = slotsOf(message).flatMap((slot) => {
+    if (slot.kind === "oneof") {
+      const members = slot.members.map((member) => {
+        const hides = hidesUnknown(schema, member.type, onlyKinds);
+        const answer = member.type.kind === "enum" ? "value is .Other(_)" : `value.${name}()`;
+
+        return `        .${pascal(member.name)}(${hides ? "value" : "_"}) => ${hides ? answer : "false"},`;
+      });
+
+      return [
+        `    let in_${slot.oneof.name} = match m.${slot.oneof.name} {`,
+        ...members,
+        "        .Unknown => true,",
+        "    }",
+        `    if in_${slot.oneof.name} { return true }`,
+      ];
+    }
+
+    const { field } = slot;
+
+    if (!hidesUnknown(schema, field.type, onlyKinds)) return [];
+    if (field.maxCount !== undefined) {
+      return [`    for item in m.${field.name} {`, `        if item.${name}() { return true }`, "    }"];
+    }
+    if (field.type.kind === "enum") return [`    if m.${field.name} is .Other(_) { return true }`];
+    if (isOptional(field)) {
+      return [`    if m.${field.name} is .Some(value) {`, `        if value.${name}() { return true }`, "    }"];
+    }
+
+    return [`    if m.${field.name}.${name}() { return true }`];
+  });
+
+  return [
+    onlyKinds
+      ? "/// Whether a oneof or an enum in here has a value that this schema does not have."
+      : "/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.",
+    `pub fn ${message.name}.${name}(m: ${message.name}) -> bool {`,
+    ...(onlyKinds ? [] : ["    if m.unknown.len() > 0 { return true }"]),
+    ...lines,
+    "    false",
+    "}\n",
+  ].join("\n");
+};
+
 const rootOf = ({ name, root }: Message): string =>
   root === undefined
     ? ""
     : `pub fn ${name}.encode(message: ${name}) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new()
+    let w = schema.wire.Writer.new(${root.maxBytes}, "${name}")
     write_${snake(name)}(message, mut w)?
-    w.finish(${root.maxBytes}, "${name}")?
+    w.finish()
 }
 
 pub fn ${name}.decode(data: [u8]) -> ${name} fails { schema.wire.ReadRefused } {
@@ -387,5 +461,9 @@ export const blood = (schema: Schema, source: string, version: string): string =
     ...schema.enums.map(enumOf),
     ...schema.messages.map(structOf),
     ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
+    ...schema.messages.flatMap((message) => [
+      unknownOf(schema, message, false),
+      ...(hidesUnknownKind(schema, message) ? [unknownOf(schema, message, true)] : []),
+    ]),
     ...schema.messages.map(rootOf).filter((text) => text !== ""),
   ].join("\n");

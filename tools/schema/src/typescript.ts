@@ -1,4 +1,13 @@
-import { keyOf, maskOf, maxBytesOf, mustAppear, type Slot, slotsOf } from "./layout.ts";
+import {
+  hidesUnknown,
+  hidesUnknownKind,
+  keyOf,
+  maskOf,
+  maxBytesOf,
+  mustAppear,
+  type Slot,
+  slotsOf,
+} from "./layout.ts";
 import {
   type Enum,
   type Field,
@@ -328,6 +337,56 @@ const writerOf = (schema: Schema, message: Message): string =>
     "};\n",
   ].join("\n");
 
+const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string => {
+  const prefix = onlyKinds ? "hasUnknownKind" : "hasUnknown";
+  const tests = slotsOf(message).flatMap((slot) => {
+    if (slot.kind === "oneof") {
+      const name = `value.${camel(slot.oneof.name)}`;
+
+      return [
+        `${name}.case === "unknown"`,
+        ...slot.members.flatMap(({ name: member, type }) => {
+          if (!hidesUnknown(schema, type, onlyKinds)) return [];
+
+          const test =
+            type.kind === "enum"
+              ? `!isKnown${type.name}(${name}.value)`
+              : `${prefix}${typeName(type)}(${name}.value)`;
+
+          return [`(${name}.case === "${camel(member)}" && ${test})`];
+        }),
+      ];
+    }
+
+    const { field } = slot;
+    const name = `value.${camel(field.name)}`;
+
+    if (!hidesUnknown(schema, field.type, onlyKinds)) return [];
+    if (field.type.kind === "enum") return [`!isKnown${field.type.name}(${name})`];
+
+    const test = `${prefix}${typeName(field.type)}`;
+
+    if (field.maxCount !== undefined) return [`${name}.some(${test})`];
+
+    return [isOptional(field) ? `(${name} !== undefined && ${test}(${name}))` : `${test}(${name})`];
+  });
+  const all = onlyKinds
+    ? tests
+    : ["(value.unknown !== undefined && value.unknown.length > 0)", ...tests];
+
+  return [
+    ...(message.root === undefined
+      ? []
+      : [
+          onlyKinds
+            ? "/** Whether a oneof or an enum in here has a value that this schema does not have. */"
+            : "/** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */",
+        ]),
+    `${message.root === undefined ? "" : "export "}const ${prefix}${message.name} = (value: ${message.name}): boolean =>`,
+    `  ${all.join(" ||\n  ")};\n`,
+  ].join("\n");
+};
+
 const rootOf = ({ name, root }: Message): string =>
   root === undefined
     ? ""
@@ -379,5 +438,9 @@ export const typescript = (schema: Schema, source: string): string =>
     ...schema.enums.map(enumOf),
     ...schema.messages.map(interfaceOf),
     ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
+    ...schema.messages.flatMap((message) => [
+      unknownOf(schema, message, false),
+      ...(hidesUnknownKind(schema, message) ? [unknownOf(schema, message, true)] : []),
+    ]),
     ...schema.messages.map(rootOf).filter((text) => text !== ""),
   ].join("\n");

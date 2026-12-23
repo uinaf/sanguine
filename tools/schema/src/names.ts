@@ -6,3 +6,6 @@ export const pascal = (name: string): string => {
 
   return inner.charAt(0).toUpperCase() + inner.slice(1);
 };
+
+export const snake = (name: string): string =>
+  name.replaceAll(/(?<=[a-z0-9])(?=[A-Z])/gu, "_").toLowerCase();
