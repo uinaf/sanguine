@@ -371,6 +371,23 @@ export function generate(random: Random): Program {
     }
   };
 
+  const again = (names: Names, from: string, type: Type): Expression =>
+    pick<Expression>([
+      named(from),
+      { kind: "move", of: named(from) },
+      { kind: "move", of: named(from) },
+      { kind: "wrapped", of: named(from) },
+      { kind: "block", body: [], result: { kind: "move", of: named(from) } },
+      { kind: "loop", body: [], result: { kind: "move", of: named(from) } },
+      {
+        kind: "if",
+        test: test(names, 0),
+        yes: { kind: "move", of: named(from) },
+        no: fresh(type, names, 0),
+      },
+      { kind: "match", test: test(names, 0), yes: named(from), no: fresh(type, names, 0) },
+    ]);
+
   const declare = (names: Names, type: Type): string => {
     const name = pick(localNames);
     const old = names.findIndex((item) => item.name === name);
@@ -439,10 +456,31 @@ export function generate(random: Random): Program {
       const given = value(type, names, depth);
       const written = chance(0.4) ? type : undefined;
       const name = declare(names, type);
+      const first: Statement = { kind: "let", name, type: written, value: given };
+
+      if (chance(0.7)) {
+        return [first, ...(chance(0.75) ? [write(names, depth - 1, name)] : [])];
+      }
+
+      const next = again(names, name, type);
+
+      if (chance(0.3)) {
+        const inner = pick(localNames);
+
+        return [
+          first,
+          { kind: "match pair", name: inner, value: next, body: inBody(names, inner, type, depth) },
+        ];
+      }
+
+      const second = declare(names, type);
 
       return [
-        { kind: "let", name, type: written, value: given },
-        ...(chance(0.75) ? [write(names, depth - 1, name)] : []),
+        first,
+        chance(0.3)
+          ? { kind: "let pair", name: second, value: next }
+          : { kind: "let", name: second, type: undefined, value: next },
+        write(names, depth - 1, second),
       ];
     }
 

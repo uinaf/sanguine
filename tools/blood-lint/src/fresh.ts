@@ -144,9 +144,45 @@ function canBeView(argument: Node, scope: Scope): boolean {
 
 /** The results of `value` that Blood can copy without a word. */
 export function copiesIn(value: Node, scope: Scope): Array<Node> {
-  return resultsOf(value, scope)
-    .filter((leaf) => !isNew(leaf, scope))
-    .map(({ node }) => node);
+  return resultsOf(value, scope).flatMap((leaf) => {
+    const moved = leaf.node.kind === "Move" ? kid(leaf.node, "value") : undefined;
+    const root = rootOf(moved ?? leaf.node);
+    const binding = root.kind === "Path" ? find(leaf.scope, root.text) : undefined;
+
+    if (binding?.origin === "copy") {
+      return binding.copies;
+    }
+
+    return isNew(leaf, scope) ? [] : [leaf.node];
+  });
+}
+
+const holders = new Set(["Tuple", "List", "Construct"]);
+const partRoles = new Set(["item", "arg", "field", "update"]);
+
+/** The same for a pattern: it also gives names to the parts of a new tuple or a new struct. */
+export function copiesInParts(value: Node, scope: Scope): Array<Node> {
+  const parts = resultsOf(value, scope).flatMap((leaf) => {
+    const { node } = leaf;
+
+    const isHolder =
+      holders.has(node.kind) ||
+      ((node.kind === "Call" || node.kind === "DotCall") &&
+        calledFunctions(node, leaf.scope) === "constructor");
+
+    return isHolder
+      ? node.kids
+          .filter(({ role }) => partRoles.has(role))
+          .flatMap((part) =>
+            copiesInParts(
+              part.kind === "FieldValue" ? (kid(part, "value") ?? part) : part,
+              leaf.scope,
+            ),
+          )
+      : [];
+  });
+
+  return [...copiesIn(value, scope), ...parts];
 }
 
 function isNew({ node, scope }: Leaf, around: Scope): boolean {

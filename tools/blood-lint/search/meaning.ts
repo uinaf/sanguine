@@ -66,6 +66,7 @@ function part(found: Cell | undefined, what: string): Cell {
 function step(statement: Statement, names: Names): void {
   switch (statement.kind) {
     case "let":
+    case "let pair":
       names.set(statement.name, bound(find(statement.value, names)));
       break;
     case "let some":
@@ -106,6 +107,9 @@ function step(statement: Statement, names: Names): void {
       break;
     }
 
+    case "match pair":
+      run(statement.body, new Map(names).set(statement.name, bound(find(statement.value, names))));
+      break;
     case "if some":
       run(
         statement.body,

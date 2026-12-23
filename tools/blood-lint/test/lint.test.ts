@@ -126,6 +126,16 @@ test("the message for a picked copy names the original in each branch", () => {
   ]);
 });
 
+test("the message for a copy of a copy names the first original", () => {
+  const { findings } = check(
+    readFileSync(join(examples, "element-copy/wrong/moved-copy.blood"), "utf8"),
+  );
+
+  expect(findings.map(({ message }) => message)).toEqual([
+    "`c` can be a silent copy of `all[0]`, so `c.at = 2` can change only the copy. Change `all[0]` by its own name. If you want a copy, write `.clone()`. If you want to take the value, write `move`. See https://github.com/anomalyco/blood/issues/649",
+  ]);
+});
+
 const shiftText = "fn f(mut v: Vec<Spot>) { v.insert(0, Spot {}) }";
 
 test("a name means the declaration in its own namespace", () => {

@@ -9,7 +9,7 @@ import {
   unknown,
   variantFields,
 } from "./knowledge.ts";
-import { copiesIn } from "./fresh.ts";
+import { copiesIn, copiesInParts } from "./fresh.ts";
 import { kid, kidsOf, type Node } from "./tree.ts";
 import { elementType, typeOf } from "./types.ts";
 
@@ -115,7 +115,7 @@ function patternBindings(
 }
 
 function taken(value: Node | undefined, scope: Scope): boolean {
-  return value !== undefined && copiesIn(value, scope).length === 0;
+  return value !== undefined && copiesInParts(value, scope).length === 0;
 }
 
 function testBindings(node: Node | undefined, scope: Scope): Array<Binding> {
@@ -198,7 +198,7 @@ function bindingsFor(node: Node, child: Node, scope: Scope): Array<Binding> {
         return [];
       }
 
-      const copies = copiesIn(value, scope);
+      const copies = copiesInParts(value, scope);
 
       return patternBindings(
         node,
@@ -238,11 +238,21 @@ function bindingsFor(node: Node, child: Node, scope: Scope): Array<Binding> {
 }
 
 function armBindings(match: Node, arm: Node, scope: Scope): Array<Binding> {
-  const value = kid(match, "value");
-  const origin = match.kind === "Match" && !taken(value, scope) ? "read" : "own";
-  const type = match.kind === "Match" ? typeOf(value, scope) : unknown;
+  const value = match.kind === "Match" ? kid(match, "value") : undefined;
 
-  return patternBindings(arm, type, origin, scope);
+  if (value === undefined) {
+    return patternBindings(arm, unknown, "own", scope);
+  }
+
+  const type = typeOf(value, scope);
+
+  if (copiesIn(value, scope).length > 0) {
+    return patternBindings(arm, type, "read", scope);
+  }
+
+  const copies = copiesInParts(value, scope);
+
+  return patternBindings(arm, type, copies.length === 0 ? "own" : "copy", scope, copies);
 }
 
 export function scopeOf(node: Node, child: Node, scope: Scope): Scope {

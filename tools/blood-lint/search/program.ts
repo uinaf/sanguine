@@ -36,6 +36,8 @@ export type Statement =
   | { kind: "let"; name: string; type: Type | undefined; value: Expression }
   | { kind: "let some"; name: string; value: Expression }
   | { kind: "let items"; name: string; value: Expression }
+  | { kind: "let pair"; name: string; value: Expression }
+  | { kind: "match pair"; name: string; value: Expression; body: Array<Statement> }
   | { kind: "assign"; place: Expression; value: Expression }
   | { kind: "increase"; place: Expression; value: Expression }
   | { kind: "ignore"; value: Expression }
@@ -194,6 +196,10 @@ export function printProgram(program: Program, declarations: string, { gap }: Pr
         return `let .Some(${value.name}) = ${expression(value.value)} else { return 0u64 }`;
       case "let items":
         return `let Row { items: ${value.name}, .. } = ${expression(value.value)}`;
+      case "let pair":
+        return `let (${value.name}, _) = (${expression(value.value)}, 1u64)`;
+      case "match pair":
+        return `match (${expression(value.value)}, 1u64) {\n(${value.name}, _) => ${block(value.body)}\n}`;
       case "assign":
         return `${expression(value.place)} =${gap() || " "}${expression(value.value)}`;
       case "increase":
