@@ -24,15 +24,22 @@ Change this page first, then the core and the model.
 
 Two values are equal only when they have the same kind and the same content. Nothing, no, 0, empty text and empty bytes are five different values.
 
-[The schema](https://github.com/uinaf/sanguine/issues/23) sets the limits on lengths, counts and number ranges. Input bytes that are not a message inside these limits give the fault `unreadable`. The core gives a correct answer for every message inside them and never traps on one.
+[The schema](../proto/v1/sanguine.proto) sets the limits on lengths, counts and number ranges, and says how each message travels. This page repeats none of it. The core gives a correct answer for every message inside these limits and never traps on one.
 
-Client ids have at most 64 bytes and author ids at most 128. A digest has exactly 32 bytes. A group has at most 256 edits.
+A missing writer is a missing part of the message, never an empty id.
 
-**Unknown parts.** A newer client can send something that this core does not know: a kind of change, a kind of value, or a field of the message. The core can see that it is there, but not what it means. An object type or a field name is ordinary text. It is never unknown and always kept.
+**Unknown parts.** A message can have a field, a kind of change or a kind of value that this core does not know. It sees that the part is there, but not what it means.
 
-Types and field names also have at least one byte. A missing writer is a missing part of the message, never an empty id.
+| Where | What the core does |
+|---|---|
+| Anywhere in an edit as the client sent it | Refuses the edit with `unknown_kind` (section 4) |
+| A field inside a stored entry | Ignores it, and never copies it into a new entry |
+| A kind of change or value inside a stored entry | Gives the fault `bad_entry` (section 6) |
+| Anywhere else in an input | Gives the fault `unreadable`, because the host and the core are always built together |
 
-Positions and edit numbers are whole numbers from 1 to 2^53 - 1. The core never adds to a client's number. A client that has used the last one asks for a new id.
+An object type or a field name is ordinary text. It is never unknown and always kept.
+
+Positions and edit numbers are whole numbers from 1 to 2^53 - 1. The core never adds to a client's number.
 
 ## 2. State
 
@@ -71,17 +78,17 @@ There are six inputs. Each one gives one output. A core that trapped or stopped 
 | `stored` | The head that the group reaches |
 | `dropped` | The head that the group reaches, and what to tell the clients: `forget`, `unavailable` or `too_large` |
 | `preview` | A client's open edits in order |
-| `read` | Which copy to read, and a page number. The first page is 0 |
+| `read` | Which copy to read |
 
 | Output part | Meaning |
 |---|---|
 | To store | The confirmed head, and the entries for the journal that follow it. Nobody else may see them yet |
 | Answers | Answers that may leave the server now |
 | To send | The head before the group, and its entries. Everyone may see them now |
-| Page | A part of the copy that was read, and whether more follows |
+| View | What the copy that was read contains (section 8) |
 | Fault | The host broke the order of calls, or the input or the log is damaged |
 
-A part that this page does not mention for an input is empty.
+A part that this page does not mention for an input is empty. When all parts are empty, the output is always the same: the schema calls it `Done`.
 
 ### `load`
 
@@ -111,7 +118,7 @@ A `load` without a fault always ends the preview, also with no entries: the show
 3. If there is at least one entry, the group is now open. The output has the entries under **to store** and nothing else. All answers are held back, also refusals and repeated answers, because they can depend on an entry that is not stored yet (R2). **Chosen here.**
 4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one. The output has all answers. No group is open.
 
-An empty group is allowed. It gives an empty output and opens nothing.
+An empty group is allowed. Its output is empty, and it opens nothing.
 
 ### `stored`
 
@@ -133,7 +140,7 @@ An empty group is allowed. It gives an empty output and opens nothing.
 2. If the head is not the decided head, the fault is `wrong_head`.
 3. The decided copy becomes equal to the confirmed one. The group closes.
 4. With `forget`, the output is empty. The core has forgotten every trace of the group, also the floors that it raised.
-5. With `unavailable` or `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with that reason. The confirmed copy becomes equal to the decided one. The output has the answers.
+5. With `unavailable` or `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with that reason. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one. The output has the answers.
 
 **Chosen here:** the core gives these refusals itself, so that it can repeat them (E3).
 
@@ -152,7 +159,7 @@ Every other input that gives no fault ends the preview, except `read`. After a `
 
 ### `read`
 
-Reads one of the three copies (section 8). It changes no copy, opens and closes nothing, and never ends a preview. It is allowed while a group is open.
+Reads one of the three copies (section 8). It changes no copy, opens and closes no group, and never ends a preview. It is allowed while a group is open.
 
 ### Order of answers and entries
 
@@ -163,12 +170,12 @@ Reads one of the three copies (section 8). It changes no copy, opens and closes 
 
 For every input, the core looks for faults in this order and gives the first one:
 
-1. `unreadable`: the bytes are not an input of the schema, or the input has a kind, a copy or an answer for `dropped` that this core does not know.
+1. `unreadable`: the bytes are not an input of the schema. This includes an entry of zero bytes or with more bytes than the schema allows for one entry, an unknown part outside an edit and an entry, and an unknown kind of input, copy or answer for `dropped`.
 2. `batch_open` or `no_batch`.
-3. `wrong_position`, `wrong_head` or `read_interrupted`.
-4. `bad_entry`. The bytes of each entry are only looked at here, so an entry that cannot be read is a `bad_entry` and not `unreadable`.
+3. `wrong_position` or `wrong_head`.
+4. `bad_entry`. The core looks into an entry only here. So an entry that has an allowed length and cannot be read is a `bad_entry`.
 
-A step with a fault changes nothing in the state. Its output has the fault and nothing else. A fault is never an answer to a client.
+A step with a fault changes no copy and leaves the group and the preview as they are. Its output has the fault and nothing else. A fault is never an answer to a client.
 
 ## 4. Decide one edit
 
@@ -192,7 +199,7 @@ Take these steps in order. The first one that gives an answer ends the work on t
 
 What the core remembers:
 
-- The answers of steps 4 to 9 settle the number, with the edit's digest.
+- The answers of steps 4 to 9 settle the number, with the edit's digest. So do the refusals `unavailable` and `too_large` from `dropped`.
 - `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer.
 
 More about step 2:
@@ -221,7 +228,7 @@ Each change sees the result of the changes before it in the same edit.
 - **Set** writes the value and makes the author of the edit the writer. Setting the value that is already there is a normal change: it is saved, and the writer changes. The last change wins.
 - **Delete** removes the object and adds its id to the deleted ids. The id never comes back, whatever its type was. This also holds inside one edit: create, delete and create again is refused.
 
-The core does not check types, names or kinds of values yet. Any text inside the limits is a valid type or name.
+The core does not check yet whether a type, a field name or a kind of value makes sense for the app (#31).
 
 ## 6. Entries
 
@@ -243,11 +250,10 @@ For a field that nobody wrote, the replaced value is nothing and the writer is a
 
 **An entry fits** a copy when all of these are true:
 
-- Its bytes are an entry of the schema.
-- Its format is 1.
-- It has at least one change, and no change or value of an unknown kind. An unknown field in it does not matter, because a new meaning gets a new format. **Chosen here.**
+- Its bytes are an entry of the schema, and its format is 1. A new meaning gets a new format.
+- It has at least one change, and no change or value of an unknown kind.
 - Its number is not below the client's floor, and it is not settled, neither as saved nor as refused.
-- Each stored change, in order, would be allowed by section 5. The size limits do not count here: a stored entry is a fact, also for a client with older limits.
+- Each stored change, in order, would be allowed by section 5, and the entry is not above the entry limit. All limits count here too. They only ever go up, so no correct log breaks one.
 - Each replaced value and its writer, and each deleted object, is equal to what the copy holds at that moment.
 - The fields of a deleted object are in byte order of the name.
 
@@ -268,16 +274,13 @@ Sizes are counted from the content, so nobody has to look at an encoding. The si
 
 The fixed amounts cover writers, the author, the client id, the digest and the encoding. So the size does not depend on who writes.
 
-There are two limits: the object limit and the entry limit. A size equal to the limit is allowed. The schema file owns both numbers, and these must hold:
+There are two limits: the object limit and the entry limit. A size equal to the limit is allowed. The schema owns both numbers. These must hold:
 
-- The entry limit is at least 1024 plus two times the object limit. Then an edit with one change to an object within the object limit is never refused with `edit_too_large`: a set holds at most the old and the new value. Every such object can be deleted. Only `load` can bring in a larger object, from a server with higher limits.
-- An encoded entry is never longer than its size.
-- The limits on counts allow every object within the object limit in one entry, whole. A field costs at least 257, so an object can have up to the object limit divided by 257 fields, also when they came one by one.
-- A limit can go up in a later version, never down.
+- The entry limit is at least 1024 plus two times the object limit. Then an edit with one change is never refused with `edit_too_large`: a set holds at most the old and the new value. So every object can be deleted.
+- The encoding of an entry that this core makes is never longer than its size.
+- The limits on counts never stop an object that is within the object limit.
 
 The size of the entry is looked at after all changes, so a refusal from section 5 always wins, also when it comes from a later change. A core can stop building an entry that is already too large, but it must still check the changes that are left.
-
-An undo is one entry with up to 10,000 changes (U7). #43 gives it its own limit.
 
 ## 7. Answers
 
@@ -286,8 +289,6 @@ An undo is one entry with up to 10,000 changes (U7). #43 gives it its own limit.
 | Saved | Client id, number, position |
 | Refused | Client id, number, reason |
 | Forgotten | Client id, number |
-
-Every answer names its edit by client id and number (T3).
 
 `forgotten` is not a refusal. The edit may be saved. The client no longer waits for that number.
 
@@ -315,7 +316,7 @@ A client that hears `number_reused` has learned nothing about the first edit wit
 
 ## 8. Reading the state
 
-The host can read a full view of the decided or the confirmed copy. The view has no choices in it, so two correct cores give equal views:
+The host can read the decided or the confirmed copy. The view has no choices in it, so two correct cores give equal views:
 
 - the head
 - all objects in byte order of the id: id, type, and all fields in byte order of the name, each with value and writer
@@ -326,13 +327,7 @@ Joining clients, snapshots and followers get only the confirmed copy (R1).
 
 A view of the shown copy has the objects and nothing else, in the same order. Its head, deleted ids and client records are guesses, so they cannot be read.
 
-**Pages.** A view can be too large for one output, so it comes in pages. All pages of one reading, put together in order, are the view. An empty copy has one empty page.
-
-- The parts come in the order of the list above. Every page of the decided or the confirmed copy has the head.
-- The core decides where a page ends, so two correct cores can give different pages, but never different views. An object is never cut. A client record whose settled numbers do not fit comes again on the next page, with the same floor and the numbers that follow.
-- Page 0 always starts a new reading, also while another one goes on. There is only one reading at a time.
-- Every other page must name the same copy and be the one directly after the last page, and that last page must have said that more follows. If not, the fault is `read_interrupted`.
-- Every input other than `read` ends the reading, and so does every fault, whatever the input was. The next page is then `read_interrupted` too, and the reader starts again with page 0.
+This page always means the whole view. The schema says how a large view travels in pages, and which faults belong to that.
 
 ## 9. What must always be true
 
@@ -340,14 +335,14 @@ These follow from the sections above. A test can check them without the model.
 
 - While no group is open, the decided and the confirmed copy are equal.
 - While a group is open, the confirmed copy does not change.
-- The same inputs in the same order give the same outputs and the same views, on every host.
+- The same inputs in the same order give the same answers, entries, faults and views, on every host.
 - Load all entries from position 1 to the confirmed head into a new core. It then has the same head, objects and deleted ids as the confirmed copy. It has no refusals, and all its floors are 1. It has every saved number that the confirmed copy has.
-- `preview` changes nothing that lasts. Take any sequence of inputs, add `preview` steps anywhere, and compare. Every other step gives the same output, and the decided and confirmed views are the same after every step.
-- After any input without a fault that is not a `preview` or a `read`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`. An older preview leaves no trace. A `read` or a fault does not change it.
-- `read` changes no copy and no output of another input, wherever it is added.
+- `preview` changes nothing that lasts. Add `preview` steps anywhere: the answers, the entries, and the views of the decided and the confirmed copy stay the same.
+- `read` changes nothing. Add `read` steps anywhere: the answers, the entries and all three views stay the same.
+- After any input without a fault that is not a `preview` or a `read`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`.
 - An edit is saved at most once.
 - An object id is created at most once.
-- An edit that only deletes one existing object is never refused for its size, as long as that object is within the object limit.
+- An edit that only deletes one existing object is never refused for its size.
 
 ## 10. Examples
 
@@ -396,33 +391,20 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | Step | Input | Output |
 |---|---|---|
 | 1 | `preview`: A2/x sets `card.x` = 5 | Nothing |
-| 2 | `read` page 0 of the shown copy | `card` with `x` = 5 |
-| 3 | `read` page 0 of the shown copy again | `card` with `x` = 5. The first reading did not end the preview |
-| 4 | `read` page 1 of the shown copy | Fault `read_interrupted`, because page 0 said that nothing follows |
-| 5 | `read` a copy of a kind that this core does not know | Fault `unreadable` |
-| 6 | An input of a kind that this core does not know | Fault `unreadable` |
-| 7 | `dropped` with an answer that this core does not know | Fault `unreadable`, and not `no_batch` |
-| 8 | `load` after position 0, with no entries | Fault `wrong_position` |
-| 9 | `load` after position 0, with an entry that is cut short | Fault `wrong_position`, and not `bad_entry` |
-| 10 | `load` after position 1, with an entry that is cut short | Fault `bad_entry`, and not `unreadable` |
-| 11 | `load` after position 1, with an entry of format 2 | Fault `bad_entry` |
-| 12 | `read` page 0 of the shown copy | `card` with `x` = 5. No fault has ended the preview |
-
-**A reading that is interrupted.** The confirmed copy is so large that it needs three pages.
-
-| Step | Input | Output |
-|---|---|---|
-| 1 | `read` page 0, then page 1 of the confirmed copy | Two pages. Both say that more follows |
-| 2 | `preview` with no edits, then `read` page 2 | Nothing, then fault `read_interrupted` |
-| 3 | `read` page 2 again | Fault `read_interrupted` |
-| 4 | `read` page 0, then page 2 | A page, then fault `read_interrupted` |
-| 5 | `read` page 1 | Fault `read_interrupted`, because the fault before it ended the reading |
-| 6 | `read` pages 0, 1 and 2 | Three pages. The last one says that nothing follows |
+| 2 | `read` the shown copy | `card` with `x` = 5 |
+| 3 | `read` the shown copy again | `card` with `x` = 5. Reading does not end the preview |
+| 4 | `read` a copy of a kind that this core does not know | Fault `unreadable` |
+| 5 | An input of a kind that this core does not know | Fault `unreadable` |
+| 6 | `dropped` with an answer that this core does not know | Fault `unreadable`, and not `no_batch` |
+| 7 | `load` after position 0, with no entries | Fault `wrong_position` |
+| 8 | `load` after position 0, with an entry that is cut short | Fault `wrong_position`, and not `bad_entry` |
+| 9 | `load` after position 1, with an entry that is cut short | Fault `bad_entry`, and not `unreadable` |
+| 10 | `load` after position 1, with an entry of format 2 | Fault `bad_entry` |
+| 11 | `read` the shown copy | `card` with `x` = 5. No fault has ended the preview |
 
 ## 11. Not part of this version
 
 - **The host's work.** The core does not know the canvas id, the history id, the fence or the batch id. The rules say what the host does with them.
 - **The floor after a reconnect.** The first message after a reconnect names the oldest open edit (E6), and the floor must then rise (E4). There is no input for this yet. #39 adds it. Until then the core forgets later than it should, which gives no wrong answer.
 - **Runs.** The writer is only an author for now. Undo needs the run as well, and #43 adds it.
-- **The digest.** The host passes it in. The core only compares it.
 - **Later issues.** Parents and order (#30), field types, defaults, limits and permissions (#31), snapshots, forgetting old clients and old deleted ids (E10, P9, #35), stop, holds and undo (S1 to S8, H1 to H8, U1 to U9), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.

@@ -76,7 +76,10 @@ test("two checkouts run side by side, and teardown stops only its own", async ()
   expect(firstPort).not.toBe(secondPort);
   expect(await (await fetch(labAddress(firstPort))).text()).toContain("Blood says 2 + 3 = 5");
   expect((await start(first, "teardown.ts").result).code).toBe(0);
-  await firstLab.result;
+  expect(await firstLab.result).toMatchObject({
+    code: 0,
+    output: expect.stringContaining("The lab is stopped"),
+  });
   expect(await askHealth(firstPort)).toBeUndefined();
   expect(await askHealth(secondPort)).toBe(describeCheckout(second, undefined).id);
   expect(await readFile(join(second, ".sanguine/storage/starts.log"), "utf8")).toMatch(/^.+\n$/u);
@@ -136,6 +139,16 @@ test("a server that crashes leaves no child behind", async () => {
   expect(output).toContain("The lab server did not become ready");
   expect(() => process.kill(child, 0)).toThrow("ESRCH");
 });
+
+test("a server that ends at once is reported at once", async () => {
+  const root = await makeCheckout("process.exit(3);");
+  const began = Date.now();
+  const { code, output } = await start(root, "lab.ts").result;
+
+  expect(code).toBe(1);
+  expect(output).toContain("did not become ready");
+  expect(Date.now() - began).toBeLessThan(10_000);
+}, 40_000);
 
 test("a server that ignores the polite signal is stopped by force", async () => {
   const root = await makeCheckout(`

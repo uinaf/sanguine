@@ -17,15 +17,15 @@ export default defineConfig({
         cache: { input, output: [] },
         dependsOn: setup,
       },
-      test: {
-        command: `${blood} test --engine vm`,
-        cache: { input, output: [] },
-        dependsOn: setup,
-      },
       build: {
         command: `${blood} build placeholder.add --emit cdylib --target wasm32-unknown-unknown -o dist/placeholder.wasm`,
         cache: { input, output: ["dist/**"] },
-        dependsOn: setup,
+        dependsOn: ["check"],
+      },
+      test: {
+        command: `${blood} test --engine vm`,
+        cache: { input, output: [] },
+        dependsOn: ["build"],
       },
     },
   },

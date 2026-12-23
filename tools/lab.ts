@@ -56,7 +56,10 @@ async function requireStopped(checkout: Checkout): Promise<void> {
   await removeRecord(checkout, record);
 }
 
-async function start(checkout: Checkout): Promise<{ child: ChildProcess; record: LabRecord }> {
+async function start(
+  checkout: Checkout,
+  whenEnded: () => void,
+): Promise<{ child: ChildProcess; record: LabRecord }> {
   await mkdir(checkout.storage, { recursive: true });
 
   const child = spawn(process.execPath, [join(checkout.root, "lab/server.ts")], {
@@ -70,6 +73,8 @@ async function start(checkout: Checkout): Promise<{ child: ChildProcess; record:
       SANGUINE_STORAGE: checkout.storage,
     },
   });
+
+  child.once("exit", whenEnded);
 
   if (child.pid === undefined) {
     throw new CouldNotRun("could not start the lab server", {
@@ -125,9 +130,7 @@ await runMain(async () => {
   await requireStopped(checkout);
   await requireFreePort(checkout.port);
 
-  const { child, record } = await start(checkout);
-
-  child.once("exit", () => {
+  const { child, record } = await start(checkout, () => {
     ended.abort();
   });
 
@@ -152,5 +155,13 @@ await runMain(async () => {
     return exit.failed;
   }
 
-  return asked.signal.aborted ? exit.ok : exit.failed;
+  if (asked.signal.aborted || (ready && child.exitCode === 0)) {
+    console.log("The lab is stopped");
+
+    return exit.ok;
+  }
+
+  console.error("The lab server ended by itself");
+
+  return exit.failed;
 });
