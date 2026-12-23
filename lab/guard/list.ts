@@ -54,7 +54,11 @@ export function checkNames(reading: Reading, contract: Contract): Reading {
       };
 }
 
-function describeBreak({ name, what, rules, test, message }: Break): string {
+function describeBreak({ name, what, rules, test, message, expect }: Break): string {
+  if (expect !== undefined) {
+    return `  control    ${what} (${name}): ${expect}`;
+  }
+
   return [
     `  break      ${what} (${name})`,
     `             ${rules.join(", ")} · ${test}`,

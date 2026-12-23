@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 
 import { exit } from "../../../tools/exit.ts";
-import { parseBreak, type Reading } from "../break.ts";
+import { parseBreak, readFolder, type Reading } from "../break.ts";
 import { checkNames, describePromises, readContract } from "../list.ts";
 import { promises } from "../promises.ts";
 import { run } from "../run.ts";
@@ -134,4 +134,14 @@ test("every promise has one id, and every planned break has one name and a real 
 
 test("a promise without a written break is listed as not built", () => {
   expect(describePromises([], contract)).toContain("NOT BUILT  Confirm before storing · R2 · #21");
+});
+
+test("the controls are listed as the proof of the guard", async () => {
+  const readings = await readFolder(join(import.meta.dirname, "../controls"));
+  const controls = readings.flatMap((each) => (each.tag === "read" ? [each.planted] : []));
+  const list = describePromises(controls, contract);
+
+  expect(controls).toHaveLength(readings.length);
+  expect(list).toContain("(nothing-catches-it): survived");
+  expect(list.slice(list.indexOf("(the-guard-works)"))).not.toContain("NOT BUILT");
 });

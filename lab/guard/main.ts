@@ -164,10 +164,8 @@ await runMain(async () => {
     console.log(`COULD NOT RUN  ${name}: ${why}`);
   }
 
-  const real = breaks.filter((each) => each.expect === undefined);
-
   if (values.list) {
-    console.log(describePromises(real, await readContract(source)));
+    console.log(describePromises(breaks, await readContract(source)));
 
     return unreadable.length > 0 ? exit.couldNotRun : exit.ok;
   }
@@ -197,7 +195,7 @@ await runMain(async () => {
 
   if (positionals.length === 0) {
     console.log(
-      `${countNotBuilt(real)} of ${promises.length} promises still miss a break. See them with: pnpm guard --list`,
+      `${countNotBuilt(breaks)} of ${promises.length} promises still miss a break. See them with: pnpm guard --list`,
     );
   }
 
