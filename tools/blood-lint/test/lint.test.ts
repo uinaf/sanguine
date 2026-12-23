@@ -138,7 +138,11 @@ test("the message for a copy of a copy names the first original", () => {
 
 test.each([
   ["let p = all[0]\n    let c = p.items\n    c.push(1)", "`all[0].items`", "`all[0].items`"],
-  ["let p = all[0]\n    let all: Vec<Bag> = []\n    let c = p\n    c.at = 1", "`p`", "`p`"],
+  [
+    "let p = all[0]\n    let all: Vec<Bag> = []\n    let c = p\n    c.at = 1",
+    "`all[0]`",
+    "the original",
+  ],
   ["let c = all[0]\n    let all: Vec<Bag> = []\n    c.at = 1", "`all[0]`", "the original"],
 ])("names the right original for %j", (body, source, advice) => {
   const { findings } = check(

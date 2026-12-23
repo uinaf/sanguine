@@ -148,17 +148,15 @@ export function copiesIn(value: Node, scope: Scope): Array<Source> {
     const node = (leaf.node.kind === "Move" ? kid(leaf.node, "value") : undefined) ?? leaf.node;
     const root = rootOf(node);
     const binding = root.kind === "Path" ? find(leaf.scope, root.text) : undefined;
-    const itself = { node, steps: [], root: binding };
 
     if (binding?.origin === "copy") {
-      return binding.copies.map((source) =>
-        canName(source, leaf.scope)
-          ? { ...source, steps: [...source.steps, { ...node, lo: root.hi }] }
-          : itself,
-      );
+      return binding.copies.map((source) => ({
+        ...source,
+        steps: [...source.steps, { ...node, lo: root.hi }],
+      }));
     }
 
-    return isNew(leaf, scope) ? [] : [itself];
+    return isNew(leaf, scope) ? [] : [{ node, steps: [], root: binding }];
   });
 }
 
