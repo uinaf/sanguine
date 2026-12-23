@@ -1,0 +1,17 @@
+Break: A tab that loads the log again shows what it has so far
+Promise: same-canvas
+Rule: E9
+Test: packages/client/test/client.test.ts > a tab that loads again keeps its picture until the new one is complete
+Message: the picture before the log: expected {} to deeply equal
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -198,7 +198,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+     if (
+       next !== undefined &&
+       connection?.state === "live" &&
+-      next.position >= Math.max(next.goal, connection.newest)
++      next.position >= 0
+     ) {
+       shown = next;
+       next = undefined;
