@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 
 import { ask, type Core } from "../src/core.ts";
 import {
+  brief,
   bytesOf,
   create,
   created,
@@ -11,7 +12,9 @@ import {
   edit,
   entry,
   fieldSet,
+  idsOf,
   load,
+  measure,
   newCore,
   object,
   preview,
@@ -76,6 +79,7 @@ test.for<[string, Entry]>([
   const good = entry("C1/z", "bot", [created("other")]);
 
   expect(tell(core, load(1, bytesOf(good), bytesOf(wrong)))).toBe("fault badEntry");
+  expect(idsOf(view(core, "confirmed").whole)).toEqual(["card"]);
   expect(view(core, "confirmed").whole).toEqual(before);
   expect(tell(core, load(1, bytesOf(good)))).toBe("nothing");
 });
@@ -170,6 +174,7 @@ test("a preview shows open edits and changes nothing that lasts", async () => {
 
   tell(core, guess);
   expect(shown(core)).toEqual({ card: { a: null, b: 2 }, new: {} });
+  expect(idsOf(view(core, "decided").whole)).toEqual(["card"]);
   expect(view(core, "confirmed").whole).toEqual(before);
   expect(view(core, "decided").whole).toEqual(before);
   tell(core, preview(edit("A2/x", "ann", [remove("card")])));
@@ -264,6 +269,12 @@ async function withManyPages(): Promise<{ core: Core; ids: Array<string>; gone: 
 
 test("a large copy comes in pages, whole and in order", async () => {
   const { core, ids, gone } = await withManyPages();
+
+  expect(
+    measure(core, "confirmed").filter((page) => page !== "fits"),
+    "the pages above the limit",
+  ).toEqual([]);
+
   const { pages, whole } = view(core, "confirmed");
 
   expect(pages).toBeGreaterThan(4);
@@ -271,9 +282,15 @@ test("a large copy comes in pages, whole and in order", async () => {
   expect(whole.objects.map(({ id }) => id)).toEqual(ids);
   expect(whole.deletedIds).toEqual(gone);
   expect(whole.clients.map(({ clientId }) => clientId)).toEqual(["A", "B", "C"]);
-  expect(whole.clients[2]?.settled.map(({ number }) => number)).toEqual(
-    Array.from({ length: 100_000 }, (_, index) => index + 1),
-  );
+
+  const settled = new Set(whole.clients[2]?.settled.map(({ number }) => number));
+  const numbers = Array.from({ length: 100_000 }, (_, index) => index + 1);
+
+  expect(
+    numbers.filter((number) => !settled.has(number)),
+    "the numbers that no page has",
+  ).toEqual([]);
+  expect(whole.clients[2]?.settled.map(({ number }) => number)).toEqual(numbers);
   expect(Object.keys(shown(core))).toEqual(ids);
 
   const interrupted = "fault readInterrupted";
@@ -283,19 +300,19 @@ test("a large copy comes in pages, whole and in order", async () => {
   };
 
   start();
-  expect(tell(core, read("confirmed", 2))).toBe(interrupted);
-  expect(tell(core, read("confirmed", 1))).toBe(interrupted);
+  expect(brief(core, read("confirmed", 2))).toBe(interrupted);
+  expect(brief(core, read("confirmed", 1))).toBe(interrupted);
   start();
-  expect(tell(core, read("decided", 1))).toBe(interrupted);
+  expect(brief(core, read("decided", 1))).toBe(interrupted);
   start();
-  expect(tell(core, stored(1))).toBe("fault noBatch");
-  expect(tell(core, read("confirmed", 1))).toBe(interrupted);
+  expect(brief(core, stored(1))).toBe("fault noBatch");
+  expect(brief(core, read("confirmed", 1))).toBe(interrupted);
   start();
   start();
   expect(ask(core, read("confirmed", 1)).case).toBe("view");
-  expect(tell(core, read("confirmed", 1))).toBe(interrupted);
+  expect(brief(core, read("confirmed", 1))).toBe(interrupted);
   view(core, "confirmed");
-  expect(tell(core, read("confirmed", pages))).toBe(interrupted);
+  expect(brief(core, read("confirmed", pages))).toBe(interrupted);
 }, 60_000);
 
 test("an empty copy has one empty page", async () => {

@@ -2,6 +2,7 @@ import { type Change, maxSize } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import {
+  brief,
   bytesOf,
   create,
   created,
@@ -60,6 +61,21 @@ test("an object may be as large as the limit, and no larger", async () => {
       "A6 saved at 3",
     ],
   });
+});
+
+test("a field that is added later counts with its name", async () => {
+  const core = await newCore();
+  const name = "n".repeat(64);
+  const rest = maxSize.canvasObject - 264 - 3 * 257 - 3 * longest - 256 - name.length;
+  const { a, b, c } = fields(0);
+
+  tell(core, load(0, bytesOf(entry("S1/s", "ann", [created("card", { a, b, c })]))));
+  expect(brief(core, decide(edit("A1/x", "ann", [set("card", name, text(rest + 1))])))).toBe(
+    "A1 refused objectTooLarge",
+  );
+  expect(brief(core, decide(edit("A2/x", "ann", [set("card", name, text(rest))])))).toBe(
+    "1 to store after 1",
+  );
 });
 
 test("the size of a text is its number of bytes", async () => {
