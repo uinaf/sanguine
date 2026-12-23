@@ -164,9 +164,10 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
         schema.wire.ReadRefused { .. } => fail Failed { fault: .Unreadable }
     }
     if input.has_unknown() { fail Failed { fault: .Unreadable } }
-    match input.kind {
+    let schema.v1.CoreInput { kind, .. } = move input
+    match kind {
         .Load(asked) => c.load(asked)?
-        .Decide(asked) => c.decide(asked.clone())?
+        .Decide(asked) => c.decide(move asked)?
         .Stored(asked) => c.stored(asked.head)?
         .Dropped(asked) => {
             let always: Option<schema.v1.RefusalReason> = match asked.reason {

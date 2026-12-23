@@ -21,7 +21,7 @@ export default defineConfig({
       build: {
         command: [
           `${blood} build placeholder.add ${wasm} -o dist/placeholder.wasm`,
-          `${blood} build wasm.root ${wasm} -o dist/core.wasm`,
+          `${blood} build wasm.open ${wasm} -o dist/core.wasm`,
         ],
         cache: { input, output: ["dist/**"] },
         dependsOn: ["check"],

@@ -10,6 +10,7 @@ const alignment = 16;
 
 const Exports = object({
   memory: instance(WebAssembly.Memory),
+  __wasm_call_ctors: callable(),
   blood_alloc: callable(),
   blood_free: callable(),
   sanguine_open: callable(),
@@ -30,6 +31,9 @@ export class CoreTrapped extends Error {
 /** One instance holds one canvas. `module` is `blood/dist/core.wasm`, compiled by the host. */
 export async function openCore(module: WebAssembly.Module): Promise<Core> {
   const core = parse(Exports, { ...(await WebAssembly.instantiate(module, {})).exports });
+
+  core.__wasm_call_ctors();
+
   const canvas = parse(bigint(), core.sanguine_open());
 
   const withBuffer = <T>(size: number, work: (at: number) => T): T => {

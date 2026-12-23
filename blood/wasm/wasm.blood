@@ -33,6 +33,3 @@ pub fn output(handle: u64, mut out: [u8]) {
     assert out.len() == output.len()
     for index in 0..output.len() { out[index] = output[index] }
 }
-
-@export("sanguine_root")
-pub fn root() -> u32 { 0 }
