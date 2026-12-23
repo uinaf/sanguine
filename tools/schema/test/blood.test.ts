@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import protobuf from "protobufjs";
 import * as v1 from "../../../proto/gen/v1.ts";
 import { readSchema } from "../src/model.ts";
@@ -10,7 +11,7 @@ import { fullEntries } from "./entries.ts";
 import { below, pick, type Random, seeded } from "./random.ts";
 import { roots } from "./roots.ts";
 import { spoiledMessage } from "./spoil.ts";
-import { makeMessage, messageOf } from "./values.ts";
+import { makeMessage, messageOf, places } from "./values.ts";
 
 const source = readFileSync(
   resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"),
@@ -27,6 +28,17 @@ const rootOf = (name: string) => {
   assert.ok(root !== undefined);
 
   return root;
+};
+
+const short = (answer: Answer): string =>
+  answer.kind === "value"
+    ? `${Buffer.from(answer.bytes).toString("hex").slice(0, 200)} ${answer.about.slice(0, 200)}`
+    : JSON.stringify(answer);
+
+/** The message stays short, because a full comparison of two large values takes all memory. */
+const same = (blood: Answer, typescript: Answer, what: string): void => {
+  if (isDeepStrictEqual(blood, typescript)) return;
+  assert.fail(`${what}\n  Blood:      ${short(blood)}\n  TypeScript: ${short(typescript)}`);
 };
 
 const written = (result: v1.Encoded, about: string): Answer =>
@@ -48,7 +60,7 @@ const compare = (name: string, data: Uint8Array): Answer => {
   const answer = blood.recode(name, data);
   const wanted = expected(name, data);
   const shown = data.length > 200 ? `${data.length} bytes` : Buffer.from(data).toString("hex");
-  assert.deepEqual(answer, wanted, `Blood and TypeScript differ on ${name} ${shown}`);
+  same(answer, wanted, `${name} ${shown}`);
 
   return answer;
 };
@@ -99,13 +111,25 @@ for (const [name, root] of roots) {
     }
   });
 
-  test(`${name}: Blood keeps what a newer peer added`, () => {
+  test(`${name}: Blood keeps what a newer peer added and finds it in the same places`, (context) => {
     const random = seeded(seed + 1);
+    const seen = new Map<string, number>();
 
-    for (let round = 0; round < 200 * scale; round += 1) {
-      const answer = compare(name, Uint8Array.of(...make(random), ...newerField(random)));
-      assert.ok(answer.kind === "value" && answer.about.startsWith("u"));
+    for (let round = 0; round < 1_000 * scale; round += 1) {
+      const { value } = makeMessage(schema, message, random);
+      const all = places(schema, message, value);
+      const place = all[below(random, all.length)];
+      assert.ok(place !== undefined);
+      place["unknown"] = newerField(random);
+      const newer = root.encode(value);
+      assert.ok(newer.ok);
+      const answer = compare(name, newer.bytes);
+      assert.ok(answer.kind === "value");
+      const found = answer.about.slice(0, 2);
+      seen.set(found, (seen.get(found) ?? 0) + 1);
     }
+
+    context.diagnostic(`${name} unknown ${JSON.stringify(Object.fromEntries(seen))}`);
   });
 
   test(`${name}: Blood refuses damaged bytes for the same reason at the same place`, (context) => {
@@ -129,7 +153,7 @@ for (const [name, root] of roots) {
     for (let round = 0; round < 1_000 * scale; round += 1) {
       const value = spoiledMessage(schema, message, random);
       const answer = blood.encode(name, packed(schema, message, value));
-      assert.deepEqual(answer, written(root.encode(value), ""), `round ${round} of ${name}`);
+      same(answer, written(root.encode(value), ""), `${name} in round ${round}`);
       const kind = answer.kind === "value" ? "value" : answer.reason;
       seen.set(kind, (seen.get(kind) ?? 0) + 1);
     }
@@ -145,11 +169,7 @@ for (const [what, entry] of fullEntries) {
     assert.ok(data.ok);
     assert.equal(compare("Entry", data.bytes).kind, "value");
     const message = messageOf(schema, "Entry");
-    assert.deepEqual(blood.encode("Entry", packed(schema, message, entry)), {
-      kind: "value",
-      bytes: data.bytes,
-      about: "",
-    });
+    same(blood.encode("Entry", packed(schema, message, entry)), written(data, ""), what);
   });
 }
 

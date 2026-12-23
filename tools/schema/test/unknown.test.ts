@@ -8,7 +8,7 @@ import { type FieldType, type Message, readSchema } from "../src/model.ts";
 import { camel } from "../src/names.ts";
 import { below, seeded } from "./random.ts";
 import { roots } from "./roots.ts";
-import { makeMessage, messageOf, type Plain } from "./values.ts";
+import { makeMessage, messageOf, places, type Plain } from "./values.ts";
 
 const schema = readSchema(
   readFileSync(resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"), "utf8"),
@@ -179,25 +179,6 @@ const expected = (message: Message, value: Plain, onlyKinds: boolean): boolean =
   );
 };
 
-const places = (message: Message, value: Plain): readonly Plain[] => [
-  value,
-  ...slotsOf(message).flatMap((slot) => {
-    const chosen = slot.kind === "oneof" ? (value[camel(slot.oneof.name)] as Plain) : undefined;
-    const field =
-      slot.kind === "oneof"
-        ? slot.members.find(({ name }) => camel(name) === chosen?.["case"])
-        : slot.field;
-
-    if (field?.type.kind !== "message") return [];
-
-    const child = messageOf(schema, field.type.name);
-    const found = chosen === undefined ? value[camel(field.name)] : chosen["value"];
-    const items = field.maxCount === undefined ? [found] : (found as readonly unknown[]);
-
-    return items.flatMap((item) => (item === undefined ? [] : places(child, item as Plain)));
-  }),
-];
-
 for (const [name, { recode, encode }] of roots) {
   test(`${name}: unknown parts are found wherever they are`, () => {
     const random = seeded(26);
@@ -208,7 +189,7 @@ for (const [name, { recode, encode }] of roots) {
       const { value } = makeMessage(schema, message, random);
 
       if (random() < 0.5) {
-        const all = places(message, value);
+        const all = places(schema, message, value);
         const place = all[below(random, all.length)];
         assert.ok(place !== undefined);
         place["unknown"] = newField;
