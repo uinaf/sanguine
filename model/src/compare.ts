@@ -1,56 +1,63 @@
-import type { Input, OpenCore } from "./messages.ts"
-import { openModel } from "./model.ts"
-import type { Model } from "./model.ts"
-import { Run } from "./run.ts"
-import type { Op, Seen } from "./run.ts"
-import { findDifference } from "./values.ts"
+import type { OpenCore } from "./core.ts";
+import { openModel } from "./model.ts";
+import type { State } from "./model.ts";
+import { Run } from "./run.ts";
+import type { Op, Seen, Sent } from "./run.ts";
+import { findDifference } from "./values.ts";
 
-export type Failure = {
-  readonly step: number
-  readonly where: string
-  readonly expected: unknown
-  readonly got: unknown
+export interface Failure {
+  /** Index of the op that failed. */
+  readonly step: number;
+  readonly where: string;
+  readonly expected: unknown;
+  readonly got: unknown;
 }
 
-export type Watch = (model: Model, op: Op, input: Input, step: () => Seen) => Seen
+/** Told about each step of the model, never about the core. */
+export interface Watcher {
+  readonly restarted: (op: Op, before: Run<ReturnType<typeof openModel>>) => void;
+  readonly stepped: (op: Op, sent: Sent, before: State, seen: Seen) => void;
+}
 
-const justStep: Watch = (_model, _op, _input, step) => step()
-
-export function compare(
+export const compare = (
   open: OpenCore,
   ops: readonly Op[],
-  watch: Watch = justStep,
-): Failure | null {
-  const model = new Run(openModel)
-  const core = new Run(open)
+  watcher?: Watcher,
+): Failure | null => {
+  const model = new Run(openModel);
+  let core: Run<ReturnType<OpenCore>> | null = null;
 
   for (const [step, op] of ops.entries()) {
-    const work = model.plan(op)
-    if (work.fresh) {
-      model.restart()
-      const stopped = whenStopped(step, () => core.restart())
-      if (stopped) return stopped
-    }
-    for (const input of work.inputs) {
-      const expected = watch(model.core, op, input, () => model.look(model.send(input)))
-      let got: Seen | null = null
-      const stopped = whenStopped(step, () => {
-        got = core.look(core.send(input))
-      })
-      if (stopped) return stopped
-      const found = findDifference(expected, got)
-      if (found) return { step, where: found.path, expected: found.model, got: found.core }
-    }
-  }
-  return null
-}
+    const check = (expected: Seen, got: () => Seen): Failure | null => {
+      try {
+        const found = findDifference(expected, got());
+        return found && { step, where: found.path, expected: found.model, got: found.core };
+      } catch (error) {
+        return stopped(step, error);
+      }
+    };
 
-function whenStopped(step: number, work: () => void): Failure | null {
-  try {
-    work()
-    return null
-  } catch (error) {
-    const got = error instanceof Error ? error.message : String(error)
-    return { step, where: "the core stopped", expected: "an output", got }
+    const work = model.plan(op);
+    if (work.fresh) {
+      watcher?.restarted(op, model);
+      const failure = check(model.restart(), () => (core ??= new Run(open)).restart());
+      if (failure) return failure;
+    }
+    for (const sent of work.inputs) {
+      const before = model.core.state();
+      const expected = model.send(sent);
+      watcher?.stepped(op, sent, before, expected);
+      const failure = check(expected, () => (core ??= new Run(open)).send(sent));
+      if (failure) return failure;
+    }
   }
-}
+
+  return null;
+};
+
+export const stopped = (step: number, error: unknown): Failure => ({
+  step,
+  where: "the core stopped",
+  expected: "an output",
+  got: error instanceof Error ? error.message : String(error),
+});

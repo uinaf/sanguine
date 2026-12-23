@@ -16,21 +16,22 @@ export interface Core {
 
 export type OpenCore = () => Core;
 
-export interface Line {
-  readonly bytes: Uint8Array;
-  readonly entry: Entry;
-}
-
-export interface Lines {
+export interface Entries {
   readonly after: number;
-  readonly lines: readonly Line[];
+  readonly entries: readonly Entry[];
 }
 
 export interface Output {
-  readonly toStore: Lines | null;
+  readonly toStore: Entries | null;
   readonly answers: readonly Answer[];
-  readonly toSend: Lines | null;
+  readonly toSend: Entries | null;
   readonly fault: Fault | null;
+}
+
+/** Two correct cores can encode an entry in two ways, so its bytes are not part of the output. */
+export interface Reply {
+  readonly output: Output;
+  readonly entries: readonly Uint8Array[];
 }
 
 export const encodeInput = (kind: CoreInputKind): Uint8Array => {
@@ -48,25 +49,23 @@ const ask = (core: Core, input: Uint8Array): CoreOutputKind => {
 
 export const quiet: Output = { toStore: null, answers: [], toSend: null, fault: null };
 
-export const send = (core: Core, input: Uint8Array): Output => {
+export const send = (core: Core, input: Uint8Array): Reply => {
   const output = ask(core, input);
   switch (output.case) {
     case "done":
-      return quiet;
+      return { output: quiet, entries: [] };
     case "toStore": {
       const { expectedHead, entries } = output.value;
-      return { ...quiet, toStore: linesOf(expectedHead, entries) };
+      return { output: { ...quiet, toStore: readEntries(expectedHead, entries) }, entries };
     }
     case "released": {
       const { answers, toSend } = output.value;
-      return {
-        ...quiet,
-        answers,
-        toSend: toSend ? linesOf(toSend.after, toSend.entries) : null,
-      };
+      const entries = toSend?.entries ?? [];
+      const sent = toSend && readEntries(toSend.after, entries);
+      return { output: { ...quiet, answers, toSend: sent ?? null }, entries };
     }
     case "fault":
-      return { ...quiet, fault: output.value };
+      return { output: { ...quiet, fault: output.value }, entries: [] };
     case "view":
     case "shown":
     case "unknown":
@@ -74,11 +73,11 @@ export const send = (core: Core, input: Uint8Array): Output => {
   }
 };
 
-const linesOf = (after: number, entries: readonly Uint8Array[]): Lines => ({
+const readEntries = (after: number, entries: readonly Uint8Array[]): Entries => ({
   after,
-  lines: entries.map((bytes) => {
+  entries: entries.map((bytes) => {
     const entry = decodeEntry(bytes);
-    if (entry.ok) return { bytes, entry: entry.value };
+    if (entry.ok) return entry.value;
     throw new Error(`an entry is not a message: ${entry.refusal.reason} at ${entry.refusal.at}`);
   }),
 });
