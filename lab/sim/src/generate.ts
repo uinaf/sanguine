@@ -122,7 +122,7 @@ export function newStory(seed: number, servers: number): Story {
           ? "create"
           : pick(
               ...(["create", "create", "move", "move", "move", "move", "move", "move"] as const),
-              ...(["delete", "create and delete", "nothing", chance(20) ? "trap" : "move"] as const),
+              ...(["delete", "create and delete", "nothing", "set a field twice", chance(20) ? "trap" : "move"] as const),
             ),
       card: id <= 2 ? id : between(1, 5),
     });

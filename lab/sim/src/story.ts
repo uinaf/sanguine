@@ -22,7 +22,15 @@ import { CouldNotRun } from "../../../tools/exit.ts";
 const whole = pipe(number(), integer(), minValue(0), maxValue(2 ** 32));
 const place = pipe(number(), integer(), minValue(1), maxValue(9));
 
-export const acts = ["create", "move", "delete", "create and delete", "nothing", "trap"] as const;
+export const acts = [
+  "create",
+  "move",
+  "delete",
+  "create and delete",
+  "nothing",
+  "set a field twice",
+  "trap",
+] as const;
 export const cuts = ["clean", "late", "half-open"] as const;
 export const tampers = ["drop", "double", "swap"] as const;
 
@@ -181,7 +189,7 @@ const seconds = (ms: number): string => `${ms / 1000} s`;
 export function inWords(step: Step): string {
   switch (step.do) {
     case "edit":
-      return `${nameOf(step.tab)} makes edit ${step.id}: ${step.act}${step.act === "nothing" ? "" : ` card ${step.card}`}`;
+      return `${nameOf(step.tab)} makes edit ${step.id}: ${step.act}${step.act === "nothing" ? "" : `, card ${step.card}`}`;
     case "cut":
       return {
         clean: `${nameOf(step.tab)}'s connection is cut, and both sides notice`,

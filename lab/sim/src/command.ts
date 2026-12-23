@@ -154,7 +154,7 @@ async function playStories(options: Options, values: Values): Promise<number> {
     }
   }
 
-  const gaps = found.length > 0 || values.partial ? [] : findGaps(counts, plan.servers);
+  const gaps = found.length > 0 || values.partial || plan.servers > 1 ? [] : findGaps(counts, plan.stories);
 
   const code = codeOf(found.map(({ trouble }) => trouble));
   const whole = code === exitCodes.kept && gaps.length > 0 ? exitCodes.incomplete : code;

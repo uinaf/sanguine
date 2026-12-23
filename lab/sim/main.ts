@@ -1,4 +1,4 @@
-import { parseArgs } from "node:util";
+import { parseArgs, type ParseArgsConfig } from "node:util";
 import { Worker } from "node:worker_threads";
 
 import { CouldNotRun, runMain } from "../../tools/exit.ts";
@@ -49,10 +49,10 @@ const options = {
   trace: { type: "boolean", default: false },
   known: { type: "boolean", default: false },
   breaks: { type: "boolean", default: false },
-  break: { type: "string", multiple: true, default: [] },
+  break: { type: "string", multiple: true },
   core: { type: "string" },
   help: { type: "boolean", default: false },
-} as const;
+} satisfies ParseArgsConfig["options"];
 
 function readOptions() {
   try {
@@ -70,12 +70,19 @@ function watch(values: ReturnType<typeof readOptions>, patienceMs: number): Prom
     let story: unknown;
     let heardAt = performance.now();
 
+    let isOver = false;
+
     const end = (code: number) => {
+      isOver = true;
       clearInterval(timer);
       resolve(code);
     };
 
     const giveUp = (seen: string) => {
+      if (isOver) {
+        return;
+      }
+
       const trouble: Trouble = { tag: "timed out", seen };
       const token = isStory(story) ? toToken(story) : "";
 

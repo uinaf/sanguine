@@ -6,13 +6,13 @@ import { CouldNotRun } from "../../../tools/exit.ts";
 import { plant } from "./plant.ts";
 import { exitCodes } from "./verdict.ts";
 
-export const Values = object({
+const Values = object({
   ...{ stories: string(), from: string(), servers: string() },
   ...{ real: boolean(), all: boolean(), quick: boolean(), partial: boolean() },
   ...{ counts: boolean(), json: boolean(), trace: boolean() },
   ...{ known: boolean(), breaks: boolean() },
   ...{ replay: optional(string()), core: optional(string()) },
-  break: array(string()),
+  break: optional(array(string()), []),
 });
 
 async function work(): Promise<number> {

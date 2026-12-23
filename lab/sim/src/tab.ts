@@ -70,6 +70,15 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
       return [set(objectId, "mark", mark), remove];
     case "create and delete":
       return [create, remove];
+    case "set a field twice":
+      return [
+        {
+          kind: {
+            case: "create",
+            value: { objectId, type: "card", fields: [field("mark", mark), field("mark", mark)] },
+          },
+        },
+      ];
     case "trap":
       return [set(objectId, "mark", mark), set(objectId, poison, mark)];
     case "nothing":
@@ -291,6 +300,7 @@ export function newTab(number: number, room: Room): Tab {
       const me = process;
       const changes = changesOf(act, card, id);
 
+      stage.saw(`asked to ${act}`);
       judge.asks(number, id, changes);
       now.change(changes).then(
         (given) => {
