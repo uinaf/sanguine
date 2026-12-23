@@ -9,6 +9,7 @@ import {
 } from "@sanguine.build/proto/v1";
 import { chromium, type Page } from "playwright";
 import { object, parse, string } from "valibot";
+import { expect } from "vite-plus/test";
 
 import { wordsOf } from "../../packages/room/test/harness.ts";
 import { type Lab, later, newLab, storedIn } from "./lab.ts";
@@ -22,7 +23,7 @@ const Sight = object({ card: string(), status: string() });
 type Sight = { card: string; status: string };
 
 export type Person = {
-  /** Waits until the person sees this. Fails at once when a tab says "Saved" too early. */
+  /** Waits until the person sees this, up to a deadline. A "Saved" that is too early ends it. */
   sees: (wanted: Partial<Sight>) => Promise<void>;
   drags: (right: number, down: number) => Promise<void>;
 };
@@ -119,7 +120,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   const wire: Array<string> = [];
   const lookers = new Set<() => void>();
   const sights = new Map<string, Sight>();
-  let lie: string | undefined;
+  let lie: { who: string; card: string; stored: string } | undefined;
 
   const note = (list: Array<string>, line: string) => {
     list.push(`${String(Math.round(performance.now() - started)).padStart(6)} ms  ${line}`);
@@ -133,8 +134,8 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       const stored = storedPlace(storedIn(lab));
 
       if (stored !== sight.card) {
-        lie ??= `${who} saw "Saved" with the card at ${sight.card}, but the file has it at ${stored}`;
-        note(seen, `TOO EARLY: ${lie}`);
+        lie ??= { who, card: sight.card, stored };
+        note(seen, `TOO EARLY: ${who} sees "Saved", but the file has the card at ${stored}`);
       }
     }
 
@@ -143,41 +144,36 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     }
   }
 
-  function sees(who: string, wanted: Partial<Sight>): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const end = (how: () => void) => {
-        clearTimeout(timer);
-        lookers.delete(looker);
-        how();
-      };
+  const seenBy = (who: string): Sight => sights.get(who) ?? { card: "nowhere", status: "nothing" };
 
-      const looker = () => {
-        const { card, status } = sights.get(who) ?? { card: "nowhere", status: "nothing" };
+  const isSeen = (who: string, { card, status }: Partial<Sight>): boolean => {
+    const sight = seenBy(who);
 
-        if (lie !== undefined) {
-          const problem = lie;
+    return (card ?? sight.card) === sight.card && (status ?? sight.status) === sight.status;
+  };
 
-          end(() => {
-            reject(new Error(problem));
-          });
-        } else if ((wanted.card ?? card) === card && (wanted.status ?? status) === status) {
-          end(resolve);
-        }
-      };
+  async function sees(who: string, wanted: Partial<Sight>): Promise<void> {
+    const looked = Promise.withResolvers<void>();
 
-      const timer = setTimeout(() => {
-        end(() => {
-          reject(
-            new Error(
-              `${who} waited for ${JSON.stringify(wanted)}, but saw ${JSON.stringify(sights.get(who))}`,
-            ),
-          );
-        });
-      }, deadlineMs);
+    const looker = () => {
+      if (lie !== undefined || isSeen(who, wanted)) {
+        looked.resolve();
+      }
+    };
 
-      lookers.add(looker);
-      looker();
-    });
+    const deadline = setTimeout(looked.resolve, deadlineMs);
+
+    lookers.add(looker);
+    looker();
+    await looked.promise;
+    clearTimeout(deadline);
+    lookers.delete(looker);
+
+    if (lie !== undefined) {
+      expect(lie.stored, `${lie.who} sees "Saved", so the file has the card`).toBe(lie.card);
+    }
+
+    expect(seenBy(who), `what ${who} sees`).toEqual({ ...seenBy(who), ...wanted });
   }
 
   async function opensTab(who: string): Promise<Person> {
@@ -246,8 +242,12 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     const problem = Error.isError(error) ? error.message : String(error);
     const kept = await keepEvidence().catch((failure: unknown) => `nowhere: ${String(failure)}`);
 
-    throw new Error(`${problem}\nWhat the tabs saw, sent and stored is in ${kept}`, {
-      cause: error,
-    });
+    const text = `${problem}\nWhat the tabs saw, sent and stored is in ${kept}`;
+
+    if (Error.isError(error) && error.name === "AssertionError") {
+      expect.fail(text);
+    }
+
+    throw new Error(text, { cause: error });
   }
 }
