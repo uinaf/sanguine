@@ -28,7 +28,7 @@ const docs = (comment: string | undefined, indent = ""): string =>
         .map((line) => `${indent}/// ${line}\n`)
         .join("");
 
-const typeName = (type: FieldType): string => {
+export const typeName = (type: FieldType, namespace = ""): string => {
   switch (type.kind) {
     case "flag":
       return "bool";
@@ -42,11 +42,11 @@ const typeName = (type: FieldType): string => {
       return "Vec<u8>";
     case "enum":
     case "message":
-      return type.name;
+      return `${namespace}${type.name}`;
   }
 };
 
-const isOptional = ({ type, maxCount }: Field): boolean =>
+export const isOptional = ({ type, maxCount }: Field): boolean =>
   maxCount === undefined && type.kind === "message" && !type.required;
 
 const fieldTypeName = (field: Field): string => {
