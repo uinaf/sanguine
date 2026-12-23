@@ -1,0 +1,170 @@
+# Rules for saving, people, agents and text
+
+These rules are binding for the core, the server and the clients. Code, tests and issues name them by number.
+
+Every rule needs a test that has failed with the rule removed. Changing a rule needs a model run that passes and a second reviewer.
+
+## 1. Journal
+
+```ts
+interface Journal {
+  claim(canvas: string): Promise<{ history: string; fence: number; head: number }>
+  commit(batch: Batch): Promise<Answer>
+  read(canvas: string, history: string, after: number): Promise<Entries | { tag: "starts_at"; position: number } | { tag: "restored"; history: string }>
+
+  // Modelled in issue #35 before they are written.
+  renew(owner: Owner): Promise<"held" | "lost">
+  saveSnapshot(owner: Owner, position: number, parts: Uint8Array[]): Promise<"stored" | "fenced">
+  cut(owner: Owner, below: number): Promise<"cut" | "fenced">
+}
+
+type Owner = { canvas: string; history: string; fence: number }
+type Entries = { tag: "entries"; entries: { position: number; entry: Uint8Array }[] }
+
+type Batch = Owner & {
+  expectedHead: number
+  batchId: string
+  entries: Uint8Array[]
+}
+
+type Answer =
+  | { tag: "stored"; head: number }
+  | { tag: "fenced"; fence: number }
+  | { tag: "conflict"; head: number }
+  | { tag: "failed"; reason: "unavailable" | "too_large" }
+  | { tag: "unknown" }
+```
+
+`commit` does this in one transaction, in this order:
+
+1. Lock the canvas row.
+2. If the history id is not the current one, or the fence is not the newest, answer `fenced`.
+3. If the last stored batch is this one, answer `stored`.
+4. If the head is not `expectedHead`, answer `conflict`.
+5. Store all entries, the new head and the batch id. Extend the claim. Flush to disk. Answer `stored`.
+
+| Answer | What the server does |
+|---|---|
+| `stored` | Confirms the edits and sends them out |
+| `fenced`, `conflict` | Steps down and tells clients to reconnect. Refuses nothing, because the batch may be stored |
+| `failed` | Sends the same batch again. Refuses only when every attempt answered `failed` |
+| `unknown` | Sends the same batch again. Every timeout is `unknown` |
+
+- J1. One open batch per canvas. Decide the next one only after an answer.
+- J2. A batch id is new for each decision and the same for each resend.
+- J3. Checking first and writing later is not allowed.
+- J4. `read` returns every entry in order, without gaps, from the primary database. It reads history and the hot log as one. When the first position it was asked for no longer exists, it answers `starts_at`. On Cloudflare, an old instance can still read old data without an error, so only an instance that has just passed the check in O6 may read for someone else.
+- J5. Not finding a batch in the log proves nothing. It can still land.
+- J6. An adapter refuses to start when the database may confirm before the disk has the data. Postgres with `synchronous_commit = off` lost 5,082 saved batches in the test. SQLite below `synchronous = FULL` is refused too.
+- J7. The journal has no access version. Stop, removal and undo are log entries, so the head check covers them. **The permission race and all fault runs must pass with this contract.**
+
+## 2. Ownership
+
+- O1. Claim first, read second.
+- O2. A claim lasts 5 seconds, on Postgres and on SQLite. Each `commit` extends it. A timer extends it when nobody edits. On Cloudflare the same 5 seconds are the longest time between two checks of O6.
+- O3. When its claim runs out, a server stops sending other people's changes, live drags included. Clients stay connected, can keep working and see "not saved". The outage test must cover this.
+- O7. A server that cannot reach the database for 30 seconds tells its clients to look for another one. This number is a guess.
+- O4. After a database outage, a standby waits 1.5 seconds before it claims.
+- O5. A refused connection to the old server is a reason to claim early. It is never proof that the old server is gone.
+- O6. On Cloudflare the object itself is the claim. There is no claim row and no renewal. An instance is current only if a write or an awaited `storage.get` succeeds. A plain SQL read proves nothing. Before it sends canvas content on a stream that stays open, it checks this at least once per claim lifetime, and ends the stream if the check fails. It also checks before anything that acts outside the object: a webhook, a file, a publication, a call to another object or an MCP answer. Renewing a hold may keep a canvas awake.
+
+## 3. State in a room
+
+- R1. A room keeps two copies: decided and confirmed. Joining clients, snapshots and followers see only the confirmed one.
+- R2. "Saved" and the new entries leave the server only after `stored`. Cloudflare does not enforce this. In the test it delivered "saved" and then failed the write, 20 times out of 20. Write first, then send.
+- R3. After a trap, the server claims again, reads the journal and rebuilds the room. It claims first, because the last batch can still be on its way. An edit that is already stored is never refused. The rest of the group then runs one input at a time, so that only the input that traps is refused. Its sender is blocked for a minute.
+- R4. If a stored entry traps during a rebuild, the canvas opens read-only from the newest good snapshot and raises an alert. A sender cannot cause this with an input that was refused.
+
+## 4. Edits and reconnecting
+
+- E1. Each open editor has its own client id from the server. Two tabs never share one. A new tab may take over the id and the unsent edits of a closed one, under an exclusive lock on the device.
+- E2. A client numbers its edits. The entry stores the client id, the number and a digest of the request. The device marks an edit as sent before it sends it.
+- E3. The same number with the same digest gets the first answer again. The same number with another digest is refused. This check comes before every other check, also in text.
+- E4. The server remembers exact numbers and their answers, never only the highest. They are part of every snapshot. Each message from a client names its oldest open edit, and the server forgets the answers below it. A refusal is not an entry, so a crash can forget it. The new server then decides that edit again. This is safe, because a client that heard "refused" never sends it again.
+- E5. A client keeps an edit on the device until it hears "saved" or "refused" for that exact edit. A slow reader that is reset to the current canvas keeps its id and its unsent edits.
+- E6. When a client reconnects, it names the history id, its last position and its oldest open edit.
+- E7. Both sides ignore messages from an older connection.
+- E8. A client that waits too long for an answer reconnects and sends the same edit with the same number. On Cloudflare a socket can close with 1006 at any time, also on a canvas that nobody touches, and 1013 means overload. The client waits a random moment before it reconnects.
+- E9. A client applies entries in order. Within one history id, a client that is ahead of its server never goes back. The server signs each position that it sends. Only a signed position counts here, so nobody can lock a canvas with a false one. The server steps down and reads again. If it is still behind after a fresh read, the canvas opens read-only and raises an alert, because someone restored a database by hand.
+- E10. **Forgetting a client is an entry.** The server stores when it last saw each client, at most once an hour while the client is connected. The owner writes the entry when 24 hours have passed since then, plus one hour. So a client can be forgotten late but never early, and a new owner does not start counting again. The server's clock decides, never the device's. The same entry forgets old deleted ids.
+- E11. Each canvas has a history id. Restoring a backup creates a new one. `claim`, `commit`, `renew`, the client's first message and every pass carry it. So do `read` and the stored position of every follower, which starts again after a restore. A client with an old history id is disconnected when it reaches the restored canvas, or when its old server learns that it lost its claim. It then follows E12. The server that signs passes for the team's app also gives it the current history id. A late write from before the restore is refused, even when its fence and head match.
+- E12. A server that does not know a client id answers `expired`, and never saves under it again. The client gets a new id and loads the canvas. Edits that it never sent, it shows to the person, who sends or drops them. For each edit that it sent without an answer, the server looks up the old id and number in the log and history. Found means saved. Not found means not saved, but only if the history still reaches back to when the edit was sent. After a restore, or when that history is gone, the answer is `unknown`, and the person is told that it may already be saved.
+- E13. **Each entry stores the value that it replaced, and who wrote that value.** A delete stores the whole object. Undo then never needs an entry from before the run.
+
+## 5. Stop, removal and passes
+
+- S1. Stop and removal are entries. They return only when stored.
+- S2. If the owner cannot be reached, the caller claims the canvas and writes the entry. If the database cannot be reached, the answer is "not removed yet", and the request is tried again with the same id. By O3, the old server is quiet after at most one claim lifetime.
+- S3. After a recent takeover, removal waits one claim lifetime plus the clock margin before it returns.
+- S4. No canvas content is sent to a removed person after the removal is stored. An old server can still send until S3 has passed. Their connection closes after S5.
+- S5. Before that, the person hears the truth about their open edits. Some may have been saved.
+- S6. Every operation is checked against the current permission and the pass's end time, not only the connection. A pass has a version.
+- S7. An agent is checked together with its person.
+- S8. A stopped run id never starts again.
+
+## 6. Holds
+
+- H1. The owner keeps holds in memory and is the only one that decides agent edits.
+- H2. While an agent's edit or an undo is open, the server grants no new hold on the objects that it touches.
+- H3. A hold always ends before the server's claim ends.
+- H4. The server counts a hold from when it granted it. The client counts from when it asked, because the grant can arrive late. Releases are numbered, so an old release cannot end a new hold.
+- H5. After a takeover, agents and undo wait one claim lifetime plus the clock margin. On Cloudflare they wait one hold lifetime plus the margin after **every** start of the object, also after sleep, because sleep forgets all holds.
+- H6. The clock margin covers a slow clock on each side. A margin of 0 or 1 tick failed in the model and 2 passed.
+- H7. A hold covers the whole object, its parents and its children. In text it covers only the lines being typed in. Those lines move with other people's edits, like any position in the text.
+- H8. A hold starts at 4 seconds and is renewed every second. This is a guess. [#45](https://github.com/uinaf/sanguine/issues/45) measures how often a person loses a hold on the 40 ms link with stalls, and changes both numbers if it is more than 1 in 100 drags.
+
+## 7. Undo of a run
+
+- U1. An undo is one entry. It holds the changes, the skip list and "this run is stopped".
+- U2. It is decided on the newest state. If the log moved, it is decided again.
+- U3. There is one undo per run. Every later request gets the stored answer, also with a new request id. This check comes before U8, so an old run keeps its answer.
+- U4. For each field that the run wrote last, put back the latest value from anyone else. Walk back through the run's own entries and their replaced values to find it.
+- U5. Bring back deleted objects and move objects home. Repeat until nothing changes.
+- U6. Remove a new object only if nobody else changed it, nobody holds it and nothing is left inside it.
+- U7. Never split an undo. An undo of up to 10,000 changes must work on SQLite and Postgres. Above the limit of a host, refuse all of it and say so.
+- U8. An undo needs every entry from the run's first change to now. If some of them are gone, refuse all of it and say that the run is too old.
+- U9. Two undos of different runs are decided one after the other. This is not modelled yet. [#43](https://github.com/uinaf/sanguine/issues/43) models it before it ships.
+
+| Reason for a skip | Meaning |
+|---|---|
+| `changed` | Someone else changed this field later |
+| `in_use` | The run made this object, and someone changed it or put something in it |
+| `deleted` | Someone else deleted the object |
+| `held` | Someone is holding it now |
+| `blocked` | Its old place is gone, or moving it back would make a loop |
+
+**The model that checks undo follows U1 to U9**, with added and removed objects, objects that the run made and someone used, and holds. "Replay the log without the run" is not that model. It is right only for stories with field changes, so it is an extra check there.
+
+## 8. Text
+
+- T1. An edit has a base version and UTF-16 positions. At the same spot, the lower client id goes first.
+- T2. One unconfirmed edit per client and text. Later typing waits and joins the next one.
+- T3. Every refusal names its edit. Without this, a client sent the same text twice in the test. The server also refuses a base that is older than the client's own last stored edit.
+- T4. The entry stores the request digest and the removed text.
+- T5. A client that is behind reads the missing entries first and learns what happened to its sent edit. Then it moves its waiting text and sends it under a new number.
+- T6. When a base is more than 2,000 entries of that text old, the server answers `rebase`. That number is then settled as not stored. The client keeps the text and follows T5.
+- T7. Text entries stay readable as long as E10 allows a client to return. The client always reads the entries, also when there are many, and shows progress. 100,000 entries took about 2 seconds in the test.
+- T8. E3 and E4 also hold for text. The test core remembered only the last edit per client, so this part is new.
+- T9. Undo inside text that several people typed is not modelled. [#61](https://github.com/uinaf/sanguine/issues/61) models it before it ships.
+
+## 9. Snapshots and history
+
+- P1. Take a snapshot when the log since the last one is as large as that snapshot, and at least 1 MB.
+- P2. Store the parts, move the pointer with a fence check, then cut below the **older** of the two snapshots.
+- P3. A snapshot holds the confirmed objects, who last wrote each field, exact edit numbers and answers, stopped runs, undo answers, people and their permissions, recent text entries, forgotten clients, and the history id.
+- P4. **Cutting moves entries from the hot log to history. It never loses one.** Copy first, then delete, both with a fence check. When history is stored as files, each file gets a new name and is never overwritten. The server first records the name with a fenced write, and only then deletes the entries. A reader matches entries by position and reads again when it sees a gap. History keeps every change for 90 days. Named versions stay until someone deletes them. A team can change this.
+- P5. Undo reads history and the hot log as one, from one position to one position.
+- P6. A follower has a stored position. If the hot log no longer reaches it, the follower reads from history or starts again from a snapshot. It is told which.
+- P7. Keep two snapshots and the hot log since the older one. Check a snapshot against replay before cutting.
+- P8. A damaged snapshot never opens as an empty canvas. Use the older one or refuse to open.
+- P9. Forget deleted ids that are older than 24 hours, in the same entry as E10.
+
+## 10. Not proven yet
+
+- The real core. The models and test cores passed, and nothing here ran on Sanguine code.
+- Power loss. The tests killed processes. No disk lost power.
+- Undoing an undo, two undos, undo inside shared text.
+- Snapshots, history, cutting, forgetting and restore: P1 to P9, E10 to E13 and J4. [#35](https://github.com/uinaf/sanguine/issues/35) models them before they are written.
+- Going quiet after a lost claim (O3) while clients stay connected, and O7. [#38](https://github.com/uinaf/sanguine/issues/38) tests both.
+- The 4-second hold and H4, in [#45](https://github.com/uinaf/sanguine/issues/45). T5 above 2,000 entries and T8, in [#60](https://github.com/uinaf/sanguine/issues/60).
+- O6 and H5 on Cloudflare. They were measured on a real deployment, and [#71](https://github.com/uinaf/sanguine/issues/71) models them. Nobody can cut the network between Cloudflare's machines in a test.
