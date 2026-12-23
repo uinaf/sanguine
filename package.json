@@ -4,7 +4,6 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "blood": "node tools/pinned.ts blood",
     "doctor": "node tools/doctor.ts",
     "lab": "vp run @sanguine.build/blood#build && node tools/lab.ts",
     "setup": "node tools/setup.ts",
