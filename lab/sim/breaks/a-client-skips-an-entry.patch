@@ -1,0 +1,6 @@
+Break: The client takes entries that do not follow its own, and counts on
+Promise: same-canvas
+Rule: E9
+Test: lab/sim/test/stories.test.ts > every story of one server keeps every promise
+Message: canvases differ
+

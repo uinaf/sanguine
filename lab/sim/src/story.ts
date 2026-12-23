@@ -81,6 +81,8 @@ const Step = variant("do", [
   object({ do: literal("visit"), at: whole, server: place }),
   object({ do: literal("trap"), at: whole, server: place, how: picklist(["any", "group"]) }),
   object({ do: literal("close"), at: whole, tab: place, lasts: whole, crashes: boolean() }),
+  object({ do: literal("device"), at: whole, tab: place, ms: whole, lasts: whole }),
+  object({ do: literal("page core"), at: whole, tab: place }),
   object({ do: literal("full"), at: whole, tab: place, times: place }),
 ]);
 
@@ -92,6 +94,8 @@ const Story = object({
   servers: place,
   /** Everyone goes to this server when the bad day is over. */
   last: place,
+  /** When the bad day is over. After that, nothing fails any more. */
+  lasts: whole,
   steps: array(Step),
 });
 
@@ -164,13 +168,18 @@ export function inWords(step: Step): string {
       return `the core of server ${step.server} stops on the next ${step.how === "any" ? "group" : "group of two or more edits"}`;
     case "close":
       return `${nameOf(step.tab)}'s page ${step.crashes ? "crashes" : "closes"} and opens again after ${seconds(step.lasts)}`;
+    case "page core":
+      return `the core in ${nameOf(step.tab)}'s page stops at its next input`;
+    case "device":
+      return `the device of ${nameOf(step.tab)} needs ${seconds(step.ms)} for each write, for ${seconds(step.lasts)}`;
     case "full":
       return `the device of ${nameOf(step.tab)} is full, ${step.times} time(s)`;
   }
 }
 
-export const tell = ({ tabs, servers, last, calm, steps }: Story): string =>
+export const tell = ({ tabs, servers, last, lasts, calm, steps }: Story): string =>
   [
-    `${tabs} tab(s), ${servers} server(s)${calm ? ", every delay is the same" : ""}. In the end everyone goes to server ${last}.`,
+    `${tabs} tab(s), ${servers} server(s)${calm ? ", every delay is the same" : ""}`,
     ...steps.map((step) => `  ${(step.at / 1000).toFixed(3)} s  ${inWords(step)}`),
+    `  ${(lasts / 1000).toFixed(3)} s  the bad day is over${servers > 1 ? `, and everyone goes to server ${last}` : ""}`,
   ].join("\n");

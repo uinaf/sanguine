@@ -49,14 +49,21 @@ export type Network = {
   readonly slow: (tab: number, ms: number, until: number) => void;
   readonly loseServer: (process: Process, quietly: boolean) => void;
   readonly loseTab: (tab: number, quietly: boolean) => void;
-  /** No more faults. Dead connections are noticed. */
-  readonly heal: () => void;
+  /** No more faults. A dead connection is noticed, except by a page that must notice it itself. */
+  readonly heal: (mustNotice: (tab: number) => boolean) => void;
   readonly wasTampered: (tab: number) => boolean;
 };
 
+/** Something that left a server on its way to a tab. */
+export type Mail = {
+  readonly tab: number;
+  readonly line: string;
+  readonly server: string;
+  readonly bytes: Uint8Array;
+};
+
 export type Watch = {
-  /** Something left a server on its way to a tab. */
-  readonly left: (tab: number, bytes: Uint8Array) => void;
+  readonly left: (mail: Mail) => void;
 };
 
 export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
@@ -310,7 +317,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       author,
       send: (bytes) => {
         if (states.server === "open" && line.server.isAlive) {
-          watch.left(tab, bytes);
+          watch.left({ ...{ tab, bytes }, line: name, server: line.server.name });
           stage.note(`${name}: ${line.server.name} says`, bytes);
           push("down", bytes);
         }
@@ -433,13 +440,17 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
         line.lose("tab", quietly);
       }
     },
-    heal: () => {
+    heal: (mustNotice) => {
       isHealed = true;
       tampering.clear();
       slowed.clear();
 
       for (const line of lines) {
-        line.notice();
+        if (mustNotice(line.tab)) {
+          stage.saw("page left with a dead connection");
+        } else {
+          line.notice();
+        }
       }
     },
     wasTampered: (tab) => tampered.has(tab),

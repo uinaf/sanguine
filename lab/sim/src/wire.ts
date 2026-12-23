@@ -102,12 +102,18 @@ export async function socketWires(): Promise<Wires> {
     },
     knock: async () => {
       const socket = new WebSocket(`ws://127.0.0.1:${nobody}`);
-      const isOpen = once(socket, "open").then(() => true);
 
-      socket.on("error", () => {});
-      isOpen.catch(() => {});
+      const isOpen = await new Promise((resolve) => {
+        socket.on("error", () => {});
+        socket.on("open", () => {
+          resolve(true);
+        });
+        socket.on("close", () => {
+          resolve(false);
+        });
+      });
 
-      if (await Promise.race([isOpen, once(socket, "close").then(() => false)])) {
+      if (isOpen === true) {
         throw new Error("a socket opened where nobody listens");
       }
     },

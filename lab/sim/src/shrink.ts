@@ -62,6 +62,12 @@ const withoutServer = (story: Story): Story => ({
     .map((step) => ("server" in step ? { ...step, server: 1 } : step)),
 });
 
+/** A story ends after its last step. */
+const closed = (story: Story): Story => ({
+  ...story,
+  lasts: Math.max(story.lasts, ...story.steps.map(({ at }) => at + 1)),
+});
+
 function* simplerStories(story: Story): Generator<Story> {
   const { steps } = story;
 
@@ -90,6 +96,14 @@ function* simplerStories(story: Story): Generator<Story> {
   for (const [at, step] of steps.entries()) {
     for (const simpler of simplerSteps(step)) {
       yield { ...story, steps: steps.with(at, simpler) };
+    }
+  }
+
+  const soonest = Math.max(0, ...steps.map(({ at }) => at)) + 1;
+
+  for (const lasts of [soonest, rounded(story.lasts, 1000)]) {
+    if (lasts >= soonest && lasts < story.lasts) {
+      yield { ...story, lasts };
     }
   }
 
@@ -127,7 +141,7 @@ export async function shrink(
   while (isBetter && runs < most) {
     isBetter = false;
 
-    for (const next of simplerStories(best.story)) {
+    for (const next of simplerStories(best.story).map(closed)) {
       runs += 1;
 
       const found = await tryStory(next);

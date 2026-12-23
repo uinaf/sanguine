@@ -1,0 +1,19 @@
+Break: The room tells people "saved" when the journal does not know
+Promise: saved-stays-saved
+Rule: J5, R2
+Test: lab/sim/test/stories.test.ts > a planted lost edit is caught, shrunk and played again from its token
+Message: left before it was stored
+
+--- a/packages/room/src/commit.ts
++++ b/packages/room/src/commit.ts
+@@ -60,9 +60,7 @@ export async function store(
+       case "conflict":
+         return { tag: "stepped down" };
+       case "unknown":
+-        isUnsure = true;
+-        onState("unsure");
+-        break;
++        return { tag: "stored", head: batch.expectedHead + batch.entries.length };
+       case "failed":
+         tooLarge ||= answer.reason === "too_large";
+ 

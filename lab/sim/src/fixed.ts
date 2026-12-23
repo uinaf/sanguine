@@ -1,0 +1,122 @@
+import type { Step, Story } from "./story.ts";
+
+type Name = "Ann" | "Bo";
+
+const tabs: Record<Name, number> = { Ann: 1, Bo: 2 };
+
+type Act = Extract<Step, { do: "edit" }>["act"];
+
+const edit = (at: number, who: Name, id: number, act: Act, card: number): Step => ({
+  ...{ do: "edit", at, tab: tabs[who] },
+  ...{ id, act, card },
+});
+
+/** Every delay is the same, so that a change in the generator or in the luck cannot lose a case. */
+const calm = (servers: number, last: number, steps: ReadonlyArray<Step>): Story => ({
+  ...{ seed: 1, calm: true, tabs: 2, servers, last, lasts: 12_000 },
+  steps: [...steps],
+});
+
+export type Fixed = { readonly name: string; readonly rule: string; readonly story: Story };
+
+/** Played before the generated stories: bugs that the simulator once found, and rare moments. */
+export const fixed: ReadonlyArray<Fixed> = [
+  {
+    name: "a page that crashes right after a refusal never sends that edit again",
+    rule: "E4, E5",
+    story: calm(1, 1, [
+      { do: "device", at: 900, tab: 1, ms: 1000, lasts: 3000 },
+      edit(1000, "Ann", 1, "move", 1),
+      { do: "close", at: 3500, tab: 1, lasts: 3000, crashes: true },
+      { do: "kill", at: 3600, server: 1, when: "now", down: 100, vanishes: false },
+      edit(6000, "Bo", 2, "create", 1),
+    ]),
+  },
+  {
+    name: "a page whose device is full keeps its picture",
+    rule: "E9",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "full", at: 1999, tab: 1, times: 1 },
+      edit(2000, "Bo", 2, "create", 2),
+    ]),
+  },
+  {
+    name: "a page that misses an entry keeps its picture",
+    rule: "E9",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "message", at: 1999, tab: 1, way: "down", how: "drop" },
+      edit(2000, "Bo", 2, "create", 2),
+      edit(2100, "Bo", 3, "create", 3),
+    ]),
+  },
+  {
+    name: "a page never saves an edit that it did not take",
+    rule: "E5",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "page core", at: 1007, tab: 1 },
+    ]),
+  },
+  {
+    name: "an edit that is stored is never refused, also when the core stops on it",
+    rule: "R3",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "cut", at: 1022, tab: 1, how: "clean" },
+      { do: "trap", at: 1030, server: 1, how: "any" },
+    ]),
+  },
+];
+
+export type Known = Fixed & {
+  readonly issues: string;
+  readonly what: string;
+  readonly why: string;
+};
+
+/** These break a rule that nobody has built yet. The lab runs one server. */
+export const known: ReadonlyArray<Known> = [
+  {
+    name: "a server that lost its canvas refuses an edit that is stored",
+    rule: "R3",
+    issues: "#120",
+    story: calm(2, 1, [
+      { do: "route", at: 900, tab: 1, server: 2 },
+      { do: "cut", at: 1000, tab: 1, how: "clean" },
+      edit(4000, "Ann", 1, "create", 4),
+      edit(5000, "Ann", 2, "move", 4),
+      { do: "cut", at: 5022, tab: 1, how: "half-open" },
+      { do: "route", at: 5500, tab: 1, server: 1 },
+      { do: "close", at: 6000, tab: 1, lasts: 1000, crashes: true },
+    ]),
+    what: "refused but stored",
+    why: "",
+  },
+  {
+    name: "a server that lost its canvas turns away a page that is ahead of it",
+    rule: "E9, O2",
+    issues: "#38",
+    story: calm(2, 2, [
+      { do: "visit", at: 1000, server: 2 },
+      edit(2000, "Ann", 1, "create", 2),
+      edit(3000, "Bo", 2, "move", 5),
+    ]),
+    what: "never ended",
+    why: "",
+  },
+  {
+    name: "a server that lost its canvas shows an old one as live",
+    rule: "O2, O3",
+    issues: "#38",
+    story: calm(2, 2, [
+      { do: "route", at: 1000, tab: 1, server: 2 },
+      { do: "cut", at: 1100, tab: 1, how: "clean" },
+      edit(5000, "Bo", 1, "create", 2),
+      { do: "close", at: 6000, tab: 2, lasts: 0, crashes: true },
+    ]),
+    what: "canvases differ",
+    why: "",
+  },
+];

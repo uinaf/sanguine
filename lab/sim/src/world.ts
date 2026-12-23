@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { CoreTrapped } from "@sanguine.build/core";
 
-import { newJudge } from "./judge.ts";
+import { newJudge, sayError } from "./judge.ts";
 import { openNetwork } from "./network.ts";
 import { canvas, newServer, Planted, type Server } from "./server.ts";
 import { type Broken, newRun } from "./stage.ts";
@@ -61,9 +61,6 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
 
   const network = openNetwork(stage, wires, { left: judge.left });
 
-  const serverOf = (number: number) => servers.get(number);
-  const tabOf = (number: number) => tabs.get(number);
-
   for (let number = 1; number <= story.servers; number += 1) {
     servers.set(
       number,
@@ -77,7 +74,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   for (let number = 1; number <= story.tabs; number += 1) {
     const tab = newTab(number, {
       ...{ stage, network, judge, module, digest: sha256 },
-      addressFor: (asked) => serverOf(routes.get(asked) ?? 1)?.address(),
+      addressFor: (asked) => servers.get(routes.get(asked) ?? 1)?.address(),
     });
 
     tabs.set(number, tab);
@@ -87,7 +84,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   function act(step: Step): void {
     switch (step.do) {
       case "edit":
-        tabOf(step.tab)?.edit(step.act, step.card, step.id);
+        tabs.get(step.tab)?.edit(step.act, step.card, step.id);
         break;
       case "cut":
         network.cut(step.tab, step.how);
@@ -99,22 +96,22 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
         network.slow(step.tab, step.ms, stage.now() + step.lasts);
         break;
       case "kill":
-        serverOf(step.server)?.kill(step);
+        servers.get(step.server)?.kill(step);
         break;
       case "journal":
-        serverOf(step.server)?.trouble(step.how, step.times);
+        servers.get(step.server)?.trouble(step.how, step.times);
         break;
       case "route":
         routes.set(step.tab, step.server);
         break;
       case "visit":
-        serverOf(step.server)?.visit();
+        servers.get(step.server)?.visit();
         break;
       case "trap":
-        serverOf(step.server)?.trap(step.how);
+        servers.get(step.server)?.trap(step.how);
         break;
       case "close": {
-        const tab = tabOf(step.tab);
+        const tab = tabs.get(step.tab);
 
         tab?.close(step.crashes);
 
@@ -125,8 +122,14 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
         break;
       }
 
+      case "device":
+        tabs.get(step.tab)?.slowDown(step.ms, stage.now() + step.lasts);
+        break;
+      case "page core":
+        tabs.get(step.tab)?.stopCore();
+        break;
       case "full":
-        tabOf(step.tab)?.fill(step.times);
+        tabs.get(step.tab)?.fill(step.times);
         break;
     }
   }
@@ -139,15 +142,14 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     });
   }
 
-  const lastStep = Math.max(0, ...story.steps.map(({ at }) => at));
-
-  stage.after(lastStep + 1, "the bad day is over", () => {
+  stage.after(story.lasts, "the bad day is over", () => {
     isOver = true;
     run.calmDown();
 
     for (const [number, tab] of tabs) {
       routes.set(number, story.last);
       tab.fill(0);
+      tab.slowDown(0, 0);
       tab.open();
     }
 
@@ -155,12 +157,24 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       server.heal();
     }
 
-    network.heal();
+    network.heal((number) => {
+      const picture = tabs.get(number)?.client()?.picture();
 
-    for (const number of tabs.keys()) {
-      network.cut(number, "clean");
+      return picture?.open.some(({ state }) => state === "sent") === true;
+    });
+
+    if (story.servers > 1) {
+      for (const number of tabs.keys()) {
+        network.cut(number, "clean");
+      }
     }
   });
+
+  const unhandled = (error: unknown) => {
+    stage.fail("unexplained problem", `nobody handles this error: ${sayError(error)}`);
+  };
+
+  process.on("unhandledRejection", unhandled);
 
   try {
     let quietSince: number | undefined;
@@ -177,7 +191,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
 
         const isDone = quietSince !== undefined && stage.now() - quietSince >= restMs;
 
-        if (isDone || stage.now() > lastStep + patienceMs) {
+        if (isDone || stage.now() > story.lasts + patienceMs) {
           break;
         }
       }
@@ -189,6 +203,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
 
     return { broken: run.broken(), events: run.events(), ...run.end() };
   } finally {
+    process.off("unhandledRejection", unhandled);
     disk.close();
     await wires.close();
   }

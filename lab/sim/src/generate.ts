@@ -23,6 +23,8 @@ const faults: readonly [Fault, ...Array<Fault>] = [
   "close",
   "close",
   "full",
+  "device",
+  "page core",
 ];
 
 function newFault(random: Random, at: number, tabs: number, servers: number): Step {
@@ -52,20 +54,23 @@ function newFault(random: Random, at: number, tabs: number, servers: number): St
       return { do: "trap", at, server, how: pick("any", "group") };
     case "close":
       return { do: "close", at, tab, lasts: between(0, 5000), crashes: chance(70) };
+    case "page core":
+      return { do: "page core", at, tab };
+    case "device":
+      return { do: "device", at, tab, ms: between(100, 1500), lasts: between(500, 5000) };
     case "full":
       return { do: "full", at, tab, times: pick(1, 2) };
   }
 }
 
 /** The same seed always gives the same story. */
-export function newStory(seed: number): Story {
+export function newStory(seed: number, servers: number): Story {
   const random = newRandom(seed);
   const { between, chance, pick } = random;
   const lengthMs = pick(3000, 10_000, 30_000);
   const steps: Array<Step> = [];
   const editCount = between(3, 24);
   const tabs = between(1, 4);
-  const servers = pick(1, 2, 2);
 
   for (let id = 1; id <= editCount; id += 1) {
     steps.push({
@@ -87,6 +92,7 @@ export function newStory(seed: number): Story {
 
   return {
     ...{ seed, calm: false, tabs, servers, last: between(1, servers) },
+    lasts: lengthMs + between(1, 3000),
     steps: steps.toSorted((one, other) => one.at - other.at),
   };
 }

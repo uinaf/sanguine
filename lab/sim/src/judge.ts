@@ -11,6 +11,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import { patience } from "../../../packages/room/src/commit.ts";
+import type { Mail } from "./network.ts";
 import type { Stage } from "./stage.ts";
 import type { Disk } from "./storage.ts";
 import { nameOf } from "./story.ts";
@@ -34,8 +35,8 @@ type Card = { type: string; fields: Map<string, Field> };
 export type Canvas = Map<string, Card>;
 
 type Seen = {
-  picture: Picture["objects"] | undefined;
-  known: number;
+  picture: Picture["objects"];
+  /** The newest entry that this page showed in each field. A guess of its own does not count. */
   fields: Map<string, number>;
   cards: Set<string>;
   gone: Set<string>;
@@ -67,7 +68,7 @@ export type Judge = {
   readonly reads: (server: string, canvas: string, history: string, after: number) => void;
   readonly remembers: (server: string, client: string) => void;
   readonly sends: (server: string, batch: Batch) => Attempt;
-  readonly left: (tab: number, bytes: Uint8Array) => void;
+  readonly left: (mail: Mail) => void;
   readonly reported: (who: string, problem: Error, tab?: number) => void;
   /** Compares everything again. Called after each event. */
   readonly look: () => void;
@@ -195,7 +196,15 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
   const owners = new Map<string, Owner>();
   const batches = new Set<string>();
   const clients = new Set<string>();
+  const clientOf = new Map<string, string>();
+  const lineOf = new Map<string, string>();
   let looks = 0;
+
+  const expect = (isRight: boolean, why: string) => {
+    if (!isRight) {
+      fail("unexpected call", why);
+    }
+  };
 
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
 
@@ -249,6 +258,20 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
     }
   }
 
+  /** From now on the page knows that this edit is stored, so what it shows of it must stay. */
+  function confirm({ id, tab }: Edit, position: number): void {
+    const before = seen.get(tab);
+
+    for (const card of before?.picture ?? []) {
+      for (const field of card.fields) {
+        if (idIn(plain(field.value)) === id) {
+          before?.fields.set(`${field.name} of ${card.id}`, position);
+          before?.cards.add(card.id);
+        }
+      }
+    }
+  }
+
   function hearEdit(edit: Edit, client: Client): void {
     if (edit.told !== "taken" || edit.number === undefined) {
       return;
@@ -270,6 +293,8 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
           fail("saved but not stored", `the page says that ${who(edit)} is saved`);
         } else if (state.position !== undefined && state.position !== position) {
           fail("wrong position", `${who(edit)} is entry ${position}, and not ${state.position}`);
+        } else {
+          confirm(edit, position);
         }
 
         break;
@@ -303,21 +328,14 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
 
     saw(`connection ${picture.connection}`);
 
-    if (
-      before === undefined ||
-      (before.picture === picture.objects && before.known === log.length)
-    ) {
+    if (before === undefined || before.picture === picture.objects) {
       return;
     }
 
-    const isNew = before.picture !== picture.objects;
-
     before.picture = picture.objects;
-    before.known = log.length;
 
     const name = nameOf(tab);
     const cards = new Set(picture.objects.map(({ id }) => id));
-    const isMine = (id: number): boolean => edits.get(id)?.tab === tab;
 
     for (const { id, fields } of picture.objects) {
       if (before.gone.has(id)) {
@@ -325,20 +343,19 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
       }
 
       for (const field of fields) {
-        const from = idIn(plain(field.value));
-        const position = positions.get(from);
+        const edit = edits.get(idIn(plain(field.value)));
+        const isGuess = edit?.tab === tab && (edit.told === "asking" || edit.told === "taken");
+
+        if (isGuess || (edit?.tab === tab && edit.endedIn === looks)) {
+          continue;
+        }
+
+        const position = positions.get(edit?.id ?? Number.NaN);
         const key = `${field.name} of ${id}`;
         const last = before.fields.get(key) ?? 0;
 
         if (position === undefined) {
-          const edit = edits.get(from);
-
-          const isRefused = edit?.told === "refused" || edit?.told === "not taken";
-          const isEnded = isRefused && edit.endedIn < looks - 1;
-
-          if (isNew && (!isMine(from) || isEnded)) {
-            fail("shows what is not stored", `${name} sees ${plain(field.value)} as ${key}`);
-          }
+          fail("shows what is not stored", `${name} sees ${plain(field.value)} as ${key}`);
         } else if (position < last) {
           fail("went back", `${name} saw entry ${last} as ${key}, and now entry ${position}`);
         } else {
@@ -353,13 +370,13 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
         const isHidden = [...edits.values()].some(
           (edit) =>
             edit.tab === tab &&
-            (edit.told === "taken" || edit.told === "asking" || edit.endedIn >= looks - 1) &&
+            (edit.told === "taken" || edit.told === "asking" || edit.endedIn === looks) &&
             edit.changes.some(
               ({ kind }) => kind.case === "delete" && kind.value.objectId === id,
             ),
         );
 
-        if (deleted.has(id)) {
+        if (!isHidden && deleted.has(id)) {
           before.gone.add(id);
           before.cards.delete(id);
         } else if (!isHidden) {
@@ -369,7 +386,25 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
     }
   }
 
-  function left(tab: number, bytes: Uint8Array): void {
+  /** A refusal for a trouble of the journal needs more than one attempt, for one entry alone. */
+  function expectRefusal(server: string, reason: string): void {
+    const last = owners.get(server)?.open;
+
+    if ((reason !== "unavailable" && reason !== "tooLarge") || last?.heard !== "failed") {
+      return;
+    }
+
+    expect(
+      last.attempt > 1,
+      `${server} says "${reason}" after one attempt, and must send the same batch again`,
+    );
+    expect(
+      reason !== "tooLarge" || last.batch.entries.length === 1,
+      `${server} says "tooLarge" for ${last.batch.entries.length} entries, and must try each edit alone`,
+    );
+  }
+
+  function left({ tab, line, server, bytes }: Mail): void {
     readNew();
 
     const decoded = decodeServerMessage(bytes);
@@ -381,9 +416,18 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
     }
 
     const { kind } = decoded.value;
+    const client = clientOf.get(line);
+    const newest = lineOf.get(`${server} ${client}`);
+
+    if (client !== undefined && newest !== line && kind.case !== "reconnect") {
+      fail("unexpected call", `${server} still talks on ${line}, and ${newest} is newer (E7)`);
+    }
 
     switch (kind.case) {
       case "welcome":
+        clientOf.set(line, kind.value.clientId);
+        lineOf.set(`${server} ${kind.value.clientId}`, line);
+
         if (kind.value.position > log.length) {
           fail(
             "left before it was stored",
@@ -425,6 +469,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
             String(outcome.value.reason);
 
           saw(`refused ${reason}`);
+          expectRefusal(server, reason);
 
           if (at !== -1 && outcome.value.reason !== RefusalReason.numberReused) {
             fail(
@@ -443,12 +488,6 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
         saw(`server says ${kind.case}`);
     }
   }
-
-  const expect = (isRight: boolean, why: string) => {
-    if (!isRight) {
-      fail("unexpected call", why);
-    }
-  };
 
   return {
     left,
@@ -484,7 +523,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
     },
     opens: (tab) => {
       seen.set(tab, {
-        ...{ picture: undefined, known: 0, fields: new Map() },
+        ...{ picture: [], fields: new Map() },
         ...{ cards: new Set(), gone: new Set() },
       });
     },

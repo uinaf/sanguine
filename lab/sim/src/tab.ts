@@ -1,5 +1,5 @@
 import { type Client, type Kept, openClient } from "@sanguine.build/client";
-import { openCore } from "@sanguine.build/core";
+import { type Core, CoreTrapped, openCore } from "@sanguine.build/core";
 import type { Change } from "@sanguine.build/proto/v1";
 
 import type { Judge } from "./judge.ts";
@@ -16,6 +16,8 @@ export type Tab = {
   readonly close: (crashes: boolean) => void;
   readonly edit: (act: Act, card: number, id: number) => void;
   readonly fill: (times: number) => void;
+  readonly slowDown: (ms: number, until: number) => void;
+  readonly stopCore: () => void;
   readonly client: () => Client | undefined;
   readonly kept: () => Kept | undefined;
 };
@@ -76,6 +78,32 @@ export function newTab(number: number, room: Room): Tab {
   let client: Client | undefined;
   let life = 0;
   let isFull = 0;
+  let slow = { ms: 0, until: 0 };
+
+  const deviceMs = (): number =>
+    slow.until > stage.now() ? slow.ms : stage.delay("device");
+
+  let mustStop = false;
+
+  function watchCore(core: Core): Core {
+    let stopped: CoreTrapped | undefined;
+
+    return {
+      step: (input) => {
+        if (mustStop) {
+          mustStop = false;
+          stopped = new CoreTrapped("planted");
+          stage.saw("core of a page stopped");
+        }
+
+        if (stopped !== undefined) {
+          throw stopped;
+        }
+
+        return core.step(input);
+      },
+    };
+  }
 
   function open(): void {
     if (process.isAlive) {
@@ -90,11 +118,13 @@ export function newTab(number: number, room: Room): Tab {
     const opening = openClient(
       {
         openCore: () =>
-          answerLater(stage, me, stage.delay("core"), "opens a core", () => openCore(module)),
+          answerLater(stage, me, stage.delay("core"), "opens a core", async () =>
+            watchCore(await openCore(module)),
+          ),
         device: {
           load: () => answerLater(stage, me, stage.delay("device"), "loads", async () => kept),
           keep: (next) =>
-            answerLater(stage, me, stage.delay("device"), "keeps", async () => {
+            answerLater(stage, me, deviceMs(), "keeps", async () => {
               if (isFull > 0) {
                 isFull -= 1;
                 stage.saw("device full");
@@ -177,6 +207,13 @@ export function newTab(number: number, room: Room): Tab {
     },
     fill: (times) => {
       isFull = times;
+    },
+    slowDown: (ms, until) => {
+      stage.saw("device slow");
+      slow = { ms, until };
+    },
+    stopCore: () => {
+      mustStop = client !== undefined;
     },
     client: () => client,
     kept: () => kept,
