@@ -58,8 +58,8 @@ There are five inputs. Each one gives one output.
 |---|---|
 | `load` | Entries in order, each with its position |
 | `decide` | A group of edits in order |
-| `stored` | Nothing |
-| `dropped` | What to tell the clients: `forget`, `unavailable` or `too_large` |
+| `stored` | The head that the group reaches |
+| `dropped` | The head that the group reaches, and what to tell the clients: `forget`, `unavailable` or `too_large` |
 | `preview` | A client's open edits in order |
 
 | Output part | Meaning |
@@ -73,7 +73,7 @@ A part that this page does not mention for an input is empty.
 
 ### `load`
 
-Used to rebuild a room from the journal, and by every client and follower to apply confirmed entries.
+Used to rebuild a room from the journal, and by every client and follower to apply confirmed entries. A server loads only into a new core, before its first `decide`.
 
 1. If a group is open, the fault is `batch_open`.
 2. Take the entries in order. For each one:
@@ -96,17 +96,19 @@ An empty group is allowed. It gives an empty output and opens nothing.
 ### `stored`
 
 1. If no group is open, the fault is `no_batch`.
-2. The confirmed copy becomes equal to the decided one. The group closes.
-3. The output has the held answers and, under **to send**, the entries of the group.
+2. If the head is not the decided head, the fault is `wrong_head`. The answer belongs to an older batch.
+3. The confirmed copy becomes equal to the decided one. The group closes.
+4. The output has the held answers and, under **to send**, the entries of the group.
 
 ### `dropped`
 
 The host sends this when the batch is not stored, or when it stops being the owner.
 
 1. If no group is open, the fault is `no_batch`.
-2. The decided copy becomes equal to the confirmed one. The group closes.
-3. With `forget`, the output is empty. The core has forgotten every trace of the group, also the floors that it raised. The host answers nobody.
-4. With `unavailable` or `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with that reason. The confirmed copy becomes equal to the decided one. The output has the answers.
+2. If the head is not the decided head, the fault is `wrong_head`.
+3. The decided copy becomes equal to the confirmed one. The group closes.
+4. With `forget`, the output is empty. The core has forgotten every trace of the group, also the floors that it raised. The host answers nobody.
+5. With `unavailable` or `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with that reason. The confirmed copy becomes equal to the decided one. The output has the answers.
 
 The host may use `unavailable` and `too_large` only when every attempt to store the batch answered `failed`. After `fenced` or `conflict` it uses `forget`, because the batch may be stored. **Chosen here:** the core gives these refusals itself, so that it can repeat them (E3).
 
@@ -202,11 +204,12 @@ For a field that nobody wrote, the replaced value is nothing and the writer is a
 **An entry fits** a copy when all of these are true:
 
 - It has at least one change.
-- The client's record has no saved answer for its number. A refused answer does not matter.
+- Its number is not below the client's floor, and it is not settled, neither as saved nor as refused.
 - Each stored change, in order, would be allowed by section 5.
 - Each replaced value and its writer, and each deleted object, is equal to what the copy holds at that moment.
+- The fields of a deleted object are in byte order of the name.
 
-**To apply an entry:** make its changes with the entry's author as the writer, and set the head to its position. Create the client's record if it does not exist. If the number is not below the floor, settle it as saved at this position with the entry's digest, also when it was settled as refused. The floor does not move.
+**To apply an entry:** make its changes with the entry's author as the writer, and set the head to its position. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The floor does not move.
 
 ## 7. Answers
 
@@ -268,10 +271,10 @@ These follow from the sections above. A test can check them without the model.
 | Step | Input | Output |
 |---|---|---|
 | 1 | `decide`: A1/x by ann creates `card` with `x` = 64. B1/y by bot sets `card.x` = 128 and `card.z` = 1. A2/z by ann creates `card`. A1/x again | To store: entry 1, created `card`. Entry 2, set `x` to 128, replaced 64 by ann, and set `z` to 1, replaced nothing by nobody |
-| 2 | `decide`: anything | Fault `batch_open` |
-| 3 | `stored` | Answers: A1 saved at 1, B1 saved at 2, A2 refused `object_exists`, A1 saved at 1. To send: entries 1 and 2 |
+| 2 | `decide`: anything. Then `stored` with head 1 | Fault `batch_open`. Then fault `wrong_head` |
+| 3 | `stored` with head 2 | Answers: A1 saved at 1, B1 saved at 2, A2 refused `object_exists`, A1 saved at 1. To send: entries 1 and 2 |
 | 4 | `decide`: A2/z again, A2/q | Answers: A2 refused `object_exists`, A2 refused `number_reused` |
-| 5 | `stored` | Fault `no_batch` |
+| 5 | `stored` with head 2 | Fault `no_batch` |
 
 **A refusal that depended on a dropped entry.** `card` exists and is saved.
 
@@ -301,11 +304,31 @@ These follow from the sections above. A test can check them without the model.
 
 With `decide` in place of `preview`, step 1 would settle A1 as refused with `object_missing`, and step 3 would only repeat that refusal.
 
-## 11. Not part of this version
+## 11. What the host must do
+
+The core trusts the host with these. A core cannot notice when one of them is broken.
+
+**Journal**
+
+- One batch id for each decision, new for each `decide` and the same for each resend (J2). Match every answer to its batch id, use one answer for each decision, and ignore later ones. The head in `stored` and `dropped` catches most mistakes, but after `forget` a new group can reach the same head.
+- `unknown`, and every timeout: send the same batch with the same id again. Decide nothing until it is answered (J1).
+- Not finding a batch in the log proves nothing (J5). Never send `dropped` because of an empty read.
+- `unavailable` and `too_large` only when every attempt answered `failed`.
+- `fenced` or `conflict`: `forget`, then stop using this core. Tell the clients to reconnect and refuse nothing. To serve again, claim, read the journal and load it into a new core (O1). Its floors and refusals start empty.
+- After a trap: claim first, read the journal, load it into a new core, then decide the same edits again, one for each `decide` (R3). An edit that was stored gets its saved answer from the log.
+
+**Clients**
+
+- The server gives out client ids, and only messages with an id that it gave out reach `decide` (E1). It must still know them after a restart, so it stores an id before it gives it out.
+- An id that it gave out can have no record in the core, for example after a restart when all its edits were refused. That client is known. Its first edit creates a new record with floor 1, and its refused edits are decided again if they come again (E4).
+- An id that it did not give out gets `expired` (E12) and never reaches the core. In the lab no id expires.
+- Messages from an older connection of the same client are ignored (E7).
+- The digest is the same for every resend of an edit. It does not cover the oldest open number, because that can change between two sends.
+- The oldest open number in the first message after a reconnect (E6) does not go to the core. The next edit carries it again.
+
+## 12. Not part of this version
 
 - **The host's work.** The core does not know the canvas id, the history id, the fence or the batch id. The host checks them, and which client and connection a message comes from, before `decide`. It checks no permission (section 4).
 - **Runs.** The writer is only an author for now. Undo needs the run as well, and #43 adds it.
 - **The digest.** The host passes it in. The core only compares it.
 - **Later issues.** Parents and order (#30), field types, defaults, limits and permissions (#31), snapshots, forgetting old clients and old deleted ids (E10, P9, #35), stop, holds and undo (S1 to S8, H1 to H8, U1 to U9), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.
-
-Until E10 is built, no client is ever unknown: the first edit of a new client id creates its record.
