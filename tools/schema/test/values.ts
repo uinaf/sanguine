@@ -26,6 +26,9 @@ const itemsSchema = custom<ReadonlyArray<PlainValue>>(Array.isArray);
 
 export const asPlain = (value: PlainValue): Plain => parse(plainSchema, value);
 
+/** A typed message as the plain object that it is. */
+export const plainOf = (message: object): Plain => parse(plainSchema, message);
+
 export const asItems = (value: PlainValue): ReadonlyArray<PlainValue> => parse(itemsSchema, value);
 
 const LETTERS = ["a", "b", "Z", "0", "-", "é", "漢", "🩸", "\u0000", "\ufeff", "\uffff"] as const;

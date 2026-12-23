@@ -18,7 +18,10 @@ export default defineConfig({
         dependsOn: setup,
       },
       build: {
-        command: `${blood} build placeholder.add --emit cdylib --target wasm32-unknown-unknown -o dist/placeholder.wasm`,
+        command: [
+          `${blood} build placeholder.add --emit cdylib --target wasm32-unknown-unknown -o dist/placeholder.wasm`,
+          `${blood} build schemacheck.root --emit cdylib --target wasm32-unknown-unknown -o dist/schemacheck.wasm`,
+        ],
         cache: { input, output: ["dist/**"] },
         dependsOn: ["check"],
       },

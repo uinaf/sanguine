@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import type * as v1 from "../../../proto/gen/v1.ts";
+import type {
+  ClientMessage,
+  CoreInput,
+  CoreOutput,
+  Edit,
+  EditContent,
+  Entry,
+  ServerMessage,
+  WriteRefusal,
+} from "../../../proto/gen/v1.ts";
 
 const PAD_HEAD = 7;
 
@@ -23,14 +32,23 @@ const author = { id: "a" };
 const edit = { clientId: "c", number: 1, digest, changes: [] };
 const entry = { format: 1, author, clientId: "c", editNumber: 1, digest, changes: [] };
 
+export type RootMessage =
+  | ClientMessage
+  | CoreInput
+  | CoreOutput
+  | Edit
+  | EditContent
+  | Entry
+  | ServerMessage;
+
 export interface Limited {
   readonly message: string;
   readonly within: string;
   /** The message that is written and read. */
   readonly root: string;
   readonly limit: number;
-  readonly value: (unknown: Uint8Array) => unknown;
-  readonly tooLong: v1.WriteRefusal;
+  readonly value: (unknown: Uint8Array) => RootMessage;
+  readonly tooLong: WriteRefusal;
 }
 
 const alone = (message: string, limit: number, value: Limited["value"]): Limited => ({
@@ -58,28 +76,28 @@ const nested = (
   tooLong: { reason: "too_long", field },
 });
 
-export const limited: readonly Limited[] = [
-  alone("Edit", 1_048_576, (unknown): v1.Edit => ({ ...edit, unknown })),
-  alone("EditContent", 1_048_576, (unknown): v1.EditContent => ({ changes: [], unknown })),
-  alone("Entry", 8_388_608, (unknown): v1.Entry => ({ ...entry, unknown })),
-  alone("CoreInput", 33_555_456, (unknown): v1.CoreInput => ({
+export const limited: ReadonlyArray<Limited> = [
+  alone("Edit", 1_048_576, (unknown): Edit => ({ ...edit, unknown })),
+  alone("EditContent", 1_048_576, (unknown): EditContent => ({ changes: [], unknown })),
+  alone("Entry", 8_388_608, (unknown): Entry => ({ ...entry, unknown })),
+  alone("CoreInput", 33_555_456, (unknown): CoreInput => ({
     kind: { case: "unknown" },
     unknown,
   })),
-  alone("CoreOutput", 301_989_888, (unknown): v1.CoreOutput => ({
+  alone("CoreOutput", 301_989_888, (unknown): CoreOutput => ({
     kind: { case: "unknown" },
     unknown,
   })),
-  alone("ClientMessage", 1_052_672, (unknown): v1.ClientMessage => ({
+  alone("ClientMessage", 1_052_672, (unknown): ClientMessage => ({
     oldestOpenEdit: 1,
     kind: { case: "unknown" },
     unknown,
   })),
-  alone("ServerMessage", 16_777_216, (unknown): v1.ServerMessage => ({
+  alone("ServerMessage", 16_777_216, (unknown): ServerMessage => ({
     kind: { case: "unknown" },
     unknown,
   })),
-  nested("Edit", "Proposal", "CoreInput", 1_048_576, "Proposal.edit", (unknown): v1.CoreInput => ({
+  nested("Edit", "Proposal", "CoreInput", 1_048_576, "Proposal.edit", (unknown): CoreInput => ({
     kind: {
       case: "decide",
       value: { proposals: [{ author, oldestOpenEdit: 1, edit: { ...edit, unknown } }] },
@@ -91,7 +109,7 @@ export const limited: readonly Limited[] = [
     "ClientMessage",
     1_048_576,
     "ClientMessage.edit",
-    (unknown): v1.ClientMessage => ({
+    (unknown): ClientMessage => ({
       oldestOpenEdit: 1,
       kind: { case: "edit", value: { ...edit, unknown } },
     }),
@@ -102,7 +120,7 @@ export const limited: readonly Limited[] = [
     "CoreInput",
     33_554_432,
     "CoreInput.preview",
-    (unknown): v1.CoreInput => ({ kind: { case: "preview", value: { proposals: [], unknown } } }),
+    (unknown): CoreInput => ({ kind: { case: "preview", value: { proposals: [], unknown } } }),
   ),
   nested(
     "View",
@@ -110,7 +128,7 @@ export const limited: readonly Limited[] = [
     "CoreOutput",
     4_194_304,
     "CoreOutput.view",
-    (unknown): v1.CoreOutput => ({
+    (unknown): CoreOutput => ({
       kind: {
         case: "view",
         value: { head: 0, objects: [], deletedIds: [], clients: [], more: false, unknown },
@@ -123,7 +141,7 @@ export const limited: readonly Limited[] = [
     "CoreOutput",
     4_194_304,
     "CoreOutput.shown",
-    (unknown): v1.CoreOutput => ({
+    (unknown): CoreOutput => ({
       kind: { case: "shown", value: { objects: [], more: false, unknown } },
     }),
   ),
@@ -145,7 +163,6 @@ const oneMore = (data: Uint8Array): Uint8Array => {
   return out;
 };
 
-/** The same message, but the nested one says that it has one byte more. */
 const longer = (data: Uint8Array, limit: number): Uint8Array => {
   const digits = Buffer.from([(limit % 128) + 128, (Math.floor(limit / 128) % 128) + 128]);
   const at = Buffer.from(data.buffer, data.byteOffset, 64).indexOf(digits);
@@ -164,15 +181,15 @@ export interface LargeItem {
   readonly what: string;
   readonly root: string;
   readonly limit: number;
-  readonly value: (item: Uint8Array) => unknown;
+  readonly value: (item: Uint8Array) => RootMessage;
 }
 
-export const largeItems: readonly LargeItem[] = [
+export const largeItems: ReadonlyArray<LargeItem> = [
   {
     what: "an entry to load",
     root: "CoreInput",
     limit: 8_388_608,
-    value: (item): v1.CoreInput => ({
+    value: (item): CoreInput => ({
       kind: { case: "load", value: { after: 0, entries: [item] } },
     }),
   },
@@ -180,7 +197,7 @@ export const largeItems: readonly LargeItem[] = [
     what: "an entry to store",
     root: "CoreOutput",
     limit: 8_388_608,
-    value: (item): v1.CoreOutput => ({
+    value: (item): CoreOutput => ({
       kind: { case: "toStore", value: { expectedHead: 0, entries: [item] } },
     }),
   },
@@ -188,7 +205,7 @@ export const largeItems: readonly LargeItem[] = [
     what: "compressed bytes, with the message around them",
     root: "ServerMessage",
     limit: 16_777_216 - 15,
-    value: (deflate): v1.ServerMessage => ({
+    value: (deflate): ServerMessage => ({
       kind: { case: "compressed", value: { size: 16_777_216, deflate } },
     }),
   },
