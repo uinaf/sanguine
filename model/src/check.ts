@@ -28,17 +28,14 @@ export interface Found extends Shrunk {
 
 export interface Result {
   readonly coverage: Coverage;
-  readonly sequences: number;
   readonly found: Found | null;
 }
 
 export const check = (open: OpenCore, { seed, sequences, steps, fixed }: Plan): Result => {
   const coverage = new Coverage();
-  let done = 0;
 
   const run = (source: Source, ops: ReadonlyArray<Op>): Found | null => {
     coverage.startSequence();
-    done += 1;
 
     return (
       find("model", source, ops, (some) => compare(open, some), compare(open, ops, coverage)) ??
@@ -50,7 +47,7 @@ export const check = (open: OpenCore, { seed, sequences, steps, fixed }: Plan): 
     const found = run({ tag: "seed", seed: seed + at }, generate(seed + at, steps));
 
     if (found) {
-      return { coverage, sequences: done, found };
+      return { coverage, found };
     }
   }
 
@@ -58,11 +55,11 @@ export const check = (open: OpenCore, { seed, sequences, steps, fixed }: Plan): 
     const found = run({ tag: "fixed", name }, ops);
 
     if (found) {
-      return { coverage, sequences: done, found };
+      return { coverage, found };
     }
   }
 
-  return { coverage, sequences: done, found: null };
+  return { coverage, found: null };
 };
 
 const find = (

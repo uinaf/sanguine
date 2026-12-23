@@ -1,9 +1,9 @@
 import type { Watcher } from "./compare.ts";
 import { damages } from "./damage.ts";
 import { applyChanges, entrySize, objectSize } from "./document.ts";
-import { DropReason, Fault, lastNumber, maxSize, RefusalReason } from "./messages.ts";
+import { decodeEntry, DropReason, Fault, lastNumber, maxSize, RefusalReason } from "./messages.ts";
 import type { CanvasObject, Proposal, StoredChange, Value } from "./messages.ts";
-import { clientOf, decideEdit } from "./model.ts";
+import { applyFitting, clientOf, decideEdit } from "./model.ts";
 import type { Copy } from "./model.ts";
 import { badTurns, strangeInputs } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
@@ -249,25 +249,32 @@ export class Coverage implements Watcher {
         const isBad = isDamaged && !harmless.has(op.damage);
         this.#saw("fault wrongPosition before badEntry", isBad);
       } else {
-        this.#saw("load with a bad entry after a good one", kind.value.entries.length >= 2);
+        const { entries } = kind.value;
+        const fitting = applyFitting(copy, entries);
+        this.#saw("load with a bad entry after a good one", fitting.left.length < entries.length);
+
+        this.#sawBadNumber(fitting.copy, fitting.left[0]);
 
         if (isDamaged) {
           this.#saw(`load damaged: ${op.damage}`);
-        } else {
-          this.#sawBadNumber(op.proposals, copy);
         }
       }
     }
   }
 
-  #sawBadNumber(proposals: ReadonlyArray<Proposal>, copy: Copy): void {
-    for (const { edit } of proposals) {
-      const { floor, settled } = clientOf(copy, edit.clientId);
-      const outcome = settled.get(edit.number)?.outcome.case;
-      this.#saw("load with a number below the floor", edit.number < floor);
-      this.#saw("load with a number settled as refused", outcome === "refused");
-      this.#saw("load with a number settled as saved", outcome === "saved");
+  #sawBadNumber(copy: Copy, bytes: Uint8Array | undefined): void {
+    const entry = bytes && decodeEntry(bytes);
+
+    if (!entry?.ok) {
+      return;
     }
+
+    const { clientId, editNumber } = entry.value;
+    const { floor, settled } = clientOf(copy, clientId);
+    const outcome = settled.get(editNumber)?.outcome.case;
+    this.#saw("load with a number below the floor", editNumber < floor);
+    this.#saw("load with a number settled as refused", outcome === "refused");
+    this.#saw("load with a number settled as saved", outcome === "saved");
   }
 
   #sawInput(op: Op, { kind, isDamaged }: Sent, copy: Copy, { output, decided }: Seen): void {

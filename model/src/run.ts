@@ -29,6 +29,8 @@ export const badTurns = [
   "interrupted",
 ] as const;
 
+const mostPages = 100_000;
+
 export type BadTurn = (typeof badTurns)[number];
 
 export type DropAnswer = "forget" | "unavailable" | "tooLarge";
@@ -170,7 +172,7 @@ export class Run<C extends Core> {
     let more = turn !== "no_start" && hasMore(0);
     let next = 1;
 
-    while (more && turn === "past_the_end") {
+    while (more && next < mostPages && turn === "past_the_end") {
       more = hasMore(next);
       next += 1;
     }

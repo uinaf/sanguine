@@ -114,9 +114,9 @@ const change = (state: State, { kind: input }: CoreInput): Step => {
         return fault(Fault.wrongPosition);
       }
 
-      const loaded = applyEntries(confirmed, input.value.entries);
+      const { copy, left } = applyFitting(confirmed, input.value.entries);
 
-      return loaded ? { state: settledOn(loaded), output: done } : fault(Fault.badEntry);
+      return left.length === 0 ? { state: settledOn(copy), output: done } : fault(Fault.badEntry);
     }
 
     case "decide": {
@@ -323,21 +323,22 @@ export const decideEdit = (
   };
 };
 
-const applyEntries = (before: Copy, entries: ReadonlyArray<Uint8Array>): Copy | null => {
+/** Applies entries as long as they fit. What is left starts with the first bad one. */
+export const applyFitting = (before: Copy, entries: ReadonlyArray<Uint8Array>) => {
   let copy = before;
 
-  for (const bytes of entries) {
+  for (const [at, bytes] of entries.entries()) {
     const entry = decodeEntry(bytes);
     const next = entry.ok ? applyEntry(copy, entry.value) : null;
 
     if (!next) {
-      return null;
+      return { copy, left: entries.slice(at) };
     }
 
     copy = next;
   }
 
-  return copy;
+  return { copy, left: [] };
 };
 
 const applyEntry = (copy: Copy, received: Entry): Copy | null => {

@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -8,6 +8,7 @@ import { check } from "./check.ts";
 import type { Found, Plan } from "./check.ts";
 import type { Core } from "./core.ts";
 import { notReachable } from "./coverage.ts";
+import { fixedCases } from "./fixed.ts";
 import { printFailure, printOps } from "./print.ts";
 
 const usage = `node model/src/main.ts --core <file> [options]
@@ -64,7 +65,7 @@ const printFound = (found: Found, core: string, wrong: string | undefined, plan:
   const { source } = found;
 
   const replay = [
-    "node model/src/main.ts",
+    `node ${relative(process.cwd(), import.meta.filename)}`,
     `--core ${core}`,
     ...(wrong === undefined ? [] : [`--wrong ${wrong}`]),
     ...(source.tag === "seed"
@@ -105,7 +106,7 @@ const main = async (): Promise<number> => {
   }
 
   const start = performance.now();
-  const { coverage, sequences, found } = check(() => module.output.openCore(wrong), plan);
+  const { coverage, found } = check(() => module.output.openCore(wrong), plan);
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
 
   if (found) {
@@ -120,7 +121,9 @@ const main = async (): Promise<number> => {
   }
 
   const { inputs, edits, changes } = coverage;
-  print(`\nSeeds ${plan.seed} to ${plan.seed + plan.sequences - 1}, ${sequences} sequences.`);
+  const last = plan.seed + plan.sequences - 1;
+  const seeds = plan.sequences === 0 ? "No seeds" : `Seeds ${plan.seed} to ${last}`;
+  print(`\n${seeds}, and ${Object.keys(fixedCases).length} fixed cases.`);
   print(`${inputs} inputs, ${edits} edits, ${changes} changes in ${seconds} s. No difference.`);
 
   const missing = coverage.missing();

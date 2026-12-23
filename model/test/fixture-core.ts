@@ -71,6 +71,7 @@ export const wrongAnswers = {
   empty_load_keeps_preview: "keeps the preview after a load without entries",
   read_ends_preview: "ends the preview when another copy is read",
   interrupted_read_goes_on: "gives the next page after another input",
+  page_never_ends: "gives the first page again and always says more",
   page_repeats_object: "gives the last object of a page again on the next one",
 } as const;
 
@@ -722,13 +723,14 @@ class FixtureCore implements Core {
     }
 
     const { objects, ids, records } = page > 0 && last ? last.lists : this.#lists(sheet, copy);
-    const start = page * partsInAPage;
+    const isEndless = this.#wrong === "page_never_ends" && objects.length > 0;
+    const start = isEndless ? 0 : page * partsInAPage;
     const end = start + partsInAPage;
 
     const inPage = <T>(list: ReadonlyArray<T>, before: number): ReadonlyArray<T> =>
       list.slice(Math.max(0, start - before), Math.max(0, end - before));
 
-    const more = end < objects.length + ids.length + records.length;
+    const more = isEndless || end < objects.length + ids.length + records.length;
 
     if (more) {
       this.#reading = { copy, page, lists: { objects, ids, records } };

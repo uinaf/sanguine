@@ -136,10 +136,73 @@ export const readPage = (core: Core, copy: CopyName, page: number): PageReply =>
   throw new Error(`a read of the ${copy} copy got the output ${output.case}`);
 };
 
+class CopyReader {
+  readonly objects: Array<CanvasObject> = [];
+  readonly deletedIds: Array<string> = [];
+  readonly clients: Array<ClientRecord> = [];
+  readonly #seen = new Set<string>();
+
+  add({ objects, deletedIds, clients, more }: Page): void {
+    if (objects.length > 0 && this.deletedIds.length + this.clients.length > 0) {
+      throw new Error("an object comes after the deleted ids or the clients");
+    }
+
+    if (deletedIds.length > 0 && this.clients.length > 0) {
+      throw new Error("a deleted id comes after the clients");
+    }
+
+    if (more && objects.length + deletedIds.length + clients.length === 0) {
+      throw new Error("a page is empty and says more");
+    }
+
+    for (const object of objects) {
+      this.#once("object", object.id);
+      this.objects.push(object);
+    }
+
+    for (const id of deletedIds) {
+      this.#once("deleted id", id);
+      this.deletedIds.push(id);
+    }
+
+    for (const client of clients) {
+      this.#addClient(client);
+    }
+  }
+
+  #once(what: string, id: string): void {
+    const key = `${what} ${id}`;
+
+    if (this.#seen.has(key)) {
+      throw new Error(`the pages give the ${key} twice`);
+    }
+
+    this.#seen.add(key);
+  }
+
+  #addClient(client: ClientRecord): void {
+    const last = this.clients.at(-1);
+
+    if (last?.clientId !== client.clientId) {
+      this.#once("client", client.clientId);
+      this.clients.push(client);
+
+      return;
+    }
+
+    const [next] = client.settled;
+    const before = last.settled.at(-1)?.number ?? 0;
+
+    if (!next || next.number <= before || last.floor !== client.floor) {
+      throw new Error(`the client ${client.clientId} does not go on where the last page ended`);
+    }
+
+    this.clients.splice(-1, 1, { ...last, settled: [...last.settled, ...client.settled] });
+  }
+}
+
 const readCopy = (core: Core, copy: CopyName): Omit<Page, "more"> => {
-  const objects: Array<CanvasObject> = [];
-  const deletedIds: Array<string> = [];
-  const clients: Array<ClientRecord> = [];
+  const reader = new CopyReader();
   let head: number | null = null;
 
   for (let number = 0; ; number += 1) {
@@ -156,35 +219,11 @@ const readCopy = (core: Core, copy: CopyName): Omit<Page, "more"> => {
     }
 
     ({ head } = page);
-    const parts = [page.objects.length > 0, page.deletedIds.length > 0, page.clients.length > 0];
-    const isLate = [deletedIds.length + clients.length > 0, clients.length > 0, false];
-
-    if (parts.some((has, at) => has && isLate[at])) {
-      throw new Error("a page is out of order");
-    }
-
-    if (page.more && !parts.includes(true)) {
-      throw new Error("a page is empty and says more");
-    }
-
-    objects.push(...page.objects);
-    deletedIds.push(...page.deletedIds);
-
-    for (const client of page.clients) {
-      const last = clients.at(-1);
-
-      if (last?.clientId === client.clientId && last.floor === client.floor) {
-        if (client.settled.length === 0) {
-          throw new Error("a client goes on without a number");
-        }
-
-        clients.splice(-1, 1, { ...last, settled: [...last.settled, ...client.settled] });
-      } else {
-        clients.push(client);
-      }
-    }
+    reader.add(page);
 
     if (!page.more) {
+      const { objects, deletedIds, clients } = reader;
+
       return { head, objects, deletedIds, clients };
     }
   }
