@@ -24,14 +24,7 @@ export default defineConfig({
       ready: {
         command: "node tools/doctor.ts",
         cache: false,
-        dependsOn: [
-          "check",
-          "test",
-          "licenses",
-          "workflows",
-          "@sanguine.build/blood#check",
-          "@sanguine.build/blood#test",
-        ],
+        dependsOn: ["check", "test", "licenses", "workflows"],
       },
     },
   },

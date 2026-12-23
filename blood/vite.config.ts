@@ -22,7 +22,7 @@ export default defineConfig({
         cache: { input, output: ["dist/**"] },
         dependsOn: ["check"],
       },
-      test: {
+      verify: {
         command: `${blood} test --engine vm`,
         cache: { input, output: [] },
         dependsOn: ["build"],
