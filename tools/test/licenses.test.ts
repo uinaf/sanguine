@@ -60,7 +60,10 @@ describe("in a real workspace", () => {
   }
 
   async function check(): Promise<{ code: number | null; output: string }> {
-    const install = spawnSync("pnpm", ["install", "--offline"], { cwd: root, encoding: "utf8" });
+    const install = spawnSync("pnpm", ["install", "--offline", "--no-frozen-lockfile"], {
+      cwd: root,
+      encoding: "utf8",
+    });
 
     expect(install.status, install.stdout + install.stderr).toBe(0);
 
