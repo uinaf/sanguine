@@ -107,8 +107,22 @@ test("a second lab in the same checkout is refused and the first keeps running",
   expect(await askHealth(port)).toBe(describeCheckout(root, undefined).id);
 });
 
-test("teardown stops the server after the lab command was killed", async () => {
+test("the server stops by itself after the lab command was killed", async () => {
   const root = await makeCheckout();
+  const lab = start(root, "lab.ts");
+  const port = await untilReady(root, lab);
+
+  lab.child.kill("SIGKILL");
+  await expect.poll(() => askHealth(port), { timeout: 5000 }).toBeUndefined();
+});
+
+test("teardown stops a server that kept running after the lab command was killed", async () => {
+  const root = await makeCheckout(`
+    import { createServer } from "node:http";
+    createServer((_, response) => response.end(process.env.SANGUINE_CHECKOUT))
+      .listen(Number(process.env.SANGUINE_PORT), "127.0.0.1");
+  `);
+
   const lab = start(root, "lab.ts");
   const port = await untilReady(root, lab);
 
@@ -135,8 +149,12 @@ test("the lab stops when the process that started it is killed", async () => {
     { cwd: root, stdio: "ignore", env: { ...process.env, SANGUINE_PORT: String(port) } },
   );
 
-  await expect.poll(() => askHealth(port), { timeout: 15_000 }).toBe(id);
-  parent.kill("SIGKILL");
+  try {
+    await expect.poll(() => askHealth(port), { timeout: 15_000 }).toBe(id);
+  } finally {
+    parent.kill("SIGKILL");
+  }
+
   await expect.poll(() => askHealth(port), { timeout: 5000 }).toBeUndefined();
   await expect.poll(() => readRecord(describeCheckout(root, undefined))).toBeUndefined();
 }, 30_000);

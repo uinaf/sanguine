@@ -66,7 +66,7 @@ async function start(
   const child = spawn(process.execPath, [join(checkout.root, "lab/server.ts")], {
     cwd: checkout.root,
     detached: true,
-    stdio: ["ignore", "inherit", "inherit"],
+    stdio: ["pipe", "inherit", "inherit"],
     env: {
       ...process.env,
       SANGUINE_CHECKOUT: checkout.id,
