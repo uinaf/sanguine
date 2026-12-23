@@ -38,6 +38,7 @@ Got: 4,
 
 - A break changes shipped code, never a check.
 - The two values are compared exactly, so they must be the same in every run. Compare a name, not a path, a port or a time.
+- Two breaks cannot have the same check and the same values, because nobody could tell them apart.
 - `true` against `false` and a value that the test runner shortened are refused, because they do not show what went wrong.
 - A crash, a thrown error and a timeout never count. If a mistake shows only as one of them, let the test turn it into a value and compare that.
 - A patch must fit its lines exactly. When your change moves them, make the patch again in the same pull request.

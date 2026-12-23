@@ -13,6 +13,7 @@ import {
   countNotBuilt,
   describePromises,
   findListProblems,
+  findTwins,
   readContract,
   takePart,
 } from "./list.ts";
@@ -51,6 +52,7 @@ async function readAll(files: Array<string>): Promise<Array<Reading>> {
   return [
     ...[...breaks, ...samples].map((each) => checkNames(each, contract)),
     ...findListProblems(breaks, promises),
+    ...findTwins(breaks),
     ...findListProblems(samples, [{ id: theSample, breaks: controls }]),
   ];
 }

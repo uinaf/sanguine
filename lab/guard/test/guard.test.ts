@@ -119,6 +119,16 @@ test("the folder must hold exactly the breaks that the list names", async () => 
   }
 });
 
+test("two breaks that fail in the same way are refused", () => {
+  const first = read();
+  const second = checkNames(parseBreak("breaks/again.patch", write()), contract);
+  const third = checkNames(parseBreak("breaks/third.patch", write({ Got: "3 entries" })), contract);
+
+  expect(findTwins([first, second, third])).toMatchObject([
+    { name: "again", why: expect.stringContaining("fails exactly like twice") },
+  ]);
+});
+
 test("the parts together hold every break exactly once", () => {
   for (const size of [1, 2, 7, 30, 68]) {
     const all = Array.from({ length: size }, (_, index) => index);

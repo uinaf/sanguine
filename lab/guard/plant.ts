@@ -46,26 +46,35 @@ async function buildCold({ root, env }: Copy, { task, output, stores }: Build): 
   return built;
 }
 
+async function buildAll(copied: Copy): Promise<Array<string>> {
+  const prints: Array<string> = [];
+
+  for (const build of builds) {
+    const built = await buildCold(copied, build);
+
+    if (!built.ok) {
+      throw new CouldNotRun(`the unbroken code does not build: ${built.output}`);
+    }
+
+    prints.push(await fingerprint(join(copied.root, build.output)));
+  }
+
+  return prints;
+}
+
 export async function buildGood(base: Base): Promise<void> {
   await withCopy(base, async (second) => {
-    for (const build of builds) {
-      const seen: Array<string> = [];
+    const [mine, theirs] = await Promise.all([
+      buildAll({ ...second, root: base.tree }),
+      buildAll(second),
+    ]);
 
-      for (const copied of [{ ...second, root: base.tree }, second]) {
-        const built = await buildCold(copied, build);
+    const different = builds.find((_, index) => mine[index] !== theirs[index]);
 
-        if (!built.ok) {
-          throw new CouldNotRun(`the unbroken code does not build: ${built.output}`);
-        }
-
-        seen.push(await fingerprint(join(copied.root, build.output)));
-      }
-
-      if (seen[0] !== seen[1]) {
-        throw new CouldNotRun(
-          `two builds of the same code differ in ${build.output}, so nobody can tell whether a break is in one`,
-        );
-      }
+    if (different !== undefined) {
+      throw new CouldNotRun(
+        `two builds of the same code differ in ${different.output}, so nobody can tell whether a break is in one`,
+      );
     }
   });
 }

@@ -91,6 +91,32 @@ export function findListProblems(
   ].map((each) => ({ tag: "unreadable", ...each }));
 }
 
+export function findTwins(readings: Array<Reading>): Array<Reading> {
+  const seen = new Map<string, string>();
+
+  return readings.flatMap((each): Array<Reading> => {
+    if (each.tag === "unreadable") {
+      return [];
+    }
+
+    const { name, check, values } = each.planted;
+    const key = JSON.stringify([check, values]);
+    const twin = seen.get(key);
+
+    seen.set(key, twin ?? name);
+
+    return twin === undefined
+      ? []
+      : [
+          {
+            tag: "unreadable",
+            name,
+            why: `it fails exactly like ${twin}, so nobody can tell them apart. Compare a value that names each mistake`,
+          },
+        ];
+  });
+}
+
 export function takePart<Item>(items: Array<Item>, part: number, parts: number): Array<Item> {
   return items.filter((_, index) => index % parts === part);
 }
