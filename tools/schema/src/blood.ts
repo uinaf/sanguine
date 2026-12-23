@@ -17,7 +17,7 @@ import {
   type Message,
   type Schema,
 } from "./model.ts";
-import { pascal, snake } from "./names.ts";
+import { oneofName, pascal, snake } from "./names.ts";
 
 const docs = (comment: string | undefined, indent = ""): string =>
   comment === undefined
@@ -26,8 +26,6 @@ const docs = (comment: string | undefined, indent = ""): string =>
         .split("\n")
         .map((line) => `${indent}/// ${line}\n`)
         .join("");
-
-const oneofName = (message: Message, name: string): string => `${message.name}${pascal(name)}`;
 
 const typeName = (type: FieldType): string => {
   switch (type.kind) {
@@ -96,12 +94,12 @@ const structOf = (message: Message): string => {
     );
 
     return [
-      `@derive(Eq, Show)\npub enum ${oneofName(message, slot.oneof.name)} {\n${members.join("\n")}\n    Unknown\n}\n`,
+      `@derive(Eq, Show)\npub enum ${oneofName(message.name, slot.oneof.name)} {\n${members.join("\n")}\n    Unknown\n}\n`,
     ];
   });
   const fields = slots.map((slot) =>
     slot.kind === "oneof"
-      ? `${docs(slot.oneof.comment, "    ")}    pub ${slot.oneof.name}: ${oneofName(message, slot.oneof.name)}`
+      ? `${docs(slot.oneof.comment, "    ")}    pub ${slot.oneof.name}: ${oneofName(message.name, slot.oneof.name)}`
       : `${docs(slot.field.comment, "    ")}    pub ${slot.field.name}: ${fieldTypeName(slot.field)}`,
   );
 
@@ -187,7 +185,7 @@ const declare = (message: Message, slot: Slot): string => {
   if (slot.kind === "oneof") {
     const { name } = slot.oneof;
 
-    return `    let ${local(name)}: ${oneofName(message, name)} = .Unknown`;
+    return `    let ${local(name)}: ${oneofName(message.name, name)} = .Unknown`;
   }
 
   const { field } = slot;

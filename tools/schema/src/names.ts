@@ -9,3 +9,5 @@ export const pascal = (name: string): string => {
 
 export const snake = (name: string): string =>
   name.replaceAll(/(?<=[a-z0-9])(?=[A-Z])/gu, "_").toLowerCase();
+
+export const oneofName = (message: string, name: string): string => `${message}${pascal(name)}`;

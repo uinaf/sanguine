@@ -17,14 +17,12 @@ import {
   type Message,
   type Schema,
 } from "./model.ts";
-import { camel, pascal } from "./names.ts";
+import { camel, oneofName, pascal } from "./names.ts";
 
 const lowerFirst = (name: string): string => name.charAt(0).toLowerCase() + name.slice(1);
 
 const docs = (comment: string | undefined, indent = ""): string =>
   comment === undefined ? "" : `${indent}/** ${comment.replaceAll("\n", ` `)} */\n`;
-
-const oneofName = (message: Message, name: string): string => `${message.name}${pascal(name)}`;
 
 const typeName = (type: FieldType): string => {
   switch (type.kind) {
@@ -55,7 +53,7 @@ const interfaceOf = (message: Message): string => {
     if (slot.kind === "oneof") {
       const { name, comment } = slot.oneof;
 
-      return `${docs(comment, "  ")}  readonly ${camel(name)}: ${oneofName(message, name)};`;
+      return `${docs(comment, "  ")}  readonly ${camel(name)}: ${oneofName(message.name, name)};`;
     }
 
     const { field } = slot;
@@ -72,7 +70,7 @@ const interfaceOf = (message: Message): string => {
     );
 
     return [
-      `export type ${oneofName(message, slot.oneof.name)} =\n${members.join("\n")}\n  | { readonly case: "unknown" };\n`,
+      `export type ${oneofName(message.name, slot.oneof.name)} =\n${members.join("\n")}\n  | { readonly case: "unknown" };\n`,
     ];
   });
 
@@ -130,7 +128,7 @@ const initial = ({ kind }: FieldType): string => {
 
 const declare = (message: Message, slot: Slot): string => {
   if (slot.kind === "oneof") {
-    return `  let ${camel(slot.oneof.name)}: ${oneofName(message, slot.oneof.name)} = UNKNOWN_CASE;`;
+    return `  let ${camel(slot.oneof.name)}: ${oneofName(message.name, slot.oneof.name)} = UNKNOWN_CASE;`;
   }
 
   const { field } = slot;

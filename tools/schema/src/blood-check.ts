@@ -1,6 +1,6 @@
 import { hidesUnknownKind, type Slot, slotsOf } from "./layout.ts";
 import type { Field, FieldType, Message, Schema } from "./model.ts";
-import { pascal, snake } from "./names.ts";
+import { oneofName, pascal, snake } from "./names.ts";
 
 const describeValue = (type: FieldType, value: string): string[] => {
   switch (type.kind) {
@@ -97,6 +97,110 @@ const recode = (schema: Schema, version: string, message: Message): string => {
   ].join("\n");
 };
 
+const takeOne = (type: FieldType): string => {
+  switch (type.kind) {
+    case "flag":
+      return "schemacheck.take_u32(data, mut at) == 1";
+    case "unsigned":
+      return `schemacheck.take_u${type.bits}(data, mut at)`;
+    case "signed":
+      return "schemacheck.take_i64(data, mut at)";
+    case "enum":
+      return `schema.VERSION.${type.name}.from_number(schemacheck.take_u32(data, mut at))`;
+    case "text":
+      return "schemacheck.take_text(data, mut at)";
+    case "bytes":
+      return "schemacheck.take_bytes(data, mut at)";
+    case "message":
+      return `take_${snake(type.name)}(data, mut at)`;
+  }
+};
+
+const takeSlot = (message: Message, slot: Slot): string[] => {
+  if (slot.kind === "oneof") {
+    const { name } = slot.oneof;
+
+    return [
+      `    let ${name}_: schema.VERSION.${oneofName(message.name, name)} = .Unknown`,
+      `    let which_${name} = schemacheck.take_u32(data, mut at)`,
+      ...slot.members.flatMap((member, index) => [
+        `    if which_${name} == ${index + 1} {`,
+        `        let value = ${takeOne(member.type)}`,
+        `        ${name}_ = .${pascal(member.name)}(move value)`,
+        "    }",
+      ]),
+    ];
+  }
+
+  const { name, type, maxCount } = slot.field;
+
+  if (maxCount !== undefined) {
+    return [
+      `    let count_${name} = schemacheck.take_u32(data, mut at)`,
+      `    let ${name}_: Vec<${bloodType(type)}> = []`,
+      `    for _ in 0..count_${name} {`,
+      `        let value = ${takeOne(type)}`,
+      `        ${name}_.push(move value)`,
+      "    }",
+    ];
+  }
+
+  if (isOptional(slot.field)) {
+    return [
+      `    let ${name}_: Option<${bloodType(type)}> = .None`,
+      "    if schemacheck.take_u32(data, mut at) == 1 {",
+      `        let value = ${takeOne(type)}`,
+      `        ${name}_ = .Some(move value)`,
+      "    }",
+    ];
+  }
+
+  return [`    let ${name}_ = ${takeOne(type)}`];
+};
+
+const bloodType = (type: FieldType): string => {
+  switch (type.kind) {
+    case "flag":
+      return "bool";
+    case "unsigned":
+      return `u${type.bits}`;
+    case "signed":
+      return "i64";
+    case "text":
+      return "str";
+    case "bytes":
+      return "Vec<u8>";
+    case "enum":
+    case "message":
+      return `schema.VERSION.${type.name}`;
+  }
+};
+
+const take = (version: string, message: Message): string => {
+  const slots = slotsOf(message);
+  const names = slots.map((slot) => (slot.kind === "oneof" ? slot.oneof.name : slot.field.name));
+
+  return [
+    `priv fn take_${snake(message.name)}(data: [u8], mut at: u64) -> schema.VERSION.${message.name} {`,
+    ...slots.flatMap((slot) => takeSlot(message, slot)),
+    "    let unknown_ = schemacheck.take_bytes(data, mut at)",
+    `    schema.VERSION.${message.name} { ${[...names, "unknown"].map((name) => `${name}: move ${name}_`).join(", ")} }`,
+    "}\n",
+  ]
+    .join("\n")
+    .replaceAll("schema.VERSION.", `schema.${version}.`);
+};
+
+const encode = (message: Message): string =>
+  [
+    `priv fn encode_${snake(message.name)}(data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.WriteRefused } {`,
+    "    let at: u64 = 0",
+    `    let message = take_${snake(message.name)}(data, mut at)`,
+    "    let encoded = message.encode()?",
+    "    put_value(mut out, encoded)",
+    "}\n",
+  ].join("\n");
+
 export const rootsOf = (schema: Schema): readonly Message[] =>
   schema.messages.filter(({ root }) => root !== undefined);
 
@@ -108,7 +212,9 @@ export const bloodCheck = (schema: Schema, source: string, version: string): str
     `namespace schemacheck.${version}`,
     "",
     ...schema.messages.map((message) => describe(version, message)),
+    ...schema.messages.map((message) => take(version, message)),
     ...roots.map((message) => recode(schema, version, message)),
+    ...roots.map(encode),
     "/// Roots have the numbers of their order in the schema.",
     "pub fn recode(root: u32, data: [u8], mut out: std.bytes.Bytes) {",
     "    try {",
@@ -120,6 +226,19 @@ export const bloodCheck = (schema: Schema, source: string, version: string): str
     "        }",
     "    } catch {",
     "        schema.wire.ReadRefused { reason, at } => schemacheck.put_read_refused(mut out, schema.wire.ReadRefused { reason, at }),",
+    "        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field }),",
+    "    }",
+    "}\n",
+    "/// Builds a message that may break the limits, and writes it.",
+    "pub fn encode(root: u32, data: [u8], mut out: std.bytes.Bytes) {",
+    "    try {",
+    "        match root {",
+    ...roots.map(
+      ({ name }, index) => `            ${index} => encode_${snake(name)}(data, mut out)?,`,
+    ),
+    "            _ => (),",
+    "        }",
+    "    } catch {",
     "        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field }),",
     "    }",
     "}\n",
