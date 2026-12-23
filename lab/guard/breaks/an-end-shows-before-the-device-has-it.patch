@@ -6,7 +6,7 @@ Message: heard before the device has it: expected { state: 'saved', position: 2 
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -518,6 +518,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -571,6 +571,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        open: recorded.map(({ edit, state }) => ({ number: edit.number, state })),
      }),
      edit: (number) =>

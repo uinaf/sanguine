@@ -2,7 +2,7 @@ Break: The journal takes a batch from before a restore
 Promise: old-server-writes-nothing
 Rule: E11, rules 1
 Test: packages/journal/test/sqlite.test.ts > an old owner, another history and another head store nothing
-Message: expected { tag: 'stored', head: 4 } to deeply equal { tag: 'fenced', fence: 2 }
+Message: another history: expected { tag: 'stored', head: 4 } to deeply equal { tag: 'fenced', fence: 2 }
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

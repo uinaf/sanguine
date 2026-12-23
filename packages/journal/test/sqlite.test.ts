@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { afterEach, expect, test } from "vite-plus/test";
 
+import "../../core/test/whole.ts";
 import type { Batch, Journal } from "../src/journal.ts";
 import { openSqliteJournal } from "../src/sqlite.ts";
 
@@ -86,7 +87,10 @@ test("an old owner, another history and another head store nothing", async () =>
   const { journal, batch } = await claimed();
 
   await journal.commit(batch);
-  expect(await journal.commit({ ...batch, batchId: "two" })).toEqual({ tag: "conflict", head: 2 });
+  expect(await journal.commit({ ...batch, batchId: "two" }), "an older head").toEqual({
+    tag: "conflict",
+    head: 2,
+  });
   expect(await journal.commit({ ...batch, batchId: "two", expectedHead: 3 })).toEqual({
     tag: "conflict",
     head: 2,
@@ -95,9 +99,9 @@ test("an old owner, another history and another head store nothing", async () =>
 
   const late = { ...batch, batchId: "two", expectedHead: 2 };
 
-  expect(await journal.commit(late)).toEqual({ tag: "fenced", fence: 2 });
+  expect(await journal.commit(late), "an old owner").toEqual({ tag: "fenced", fence: 2 });
   expect(await journal.commit(batch)).toEqual({ tag: "fenced", fence: 2 });
-  expect(await journal.commit({ ...late, fence: 2, history: "older" })).toEqual({
+  expect(await journal.commit({ ...late, fence: 2, history: "older" }), "another history").toEqual({
     tag: "fenced",
     fence: 2,
   });
@@ -184,6 +188,16 @@ test("a read says when the log starts later, has a gap or has another history", 
   expect(await read(journal)).toEqual({ tag: "starts_at", position: 3 });
 });
 
+function startWith(database: DatabaseSync): string {
+  try {
+    openSqliteJournal(database, () => "history");
+
+    return "the journal starts";
+  } catch (error) {
+    return String(error);
+  }
+}
+
 test.for([
   ["WAL", "NORMAL", "synchronous is 1"],
   ["WAL", "OFF", "synchronous is 0"],
@@ -192,7 +206,7 @@ test.for([
 ])("a journal in mode %s with synchronous %s does not start", ([mode, synchronous, message]) => {
   const database = newFile()(mode, synchronous);
 
-  expect(() => openSqliteJournal(database, () => "history")).toThrow(message);
+  expect(startWith(database)).toContain(message);
 });
 
 test("a journal that cannot hold the largest entry does not start", () => {

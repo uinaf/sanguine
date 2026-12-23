@@ -2,11 +2,11 @@ Break: The room reads the log before it claims
 Promise: saved-stays-saved
 Rule: O1
 Test: packages/room/test/room.test.ts > a room knows an entry that the old owner stored just before it lost its claim
-Message: only: welcome ann as A at 0, A1 refused objectMissing
+Message: expected 'welcome ann as A at 0, A1 refused objectMissing' to contain 'A1 saved'
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -67,8 +67,9 @@ class Broken extends Error {
+@@ -70,8 +70,9 @@ const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
  
  /** Claims first and reads second (O1). */
  export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {

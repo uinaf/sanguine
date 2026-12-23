@@ -2,7 +2,7 @@ Break: A room that lost its claim refuses the open edits
 Promise: every-edit-ends
 Rule: rules 1
 Test: packages/room/test/room.test.ts > a room that lost its claim refuses nothing, and the next one knows what was stored
-Message: "reconnect" was not heard, only: welcome ann as A at 0, A1 refused unavailable
+Message: expected 'welcome ann as A at 0, A1 refused unavailable' to contain 'reconnect'
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
