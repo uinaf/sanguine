@@ -1,0 +1,248 @@
+import type { Change, Value } from "@sanguine.build/proto/v1";
+
+import type { Tab } from "./tabs.ts";
+import type { World } from "./world.ts";
+
+/** Each step is measured alone. What `prepare` does is not measured. */
+export type Workload<State = unknown> = {
+  name: string;
+  prepare: (world: World) => Promise<State>;
+  steps: Array<{ name: string; run: (world: World, state: State) => Promise<void> }>;
+};
+
+const seed = 27;
+const unit = 64;
+const words = ["canvas", "agent", "person", "card", "saved", "hold", "undo", "é", "日本", "🎨"];
+
+const whole = (value: number): Value => ({ kind: { case: "whole", value } });
+const text = (value: string): Value => ({ kind: { case: "text", value } });
+
+type Random = (below: number) => number;
+
+function newRandom(): Random {
+  let state = seed;
+
+  return (below) => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+
+    return Math.floor((state / 2 ** 32) * below);
+  };
+}
+
+const idOf = (index: number): string => `card-${String(index).padStart(5, "0")}`;
+
+const write = (random: Random, length: number): string =>
+  Array.from({ length }, () => words[random(words.length)]).join(" ");
+
+const create = (random: Random, index: number): Change => ({
+  kind: {
+    case: "create",
+    value: {
+      objectId: idOf(index),
+      type: "card",
+      fields: [
+        { name: "x", value: whole(random(20_000 * unit)) },
+        { name: "y", value: whole(random(20_000 * unit)) },
+        { name: "width", value: whole(240 * unit) },
+        { name: "height", value: whole(160 * unit) },
+        { name: "color", value: text("#f4a261") },
+        { name: "title", value: text(write(random, 6)) },
+      ],
+    },
+  },
+});
+
+const set = (index: number, name: string, value: Value): Change => ({
+  kind: { case: "setField", value: { objectId: idOf(index), field: { name, value } } },
+});
+
+const move = (random: Random, index: number): Array<Change> => [
+  set(index, "x", whole(random(20_000 * unit))),
+  set(index, "y", whole(random(20_000 * unit))),
+];
+
+const remove = (index: number): Change => ({
+  kind: { case: "delete", value: { objectId: idOf(index) } },
+});
+
+const count = (length: number): Array<number> => Array.from({ length }, (_, index) => index);
+
+async function fill(
+  world: World,
+  tab: Tab,
+  random: Random,
+  { objects, perEdit }: { objects: number; perEdit: number },
+): Promise<void> {
+  for (let start = 0; start < objects; start += perEdit) {
+    await world.change(
+      tab,
+      count(Math.min(perEdit, objects - start)).map((index) => create(random, start + index)),
+    );
+  }
+}
+
+type Room = { random: Random; ann: Tab; bob: Tab };
+
+async function openRoom(world: World, objects: number): Promise<Room> {
+  const random = newRandom();
+
+  await world.startServer();
+
+  const ann = await world.openTab();
+
+  await fill(world, ann, random, { objects, perEdit: 100 });
+
+  return { random, ann, bob: await world.openTab() };
+}
+
+const define = <State>(workload: Workload<State>): Workload<State> => workload;
+
+const open = define({
+  name: "open",
+  prepare: async (world) => {
+    await world.startServer();
+    await fill(world, await world.openTab(), newRandom(), { objects: 200, perEdit: 100 });
+    await world.stopServer();
+  },
+  steps: [
+    { name: "start the server", run: (world) => world.startServer() },
+    { name: "the first person comes back to 200 objects", run: (world) => world.comeBack() },
+    {
+      name: "a new person opens 200 objects",
+      run: async (world) => {
+        await world.openTab();
+      },
+    },
+  ],
+});
+
+const edit = define({
+  name: "edit",
+  prepare: (world) => openRoom(world, 100),
+  steps: [
+    {
+      name: "create 50 objects, one by one",
+      run: async (world, { ann, random }) => {
+        for (const index of count(50)) {
+          await world.change(ann, [create(random, 100 + index)]);
+        }
+      },
+    },
+    {
+      name: "move 100 objects, one by one",
+      run: async (world, { ann, random }) => {
+        for (const index of count(100)) {
+          await world.change(ann, move(random, index));
+        }
+      },
+    },
+    {
+      name: "write 50 texts, one by one",
+      run: async (world, { bob, random }) => {
+        for (const index of count(50)) {
+          await world.change(bob, [set(index, "title", text(write(random, 40)))]);
+        }
+      },
+    },
+    {
+      name: "delete 20 objects, one by one",
+      run: async (world, { bob }) => {
+        for (const index of count(20)) {
+          await world.change(bob, [remove(index)]);
+        }
+      },
+    },
+    {
+      name: "change 40 objects in one edit",
+      run: async (world, { ann, random }) => {
+        await world.change(
+          ann,
+          count(40).map((index) => set(50 + index, "x", whole(random(20_000 * unit)))),
+        );
+      },
+    },
+  ],
+});
+
+const idle = define({
+  name: "idle",
+  prepare: (world) => openRoom(world, 100),
+  steps: [
+    { name: "nobody does anything for an hour", run: (world) => world.pass(60 * 60 * 1000) },
+  ],
+});
+
+const restart = define({
+  name: "restart",
+  prepare: async (world) => {
+    const room = await openRoom(world, 100);
+
+    for (const index of count(100)) {
+      await world.change(room.ann, move(room.random, index));
+    }
+
+    return room;
+  },
+  steps: [
+    { name: "stop the server", run: (world) => world.stopServer() },
+    { name: "start it again", run: (world) => world.startServer() },
+    { name: "two people come back", run: (world) => world.comeBack() },
+    {
+      name: "move one object",
+      run: (world, { ann, random }) => world.change(ann, move(random, 0)),
+    },
+  ],
+});
+
+const largest = define({
+  name: "largest",
+  prepare: async (world): Promise<Room> => {
+    await world.startServer();
+
+    return { random: newRandom(), ann: await world.openTab(), bob: await world.openTab() };
+  },
+  steps: [
+    {
+      name: "create 10,000 objects in 25 edits",
+      run: (world, { ann, random }) => fill(world, ann, random, { objects: 10_000, perEdit: 400 }),
+    },
+    {
+      name: "move 10 objects, one by one",
+      run: async (world, { bob, random }) => {
+        for (const index of count(10)) {
+          await world.change(bob, move(random, index * 1000));
+        }
+      },
+    },
+    {
+      name: "a new person opens 10,000 objects",
+      run: async (world) => {
+        await world.openTab();
+      },
+    },
+    {
+      name: "restart the server, and three people come back",
+      run: async (world) => {
+        await world.stopServer();
+        await world.startServer();
+        await world.comeBack();
+      },
+    },
+  ],
+});
+
+export type AnyWorkload = {
+  name: string;
+  open: (world: World) => Promise<Array<{ name: string; run: () => Promise<void> }>>;
+};
+
+const pack = <State>({ name, prepare, steps }: Workload<State>): AnyWorkload => ({
+  name,
+  open: async (world) => {
+    const state = await prepare(world);
+
+    return steps.map((step) => ({ name: step.name, run: () => step.run(world, state) }));
+  },
+});
+
+export const workloads = [pack(open), pack(edit), pack(idle), pack(restart), pack(largest)];
