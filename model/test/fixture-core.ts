@@ -261,12 +261,8 @@ class FixtureCore implements Core {
     entries: Uint8Array[],
   ): Settled["outcome"] {
     if (edit.changes.length === 0) return refused(RefusalReason.noChanges);
-    const text = JSON.stringify(edit, (key, value: unknown) =>
-      key === "unknown" && value !== undefined ? "?" : value,
-    );
-    const isUnknown = text.includes('"unknown":"?"') || text.includes('"case":"unknown"');
-    const isOnlyField = !text.includes('"case":"unknown"');
-    if (isUnknown && !(this.#wrong === "unknown_kept" && isOnlyField)) {
+    const hasField = edit.unknown !== undefined || edit.changes.some(hasStrangeField);
+    if (edit.changes.some(hasStrangeKind) || (hasField && this.#wrong !== "unknown_kept")) {
       return refused(RefusalReason.unknownKind);
     }
 
@@ -570,6 +566,24 @@ const hasStrangePart = (input: CoreInput): boolean => {
   if (kind.case !== "decide" && kind.case !== "preview") return false;
   return kind.value.proposals.some(({ author, unknown }) => author.unknown ?? unknown);
 };
+
+const fieldsOf = ({ kind }: Change): readonly Field[] => {
+  if (kind.case === "create") return kind.value.fields;
+  return kind.case === "setField" ? [kind.value.field] : [];
+};
+
+const hasStrangeKind = (change: Change): boolean =>
+  change.kind.case === "unknown" ||
+  fieldsOf(change).some(({ value }) => value.kind.case === "unknown");
+
+const hasStrangeField = (change: Change): boolean =>
+  change.unknown !== undefined ||
+  (change.kind.case !== "unknown" && change.kind.value.unknown !== undefined) ||
+  fieldsOf(change).some(
+    ({ unknown, value }) =>
+      (unknown ?? value.unknown) !== undefined ||
+      (value.kind.case === "nothing" && value.kind.value.unknown !== undefined),
+  );
 
 const encode = (kind: CoreOutputKind): Uint8Array => {
   const output = encodeCoreOutput({ kind });

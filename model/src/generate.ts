@@ -134,13 +134,13 @@ class World {
         const answer = random.pick(["forget", "forget", "unavailable", "tooLarge"] as const);
         return { tag: "dropped", headOff: this.#headOff(), answer };
       }
-      case "load":
-        return {
-          tag: "load",
-          proposals: random.chance(12) ? [] : this.#proposals(random.between(1, 3)),
-          damage: random.chance(50) ? "none" : random.pick(damages),
-          afterOff: random.chance(88) ? 0 : random.pick([-1, 1]),
-        };
+      case "load": {
+        const damage = random.chance(50) ? "none" : random.pick(damages);
+        const some = random.chance(12) ? [] : this.#proposals(random.between(1, 3));
+        const proposals = damage.startsWith("deleted") ? [...some, ...this.#deletion()] : some;
+        const afterOff = random.chance(88) ? 0 : random.pick([-1, 1]);
+        return { tag: "load", proposals, damage, afterOff };
+      }
       case "restart":
         return this.#restart();
     }
@@ -184,6 +184,15 @@ class World {
     const proposal = old ?? this.#newProposal(client, before);
     client.sent.push(proposal);
     return proposal;
+  }
+
+  /** An edit of its own, so that there is an entry whose deleted object can be damaged. */
+  #deletion(): readonly Proposal[] {
+    const target = this.#random.pickFrom(this.#objects().filter(({ fields }) => fields.length > 1));
+    if (!target) return [];
+    const proposal = this.#proposal([]);
+    const edit = { ...proposal.edit, number: lastNumber - 2, changes: [remove(target.id)] };
+    return [{ ...proposal, oldestOpenEdit: 1, edit }];
   }
 
   #oldProposal(client: Client): Proposal | undefined {
