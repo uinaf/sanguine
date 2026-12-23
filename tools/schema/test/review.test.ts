@@ -1,12 +1,32 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import * as v1 from "../../../proto/gen/v1.ts";
+import { test } from "vite-plus/test";
+import {
+  type Change,
+  type CoreInput,
+  type CoreOutput,
+  decodeCoreInput,
+  decodeCoreOutput,
+  decodeEdit,
+  encodeCoreInput,
+  encodeCoreOutput,
+  encodeEdit,
+  encodeEditContent,
+  encodeEntry,
+  type Entry,
+  maxSize,
+  type Proposal,
+  StateCopy,
+  type Value,
+  type View,
+} from "../../../proto/gen/v1.ts";
+import { instance, is, number, parse } from "valibot";
 import { fill, fullObjects, largestObject, objectSize } from "./entries.ts";
+import { refusalOf } from "./values.ts";
 
 const digest = new Uint8Array(32).fill(7);
 const longText = "x".repeat(65_536);
 
-const create = (id: string): v1.Change => ({
+const create = (id: string): Change => ({
   kind: {
     case: "create",
     value: {
@@ -17,13 +37,13 @@ const create = (id: string): v1.Change => ({
   },
 });
 
-const proposal = (number: number, changes: readonly v1.Change[]): v1.Proposal => ({
+const proposal = (number: number, changes: ReadonlyArray<Change>): Proposal => ({
   author: { id: "ann" },
   oldestOpenEdit: 1,
   edit: { clientId: "c1", number, digest, changes },
 });
 
-const preview = (count: number): v1.CoreInput => ({
+const preview = (count: number): CoreInput => ({
   kind: {
     case: "preview",
     value: {
@@ -40,9 +60,11 @@ const largestBuffer = (work: () => void): number => {
 
   globalThis.Uint8Array = new Proxy(original, {
     construct(target, args, newTarget) {
-      const made: unknown = Reflect.construct(target, args, newTarget);
-      assert.ok(made instanceof original);
-      if (typeof args[0] === "number") largest = Math.max(largest, made.length);
+      const made = parse(instance(original), Reflect.construct(target, args, newTarget));
+
+      if (is(number(), args[0])) {
+        largest = Math.max(largest, made.length);
+      }
 
       return made;
     },
@@ -58,33 +80,32 @@ const largestBuffer = (work: () => void): number => {
 };
 
 test("a preview of 513 large new objects is refused by its own limit", () => {
-  assert.ok(v1.encodeCoreInput(preview(500)).ok);
-  assert.deepEqual(v1.encodeCoreInput(preview(513)), {
-    ok: false,
-    refusal: { reason: "too_long", field: "CoreInput.preview" },
+  assert.ok(encodeCoreInput(preview(500)).ok);
+  assert.deepEqual(refusalOf(encodeCoreInput(preview(513))), {
+    reason: "too_long",
+    field: "CoreInput.preview",
   });
 });
 
 test("a read names its page", () => {
-  const input: v1.CoreInput = {
-    kind: { case: "read", value: { copy: v1.StateCopy.confirmed, page: 3 } },
+  const input: CoreInput = {
+    kind: { case: "read", value: { copy: StateCopy.confirmed, page: 3 } },
   };
-  const written = v1.encodeCoreInput(input);
+
+  const written = encodeCoreInput(input);
   assert.ok(written.ok);
-  const back = v1.decodeCoreInput(written.bytes);
+  const back = decodeCoreInput(written.bytes);
   assert.ok(back.ok && back.value.kind.case === "read");
   assert.equal(back.value.kind.value.page, 3);
 });
-
-const withoutUnknown = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 const pageRoom = 4_194_304 - 1024;
 
 const pagesOf = function* (
   count: number,
   itemBytes: number,
-  page: (from: number, to: number, more: boolean) => v1.View,
-): Generator<v1.View> {
+  page: (from: number, to: number, more: boolean) => View,
+): Generator<View> {
   const perPage = Math.floor(pageRoom / itemBytes);
 
   for (let from = 0; from < count; from += perPage) {
@@ -93,22 +114,22 @@ const pagesOf = function* (
   }
 };
 
-const throughCodec = (view: v1.View): v1.View => {
-  const written = v1.encodeCoreOutput({ kind: { case: "view", value: view } });
+const throughCodec = (view: View): View => {
+  const written = encodeCoreOutput({ kind: { case: "view", value: view } });
   assert.ok(written.ok, written.ok ? "" : `${written.refusal.reason} ${written.refusal.field}`);
-  const back = v1.decodeCoreOutput(written.bytes);
+  const back = decodeCoreOutput(written.bytes);
   assert.ok(back.ok && back.value.kind.case === "view");
 
   return back.value.kind.value;
 };
 
 test("4,609 large objects fit in pages", () => {
-  const value: v1.Value = { kind: { case: "text", value: longText } };
-  const ids: string[] = [];
+  const value: Value = { kind: { case: "text", value: longText } };
+  const ids: Array<string> = [];
   let last = true;
 
-  for (const view of pagesOf(4_609, 65_536 + 512, (from, to, more) => ({
-    head: 4_609,
+  for (const view of pagesOf(4609, 65_536 + 512, (from, to, more) => ({
+    head: 4609,
     objects: Array.from({ length: to - from }, (_, index) => ({
       id: `o${from + index}`,
       type: "card",
@@ -126,7 +147,7 @@ test("4,609 large objects fit in pages", () => {
   assert.equal(last, false);
   assert.deepEqual(
     ids,
-    Array.from({ length: 4_609 }, (_, index) => `o${index}`),
+    Array.from({ length: 4609 }, (_, index) => `o${index}`),
   );
 });
 
@@ -171,64 +192,69 @@ for (const [what, object] of [
 ] as const) {
   test(`the largest object by ${what} fits in one page`, () => {
     const size = objectSize(object.id, object.type, object.fields);
-    assert.ok(size <= v1.maxSize.canvasObject && size > v1.maxSize.canvasObject - 260);
+    assert.ok(size <= maxSize.canvasObject && size > maxSize.canvasObject - 260);
 
-    const view: v1.View = {
+    const view: View = {
       head: Number.MAX_SAFE_INTEGER,
       objects: [object],
       deletedIds: [],
       clients: [],
       more: true,
     };
-    assert.deepEqual(withoutUnknown(throughCodec(view)), view);
 
-    const shown: v1.CoreOutput = {
+    assert.partialDeepStrictEqual(throughCodec(view), view);
+
+    const shown: CoreOutput = {
       kind: { case: "shown", value: { objects: [object], more: true } },
     };
-    const written = v1.encodeCoreOutput(shown);
+
+    const written = encodeCoreOutput(shown);
     assert.ok(written.ok);
-    const back = v1.decodeCoreOutput(written.bytes);
+    const back = decodeCoreOutput(written.bytes);
     assert.ok(back.ok);
-    assert.deepEqual(withoutUnknown(back.value), shown);
+    assert.partialDeepStrictEqual(back.value, shown);
   });
 }
 
+const load = (after: number): CoreInput => ({
+  kind: { case: "load", value: { after, entries: [new Uint8Array(1)] } },
+});
+
 test("the last entry has an exact position too", () => {
-  const load = (after: number): v1.CoreInput => ({
-    kind: { case: "load", value: { after, entries: [new Uint8Array(1)] } },
-  });
-  assert.ok(v1.encodeCoreInput(load(Number.MAX_SAFE_INTEGER - 1)).ok);
-  assert.deepEqual(v1.encodeCoreInput(load(Number.MAX_SAFE_INTEGER)), {
-    ok: false,
-    refusal: { reason: "out_of_range", field: "Entries.entries" },
+  assert.ok(encodeCoreInput(load(Number.MAX_SAFE_INTEGER - 1)).ok);
+  assert.deepEqual(refusalOf(encodeCoreInput(load(Number.MAX_SAFE_INTEGER))), {
+    reason: "out_of_range",
+    field: "Entries.entries",
   });
 
   const after = [8, 255, 255, 255, 255, 255, 255, 255, 15];
   const data = Uint8Array.from([10, after.length + 3, ...after, 18, 1, 0]);
-  assert.deepEqual(v1.decodeCoreInput(data), {
-    ok: false,
-    refusal: { reason: "out_of_range", at: data.length },
-  });
+  assert.deepEqual(refusalOf(decodeCoreInput(data)), { reason: "out_of_range", at: data.length });
 });
 
 test("the writer stops before its buffer passes the limit", () => {
-  const changes = Array.from({ length: 1_000 }, (_, index) => create(`o${index}`));
+  const changes = Array.from({ length: 1000 }, (_, index) => create(`o${index}`));
+
   const alone = largestBuffer(() => {
-    assert.deepEqual(v1.encodeEditContent({ changes }), {
-      ok: false,
-      refusal: { reason: "message_too_large", field: "EditContent" },
+    assert.deepEqual(refusalOf(encodeEditContent({ changes })), {
+      reason: "message_too_large",
+      field: "EditContent",
     });
   });
+
   assert.ok(alone <= 1_048_576, `the buffer grew to ${alone}`);
 
   const nested = largestBuffer(() => {
     assert.deepEqual(
-      v1.encodeCoreInput({
-        kind: { case: "decide", value: { proposals: [proposal(1, changes)] } },
-      }),
-      { ok: false, refusal: { reason: "too_long", field: "Proposal.edit" } },
+      refusalOf(
+        encodeCoreInput({
+          kind: { case: "decide", value: { proposals: [proposal(1, changes)] } },
+        }),
+      ),
+      { reason: "too_long", field: "Proposal.edit" },
     );
   });
+
   assert.ok(nested <= 1_048_576, `the buffer grew to ${nested}`);
 });
 
@@ -237,18 +263,30 @@ for (const [kind, copy] of [
   ["Buffer", (data: Uint8Array): Uint8Array => Buffer.from(data)],
 ] as const) {
   test(`a value read from a ${kind} does not change with it`, () => {
-    const written = v1.encodeEdit({ clientId: "c1", number: 1, digest, changes: [] });
+    const written = encodeEdit({ clientId: "c1", number: 1, digest, changes: [] });
     assert.ok(written.ok);
     const input = copy(written.bytes);
-    const back = v1.decodeEdit(input);
+    const back = decodeEdit(input);
     assert.ok(back.ok);
     input.fill(0);
     assert.deepEqual(back.value.digest, digest);
   });
 }
 
+const batch = (entries: () => ReadonlyArray<Uint8Array>): CoreOutput => ({
+  kind: {
+    case: "toStore",
+    value: {
+      expectedHead: 7,
+      get entries() {
+        return entries();
+      },
+    },
+  },
+});
+
 test("a getter that encodes does not disturb the message around it", () => {
-  const entry: v1.Entry = {
+  const entry: Entry = {
     format: 1,
     author: { id: "ann" },
     clientId: "c1",
@@ -256,26 +294,17 @@ test("a getter that encodes does not disturb the message around it", () => {
     digest,
     changes: [],
   };
+
   const encodeOne = (): Uint8Array => {
-    const written = v1.encodeEntry(entry);
+    const written = encodeEntry(entry);
     assert.ok(written.ok);
 
     return written.bytes;
   };
-  const batch = (entries: () => readonly Uint8Array[]): v1.CoreOutput => ({
-    kind: {
-      case: "toStore",
-      value: {
-        expectedHead: 7,
-        get entries() {
-          return entries();
-        },
-      },
-    },
-  });
+
   const ready = encodeOne();
   assert.deepEqual(
-    v1.encodeCoreOutput(batch(() => [encodeOne()])),
-    v1.encodeCoreOutput(batch(() => [ready])),
+    encodeCoreOutput(batch(() => [encodeOne()])),
+    encodeCoreOutput(batch(() => [ready])),
   );
 });
