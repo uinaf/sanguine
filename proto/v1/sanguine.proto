@@ -1,5 +1,8 @@
 syntax = "proto3";
 
+// Protocol 1. It is not frozen before the first release. Until then runs, holds, undo, passes,
+// shared text and signed positions are added to it. An undo entry gets its own size limit, because
+// it can hold 10,000 changes.
 package sanguine.v1;
 
 import "limits.proto";
@@ -76,12 +79,14 @@ message Edit {
   string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   // Each client counts from 1.
   uint64 number = 2 [(sanguine.limits.field) = {min: 1}];
-  // SHA-256 of an encoded EditContent with the same changes.
+  // SHA-256 of the bytes that the client's encoder wrote for EditContent. The client computes it
+  // once, stores it with the edit and sends the same 32 bytes on every resend. The server never
+  // computes it again. It only compares.
   bytes digest = 3 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
   repeated Change changes = 4 [(sanguine.limits.field) = {max_count: 10000}];
 }
 
-// What the digest of an edit covers. It is never sent.
+// What the client hashes for the digest of an edit. It is never sent.
 message EditContent {
   option (sanguine.limits.message) = {root: true, max_bytes: 1048576, max_depth: 8};
   repeated Change changes = 1 [(sanguine.limits.field) = {max_count: 10000}];
@@ -122,11 +127,12 @@ message Entry {
   repeated StoredChange changes = 6 [(sanguine.limits.field) = {max_count: 10000}];
 }
 
-// Entries in order. The first one has position after + 1, and there are no gaps.
+// Entries in order. The first one has position after + 1, and there are no gaps. Positions are not
+// sent, so whoever packs rows of the journal must check first that they are consecutive.
 message Entries {
   uint64 after = 1;
   // Each item is an encoded Entry, so that a host can store and send it without reading it.
-  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 10000}];
+  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 10000, counts_from: "after"}];
 }
 
 // ---- Answers ----
@@ -203,8 +209,10 @@ message Dropped {
   DropReason reason = 2 [(sanguine.limits.field) = {min: 1}];
 }
 
-// A client's open edits, to show and not to settle.
+// All open edits of one tab, to show and not to settle. Its size limit is the limit on unsaved work
+// in one tab: a client refuses a new local edit that would not fit here any more, and says so.
 message ShowOpenEdits {
+  option (sanguine.limits.message) = {max_bytes: 33554432};
   repeated Proposal proposals = 1 [(sanguine.limits.field) = {max_count: 100000}];
 }
 
@@ -215,12 +223,16 @@ enum StateCopy {
   STATE_COPY_SHOWN = 3;
 }
 
+// Asks for one page of a copy. The host starts with page 0 and asks for the next number while the
+// last page said more. Any other input ends the reading, and the next page is then the fault
+// read_interrupted. Page 0 always starts again.
 message Read {
   StateCopy copy = 1 [(sanguine.limits.field) = {min: 1}];
+  uint32 page = 2;
 }
 
 message CoreInput {
-  option (sanguine.limits.message) = {root: true, max_bytes: 33554432, max_depth: 10};
+  option (sanguine.limits.message) = {root: true, max_bytes: 33555456, max_depth: 10};
   oneof kind {
     Entries load = 1;
     Decide decide = 2;
@@ -239,8 +251,11 @@ enum Fault {
   FAULT_NO_BATCH = 4;
   // Stored or Dropped names another head than the open group has.
   FAULT_WRONG_HEAD = 5;
-  // The bytes of the input are not a message that this core knows.
+  // The bytes are not a CoreInput, or it has a kind, a copy or a drop reason that this core does not
+  // know. An entry that cannot be read is BAD_ENTRY.
   FAULT_UNREADABLE = 6;
+  // Another input came between two pages, or the page is not the next one.
+  FAULT_READ_INTERRUPTED = 7;
 }
 
 // The core did what the input asked and has nothing to say.
@@ -250,7 +265,7 @@ message Done {}
 message Batch {
   uint64 expected_head = 1;
   // Each item is an encoded Entry.
-  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 256}];
+  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 256, counts_from: "expected_head"}];
 }
 
 message Released {
@@ -274,17 +289,24 @@ message ClientRecord {
   repeated SettledNumber settled = 3 [(sanguine.limits.field) = {max_count: 1000000}];
 }
 
-// The confirmed or the decided copy.
+// One page of the confirmed or the decided copy. All pages together hold the objects, then the
+// deleted ids, then the clients, each in the order of model/SPEC.md. A client whose settled numbers
+// do not fit comes again on the next page, with the same floor and the numbers that follow. The core
+// decides where a page ends. One full object always fits.
 message View {
+  option (sanguine.limits.message) = {max_bytes: 4194304};
   uint64 head = 1;
   repeated CanvasObject objects = 2 [(sanguine.limits.field) = {max_count: 1000000}];
-  repeated string deleted_ids = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 4000000}];
+  repeated string deleted_ids = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 2000000}];
   repeated ClientRecord clients = 4 [(sanguine.limits.field) = {max_count: 1000000}];
+  bool more = 5;
 }
 
-// The shown copy.
+// One page of the shown copy.
 message Shown {
+  option (sanguine.limits.message) = {max_bytes: 4194304};
   repeated CanvasObject objects = 1 [(sanguine.limits.field) = {max_count: 1000000}];
+  bool more = 2;
 }
 
 message CoreOutput {

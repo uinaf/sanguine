@@ -108,6 +108,29 @@ test("one full object always fits in an entry, twice", () => {
   assert.ok(v1.maxSize.entry >= 1024 + 2 * v1.maxSize.canvasObject);
 });
 
+test("an entry of the largest size can be encoded", () => {
+  const field = (length: number): v1.StoredChange => ({
+    kind: {
+      case: "fieldSet",
+      value: {
+        objectId: "o",
+        field: { name: "n", value: { kind: { case: "text", value: "x".repeat(length) } } },
+        replaced: { kind: { case: "nothing", value: {} } },
+        replacedWriter: undefined,
+      },
+    },
+  });
+  const full = Array.from({ length: 15 }, () => field(65_536));
+  const start = { ...deletion([]), changes: full };
+  const last = v1.maxSize.entry - entrySize(start) - 258;
+  const entry = { ...start, changes: [...full, field(last)] };
+  assert.equal(entrySize(entry), v1.maxSize.entry);
+
+  const written = v1.encodeEntry(entry);
+  assert.ok(written.ok, written.ok ? "" : `${written.refusal.reason} ${written.refusal.field}`);
+});
+
+// The core refuses an edit with unknown parts, so a new entry has no unknown bytes.
 test("an encoded entry is never longer than its size", () => {
   const random = seeded(25);
   let closest = 0;

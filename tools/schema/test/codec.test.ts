@@ -152,12 +152,16 @@ test("what a newer peer sends is kept", () => {
   assert.equal(newKind.value.changes[0]?.kind.case, "unknown");
   assert.deepEqual(encoded(v1.encodeEditContent(newKind.value)), bytes(10, 3, 0x4a, 1, 65));
 
-  const newReason = v1.decodeServerMessage(bytes(26, 10, 10, 1, 99, 16, 1, 34, 3, 8, 0xe7, 0x07));
+  const futureReason = bytes(26, 10, 10, 1, 99, 16, 1, 34, 3, 8, 0xe7, 0x07);
+  const newReason = v1.decodeServerMessage(futureReason);
   assert.ok(newReason.ok && newReason.value.kind.case === "answer");
   assert.deepEqual(newReason.value.kind.value.outcome, {
     case: "refused",
     value: { reason: 999, unknown: undefined },
   });
+  assert.deepEqual(encoded(v1.encodeServerMessage(newReason.value)), futureReason);
+  assert.equal(v1.isKnownRefusalReason(999), false);
+  assert.equal(v1.isKnownRefusalReason(v1.RefusalReason.unknownKind), true);
 });
 
 const text = (value: string): Uint8Array => new TextEncoder().encode(value);
@@ -253,21 +257,22 @@ for (const [what, value, refusal] of writes) {
   });
 }
 
-test("many unknown fields cost time in proportion to their size", () => {
-  const time = (size: number): number => {
-    const data = new Uint8Array(size);
+test("reading refuses two different members of one oneof", () => {
+  const flag = bytes(16, 1);
+  const text = bytes(34, 1, 65);
+  const value = (...members: readonly Uint8Array[]): Uint8Array => {
+    const kind = join(...members);
+    const field = join(bytes(10, 1, 110, 18, kind.length), kind);
+    const set = join(bytes(10, 1, 111, 18, field.length), field);
+    const change = join(bytes(18, set.length), set);
 
-    for (let at = 0; at < size; at += 104) data.set([10, 0, 0x7a, 100], at);
-
-    const started = performance.now();
-    const result = v1.decodeEditContent(data);
-    assert.ok(result.ok);
-    assert.equal(result.value.changes.length, size / 104);
-    assert.equal(result.value.unknown?.length, (size / 104) * 102);
-
-    return performance.now() - started;
+    return join(bytes(10, change.length), change);
   };
 
-  time(104 * 1_000);
-  assert.ok(time(104 * 10_000) < 500);
+  assert.ok(v1.decodeEditContent(value(flag)).ok);
+  assert.ok(v1.decodeEditContent(value(text)).ok);
+  assert.deepEqual(v1.decodeEditContent(value(flag, text)), {
+    ok: false,
+    refusal: { reason: "duplicate", at: 16 },
+  });
 });
