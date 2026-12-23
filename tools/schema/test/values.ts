@@ -1,9 +1,32 @@
+import { custom, parse } from "valibot";
 import type { Field, FieldType, Message, Schema } from "../src/model.ts";
 import { slotsOf } from "../src/layout.ts";
 import { camel } from "../src/names.ts";
 import { below, pick, type Random } from "./random.ts";
 
-export type Plain = Record<string, unknown>;
+export type PlainValue =
+  | undefined
+  | boolean
+  | number
+  | string
+  | Uint8Array
+  | Plain
+  | ReadonlyArray<PlainValue>;
+
+export interface Plain {
+  [name: string]: PlainValue;
+}
+
+export const isPlain = (value: unknown): value is Plain =>
+  Object.getPrototypeOf(Object(value)) === Object.prototype;
+
+const plainSchema = custom<Plain>(isPlain);
+
+const itemsSchema = custom<ReadonlyArray<PlainValue>>(Array.isArray);
+
+export const asPlain = (value: PlainValue): Plain => parse(plainSchema, value);
+
+export const asItems = (value: PlainValue): ReadonlyArray<PlainValue> => parse(itemsSchema, value);
 
 const LETTERS = ["a", "b", "Z", "0", "-", "é", "漢", "🩸", "\u0000", "\ufeff", "\uffff"] as const;
 
@@ -37,6 +60,7 @@ const numberOf = (random: Random, min: number, max: number): number => {
     2 ** 32,
     2 ** 49,
   ];
+
   const usable = edges.filter((edge) => edge >= min && edge <= max);
 
   return random() < 0.5
@@ -47,7 +71,9 @@ const numberOf = (random: Random, min: number, max: number): number => {
 export const messageOf = (schema: Schema, name: string): Message => {
   const found = schema.messages.find((message) => message.name === name);
 
-  if (found === undefined) throw new Error(`no message ${name}`);
+  if (found === undefined) {
+    throw new Error(`no message ${name}`);
+  }
 
   return found;
 };
@@ -61,40 +87,46 @@ const makeValue = (
   schema: Schema,
   type: FieldType,
   random: Random,
-): { readonly value: unknown; readonly plain: unknown; readonly isDefault: boolean } => {
+): { readonly value: PlainValue; readonly plain: PlainValue; readonly isDefault: boolean } => {
   switch (type.kind) {
     case "flag": {
       const value = random() < 0.5;
 
       return { value, plain: value, isDefault: !value };
     }
+
     case "unsigned": {
       const value = numberOf(random, type.min, type.max);
 
       return { value, plain: value, isDefault: value === 0 };
     }
+
     case "signed": {
       const size = numberOf(random, 0, Number.MAX_SAFE_INTEGER);
       const value = random() < 0.5 && size > 0 ? -size : size;
 
       return { value, plain: value, isDefault: value === 0 };
     }
+
     case "enum": {
-      const value = numberOf(random, type.min, 0x7fff_ffff);
+      const value = numberOf(random, type.min, 0x7f_ff_ff_ff);
 
       return { value, plain: value, isDefault: value === 0 };
     }
+
     case "text": {
       const value = textOf(random, type.minBytes, type.maxBytes);
 
       return { value, plain: value, isDefault: value === "" };
     }
+
     case "bytes": {
       const extra = below(random, Math.min(type.maxBytes - type.minBytes, 40) + 1);
       const value = Uint8Array.from({ length: type.minBytes + extra }, () => below(random, 256));
 
       return { value, plain: value, isDefault: value.length === 0 };
     }
+
     case "message": {
       const { value, plain } = makeMessage(schema, messageOf(schema, type.name), random);
 
@@ -118,7 +150,10 @@ export const makeMessage = (schema: Schema, message: Message, random: Random): P
 
     const made = makeValue(schema, field.type, random);
     value[name] = made.value;
-    if (!made.isDefault) plain[name] = made.plain;
+
+    if (!made.isDefault) {
+      plain[name] = made.plain;
+    }
   };
 
   for (const slot of slotsOf(message)) {
@@ -145,8 +180,12 @@ export const makeMessage = (schema: Schema, message: Message, random: Random): P
       const items = Array.from({ length: below(random, MOST_ITEMS + 1) }, () =>
         makeValue(schema, slot.field.type, random),
       );
+
       value[camel(slot.field.name)] = items.map((item) => item.value);
-      if (items.length > 0) plain[camel(slot.field.name)] = items.map((item) => item.plain);
+
+      if (items.length > 0) {
+        plain[camel(slot.field.name)] = items.map((item) => item.plain);
+      }
     }
   }
 
@@ -156,23 +195,31 @@ export const makeMessage = (schema: Schema, message: Message, random: Random): P
 };
 
 /** Every message in this one, where a newer peer can add a field. */
-export const places = (schema: Schema, message: Message, value: Plain): readonly Plain[] => [
+export const places = (schema: Schema, message: Message, value: Plain): ReadonlyArray<Plain> => [
   value,
   ...slotsOf(message).flatMap((slot) => {
-    const chosen = slot.kind === "oneof" ? (value[camel(slot.oneof.name)] as Plain) : undefined;
+    const chosen = slot.kind === "oneof" ? asPlain(value[camel(slot.oneof.name)]) : undefined;
+
     const field =
       slot.kind === "oneof"
         ? slot.members.find(({ name }) => camel(name) === chosen?.["case"])
         : slot.field;
 
-    if (field?.type.kind !== "message") return [];
+    if (field?.type.kind !== "message") {
+      return [];
+    }
 
     const child = messageOf(schema, field.type.name);
     const found = chosen === undefined ? value[camel(field.name)] : chosen["value"];
-    const items = field.maxCount === undefined ? [found] : (found as readonly unknown[]);
+    const items = field.maxCount === undefined ? [found] : asItems(found);
 
     return items.flatMap((item) =>
-      item === undefined ? [] : places(schema, child, item as Plain),
+      item === undefined ? [] : places(schema, child, asPlain(item)),
     );
   }),
 ];
+
+/** Leaves the value out, because printing a large one that was wrongly accepted takes all memory. */
+export const refusalOf = <Refusal>(
+  result: { readonly ok: true } | { readonly ok: false; readonly refusal: Refusal },
+): Refusal | "accepted" => (result.ok ? "accepted" : result.refusal);

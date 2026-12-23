@@ -1,23 +1,57 @@
-import * as v1 from "../../../proto/gen/v1.ts";
+import {
+  decodeClientMessage,
+  decodeCoreInput,
+  decodeCoreOutput,
+  type Decoded,
+  decodeEdit,
+  decodeEditContent,
+  decodeEntry,
+  decodeServerMessage,
+  encodeClientMessage,
+  encodeCoreInput,
+  encodeCoreOutput,
+  type Encoded,
+  encodeEdit,
+  encodeEditContent,
+  encodeEntry,
+  encodeServerMessage,
+  hasUnknownClientMessage,
+  hasUnknownCoreInput,
+  hasUnknownCoreOutput,
+  hasUnknownEdit,
+  hasUnknownEditContent,
+  hasUnknownEntry,
+  hasUnknownKindClientMessage,
+  hasUnknownKindCoreInput,
+  hasUnknownKindCoreOutput,
+  hasUnknownKindEdit,
+  hasUnknownKindEditContent,
+  hasUnknownKindEntry,
+  hasUnknownKindServerMessage,
+  hasUnknownServerMessage,
+  type ReadRefusal,
+} from "../../../proto/gen/v1.ts";
+import { custom, parse } from "valibot";
+import { isPlain, type Plain } from "./values.ts";
 
 export type Recoded =
   | {
       readonly ok: true;
       readonly value: unknown;
-      readonly again: v1.Encoded;
+      readonly again: Encoded;
       readonly hasUnknown: boolean;
       readonly hasUnknownKind: boolean;
     }
-  | { readonly ok: false; readonly refusal: v1.ReadRefusal };
+  | { readonly ok: false; readonly refusal: ReadRefusal };
 
 export interface Root {
   readonly recode: (data: Uint8Array) => Recoded;
-  readonly encode: (value: unknown) => v1.Encoded;
+  readonly encode: (value: Plain) => Encoded;
 }
 
 const codecOf = <T>(
-  decode: (data: Uint8Array) => v1.Decoded<T>,
-  encode: (value: T) => v1.Encoded,
+  decode: (data: Uint8Array) => Decoded<T>,
+  encode: (value: T) => Encoded,
   hasUnknown: (value: T) => boolean,
   hasUnknownKind: (value: T) => boolean,
 ): Root => ({
@@ -34,56 +68,40 @@ const codecOf = <T>(
         }
       : { ok: false, refusal: decoded.refusal };
   },
-  // The tests build values from the schema, which TypeScript cannot follow.
-  encode: (value) => encode(value as T),
+  encode: (value) => encode(parse(custom<T>(isPlain), value)),
 });
 
 export const roots: ReadonlyMap<string, Root> = new Map([
-  ["Edit", codecOf(v1.decodeEdit, v1.encodeEdit, v1.hasUnknownEdit, v1.hasUnknownKindEdit)],
+  ["Edit", codecOf(decodeEdit, encodeEdit, hasUnknownEdit, hasUnknownKindEdit)],
   [
     "EditContent",
-    codecOf(
-      v1.decodeEditContent,
-      v1.encodeEditContent,
-      v1.hasUnknownEditContent,
-      v1.hasUnknownKindEditContent,
-    ),
+    codecOf(decodeEditContent, encodeEditContent, hasUnknownEditContent, hasUnknownKindEditContent),
   ],
-  ["Entry", codecOf(v1.decodeEntry, v1.encodeEntry, v1.hasUnknownEntry, v1.hasUnknownKindEntry)],
+  ["Entry", codecOf(decodeEntry, encodeEntry, hasUnknownEntry, hasUnknownKindEntry)],
   [
     "CoreInput",
-    codecOf(
-      v1.decodeCoreInput,
-      v1.encodeCoreInput,
-      v1.hasUnknownCoreInput,
-      v1.hasUnknownKindCoreInput,
-    ),
+    codecOf(decodeCoreInput, encodeCoreInput, hasUnknownCoreInput, hasUnknownKindCoreInput),
   ],
   [
     "CoreOutput",
-    codecOf(
-      v1.decodeCoreOutput,
-      v1.encodeCoreOutput,
-      v1.hasUnknownCoreOutput,
-      v1.hasUnknownKindCoreOutput,
-    ),
+    codecOf(decodeCoreOutput, encodeCoreOutput, hasUnknownCoreOutput, hasUnknownKindCoreOutput),
   ],
   [
     "ClientMessage",
     codecOf(
-      v1.decodeClientMessage,
-      v1.encodeClientMessage,
-      v1.hasUnknownClientMessage,
-      v1.hasUnknownKindClientMessage,
+      decodeClientMessage,
+      encodeClientMessage,
+      hasUnknownClientMessage,
+      hasUnknownKindClientMessage,
     ),
   ],
   [
     "ServerMessage",
     codecOf(
-      v1.decodeServerMessage,
-      v1.encodeServerMessage,
-      v1.hasUnknownServerMessage,
-      v1.hasUnknownKindServerMessage,
+      decodeServerMessage,
+      encodeServerMessage,
+      hasUnknownServerMessage,
+      hasUnknownKindServerMessage,
     ),
   ],
 ]);

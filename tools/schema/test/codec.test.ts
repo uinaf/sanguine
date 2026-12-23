@@ -1,33 +1,54 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import protobuf from "protobufjs";
-import * as v1 from "../../../proto/gen/v1.ts";
+import {
+  type Author,
+  type Change,
+  decodeEdit,
+  decodeEditContent,
+  decodeEntry,
+  decodeServerMessage,
+  type Edit,
+  type Encoded,
+  encodeEdit,
+  encodeEditContent,
+  encodeEntry,
+  encodeServerMessage,
+  type Entry,
+  isKnownRefusalReason,
+  type ReadRefusal,
+  RefusalReason,
+  type ValueKind,
+  type WriteRefusal,
+} from "../../../proto/gen/v1.ts";
 import { readSchema } from "../src/model.ts";
 import { below, seeded } from "./random.ts";
 import { roots } from "./roots.ts";
-import { makeMessage, messageOf } from "./values.ts";
+import { makeMessage, messageOf, refusalOf } from "./values.ts";
 
 const source = readFileSync(
   resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"),
   "utf8",
 );
+
 const schema = readSchema(source);
 const other = protobuf.parse(source, new protobuf.Root()).root;
 
 const digest = new Uint8Array(32).fill(7);
-const bytes = (...values: readonly number[]): Uint8Array => Uint8Array.from(values);
-const join = (...parts: readonly Uint8Array[]): Uint8Array =>
+const bytes = (...values: ReadonlyArray<number>): Uint8Array => Uint8Array.from(values);
+
+const join = (...parts: ReadonlyArray<Uint8Array>): Uint8Array =>
   Uint8Array.from(parts.flatMap((part) => [...part]));
 
-const encoded = (result: v1.Encoded): Uint8Array => {
+const encoded = (result: Encoded): Uint8Array => {
   assert.ok(result.ok, result.ok ? "" : `${result.refusal.reason} ${result.refusal.field}`);
 
   return result.bytes;
 };
 
-const anEdit: v1.Edit = {
+const anEdit: Edit = {
   clientId: "c1",
   number: 1,
   digest,
@@ -44,7 +65,7 @@ for (const [name, { recode }] of roots) {
     const type = other.lookupType(`sanguine.v1.${name}`);
     const random = seeded(23);
 
-    for (let round = 0; round < 2_000; round += 1) {
+    for (let round = 0; round < 2000; round += 1) {
       const { value, plain } = makeMessage(schema, messageOf(schema, name), random);
       const data = Uint8Array.from(type.encode(plain).finish());
       const result = recode(data);
@@ -59,7 +80,7 @@ for (const [name, { recode }] of roots) {
     const random = seeded(24);
     let refused = 0;
 
-    for (let round = 0; round < 5_000; round += 1) {
+    for (let round = 0; round < 5000; round += 1) {
       const { plain } = makeMessage(schema, messageOf(schema, name), random);
       const data = Uint8Array.from(type.encode(plain).finish());
       const damage = 1 + below(random, 3);
@@ -85,19 +106,21 @@ for (const [name, { recode }] of roots) {
 }
 
 test("the five kinds of value stay different", () => {
-  const kinds: readonly v1.ValueKind[] = [
+  const kinds: ReadonlyArray<ValueKind> = [
     { case: "nothing", value: {} },
     { case: "flag", value: false },
     { case: "whole", value: 0 },
     { case: "text", value: "" },
     { case: "data", value: bytes() },
   ];
+
   const seen = kinds.map((kind) => {
-    const change: v1.Change = {
+    const change: Change = {
       kind: { case: "setField", value: { objectId: "o", field: { name: "n", value: { kind } } } },
     };
-    const data = encoded(v1.encodeEditContent({ changes: [change] }));
-    const back = v1.decodeEditContent(data);
+
+    const data = encoded(encodeEditContent({ changes: [change] }));
+    const back = decodeEditContent(data);
     assert.ok(back.ok);
     const [first] = back.value.changes;
     assert.ok(first?.kind.case === "setField");
@@ -105,63 +128,66 @@ test("the five kinds of value stay different", () => {
 
     return data.toString();
   });
+
   assert.equal(new Set(seen).size, 5);
 });
 
-test("a field nobody wrote differs from a field set to nothing", () => {
-  const entry = (replacedWriter: v1.Author | undefined): v1.Entry => ({
-    format: 1,
-    author: { id: "ann" },
-    clientId: "c1",
-    editNumber: 1,
-    digest,
-    changes: [
-      {
-        kind: {
-          case: "fieldSet",
-          value: {
-            objectId: "o",
-            field: { name: "n", value: { kind: { case: "whole", value: 64 } } },
-            replaced: { kind: { case: "nothing", value: {} } },
-            replacedWriter,
-          },
+const entry = (replacedWriter: Author | undefined): Entry => ({
+  format: 1,
+  author: { id: "ann" },
+  clientId: "c1",
+  editNumber: 1,
+  digest,
+  changes: [
+    {
+      kind: {
+        case: "fieldSet",
+        value: {
+          objectId: "o",
+          field: { name: "n", value: { kind: { case: "whole", value: 64 } } },
+          replaced: { kind: { case: "nothing", value: {} } },
+          replacedWriter,
         },
       },
-    ],
-  });
+    },
+  ],
+});
+
+test("a field nobody wrote differs from a field set to nothing", () => {
   const writers = [undefined, { id: "bot" }].map((writer) => {
-    const back = v1.decodeEntry(encoded(v1.encodeEntry(entry(writer))));
+    const back = decodeEntry(encoded(encodeEntry(entry(writer))));
     assert.ok(back.ok);
     const [change] = back.value.changes;
     assert.ok(change?.kind.case === "fieldSet");
 
     return change.kind.value.replacedWriter?.id;
   });
+
   assert.deepEqual(writers, [undefined, "bot"]);
 });
 
 test("what a newer peer sends is kept", () => {
   const newField = bytes(0xaa, 0x06, 2, 1, 2);
-  const first = encoded(v1.encodeEdit(anEdit));
-  const back = v1.decodeEdit(join(newField, first, bytes(0x98, 0x06, 5)));
+  const first = encoded(encodeEdit(anEdit));
+  const back = decodeEdit(join(newField, first, bytes(0x98, 0x06, 5)));
   assert.ok(back.ok);
-  assert.deepEqual(encoded(v1.encodeEdit(back.value)), join(first, newField, bytes(0x98, 0x06, 5)));
+  assert.deepEqual(encoded(encodeEdit(back.value)), join(first, newField, bytes(0x98, 0x06, 5)));
 
-  const newKind = v1.decodeEditContent(bytes(10, 3, 0x4a, 1, 65));
+  const newKind = decodeEditContent(bytes(10, 3, 0x4a, 1, 65));
   assert.ok(newKind.ok);
   assert.equal(newKind.value.changes[0]?.kind.case, "unknown");
-  assert.deepEqual(encoded(v1.encodeEditContent(newKind.value)), bytes(10, 3, 0x4a, 1, 65));
+  assert.deepEqual(encoded(encodeEditContent(newKind.value)), bytes(10, 3, 0x4a, 1, 65));
 
   const futureReason = bytes(26, 10, 10, 1, 99, 16, 1, 34, 3, 8, 0xe7, 0x07);
-  const newReason = v1.decodeServerMessage(futureReason);
+  const newReason = decodeServerMessage(futureReason);
   assert.ok(newReason.ok && newReason.value.kind.case === "answer");
   assert.deepEqual(newReason.value.kind.value.outcome, {
     case: "refused",
     value: { reason: 999, unknown: undefined },
   });
-  assert.deepEqual(encoded(v1.encodeServerMessage(newReason.value)), futureReason);
-  assert.equal(v1.isKnownRefusalReason(999), false);
-  assert.equal(v1.isKnownRefusalReason(v1.RefusalReason.unknownKind), true);
+  assert.deepEqual(encoded(encodeServerMessage(newReason.value)), futureReason);
+  assert.equal(isKnownRefusalReason(999), false);
+  assert.equal(isKnownRefusalReason(RefusalReason.unknownKind), true);
 });
 
 const text = (value: string): Uint8Array => new TextEncoder().encode(value);
@@ -169,7 +195,7 @@ const client = join(bytes(10, 2), text("c1"));
 const numbered = bytes(16, 1);
 const digested = join(bytes(26, 32), digest);
 
-const reads: readonly (readonly [string, Uint8Array, v1.ReadRefusal])[] = [
+const reads: ReadonlyArray<readonly [string, Uint8Array, ReadRefusal]> = [
   ["nothing at all", bytes(), { reason: "missing", at: 0 }],
   ["no digest", join(client, numbered), { reason: "missing", at: 6 }],
   ["a digest of 31 bytes", join(client, bytes(26, 31), digest), { reason: "too_short", at: 5 }],
@@ -209,18 +235,18 @@ const reads: readonly (readonly [string, Uint8Array, v1.ReadRefusal])[] = [
 
 for (const [what, data, refusal] of reads) {
   test(`reading refuses ${what}`, () => {
-    assert.deepEqual(v1.decodeEdit(data), { ok: false, refusal });
+    assert.deepEqual(refusalOf(decodeEdit(data)), refusal);
   });
 }
 
 test("the largest exact number passes in both directions", () => {
   const largest = { ...anEdit, number: Number.MAX_SAFE_INTEGER };
-  const back = v1.decodeEdit(encoded(v1.encodeEdit(largest)));
+  const back = decodeEdit(encoded(encodeEdit(largest)));
   assert.ok(back.ok);
   assert.equal(back.value.number, 9_007_199_254_740_991);
 });
 
-const writes: readonly (readonly [string, v1.Edit, v1.WriteRefusal])[] = [
+const writes: ReadonlyArray<readonly [string, Edit, WriteRefusal]> = [
   ["2^53", { ...anEdit, number: 2 ** 53 }, { reason: "out_of_range", field: "Edit.number" }],
   ["half a number", { ...anEdit, number: 1.5 }, { reason: "out_of_range", field: "Edit.number" }],
   ["no client id", { ...anEdit, clientId: "" }, { reason: "too_short", field: "Edit.clientId" }],
@@ -253,14 +279,15 @@ const writes: readonly (readonly [string, v1.Edit, v1.WriteRefusal])[] = [
 
 for (const [what, value, refusal] of writes) {
   test(`writing refuses ${what}`, () => {
-    assert.deepEqual(v1.encodeEdit(value), { ok: false, refusal });
+    assert.deepEqual(refusalOf(encodeEdit(value)), refusal);
   });
 }
 
 test("reading refuses two different members of one oneof", () => {
   const flag = bytes(16, 1);
   const text = bytes(34, 1, 65);
-  const value = (...members: readonly Uint8Array[]): Uint8Array => {
+
+  const value = (...members: ReadonlyArray<Uint8Array>): Uint8Array => {
     const kind = join(...members);
     const field = join(bytes(10, 1, 110, 18, kind.length), kind);
     const set = join(bytes(10, 1, 111, 18, field.length), field);
@@ -269,10 +296,10 @@ test("reading refuses two different members of one oneof", () => {
     return join(bytes(10, change.length), change);
   };
 
-  assert.ok(v1.decodeEditContent(value(flag)).ok);
-  assert.ok(v1.decodeEditContent(value(text)).ok);
-  assert.deepEqual(v1.decodeEditContent(value(flag, text)), {
-    ok: false,
-    refusal: { reason: "duplicate", at: 16 },
+  assert.ok(decodeEditContent(value(flag)).ok);
+  assert.ok(decodeEditContent(value(text)).ok);
+  assert.deepEqual(refusalOf(decodeEditContent(value(flag, text))), {
+    reason: "duplicate",
+    at: 16,
   });
 });

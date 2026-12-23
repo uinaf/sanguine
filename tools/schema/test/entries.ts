@@ -1,9 +1,18 @@
-import * as v1 from "../../../proto/gen/v1.ts";
+import {
+  type CanvasObject,
+  type Entry,
+  maxSize,
+  type StoredChange,
+  type StoredField,
+  type Value,
+} from "../../../proto/gen/v1.ts";
 
 const length = (text: string): number => new TextEncoder().encode(text).length;
 
-const valueSize = ({ kind }: v1.Value): number => {
-  if (kind.case === "text") return length(kind.value);
+const valueSize = ({ kind }: Value): number => {
+  if (kind.case === "text") {
+    return length(kind.value);
+  }
 
   return kind.case === "data" ? kind.value.length : 0;
 };
@@ -11,14 +20,14 @@ const valueSize = ({ kind }: v1.Value): number => {
 export const objectSize = (
   id: string,
   type: string,
-  fields: readonly { readonly name: string; readonly value: v1.Value }[],
+  fields: ReadonlyArray<{ readonly name: string; readonly value: Value }>,
 ): number =>
   fields.reduce(
     (size, field) => size + 256 + length(field.name) + valueSize(field.value),
     256 + length(id) + length(type),
   );
 
-const changeSize = ({ kind }: v1.StoredChange): number => {
+const changeSize = ({ kind }: StoredChange): number => {
   switch (kind.case) {
     case "created":
       return objectSize(kind.value.objectId, kind.value.type, kind.value.fields);
@@ -31,15 +40,16 @@ const changeSize = ({ kind }: v1.StoredChange): number => {
         256 + length(objectId) + length(field.name) + valueSize(field.value) + valueSize(replaced)
       );
     }
+
     case "unknown":
       return 0;
   }
 };
 
-export const entrySize = ({ changes }: v1.Entry): number =>
+export const entrySize = ({ changes }: Entry): number =>
   changes.reduce((size, change) => size + changeSize(change), 1024);
 
-export const deletion = (fields: readonly v1.StoredField[]): v1.Entry => ({
+export const deletion = (fields: ReadonlyArray<StoredField>): Entry => ({
   format: 1,
   author: { id: "x".repeat(128) },
   clientId: "x".repeat(64),
@@ -48,59 +58,65 @@ export const deletion = (fields: readonly v1.StoredField[]): v1.Entry => ({
   changes: [{ kind: { case: "deleted", value: { object: { id: "o", type: "t", fields } } } }],
 });
 
-export const fill = (value: v1.Value): readonly v1.StoredField[] => {
-  const fields: v1.StoredField[] = [];
+export const fill = (value: Value): ReadonlyArray<StoredField> => {
+  const fields: Array<StoredField> = [];
   let size = 256 + 2;
 
   for (;;) {
     const field = { name: fields.length.toString(36), value, writer: { id: "x".repeat(128) } };
     size += 256 + length(field.name) + valueSize(value);
 
-    if (size > v1.maxSize.canvasObject) return fields;
+    if (size > maxSize.canvasObject) {
+      return fields;
+    }
+
     fields.push(field);
   }
 };
 
-type FullObject = readonly [what: string, value: v1.Value, count: number];
+type FullObject = readonly [what: string, value: Value, count: number];
 
 export const fullObjects: readonly [FullObject, FullObject] = [
-  ["as many fields as fit", { kind: { case: "whole", value: Number.MIN_SAFE_INTEGER } }, 1_015],
+  ["as many fields as fit", { kind: { case: "whole", value: Number.MIN_SAFE_INTEGER } }, 1015],
   ["the largest values", { kind: { case: "text", value: "x".repeat(65_000) } }, 4],
 ];
 
-export const largestEntry = (): v1.Entry => {
-  const field = (length: number): v1.StoredChange => ({
-    kind: {
-      case: "fieldSet",
-      value: {
-        objectId: "o",
-        field: { name: "n", value: { kind: { case: "text", value: "x".repeat(length) } } },
-        replaced: { kind: { case: "nothing", value: {} } },
-        replacedWriter: undefined,
-      },
+const longField = (length: number): StoredChange => ({
+  kind: {
+    case: "fieldSet",
+    value: {
+      objectId: "o",
+      field: { name: "n", value: { kind: { case: "text", value: "x".repeat(length) } } },
+      replaced: { kind: { case: "nothing", value: {} } },
+      replacedWriter: undefined,
     },
-  });
-  const full = Array.from({ length: 15 }, () => field(65_536));
+  },
+});
+
+export const largestEntry = (): Entry => {
+  const full = Array.from({ length: 15 }, () => longField(65_536));
   const start = { ...deletion([]), changes: full };
 
-  return { ...start, changes: [...full, field(v1.maxSize.entry - entrySize(start) - 258)] };
+  return { ...start, changes: [...full, longField(maxSize.entry - entrySize(start) - 258)] };
 };
 
 /** One object of exactly the largest size. */
-export const largestObject = (): v1.CanvasObject => {
+export const largestObject = (): CanvasObject => {
   const writer = { id: "x".repeat(128) };
-  const field = (name: string, length: number): v1.StoredField => ({
+
+  const field = (name: string, length: number): StoredField => ({
     name,
     value: { kind: { case: "text", value: "x".repeat(length) } },
     writer,
   });
+
   const full = ["a", "b", "c"].map((name) => field(name, 65_536));
-  const last = v1.maxSize.canvasObject - objectSize("o", "t", full) - 257;
+  const last = maxSize.canvasObject - objectSize("o", "t", full) - 257;
 
   return { id: "o", type: "t", fields: [...full, field("d", last)] };
 };
 
-export const fullEntries: readonly (readonly [string, v1.Entry])[] = [
+export const fullEntries: ReadonlyArray<readonly [string, Entry]> = [
   ...fullObjects.map(([what, value]) => [`an object with ${what}`, deletion(fill(value))] as const),
   ["an entry of the largest size", largestEntry()],
 ];
