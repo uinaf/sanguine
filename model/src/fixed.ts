@@ -9,7 +9,7 @@ import { nothing, valueOf } from "./values.ts";
 const id = "o";
 const field: Field = { name: "x", value: valueOf({ case: "text", value: "v".repeat(2000) }) };
 
-const decide = (number: number, changes: readonly Change[]): Op => ({
+const decide = (number: number, changes: ReadonlyArray<Change>): Op => ({
   tag: "decide",
   proposals: [
     {
@@ -23,9 +23,11 @@ const decide = (number: number, changes: readonly Change[]): Op => ({
 const create: Change = {
   kind: { case: "create", value: { objectId: id, type: "t", fields: [field] } },
 };
+
 const missing: Change = {
   kind: { case: "setField", value: { objectId: "missing", field: { name: "x", value: nothing } } },
 };
+
 const stored: Op = { tag: "stored", headOff: 0 };
 
 const wholeObject = (objectId: string, size: number): Change => {
@@ -33,34 +35,42 @@ const wholeObject = (objectId: string, size: number): Change => {
   const empty = names.map((name) => ({ name, value: nothing }));
   const left = size - objectSize({ id: objectId, type: "t", fields: empty });
   const share = Math.floor(left / names.length);
+
   const fields = names.map((name, at) => {
     const length = at === 0 ? left - share * (names.length - 1) : share;
+
     return { name, value: valueOf({ case: "text", value: "x".repeat(length) }) };
   });
+
   return { kind: { case: "create", value: { objectId, type: "t", fields } } };
 };
 
 const remove = (objectId: string): Change => ({ kind: { case: "delete", value: { objectId } } });
 
 const { canvasObject, entry } = maxSize;
-const fullEntry = (name: string, over: number): readonly Change[] => [
+
+const fullEntry = (name: string, over: number): ReadonlyArray<Change> => [
   ...[1, 2, 3].map((at) => wholeObject(`${name}${at}`, canvasObject)),
   wholeObject(`${name}4`, entry + over - 1024 - 3 * canvasObject),
 ];
 
-/** Four of them fit in one entry, and 20 are larger than any page can be. */
 const largeObject = (objectId: string): Change => {
   const value = valueOf({ case: "data", value: new Uint8Array(65_000).fill(1) });
   const fields = ["a", "b", "c", "d"].map((name) => ({ name, value }));
+
   return { kind: { case: "create", value: { objectId, type: "t", fields } } };
 };
-const manyPages: readonly Op[] = [1, 2, 3, 4, 5].flatMap((number) => [
-  decide(number, [1, 2, 3, 4].map((at) => largeObject(`${number}${at}`))),
+
+const manyPages: ReadonlyArray<Op> = [1, 2, 3, 4, 5].flatMap((number) => [
+  decide(
+    number,
+    [1, 2, 3, 4].map((at) => largeObject(`${number}${at}`)),
+  ),
   stored,
 ]);
 
 /** Sequences that the generator could miss. They run before the generated ones. */
-export const fixedCases: Readonly<Record<string, readonly Op[]>> = {
+export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),
     stored,

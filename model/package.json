@@ -9,6 +9,7 @@
     "compare": "node src/main.ts"
   },
   "dependencies": {
-    "@sanguine.build/proto": "workspace:*"
+    "@sanguine.build/proto": "workspace:*",
+    "valibot": "catalog:"
   }
 }

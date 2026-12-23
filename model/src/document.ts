@@ -41,20 +41,24 @@ interface Changed {
 interface ChangedAll {
   readonly tag: "changed";
   readonly document: Document;
-  readonly stored: readonly StoredChange[];
+  readonly stored: ReadonlyArray<StoredChange>;
 }
 
 export const applyChanges = (
   before: Document,
-  changes: readonly Change[],
+  changes: ReadonlyArray<Change>,
   author: string,
 ): ChangedAll | RefusedChange => {
   let document = before;
-  const stored: StoredChange[] = [];
+  const stored: Array<StoredChange> = [];
 
   for (const change of changes) {
     const result = applyChange(document, change, author);
-    if (result.tag === "refused") return result;
+
+    if (result.tag === "refused") {
+      return result;
+    }
+
     document = result.document;
     stored.push(result.stored);
   }
@@ -67,26 +71,40 @@ const applyChange = (
   { kind }: Change,
   author: string,
 ): Changed | RefusedChange => {
-  if (kind.case === "unknown") return refused(RefusalReason.unknownKind);
+  if (kind.case === "unknown") {
+    return refused(RefusalReason.unknownKind);
+  }
 
   const { objectId } = kind.value;
-  if (document.deleted.has(objectId)) return refused(RefusalReason.objectDeleted);
+
+  if (document.deleted.has(objectId)) {
+    return refused(RefusalReason.objectDeleted);
+  }
 
   const object = document.objects.get(objectId);
+
   if (kind.case === "create") {
-    if (object) return refused(RefusalReason.objectExists);
+    if (object) {
+      return refused(RefusalReason.objectExists);
+    }
+
     return create(document, kind.value, author);
   }
-  if (!object) return refused(RefusalReason.objectMissing);
+
+  if (!object) {
+    return refused(RefusalReason.objectMissing);
+  }
 
   if (kind.case === "setField") {
     const { name, value } = kind.value.field;
     const old = object.fields.get(name);
     const fields = new Map(object.fields).set(name, { value: plainValue(value), writer: author });
     const next = { type: object.type, fields };
+
     if (isTooLarge(viewObject(objectId, next))) {
       return refused(RefusalReason.objectTooLarge);
     }
+
     const stored: StoredChange = {
       kind: {
         case: "fieldSet",
@@ -98,11 +116,13 @@ const applyChange = (
         },
       },
     };
+
     return { tag: "changed", document: withObject(document, objectId, next), stored };
   }
 
   const objects = new Map(document.objects);
   objects.delete(objectId);
+
   return {
     tag: "changed",
     document: { objects, deleted: new Set(document.deleted).add(objectId) },
@@ -118,11 +138,14 @@ const create = (
   if (new Set(fields.map((field) => field.name)).size < fields.length) {
     return refused(RefusalReason.fieldTwice);
   }
+
   if (isTooLarge({ id: objectId, type, fields })) {
     return refused(RefusalReason.objectTooLarge);
   }
+
   const plain = fields.map(({ name, value }) => ({ name, value: plainValue(value) }));
   const held = new Map(plain.map(({ name, value }) => [name, { value, writer: author }] as const));
+
   return {
     tag: "changed",
     document: withObject(document, objectId, { type, fields: held }),
@@ -136,8 +159,10 @@ export const requestOf = ({ kind }: StoredChange): Change => {
       return { kind: { case: "create", value: kind.value } };
     case "fieldSet": {
       const { objectId, field } = kind.value;
+
       return { kind: { case: "setField", value: { objectId, field } } };
     }
+
     case "deleted":
       return { kind: { case: "delete", value: { objectId: kind.value.object.id } } };
     case "unknown":
@@ -158,10 +183,15 @@ const plainStored = ({ kind }: StoredChange): StoredChange => {
   switch (kind.case) {
     case "created": {
       const { objectId, type, fields } = kind.value;
-      return { kind: { case: "created", value: { objectId, type, fields: fields.map(plainField) } } };
+
+      return {
+        kind: { case: "created", value: { objectId, type, fields: fields.map(plainField) } },
+      };
     }
+
     case "fieldSet": {
       const { objectId, field, replaced, replacedWriter } = kind.value;
+
       return {
         kind: {
           case: "fieldSet",
@@ -174,14 +204,18 @@ const plainStored = ({ kind }: StoredChange): StoredChange => {
         },
       };
     }
+
     case "deleted": {
       const { id, type, fields } = kind.value.object;
+
       const plain = fields.map((field) => ({
         ...plainField(field),
         writer: { id: field.writer.id },
       }));
+
       return { kind: { case: "deleted", value: { object: { id, type, fields: plain } } } };
     }
+
     case "unknown":
       return { kind };
   }
@@ -189,13 +223,12 @@ const plainStored = ({ kind }: StoredChange): StoredChange => {
 
 const plainField = ({ name, value }: Field): Field => ({ name, value: plainValue(value) });
 
-const plainValue = ({ kind }: Value): Value =>
-  kind.case === "nothing" ? nothing : valueOf(kind);
+const plainValue = ({ kind }: Value): Value => (kind.case === "nothing" ? nothing : valueOf(kind));
 
 export interface Sized {
   readonly id: string;
   readonly type: string;
-  readonly fields: readonly Field[];
+  readonly fields: ReadonlyArray<Field>;
 }
 
 export const objectSize = ({ id, type, fields }: Sized): number =>
@@ -204,7 +237,7 @@ export const objectSize = ({ id, type, fields }: Sized): number =>
     256 + textSize(id) + textSize(type),
   );
 
-export const entrySize = (changes: readonly StoredChange[]): number =>
+export const entrySize = (changes: ReadonlyArray<StoredChange>): number =>
   changes.reduce((size, change) => size + storedSize(change), 1024);
 
 const storedSize = ({ kind }: StoredChange): number => {
@@ -214,8 +247,10 @@ const storedSize = ({ kind }: StoredChange): number => {
     case "fieldSet": {
       const { objectId, field, replaced } = kind.value;
       const content = valueSize(field.value) + valueSize(replaced);
+
       return 256 + textSize(objectId) + textSize(field.name) + content;
     }
+
     case "deleted":
       return objectSize(kind.value.object);
     case "unknown":
@@ -224,13 +259,16 @@ const storedSize = ({ kind }: StoredChange): number => {
 };
 
 export const valueSize = ({ kind }: Value): number => {
-  if (kind.case === "text") return textSize(kind.value);
+  if (kind.case === "text") {
+    return textSize(kind.value);
+  }
+
   return kind.case === "data" ? kind.value.length : 0;
 };
 
 const isTooLarge = (object: Sized): boolean => objectSize(object) > maxSize.canvasObject;
 
-export const viewObjects = (document: Document): readonly CanvasObject[] =>
+export const viewObjects = (document: Document): ReadonlyArray<CanvasObject> =>
   [...document.objects]
     .toSorted(([a], [b]) => byBytes(a, b))
     .map(([id, object]) => viewObject(id, object));

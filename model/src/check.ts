@@ -15,10 +15,13 @@ export interface Plan {
   readonly steps: number;
 }
 
+export type Source =
+  | { readonly tag: "seed"; readonly seed: number }
+  | { readonly tag: "fixed"; readonly name: string };
+
 export interface Found extends Shrunk {
   readonly by: "model" | "invariants";
-  /** The seed that makes the sequence again, or the name of a fixed case. */
-  readonly source: number | string;
+  readonly source: Source;
 }
 
 export interface Result {
@@ -31,9 +34,10 @@ export const check = (open: OpenCore, { seed, sequences, steps }: Plan): Result 
   const coverage = new Coverage();
   let done = 0;
 
-  const run = (source: number | string, ops: readonly Op[]): Found | null => {
+  const run = (source: Source, ops: ReadonlyArray<Op>): Found | null => {
     coverage.startSequence();
     done += 1;
+
     return (
       find("model", source, ops, (some) => compare(open, some), compare(open, ops, coverage)) ??
       find("invariants", source, ops, (some) => checkInvariants(open, some))
@@ -41,20 +45,28 @@ export const check = (open: OpenCore, { seed, sequences, steps }: Plan): Result 
   };
 
   for (const [name, ops] of Object.entries(fixedCases)) {
-    const found = run(name, ops);
-    if (found) return { coverage, sequences: done, found };
+    const found = run({ tag: "fixed", name }, ops);
+
+    if (found) {
+      return { coverage, sequences: done, found };
+    }
   }
+
   for (let at = 0; at < sequences; at += 1) {
-    const found = run(seed + at, generate(seed + at, steps));
-    if (found) return { coverage, sequences: done, found };
+    const found = run({ tag: "seed", seed: seed + at }, generate(seed + at, steps));
+
+    if (found) {
+      return { coverage, sequences: done, found };
+    }
   }
+
   return { coverage, sequences: done, found: null };
 };
 
 const find = (
   by: Found["by"],
-  source: number | string,
-  ops: readonly Op[],
-  again: (ops: readonly Op[]) => Failure | null,
+  source: Source,
+  ops: ReadonlyArray<Op>,
+  again: (ops: ReadonlyArray<Op>) => Failure | null,
   first: Failure | null = again(ops),
 ): Found | null => first && { by, source, ...shrink(ops, first, again) };

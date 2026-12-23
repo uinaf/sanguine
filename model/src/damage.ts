@@ -13,6 +13,7 @@ const wholeEntry = [
   "unknown_field",
   "above_entry_limit",
 ] as const;
+
 const oneChange = [
   "unknown_change",
   "unknown_inner_field",
@@ -28,14 +29,21 @@ const oneChange = [
 ] as const;
 
 export const damages = ["none", ...wholeEntry, ...oneChange] as const;
+
 export type Damage = (typeof damages)[number];
+
 type ChangeDamage = (typeof oneChange)[number];
 
-export const damage = (entries: readonly Entry[], kind: Damage): readonly Uint8Array[] => {
+export const damage = (entries: ReadonlyArray<Entry>, kind: Damage): ReadonlyArray<Uint8Array> => {
   const last = entries.at(-1);
-  if (!last) return [];
+
+  if (!last) {
+    return [];
+  }
+
   const before = entries.slice(0, -1);
   const bytes = encoded(damageEntry(last, before.at(-1), kind));
+
   return [...before.map(encoded), kind === "cut_short" ? bytes.slice(0, -1) : bytes];
 };
 
@@ -58,9 +66,11 @@ const damageEntry = (entry: Entry, before: Entry | undefined, kind: Damage): Ent
       return { ...entry, changes: ["l1", "l2", "l3", "l4", "l5"].map((id) => largeCreate(id, 4)) };
     default: {
       const at = entry.changes.findLastIndex((change) => damageChange(change, kind) !== null);
+
       const changes = entry.changes.map((change, index) =>
         index === at ? (damageChange(change, kind) ?? change) : change,
       );
+
       return { ...entry, changes };
     }
   }
@@ -70,12 +80,18 @@ const damageChange = ({ kind }: StoredChange, damaged: ChangeDamage): StoredChan
   if (damaged === "unknown_change") {
     return { kind: { case: "unknown" }, unknown: strangeField };
   }
-  if (damaged === "unknown_inner_field") return withUnknownInside(kind);
+
+  if (damaged === "unknown_inner_field") {
+    return withUnknownInside(kind);
+  }
+
   if (kind.case === "fieldSet") {
     const set = (value: Partial<typeof kind.value>): StoredChange => ({
       kind: { case: "fieldSet", value: { ...kind.value, ...value } },
     });
+
     const { field, replaced, replacedWriter } = kind.value;
+
     switch (damaged) {
       case "unknown_value":
         return set({ field: { ...field, value: unknownValue } });
@@ -87,64 +103,89 @@ const damageChange = ({ kind }: StoredChange, damaged: ChangeDamage): StoredChan
         return null;
     }
   }
+
   if (kind.case === "created") {
     const { fields } = kind.value;
     const [first] = fields;
+
     if (damaged === "created_field_twice" && first) {
       return { kind: { case: "created", value: { ...kind.value, fields: [...fields, first] } } };
     }
+
     return damaged === "above_object_limit" ? largeCreate(kind.value.objectId, 5) : null;
   }
+
   return kind.case === "deleted" ? damageDeleted(kind.value.object, damaged) : null;
 };
 
-/** Four fields stay within the object limit, and five do not. */
 const largeCreate = (objectId: string, count: number): StoredChange => {
   const value = valueOf({ case: "text", value: "x".repeat(65_000) });
   const fields = Array.from({ length: count }, (_, at) => ({ name: `l${at}`, value }));
+
   return { kind: { case: "created", value: { objectId, type: "t", fields } } };
 };
 
-/** A field that no version has, at each place inside a stored change. */
 const withUnknownInside = (kind: StoredChange["kind"]): StoredChange | null => {
   const unknown = strangeField;
+
   const inside = <T extends { readonly value: Value }>(field: T): T => {
     const inner = field.value.kind;
-    const deep = inner.case === "nothing" ? ({ case: "nothing", value: { unknown } } as const) : inner;
+
+    const deep =
+      inner.case === "nothing" ? ({ case: "nothing", value: { unknown } } as const) : inner;
+
     return { ...field, value: { kind: deep, unknown }, unknown };
   };
+
   switch (kind.case) {
     case "created": {
       const fields = kind.value.fields.map(inside);
+
       return { kind: { case: "created", value: { ...kind.value, fields, unknown } }, unknown };
     }
+
     case "fieldSet": {
       const field = inside(kind.value.field);
+
       return { kind: { case: "fieldSet", value: { ...kind.value, field, unknown } }, unknown };
     }
+
     case "deleted": {
       const { object } = kind.value;
+
       const fields = object.fields.map((field) => ({
         ...inside(field),
         writer: { ...field.writer, unknown },
       }));
+
       const value = { object: { ...object, fields, unknown }, unknown };
+
       return { kind: { case: "deleted", value }, unknown };
     }
+
     case "unknown":
       return null;
   }
 };
 
 const damageDeleted = (
-  object: { readonly id: string; readonly type: string; readonly fields: readonly StoredField[] },
+  object: {
+    readonly id: string;
+    readonly type: string;
+    readonly fields: ReadonlyArray<StoredField>;
+  },
   damaged: ChangeDamage,
 ): StoredChange | null => {
   const [first, ...rest] = object.fields;
-  const withFields = (fields: readonly StoredField[]): StoredChange => ({
+
+  const withFields = (fields: ReadonlyArray<StoredField>): StoredChange => ({
     kind: { case: "deleted", value: { object: { ...object, fields } } },
   });
-  if (!first) return null;
+
+  if (!first) {
+    return null;
+  }
+
   switch (damaged) {
     case "deleted_value":
       return withFields([{ ...first, value: otherValue(first.value) }, ...rest]);
@@ -166,6 +207,10 @@ const otherValue = ({ kind }: Value): Value =>
 
 const encoded = (entry: Entry): Uint8Array => {
   const result = encodeEntry(entry);
-  if (result.ok) return result.bytes;
+
+  if (result.ok) {
+    return result.bytes;
+  }
+
   throw new Error(`the schema refuses this entry: ${result.refusal.reason}`);
 };

@@ -27,13 +27,22 @@ const names = Object.keys(invariants).filter((name): name is keyof typeof invari
 test.for(names)("%s is checked without the model", { timeout: 120_000 }, (name) => {
   const wrong = breaks[name];
   const broken = new Set<string>();
+
   for (let seed = 1; seed <= 100; seed += 1) {
     const ops = generate(seed, 60);
     const failure = checkInvariants(() => openCore(wrong), ops);
-    if (!failure) continue;
+
+    if (!failure) {
+      continue;
+    }
+
     expect(checkInvariants(() => openCore(), ops)).toBeNull();
     broken.add(failure.where.split(":", 1)[0] ?? "");
-    if (broken.has(invariants[name])) return;
+
+    if (broken.has(invariants[name])) {
+      return;
+    }
   }
+
   throw new Error(`${wrong} broke only: ${[...broken].join(", ") || "nothing"}`);
 });

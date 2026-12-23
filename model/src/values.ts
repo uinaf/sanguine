@@ -9,38 +9,67 @@ export const valueOf = (kind: ValueKind): Value => ({ kind });
 
 export const nothing: Value = valueOf({ case: "nothing", value: {} });
 
+/** Any part of a message. */
+export type Part = object | string | number | boolean | null | undefined;
+
 export interface Difference {
   readonly path: string;
-  readonly model: unknown;
-  readonly core: unknown;
+  readonly model: Part;
+  readonly core: Part;
 }
 
-export const findDifference = (model: unknown, core: unknown, path = ""): Difference | null => {
-  if (Object.is(model, core)) return null;
-  if (model instanceof Uint8Array && core instanceof Uint8Array) {
+export const findDifference = (model: Part, core: Part, path = ""): Difference | null => {
+  if (Object.is(model, core)) {
+    return null;
+  }
+
+  if (isBytes(model) && isBytes(core)) {
     return Buffer.compare(model, core) === 0 ? null : { path, model, core };
   }
+
   if (isList(model) && isList(core)) {
     for (let at = 0; at < Math.min(model.length, core.length); at += 1) {
       const found = findDifference(model[at], core[at], `${path}[${at}]`);
-      if (found) return found;
+
+      if (found) {
+        return found;
+      }
     }
-    if (model.length === core.length) return null;
+
+    if (model.length === core.length) {
+      return null;
+    }
+
     return { path: `${path}.length`, model: model.length, core: core.length };
   }
+
   if (isRecord(model) && isRecord(core)) {
-    for (const key of new Set([...Object.keys(model), ...Object.keys(core)])) {
-      const found = findDifference(model[key], core[key], path === "" ? key : `${path}.${key}`);
-      if (found) return found;
+    const inModel = partsOf(model);
+    const inCore = partsOf(core);
+
+    for (const key of new Set([...inModel.keys(), ...inCore.keys()])) {
+      const inner = path === "" ? key : `${path}.${key}`;
+      const found = findDifference(inModel.get(key), inCore.get(key), inner);
+
+      if (found) {
+        return found;
+      }
     }
+
     return null;
   }
+
   return { path, model, core };
 };
 
-export const same = (a: unknown, b: unknown): boolean => findDifference(a, b) === null;
+export const same = (a: Part, b: Part): boolean => findDifference(a, b) === null;
 
-export const isList = (value: unknown): value is readonly unknown[] => Array.isArray(value);
+export const partsOf = (record: object): ReadonlyMap<string, Part> =>
+  new Map(Object.entries<Part>({ ...record }));
 
-export const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null && !isList(value) && !(value instanceof Uint8Array);
+export const isBytes = (part: Part): part is Uint8Array => ArrayBuffer.isView(part);
+
+export const isList = (part: Part): part is ReadonlyArray<Part> => Array.isArray(part);
+
+export const isRecord = (part: Part): part is object =>
+  Object(part) === part && !isList(part) && !isBytes(part);

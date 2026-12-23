@@ -12,7 +12,7 @@ import { byBytes, same } from "./values.ts";
 
 type Name<T> = Exclude<Extract<keyof T, string>, "unspecified">;
 
-const namesOf = <T extends object>(numbers: T): readonly Name<T>[] =>
+const namesOf = <T extends object>(numbers: T): ReadonlyArray<Name<T>> =>
   Object.keys(numbers).filter((name): name is Name<T> => name !== "unspecified" && name in numbers);
 
 export const reasonNames = namesOf(RefusalReason);
@@ -20,11 +20,15 @@ export const faultNames = namesOf(Fault);
 
 const nameIn = <T extends Readonly<Record<string, number>>>(
   numbers: T,
-  names: readonly Name<T>[],
+  names: ReadonlyArray<Name<T>>,
   wanted: number,
 ): Name<T> => {
   const found = names.find((name) => numbers[name] === wanted);
-  if (found === undefined) throw new Error(`the model used the number ${wanted}`);
+
+  if (found === undefined) {
+    throw new Error(`the model used the number ${wanted}`);
+  }
+
   return found;
 };
 
@@ -133,6 +137,7 @@ const cases = [
   "new core after a drop that was lost",
   "new core loaded in parts",
 ] as const;
+
 export type Case = (typeof cases)[number];
 
 export const notReachable: ReadonlyMap<Case, string> = new Map([
@@ -140,7 +145,7 @@ export const notReachable: ReadonlyMap<Case, string> = new Map([
   ["refused trapped", "only the host gives it"],
 ]);
 
-const harmless: readonly string[] = ["none", "unknown_field", "unknown_inner_field"];
+const harmless: ReadonlySet<string> = new Set(["none", "unknown_field", "unknown_inner_field"]);
 
 export class Coverage implements Watcher {
   readonly counts = new Map<Case, number>(cases.map((name) => [name, 0]));
@@ -155,21 +160,31 @@ export class Coverage implements Watcher {
     this.#lastHead = 0;
   }
 
-  missing(): readonly Case[] {
+  missing(): ReadonlyArray<Case> {
     return cases.filter((name) => this.counts.get(name) === 0 && !notReachable.has(name));
   }
 
   #saw(name: Case, when = true): void {
-    if (when) this.counts.set(name, (this.counts.get(name) ?? 0) + 1);
+    if (when) {
+      this.counts.set(name, (this.counts.get(name) ?? 0) + 1);
+    }
   }
 
   readonly restarted: Watcher["restarted"] = (op, before) => {
-    if (op.tag !== "restart") return;
+    if (op.tag !== "restart") {
+      return;
+    }
+
     const fate = op.landed ? "stored" : "lost";
     this.#saw("new core");
     this.#saw("new core loaded in parts", op.chunk > 0 && before.log.length > op.chunk);
-    if (before.open.length > 0) this.#saw(`new core with an open group that was ${fate}`);
-    else if (before.forgotten.length > 0) this.#saw(`new core after a drop that was ${fate}`);
+
+    if (before.open.length > 0) {
+      this.#saw(`new core with an open group that was ${fate}`);
+    } else if (before.forgotten.length > 0) {
+      this.#saw(`new core after a drop that was ${fate}`);
+    }
+
     this.startSequence();
   };
 
@@ -189,28 +204,41 @@ export class Coverage implements Watcher {
       this.#saw(`fault ${nameIn(Fault, faultNames, output.fault)}`);
       this.#saw("fault while a preview is shown", this.#isPreviewed);
       this.#sawFault(op, sent, before.confirmed, output.fault);
+
       return;
     }
+
     for (const { outcome } of output.answers) {
       if (outcome.case === "saved" || outcome.case === "forgotten") {
         this.#saw(`answer ${outcome.case}`);
       }
+
       if (outcome.case === "refused") {
         this.#saw(`refused ${nameIn(RefusalReason, reasonNames, outcome.value.reason)}`);
       }
     }
+
     this.#sawInput(op, sent, before.confirmed, seen);
   };
 
   #sawFault(op: Op, { kind, isDamaged }: Sent, copy: Copy, fault: Fault): void {
-    if (op.tag === "strange") return this.#saw(`unreadable input: ${op.what}`);
-    if (!kind) return;
+    if (op.tag === "strange") {
+      return this.#saw(`unreadable input: ${op.what}`);
+    }
+
+    if (!kind) {
+      return;
+    }
+
     if (fault === Fault.batchOpen) {
       if (kind.case === "load" || kind.case === "decide" || kind.case === "preview") {
         this.#saw(`fault batchOpen on ${kind.case}`);
       }
     } else if (kind.case === "stored" || kind.case === "dropped") {
-      if (fault === Fault.noBatch) return this.#saw(`fault noBatch on ${kind.case}`);
+      if (fault === Fault.noBatch) {
+        return this.#saw(`fault noBatch on ${kind.case}`);
+      }
+
       this.#saw(`fault wrongHead on ${kind.case}`);
       this.#saw("head of an older group", kind.value.head === this.#lastHead);
     } else if (op.tag === "load" && kind.case === "load") {
@@ -218,17 +246,21 @@ export class Coverage implements Watcher {
         this.#saw("fault wrongPosition too low", op.afterOff < 0);
         this.#saw("fault wrongPosition too high", op.afterOff > 0);
         this.#saw("fault wrongPosition with no entries", kind.value.entries.length === 0);
-        const isBad = isDamaged && !harmless.includes(op.damage);
+        const isBad = isDamaged && !harmless.has(op.damage);
         this.#saw("fault wrongPosition before badEntry", isBad);
       } else {
         this.#saw("load with a bad entry after a good one", kind.value.entries.length >= 2);
-        if (isDamaged) this.#saw(`load damaged: ${op.damage}`);
-        else this.#sawBadNumber(op.proposals, copy);
+
+        if (isDamaged) {
+          this.#saw(`load damaged: ${op.damage}`);
+        } else {
+          this.#sawBadNumber(op.proposals, copy);
+        }
       }
     }
   }
 
-  #sawBadNumber(proposals: readonly Proposal[], copy: Copy): void {
+  #sawBadNumber(proposals: ReadonlyArray<Proposal>, copy: Copy): void {
     for (const { edit } of proposals) {
       const { floor, settled } = clientOf(copy, edit.clientId);
       const outcome = settled.get(edit.number)?.outcome.case;
@@ -256,6 +288,7 @@ export class Coverage implements Watcher {
         this.#sawEdits(copy, proposals);
         break;
       }
+
       case "stored":
         this.#saw("stored");
         this.#lastHead = kind.value.head;
@@ -263,25 +296,34 @@ export class Coverage implements Watcher {
       case "dropped": {
         const answer = op.tag === "dropped" ? op.answer : "forget";
         this.#saw(`dropped ${answer}`);
+
         const isRepeated = output.answers.some(
           ({ outcome }) =>
             outcome.case !== "refused" ||
             outcome.value.reason !== RefusalReason[answer === "forget" ? "unspecified" : answer],
         );
+
         this.#saw("repeated answer in a dropped group", isRepeated);
         this.#lastHead = kind.value.reason === DropReason.forget ? kind.value.head : 0;
         break;
       }
+
       case "load": {
         const { length } = kind.value.entries;
         this.#saw("load of 0", length === 0);
         this.#saw("load of 2 or more", length >= 2);
         this.#saw("load that ends a preview", this.#isPreviewed);
         this.#saw("empty load that ends a preview", this.#isPreviewed && length === 0);
-        if (op.tag === "load" && isDamaged) this.#saw(`load damaged: ${op.damage}`);
-        else this.#saw("load damaged: none", length > 0);
+
+        if (op.tag === "load" && isDamaged) {
+          this.#saw(`load damaged: ${op.damage}`);
+        } else {
+          this.#saw("load damaged: none", length > 0);
+        }
+
         break;
       }
+
       case "preview":
         this.#saw("preview");
         this.#saw("preview after a preview", this.#isPreviewed);
@@ -289,11 +331,13 @@ export class Coverage implements Watcher {
         break;
       default:
     }
+
     this.#isPreviewed = kind?.case === "preview";
   }
 
-  #sawPreview(start: Copy, proposals: readonly Proposal[]): void {
+  #sawPreview(start: Copy, proposals: ReadonlyArray<Proposal>): void {
     let copy = start;
+
     for (const proposal of proposals) {
       const { clientId, number, digest } = proposal.edit;
       const settled = clientOf(start, clientId).settled.get(number);
@@ -305,7 +349,7 @@ export class Coverage implements Watcher {
     }
   }
 
-  #sawEdits(start: Copy, proposals: readonly Proposal[]): void {
+  #sawEdits(start: Copy, proposals: ReadonlyArray<Proposal>): void {
     let copy = start;
     const inGroup = new Map<string, Proposal>();
 
@@ -344,10 +388,12 @@ export class Coverage implements Watcher {
         this.#saw("number lower than one already settled", isLower);
         this.#sawNew(copy, proposal, decided);
       }
+
       const isShared = [...copy.clients].some(
         ([other, { settled: theirs }]) =>
           other !== clientId && same(theirs.get(number)?.digest, digest),
       );
+
       this.#saw("same number and digest from two clients", isShared);
       inGroup.set(key, proposal);
       copy = decided.copy;
@@ -356,38 +402,55 @@ export class Coverage implements Watcher {
 
   #sawNew(copy: Copy, { author, edit }: Proposal, decided: ReturnType<typeof decideEdit>): void {
     const { outcome } = decided.answer;
-    if (decided.entry) return this.#sawEntry(decided.entry.changes);
-    if (outcome.case !== "refused") return;
+
+    if (decided.entry) {
+      return this.#sawEntry(decided.entry.changes);
+    }
+
+    if (outcome.case !== "refused") {
+      return;
+    }
 
     if (outcome.value.reason === RefusalReason.unknownKind) {
       const hasChange = edit.changes.some(({ kind }) => kind.case === "unknown");
       this.#saw("unknown kind of change", hasChange);
       this.#saw("unknown kind of value", !hasChange && hasUnknownKind(edit));
       this.#saw("unknown field only", !hasUnknownKind(edit));
+
       return;
     }
+
     const last = edit.changes.at(-1);
+
     if (outcome.value.reason === RefusalReason.objectTooLarge && last?.kind.case === "create") {
       const size = objectSize({ ...last.kind.value, id: last.kind.value.objectId });
       this.#saw("object 1 above the limit", size === maxSize.canvasObject + 1);
     }
+
     const all = applyChanges(copy.document, edit.changes, author.id);
+
     if (outcome.value.reason === RefusalReason.editTooLarge && all.tag === "changed") {
       this.#saw("entry 1 above the limit", entrySize(all.stored) === maxSize.entry + 1);
     }
+
     if (all.tag === "refused" && edit.changes.length > 1) {
       const start = applyChanges(copy.document, edit.changes.slice(0, -1), author.id);
-      if (start.tag !== "changed") return;
+
+      if (start.tag !== "changed") {
+        return;
+      }
+
       this.#saw("refused after a good change");
       const isLarge = entrySize(start.stored) > maxSize.entry;
       this.#saw("refusal of a change wins over the entry size", isLarge);
     }
   }
 
-  #sawEntry(stored: readonly StoredChange[]): void {
+  #sawEntry(stored: ReadonlyArray<StoredChange>): void {
     this.#saw("entry at the limit", entrySize(stored) === maxSize.entry);
     const written = new Set<string>();
     const created = new Set<string>();
+
     for (const { kind } of stored) {
       if (kind.case === "created") {
         const { objectId, type, fields } = kind.value;
@@ -396,8 +459,12 @@ export class Coverage implements Watcher {
         this.#saw("create with no fields", fields.length === 0);
         const isFull = objectSize({ id: objectId, type, fields }) === maxSize.canvasObject;
         this.#saw("object at the limit", isFull);
-        for (const { value } of fields) this.#sawValue(value);
+
+        for (const { value } of fields) {
+          this.#sawValue(value);
+        }
       }
+
       if (kind.case === "fieldSet") {
         const { objectId, field, replaced, replacedWriter } = kind.value;
         const isNothing = replaced.kind.case === "nothing";
@@ -411,6 +478,7 @@ export class Coverage implements Watcher {
         this.#sawValue(field.value);
         written.add(key);
       }
+
       if (kind.case === "deleted") {
         const { object } = kind.value;
         this.#saw("delete");
@@ -422,14 +490,18 @@ export class Coverage implements Watcher {
   }
 
   #sawValue({ kind }: Value): void {
-    if (kind.case === "nothing" || kind.case === "unknown") return;
+    if (kind.case === "nothing" || kind.case === "unknown") {
+      return;
+    }
+
     this.#saw(`value ${kind.case}`);
     this.#saw("empty text", kind.case === "text" && kind.value === "");
     this.#saw("empty data", kind.case === "data" && kind.value.length === 0);
   }
 }
 
-const sortsDifferently = (objects: readonly CanvasObject[]): boolean => {
+const sortsDifferently = (objects: ReadonlyArray<CanvasObject>): boolean => {
   const ids = objects.map(({ id }) => id);
+
   return !same(ids.toSorted(), ids.toSorted(byBytes));
 };

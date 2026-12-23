@@ -63,17 +63,18 @@ const commonNumbers = [
   Number.MIN_SAFE_INTEGER,
 ] as const;
 
-export const generate = (seed: number, steps: number): readonly Op[] => {
+export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
   const random = new Random(seed);
   const kind = random.weighted({ plain: 82, crowd: 9, large: 9 });
   const world = new World(random, kind);
   const count = kind === "large" ? Math.min(steps, 14) : steps;
+
   return Array.from({ length: count }, () => world.nextOp());
 };
 
 interface Client {
   readonly id: string;
-  readonly sent: Proposal[];
+  readonly sent: Array<Proposal>;
   next: number;
   oldest: number;
 }
@@ -82,10 +83,10 @@ class World {
   readonly #random: Random;
   readonly #kind: Kind;
   readonly #run = new Run<Model>(openModel);
-  readonly #clients: readonly Client[];
-  readonly #authors: readonly [string, ...string[]];
-  readonly #ids: string[];
-  readonly #names: readonly [string, ...string[]];
+  readonly #clients: ReadonlyArray<Client>;
+  readonly #authors: readonly [string, ...Array<string>];
+  readonly #ids: Array<string>;
+  readonly #names: readonly [string, ...Array<string>];
   #made = 0;
 
   constructor(random: Random, kind: Kind) {
@@ -106,24 +107,41 @@ class World {
   nextOp(): Op {
     const op = this.#chooseOp();
     const work = this.#run.plan(op);
-    if (work.fresh) this.#run.restart();
-    for (const sent of work.inputs) this.#run.send(sent);
+
+    if (work.fresh) {
+      this.#run.restart();
+    }
+
+    for (const sent of work.inputs) {
+      this.#run.send(sent);
+    }
+
     return op;
   }
 
   #chooseOp(): Op {
     const random = this.#random;
-    if (random.chance(2)) return { tag: "strange", what: random.pickFrom(cheapInputs) ?? "empty" };
+
+    if (random.chance(2)) {
+      return { tag: "strange", what: random.pickFrom(cheapInputs) ?? "empty" };
+    }
+
     if (random.chance(4)) {
       const copy = random.pick(["confirmed", "decided", "shown"] as const);
+
       return { tag: "read", copy, turn: random.pick(badTurns) };
     }
-    if (this.#run.forgotten.length > 0 && random.chance(40)) return this.#restart();
+
+    if (this.#run.forgotten.length > 0 && random.chance(40)) {
+      return this.#restart();
+    }
 
     const isOpen = this.#run.open.length > 0;
+
     const next = isOpen
       ? random.weighted({ stored: 66, dropped: 18, decide: 3, preview: 3, load: 3, restart: 7 })
       : random.weighted({ decide: 60, preview: 15, load: 15, restart: 4, stored: 3, dropped: 3 });
+
     switch (next) {
       case "decide":
       case "preview":
@@ -132,15 +150,19 @@ class World {
         return { tag: "stored", headOff: this.#headOff() };
       case "dropped": {
         const answer = random.pick(["forget", "forget", "unavailable", "tooLarge"] as const);
+
         return { tag: "dropped", headOff: this.#headOff(), answer };
       }
+
       case "load": {
         const damage = random.chance(50) ? "none" : random.pick(damages);
         const some = random.chance(12) ? [] : this.#proposals(random.between(1, 3));
         const proposals = damage.startsWith("deleted") ? [...some, ...this.#deletion()] : some;
         const afterOff = random.chance(88) ? 0 : random.pick([-1, 1]);
+
         return { tag: "load", proposals, damage, afterOff };
       }
+
       case "restart":
         return this.#restart();
     }
@@ -148,50 +170,69 @@ class World {
 
   #restart(): Op {
     const random = this.#random;
+
     return { tag: "restart", landed: random.chance(50), chunk: random.pick([0, 0, 1, 3]) };
   }
 
   #headOff(): number {
     const random = this.#random;
+
     return random.chance(88) ? 0 : random.pick([-1, -1, 1, -this.#run.open.length]);
   }
 
-  #group(): readonly Proposal[] {
+  #group(): ReadonlyArray<Proposal> {
     const random = this.#random;
-    if (this.#kind === "large") return this.#proposals(random.between(1, 2));
+
+    if (this.#kind === "large") {
+      return this.#proposals(random.between(1, 2));
+    }
+
     if (this.#kind === "crowd" && random.chance(40)) {
       return this.#proposals(random.between(20, 40));
     }
+
     const several = random.between(5, random.chance(10) ? 24 : 8);
+
     return this.#proposals(random.pick([0, 1, 1, 1, 1, 2, 2, 3, 4, several]));
   }
 
-  #proposals(count: number): readonly Proposal[] {
+  #proposals(count: number): ReadonlyArray<Proposal> {
     const random = this.#random;
-    const proposals: Proposal[] = [];
+    const proposals: Array<Proposal> = [];
+
     for (let at = 0; at < count; at += 1) {
       const twin = random.chance(8) ? random.pickFrom(proposals) : undefined;
       proposals.push(twin ?? this.#proposal(proposals));
     }
+
     return proposals;
   }
 
-  #proposal(before: readonly Proposal[]): Proposal {
+  #proposal(before: ReadonlyArray<Proposal>): Proposal {
     const random = this.#random;
     const client = random.pickFrom(this.#clients);
-    if (!client) throw new Error("a world has at least one client");
+
+    if (!client) {
+      throw new Error("a world has at least one client");
+    }
+
     const old = random.chance(30) ? this.#oldProposal(client) : undefined;
     const proposal = old ?? this.#newProposal(client, before);
     client.sent.push(proposal);
+
     return proposal;
   }
 
-  /** An edit of its own, so that there is an entry whose deleted object can be damaged. */
-  #deletion(): readonly Proposal[] {
+  #deletion(): ReadonlyArray<Proposal> {
     const target = this.#random.pickFrom(this.#objects().filter(({ fields }) => fields.length > 1));
-    if (!target) return [];
+
+    if (!target) {
+      return [];
+    }
+
     const proposal = this.#proposal([]);
     const edit = { ...proposal.edit, number: lastNumber - 2, changes: [remove(target.id)] };
+
     return [{ ...proposal, oldestOpenEdit: 1, edit }];
   }
 
@@ -202,30 +243,41 @@ class World {
     const below = client.sent.filter(({ edit }) => edit.number < floor);
     const from = random.pick([client.sent, client.sent.slice(-4), atFloor, below]);
     const first = random.pickFrom(from) ?? random.pickFrom(client.sent);
-    if (!first) return undefined;
+
+    if (!first) {
+      return undefined;
+    }
 
     const { edit } = first;
+
     const oldestOpenEdit = random.chance(50)
       ? first.oldestOpenEdit
       : this.#oldestOpen(client, edit.number);
+
     const again = (change: Partial<Edit>): Proposal => ({
       ...first,
       oldestOpenEdit,
       edit: { ...edit, ...change },
     });
-    if (random.chance(25)) return again({ digest: otherDigest(edit.digest) });
+
+    if (random.chance(25)) {
+      return again({ digest: otherDigest(edit.digest) });
+    }
+
     return again(random.chance(25) ? { changes: this.#changes([]) } : {});
   }
 
-  #newProposal(client: Client, before: readonly Proposal[]): Proposal {
+  #newProposal(client: Client, before: ReadonlyArray<Proposal>): Proposal {
     const random = this.#random;
     const number = this.#number(client);
+
     const edit: Edit = {
       clientId: client.id,
       number,
       digest: this.#digest(),
       changes: this.#kind === "large" ? this.#largeChanges(before) : this.#changes(before),
     };
+
     return {
       author: { id: random.pick(this.#authors) },
       oldestOpenEdit: this.#oldestOpen(client, number),
@@ -237,53 +289,80 @@ class World {
     const random = this.#random;
     const [first, ...rest] = edit.changes;
     const field: Field = { name: "x", value: unknownValue };
-    const deep: Field = { name: "x", value: valueOf({ case: "nothing", value: { unknown: strangeField } }) };
-    const set = (value: Field): Change => ({
-      kind: { case: "setField", value: { objectId: "a", field: value } },
-    });
+
+    const deep = valueOf({ case: "nothing", value: { unknown: strangeField } });
+
     const create: Create = { objectId: this.#newId(), type: "t", fields: [field] };
+
     return random.pick<Edit>([
       { ...edit, unknown: strangeField },
       { ...edit, changes: first ? [{ ...first, unknown: strangeField }, ...rest] : [] },
       { ...edit, changes: [...edit.changes, { kind: { case: "unknown" }, unknown: strangeField }] },
       { ...edit, changes: [...edit.changes, { kind: { case: "unknown" } }] },
-      { ...edit, changes: [...edit.changes, set(field)] },
-      { ...edit, changes: [...edit.changes, set(deep)] },
+      { ...edit, changes: [...edit.changes, set("a", "x", unknownValue)] },
+      { ...edit, changes: [...edit.changes, set("a", "x", deep)] },
       { ...edit, changes: [{ kind: { case: "create", value: create } }, ...edit.changes] },
     ]);
   }
 
   #number(client: Client): number {
     const random = this.#random;
-    if (random.chance(1)) return lastNumber - random.between(0, 1);
-    if (random.chance(8)) return random.between(1, client.next);
-    if (random.chance(10)) client.next += random.between(1, 5);
+
+    if (random.chance(1)) {
+      return lastNumber - random.between(0, 1);
+    }
+
+    if (random.chance(8)) {
+      return random.between(1, client.next);
+    }
+
+    if (random.chance(10)) {
+      client.next += random.between(1, 5);
+    }
+
     const number = client.next;
     client.next += 1;
+
     return number;
   }
 
   #oldestOpen(client: Client, number: number): number {
     const random = this.#random;
     const choice = random.weighted({ same: 55, raise: 20, own: 8, above: 5, first: 12 });
-    if (choice === "first") return 1;
-    if (choice === "own") return number;
-    if (choice === "above") return Math.min(number + random.between(1, 3), lastNumber);
+
+    if (choice === "first") {
+      return 1;
+    }
+
+    if (choice === "own") {
+      return number;
+    }
+
+    if (choice === "above") {
+      return Math.min(number + random.between(1, 3), lastNumber);
+    }
+
     if (choice === "raise" && number > client.oldest && number < client.next) {
       client.oldest = random.between(client.oldest, number);
     }
+
     return client.oldest;
   }
 
   #digest(): Uint8Array {
     this.#made += 1;
     const digest = new Uint8Array(32);
-    if (this.#random.chance(80)) digest.set([this.#made >>> 8, this.#made & 255], 30);
+
+    if (this.#random.chance(80)) {
+      digest.set([this.#made >>> 8, this.#made & 255], 30);
+    }
+
     return digest;
   }
 
-  #liveObjects(before: readonly Proposal[]): readonly CanvasObject[] {
+  #liveObjects(before: ReadonlyArray<Proposal>): ReadonlyArray<CanvasObject> {
     const coming = before.flatMap(({ edit }) => createdIn(edit.changes));
+
     return [...this.#objects(), ...coming];
   }
 
@@ -291,27 +370,39 @@ class World {
     return this.#run.core.state().decided.document;
   }
 
-  #objects(): readonly CanvasObject[] {
+  #objects(): ReadonlyArray<CanvasObject> {
     return viewObjects(this.#document());
   }
 
-  #changes(before: readonly Proposal[]): readonly Change[] {
+  #changes(before: ReadonlyArray<Proposal>): ReadonlyArray<Change> {
     const random = this.#random;
-    if (random.chance(4)) return [];
-    if (random.chance(6)) return this.#story();
+
+    if (random.chance(4)) {
+      return [];
+    }
+
+    if (random.chance(6)) {
+      return this.#story();
+    }
+
     const live = this.#liveObjects(before);
     const count = random.pick([1, 1, 1, 1, 2, 2, 3, random.between(4, 12)]);
-    const changes: Change[] = [];
-    for (let at = 0; at < count; at += 1) changes.push(this.#change(live, changes));
+    const changes: Array<Change> = [];
+
+    for (let at = 0; at < count; at += 1) {
+      changes.push(this.#change(live, changes));
+    }
+
     return changes;
   }
 
-  #story(): readonly Change[] {
+  #story(): ReadonlyArray<Change> {
     const objectId = this.#newId();
     const name = this.#random.pick(this.#names);
     const make = create({ objectId, type: "t", fields: [] });
     const write = (): Change => set(objectId, name, this.#value());
-    return this.#random.pick<readonly Change[]>([
+
+    return this.#random.pick<ReadonlyArray<Change>>([
       [make, write(), write(), remove(objectId)],
       [make, remove(objectId), make],
       [make, write(), write()],
@@ -320,52 +411,77 @@ class World {
     ]);
   }
 
-  #change(live: readonly CanvasObject[], earlier: readonly Change[]): Change {
+  #change(live: ReadonlyArray<CanvasObject>, earlier: ReadonlyArray<Change>): Change {
     const random = this.#random;
     const objects = [...live, ...createdIn(earlier)];
     const kind = random.weighted({ set: 56, create: live.length < 4 ? 50 : 22, delete: 14 });
+
     if (kind === "create") {
       const objectId = random.chance(88) ? this.#newId() : this.#target(objects);
       const type = random.pick(["t", "card", "\u0000"]);
+
       return create({ objectId, type, fields: this.#fields() });
     }
+
     const objectId = this.#target(objects);
-    if (kind === "delete") return remove(objectId);
+
+    if (kind === "delete") {
+      return remove(objectId);
+    }
+
     const field = random.pickFrom(live.find(({ id }) => id === objectId)?.fields ?? []);
-    if (field && random.chance(12)) return set(objectId, field.name, field.value);
+
+    if (field && random.chance(12)) {
+      return set(objectId, field.name, field.value);
+    }
+
     const name = field && random.chance(50) ? field.name : random.pick(this.#names);
+
     return set(objectId, name, this.#value());
   }
 
-  #target(objects: readonly CanvasObject[]): string {
+  #target(objects: ReadonlyArray<CanvasObject>): string {
     const random = this.#random;
     const choice = random.weighted({ live: 88, dead: 6, missing: 6 });
-    if (choice === "live") return random.pickFrom(objects)?.id ?? "missing";
-    if (choice === "missing") return "missing";
+
+    if (choice === "live") {
+      return random.pickFrom(objects)?.id ?? "missing";
+    }
+
+    if (choice === "missing") {
+      return "missing";
+    }
+
     return random.pickFrom([...this.#document().deleted].toSorted(byBytes)) ?? "missing";
   }
 
   #newId(): string {
     const random = this.#random;
     const unused = random.pickFrom(this.#ids);
+
     if (unused !== undefined && random.chance(70)) {
       this.#ids.splice(this.#ids.indexOf(unused), 1);
+
       return unused;
     }
+
     this.#made += 1;
+
     return `o${this.#made}`;
   }
 
-  #fields(): readonly Field[] {
+  #fields(): ReadonlyArray<Field> {
     const random = this.#random;
     const names = Array.from({ length: random.between(0, 4) }, () => random.pick(this.#names));
     const fields = [...new Set(names)].map((name) => ({ name, value: this.#value() }));
     const [first] = fields;
+
     return first && random.chance(6) ? [...fields, { ...first, value: this.#value() }] : fields;
   }
 
   #value(): Value {
     const random = this.#random;
+
     switch (random.weighted({ nothing: 12, flag: 12, whole: 46, text: 18, data: 12 })) {
       case "nothing":
         return nothing;
@@ -375,10 +491,13 @@ class World {
         return valueOf({ case: "whole", value: this.#whole() });
       case "text": {
         const value = random.pick(["", "", "a", "hello", random.pick(strangeTexts)]);
+
         return valueOf({ case: "text", value });
       }
+
       case "data": {
         const value = new Uint8Array(random.pick([0, 0, 1, 2, 9])).fill(random.between(0, 255));
+
         return valueOf({ case: "data", value });
       }
     }
@@ -386,22 +505,41 @@ class World {
 
   #whole(): number {
     const random = this.#random;
-    if (random.chance(65)) return random.pick(commonNumbers);
-    if (random.chance(80)) return random.between(-300, 300);
+
+    if (random.chance(65)) {
+      return random.pick(commonNumbers);
+    }
+
+    if (random.chance(80)) {
+      return random.between(-300, 300);
+    }
+
     return random.between(-(2 ** 31), 2 ** 31);
   }
 
-  #largeChanges(before: readonly Proposal[]): readonly Change[] {
+  #largeChanges(before: ReadonlyArray<Proposal>): ReadonlyArray<Change> {
     const random = this.#random;
     const off = random.pick([-1, 0, 0, 1, 1, 200]);
     const live = this.#liveObjects(before);
     const target = random.pickFrom(live.filter((object) => objectSize(object) > limit / 2));
     const next = random.weighted({ create: 30, grow: 22, delete: 20, entry: 18, writes: 10 });
 
-    if (next === "entry") return this.#fullEntry(off);
-    if (next === "delete" && target) return [remove(target.id)];
-    if (next === "writes" && target) return this.#repeatedWrites(target, random.between(0, 1));
-    if (next === "grow" && target) return [this.#growTo(target, limit + off)];
+    if (next === "entry") {
+      return this.#fullEntry(off);
+    }
+
+    if (next === "delete" && target) {
+      return [remove(target.id)];
+    }
+
+    if (next === "writes" && target) {
+      return this.#repeatedWrites(target, random.between(0, 1));
+    }
+
+    if (next === "grow" && target) {
+      return [this.#growTo(target, limit + off)];
+    }
+
     return [this.#createOf(limit + off)];
   }
 
@@ -411,10 +549,12 @@ class World {
     const empty = names.map((name) => ({ name, value: nothing }));
     const left = size - objectSize({ id: objectId, type: "t", fields: empty });
     const share = Math.floor(left / names.length);
+
     const fields = names.map((name, at) => ({
       name,
       value: this.#filler(at === 0 ? left - share * (names.length - 1) : share),
     }));
+
     return create({ objectId, type: "t", fields });
   }
 
@@ -422,36 +562,49 @@ class World {
     const name = this.#random.pickFrom(object.fields)?.name ?? "l1";
     const others = object.fields.filter((field) => field.name !== name);
     const rest = objectSize({ ...object, fields: [...others, { name, value: nothing }] });
+
     return set(object.id, name, this.#filler(Math.max(0, size - rest)));
   }
 
-  #fullEntry(off: number): readonly Change[] {
+  #fullEntry(off: number): ReadonlyArray<Change> {
     const full = Array.from({ length: 3 }, () => this.#createOf(limit));
     const last = this.#createOf(maxSize.entry + off - 1024 - 3 * limit);
-    return this.#random.chance(15) ? [...full, last, set("missing", "x", nothing)] : [...full, last];
+
+    return this.#random.chance(15)
+      ? [...full, last, set("missing", "x", nothing)]
+      : [...full, last];
   }
 
-  #repeatedWrites(object: CanvasObject, extra: number): readonly Change[] {
+  #repeatedWrites(object: CanvasObject, extra: number): ReadonlyArray<Change> {
     const field = object.fields.find(({ value }) => valueSize(value) > 0);
-    if (!field) return [remove(object.id)];
+
+    if (!field) {
+      return [remove(object.id)];
+    }
+
     return repeatedWrites(object.id, field, extra);
   }
 
   #filler(size: number): Value {
     const random = this.#random;
     const wanted = Math.min(size, valueLimit);
-    if (random.chance(20)) return valueOf({ case: "data", value: new Uint8Array(wanted).fill(7) });
+
+    if (random.chance(20)) {
+      return valueOf({ case: "data", value: new Uint8Array(wanted).fill(7) });
+    }
+
     if (random.chance(35)) {
       const value = "\u00e9".repeat(wanted >> 1) + "x".repeat(wanted & 1);
+
       return valueOf({ case: "text", value });
     }
+
     return valueOf({ case: "text", value: "x".repeat(wanted) });
   }
 }
 
 const limit = maxSize.canvasObject;
 
-/** The input of 8 MiB is a fixed case, because it is slow. */
 const cheapInputs = strangeInputs.filter((what) => what !== "entry_of_too_many_bytes");
 
 const create = (value: Create): Change => ({ kind: { case: "create", value } });
@@ -462,19 +615,18 @@ const set = (objectId: string, name: string, value: Value): Change => ({
 
 const remove = (objectId: string): Change => ({ kind: { case: "delete", value: { objectId } } });
 
-const createdIn = (changes: readonly Change[]): readonly CanvasObject[] =>
+const createdIn = (changes: ReadonlyArray<Change>): ReadonlyArray<CanvasObject> =>
   changes.flatMap(({ kind }) =>
-    kind.case === "create"
-      ? [{ id: kind.value.objectId, type: kind.value.type, fields: [] }]
-      : [],
+    kind.case === "create" ? [{ id: kind.value.objectId, type: kind.value.type, fields: [] }] : [],
   );
 
 const otherDigest = (digest: Uint8Array): Uint8Array =>
   digest.with(digest.length - 1, (digest.at(-1) ?? 0) ^ 1);
 
 /** As many writes of the value that is already there as one entry holds, and some more. */
-export const repeatedWrites = (id: string, field: Field, extra: number): readonly Change[] => {
+export const repeatedWrites = (id: string, field: Field, extra: number): ReadonlyArray<Change> => {
   const cost = 256 + textSize(id) + textSize(field.name) + 2 * valueSize(field.value);
   const fit = Math.floor((maxSize.entry - 1024) / cost);
+
   return Array.from({ length: fit + extra }, () => set(id, field.name, field.value));
 };

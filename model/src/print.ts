@@ -1,8 +1,10 @@
 import type { Failure } from "./compare.ts";
 import type { Change, Field, Proposal, Value } from "./messages.ts";
 import type { Op } from "./run.ts";
+import { isBytes } from "./values.ts";
+import type { Part } from "./values.ts";
 
-export const printOps = (ops: readonly Op[]): string =>
+export const printOps = (ops: ReadonlyArray<Op>): string =>
   ops.map((op, at) => `  ${at + 1}. ${printOp(op)}`).join("\n");
 
 export const printFailure = ({ step, where, expected, got }: Failure): string =>
@@ -20,18 +22,24 @@ export const printOp = (op: Op): string => {
     case "load": {
       const damage = op.damage === "none" ? "" : `, damaged: ${op.damage}`;
       const after = op.afterOff === 0 ? "" : `, ${printOff("position", op.afterOff)}`;
+
       return `load the entries of${damage}${after}: ${printProposals(op.proposals)}`;
     }
+
     case "stored":
       return `stored${op.headOff === 0 ? "" : `, ${printOff("head", op.headOff)}`}`;
     case "dropped": {
       const head = op.headOff === 0 ? "" : `, ${printOff("head", op.headOff)}`;
+
       return `dropped, ${op.answer}${head}`;
     }
+
     case "restart": {
       const parts = op.chunk === 0 ? "" : `, ${op.chunk} at a time`;
+
       return `new core loads the log${op.landed ? ", with the last group" : ""}${parts}`;
     }
+
     case "strange":
       return `an input that cannot be read: ${op.what}`;
     case "read":
@@ -42,35 +50,50 @@ export const printOp = (op: Op): string => {
 const printOff = (what: string, off: number): string =>
   `${what} ${Math.abs(off)} too ${off > 0 ? "high" : "low"}`;
 
-const printProposals = (proposals: readonly Proposal[]): string =>
+const printProposals = (proposals: ReadonlyArray<Proposal>): string =>
   proposals.length === 0 ? "no edits" : proposals.map(printProposal).join(" | ");
 
 const printProposal = ({ author, oldestOpenEdit, edit }: Proposal): string => {
-  const digest = Buffer.from(edit.digest).toString("hex").replace(/^(00)+(?=..)/, "");
+  const digest = Buffer.from(edit.digest)
+    .toString("hex")
+    .replace(/^(00)+(?=..)/, "");
+
   const open = oldestOpenEdit === 1 ? "" : ` (oldest open ${oldestOpenEdit})`;
   const extra = edit.unknown ? " with an unknown field" : "";
   const changes = edit.changes.length === 0 ? "no changes" : printChanges(edit.changes);
+
   return `${edit.clientId}${edit.number}/${digest}${open} by ${short(author.id)}${extra}: ${changes}`;
 };
 
-const printChanges = (changes: readonly Change[]): string => {
-  const groups: { readonly text: string; times: number }[] = [];
+const printChanges = (changes: ReadonlyArray<Change>): string => {
+  const groups: Array<{ readonly text: string; times: number }> = [];
+
   for (const change of changes) {
     const text = printChange(change);
     const last = groups.at(-1);
-    if (last?.text === text) last.times += 1;
-    else groups.push({ text, times: 1 });
+
+    if (last?.text === text) {
+      last.times += 1;
+    } else {
+      groups.push({ text, times: 1 });
+    }
   }
-  return groups.map(({ text, times }) => (times === 1 ? text : `${times} times ${text}`)).join(", ");
+
+  return groups
+    .map(({ text, times }) => (times === 1 ? text : `${times} times ${text}`))
+    .join(", ");
 };
 
 const printChange = ({ kind, unknown }: Change): string => {
   const extra = unknown ? " with an unknown field" : "";
+
   switch (kind.case) {
     case "create": {
       const { objectId, fields } = kind.value;
+
       return `create ${short(objectId)} {${fields.map(printField).join(", ")}}${extra}`;
     }
+
     case "setField":
       return `set ${short(kind.value.objectId)}.${printField(kind.value.field)}${extra}`;
     case "delete":
@@ -83,18 +106,25 @@ const printChange = ({ kind, unknown }: Change): string => {
 const printField = ({ name, value }: Field): string => `${short(name)} = ${printValue(value)}`;
 
 const printValue = ({ kind }: Value): string => {
-  if (kind.case === "nothing") return "nothing";
+  if (kind.case === "nothing") {
+    return "nothing";
+  }
+
   return kind.case === "unknown" ? "an unknown value" : show(kind.value);
 };
 
 const short = (text: string): string => (/^[\w-]{1,20}$/.test(text) ? text : show(text));
 
-const show = (value: unknown): string => {
-  if (value === undefined || value === null) return "nothing";
-  if (value instanceof Uint8Array) return cut(hexOf(value));
-  return cut(
-    JSON.stringify(value, (_, part: unknown) => (part instanceof Uint8Array ? hexOf(part) : part)),
-  );
+const show = (value: Part): string => {
+  if (value === undefined || value === null) {
+    return "nothing";
+  }
+
+  if (isBytes(value)) {
+    return cut(hexOf(value));
+  }
+
+  return cut(JSON.stringify(value, (_, part: Part) => (isBytes(part) ? hexOf(part) : part)));
 };
 
 const hexOf = (bytes: Uint8Array): string => `bytes ${Buffer.from(bytes).toString("hex")}`;
