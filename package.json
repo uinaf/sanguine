@@ -4,9 +4,9 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "blood": "node tools/pinned.ts blood",
     "doctor": "node tools/doctor.ts",
-    "lab": "vp run @sanguine.build/blood#build && node tools/lab.ts",
+    "prelab": "vp run @sanguine.build/blood#build",
+    "lab": "node tools/lab.ts",
     "setup": "node tools/setup.ts",
     "teardown": "node tools/teardown.ts",
     "verify": "vp run ready && vp run --filter \"!sanguine-workspace\" verify"

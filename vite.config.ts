@@ -1,7 +1,13 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import uinaf, { env, ignorePatterns, options } from "@uinaf/oxlint-config/vite-plus";
 import { defineConfig } from "vite-plus";
 
-const generated = ["**/dist/**", ".cache/**", ".sanguine/**"];
+const ignoredByGit = readFileSync(join(import.meta.dirname, ".gitignore"), "utf8")
+  .split("\n")
+  .filter((line) => line !== "")
+  .map((line) => (line.endsWith("/") ? `**/${line}**` : `**/${line}`));
 
 export default defineConfig({
   run: {
@@ -30,14 +36,14 @@ export default defineConfig({
   },
   test: {
     include: ["**/*.test.ts"],
-    exclude: ["**/node_modules/**", ...generated],
+    exclude: ignoredByGit,
     passWithNoTests: false,
   },
-  fmt: { ignorePatterns: [...generated, "docs/rules.md", "pnpm-lock.yaml"] },
+  fmt: { ignorePatterns: [...ignoredByGit, "docs/rules.md", "pnpm-lock.yaml"] },
   lint: {
     extends: [uinaf],
     env,
-    ignorePatterns: [...ignorePatterns, ...generated],
+    ignorePatterns: [...ignorePatterns, ...ignoredByGit],
     options: { ...options, typeCheck: true },
     overrides: [{ files: ["lab/**", "tools/**"], rules: { "no-console": "off" } }],
   },

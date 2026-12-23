@@ -146,8 +146,10 @@ export function cacheFolder(root: string): string {
   return join(root, ".cache");
 }
 
-export function toolFolder(root: string, tool: Tool): string {
-  return join(cacheFolder(root), "toolchain", `${tool.name}-${tool.version}`);
+export function toolFolder(root: string, tool: Tool, platform = currentPlatform()): string {
+  const digest = tool.archives[platform].sha256.slice(0, 12);
+
+  return join(cacheFolder(root), "toolchain", `${tool.name}-${tool.version}-${digest}`);
 }
 
 export function toolEnvironment(root: string): Record<string, string> {
