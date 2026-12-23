@@ -86,7 +86,9 @@ Used to rebuild a room from the journal, and by every client and follower to app
    3. Apply it (section 6).
 3. The decided and the confirmed copy become the result.
 
-The output is empty. Loading no entries is allowed and changes nothing.
+The output is empty. Loading no entries is allowed. The decided and the confirmed copy then stay as they are.
+
+A `load` without a fault always ends the preview, also with no entries: the shown copy becomes equal to the confirmed one.
 
 ### `decide`
 
@@ -304,7 +306,7 @@ These follow from the sections above. A test can check them without the model.
 - The same inputs in the same order give the same outputs and the same views, on every host.
 - Load all entries from position 1 to the confirmed head into a new core. It then has the same head, objects and deleted ids as the confirmed copy. It has no refusals, and all its floors are 1. It has every saved number that the confirmed copy has.
 - `preview` changes nothing that lasts. Take any sequence of inputs, add `preview` steps anywhere, and compare. Every other step gives the same output, and the decided and confirmed views are the same after every step.
-- The shown copy depends only on the confirmed copy and the last `preview`. An older preview leaves no trace.
+- After any input without a fault that is not a `preview`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`. An older preview leaves no trace. A fault does not change it.
 - An edit is saved at most once.
 - An object id is created at most once.
 - An edit that only deletes one existing object is never refused for its size, as long as that object is within the object limit.
