@@ -1,249 +1,322 @@
-import { applyChanges, emptyDocument, entrySize, requestOf, viewObjects } from "./document.ts"
-import type { Document } from "./document.ts"
-import { entryLimit, lastPosition } from "./limits.ts"
+import {
+  applyChanges,
+  emptyDocument,
+  entrySize,
+  plainEntry,
+  requestOf,
+  viewObjects,
+} from "./document.ts";
+import type { Document } from "./document.ts";
+import {
+  decodeCoreInput,
+  decodeEntry,
+  DropReason,
+  encodeCoreOutput,
+  encodeEntry,
+  Fault,
+  lastNumber,
+  maxSize,
+  RefusalReason,
+  StateCopy,
+} from "./messages.ts";
 import type {
   Answer,
-  Core,
-  CopyView,
-  Edit,
+  CoreInput,
+  CoreOutputKind,
   Entry,
-  Fault,
-  Input,
-  Output,
-  Reason,
-  StoredObject,
-} from "./messages.ts"
-import { byBytes, same } from "./values.ts"
+  Proposal,
+  SettledNumber,
+  View,
+} from "./messages.ts";
+import type { Core } from "./core.ts";
+import { hasUnknownKind, hasUnknownPart } from "./unknown.ts";
+import { byBytes, same } from "./values.ts";
 
-type Settled = { readonly digest: Uint8Array; readonly answer: Answer }
-type ClientRecord = { readonly floor: number; readonly settled: ReadonlyMap<number, Settled> }
+type Settled = Pick<SettledNumber, "digest" | "outcome">;
 
-export type Copy = {
-  readonly head: number
-  readonly document: Document
-  readonly clients: ReadonlyMap<string, ClientRecord>
+interface Client {
+  readonly floor: number;
+  readonly settled: ReadonlyMap<number, Settled>;
 }
 
-type Group = {
-  readonly edits: readonly Edit[]
-  readonly answers: readonly Answer[]
-  readonly entries: readonly Entry[]
+export interface Copy {
+  readonly head: number;
+  readonly document: Document;
+  readonly clients: ReadonlyMap<string, Client>;
 }
 
-export type State = {
-  readonly decided: Copy
-  readonly confirmed: Copy
-  readonly shown: Copy
-  readonly open: Group | null
+interface Group {
+  readonly proposals: readonly Proposal[];
+  readonly answers: readonly Answer[];
+  readonly entries: readonly Uint8Array[];
 }
 
-const emptyCopy: Copy = { head: 0, document: emptyDocument, clients: new Map() }
-export const newState: State = settledOn(emptyCopy)
+export interface State {
+  readonly decided: Copy;
+  readonly confirmed: Copy;
+  readonly shown: Copy;
+  readonly open: Group | null;
+}
 
-const quiet: Output = { toStore: [], answers: [], toSend: [], fault: null }
+export interface Step {
+  readonly state: State;
+  readonly output: CoreOutputKind;
+}
 
-export type Step = { readonly state: State; readonly output: Output }
+const settledOn = (copy: Copy): State => ({
+  decided: copy,
+  confirmed: copy,
+  shown: copy,
+  open: null,
+});
 
-export function step(state: State, input: Input): Step {
-  const { open, confirmed, decided } = state
-  switch (input.tag) {
+export const newState: State = settledOn({ head: 0, document: emptyDocument, clients: new Map() });
+
+const done: CoreOutputKind = { case: "done", value: {} };
+
+const release = (answers: readonly Answer[]): CoreOutputKind => ({
+  case: "released",
+  value: { answers },
+});
+
+export const step = (state: State, { kind: input }: CoreInput): Step => {
+  const { open, confirmed, decided } = state;
+  const fault = (value: Fault): Step => ({ state, output: { case: "fault", value } });
+
+  switch (input.case) {
     case "load": {
-      if (open) return fault(state, "batch_open")
-      const loaded = applyEntries(confirmed, input.entries)
-      if (loaded.tag === "fault") return fault(state, loaded.fault)
-      return { state: settledOn(loaded.copy), output: quiet }
+      if (open) return fault(Fault.batchOpen);
+      if (input.value.after !== confirmed.head) return fault(Fault.wrongPosition);
+      const loaded = applyEntries(confirmed, input.value.entries);
+      return loaded ? { state: settledOn(loaded), output: done } : fault(Fault.badEntry);
     }
     case "decide": {
-      if (open) return fault(state, "batch_open")
-      const group = decideAll(decided, input.edits)
-      if (group.entries.length === 0) {
-        return { state: settledOn(group.copy), output: { ...quiet, answers: group.answers } }
-      }
+      if (open) return fault(Fault.batchOpen);
+      const { proposals } = input.value;
+      const { copy, answers, entries } = decideAll(decided, proposals);
+      if (entries.length === 0) return { state: settledOn(copy), output: release(answers) };
       return {
         state: {
-          decided: group.copy,
+          decided: copy,
           confirmed,
           shown: confirmed,
-          open: { edits: input.edits, answers: group.answers, entries: group.entries },
+          open: { proposals, answers, entries },
         },
-        output: { ...quiet, toStore: group.entries },
-      }
+        output: { case: "toStore", value: { expectedHead: confirmed.head, entries } },
+      };
     }
     case "stored": {
-      if (!open) return fault(state, "no_batch")
-      if (input.head !== decided.head) return fault(state, "wrong_head")
+      if (!open) return fault(Fault.noBatch);
+      if (input.value.head !== decided.head) return fault(Fault.wrongHead);
+      const toSend = { after: confirmed.head, entries: open.entries };
       return {
         state: settledOn(decided),
-        output: { ...quiet, answers: open.answers, toSend: open.entries },
-      }
+        output: { case: "released", value: { answers: open.answers, toSend } },
+      };
     }
     case "dropped": {
-      if (!open) return fault(state, "no_batch")
-      if (input.head !== decided.head) return fault(state, "wrong_head")
-      if (input.answer === "forget") return { state: settledOn(confirmed), output: quiet }
-      const group = decideAll(confirmed, open.edits, input.answer)
-      return { state: settledOn(group.copy), output: { ...quiet, answers: group.answers } }
+      const refusal = dropRefusal(input.value.reason);
+      if (refusal === "unreadable") return fault(Fault.unreadable);
+      if (!open) return fault(Fault.noBatch);
+      if (input.value.head !== decided.head) return fault(Fault.wrongHead);
+      if (refusal === null) return { state: settledOn(confirmed), output: done };
+      const { copy, answers } = decideAll(confirmed, open.proposals, refusal);
+      return { state: settledOn(copy), output: release(answers) };
     }
     case "preview": {
-      if (open) return fault(state, "batch_open")
-      return { state: { ...state, shown: decideAll(confirmed, input.edits).copy }, output: quiet }
+      if (open) return fault(Fault.batchOpen);
+      const shown = decideAll(confirmed, input.value.proposals).copy;
+      return { state: { ...state, shown }, output: done };
     }
+    case "read":
+      return { state, output: read(state, input.value.copy) };
+    case "unknown":
+      return fault(Fault.unreadable);
   }
-}
+};
 
-function settledOn(copy: Copy): State {
-  return { decided: copy, confirmed: copy, shown: copy, open: null }
-}
+const dropRefusal = (reason: DropReason): RefusalReason | "unreadable" | null => {
+  if (reason === DropReason.forget) return null;
+  if (reason === DropReason.unavailable) return RefusalReason.unavailable;
+  return reason === DropReason.tooLarge ? RefusalReason.tooLarge : "unreadable";
+};
 
-function fault(state: State, reason: Fault): Step {
-  return { state, output: { ...quiet, fault: reason } }
-}
+const decideAll = (before: Copy, proposals: readonly Proposal[], refuseNew?: RefusalReason) => {
+  let copy = before;
+  const answers: Answer[] = [];
+  const entries: Uint8Array[] = [];
 
-type DecidedAll = {
-  readonly copy: Copy
-  readonly answers: readonly Answer[]
-  readonly entries: readonly Entry[]
-}
-
-function decideAll(before: Copy, edits: readonly Edit[], refuseNew?: Reason): DecidedAll {
-  let copy = before
-  const answers: Answer[] = []
-  const entries: Entry[] = []
-  for (const edit of edits) {
-    const decided = decideEdit(copy, edit, refuseNew)
-    copy = decided.copy
-    answers.push(decided.answer)
-    if (decided.entry) entries.push(decided.entry)
+  for (const proposal of proposals) {
+    const decided = decideEdit(copy, proposal, refuseNew);
+    copy = decided.copy;
+    answers.push(decided.answer);
+    if (decided.entry) entries.push(bytesOf(encodeEntry(decided.entry)));
   }
-  return { copy, answers, entries }
+
+  return { copy, answers, entries };
+};
+
+export interface Decided {
+  readonly copy: Copy;
+  readonly answer: Answer;
+  readonly entry?: Entry;
 }
 
-type Decided = { readonly copy: Copy; readonly answer: Answer; readonly entry?: Entry }
+export const decideEdit = (
+  before: Copy,
+  { author, oldestOpenEdit, edit }: Proposal,
+  refuseNew?: RefusalReason,
+): Decided => {
+  const { clientId, number, digest, changes } = edit;
+  const answer = (outcome: Answer["outcome"]): Answer => ({
+    clientId,
+    editNumber: number,
+    outcome,
+  });
 
-export function decideEdit(before: Copy, edit: Edit, refuseNew?: Reason): Decided {
-  const { client, number, digest, author } = edit
-  const refusal = (reason: Reason): Answer => ({ tag: "refused", client, number, reason })
+  const known = clientOf(before, clientId);
+  if (number < known.floor) {
+    return { copy: before, answer: answer({ case: "forgotten", value: {} }) };
+  }
 
-  const known = recordOf(before, client)
-  if (number < known.floor) return { copy: before, answer: { tag: "forgotten", client, number } }
-
-  const first = known.settled.get(number)
+  const first = known.settled.get(number);
   if (first && !same(first.digest, digest)) {
-    return { copy: before, answer: refusal("number_reused") }
+    const reason = RefusalReason.numberReused;
+    return { copy: before, answer: answer({ case: "refused", value: { reason } }) };
   }
 
-  const record = raiseFloor(known, Math.min(edit.oldestOpen, number))
-  const copy = withRecord(before, client, record)
-  if (first) return { copy, answer: first.answer }
+  const raised = raiseFloor(known, Math.min(oldestOpenEdit, number));
+  const copy = withClient(before, clientId, raised);
+  if (first) return { copy, answer: answer(first.outcome) };
 
-  const refuse = (reason: Reason): Decided => {
-    const answer = refusal(reason)
-    return { copy: settle(copy, client, number, { digest, answer }), answer }
-  }
-  if (refuseNew) return refuse(refuseNew)
-  if (edit.changes.length === 0) return refuse("no_changes")
-  if (copy.head === lastPosition) return refuse("canvas_full")
+  const refuse = (reason: RefusalReason): Decided => {
+    const outcome = { case: "refused", value: { reason } } as const;
+    return {
+      copy: settle(copy, clientId, number, { digest, outcome }),
+      answer: answer(outcome),
+    };
+  };
+  if (refuseNew !== undefined) return refuse(refuseNew);
+  if (changes.length === 0) return refuse(RefusalReason.noChanges);
+  if (hasUnknownPart(edit)) return refuse(RefusalReason.unknownKind);
+  if (copy.head === lastNumber) return refuse(RefusalReason.canvasFull);
 
-  const result = applyChanges(copy.document, edit.changes, author, "check_sizes")
-  if (result.tag === "refused") return refuse(result.reason)
-  if (entrySize(result.stored) > entryLimit) return refuse("edit_too_large")
+  const result = applyChanges(copy.document, changes, author.id, "check_sizes");
+  if (result.tag === "refused") return refuse(result.reason);
+  if (entrySize(result.stored) > maxSize.entry) return refuse(RefusalReason.editTooLarge);
 
-  const position = copy.head + 1
-  const answer: Answer = { tag: "saved", client, number, position }
-  const saved = { ...copy, head: position, document: result.document }
+  const position = copy.head + 1;
+  const outcome = { case: "saved", value: { position } } as const;
+  const saved = { ...copy, head: position, document: result.document };
   return {
-    copy: settle(saved, client, number, { digest, answer }),
-    answer,
-    entry: { position, author, client, number, digest, changes: result.stored },
+    copy: settle(saved, clientId, number, { digest, outcome }),
+    answer: answer(outcome),
+    entry: {
+      format: 1,
+      author: { id: author.id },
+      clientId,
+      editNumber: number,
+      digest,
+      changes: result.stored,
+    },
+  };
+};
+
+const applyEntries = (before: Copy, entries: readonly Uint8Array[]): Copy | null => {
+  let copy = before;
+
+  for (const bytes of entries) {
+    const entry = decodeEntry(bytes);
+    const next = entry.ok ? applyEntry(copy, entry.value) : null;
+    if (!next) return null;
+    copy = next;
   }
-}
 
-type Loaded =
-  | { readonly tag: "loaded"; readonly copy: Copy }
-  | { readonly tag: "fault"; readonly fault: Fault }
+  return copy;
+};
 
-function applyEntries(before: Copy, entries: readonly Entry[]): Loaded {
-  let copy = before
-  for (const entry of entries) {
-    if (entry.position !== copy.head + 1) return { tag: "fault", fault: "wrong_position" }
-    const next = applyEntry(copy, entry)
-    if (!next) return { tag: "fault", fault: "bad_entry" }
-    copy = next
+const applyEntry = (copy: Copy, received: Entry): Copy | null => {
+  if (received.format !== 1 || hasUnknownKind(received)) return null;
+
+  const { clientId, editNumber, digest, author, changes } = plainEntry(received);
+  const client = clientOf(copy, clientId);
+  if (changes.length === 0) return null;
+  if (editNumber < client.floor || client.settled.has(editNumber)) return null;
+
+  const result = applyChanges(copy.document, changes.map(requestOf), author.id, "any_size");
+  if (result.tag === "refused" || !same(result.stored, changes)) return null;
+
+  const position = copy.head + 1;
+  const next = { ...copy, head: position, document: result.document };
+  const outcome = { case: "saved", value: { position } } as const;
+  return settle(next, clientId, editNumber, { digest, outcome });
+};
+
+export const clientOf = (copy: Copy, clientId: string): Client =>
+  copy.clients.get(clientId) ?? { floor: 1, settled: new Map() };
+
+const raiseFloor = (client: Client, oldestOpen: number): Client => {
+  const floor = Math.max(client.floor, oldestOpen);
+  return { floor, settled: new Map([...client.settled].filter(([number]) => number >= floor)) };
+};
+
+const settle = (copy: Copy, clientId: string, number: number, settled: Settled): Copy => {
+  const client = clientOf(copy, clientId);
+  return withClient(copy, clientId, {
+    ...client,
+    settled: new Map(client.settled).set(number, settled),
+  });
+};
+
+const withClient = (copy: Copy, clientId: string, client: Client): Copy => ({
+  ...copy,
+  clients: new Map(copy.clients).set(clientId, client),
+});
+
+const read = (state: State, copy: StateCopy): CoreOutputKind => {
+  if (copy === StateCopy.confirmed) return { case: "view", value: viewCopy(state.confirmed) };
+  if (copy === StateCopy.decided) return { case: "view", value: viewCopy(state.decided) };
+  if (copy === StateCopy.shown) {
+    return { case: "shown", value: { objects: viewObjects(state.shown.document) } };
   }
-  return { tag: "loaded", copy }
-}
+  return { case: "fault", value: Fault.unreadable };
+};
 
-function applyEntry(copy: Copy, entry: Entry): Copy | null {
-  const { client, number, digest, position } = entry
-  const record = recordOf(copy, client)
-  if (entry.changes.length === 0) return null
-  if (number < record.floor || record.settled.has(number)) return null
-
-  const result = applyChanges(copy.document, entry.changes.map(requestOf), entry.author, "any_size")
-  if (result.tag === "refused" || !same(result.stored, entry.changes)) return null
-
-  const next = withRecord({ ...copy, head: position, document: result.document }, client, record)
-  const answer: Answer = { tag: "saved", client, number, position }
-  return settle(next, client, number, { digest, answer })
-}
-
-export function recordOf(copy: Copy, client: string): ClientRecord {
-  return copy.clients.get(client) ?? { floor: 1, settled: new Map() }
-}
-
-function raiseFloor(record: ClientRecord, oldestOpen: number): ClientRecord {
-  const floor = Math.max(record.floor, oldestOpen)
-  const settled = new Map([...record.settled].filter(([number]) => number >= floor))
-  return { floor, settled }
-}
-
-function settle(copy: Copy, client: string, number: number, settled: Settled): Copy {
-  const record = recordOf(copy, client)
-  return withRecord(copy, client, {
-    ...record,
-    settled: new Map(record.settled).set(number, settled),
-  })
-}
-
-function withRecord(copy: Copy, client: string, record: ClientRecord): Copy {
-  return { ...copy, clients: new Map(copy.clients).set(client, record) }
-}
-
-export function viewCopy(copy: Copy): CopyView {
-  return {
-    head: copy.head,
-    objects: viewObjects(copy.document),
-    deleted: [...copy.document.deleted].sort(byBytes),
-    clients: [...copy.clients]
-      .sort(([a], [b]) => byBytes(a, b))
-      .map(([client, { floor, settled }]) => ({
-        client,
-        floor,
-        settled: [...settled]
-          .sort(([a], [b]) => a - b)
-          .map(([number, { digest, answer }]) => ({ number, digest, answer })),
-      })),
-  }
-}
-
-export function viewShown(state: State): StoredObject[] {
-  return viewObjects(state.shown.document)
-}
+const viewCopy = (copy: Copy): View => ({
+  head: copy.head,
+  objects: viewObjects(copy.document),
+  deletedIds: [...copy.document.deleted].toSorted(byBytes),
+  clients: [...copy.clients]
+    .toSorted(([a], [b]) => byBytes(a, b))
+    .map(([clientId, { floor, settled }]) => ({
+      clientId,
+      floor,
+      settled: [...settled]
+        .toSorted(([a], [b]) => a - b)
+        .map(([number, { digest, outcome }]) => ({ number, digest, outcome })),
+    })),
+});
 
 export interface Model extends Core {
-  state(): State
+  readonly state: () => State;
 }
 
-export function openModel(): Model {
-  let state = newState
+export const openModel = (): Model => {
+  let state = newState;
   return {
-    step(input) {
-      const result = step(state, input)
-      state = result.state
-      return result.output
+    step: (bytes) => {
+      const input = decodeCoreInput(bytes);
+      const result: Step = input.ok
+        ? step(state, input.value)
+        : { state, output: { case: "fault", value: Fault.unreadable } };
+      state = result.state;
+      return bytesOf(encodeCoreOutput({ kind: result.output }));
     },
-    view: (copy) => viewCopy(state[copy]),
-    shown: () => viewShown(state),
     state: () => state,
-  }
-}
+  };
+};
+
+const bytesOf = (encoded: ReturnType<typeof encodeEntry>): Uint8Array => {
+  if (encoded.ok) return encoded.bytes;
+  throw new Error(`the schema refuses an output: ${encoded.refusal.reason} ${encoded.refusal.field}`);
+};

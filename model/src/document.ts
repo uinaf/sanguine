@@ -1,167 +1,256 @@
-import { objectLimit } from "./limits.ts"
-import type { Change, NewField, Reason, StoredChange, StoredObject, Value } from "./messages.ts"
-import { byBytes, textSize } from "./values.ts"
+import { maxSize, RefusalReason } from "./messages.ts";
+import type {
+  CanvasObject,
+  Change,
+  Create,
+  Entry,
+  Field,
+  StoredChange,
+  Value,
+} from "./messages.ts";
+import { byBytes, nothing, textSize, valueOf } from "./values.ts";
 
-type Field = { readonly value: Value; readonly writer: string }
-type DocumentObject = { readonly type: string; readonly fields: ReadonlyMap<string, Field> }
-
-export type Document = {
-  readonly objects: ReadonlyMap<string, DocumentObject>
-  readonly deleted: ReadonlySet<string>
+interface Held {
+  readonly value: Value;
+  readonly writer: string;
 }
 
-export const emptyDocument: Document = { objects: new Map(), deleted: new Set() }
+interface HeldObject {
+  readonly type: string;
+  readonly fields: ReadonlyMap<string, Held>;
+}
 
-type Changed =
-  | { readonly tag: "changed"; readonly document: Document; readonly stored: StoredChange }
-  | { readonly tag: "refused"; readonly reason: Reason }
+export interface Document {
+  readonly objects: ReadonlyMap<string, HeldObject>;
+  readonly deleted: ReadonlySet<string>;
+}
 
-export type ChangedAll =
-  | {
-      readonly tag: "changed"
-      readonly document: Document
-      readonly stored: readonly StoredChange[]
-    }
-  | { readonly tag: "refused"; readonly reason: Reason }
+export const emptyDocument: Document = { objects: new Map(), deleted: new Set() };
 
-export type SizeCheck = "check_sizes" | "any_size"
+export interface RefusedChange {
+  readonly tag: "refused";
+  readonly reason: RefusalReason;
+}
 
-export function applyChanges(
+interface Changed {
+  readonly tag: "changed";
+  readonly document: Document;
+  readonly stored: StoredChange;
+}
+
+interface ChangedAll {
+  readonly tag: "changed";
+  readonly document: Document;
+  readonly stored: readonly StoredChange[];
+}
+
+export type SizeCheck = "check_sizes" | "any_size";
+
+export const applyChanges = (
   before: Document,
   changes: readonly Change[],
   author: string,
   sizes: SizeCheck,
-): ChangedAll {
-  let document = before
-  const stored: StoredChange[] = []
-  for (const change of changes) {
-    const result = applyChange(document, change, author, sizes)
-    if (result.tag === "refused") return result
-    document = result.document
-    stored.push(result.stored)
-  }
-  return { tag: "changed", document, stored }
-}
+): ChangedAll | RefusedChange => {
+  let document = before;
+  const stored: StoredChange[] = [];
 
-function applyChange(
+  for (const change of changes) {
+    const result = applyChange(document, change, author, sizes);
+    if (result.tag === "refused") return result;
+    document = result.document;
+    stored.push(result.stored);
+  }
+
+  return { tag: "changed", document, stored };
+};
+
+const applyChange = (
   document: Document,
-  change: Change,
+  { kind }: Change,
   author: string,
   sizes: SizeCheck,
-): Changed {
-  const tooLarge = (type: string, fields: readonly NewField[]) =>
-    sizes === "check_sizes" && objectSize(change.id, type, fields) > objectLimit
+): Changed | RefusedChange => {
+  if (kind.case === "unknown") return refused(RefusalReason.unknownKind);
 
-  if (document.deleted.has(change.id)) return refused("object_deleted")
-  const object = document.objects.get(change.id)
+  const { objectId } = kind.value;
+  if (document.deleted.has(objectId)) return refused(RefusalReason.objectDeleted);
 
-  if (change.tag === "create") {
-    if (object) return refused("object_exists")
-    const names = new Set(change.fields.map((field) => field.name))
-    if (names.size < change.fields.length) return refused("field_twice")
-    if (tooLarge(change.type, change.fields)) return refused("object_too_large")
-    const fields = new Map(
-      change.fields.map(({ name, value }) => [name, { value, writer: author }] as const),
-    )
-    return {
-      tag: "changed",
-      document: withObject(document, change.id, { type: change.type, fields }),
-      stored: { tag: "created", id: change.id, type: change.type, fields: change.fields },
-    }
+  const object = document.objects.get(objectId);
+  if (kind.case === "create") {
+    if (object) return refused(RefusalReason.objectExists);
+    return create(document, kind.value, author, sizes);
   }
+  if (!object) return refused(RefusalReason.objectMissing);
 
-  if (!object) return refused("object_missing")
-
-  if (change.tag === "set") {
-    const replaced = object.fields.get(change.name)
-    const fields = new Map(object.fields).set(change.name, { value: change.value, writer: author })
-    const named = [...fields].map(([name, { value }]) => ({ name, value }))
-    if (tooLarge(object.type, named)) return refused("object_too_large")
-    return {
-      tag: "changed",
-      document: withObject(document, change.id, { ...object, fields }),
-      stored: {
-        tag: "set",
-        id: change.id,
-        name: change.name,
-        value: change.value,
-        replaced: replaced?.value ?? { tag: "nothing" },
-        replacedWriter: replaced?.writer ?? null,
+  if (kind.case === "setField") {
+    const { name, value } = kind.value.field;
+    const old = object.fields.get(name);
+    const fields = new Map(object.fields).set(name, { value: plainValue(value), writer: author });
+    const next = { type: object.type, fields };
+    if (sizes === "check_sizes" && isTooLarge(viewObject(objectId, next))) {
+      return refused(RefusalReason.objectTooLarge);
+    }
+    const stored: StoredChange = {
+      kind: {
+        case: "fieldSet",
+        value: {
+          objectId,
+          field: { name, value: plainValue(value) },
+          replaced: old?.value ?? nothing,
+          ...(old && { replacedWriter: { id: old.writer } }),
+        },
       },
-    }
+    };
+    return { tag: "changed", document: withObject(document, objectId, next), stored };
   }
 
-  const objects = new Map(document.objects)
-  objects.delete(change.id)
+  const objects = new Map(document.objects);
+  objects.delete(objectId);
   return {
     tag: "changed",
-    document: { objects, deleted: new Set(document.deleted).add(change.id) },
-    stored: { tag: "deleted", object: viewObject(change.id, object) },
+    document: { objects, deleted: new Set(document.deleted).add(objectId) },
+    stored: { kind: { case: "deleted", value: { object: viewObject(objectId, object) } } },
+  };
+};
+
+const create = (
+  document: Document,
+  { objectId, type, fields }: Create,
+  author: string,
+  sizes: SizeCheck,
+): Changed | RefusedChange => {
+  if (new Set(fields.map((field) => field.name)).size < fields.length) {
+    return refused(RefusalReason.fieldTwice);
   }
+  if (sizes === "check_sizes" && isTooLarge({ id: objectId, type, fields })) {
+    return refused(RefusalReason.objectTooLarge);
+  }
+  const plain = fields.map(({ name, value }) => ({ name, value: plainValue(value) }));
+  const held = new Map(plain.map(({ name, value }) => [name, { value, writer: author }] as const));
+  return {
+    tag: "changed",
+    document: withObject(document, objectId, { type, fields: held }),
+    stored: { kind: { case: "created", value: { objectId, type, fields: plain } } },
+  };
+};
+
+export const requestOf = ({ kind }: StoredChange): Change => {
+  switch (kind.case) {
+    case "created":
+      return { kind: { case: "create", value: kind.value } };
+    case "fieldSet": {
+      const { objectId, field } = kind.value;
+      return { kind: { case: "setField", value: { objectId, field } } };
+    }
+    case "deleted":
+      return { kind: { case: "delete", value: { objectId: kind.value.object.id } } };
+    case "unknown":
+      return { kind };
+  }
+};
+
+export const plainEntry = (entry: Entry): Entry => ({
+  format: entry.format,
+  author: { id: entry.author.id },
+  clientId: entry.clientId,
+  editNumber: entry.editNumber,
+  digest: entry.digest,
+  changes: entry.changes.map(plainStored),
+});
+
+const plainStored = ({ kind }: StoredChange): StoredChange => {
+  switch (kind.case) {
+    case "created": {
+      const { objectId, type, fields } = kind.value;
+      return { kind: { case: "created", value: { objectId, type, fields: fields.map(plainField) } } };
+    }
+    case "fieldSet": {
+      const { objectId, field, replaced, replacedWriter } = kind.value;
+      return {
+        kind: {
+          case: "fieldSet",
+          value: {
+            objectId,
+            field: plainField(field),
+            replaced: plainValue(replaced),
+            ...(replacedWriter && { replacedWriter: { id: replacedWriter.id } }),
+          },
+        },
+      };
+    }
+    case "deleted": {
+      const { id, type, fields } = kind.value.object;
+      const plain = fields.map((field) => ({
+        ...plainField(field),
+        writer: { id: field.writer.id },
+      }));
+      return { kind: { case: "deleted", value: { object: { id, type, fields: plain } } } };
+    }
+    case "unknown":
+      return { kind };
+  }
+};
+
+const plainField = ({ name, value }: Field): Field => ({ name, value: plainValue(value) });
+
+const plainValue = ({ kind }: Value): Value =>
+  kind.case === "nothing" ? nothing : valueOf(kind);
+
+export interface Sized {
+  readonly id: string;
+  readonly type: string;
+  readonly fields: readonly Field[];
 }
 
-export function objectSize(id: string, type: string, fields: readonly NewField[]): number {
-  return fields.reduce(
-    (size, field) => size + 256 + textSize(field.name) + valueSize(field.value),
+export const objectSize = ({ id, type, fields }: Sized): number =>
+  fields.reduce(
+    (size, { name, value }) => size + 256 + textSize(name) + valueSize(value),
     256 + textSize(id) + textSize(type),
-  )
-}
+  );
 
-export function entrySize(changes: readonly StoredChange[]): number {
-  return changes.reduce((size, change) => size + storedSize(change), 1024)
-}
+export const entrySize = (changes: readonly StoredChange[]): number =>
+  changes.reduce((size, change) => size + storedSize(change), 1024);
 
-function storedSize(change: StoredChange): number {
-  switch (change.tag) {
+const storedSize = ({ kind }: StoredChange): number => {
+  switch (kind.case) {
     case "created":
-      return objectSize(change.id, change.type, change.fields)
-    case "set":
-      return (
-        256 +
-        textSize(change.id) +
-        textSize(change.name) +
-        valueSize(change.value) +
-        valueSize(change.replaced)
-      )
+      return objectSize({ ...kind.value, id: kind.value.objectId });
+    case "fieldSet": {
+      const { objectId, field, replaced } = kind.value;
+      const content = valueSize(field.value) + valueSize(replaced);
+      return 256 + textSize(objectId) + textSize(field.name) + content;
+    }
     case "deleted":
-      return objectSize(change.object.id, change.object.type, change.object.fields)
+      return objectSize(kind.value.object);
+    case "unknown":
+      return 0;
   }
-}
+};
 
-export function valueSize(value: Value): number {
-  if (value.tag === "text") return textSize(value.value)
-  if (value.tag === "bytes") return value.value.length
-  return 0
-}
+export const valueSize = ({ kind }: Value): number => {
+  if (kind.case === "text") return textSize(kind.value);
+  return kind.case === "data" ? kind.value.length : 0;
+};
 
-export function requestOf(stored: StoredChange): Change {
-  switch (stored.tag) {
-    case "created":
-      return { tag: "create", id: stored.id, type: stored.type, fields: stored.fields }
-    case "set":
-      return { tag: "set", id: stored.id, name: stored.name, value: stored.value }
-    case "deleted":
-      return { tag: "delete", id: stored.object.id }
-  }
-}
+const isTooLarge = (object: Sized): boolean => objectSize(object) > maxSize.canvasObject;
 
-export function viewObjects(document: Document): StoredObject[] {
-  return [...document.objects]
-    .sort(([a], [b]) => byBytes(a, b))
-    .map(([id, object]) => viewObject(id, object))
-}
+export const viewObjects = (document: Document): readonly CanvasObject[] =>
+  [...document.objects]
+    .toSorted(([a], [b]) => byBytes(a, b))
+    .map(([id, object]) => viewObject(id, object));
 
-function viewObject(id: string, object: DocumentObject): StoredObject {
-  const fields = [...object.fields]
-    .sort(([a], [b]) => byBytes(a, b))
-    .map(([name, field]) => ({ name, value: field.value, writer: field.writer }))
-  return { id, type: object.type, fields }
-}
+const viewObject = (id: string, { type, fields }: HeldObject): CanvasObject => ({
+  id,
+  type,
+  fields: [...fields]
+    .toSorted(([a], [b]) => byBytes(a, b))
+    .map(([name, { value, writer }]) => ({ name, value, writer: { id: writer } })),
+});
 
-function withObject(document: Document, id: string, object: DocumentObject): Document {
-  return { ...document, objects: new Map(document.objects).set(id, object) }
-}
+const withObject = (document: Document, id: string, object: HeldObject): Document => ({
+  ...document,
+  objects: new Map(document.objects).set(id, object),
+});
 
-function refused(reason: Reason): Changed {
-  return { tag: "refused", reason }
-}
+const refused = (reason: RefusalReason): RefusedChange => ({ tag: "refused", reason });

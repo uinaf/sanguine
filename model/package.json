@@ -6,16 +6,9 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "check": "tsc --noEmit",
-    "test": "vitest run",
     "compare": "node src/main.ts"
   },
-  "devDependencies": {
-    "@types/node": "^24.0.0",
-    "typescript": "^5.9.0",
-    "vitest": "^4.0.0"
-  },
-  "engines": {
-    "node": ">=24"
+  "dependencies": {
+    "@sanguine.build/proto": "workspace:*"
   }
 }
