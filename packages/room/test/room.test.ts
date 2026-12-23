@@ -110,7 +110,11 @@ test("edits that arrive while a batch is open go together into the next one", as
     [1, 2],
   ]);
   expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(2);
-  expect(ann.heard).toContain("A2 refused objectMissing");
+  expect(ann.heard.slice(3), "entries and refusals keep the order of the decisions").toEqual([
+    "entry 2 is B1",
+    "A2 refused objectMissing",
+    "entry 3 is B2",
+  ]);
 });
 
 test("a lost answer is unknown: the same batch goes again and is saved once", async () => {
