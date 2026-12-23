@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 
 import type { Core } from "../src/core.ts";
 import {
+  brief,
   bytesOf,
   create,
   created,
@@ -93,13 +94,13 @@ test.for<[string, ReadonlyArray<Change>, string]>([
   const core = await withCard();
   const asked = edit("A1/x", "bot", changes);
 
-  expect(answersTo(core, asked)).toEqual({ answers: [`A1 refused ${reason}`] });
+  expect(brief(core, decide(asked))).toBe(`A1 refused ${reason}`);
   expect(view(core, "decided").whole).toMatchObject({
     head: 1,
     objects: [object("card", { x: [64, "ann"] })],
     deletedIds: [],
   });
-  expect(answersTo(core, asked)).toEqual({ answers: [`A1 refused ${reason}`] });
+  expect(brief(core, decide(asked))).toBe(`A1 refused ${reason}`);
 });
 
 test("an unknown field of the edit itself is refused, but no change comes first", async () => {
