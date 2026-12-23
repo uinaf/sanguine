@@ -1,4 +1,6 @@
 Break: The size of an entry leaves out the replaced value
+Promise: wrong-edits-change-nothing
+Rule: SPEC 6
 Test: packages/core/test/sizes.test.ts > a stored entry above a limit is never applied
 Message: to be 'fault badEntry'
 
