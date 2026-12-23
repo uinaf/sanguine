@@ -2,7 +2,8 @@ Break: New entries go only to the tab that wrote them
 Promise: same-canvas
 Rule: rules 1
 Test: lab/test/browser.test.ts > a move in one tab appears in the other
-Message: what bob sees: expected { card: '80 80', status: 'Nothing to save' } to deeply equal { card: '280 180', status: 'Nothing to save' }
+Expected: "card": "280 180",
+Got: "card": "80 80",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

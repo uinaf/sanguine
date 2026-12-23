@@ -22,6 +22,8 @@ const Sight = object({ card: string(), status: string() });
 
 type Sight = { card: string; status: string };
 
+type Claim = { file: string; server: "said saved" | "said nothing" };
+
 export type Person = {
   /** Waits until the person sees this, up to a deadline. A "Saved" that is too early ends it. */
   sees: (wanted: Partial<Sight>) => Promise<void>;
@@ -120,7 +122,8 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   const wire: Array<string> = [];
   const lookers = new Set<() => void>();
   const sights = new Map<string, Sight>();
-  let lie: { who: string; card: string; stored: string } | undefined;
+  const confirmed = new Set<string>();
+  let lie: { who: string; wanted: Claim; got: Claim } | undefined;
 
   const note = (list: Array<string>, line: string) => {
     list.push(`${String(Math.round(performance.now() - started)).padStart(6)} ms  ${line}`);
@@ -134,7 +137,11 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       const stored = storedPlace(storedIn(lab));
 
       if (stored !== sight.card) {
-        lie ??= { who, card: sight.card, stored };
+        lie ??= {
+          who,
+          wanted: { file: sight.card, server: "said saved" },
+          got: { file: stored, server: confirmed.has(who) ? "said saved" : "said nothing" },
+        };
         note(seen, `TOO EARLY: ${who} sees "Saved", but the file has the card at ${stored}`);
       }
     }
@@ -170,7 +177,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     lookers.delete(looker);
 
     if (lie !== undefined) {
-      expect(lie.stored, `${lie.who} sees "Saved", so the file has the card`).toBe(lie.card);
+      expect(lie.got, `why ${lie.who} sees "Saved"`).toEqual(lie.wanted);
     }
 
     expect(seenBy(who), `what ${who} sees`).toEqual({ ...seenBy(who), ...wanted });
@@ -193,10 +200,22 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     page.on("websocket", (socket) => {
       note(wire, `${who} connects`);
       socket.on("framesent", ({ payload }) => {
-        note(wire, `${who} -> ${wordsOfClient(new Uint8Array(Buffer.from(payload)))}`);
+        const words = wordsOfClient(new Uint8Array(Buffer.from(payload)));
+
+        if (words.startsWith("edit")) {
+          confirmed.delete(who);
+        }
+
+        note(wire, `${who} -> ${words}`);
       });
       socket.on("framereceived", ({ payload }) => {
-        note(wire, `${who} <- ${wordsOfServer(new Uint8Array(Buffer.from(payload)))}`);
+        const words = wordsOfServer(new Uint8Array(Buffer.from(payload)));
+
+        if (words.endsWith(" saved")) {
+          confirmed.add(who);
+        }
+
+        note(wire, `${who} <- ${words}`);
       });
       socket.on("close", () => {
         note(wire, `${who} is cut off`);
