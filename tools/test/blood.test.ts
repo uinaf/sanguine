@@ -25,10 +25,10 @@ async function buildAndRun(first: string, second: string): Promise<bigint> {
     `namespace swap
 
 @inline(never)
-fn double(x: u64) -> u64 { x * 2 }
+fn dbl(x: u64) -> u64 { x * 2 }
 
 @inline(never)
-fn add_five(x: u64) -> u64 { x + 5 }
+fn inc(x: u64) -> u64 { x + 5 }
 
 @export("swap_run")
 pub fn run(x: u64) -> u64 { ${second}(${first}(x)) }
@@ -49,7 +49,7 @@ pub fn run(x: u64) -> u64 { ${second}(${first}(x)) }
 }
 
 test("a rebuild after an edit never runs the old code", async () => {
-  expect(await buildAndRun("double", "add_five")).toBe(11n);
-  expect(await buildAndRun("add_five", "double")).toBe(16n);
-  expect(await buildAndRun("double", "add_five")).toBe(11n);
+  expect(await buildAndRun("dbl", "inc")).toBe(11n);
+  expect(await buildAndRun("inc", "dbl")).toBe(16n);
+  expect(await buildAndRun("dbl", "inc")).toBe(11n);
 }, 60_000);
