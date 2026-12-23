@@ -1,0 +1,409 @@
+syntax = "proto3";
+
+// Protocol 1. It is not frozen before the first release. Until then runs, holds, undo, passes,
+// shared text and signed positions are added to it. An undo entry gets its own size limit, because
+// it can hold 10,000 changes.
+package sanguine.v1;
+
+import "limits.proto";
+
+// ---- Document ----
+
+// A field that someone set to nothing. A field that nobody wrote is not listed at all.
+message Nothing {}
+
+message Value {
+  // No case means a kind that this peer does not know. It is kept and passed on.
+  oneof kind {
+    Nothing nothing = 1;
+    bool flag = 2;
+    // Lengths are whole numbers of 1/64 pixel.
+    sint64 whole = 3;
+    string text = 4 [(sanguine.limits.field) = {max_bytes: 65536}];
+    bytes data = 5 [(sanguine.limits.field) = {max_bytes: 65536}];
+  }
+}
+
+// The person or agent that an edit comes from. The server sets it, never the client.
+message Author {
+  string id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 128}];
+}
+
+message Field {
+  string name = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  Value value = 2 [(sanguine.limits.field) = {required: true}];
+}
+
+message StoredField {
+  string name = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  Value value = 2 [(sanguine.limits.field) = {required: true}];
+  Author writer = 3 [(sanguine.limits.field) = {required: true}];
+}
+
+// An object as the canvas holds it. Fields are sorted by the bytes of their names. Its size limit
+// holds for every edit and also for every entry that is loaded.
+message CanvasObject {
+  option (sanguine.limits.message) = {max_size: 262144};
+  string id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  string type = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  repeated StoredField fields = 3 [(sanguine.limits.field) = {max_count: 4096}];
+}
+
+// ---- Edits ----
+
+message Create {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  string type = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  repeated Field fields = 3 [(sanguine.limits.field) = {max_count: 4096}];
+}
+
+message SetField {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  Field field = 2 [(sanguine.limits.field) = {required: true}];
+}
+
+message Delete {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+}
+
+message Change {
+  oneof kind {
+    Create create = 1;
+    SetField set_field = 2;
+    Delete delete = 3;
+  }
+}
+
+// Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds
+// anything in it.
+message Edit {
+  option (sanguine.limits.message) = {root: true, max_bytes: 1048576, max_depth: 8, unknown_apart: true};
+  string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  // Each client counts from 1.
+  uint64 number = 2 [(sanguine.limits.field) = {min: 1}];
+  // SHA-256 of the bytes that the client's encoder wrote for EditContent. The client computes it
+  // once, stores it with the edit and sends the same 32 bytes on every resend. The server never
+  // computes it again. It only compares.
+  bytes digest = 3 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
+  repeated Change changes = 4 [(sanguine.limits.field) = {max_count: 10000}];
+}
+
+// What the client hashes for the digest of an edit. It is never sent.
+message EditContent {
+  option (sanguine.limits.message) = {root: true, max_bytes: 1048576, max_depth: 8};
+  repeated Change changes = 1 [(sanguine.limits.field) = {max_count: 10000}];
+}
+
+// ---- Log ----
+
+message FieldSet {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  Field field = 2 [(sanguine.limits.field) = {required: true}];
+  Value replaced = 3 [(sanguine.limits.field) = {required: true}];
+  // Absent when nobody had written the field.
+  Author replaced_writer = 4;
+}
+
+message Deleted {
+  CanvasObject object = 1 [(sanguine.limits.field) = {required: true}];
+}
+
+message StoredChange {
+  // No case means a change that this peer does not know. It must not apply the entry.
+  oneof kind {
+    Create created = 1;
+    FieldSet field_set = 2;
+    Deleted deleted = 3;
+  }
+}
+
+// One line of the log. Entries carries its position. An unknown field in it has no meaning for this
+// format: the core ignores it and never copies it into a new entry. An unknown kind is BAD_ENTRY,
+// and has_unknown_kind finds it.
+message Entry {
+  option (sanguine.limits.message) = {root: true, max_bytes: 8388608, max_depth: 8, max_size: 1048576};
+  // Version of the meaning of an entry. This file is 1.
+  uint32 format = 1 [(sanguine.limits.field) = {min: 1}];
+  Author author = 2 [(sanguine.limits.field) = {required: true}];
+  string client_id = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  uint64 edit_number = 4 [(sanguine.limits.field) = {min: 1}];
+  bytes digest = 5 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
+  repeated StoredChange changes = 6 [(sanguine.limits.field) = {max_count: 10000}];
+}
+
+// Entries in order. The first one has position after + 1, and there are no gaps. Positions are not
+// sent, so whoever packs rows of the journal must check first that they are consecutive.
+message Entries {
+  uint64 after = 1;
+  // Each item is an encoded Entry, so that a host can store and send it without reading it.
+  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 10000, counts_from: "after"}];
+}
+
+// ---- Answers ----
+
+message Saved {
+  uint64 position = 1 [(sanguine.limits.field) = {min: 1}];
+}
+
+// The number is below the client's floor, so its first answer is gone.
+message Forgotten {}
+
+// model/SPEC.md says when each one is given. A newer server can send more of them.
+enum RefusalReason {
+  REFUSAL_REASON_UNSPECIFIED = 0;
+  REFUSAL_REASON_NUMBER_REUSED = 1;
+  REFUSAL_REASON_NO_CHANGES = 2;
+  REFUSAL_REASON_CANVAS_FULL = 3;
+  REFUSAL_REASON_OBJECT_DELETED = 4;
+  REFUSAL_REASON_OBJECT_EXISTS = 5;
+  REFUSAL_REASON_OBJECT_MISSING = 6;
+  REFUSAL_REASON_FIELD_TWICE = 7;
+  REFUSAL_REASON_OBJECT_TOO_LARGE = 8;
+  REFUSAL_REASON_EDIT_TOO_LARGE = 9;
+  REFUSAL_REASON_UNAVAILABLE = 10;
+  REFUSAL_REASON_TOO_LARGE = 11;
+  // The core stopped on this edit. Only the host gives this reason.
+  REFUSAL_REASON_TRAPPED = 12;
+  // A change or value of a kind that the server does not know.
+  REFUSAL_REASON_UNKNOWN_KIND = 13;
+}
+
+message Refused {
+  RefusalReason reason = 1 [(sanguine.limits.field) = {min: 1}];
+}
+
+message Answer {
+  string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  uint64 edit_number = 2 [(sanguine.limits.field) = {min: 1}];
+  oneof outcome {
+    Saved saved = 3;
+    Refused refused = 4;
+    Forgotten forgotten = 5;
+  }
+}
+
+// ---- Core ----
+
+// An edit with what the host knows about its sender.
+message Proposal {
+  Author author = 1 [(sanguine.limits.field) = {required: true}];
+  uint64 oldest_open_edit = 2 [(sanguine.limits.field) = {min: 1}];
+  Edit edit = 3 [(sanguine.limits.field) = {required: true}];
+}
+
+message Decide {
+  repeated Proposal proposals = 1 [(sanguine.limits.field) = {max_count: 256}];
+}
+
+message Stored {
+  // The head that the open group reaches.
+  uint64 head = 1 [(sanguine.limits.field) = {min: 1}];
+}
+
+enum DropReason {
+  DROP_REASON_UNSPECIFIED = 0;
+  DROP_REASON_FORGET = 1;
+  DROP_REASON_UNAVAILABLE = 2;
+  DROP_REASON_TOO_LARGE = 3;
+}
+
+message Dropped {
+  // The head that the open group would have reached.
+  uint64 head = 1 [(sanguine.limits.field) = {min: 1}];
+  DropReason reason = 2 [(sanguine.limits.field) = {min: 1}];
+}
+
+// All open edits of one tab, to show and not to settle. Its size limit is the limit on unsaved work
+// in one tab: a client refuses a new local edit that would not fit here any more, and says so.
+message ShowOpenEdits {
+  option (sanguine.limits.message) = {max_bytes: 33554432};
+  repeated Proposal proposals = 1 [(sanguine.limits.field) = {max_count: 100000}];
+}
+
+enum StateCopy {
+  STATE_COPY_UNSPECIFIED = 0;
+  STATE_COPY_CONFIRMED = 1;
+  STATE_COPY_DECIDED = 2;
+  STATE_COPY_SHOWN = 3;
+}
+
+// Asks for one page of a copy. Page 0 starts a reading, also while another one goes on. While a page
+// says more, the host asks for the next number of the same copy. Any other page number or copy is
+// the fault READ_INTERRUPTED. Every input other than read ends the reading, also one that gives a
+// fault, and so does a read that gives a fault.
+//
+// All pages of one reading, put together in order, are the copy. Where the core cuts it is free, but
+// a page that says more always goes on: it has an object, a deleted id, a client that was not there
+// yet, or the next settled number of one. An object is never cut. An empty copy has one empty page.
+message Read {
+  StateCopy copy = 1 [(sanguine.limits.field) = {min: 1}];
+  uint32 page = 2;
+}
+
+// The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
+// is refused alone, and the encoded entries.
+message CoreInput {
+  option (sanguine.limits.message) = {root: true, max_bytes: 33555456, max_depth: 10};
+  oneof kind {
+    Entries load = 1;
+    Decide decide = 2;
+    Stored stored = 3;
+    Dropped dropped = 4;
+    ShowOpenEdits preview = 5;
+    Read read = 6;
+  }
+}
+
+enum Fault {
+  FAULT_UNSPECIFIED = 0;
+  FAULT_BATCH_OPEN = 1;
+  FAULT_WRONG_POSITION = 2;
+  // An entry that cannot be read, has an unknown kind, does not fit the copy, or makes an object or
+  // an entry larger than its size limit.
+  FAULT_BAD_ENTRY = 3;
+  FAULT_NO_BATCH = 4;
+  // Stored or Dropped names another head than the open group has.
+  FAULT_WRONG_HEAD = 5;
+  // The bytes are not a CoreInput, or something in it is unknown outside of an edit and an entry.
+  FAULT_UNREADABLE = 6;
+  // The page does not follow the last one. See Read.
+  FAULT_READ_INTERRUPTED = 7;
+}
+
+// The core did what the input asked and has nothing to say, also after a Decide without proposals.
+message Done {}
+
+// Entries to store in one commit. The answers wait for Stored.
+message Batch {
+  uint64 expected_head = 1;
+  // Each item is an encoded Entry.
+  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 256, counts_from: "expected_head"}];
+}
+
+// Always has at least one answer.
+message Released {
+  repeated Answer answers = 1 [(sanguine.limits.field) = {max_count: 256}];
+  // Absent when nothing new was confirmed.
+  Entries to_send = 2;
+}
+
+message SettledNumber {
+  uint64 number = 1 [(sanguine.limits.field) = {min: 1}];
+  bytes digest = 2 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
+  oneof outcome {
+    Saved saved = 3;
+    Refused refused = 4;
+  }
+}
+
+message ClientRecord {
+  string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  uint64 floor = 2 [(sanguine.limits.field) = {min: 1}];
+  repeated SettledNumber settled = 3 [(sanguine.limits.field) = {max_count: 1000000}];
+}
+
+// One page of the confirmed or the decided copy: the objects, then the deleted ids, then the clients,
+// each in the order of model/SPEC.md. Every page has the head. A client whose settled numbers do not
+// fit comes again on the next page, with the same floor and the numbers that follow. An object of the
+// largest size always fits.
+message View {
+  option (sanguine.limits.message) = {max_bytes: 4194304};
+  uint64 head = 1;
+  repeated CanvasObject objects = 2 [(sanguine.limits.field) = {max_count: 1000000}];
+  repeated string deleted_ids = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 2000000}];
+  repeated ClientRecord clients = 4 [(sanguine.limits.field) = {max_count: 1000000}];
+  bool more = 5;
+}
+
+// One page of the shown copy. An object of the largest size always fits.
+message Shown {
+  option (sanguine.limits.message) = {max_bytes: 4194304};
+  repeated CanvasObject objects = 1 [(sanguine.limits.field) = {max_count: 1000000}];
+  bool more = 2;
+}
+
+message CoreOutput {
+  option (sanguine.limits.message) = {root: true, max_bytes: 301989888, max_depth: 8};
+  oneof kind {
+    Done done = 1;
+    Batch to_store = 2;
+    Released released = 3;
+    View view = 4;
+    Shown shown = 5;
+    Fault fault = 6 [(sanguine.limits.field) = {min: 1}];
+  }
+}
+
+// ---- Connection ----
+
+message Hello {
+  // The protocol that the client speaks. This file is 1.
+  uint32 protocol = 1 [(sanguine.limits.field) = {min: 1}];
+  // Empty on a first visit. The server then gives one out.
+  string client_id = 2 [(sanguine.limits.field) = {max_bytes: 64}];
+  // Empty when the client has no entries yet.
+  string history_id = 3 [(sanguine.limits.field) = {max_bytes: 64}];
+  // Last entry that the client has.
+  uint64 position = 4;
+}
+
+// What a drag shows before it is an edit. It is never stored.
+message DragPreview {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  // Empty when the drag is over.
+  repeated Field fields = 2 [(sanguine.limits.field) = {max_count: 4096}];
+}
+
+message ClientMessage {
+  option (sanguine.limits.message) = {root: true, max_bytes: 1052672, max_depth: 10};
+  // The lowest number without an answer, or the next number when all have one.
+  uint64 oldest_open_edit = 1 [(sanguine.limits.field) = {min: 1}];
+  oneof kind {
+    Hello hello = 2;
+    Edit edit = 3;
+    DragPreview drag = 4;
+  }
+}
+
+message Welcome {
+  Author you = 1 [(sanguine.limits.field) = {required: true}];
+  string client_id = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  string history_id = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  // Newest confirmed entry. The client is live once it has it.
+  uint64 position = 4;
+}
+
+message PeerDrag {
+  Author author = 1 [(sanguine.limits.field) = {required: true}];
+  string client_id = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  DragPreview drag = 3 [(sanguine.limits.field) = {required: true}];
+}
+
+enum ReconnectReason {
+  RECONNECT_REASON_UNSPECIFIED = 0;
+  RECONNECT_REASON_STEPPED_DOWN = 1;
+  RECONNECT_REASON_TOO_SLOW = 2;
+}
+
+message Reconnect {
+  ReconnectReason reason = 1 [(sanguine.limits.field) = {min: 1}];
+}
+
+message Compressed {
+  // Exact size after decompression.
+  uint32 size = 1 [(sanguine.limits.field) = {min: 1, max: 16777216}];
+  // Raw DEFLATE of an encoded ServerMessage that is not compressed itself.
+  bytes deflate = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 16777216}];
+}
+
+message ServerMessage {
+  option (sanguine.limits.message) = {root: true, max_bytes: 16777216, max_depth: 8};
+  oneof kind {
+    Welcome welcome = 1;
+    Entries entries = 2;
+    Answer answer = 3;
+    Reconnect reconnect = 4;
+    PeerDrag drag = 5;
+    Compressed compressed = 6;
+  }
+}

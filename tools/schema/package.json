@@ -1,0 +1,18 @@
+{
+  "name": "@sanguine.build/schema-tool",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "generate": "node src/main.ts generate",
+    "verify": "node src/main.ts check"
+  },
+  "dependencies": {
+    "protobufjs": "catalog:",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  }
+}
