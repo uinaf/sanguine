@@ -1,7 +1,7 @@
-import type { Broken } from "./stage.ts";
 import type { Step, Story } from "./story.ts";
+import { kindOf, type Trouble } from "./verdict.ts";
 
-export type Shrunk = { readonly story: Story; readonly broken: Broken; readonly runs: number };
+export type Shrunk = { readonly story: Story; readonly trouble: Trouble; readonly runs: number };
 
 const rounded = (ms: number, to: number): number => Math.round(ms / to) * to;
 
@@ -45,7 +45,7 @@ const moved = (number: number, gone: number): number => (number > gone ? number 
 const withoutTab = (story: Story, gone: number): Story => ({
   ...story,
   tabs: story.tabs - 1,
-  steps: story.steps.flatMap((step) => {
+  steps: story.steps.flatMap((step): Array<Step> => {
     if (!("tab" in step)) {
       return [step];
     }
@@ -130,11 +130,11 @@ function* simplerStories(story: Story): Generator<Story> {
 /** Leaves things out for as long as the same promise breaks. */
 export async function shrink(
   story: Story,
-  broken: Broken,
-  tryStory: (story: Story) => Promise<Broken | undefined>,
+  trouble: Trouble,
+  tryStory: (story: Story) => Promise<Trouble | undefined>,
   most = 1500,
 ): Promise<Shrunk> {
-  let best = { story, broken };
+  let best = { story, trouble };
   let runs = 0;
   let isBetter = true;
 
@@ -146,8 +146,8 @@ export async function shrink(
 
       const found = await tryStory(next);
 
-      if (found?.what === broken.what) {
-        best = { story: next, broken: found };
+      if (found !== undefined && kindOf(found) === kindOf(trouble)) {
+        best = { story: next, trouble: found };
         isBetter = true;
         break;
       }

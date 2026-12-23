@@ -1,7 +1,8 @@
 import { parseArgs } from "node:util";
 
-import { runMain } from "../../tools/exit.ts";
+import { CouldNotRun, runMain } from "../../tools/exit.ts";
 import { plant } from "./src/plant.ts";
+import { exitCodes } from "./src/verdict.ts";
 
 const usage = `node lab/sim/main.ts [options]
 
@@ -11,6 +12,7 @@ const usage = `node lab/sim/main.ts [options]
   --real            real SQLite and a real socket in place of the fakes
   --all             go on after a broken promise, and shrink one story of each kind
   --quick           do not shrink
+  --json            one line of JSON for each trouble, and one for the run
   --partial         do not fail when a case never occurred
 
   --replay <token>  play one story again. --trace prints every event
@@ -20,8 +22,24 @@ const usage = `node lab/sim/main.ts [options]
   --break <patch>   plant this patch first. Works with everything above
   --core <file>     another build of the core
 
-It exits with 0 for good, 1 for a broken promise or a case that never occurred,
-and 2 when it could not run.`;
+Exit codes:
+  0  every promise was kept
+  1  the judge says that a promise is broken
+  2  it could not run
+  3  the product or the simulator crashed
+  4  a story timed out
+  5  a loop called the journal or a socket in a way that the rules do not allow
+  6  the stories are good, but a case never occurred or the known failures changed`;
+
+function crash(error: unknown): number {
+  console.error("crashed:", error);
+
+  return exitCodes.crashed;
+}
+
+process.on("uncaughtException", (error) => {
+  process.exit(crash(error));
+});
 
 await runMain(async () => {
   const { values } = parseArgs({
@@ -32,6 +50,7 @@ await runMain(async () => {
       real: { type: "boolean", default: false },
       all: { type: "boolean", default: false },
       quick: { type: "boolean", default: false },
+      json: { type: "boolean", default: false },
       partial: { type: "boolean", default: false },
       replay: { type: "string" },
       trace: { type: "boolean", default: false },
@@ -54,7 +73,15 @@ await runMain(async () => {
   try {
     const { runCommand } = await import("./src/command.ts");
 
-    return await runCommand({ ...values, core: values.core ?? planted.core });
+    return await runCommand({ ...values, core: values.core ?? planted.core }).catch(
+      (error: unknown) => {
+        if (error instanceof CouldNotRun) {
+          throw error;
+        }
+
+        return crash(error);
+      },
+    );
   } finally {
     await planted.remove();
   }

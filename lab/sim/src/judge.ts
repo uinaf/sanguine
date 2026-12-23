@@ -187,7 +187,7 @@ type Open = { batch: Batch; attempt: number; sentAt: number; heard: Answer["tag"
 type Owner = { claim: Claim; open: Open | undefined; isUnsure: boolean; isOver: boolean };
 
 export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Judge {
-  const { fail, saw, now } = stage;
+  const { fail, stop, saw, now } = stage;
   const edits = new Map<number, Edit>();
   const log: Array<Stored> = [];
   const positions = new Map<number, number>();
@@ -202,7 +202,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
 
   const expect = (isRight: boolean, why: string) => {
     if (!isRight) {
-      fail("unexpected call", why);
+      stop("misused", why);
     }
   };
 
@@ -410,7 +410,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
     const decoded = decodeServerMessage(bytes);
 
     if (!decoded.ok) {
-      fail("unexpected call", `a message to ${nameOf(tab)} cannot be read`);
+      stop("misused", `a message to ${nameOf(tab)} cannot be read`);
 
       return;
     }
@@ -420,7 +420,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
     const newest = lineOf.get(`${server} ${client}`);
 
     if (client !== undefined && newest !== line && kind.case !== "reconnect") {
-      fail("unexpected call", `${server} still talks on ${line}, and ${newest} is newer (E7)`);
+      stop("misused", `${server} still talks on ${line}, and ${newest} is newer (E7)`);
     }
 
     switch (kind.case) {
@@ -517,7 +517,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
         const isEarly = Error.isError(error) && error.message === "the canvas has not loaded yet";
 
         if (!isEarly && !isExplained(error, edit.tab)) {
-          fail("unexplained problem", `the page does not take ${who(edit)}: ${sayError(error)}`);
+          stop("crashed", `the page does not take ${who(edit)}: ${sayError(error)}`);
         }
       }
     },
@@ -567,7 +567,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
       };
 
       if (owner === undefined || owner.isOver) {
-        fail("unexpected call", `${server} commits and owns nothing`);
+        stop("misused", `${server} commits and owns nothing`);
 
         return { isAwaited: () => false, hears: () => {} };
       }
@@ -628,7 +628,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
       stage.note(`${name} reports: ${sayError(problem)}`);
 
       if (!isExplained(problem, tab)) {
-        fail("unexplained problem", `${name}: ${sayError(problem)}`);
+        stop("crashed", `${name}: ${sayError(problem)}`);
       }
     },
     look: () => {
@@ -684,7 +684,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
         const picture = client()?.picture();
 
         if (picture?.connection !== "live") {
-          fail("never ended", `${nameOf(tab)} is ${picture?.connection ?? "without a page"}`);
+          fail("never live again", `${nameOf(tab)} is ${picture?.connection ?? "without a page"}`);
         } else if (sayCanvas(shown(picture)) !== sayCanvas(expected)) {
           fail(
             "canvases differ",

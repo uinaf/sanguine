@@ -1,4 +1,5 @@
 import type { Step, Story } from "./story.ts";
+import type { What } from "./verdict.ts";
 
 type Name = "Ann" | "Bo";
 
@@ -52,11 +53,23 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a page that starts again keeps its own saved cards on the screen",
+    rule: "E9",
+    story: calm(1, 1, [
+      edit(980, "Bo", 1, "create", 1),
+      edit(1000, "Ann", 2, "create", 2),
+      { do: "full", at: 1012, tab: 1, times: 1 },
+      { do: "device", at: 1100, tab: 1, ms: 1000, lasts: 10_000 },
+      { do: "cut", at: 4600, tab: 1, how: "clean" },
+    ]),
+  },
+  {
     name: "a page never saves an edit that it did not take",
     rule: "E5",
     story: calm(1, 1, [
       edit(1000, "Ann", 1, "create", 1),
-      { do: "page core", at: 1007, tab: 1 },
+      { do: "page core", at: 1001, tab: 1 },
+      edit(3000, "Bo", 2, "create", 2),
     ]),
   },
   {
@@ -72,8 +85,8 @@ export const fixed: ReadonlyArray<Fixed> = [
 
 export type Known = Fixed & {
   readonly issues: string;
-  readonly what: string;
-  readonly why: string;
+  readonly what: What;
+  readonly seen: string;
 };
 
 /** These break a rule that nobody has built yet. The lab runs one server. */
@@ -92,7 +105,7 @@ export const known: ReadonlyArray<Known> = [
       { do: "close", at: 6000, tab: 1, lasts: 1000, crashes: true },
     ]),
     what: "refused but stored",
-    why: "",
+    seen: 'Ann is told "objectMissing" for edit number 2, and it is entry 2',
   },
   {
     name: "a server that lost its canvas turns away a page that is ahead of it",
@@ -103,8 +116,8 @@ export const known: ReadonlyArray<Known> = [
       edit(2000, "Ann", 1, "create", 2),
       edit(3000, "Bo", 2, "move", 5),
     ]),
-    what: "never ended",
-    why: "",
+    what: "never live again",
+    seen: "Ann is hello",
   },
   {
     name: "a server that lost its canvas shows an old one as live",
@@ -117,6 +130,6 @@ export const known: ReadonlyArray<Known> = [
       { do: "close", at: 6000, tab: 2, lasts: 0, crashes: true },
     ]),
     what: "canvases differ",
-    why: "",
+    seen: "Ann sees:\nnothing\nThe log gives:\ncard card 2 { mark: edit 1 by Bo, place: edit 1 by Bo }",
   },
 ];

@@ -51,6 +51,7 @@ export type Network = {
   readonly loseTab: (tab: number, quietly: boolean) => void;
   /** No more faults. A dead connection is noticed, except by a page that must notice it itself. */
   readonly heal: (mustNotice: (tab: number) => boolean) => void;
+  readonly notice: (mustNotice: (tab: number) => boolean) => void;
   readonly wasTampered: (tab: number) => boolean;
 };
 
@@ -380,7 +381,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
         }
 
         if (states.tab === "opening") {
-          stage.fail("unexpected call", `${name}: the tab sends before its socket is open`);
+          stage.stop("misused", `${name}: the tab sends before its socket is open`);
 
           throw new Error("InvalidStateError: the socket is still connecting");
         }
@@ -449,6 +450,13 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
         if (mustNotice(line.tab)) {
           stage.saw("page left with a dead connection");
         } else {
+          line.notice();
+        }
+      }
+    },
+    notice: (mustNotice) => {
+      for (const line of lines) {
+        if (!mustNotice(line.tab)) {
           line.notice();
         }
       }

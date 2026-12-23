@@ -2,8 +2,7 @@ import { createHash, type Hash } from "node:crypto";
 
 import { luckOf } from "./random.ts";
 import type { Story } from "./story.ts";
-
-export type Broken = { what: string; why: string };
+import { broken, tellTrouble, type Trouble, type What } from "./verdict.ts";
 
 /** The only clock, the only source of chance and the only record of a run. */
 export type Stage = {
@@ -19,14 +18,17 @@ export type Stage = {
   readonly delay: (name: string) => number;
   readonly note: (line: string, bytes?: Uint8Array) => void;
   readonly saw: (what: string) => void;
-  readonly fail: (what: string, why: string) => void;
+  /** A broken promise. Only the judge says this. */
+  readonly fail: (what: What, seen: string) => void;
+  /** The story ends without a verdict. */
+  readonly stop: (tag: Exclude<Trouble["tag"], "broken">, seen: string) => void;
 };
 
 type Event = { at: number; order: number; what: string; act: () => void };
 
 export type Run = {
   readonly stage: Stage;
-  readonly broken: () => Broken | undefined;
+  readonly trouble: () => Trouble | undefined;
   readonly events: () => number;
   /** Does the next thing. Gives false when nothing is left. */
   readonly step: () => Promise<boolean>;
@@ -47,7 +49,7 @@ export function newRun(story: Story, counts: Map<string, number>, keepLines: boo
   let work: Array<Promise<unknown>> = [];
   let now = 0;
   let order = 0;
-  let broken: Broken | undefined;
+  let trouble: Trouble | undefined;
   let isCalm = story.calm;
 
   const note: Stage["note"] = (line, bytes) => {
@@ -61,6 +63,13 @@ export function newRun(story: Story, counts: Map<string, number>, keepLines: boo
 
     if (keepLines) {
       lines.push(whole);
+    }
+  };
+
+  const meet = (next: Trouble) => {
+    if (trouble === undefined) {
+      trouble = next;
+      note(tellTrouble(next));
     }
   };
 
@@ -91,7 +100,7 @@ export function newRun(story: Story, counts: Map<string, number>, keepLines: boo
   };
 
   return {
-    broken: () => broken,
+    trouble: () => trouble,
     events: () => order,
     calmDown: () => {
       isCalm = true;
@@ -113,11 +122,11 @@ export function newRun(story: Story, counts: Map<string, number>, keepLines: boo
       saw: (what) => {
         counts.set(what, (counts.get(what) ?? 0) + 1);
       },
-      fail: (what, why) => {
-        if (broken === undefined) {
-          broken = { what, why };
-          note(`broken: ${what}: ${why}`);
-        }
+      fail: (what, seen) => {
+        meet(broken(what, seen));
+      },
+      stop: (tag, seen) => {
+        meet({ tag, seen });
       },
     },
     step: async () => {

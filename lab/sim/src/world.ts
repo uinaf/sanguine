@@ -5,16 +5,21 @@ import { CoreTrapped } from "@sanguine.build/core";
 import { newJudge, sayError } from "./judge.ts";
 import { openNetwork } from "./network.ts";
 import { canvas, newServer, Planted, type Server } from "./server.ts";
-import { type Broken, newRun } from "./stage.ts";
+import { newRun } from "./stage.ts";
 import { openMemory, openSqlite } from "./storage.ts";
 import type { Step, Story } from "./story.ts";
 import { newTab, type Tab } from "./tab.ts";
+import type { Trouble } from "./verdict.ts";
 import { memoryWires, socketWires } from "./wire.ts";
 
 /** How long everything may take to end after the last fault, in the time of the run. */
 const patienceMs = 600_000;
 /** Long enough for the last batch on its way. */
 const restMs = 30_000;
+
+/** Far above what any story needs. A story that gets here has no verdict. */
+const mostEvents = 100_000;
+const mostMs = 60_000;
 
 export type Options = {
   readonly module: WebAssembly.Module;
@@ -25,7 +30,7 @@ export type Options = {
 };
 
 export type Result = {
-  readonly broken: Broken | undefined;
+  readonly trouble: Trouble | undefined;
   readonly digest: string;
   readonly lines: ReadonlyArray<string>;
   readonly events: number;
@@ -134,6 +139,10 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     }
   }
 
+  /** A page that waits for an answer must notice a dead connection by itself (E8). */
+  const isWaiting = (number: number): boolean =>
+    tabs.get(number)?.client()?.picture().open.some(({ state }) => state === "sent") === true;
+
   let isOver = false;
 
   for (const step of story.steps) {
@@ -157,11 +166,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       server.heal();
     }
 
-    network.heal((number) => {
-      const picture = tabs.get(number)?.client()?.picture();
-
-      return picture?.open.some(({ state }) => state === "sent") === true;
-    });
+    network.heal(isWaiting);
 
     if (story.servers > 1) {
       for (const number of tabs.keys()) {
@@ -171,22 +176,28 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   });
 
   const unhandled = (error: unknown) => {
-    stage.fail("unexplained problem", `nobody handles this error: ${sayError(error)}`);
+    stage.stop("crashed", `nobody handles this error: ${sayError(error)}`);
   };
 
   process.on("unhandledRejection", unhandled);
 
   try {
+    const start = performance.now();
     let quietSince: number | undefined;
 
-    while (run.broken() === undefined && (await run.step())) {
+    while (run.trouble() === undefined && (await run.step())) {
       judge.look();
 
       for (const server of servers.values()) {
         stage.saw(`room ${server.state()}`);
       }
 
+      if (run.events() > mostEvents || performance.now() - start > mostMs) {
+        stage.stop("timed out", `the story is not over after ${run.events()} events`);
+      }
+
       if (isOver) {
+        network.notice(isWaiting);
         quietSince = judge.isQuiet() ? (quietSince ?? stage.now()) : undefined;
 
         const isDone = quietSince !== undefined && stage.now() - quietSince >= restMs;
@@ -197,11 +208,11 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       }
     }
 
-    if (run.broken() === undefined) {
+    if (run.trouble() === undefined) {
       judge.finish();
     }
 
-    return { broken: run.broken(), events: run.events(), ...run.end() };
+    return { trouble: run.trouble(), events: run.events(), ...run.end() };
   } finally {
     process.off("unhandledRejection", unhandled);
     disk.close();

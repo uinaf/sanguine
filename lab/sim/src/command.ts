@@ -1,13 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
-import { CouldNotRun, exit } from "../../../tools/exit.ts";
+import { CouldNotRun } from "../../../tools/exit.ts";
 import { tryBreaks } from "./breaks.ts";
 import { findGaps } from "./cases.ts";
 import { known } from "./fixed.ts";
 import { type Found, play } from "./play.ts";
 import { shrink } from "./shrink.ts";
 import { fromToken, type Story, tell, toToken } from "./story.ts";
+import { codeOf, exitCodes, kindOf, tellTrouble } from "./verdict.ts";
 import { runStory } from "./world.ts";
 
 const root = join(import.meta.dirname, "../../..");
@@ -22,6 +23,7 @@ export type Values = {
   readonly partial: boolean;
   readonly replay?: string | undefined;
   readonly trace: boolean;
+  readonly json: boolean;
   readonly known: boolean;
   readonly breaks: boolean;
   readonly break: ReadonlyArray<string>;
@@ -49,10 +51,16 @@ async function openModule(core: string): Promise<WebAssembly.Module> {
 async function replay(
   module: WebAssembly.Module,
   token: string,
-  { real, trace }: Values,
+  { real, trace, json }: Values,
 ): Promise<number> {
   const story = fromToken(token);
-  const { broken, digest, lines } = await runStory(story, { module, real, keepLines: trace });
+  const { trouble, digest, lines } = await runStory(story, { module, real, keepLines: trace });
+
+  if (json) {
+    console.log(JSON.stringify({ token, trouble: trouble ?? null, digest }));
+
+    return codeOf(trouble === undefined ? [] : [trouble]);
+  }
 
   console.log(tell(story));
 
@@ -60,34 +68,43 @@ async function replay(
     console.log(`\n${lines.join("")}`);
   }
 
-  console.log(`\n${broken === undefined ? "Nothing broke" : `${broken.what}: ${broken.why}`}`);
+  console.log(`\n${trouble === undefined ? "Every promise was kept" : tellTrouble(trouble)}`);
   console.log(`Trace: ${digest}`);
 
-  return broken === undefined ? exit.ok : exit.failed;
+  return codeOf(trouble === undefined ? [] : [trouble]);
 }
 
 async function explain(
   module: WebAssembly.Module,
-  { name, story, broken }: Found,
+  { name, story, trouble }: Found,
   values: Values,
 ): Promise<void> {
-  const { real, quick } = values;
-  const tryStory = async (next: Story) => (await runStory(next, { module, real })).broken;
+  const { real, quick, json } = values;
+  const tryStory = async (next: Story) => (await runStory(next, { module, real })).trouble;
 
-  if ((await tryStory(story))?.why !== broken.why) {
+  if ((await tryStory(story))?.seen !== trouble.seen) {
     throw new CouldNotRun(`${name} broke once and not again, so a run is not repeatable`);
   }
 
-  const small = quick ? { story, broken } : await shrink(story, broken, tryStory);
+  const small = quick ? { story, trouble } : await shrink(story, trouble, tryStory);
+
+  const token = toToken(small.story);
 
   const command = [
     "node lab/sim/main.ts",
     ...values.break.map((patch) => `--break ${relative(process.cwd(), patch)}`),
     ...(real ? ["--real"] : []),
-    `--replay ${toToken(small.story)}`,
+    `--replay ${token}`,
   ].join(" ");
 
-  console.log(`\nBroken promise in ${name}: ${small.broken.what}: ${small.broken.why}`);
+  if (json) {
+    console.log(JSON.stringify({ name, token, trouble: small.trouble, replay: command }));
+
+    return;
+  }
+
+  console.log(`\nIn ${name}`);
+  console.log(tellTrouble(small.trouble));
   console.log(tell(small.story));
   console.log(`Replay: ${command}`);
 }
@@ -95,28 +112,28 @@ async function explain(
 async function playKnown(module: WebAssembly.Module): Promise<number> {
   let wrong = 0;
 
-  for (const { name, issues, what, why, story } of known) {
-    const { broken } = await runStory(story, { module });
+  for (const { name, issues, what, seen, story } of known) {
+    const { trouble } = await runStory(story, { module });
 
-    if (broken?.what === what && broken.why === why) {
+    if (trouble?.tag === "broken" && trouble.what === what && trouble.seen === seen) {
       console.log(`still fails: ${name} (${issues})`);
     } else {
       wrong += 1;
       console.log(
-        broken === undefined
+        trouble === undefined
           ? `passes now: ${name} (${issues})\n  Move it to the fixed cases in lab/sim/src/fixed.ts`
-          : `fails with another message: ${name} (${issues})\n  ${broken.what}: ${broken.why}`,
+          : `fails with another message: ${name} (${issues})\n  ${tellTrouble(trouble)}`,
       );
     }
   }
 
   console.log(`\nKnown failures: ${known.length}. Not as listed: ${wrong}`);
 
-  return wrong > 0 ? exit.failed : exit.ok;
+  return wrong > 0 ? exitCodes.incomplete : exitCodes.kept;
 }
 
 async function playStories(module: WebAssembly.Module, values: Values): Promise<number> {
-  const { real, all } = values;
+  const { real, all, json } = values;
 
   const plan = {
     ...{ real, all },
@@ -128,7 +145,7 @@ async function playStories(module: WebAssembly.Module, values: Values): Promise<
   const start = performance.now();
   const { counts, found, events, digest } = await play(module, plan);
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
-  const kinds = Map.groupBy(found, ({ broken }) => broken.what);
+  const kinds = Map.groupBy(found, ({ trouble }) => kindOf(trouble));
 
   for (const [, [first]] of kinds) {
     if (first !== undefined) {
@@ -137,6 +154,15 @@ async function playStories(module: WebAssembly.Module, values: Values): Promise<
   }
 
   const gaps = found.length > 0 || values.partial ? [] : findGaps(counts, plan.servers);
+
+  const code = codeOf(found.map(({ trouble }) => trouble));
+  const whole = code === exitCodes.kept && gaps.length > 0 ? exitCodes.incomplete : code;
+
+  if (json) {
+    console.log(JSON.stringify({ ...plan, events, digest, found: found.length, gaps }));
+
+    return whole;
+  }
 
   if (values.trace) {
     for (const [name, count] of [...counts].toSorted()) {
@@ -153,11 +179,11 @@ async function playStories(module: WebAssembly.Module, values: Values): Promise<
   }
 
   console.log(
-    `\n${plan.stories} stories from seed ${plan.from}, ${events} events, ${seconds} s. Broken: ${found.length}`,
+    `\n${plan.stories} stories from seed ${plan.from}, ${events} events, ${seconds} s. Stories with trouble: ${found.length}`,
   );
   console.log(`Trace: ${digest}`);
 
-  return found.length + gaps.length > 0 ? exit.failed : exit.ok;
+  return whole;
 }
 
 export async function runCommand(values: Values): Promise<number> {

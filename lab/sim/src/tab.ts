@@ -155,7 +155,7 @@ export function newTab(number: number, room: Room): Tab {
         }
       },
       (error: unknown) => {
-        stage.fail("unexplained problem", `the page of ${name} does not open: ${String(error)}`);
+        stage.stop("crashed", `the page of ${name} does not open: ${String(error)}`);
       },
     );
   }

@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 
 import { fixed } from "./fixed.ts";
 import { newStory } from "./generate.ts";
-import type { Broken } from "./stage.ts";
 import type { Story } from "./story.ts";
+import type { Trouble } from "./verdict.ts";
 import { type Options, runStory } from "./world.ts";
 
-export type Found = { readonly name: string; readonly story: Story; readonly broken: Broken };
+export type Found = { readonly name: string; readonly story: Story; readonly trouble: Trouble };
 
 export type Played = {
   readonly counts: ReadonlyMap<string, number>;
@@ -21,7 +21,7 @@ export type Plan = {
   readonly stories: number;
   readonly servers: number;
   readonly real?: boolean;
-  /** Go on after a broken promise. */
+  /** Go on after a trouble. */
   readonly all?: boolean;
 };
 
@@ -49,8 +49,8 @@ export async function play(module: WebAssembly.Module, plan: Plan): Promise<Play
     events += result.events;
     digest.update(result.digest);
 
-    if (result.broken !== undefined) {
-      found.push({ name, story, broken: result.broken });
+    if (result.trouble !== undefined) {
+      found.push({ name, story, trouble: result.trouble });
 
       if (!all) {
         break;
