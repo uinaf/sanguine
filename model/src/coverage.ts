@@ -268,28 +268,40 @@ export class Coverage implements Watcher {
         const fitting = applyFitting(copy, entries);
         this.#saw("load with a bad entry after a good one", fitting.left.length < entries.length);
 
-        this.#sawBadNumber(fitting.copy, fitting.left[0]);
+        const isNumber = this.#sawBadNumber(fitting.copy, fitting.left[0]);
+        const isLast = fitting.left.length === 1;
 
-        if (isDamaged) {
+        if (isDamaged && isLast && (!isNumber || op.damage === "number_twice")) {
           this.#saw(`load damaged: ${op.damage}`);
         }
       }
     }
   }
 
-  #sawBadNumber(copy: Copy, bytes: Uint8Array | undefined): void {
-    const entry = bytes && decodeEntry(bytes);
+  #sawBadNumber(copy: Copy, bytes: Uint8Array | undefined): boolean {
+    if (!bytes) {
+      return false;
+    }
 
-    if (!entry?.ok) {
-      return;
+    const entry = decodeEntry(bytes);
+
+    if (!entry.ok) {
+      return false;
     }
 
     const { clientId, editNumber } = entry.value;
     const { floor, settled } = clientOf(copy, clientId);
     const outcome = settled.get(editNumber)?.outcome.case;
-    this.#saw("load with a number below the floor", editNumber < floor);
-    this.#saw("load with a number settled as refused", outcome === "refused");
-    this.#saw("load with a number settled as saved", outcome === "saved");
+    const isBad = editNumber < floor || outcome !== undefined;
+    const others = new Map([...copy.clients].filter(([id]) => id !== clientId));
+
+    if (isBad && applyFitting({ ...copy, clients: others }, [bytes]).left.length === 0) {
+      this.#saw("load with a number below the floor", editNumber < floor);
+      this.#saw("load with a number settled as refused", outcome === "refused");
+      this.#saw("load with a number settled as saved", outcome === "saved");
+    }
+
+    return isBad;
   }
 
   #sawInput(op: Op, { kind, isDamaged }: Sent, copy: Copy, { output, decided }: Seen): void {
