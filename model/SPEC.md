@@ -87,7 +87,7 @@ The output is empty. Loading no entries is allowed and changes nothing.
 ### `decide`
 
 1. If a group is open, the fault is `batch_open` (J1).
-2. Decide the edits in order, each on the decided copy that the edit before it left behind (section 4). Each edit gives exactly one answer. A saved edit also gives one entry.
+2. Decide the edits in order, each on the decided copy that the edit before it left behind (section 4). Each edit gives exactly one answer.
 3. If there is at least one entry, the group is now open. The output has the entries under **to store** and nothing else. All answers are held back, also refusals and repeated answers, because they can depend on an entry that is not stored yet (R2). **Chosen here.**
 4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one. The output has all answers. No group is open.
 
@@ -106,7 +106,7 @@ The host sends this when the batch is not stored, or when it stops being the own
 1. If no group is open, the fault is `no_batch`.
 2. The decided copy becomes equal to the confirmed one. The group closes.
 3. With `forget`, the output is empty. The core has forgotten every trace of the group, also the floors that it raised. The host answers nobody.
-4. With `unavailable` or `too_large`, decide the same edits again in the same order, with one difference: step 4 of section 4 refuses with that reason and looks no further. The confirmed copy becomes equal to the decided one. The output has the answers.
+4. With `unavailable` or `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with that reason. The confirmed copy becomes equal to the decided one. The output has the answers.
 
 The host may use `unavailable` and `too_large` only when every attempt to store the batch answered `failed`. After `fenced` or `conflict` it uses `forget`, because the batch may be stored. **Chosen here:** the core gives these refusals itself, so that it can repeat them (E3).
 
@@ -118,7 +118,7 @@ A client uses this to show its open edits before the server has answered. A serv
 
 1. If a group is open, the fault is `batch_open`.
 2. The shown copy becomes equal to the confirmed one. The preview before this one is gone.
-3. Decide the edits in order on the shown copy (section 4). An edit that is refused changes no object, and the next edit continues. An edit that the confirmed copy already has as saved is not applied again, because of step 3 of section 4.
+3. Decide the edits in order on the shown copy (section 4). An edit that is refused changes no object, and the next edit continues. An edit that the confirmed copy already has as saved is not applied again, because of step 2 of section 4.
 4. The decided and the confirmed copy do not change. No group opens. The output is empty: a guess is not an answer.
 
 Every other input that gives no fault ends the preview. After `load`, the client sends `preview` again with the edits that are still open. A client never sends `decide`, `stored` or `dropped`.
@@ -138,22 +138,25 @@ A step with a fault changes nothing in the state. Its output has the fault and n
 
 Take these steps in order. The first one that gives an answer ends the work on this edit.
 
-1. **Raise the floor.** Create the client's record if it does not exist. Take the smaller of the edit's oldest open number and the edit's own number. If it is above the floor, it becomes the floor, and every settled number below it is forgotten (E4). **Chosen here:** the edit's own number is the upper bound, because an edit that is being sent is still open.
-2. **Is the number below the floor?** Refuse with `number_forgotten`. The client has said that it already knows this answer, so this is a late copy. Saving it could save an edit twice. **Chosen here.**
-3. **Is the number settled?** (E3)
-   - Same digest: give the first answer again. It is equal to the first one in every part.
-   - Another digest: refuse with `number_reused`.
+1. **Is the number below the floor?** The answer is `forgotten`. The client has said that it already knows the answer to this number, so this is a late copy. The core no longer knows what the answer was. **Chosen here.**
+2. **Is the number settled?** (E3)
+   - Same digest: raise the floor, then give the first answer again. It is equal to the first one in every part.
+   - Another digest: refuse with `number_reused`. This changes nothing, also not the floor.
+3. **Raise the floor.** From here on the edit is new.
 4. **Does it have changes?** If not, refuse with `no_changes`.
 5. **Apply the changes** in order (section 5). If one of them is refused, refuse the whole edit with that reason. No change of this edit stays in the copy, and the head does not move.
 6. **Save.** The head goes up by 1. The entry gets the new head as its position. The answer is saved, with that position.
 
+**To raise the floor:** create the client's record if it does not exist. Take the smaller of the edit's oldest open number and the edit's own number. If it is above the floor, it becomes the floor, and every settled number below it is forgotten (E4). **Chosen here:** the edit's own number is the upper bound, because an edit that is being sent is still open.
+
+**Permission checks belong in the core, directly after step 2.** The lab has none yet. #31 and #47 add them there. The host must never check a permission before `decide`: an edit can be saved, its answer lost, and the permission removed before the client asks again. That client must still hear "saved" (E3, S5).
+
 What the core remembers:
 
 - The answers of steps 4, 5 and 6 settle the number, with the edit's digest.
-- `number_forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer.
-- Step 1 counts for every edit, also for one that is then refused.
+- `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer.
 
-More about step 3:
+More about step 2:
 
 - The core compares only the digest. It does not compare the author, the changes or the oldest open number.
 - Numbers may arrive in any order and may have gaps. Only the exact number counts, never the highest one (E4).
@@ -211,22 +214,24 @@ For a field that nobody wrote, the replaced value is nothing and the writer is a
 |---|---|
 | Saved | Client id, number, position |
 | Refused | Client id, number, reason |
+| Forgotten | Client id, number |
 
 Every answer names its edit by client id and number (T3).
 
-| Reason | Settles the number | Given by |
-|---|---|---|
-| `number_forgotten` | no | Section 4, step 2 |
-| `number_reused` | no | Section 4, step 3 |
-| `no_changes` | yes | Section 4, step 4 |
-| `object_deleted` | yes | Section 5 |
-| `object_exists` | yes | Section 5 |
-| `object_missing` | yes | Section 5 |
-| `field_twice` | yes | Section 5 |
-| `unavailable` | yes | `dropped` |
-| `too_large` | yes | `dropped` |
+`forgotten` is not a refusal. The edit may be saved. The host never turns it into "refused" or "not saved". The client can ignore it, because it no longer waits for that number.
 
-A client that hears `number_forgotten` or `number_reused` has learned nothing about the first edit with that number.
+| Reason | Settles the number |
+|---|---|
+| `number_reused` | no |
+| `no_changes` | yes |
+| `object_deleted` | yes |
+| `object_exists` | yes |
+| `object_missing` | yes |
+| `field_twice` | yes |
+| `unavailable` | yes |
+| `too_large` | yes |
+
+A client that hears `number_reused` has learned nothing about the first edit with that number.
 
 ## 8. Reading the state
 
@@ -282,7 +287,8 @@ These follow from the sections above. A test can check them without the model.
 |---|---|---|
 | 1 | `decide`: A1/x is saved, then `stored` | A1 saved at 1 |
 | 2 | `decide`: A2/y with oldest open number 2 is saved, then `stored` | A2 saved at 2. The answer of A1 is forgotten |
-| 3 | `decide`: A1/x again, with oldest open number 1 | A1 refused `number_forgotten` |
+| 3 | `decide`: A1/x again, with oldest open number 1 | A1 `forgotten` |
+| 4 | A new core loads entries 1 and 2, then `decide`: A1/x again | A1 saved at 1. The log still knows it |
 
 **A guess that turns out wrong.** This core runs in client A. `card` does not exist in its confirmed copy yet.
 
@@ -297,7 +303,7 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 
 ## 11. Not part of this version
 
-- **The host's work.** The core does not know the canvas id, the history id, the fence or the batch id. The host checks them, and permissions, before `decide`.
+- **The host's work.** The core does not know the canvas id, the history id, the fence or the batch id. The host checks them, and which client and connection a message comes from, before `decide`. It checks no permission (section 4).
 - **Runs.** The writer is only an author for now. Undo needs the run as well, and #43 adds it.
 - **The digest.** The host passes it in. The core only compares it.
 - **Later issues.** Parents and order (#30), field types, defaults, limits and permissions (#31), snapshots, forgetting old clients and old deleted ids (E10, P9, #35), stop, holds and undo (S1 to S8, H1 to H8, U1 to U9), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.
