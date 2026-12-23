@@ -2,7 +2,8 @@ Break: A clean merge of main cancels a review, because two whole trees are compa
 Promise: nobody-reviews-alone
 Rule: #29
 Test: tools/test/review.test.ts > a clean merge of main with other guarded changes keeps the review
-Message: expected { code: 1, …(1) } to match object { code: +0 }
+Expected: ?
+Got: ??
 
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts

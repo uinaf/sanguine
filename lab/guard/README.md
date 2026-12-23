@@ -1,6 +1,6 @@
 # The guard
 
-A check counts only after we have seen it fail for the expected reason. Each file in [`breaks`](breaks) is one deliberate mistake in our code. The guard plants it and demands that the named test fails with the named message.
+A check counts only after we have seen it fail for the expected reason. Each file in [`breaks`](breaks) is one deliberate mistake in our code. The guard plants it and demands that the named check fails with the recorded values.
 
 ```sh
 pnpm guard                                   # all controls and breaks
@@ -12,44 +12,71 @@ pnpm guard --list                            # every promise, its breaks, and wh
 
 1. Make the mistake in the code, and run the test that must catch it.
 2. Save it with `git diff -- FILE > lab/guard/breaks/NAME.patch`, and take the mistake out again.
-3. Write these five lines above the patch, then an empty line:
+3. Write these six lines above the patch, then an empty line:
 
 ```
 Break: A repeated edit does not raise the floor
 Promise: no-edit-twice
 Rule: E4
 Test: packages/core/test/refusals.test.ts > the floor forgets every number below it
-Message: to deeply equal [ 4, [ 4, 5 ] ]
+Expected: 5,
+Got: 4,
 ```
 
-| Line      | What it holds                                                                                                                                                   |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Break`   | The mistake, in plain words                                                                                                                                     |
-| `Promise` | An id from [`promises.ts`](promises.ts)                                                                                                                         |
-| `Rule`    | A rule (`E4`), a section of the rules (`rules 1`) or of the core's page (`SPEC 4`), or an issue (`#20`) when no rule covers it. Separate several with a comma   |
-| `Test`    | The test file, then the name of the test, with `>` between them. A `describe` goes in between                                                                   |
-| `Message` | A part of the failure on one line, at least 10 characters. Take the part with the right or the wrong value. A timeout says nothing, so give the test a real one |
+4. Add NAME to the `breaks` of its promise in [`promises.ts`](promises.ts). If the name was under `planned`, take it out there.
+5. Run `pnpm guard` with the file. If the values differ, it prints the right two lines. Copy them only if they show your mistake.
 
-- A break changes code, never a test.
-- When your change moves the lines of a patch, update the patch in the same pull request.
-- [`promises.ts`](promises.ts) names breaks that we still need. Use that name for the file, and the entry stops being "not built".
+| Line       | What it holds                                                                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Break`    | The mistake, in plain words                                                                                                                                   |
+| `Promise`  | An id from [`promises.ts`](promises.ts)                                                                                                                       |
+| `Rule`     | A rule (`E4`), a section of the rules (`rules 1`) or of the core's page (`SPEC 4`), or an issue (`#20`) when no rule covers it. Separate several with a comma |
+| `Test`     | The test file, then the name of the test, with `>` between them. A `describe` goes in between                                                                 |
+| `Script`   | Instead of `Test`: a script and its options, such as `lab/sim/main.ts --short`                                                                                |
+| `Expected` | What the assertion wanted. Of a value with several lines, only the part from the first to the last line that differs                                          |
+| `Got`      | What it got instead, cut in the same way. After 200 characters, a fingerprint stands for the rest                                                             |
+
+- A break changes shipped code, never a check.
+- The two values are compared exactly, so they must be the same in every run. Compare a name, not a path, a port or a time.
+- Two breaks cannot have the same check and the same values, because nobody could tell them apart.
+- `true` against `false` and a value that the test runner shortened are refused, because they do not show what went wrong.
+- A crash, a thrown error and a timeout never count. If a mistake shows only as one of them, let the test turn it into a value and compare that.
+- A patch must fit its lines exactly. When your change moves them, make the patch again in the same pull request.
+
+## A check that is not a test
+
+A script calls `reportResult` from [`result.ts`](result.ts) once, before it ends:
+
+```ts
+await reportResult({ passed: true, promise: "same-canvas" });
+await reportResult({
+  passed: false,
+  promise: "same-canvas",
+  expected: "card A at 3",
+  got: "card A at 4",
+});
+```
+
+It names the promise of the break. It ends with 0 when it passed and with 1 when it failed. Without a result, or with another exit code, it counts as a crash.
 
 ## What it does
 
-1. It copies the checkout, builds it twice without a cache, and compares the two builds.
-2. Every named test must pass on the unbroken code.
-3. For each break it applies the patch in a copy. It builds Blood again without a cache only if Blood code changed, and the new build must differ from the good one. It checks the types only of the packages that the break touches.
-4. It runs only the named test, and compares the message.
+1. It checks that `breaks` holds exactly the files that `promises.ts` names. Then it takes its part of them.
+2. It copies the checkout, builds it twice without a cache, and compares the two builds.
+3. For each break it runs only the named check on the unbroken code, in a new copy. It must pass.
+4. It applies the patch in another new copy. It builds Blood again without a cache only if Blood code changed, and the new build must differ from the good one. It checks the types only of the packages that the break touches.
+5. It runs exactly the same check there, and compares the two values.
 
-A break can be in any code, Blood or TypeScript. Several breaks run side by side, each in its own copy.
+Each copy has its own home and temporary folder. Only the installed packages, the compilers and the browser are shared. The guard takes away the right to write to its copy of the first two, and stops with 2 if any shared file changed.
 
-| Result            | Meaning                                                                                                                | Exit code |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------- | --------- |
-| `caught`          | The named test failed with the named message                                                                           | 0         |
-| `survived`        | The named test still passes                                                                                            | 1         |
-| `another message` | It failed, but for another reason                                                                                      | 1         |
-| `does not build`  | The Blood compiler or the type check refused it                                                                        | 1         |
-| `too slow`        | The build or the test ran longer than 3 minutes                                                                        | 1         |
-| `could not run`   | The patch does not apply, the build is the same as the good one, or the test did not start. This says nothing about it | 2         |
+| Result           | Meaning                                                                                                      | Exit code |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ | --------- |
+| `caught`         | An assertion of the named check failed with the recorded values                                              | 0         |
+| `survived`       | The check still passes                                                                                       | 1         |
+| `other values`   | The assertion failed, but with other values                                                                  | 1         |
+| `another reason` | It failed without an assertion: a thrown error, a timeout, a missing tool, a crash, or more than one failure | 1         |
+| `does not build` | The Blood compiler or the type check refused it                                                              | 1         |
+| `too slow`       | The build or the check ran longer than 3 minutes                                                             | 1         |
+| `could not run`  | The patch does not fit, the build is the same as the good one, or the check fails without the break          | 2         |
 
-The [`controls`](controls) are breaks of a small [`sample`](sample) with a known result, such as one that nothing catches. They run every time. If one gives another result, the guard itself is wrong and exits with 2.
+The [`controls`](controls) are breaks of a small [`sample`](sample) with a known result, such as one that nothing catches. They run every time, and prove nothing about our promises. If one gives another result, the guard itself is wrong and stops with 2.

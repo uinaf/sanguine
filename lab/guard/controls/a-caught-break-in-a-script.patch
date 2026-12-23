@@ -1,0 +1,20 @@
+Break: A script finds that the sample adds
+Promise: the-sample-works
+Rule: #29
+Script: lab/guard/test/sample-check.ts
+Expected: 6
+Got: 5
+Expect: caught
+
+diff --git a/lab/guard/sample/sample.ts b/lab/guard/sample/sample.ts
+--- a/lab/guard/sample/sample.ts
++++ b/lab/guard/sample/sample.ts
+@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
+ export function multiply(left: number, right: number): number {
+   const first = left;
+ 
+-  return first * right;
++  return first + right;
+ }
+ 
+ export function multiplyAgain(left: number, right: number): number {

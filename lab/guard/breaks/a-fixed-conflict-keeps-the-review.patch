@@ -2,7 +2,8 @@ Break: A conflict that was fixed in a guarded file keeps the review
 Promise: nobody-reviews-alone
 Rule: #29
 Test: tools/test/review.test.ts > a guarded file that main deleted and we kept needs a new review
-Message: expected { code: +0, …(1) } to match object
+Expected: ?
+Got: ??
 
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts

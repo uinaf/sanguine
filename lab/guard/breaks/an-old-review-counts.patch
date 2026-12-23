@@ -2,7 +2,8 @@ Break: A review counts for guarded changes that came after it
 Promise: nobody-reviews-alone
 Rule: #29
 Test: tools/test/review.test.ts > a guarded change after the review needs a new one
-Message: expected { code: +0, …(1) } to match object
+Expected: ?
+Got: ??
 
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts

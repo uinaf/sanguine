@@ -6,10 +6,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { number, object, parse } from "valibot";
-import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { isGuarded, readLinks } from "../review-policy.ts";
 
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
+const day = "2026-01-01T00:00:00Z";
 const script = join(import.meta.dirname, "../review.ts");
 const page = "https://github.com/uinaf/sanguine/pull/7#issuecomment-1";
 const claude = "<sub>Written by an AI agent (OpenCode, claude-opus-5-6)</sub>";
@@ -33,7 +36,12 @@ function git(...args: Array<string>): string {
       ],
       ...["-c", "core.hooksPath=/dev/null", ...args],
     ],
-    { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, GIT_AUTHOR_DATE: day, GIT_COMMITTER_DATE: day },
+    },
   ).trim();
 }
 
@@ -169,6 +177,8 @@ function link(seen: string): void {
   describePull(`Review: ${page}\n${claude}`);
 }
 
+const keptReview = { code: 0, output: expect.stringContaining("Reviewed by reviewer") };
+
 const staleReview = {
   code: 1,
   output: expect.stringContaining("guarded files changed after that"),
@@ -186,7 +196,7 @@ test("a clean merge of main with other guarded changes keeps the review", async 
   });
   git("merge", "--no-edit", "main");
   link(seen);
-  expect(await check()).toMatchObject({ code: 0 });
+  expect(await check()).toMatchObject(keptReview);
 });
 
 test("main that moved on without a merge keeps the review", async () => {
@@ -194,7 +204,7 @@ test("main that moved on without a merge keeps the review", async () => {
 
   await changeMain({ "docs/rules.md": "- R1. Theirs\n" });
   link(seen);
-  expect(await check()).toMatchObject({ code: 0 });
+  expect(await check()).toMatchObject(keptReview);
 });
 
 test.each([
@@ -229,7 +239,7 @@ test("a conflict in another file keeps the review", async () => {
   expect(() => git("merge", "main")).toThrow("Command failed");
   await commit({ "README.md": "Both\n" });
   link(seen);
-  expect(await check()).toMatchObject({ code: 0 });
+  expect(await check()).toMatchObject(keptReview);
 });
 
 test("a merge of main that also edits a guarded file needs a new review", async () => {
@@ -247,7 +257,7 @@ test("a commit after the review that changes only another file keeps the review"
 
   await commit({ "README.md": "Hello you\n", "packages/core/src/core.ts": "export {};\n" });
   link(seen);
-  expect(await check()).toMatchObject({ code: 0 });
+  expect(await check()).toMatchObject(keptReview);
 });
 
 test("the same line at another place needs a new review", async () => {

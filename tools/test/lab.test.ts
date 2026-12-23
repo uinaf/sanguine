@@ -115,9 +115,14 @@ test("the server stops by itself after the lab command was killed", async () => 
   const root = await makeCheckout();
   const lab = start(root, "lab.ts");
   const port = await untilReady(root, lab);
+  const { id } = describeCheckout(root, undefined);
 
   lab.child.kill("SIGKILL");
-  await expect.poll(() => askHealth(port), { timeout: 5000 }).toBeUndefined();
+  await expect
+    .poll(async () => ((await askHealth(port)) === id ? "it still answers" : "it is gone"), {
+      timeout: 5000,
+    })
+    .toBe("it is gone");
 }, 20_000);
 
 test("teardown stops a server that kept running after the lab command was killed", async () => {

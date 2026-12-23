@@ -2,7 +2,8 @@ Break: Every checkout gets the same port
 Promise: checkouts-stay-apart
 Rule: #20
 Test: tools/test/lab.test.ts > two checkouts run side by side, and teardown stops only its own
-Message: not to be 32767
+Expected: not 32767
+Got: 32767
 
 diff --git a/tools/checkout.ts b/tools/checkout.ts
 --- a/tools/checkout.ts
