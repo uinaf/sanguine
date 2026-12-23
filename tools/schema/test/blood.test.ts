@@ -15,13 +15,14 @@ import {
   encodeEdit,
   encodeEditContent,
   encodeEntry,
+  type Entry,
   itemsInCoreInput,
   maxBytes,
   maxItems,
 } from "../../../proto/gen/v1.ts";
 import { readSchema } from "../src/model.ts";
 import { type Answer, loadBlood, nameFields, packed } from "./blood.ts";
-import { fullEntries } from "./entries.ts";
+import { deletion, fullEntries } from "./entries.ts";
 import { emptySize, largeItems, limited, overLimit, pad } from "./limited.ts";
 import { below, pick, type Random, seeded } from "./random.ts";
 import { listsOf, wrapped } from "./lists.ts";
@@ -249,7 +250,20 @@ test("every list has the same limit in both codecs", SLOW, () => {
 const remove: Change = { kind: { case: "delete", value: { objectId: "o" } } };
 const full = mostItems({ name: "n", value: { kind: { case: "nothing", value: {} } } });
 
+const stored = (changes: ReadonlyArray<Change>): Entry => ({
+  ...deletion([]),
+  changes: changes.flatMap(({ kind }) =>
+    kind.case === "create" ? [{ kind: { case: "created", value: kind.value } }] : [],
+  ),
+});
+
+const createEmpty: Change = {
+  kind: { case: "create", value: { objectId: "o", type: "t", fields: [] } },
+};
+
 test("Blood stops reading at the item that is too many", () => {
+  const entry = encodeEntry(stored(full.changes));
+  assert.ok(entry.ok);
   const edit = encodeEdit(full);
   const content = encodeEditContent({ changes: full.changes });
   assert.ok(edit.ok);
@@ -258,6 +272,7 @@ test("Blood stops reading at the item that is too many", () => {
   const lists: ReadonlyArray<readonly [string, number, Uint8Array]> = [
     ["Edit", 0x22, edit.bytes],
     ["EditContent", 0x0a, content.bytes],
+    ["Entry", 0x32, entry.bytes],
     ["EditContent", 0x0a, new Uint8Array(2 * 4060).map((_, at) => (at % 2 === 0 ? 0x0a : 0))],
   ];
 
@@ -296,7 +311,11 @@ test("Blood counts all items of an input together", () => {
 const half = maxItems.coreInput / 2;
 const oneMore = editOf([...full.changes, remove]);
 
-const groups: ReadonlyArray<readonly [string, string, CoreInput | Edit, string | undefined]> = [
+const groups: ReadonlyArray<
+  readonly [string, string, CoreInput | Edit | Entry, string | undefined]
+> = [
+  ["an entry with the most items", "Entry", stored(full.changes), undefined],
+  ["an entry with one more", "Entry", stored([...full.changes, createEmpty]), "Entry"],
   ["an edit with the most items", "Edit", full, undefined],
   ["an edit with one more", "Edit", oneMore, "Edit"],
   ["20 edits with the most items", "CoreInput", groupOf("decide", times(20, full)), undefined],
