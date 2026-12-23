@@ -4,7 +4,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { function_ as callable, object, parse, string } from "valibot";
+import { function_ as callable, literal, object, parse, string } from "valibot";
 
 import { thisCheckout } from "../../checkout.ts";
 import { CouldNotRun, exit, runMain } from "../../exit.ts";
@@ -14,7 +14,7 @@ type Example = { name: string; side: string; right: string; text: string };
 
 type Answers = { refused: string } | { refused: undefined; native: string; wasm: string };
 
-const failure = object({ stderr: string() });
+const refusal = object({ code: literal(exit.failed), stderr: string() });
 const exported = object({ case: callable() });
 const run = promisify(execFile);
 const { root } = thisCheckout();
@@ -75,7 +75,7 @@ async function answers(text: string): Promise<Answers> {
 
     const refused = await call(blood, ["check"]).then(
       () => undefined,
-      (error: unknown) => parse(failure, error).stderr.split("\n", 1).join(),
+      (error: unknown) => parse(refusal, error).stderr.split("\n", 1).join(),
     );
 
     if (refused !== undefined) {
@@ -119,7 +119,10 @@ await runMain(async () => {
       const { name, side, right, text } = next;
 
       const got = await answers(text).catch((cause: unknown) => {
-        throw new CouldNotRun(`cannot build ${name}`, { cause });
+        throw new CouldNotRun(
+          `cannot build ${name}. Install the pinned tools with: pnpm run setup`,
+          { cause },
+        );
       });
 
       if (got.refused !== undefined) {
