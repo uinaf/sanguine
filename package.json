@@ -15,6 +15,7 @@
     "@types/node": "catalog:",
     "@types/spdx-expression-parse": "catalog:",
     "@uinaf/oxlint-config": "catalog:",
+    "playwright": "catalog:",
     "spdx-expression-parse": "catalog:",
     "typescript": "catalog:",
     "valibot": "catalog:",

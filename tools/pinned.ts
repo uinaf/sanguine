@@ -15,8 +15,10 @@ const programs = new Map([
 
 function linksCode(args: Array<string>): boolean {
   const [verb = ""] = args;
+  const engine = args.lastIndexOf("--engine");
+  const usesVm = verb === "test" && engine !== -1 && args[engine + 1] === "vm";
 
-  return !["check", "lint"].includes(verb) && !(verb === "test" && args.includes("vm"));
+  return !["check", "lint"].includes(verb) && !usesVm;
 }
 
 await runMain(async () => {
