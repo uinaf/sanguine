@@ -71,14 +71,14 @@ There are six inputs. Each one gives one output. A core that trapped or stopped 
 | `stored` | The head that the group reaches |
 | `dropped` | The head that the group reaches, and what to tell the clients: `forget`, `unavailable` or `too_large` |
 | `preview` | A client's open edits in order |
-| `read` | Which copy to read, and the place where the page before it stopped. The first page has no place |
+| `read` | Which copy to read, and a page number. The first page is 0 |
 
 | Output part | Meaning |
 |---|---|
 | To store | The confirmed head, and the entries for the journal that follow it. Nobody else may see them yet |
 | Answers | Answers that may leave the server now |
 | To send | The head before the group, and its entries. Everyone may see them now |
-| Page | A part of the copy that was read, and the place to go on. The last page has no place |
+| Page | A part of the copy that was read, and whether more follows |
 | Fault | The host broke the order of calls, or the input or the log is damaged |
 
 A part that this page does not mention for an input is empty.
@@ -141,7 +141,7 @@ An empty group is allowed. It gives an empty output and opens nothing.
 
 A client uses this to show its open edits before the server has answered. **Chosen here.**
 
-**Before it is sent:** the edits are in the order of their numbers. The core belongs to a client, which never sends `decide`, `stored` or `dropped`.
+**Before it is sent:** these are all open edits, in the order of their numbers. The schema limits how large they can be together, and the client refuses a new local edit that would not fit. The core belongs to a client, which never sends `decide`, `stored` or `dropped`.
 
 1. If a group is open, the fault is `batch_open`.
 2. The shown copy becomes equal to the confirmed one. The preview before this one is gone.
@@ -165,7 +165,7 @@ For every input, the core looks for faults in this order and gives the first one
 
 1. `unreadable`: the bytes are not an input of the schema, or the input has a kind, a copy or an answer for `dropped` that this core does not know.
 2. `batch_open` or `no_batch`.
-3. `wrong_position`, `wrong_head` or `stale_page`.
+3. `wrong_position`, `wrong_head` or `read_interrupted`.
 4. `bad_entry`. The bytes of each entry are only looked at here, so an entry that cannot be read is a `bad_entry` and not `unreadable`.
 
 A step with a fault changes nothing in the state. Its output has the fault and nothing else. A fault is never an answer to a client.
@@ -326,10 +326,13 @@ Joining clients, snapshots and followers get only the confirmed copy (R1).
 
 A view of the shown copy has the objects and nothing else, in the same order. Its head, deleted ids and client records are guesses, so they cannot be read.
 
-**Pages.** A view can be too large for one output, so it comes in pages. All pages of one reading, put together in order, are the view. Where a view is cut is free, also inside an object or a client record. So two correct cores can give different pages, but never different views.
+**Pages.** A view can be too large for one output, so it comes in pages. All pages of one reading, put together in order, are the view. An empty copy has one empty page.
 
-- A `read` without a place starts a new reading. Only one reading goes on at a time, so it ends the one before.
-- To go on, the next `read` names the same copy and the place from the last page. If it names anything else, or if any input other than `read` came in between, also one with a fault, the fault is `stale_page`. The reader then starts again.
+- The parts come in the order of the list above. Every page of the decided or the confirmed copy has the head.
+- The core decides where a page ends, so two correct cores can give different pages, but never different views. An object is never cut. A client record whose settled numbers do not fit comes again on the next page, with the same floor and the numbers that follow.
+- Page 0 always starts a new reading, also while another one goes on. There is only one reading at a time.
+- Every other page must name the same copy and be the one directly after the last page, and that last page must have said that more follows. If not, the fault is `read_interrupted`.
+- Every input other than `read` ends the reading, and so does every fault, whatever the input was. The next page is then `read_interrupted` too, and the reader starts again with page 0.
 
 ## 9. What must always be true
 
@@ -393,9 +396,9 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | Step | Input | Output |
 |---|---|---|
 | 1 | `preview`: A2/x sets `card.x` = 5 | Nothing |
-| 2 | `read` the shown copy | `card` with `x` = 5 |
-| 3 | `read` the shown copy again | `card` with `x` = 5. The first reading did not end the preview |
-| 4 | `read` the confirmed copy, which is so large that more follows. Then `preview` again, then `read` the next page | A page and a place, then nothing, then fault `stale_page` |
+| 2 | `read` page 0 of the shown copy | `card` with `x` = 5 |
+| 3 | `read` page 0 of the shown copy again | `card` with `x` = 5. The first reading did not end the preview |
+| 4 | `read` page 1 of the shown copy | Fault `read_interrupted`, because page 0 said that nothing follows |
 | 5 | `read` a copy of a kind that this core does not know | Fault `unreadable` |
 | 6 | An input of a kind that this core does not know | Fault `unreadable` |
 | 7 | `dropped` with an answer that this core does not know | Fault `unreadable`, and not `no_batch` |
@@ -403,7 +406,18 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | 9 | `load` after position 0, with an entry that is cut short | Fault `wrong_position`, and not `bad_entry` |
 | 10 | `load` after position 1, with an entry that is cut short | Fault `bad_entry`, and not `unreadable` |
 | 11 | `load` after position 1, with an entry of format 2 | Fault `bad_entry` |
-| 12 | `read` the shown copy | `card` with `x` = 5. No fault has ended the preview |
+| 12 | `read` page 0 of the shown copy | `card` with `x` = 5. No fault has ended the preview |
+
+**A reading that is interrupted.** The confirmed copy is so large that it needs three pages.
+
+| Step | Input | Output |
+|---|---|---|
+| 1 | `read` page 0, then page 1 of the confirmed copy | Two pages. Both say that more follows |
+| 2 | `preview` with no edits, then `read` page 2 | Nothing, then fault `read_interrupted` |
+| 3 | `read` page 2 again | Fault `read_interrupted` |
+| 4 | `read` page 0, then page 2 | A page, then fault `read_interrupted` |
+| 5 | `read` page 1 | Fault `read_interrupted`, because the fault before it ended the reading |
+| 6 | `read` pages 0, 1 and 2 | Three pages. The last one says that nothing follows |
 
 ## 11. Not part of this version
 

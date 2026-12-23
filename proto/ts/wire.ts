@@ -211,6 +211,10 @@ export class Reader {
     if (count >= max) this.stop("too_many", start);
   }
 
+  counted(from: number, count: number, end: number): void {
+    if (count > Number.MAX_SAFE_INTEGER - from) this.stop("out_of_range", end);
+  }
+
   skip(key: number, known: number, start: number, end: number): void {
     const number = key >>> 3;
 
@@ -283,13 +287,53 @@ export class Reader {
 const FIRST_SIZE = 1024;
 const LARGEST_KEPT = 65_536;
 
+export interface Budget {
+  readonly end: number;
+  readonly reason: RefusalReason;
+  readonly field: string;
+}
+
+const NO_BUDGET: Budget = { end: 0, reason: "message_too_large", field: "" };
+
+const sizeOf = (text: string): number => {
+  let size = text.length;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+
+    if (code >= 0xd800 && code < 0xe000) size += 1;
+    else if (code >= 0x800) size += 2;
+    else if (code >= 0x80) size += 1;
+  }
+
+  return size;
+};
+
 export class Writer {
   data = new Uint8Array(FIRST_SIZE);
   at = FIRST_SIZE;
+  budget = NO_BUDGET;
 
-  reset(): void {
-    if (this.data.length > LARGEST_KEPT) this.data = new Uint8Array(FIRST_SIZE);
+  reset(maxBytes: number, name: string): void {
     this.at = this.data.length;
+    this.budget = { end: maxBytes, reason: "message_too_large", field: name };
+  }
+
+  narrow(maxBytes: number, reason: RefusalReason, field: string): Budget {
+    const outer = this.budget;
+    const end = this.used + maxBytes;
+
+    if (end < outer.end) this.budget = { end, reason, field };
+
+    return outer;
+  }
+
+  widen(outer: Budget): void {
+    this.budget = outer;
+  }
+
+  counted(from: number, count: number, field: string): void {
+    if (count > Number.MAX_SAFE_INTEGER - from) this.stop("out_of_range", field);
   }
 
   finish(): Uint8Array {
@@ -301,10 +345,12 @@ export class Writer {
   }
 
   reserve(size: number): void {
+    const { used, budget } = this;
+
+    if (used + size > budget.end) this.stop(budget.reason, budget.field);
     if (size <= this.at) return;
 
-    const used = this.data.length - this.at;
-    const grown = new Uint8Array(Math.max(this.data.length * 2, used + size));
+    const grown = new Uint8Array(Math.max(Math.min(this.data.length * 2, budget.end), used + size));
     grown.set(this.data.subarray(this.at), grown.length - used);
     this.data = grown;
     this.at = grown.length - used;
@@ -379,36 +425,20 @@ export class Writer {
     if (value.length > max) this.stop("too_long", field);
     if (!value.isWellFormed()) this.stop("bad_text", field);
 
-    this.reserve(value.length * 3);
+    const size = sizeOf(value);
+    this.sized(size, min, max, field);
+    this.reserve(size);
+    this.at -= size;
 
-    if (value.length <= SHORT_TEXT) {
-      let index = value.length - 1;
-      let at = this.at;
-
-      for (; index >= 0; index -= 1) {
-        const code = value.charCodeAt(index);
-
-        if (code >= 128) break;
-        at -= 1;
-        this.data[at] = code;
+    if (size === value.length && size <= SHORT_TEXT) {
+      for (let index = 0; index < size; index += 1) {
+        this.data[this.at + index] = value.charCodeAt(index);
       }
-
-      if (index < 0) {
-        this.sized(value.length, min, max, field);
-        this.at = at;
-        this.varint(value.length);
-        this.varint(key);
-
-        return;
-      }
+    } else {
+      toUtf8.encodeInto(value, this.data.subarray(this.at, this.at + size));
     }
 
-    const free = this.at - value.length * 3;
-    const { written } = toUtf8.encodeInto(value, this.data.subarray(free, this.at));
-    this.sized(written, min, max, field);
-    this.data.copyWithin(this.at - written, free, free + written);
-    this.at -= written;
-    this.varint(written);
+    this.varint(size);
     this.varint(key);
   }
 
@@ -421,11 +451,8 @@ export class Writer {
     this.varint(key);
   }
 
-  message(key: number, before: number, max: number, field: string): void {
-    const size = this.data.length - this.at - before;
-
-    if (size > max) this.stop("too_long", field);
-    this.varint(size);
+  message(key: number, before: number): void {
+    this.varint(this.used - before);
     this.varint(key);
   }
 
@@ -468,14 +495,16 @@ export const decode = <T>(
   }
 
   try {
-    return { ok: true, value: read(new Reader(data), data.length) };
+    const plain = new Uint8Array(data.buffer, data.byteOffset, data.length);
+
+    return { ok: true, value: read(new Reader(plain), plain.length) };
   } catch (error) {
     if (error instanceof ReadStop) return { ok: false, refusal: error.refusal };
     throw error;
   }
 };
 
-const shared = new Writer();
+let idle: Writer | undefined;
 
 export const encode = <T>(
   value: T,
@@ -483,18 +512,18 @@ export const encode = <T>(
   name: string,
   write: (writer: Writer, value: T) => void,
 ): Encoded => {
-  shared.reset();
+  const writer = idle ?? new Writer();
+  idle = undefined;
+  writer.reset(maxBytes, name);
 
   try {
-    write(shared, value);
+    write(writer, value);
 
-    if (shared.used > maxBytes) {
-      return { ok: false, refusal: { reason: "message_too_large", field: name } };
-    }
-
-    return { ok: true, bytes: shared.finish() };
+    return { ok: true, bytes: writer.finish() };
   } catch (error) {
     if (error instanceof WriteStop) return { ok: false, refusal: error.refusal };
     throw error;
+  } finally {
+    if (writer.data.length <= LARGEST_KEPT) idle = writer;
   }
 };
