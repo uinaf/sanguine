@@ -153,18 +153,24 @@ await runMain(async () => {
   }
 
   const stamp = await parserStamp();
-
-  await rm(built, { recursive: true, force: true });
-  await mkdir(built, { recursive: true });
-
   const compiler = await fetchCompiler();
+  const fresh = await mkdtemp(join(cache, ".built-"));
 
-  await buildParser(compiler, join(built, "parser.wasm"));
+  try {
+    await buildParser(compiler, join(fresh, "parser.wasm"));
 
-  const parser = await loadParser(await readFile(join(built, "parser.wasm")));
+    const parser = await loadParser(await readFile(join(fresh, "parser.wasm")));
 
-  await writeSignatures(parser, join(compiler, "std"), join(built, "std.blood"));
-  await writeFile(join(built, "stamp"), stamp);
+    await writeSignatures(parser, join(compiler, "std"), join(fresh, "std.blood"));
+    await writeFile(join(fresh, "stamp"), stamp);
+    await mkdir(built, { recursive: true });
+
+    for (const name of ["parser.wasm", "std.blood", "stamp"]) {
+      await rename(join(fresh, name), join(built, name));
+    }
+  } finally {
+    await rm(fresh, { recursive: true, force: true });
+  }
 
   return exit.ok;
 });
