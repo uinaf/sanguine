@@ -112,7 +112,7 @@ export const namesIn = (lab: Lab): Array<string> =>
 
 /** Nothing can be stored until the answer is called. Reading goes on. */
 export function lockFile(lab: Lab): () => void {
-  const database = new DatabaseSync(fileOf(lab));
+  const database = new DatabaseSync(fileOf(lab), { timeout: 5000 });
 
   database.exec("BEGIN IMMEDIATE");
 
