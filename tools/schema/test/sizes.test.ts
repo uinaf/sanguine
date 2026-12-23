@@ -78,8 +78,8 @@ test("an entry of the largest size can be encoded", () => {
   assert.ok(written.ok, written.ok ? "" : `${written.refusal.reason} ${written.refusal.field}`);
 });
 
-// The core refuses an edit with unknown parts, so a new entry has no unknown bytes.
-test("an encoded entry is never longer than its size", () => {
+// Only a new entry. The core copies nothing unknown into it, but one from a newer peer may have more.
+test("a new encoded entry is never longer than its size", () => {
   const random = seeded(25);
   let closest = 0;
 

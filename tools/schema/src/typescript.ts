@@ -1,4 +1,5 @@
 import {
+  apartIn,
   hidesUnknown,
   hidesUnknownKind,
   keyOf,
@@ -17,7 +18,7 @@ import {
   type Message,
   type Schema,
 } from "./model.ts";
-import { camel, oneofName, pascal } from "./names.ts";
+import { camel, oneofName } from "./names.ts";
 
 const lowerFirst = (name: string): string => name.charAt(0).toLowerCase() + name.slice(1);
 
@@ -337,6 +338,8 @@ const writerOf = (schema: Schema, message: Message): string =>
 
 const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string => {
   const prefix = onlyKinds ? "hasUnknownKind" : "hasUnknown";
+  const left = apartIn(schema, message);
+  const apart = left.length === 0 ? "" : ` It does not look into ${left.join(" or ")}.`;
   const tests = slotsOf(message).flatMap((slot) => {
     if (slot.kind === "oneof") {
       const name = `value.${camel(slot.oneof.name)}`;
@@ -377,8 +380,8 @@ const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string
       ? []
       : [
           onlyKinds
-            ? "/** Whether a oneof or an enum in here has a value that this schema does not have. */"
-            : "/** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */",
+            ? `/** Whether a oneof or an enum in here has a value that this schema does not have.${apart} */`
+            : `/** Whether anything in here is not in this schema: a field, a kind or a number of an enum.${apart} */`,
         ]),
     `${message.root === undefined ? "" : "export "}const ${prefix}${message.name} = (value: ${message.name}): boolean =>`,
     `  ${all.join(" ||\n  ")};\n`,

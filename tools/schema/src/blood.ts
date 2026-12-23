@@ -1,4 +1,5 @@
 import {
+  apartIn,
   hidesUnknown,
   hidesUnknownKind,
   keyOf,
@@ -385,6 +386,7 @@ const writerOf = (schema: Schema, message: Message): string =>
 
 const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string => {
   const name = onlyKinds ? "has_unknown_kind" : "has_unknown";
+  const left = apartIn(schema, message);
   const lines = slotsOf(message).flatMap((slot) => {
     if (slot.kind === "oneof") {
       const members = slot.members.map((member) => {
@@ -421,6 +423,7 @@ const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string
     onlyKinds
       ? "/// Whether a oneof or an enum in here has a value that this schema does not have."
       : "/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.",
+    ...(left.length === 0 ? [] : [`/// It does not look into ${left.join(" or ")}.`]),
     `pub fn ${message.name}.${name}(m: ${message.name}) -> bool {`,
     ...(onlyKinds ? [] : ["    if m.unknown.len() > 0 { return true }"]),
     ...lines,

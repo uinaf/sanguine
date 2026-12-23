@@ -4,12 +4,12 @@ import { resolve } from "node:path";
 import { slotsOf } from "../src/layout.ts";
 import type { Field, FieldType, Message, Schema } from "../src/model.ts";
 import { camel } from "../src/names.ts";
-import type { RefusalReason } from "../../../proto/gen/v1.ts";
+import type { CodecRefusal } from "../../../proto/gen/v1.ts";
 import { messageOf, type Plain } from "./values.ts";
 
 const file = resolve(import.meta.dirname, "../../../blood/dist/schemacheck.wasm");
 
-const reasons: readonly RefusalReason[] = [
+const reasons: readonly CodecRefusal[] = [
   "message_too_large",
   "cut_short",
   "bad_varint",
@@ -31,7 +31,7 @@ export type Answer =
   | { readonly kind: "unreadable"; readonly reason: string; readonly at: number }
   | { readonly kind: "unwritable"; readonly reason: string; readonly field: string };
 
-const reasonOf = (code: number | undefined): RefusalReason => {
+const reasonOf = (code: number | undefined): CodecRefusal => {
   const reason = reasons[code ?? -1];
   assert.ok(reason !== undefined, `Blood gave the unknown reason ${code}`);
 

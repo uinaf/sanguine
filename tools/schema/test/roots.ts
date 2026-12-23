@@ -40,10 +40,50 @@ const rootOf = <T>(
 
 export const roots: ReadonlyMap<string, Root> = new Map([
   ["Edit", rootOf(v1.decodeEdit, v1.encodeEdit, v1.hasUnknownEdit, v1.hasUnknownKindEdit)],
-  ["EditContent", rootOf(v1.decodeEditContent, v1.encodeEditContent, v1.hasUnknownEditContent, v1.hasUnknownKindEditContent)],
+  [
+    "EditContent",
+    rootOf(
+      v1.decodeEditContent,
+      v1.encodeEditContent,
+      v1.hasUnknownEditContent,
+      v1.hasUnknownKindEditContent,
+    ),
+  ],
   ["Entry", rootOf(v1.decodeEntry, v1.encodeEntry, v1.hasUnknownEntry, v1.hasUnknownKindEntry)],
-  ["CoreInput", rootOf(v1.decodeCoreInput, v1.encodeCoreInput, v1.hasUnknownCoreInput, v1.hasUnknownKindCoreInput)],
-  ["CoreOutput", rootOf(v1.decodeCoreOutput, v1.encodeCoreOutput, v1.hasUnknownCoreOutput, v1.hasUnknownKindCoreOutput)],
-  ["ClientMessage", rootOf(v1.decodeClientMessage, v1.encodeClientMessage, v1.hasUnknownClientMessage, v1.hasUnknownKindClientMessage)],
-  ["ServerMessage", rootOf(v1.decodeServerMessage, v1.encodeServerMessage, v1.hasUnknownServerMessage, v1.hasUnknownKindServerMessage)],
+  [
+    "CoreInput",
+    rootOf(
+      v1.decodeCoreInput,
+      v1.encodeCoreInput,
+      v1.hasUnknownCoreInput,
+      v1.hasUnknownKindCoreInput,
+    ),
+  ],
+  [
+    "CoreOutput",
+    rootOf(
+      v1.decodeCoreOutput,
+      v1.encodeCoreOutput,
+      v1.hasUnknownCoreOutput,
+      v1.hasUnknownKindCoreOutput,
+    ),
+  ],
+  [
+    "ClientMessage",
+    rootOf(
+      v1.decodeClientMessage,
+      v1.encodeClientMessage,
+      v1.hasUnknownClientMessage,
+      v1.hasUnknownKindClientMessage,
+    ),
+  ],
+  [
+    "ServerMessage",
+    rootOf(
+      v1.decodeServerMessage,
+      v1.encodeServerMessage,
+      v1.hasUnknownServerMessage,
+      v1.hasUnknownKindServerMessage,
+    ),
+  ],
 ]);

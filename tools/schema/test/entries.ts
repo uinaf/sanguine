@@ -8,7 +8,7 @@ const valueSize = ({ kind }: v1.Value): number => {
   return kind.case === "data" ? kind.value.length : 0;
 };
 
-const objectSize = (
+export const objectSize = (
   id: string,
   type: string,
   fields: readonly { readonly name: string; readonly value: v1.Value }[],
@@ -61,7 +61,9 @@ export const fill = (value: v1.Value): readonly v1.StoredField[] => {
   }
 };
 
-export const fullObjects: readonly (readonly [string, v1.Value, number])[] = [
+type FullObject = readonly [what: string, value: v1.Value, count: number];
+
+export const fullObjects: readonly [FullObject, FullObject] = [
   ["as many fields as fit", { kind: { case: "whole", value: Number.MIN_SAFE_INTEGER } }, 1_015],
   ["the largest values", { kind: { case: "text", value: "x".repeat(65_000) } }, 4],
 ];
@@ -84,9 +86,21 @@ export const largestEntry = (): v1.Entry => {
   return { ...start, changes: [...full, field(v1.maxSize.entry - entrySize(start) - 258)] };
 };
 
+/** One object of exactly the largest size. */
+export const largestObject = (): v1.CanvasObject => {
+  const writer = { id: "x".repeat(128) };
+  const field = (name: string, length: number): v1.StoredField => ({
+    name,
+    value: { kind: { case: "text", value: "x".repeat(length) } },
+    writer,
+  });
+  const full = ["a", "b", "c"].map((name) => field(name, 65_536));
+  const last = v1.maxSize.canvasObject - objectSize("o", "t", full) - 257;
+
+  return { id: "o", type: "t", fields: [...full, field("d", last)] };
+};
+
 export const fullEntries: readonly (readonly [string, v1.Entry])[] = [
-  ...fullObjects.map(
-    ([what, value]) => [`an object with ${what}`, deletion(fill(value))] as const,
-  ),
+  ...fullObjects.map(([what, value]) => [`an object with ${what}`, deletion(fill(value))] as const),
   ["an entry of the largest size", largestEntry()],
 ];
