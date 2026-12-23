@@ -1,0 +1,307 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import {
+  type Answer,
+  type CanvasObject,
+  type Change,
+  type CoreInputKind,
+  type CoreOutputKind,
+  decodeEntry,
+  DropReason,
+  encodeEntry,
+  type Entry,
+  Fault,
+  type Field,
+  type Proposal,
+  RefusalReason,
+  StateCopy,
+  type StoredChange,
+  type Value,
+  type View,
+} from "@sanguine.build/proto/v1";
+
+import { ask, type Core, openCore } from "../src/core.ts";
+
+export type Plain = null | boolean | number | string | Uint8Array;
+
+type Fields = Readonly<Record<string, Plain>>;
+
+const module = await WebAssembly.compile(
+  await readFile(join(import.meta.dirname, "../../../blood/dist/core.wasm")),
+);
+
+export const newCore = async (): Promise<Core> => openCore(module);
+
+export function digestOf(name: string): Uint8Array {
+  return new Uint8Array(32).fill(name.charCodeAt(0));
+}
+
+function value(plain: Plain): Value {
+  if (plain === null) {
+    return { kind: { case: "nothing", value: {} } };
+  }
+
+  if (typeof plain === "boolean") {
+    return { kind: { case: "flag", value: plain } };
+  }
+
+  if (typeof plain === "number") {
+    return { kind: { case: "whole", value: plain } };
+  }
+
+  return typeof plain === "string"
+    ? { kind: { case: "text", value: plain } }
+    : { kind: { case: "data", value: plain } };
+}
+
+function plain({ kind }: Value): Plain {
+  if (kind.case === "nothing") {
+    return null;
+  }
+
+  if (kind.case === "unknown") {
+    throw new Error("the core gave a value of an unknown kind");
+  }
+
+  return kind.value;
+}
+
+const listed = (fields: Fields): Array<Field> =>
+  Object.entries(fields).map(([name, content]) => ({ name, value: value(content) }));
+
+export const create = (objectId: string, fields: Fields = {}, type = "card"): Change => ({
+  kind: { case: "create", value: { objectId, type, fields: listed(fields) } },
+});
+
+export const set = (objectId: string, name: string, content: Plain): Change => ({
+  kind: { case: "setField", value: { objectId, field: { name, value: value(content) } } },
+});
+
+export const remove = (objectId: string): Change => ({
+  kind: { case: "delete", value: { objectId } },
+});
+
+/** `A1/x` is edit 1 of client A with digest x. */
+export function edit(
+  name: string,
+  author: string,
+  changes: ReadonlyArray<Change>,
+  oldestOpenEdit = 1,
+): Proposal {
+  const [, clientId = "", number = "", digest = ""] = /^(\D+)(\d+)\/(.)$/u.exec(name) ?? [];
+
+  return {
+    author: { id: author },
+    oldestOpenEdit,
+    edit: { clientId, number: Number(number), digest: digestOf(digest), changes },
+  };
+}
+
+export const decide = (...proposals: ReadonlyArray<Proposal>): CoreInputKind => ({
+  case: "decide",
+  value: { proposals },
+});
+
+export const preview = (...proposals: ReadonlyArray<Proposal>): CoreInputKind => ({
+  case: "preview",
+  value: { proposals },
+});
+
+export const stored = (head: number): CoreInputKind => ({ case: "stored", value: { head } });
+
+export const dropped = (head: number, reason: keyof typeof DropReason): CoreInputKind => ({
+  case: "dropped",
+  value: { head, reason: DropReason[reason] },
+});
+
+export const load = (after: number, ...entries: ReadonlyArray<Uint8Array>): CoreInputKind => ({
+  case: "load",
+  value: { after, entries },
+});
+
+export const read = (copy: keyof typeof StateCopy, page = 0): CoreInputKind => ({
+  case: "read",
+  value: { copy: StateCopy[copy], page },
+});
+
+export const created = (objectId: string, fields: Fields = {}, type = "card"): StoredChange => ({
+  kind: { case: "created", value: { objectId, type, fields: listed(fields) } },
+});
+
+export const fieldSet = (
+  objectId: string,
+  name: string,
+  content: Plain,
+  replaced: Plain,
+  writer?: string,
+): StoredChange => ({
+  kind: {
+    case: "fieldSet",
+    value: {
+      objectId,
+      field: { name, value: value(content) },
+      replaced: value(replaced),
+      ...(writer === undefined ? {} : { replacedWriter: { id: writer } }),
+    },
+  },
+});
+
+export const object = (
+  id: string,
+  fields: Readonly<Record<string, readonly [Plain, string]>> = {},
+  type = "card",
+): CanvasObject => ({
+  id,
+  type,
+  fields: Object.entries(fields).map(([name, [content, writer]]) => ({
+    name,
+    value: value(content),
+    writer: { id: writer },
+  })),
+});
+
+export const deleted = (whole: CanvasObject): StoredChange => ({
+  kind: { case: "deleted", value: { object: whole } },
+});
+
+export function entry(
+  name: string,
+  author: string,
+  changes: ReadonlyArray<StoredChange>,
+  format = 1,
+): Entry {
+  const { edit: asked } = edit(name, author, []);
+
+  return {
+    format,
+    author: { id: author },
+    clientId: asked.clientId,
+    editNumber: asked.number,
+    digest: asked.digest,
+    changes,
+  };
+}
+
+export function bytesOf(whole: Entry): Uint8Array {
+  const encoded = encodeEntry(whole);
+
+  if (!encoded.ok) {
+    throw new Error(`the test made a wrong entry: ${JSON.stringify(encoded.refusal)}`);
+  }
+
+  return encoded.bytes;
+}
+
+const nameOf = (numbers: Readonly<Record<string, number>>, number: number): string =>
+  Object.entries(numbers).find(([, known]) => known === number)?.[0] ?? `unknown ${number}`;
+
+function sayAnswer({ clientId, editNumber, outcome }: Answer): string {
+  const who = `${clientId}${editNumber}`;
+
+  switch (outcome.case) {
+    case "saved":
+      return `${who} saved at ${outcome.value.position}`;
+    case "refused":
+      return `${who} refused ${nameOf(RefusalReason, outcome.value.reason)}`;
+    default:
+      return `${who} ${outcome.case}`;
+  }
+}
+
+function readEntries(entries: ReadonlyArray<Uint8Array>): Array<Entry> {
+  return entries.map((bytes) => {
+    const decoded = decodeEntry(bytes);
+
+    if (!decoded.ok) {
+      throw new Error("the core made an entry that the schema refuses");
+    }
+
+    return decoded.value;
+  });
+}
+
+/** What the core said, in the words of the specification. */
+export function say(output: CoreOutputKind): unknown {
+  switch (output.case) {
+    case "done":
+      return "nothing";
+    case "fault":
+      return `fault ${nameOf(Fault, output.value)}`;
+    case "toStore":
+      return { after: output.value.expectedHead, toStore: readEntries(output.value.entries) };
+    case "released": {
+      const { answers, toSend } = output.value;
+
+      return {
+        answers: answers.map(sayAnswer),
+        ...(toSend && { after: toSend.after, toSend: readEntries(toSend.entries) }),
+      };
+    }
+
+    default:
+      return output;
+  }
+}
+
+export const tell = (core: Core, input: CoreInputKind): unknown => say(ask(core, input));
+
+export const show = ({ id, fields }: CanvasObject): Record<string, unknown> => ({
+  [id]: Object.fromEntries(fields.map((field) => [field.name, plain(field.value)])),
+});
+
+export function shown(core: Core): Record<string, unknown> {
+  const objects: Array<CanvasObject> = [];
+
+  for (let page = 0; ; page += 1) {
+    const output = ask(core, read("shown", page));
+
+    if (output.case !== "shown") {
+      throw new Error(`the core gave ${JSON.stringify(say(output))} and not page ${page}`);
+    }
+
+    objects.push(...output.value.objects);
+
+    if (!output.value.more) {
+      return Object.assign({}, ...objects.map(show));
+    }
+  }
+}
+
+/** All pages of one copy, put together. */
+export function view(core: Core, copy: "confirmed" | "decided"): { pages: number; whole: View } {
+  let whole: View = { head: 0, objects: [], deletedIds: [], clients: [], more: false };
+
+  for (let page = 0; ; page += 1) {
+    const output = ask(core, read(copy, page));
+
+    if (output.case !== "view") {
+      throw new Error(`the core gave ${JSON.stringify(say(output))} and not page ${page}`);
+    }
+
+    const { head, objects, deletedIds, clients, more } = output.value;
+    const last = whole.clients.at(-1);
+    const [first, ...others] = clients;
+
+    const joined =
+      last !== undefined && first?.clientId === last.clientId
+        ? [
+            ...whole.clients.slice(0, -1),
+            { ...last, settled: [...last.settled, ...first.settled] },
+            ...others,
+          ]
+        : [...whole.clients, ...clients];
+
+    whole = {
+      head,
+      objects: [...whole.objects, ...objects],
+      deletedIds: [...whole.deletedIds, ...deletedIds],
+      clients: joined,
+      more: false,
+    };
+
+    if (!more) {
+      return { pages: page + 1, whole };
+    }
+  }
+}

@@ -1,0 +1,91 @@
+/// Decides one edit: section 4 of the specification.
+namespace core.decide
+
+pub struct Decided {
+    pub outcome: core.state.Outcome
+    /// Absent when nothing was saved.
+    pub entry: Option<schema.v1.Entry>
+}
+
+/// Makes one change in the draft and says what the log stores about it.
+priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.state.State, author: str, asked: schema.v1.Change) -> schema.v1.StoredChangeKind fails { core.document.Refusal } {
+    match asked.kind {
+        .Create(create) => {
+            d.create(base.document, top.document, author, create)?
+            .Created(create.clone())
+        }
+        .SetField(set) => {
+            let value = core.document.value_from(set.field.value)
+            let replaced = d.set(base.document, top.document, author, set.object_id, set.field.name, move value)?
+            let old = replaced.value.to_schema()
+            let writer: Option<schema.v1.Author> = match replaced.writer {
+                .Some(id) => .Some(schema.v1.Author { id: id.clone() })
+                .None => .None
+            }
+            .FieldSet(schema.v1.FieldSet {
+                object_id: set.object_id.clone()
+                field: set.field.clone()
+                replaced: move old
+                replaced_writer: move writer
+            })
+        }
+        .Delete(delete) => {
+            let object = d.delete(base.document, top.document, delete.object_id)?
+            let whole = object.to_schema()
+            .Deleted(schema.v1.Deleted { object: move whole })
+        }
+        .Unknown => fail core.document.Refusal { reason: .UnknownKind }
+    }
+}
+
+/// Steps 4 to 9. A refusal leaves the layer as it was.
+priv fn save(base: core.state.State, mut top: core.state.State, asked: schema.v1.Proposal) -> schema.v1.Entry fails { core.document.Refusal } {
+    let edit = asked.edit
+    if edit.changes.len() == 0 { fail core.document.Refusal { reason: .NoChanges } }
+    if edit.has_unknown() { fail core.document.Refusal { reason: .UnknownKind } }
+    if top.head >= schema.wire.MAX_NUMBER { fail core.document.Refusal { reason: .CanvasFull } }
+    let d = core.document.Draft.new()
+    let changes: Vec<schema.v1.StoredChange> = []
+    for each in edit.changes {
+        let kind = change(mut d, base, top, asked.author.id, each)?
+        if d.is_too_large() { changes.clear() } else { changes.push(schema.v1.StoredChange { kind: move kind }) }
+    }
+    if d.is_too_large() { fail core.document.Refusal { reason: .EditTooLarge } }
+    top.document.absorb(move d.document)
+    top.head += 1
+    schema.v1.Entry {
+        format: 1
+        author: schema.v1.Author { id: asked.author.id.clone() }
+        client_id: edit.client_id.clone()
+        edit_number: edit.number
+        digest: edit.digest.clone()
+        changes: move changes
+    }
+}
+
+/// `always` refuses every new edit with one reason, after `dropped`.
+pub fn decide(base: core.state.State, mut top: core.state.State, asked: schema.v1.Proposal, always: Option<schema.v1.RefusalReason>) -> Decided {
+    let id = asked.edit.client_id.clone()
+    let number = asked.edit.number
+    let digest = core.state.digest_from(asked.edit.digest)
+    let floor = if asked.oldest_open_edit < number { asked.oldest_open_edit } else { number }
+    if number < core.state.floor_of(base, top, id) { return Decided { outcome: .Forgotten, entry: .None } }
+    if core.state.settled_of(base, top, id, number) is .Some(first) {
+        if first.digest != digest { return Decided { outcome: .Refused(.NumberReused), entry: .None } }
+        top.raise_floor(base, id, floor)
+        return Decided { outcome: first.outcome, entry: .None }
+    }
+    top.raise_floor(base, id, floor)
+    let decided = if always is .Some(reason) {
+        Decided { outcome: .Refused(reason), entry: .None }
+    } else {
+        try {
+            let entry = save(base, mut top, asked)?
+            Decided { outcome: .Saved(top.head), entry: .Some(move entry) }
+        } catch {
+            core.document.Refusal { reason } => Decided { outcome: .Refused(reason), entry: .None }
+        }
+    }
+    top.settle(base, id, number, core.state.Settled { digest, outcome: decided.outcome })
+    decided
+}

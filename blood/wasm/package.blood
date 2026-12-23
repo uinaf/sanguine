@@ -1,0 +1,8 @@
+/// The core behind the calls that a host makes. It asks for nothing from its host.
+Package {
+    name: "wasm"
+    entry: "wasm.root"
+    deps: [Dep { name: "core", source: .Path { path: "../core" }, caps: [] }]
+    caps: []
+    ffi: Ffi { symbols: ["sanguine_*"] }
+}

@@ -1,0 +1,38 @@
+/// One instance holds one canvas. The host copies an encoded `CoreInput` in, calls `sanguine_step`
+/// once, and reads the encoded `CoreOutput` before the next step.
+namespace wasm
+
+struct Canvas { core: core.Core, output: Vec<u8> }
+
+@export("sanguine_open")
+pub fn open() -> u64 { std.hot.box_new<Canvas>(Canvas { core: core.Core.new(), output: [] }) }
+
+/// Gives the length of the output.
+@export("sanguine_step")
+pub fn step(handle: u64, input: [u8]) -> u32 {
+    let .Some(canvas) = std.hot.try_box_take<Canvas>(handle) else {
+        assert false
+        return 0
+    }
+    let output = canvas.core.step(input)
+    let length = output.len().to_u32()
+    canvas.output = move output
+    std.hot.box_put<Canvas>(handle, move canvas)
+    length
+}
+
+/// Copies the output of the last step and forgets it. `out` has the length that the step gave.
+@export("sanguine_output")
+pub fn output(handle: u64, mut out: [u8]) {
+    let .Some(canvas) = std.hot.try_box_take<Canvas>(handle) else {
+        assert false
+        return
+    }
+    let output = std.mem.replace(mut canvas.output, Vec<u8>.new())
+    std.hot.box_put<Canvas>(handle, move canvas)
+    assert out.len() == output.len()
+    for index in 0..output.len() { out[index] = output[index] }
+}
+
+@export("sanguine_root")
+pub fn root() -> u32 { 0 }

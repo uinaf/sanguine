@@ -1,0 +1,195 @@
+/// The six inputs of `model/SPEC.md`, section 3.
+namespace core
+
+/// Edits that wait for `stored` or `dropped`.
+struct Group {
+    proposals: Vec<schema.v1.Proposal>
+    answers: Vec<schema.v1.Answer>
+    entries: Vec<Vec<u8>>
+}
+
+/// `layer` lies on top of the confirmed copy. While a group is open, both together are the decided
+/// copy. Otherwise they are the shown copy.
+pub struct Core {
+    priv confirmed: core.state.State
+    priv layer: core.state.State
+    priv group: Option<Group>
+    priv reading: Option<core.view.Reading>
+}
+
+pub fn Core.new() -> Core {
+    Core { confirmed: core.state.State.new(0), layer: core.state.State.new(0), group: .None, reading: .None }
+}
+
+@derive(Copy)
+struct Failed { fault: schema.v1.Fault }
+
+priv fn done() -> schema.v1.CoreOutputKind { .Done(schema.v1.Done {}) }
+
+priv fn encoded(entry: schema.v1.Entry) -> Vec<u8> {
+    try { schema.v1.Entry.encode(entry)? } catch {
+        schema.wire.WriteRefused { .. } => {
+            assert false
+            []
+        }
+    }
+}
+
+priv fn answer_to(asked: schema.v1.Proposal, outcome: core.state.Outcome) -> schema.v1.Answer {
+    let said: schema.v1.AnswerOutcome = match outcome {
+        .Saved(position) => .Saved(schema.v1.Saved { position })
+        .Refused(reason) => .Refused(schema.v1.Refused { reason })
+        .Forgotten => .Forgotten(schema.v1.Forgotten {})
+    }
+    schema.v1.Answer { client_id: asked.edit.client_id.clone(), edit_number: asked.edit.number, outcome: move said }
+}
+
+/// The schema has no answers without an answer.
+priv fn released(move answers: Vec<schema.v1.Answer>) -> schema.v1.CoreOutputKind {
+    if answers.len() == 0 { return done() }
+    .Released(schema.v1.Released { answers: move answers, to_send: .None })
+}
+
+/// Makes the layer confirmed.
+priv fn Core.confirm(mut c: Core, move layer: core.state.State) {
+    c.confirmed.absorb(move layer)
+    c.layer = core.state.State.new(c.confirmed.head)
+}
+
+priv fn Core.no_group(c: Core) fails { Failed } {
+    if c.group is .Some(_) { fail Failed { fault: .BatchOpen } }
+}
+
+/// Closes the group, if it is the one that the host means.
+priv fn Core.close(mut c: Core, head: u64) -> Group fails { Failed } {
+    if c.group is .None { fail Failed { fault: .NoBatch } }
+    if head != c.layer.head { fail Failed { fault: .WrongHead } }
+    let .Some(group) = std.mem.replace(mut c.group, Option<Group>.None) else { fail Failed { fault: .NoBatch } }
+    group
+}
+
+priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutputKind fails { Failed } {
+    c.no_group()?
+    if asked.after != c.confirmed.head { fail Failed { fault: .WrongPosition } }
+    let layer = core.state.State.new(c.confirmed.head)
+    for entry in asked.entries {
+        try { core.load.apply(c.confirmed, mut layer, entry)? } catch {
+            core.load.BadEntry {} => fail Failed { fault: .BadEntry }
+        }
+    }
+    c.confirm(move layer)
+    done()
+}
+
+priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.CoreOutputKind fails { Failed } {
+    c.no_group()?
+    let layer = core.state.State.new(c.confirmed.head)
+    let answers: Vec<schema.v1.Answer> = []
+    let entries: Vec<Vec<u8>> = []
+    for proposal in asked.proposals {
+        let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+        answers.push(answer_to(proposal, decided.outcome))
+        if decided.entry is .Some(entry) { entries.push(encoded(entry)) }
+    }
+    if entries.len() == 0 {
+        c.confirm(move layer)
+        return released(move answers)
+    }
+    let expected_head = c.confirmed.head
+    let to_store = entries.clone()
+    c.layer = move layer
+    c.group = .Some(Group { proposals: move asked.proposals, answers: move answers, entries: move entries })
+    .ToStore(schema.v1.Batch { expected_head, entries: move to_store })
+}
+
+priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails { Failed } {
+    let Group { proposals: _, answers, entries } = c.close(head)?
+    let after = c.confirmed.head
+    let layer = std.mem.replace(mut c.layer, core.state.State.new(head))
+    c.confirm(move layer)
+    .Released(schema.v1.Released { answers: move answers, to_send: .Some(schema.v1.Entries { after, entries: move entries }) })
+}
+
+priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalReason>) -> schema.v1.CoreOutputKind fails { Failed } {
+    let group = c.close(head)?
+    let layer = core.state.State.new(c.confirmed.head)
+    let answers: Vec<schema.v1.Answer> = []
+    if always is .Some(_) {
+        for proposal in group.proposals {
+            let decided = core.decide.decide(c.confirmed, mut layer, proposal, always)
+            answers.push(answer_to(proposal, decided.outcome))
+        }
+    }
+    c.confirm(move layer)
+    released(move answers)
+}
+
+priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.CoreOutputKind fails { Failed } {
+    c.no_group()?
+    let layer = core.state.State.new(c.confirmed.head)
+    for proposal in asked.proposals { let _ = core.decide.decide(c.confirmed, mut layer, proposal, .None) }
+    c.layer = move layer
+    done()
+}
+
+priv fn Core.read(mut c: Core, move before: Option<core.view.Reading>, asked: schema.v1.Read) -> schema.v1.CoreOutputKind fails { Failed } {
+    let follows = match before {
+        .Some(reading) => reading.copy == asked.copy && reading.page == asked.page
+        .None => false
+    }
+    if asked.page > 0 && !follows { fail Failed { fault: .ReadInterrupted } }
+    let layered = match asked.copy {
+        .Decided => c.group is .Some(_)
+        .Shown => c.group is .None
+        _ => false
+    }
+    let nothing = core.state.State.new(c.confirmed.head)
+    let top = if layered { std.mem.replace(mut c.layer, move nothing) } else { move nothing }
+    let reading = match before {
+        .Some(going) if asked.page > 0 => move going
+        _ => core.view.Reading.start(asked.copy, c.confirmed, top)
+    }
+    let page = reading.next(c.confirmed, top)
+    if layered { c.layer = move top }
+    let more = page.more
+    if more { c.reading = .Some(move reading) }
+    if asked.copy != .Shown { return .View(move page) }
+    let schema.v1.View { objects, .. } = move page
+    .Shown(schema.v1.Shown { objects: move objects, more })
+}
+
+priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails { Failed } {
+    let reading = std.mem.replace(mut c.reading, Option<core.view.Reading>.None)
+    let input = try { schema.v1.CoreInput.decode(data)? } catch {
+        schema.wire.ReadRefused { .. } => fail Failed { fault: .Unreadable }
+    }
+    if input.has_unknown() { fail Failed { fault: .Unreadable } }
+    match input.kind {
+        .Load(asked) => c.load(asked)?
+        .Decide(asked) => c.decide(asked.clone())?
+        .Stored(asked) => c.stored(asked.head)?
+        .Dropped(asked) => {
+            let always: Option<schema.v1.RefusalReason> = match asked.reason {
+                .Forget => .None
+                .Unavailable => .Some(.Unavailable)
+                .TooLarge => .Some(.TooLarge)
+                _ => fail Failed { fault: .Unreadable }
+            }
+            c.dropped(asked.head, always)?
+        }
+        .Preview(asked) => c.preview(asked)?
+        .Read(asked) => c.read(move reading, asked)?
+        .Unknown => fail Failed { fault: .Unreadable }
+    }
+}
+
+/// Takes one encoded `CoreInput` and gives one encoded `CoreOutput`.
+pub fn Core.step(mut c: Core, data: [u8]) -> Vec<u8> {
+    let kind = try { c.answer(data)? } catch { Failed { fault } => schema.v1.CoreOutputKind.Fault(fault) }
+    try { schema.v1.CoreOutput.encode(schema.v1.CoreOutput { kind: move kind })? } catch {
+        schema.wire.WriteRefused { .. } => {
+            assert false
+            []
+        }
+    }
+}

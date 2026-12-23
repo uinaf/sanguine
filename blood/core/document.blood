@@ -1,0 +1,211 @@
+/// Objects, the three changes to them, and their sizes: sections 5 and 6 of the specification.
+namespace core.document
+
+const OBJECT_BASE: u64 = 256
+const FIELD_BASE: u64 = 256
+const SET_BASE: u64 = 256
+const ENTRY_BASE: u64 = 1024
+
+@derive(Copy)
+pub struct Refusal { pub reason: schema.v1.RefusalReason }
+
+@derive(Eq)
+pub enum Value {
+    Nothing
+    Flag(bool)
+    Whole(i64)
+    Text(str)
+    Data(Vec<u8>)
+}
+
+pub struct Field { pub name: str, pub value: Value, pub writer: str }
+
+/// Fields are in byte order of the name. `size` follows from the rest.
+pub struct Object { pub id: str, pub type: str, pub fields: Vec<Field>, pub size: u64 }
+
+pub struct Document {
+    pub objects: std.BTreeMap<str, Object>
+    /// Ids that never come back.
+    pub deleted: std.BTreeSet<str>
+}
+
+/// What a set replaced. No writer means that nobody had written the field.
+pub struct Replaced { pub value: Value, pub writer: Option<str> }
+
+/// The changes of one edit or entry, apart from the copy below them until all of them fit.
+pub struct Draft { pub document: Document, pub size: u64 }
+
+@cold
+priv fn refusal(reason: schema.v1.RefusalReason) -> Refusal { Refusal { reason } }
+
+pub fn Document.new() -> Document { Document { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new() } }
+
+pub fn Draft.new() -> Draft { Draft { document: Document.new(), size: ENTRY_BASE } }
+
+pub fn Draft.is_too_large(d: Draft) -> bool { d.size > schema.v1.MAX_ENTRY_SIZE }
+
+/// The caller has looked for unknown kinds, so one here is a mistake in the core.
+pub fn value_from(value: schema.v1.Value) -> Value {
+    match value.kind {
+        .Nothing(_) => .Nothing
+        .Flag(flag) => .Flag(flag)
+        .Whole(whole) => .Whole(whole)
+        .Text(text) => .Text(text.clone())
+        .Data(data) => .Data(data.clone())
+        .Unknown => {
+            assert false
+            .Nothing
+        }
+    }
+}
+
+pub fn Value.to_schema(value: Value) -> schema.v1.Value {
+    let kind: schema.v1.ValueKind = match value {
+        .Nothing => .Nothing(schema.v1.Nothing {})
+        .Flag(flag) => .Flag(flag)
+        .Whole(whole) => .Whole(whole)
+        .Text(text) => .Text(text.clone())
+        .Data(data) => .Data(data.clone())
+    }
+    schema.v1.Value { kind: move kind }
+}
+
+priv fn Value.size(value: Value) -> u64 {
+    match value {
+        .Text(text) => text.len()
+        .Data(data) => data.len()
+        _ => 0
+    }
+}
+
+priv fn Field.size(field: Field) -> u64 {
+    let content = field.value.size()
+    FIELD_BASE + field.name.len() + content
+}
+
+/// Where the field is, or where it would have to be.
+priv fn Object.find(object: Object, name: str) -> (bool, u64) {
+    let low: u64 = 0
+    let high = object.fields.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        match object.fields[middle].name.cmp(name) {
+            .Equal => return (true, middle)
+            .Less => { low = middle + 1 }
+            _ => { high = middle }
+        }
+    }
+    (false, low)
+}
+
+pub fn Object.to_schema(object: Object) -> schema.v1.CanvasObject {
+    let fields: Vec<schema.v1.StoredField> = []
+    for field in object.fields {
+        let value = field.value.to_schema()
+        fields.push(schema.v1.StoredField {
+            name: field.name.clone()
+            value: move value
+            writer: schema.v1.Author { id: field.writer.clone() }
+        })
+    }
+    schema.v1.CanvasObject { id: object.id.clone(), type: object.type.clone(), fields: move fields }
+}
+
+pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject) -> bool {
+    if object.id != stored.id || object.type != stored.type { return false }
+    if object.fields.len() != stored.fields.len() { return false }
+    for index in 0..object.fields.len() {
+        if object.fields[index].name != stored.fields[index].name { return false }
+        if object.fields[index].writer != stored.fields[index].writer.id { return false }
+        if object.fields[index].value != value_from(stored.fields[index].value) { return false }
+    }
+    true
+}
+
+/// Moves everything of `above` into the copy below it.
+pub fn Document.absorb(mut below: Document, move above: Document) {
+    while above.objects.pop_first() is .Some(entry) {
+        let (id, object) = move entry
+        below.objects.insert(move id, move object)
+    }
+    while above.deleted.pop_first() is .Some(id) {
+        let _ = below.objects.remove(id)
+        let _ = below.deleted.insert(move id)
+    }
+}
+
+/// Takes an object out of the draft, or a copy of it out of what is below the draft.
+priv fn Draft.take(mut d: Draft, base: Document, top: Document, id: str) -> Object fails { Refusal } {
+    if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
+    if d.document.objects.remove(id) is .Some(object) { return move object }
+    if top.objects.get_cloned(id) is .Some(object) { return move object }
+    if base.objects.get_cloned(id) is .Some(object) { return move object }
+    fail refusal(.ObjectMissing)
+}
+
+priv fn Draft.is_deleted(d: Draft, base: Document, top: Document, id: str) -> bool {
+    d.document.deleted.contains(id) || top.deleted.contains(id) || base.deleted.contains(id)
+}
+
+priv fn Draft.has(d: Draft, base: Document, top: Document, id: str) -> bool {
+    d.document.objects.contains(id) || top.objects.contains(id) || base.objects.contains(id)
+}
+
+priv fn within(size: u64) fails { Refusal } {
+    if size > schema.v1.MAX_CANVAS_OBJECT_SIZE { fail refusal(.ObjectTooLarge) }
+}
+
+/// A refusal leaves the draft half done. The caller throws it away.
+pub fn Draft.create(mut d: Draft, base: Document, top: Document, author: str, change: schema.v1.Create) fails { Refusal } {
+    let id = change.object_id.clone()
+    if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
+    if d.has(base, top, id) { fail refusal(.ObjectExists) }
+    let fields: Vec<Field> = []
+    for field in change.fields {
+        let value = value_from(field.value)
+        fields.push(Field { name: field.name.clone(), value: move value, writer: author.clone() })
+    }
+    fields.sort_by({ a, b => a.name.cmp(b.name) })
+    for index in 1..fields.len() {
+        if fields[index - 1].name == fields[index].name { fail refusal(.FieldTwice) }
+    }
+    let size = OBJECT_BASE + id.len() + change.type.len()
+    for field in fields {
+        let more = field.size()
+        size += more
+    }
+    within(size)?
+    d.size += size
+    let object = Object { id: id.clone(), type: change.type.clone(), fields: move fields, size }
+    d.document.objects.insert(move id, move object)
+}
+
+pub fn Draft.set(mut d: Draft, base: Document, top: Document, author: str, id: str, name: str, move value: Value) -> Replaced fails { Refusal } {
+    let object = d.take(base, top, id)?
+    let after = value.size()
+    let (found, at) = object.find(name)
+    let replaced = if found {
+        let old = std.mem.replace(mut object.fields[at].value, move value)
+        let writer = std.mem.replace(mut object.fields[at].writer, author.clone())
+        Replaced { value: move old, writer: .Some(move writer) }
+    } else {
+        let field = Field { name: name.clone(), value: move value, writer: author.clone() }
+        let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
+        assert placed
+        object.size += FIELD_BASE + name.len()
+        Replaced { value: .Nothing, writer: .None }
+    }
+    let before = replaced.value.size()
+    object.size = object.size + after - before
+    within(object.size)?
+    d.size += SET_BASE + id.len() + name.len() + after + before
+    d.document.objects.insert(id.clone(), move object)
+    replaced
+}
+
+pub fn Draft.delete(mut d: Draft, base: Document, top: Document, id: str) -> Object fails { Refusal } {
+    let object = d.take(base, top, id)?
+    d.size += object.size
+    let _ = d.document.deleted.insert(id.clone())
+    object
+}

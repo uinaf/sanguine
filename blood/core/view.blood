@@ -1,0 +1,151 @@
+/// Reads a copy in pages: section 8 of the specification, and `Read` in the schema.
+namespace core.view
+
+/// A page of the schema holds 4 MiB. The rest is room for the parts around the items.
+const PAGE_SIZE: u64 = 4_000_000
+/// More than one settled number takes: a number, a digest and an answer.
+const SETTLED_SIZE: u64 = 80
+/// More than a client takes without its settled numbers.
+const CLIENT_SIZE: u64 = 100
+const DELETED_SIZE: u64 = 70
+
+/// Where a reading goes on. No other input can come between two pages, so the ids stay right.
+pub struct Reading {
+    pub copy: schema.v1.StateCopy
+    pub page: u32
+    priv objects: Vec<str>
+    priv deleted: Vec<str>
+    priv clients: Vec<str>
+    priv next_object: u64
+    priv next_deleted: u64
+    priv next_client: u64
+    /// The settled numbers of the next client, once a page has begun with it.
+    priv numbers: Option<Vec<u64>>
+    priv next_number: u64
+}
+
+/// Both lists in order. An id that both have comes once.
+priv fn merged(move below: Vec<str>, above: Vec<str>) -> Vec<str> {
+    if above.len() == 0 { return move below }
+    let ids: std.BTreeSet<str> = std.BTreeSet.new()
+    for id in below { let _ = ids.insert(id.clone()) }
+    for id in above { let _ = ids.insert(id.clone()) }
+    ids.to_vec_cloned()
+}
+
+pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: core.state.State) -> Reading {
+    let below = base.document.objects.keys_cloned()
+    let above = top.document.objects.keys_cloned()
+    let objects: Vec<str> = []
+    for id in merged(move below, above) {
+        if !top.document.deleted.contains(id) { objects.push(id.clone()) }
+    }
+    let deleted: Vec<str> = []
+    let clients: Vec<str> = []
+    if copy != .Shown {
+        let deleted_below = base.document.deleted.to_vec_cloned()
+        let deleted_above = top.document.deleted.to_vec_cloned()
+        deleted = merged(move deleted_below, deleted_above)
+        let clients_below = base.clients.keys_cloned()
+        let clients_above = top.clients.keys_cloned()
+        clients = merged(move clients_below, clients_above)
+    }
+    Reading {
+        copy
+        page: 0
+        objects: move objects
+        deleted: move deleted
+        clients: move clients
+        next_object: 0
+        next_deleted: 0
+        next_client: 0
+        numbers: .None
+        next_number: 0
+    }
+}
+
+pub fn Reading.is_done(r: Reading) -> bool {
+    r.next_object == r.objects.len() && r.next_deleted == r.deleted.len() && r.next_client == r.clients.len()
+}
+
+priv fn outcome_of(outcome: core.state.Outcome) -> schema.v1.SettledNumberOutcome {
+    match outcome {
+        .Saved(position) => .Saved(schema.v1.Saved { position })
+        .Refused(reason) => .Refused(schema.v1.Refused { reason })
+        .Forgotten => {
+            assert false
+            .Unknown
+        }
+    }
+}
+
+/// The next client, or as many of its settled numbers as fit. Nothing means that the page is full.
+priv fn Reading.client(mut r: Reading, base: core.state.State, top: core.state.State, mut left: u64) -> Option<schema.v1.ClientRecord> {
+    if left < CLIENT_SIZE + SETTLED_SIZE { return .None }
+    left -= CLIENT_SIZE
+    let id = r.clients[r.next_client].clone()
+    let known = std.mem.replace(mut r.numbers, Option<Vec<u64>>.None)
+    let numbers = match known {
+        .Some(numbers) => move numbers
+        .None => core.state.numbers_of(base, top, id)
+    }
+    let settled: Vec<schema.v1.SettledNumber> = []
+    while r.next_number < numbers.len() && left >= SETTLED_SIZE {
+        let number = numbers[r.next_number]
+        let .Some(found) = core.state.settled_of(base, top, id, number) else { break }
+        let digest = found.digest[0..32].to_vec()
+        let outcome = outcome_of(found.outcome)
+        settled.push(schema.v1.SettledNumber { number, digest: move digest, outcome: move outcome })
+        r.next_number += 1
+        left -= SETTLED_SIZE
+    }
+    if r.next_number == numbers.len() {
+        r.next_client += 1
+        r.next_number = 0
+    } else {
+        r.numbers = .Some(move numbers)
+    }
+    let floor = core.state.floor_of(base, top, id)
+    .Some(schema.v1.ClientRecord { client_id: move id, floor, settled: move settled })
+}
+
+priv fn object_of(base: core.state.State, top: core.state.State, id: str) -> core.document.Object {
+    if top.document.objects.get_cloned(id) is .Some(object) { return move object }
+    let .Some(object) = base.document.objects.get_cloned(id) else {
+        assert false
+        return core.document.Object { id: id.clone(), type: "", fields: [], size: 0 }
+    }
+    object
+}
+
+/// The next page. The caller looks at `is_done` for whether another one follows.
+pub fn Reading.next(mut r: Reading, base: core.state.State, top: core.state.State) -> schema.v1.View {
+    let left = PAGE_SIZE
+    let objects: Vec<schema.v1.CanvasObject> = []
+    while r.next_object < r.objects.len() {
+        let object = object_of(base, top, r.objects[r.next_object])
+        if object.size > left { break }
+        left -= object.size
+        objects.push(object.to_schema())
+        r.next_object += 1
+    }
+    let deleted_ids: Vec<str> = []
+    while r.next_object == r.objects.len() && r.next_deleted < r.deleted.len() && left >= DELETED_SIZE {
+        deleted_ids.push(r.deleted[r.next_deleted].clone())
+        left -= DELETED_SIZE
+        r.next_deleted += 1
+    }
+    let clients: Vec<schema.v1.ClientRecord> = []
+    while r.next_object == r.objects.len() && r.next_deleted == r.deleted.len() && r.next_client < r.clients.len() {
+        let .Some(record) = r.client(base, top, mut left) else { break }
+        clients.push(move record)
+    }
+    r.page += 1
+    schema.v1.View {
+        head: top.head
+        objects: move objects
+        deleted_ids: move deleted_ids
+        clients: move clients
+        more: !r.is_done()
+    }
+}
