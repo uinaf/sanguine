@@ -248,7 +248,7 @@ export interface StoredChange {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format: the core ignores it and never copies it into a new entry. An unknown kind is BAD_ENTRY, and has_unknown_kind finds it. */
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
 export interface Entry {
   /** Version of the meaning of an entry. This file is 1. */
   readonly format: number;
@@ -344,7 +344,7 @@ export type CoreInputKind =
   | { readonly case: "read"; readonly value: Read }
   | { readonly case: "unknown" };
 
-/** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries.  Its items are the proposals and everything that counts for the edits in them, or the entries to load. Any edit fits alone. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 1 KiB for each item, so any input takes less than 196 MiB. For a load, that holds only while the core frees each entry before it reads the next one. All entries of a full load at once can need more than 4 GiB. */
+/** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries.  Its items are the proposals and everything that counts for the edits in them, or the entries to load. Any edit fits alone. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 1 KiB for each item, so any input takes less than 196 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 130 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. */
 export interface CoreInput {
   readonly kind: CoreInputKind;
   readonly unknown?: Uint8Array | undefined;
@@ -2872,12 +2872,6 @@ const hasUnknownKindStoredChange = (value: StoredChange): boolean =>
   (value.kind.case === "fieldSet" && hasUnknownKindFieldSet(value.kind.value)) ||
   (value.kind.case === "deleted" && hasUnknownKindDeleted(value.kind.value));
 
-/** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
-export const hasUnknownEntry = (value: Entry): boolean =>
-  (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownAuthor(value.author) ||
-  value.changes.some(hasUnknownStoredChange);
-
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindEntry = (value: Entry): boolean =>
   value.changes.some(hasUnknownKindStoredChange);
@@ -3145,7 +3139,7 @@ export const encodeEntry = (value: Entry): Encoded =>
   encode(value, 8388608, "Entry", writeEntry);
 
 export const decodeEntry = (data: Uint8Array): Decoded<Entry> =>
-  decode(data, 8388608, readEntry);
+  decode(data, 8388608, readEntry, false);
 
 export const encodeCoreInput = (value: CoreInput): Encoded =>
   encode(value, 33555456, "CoreInput", writeCoreInput);

@@ -59,6 +59,7 @@ export interface Message {
   readonly maxSize: number | undefined;
   readonly maxItems: number | undefined;
   readonly unknownApart: boolean;
+  readonly dropsUnknown: boolean;
   readonly root: { readonly maxBytes: number; readonly maxDepth: number } | undefined;
 }
 
@@ -333,6 +334,7 @@ const readMessage = (
     "max_size",
     "max_items",
     "unknown_apart",
+    "drops_unknown",
   ]);
 
   const maxBytes = numberLimit(type.name, limits, "max_bytes");
@@ -345,6 +347,12 @@ const readMessage = (
 
   if (!isRoot && maxDepth !== undefined) {
     return refuse(type.name, "only a root has max_depth");
+  }
+
+  const dropsUnknown = flagLimit(type.name, limits, "drops_unknown");
+
+  if (!isRoot && dropsUnknown) {
+    return refuse(type.name, "only a root has drops_unknown");
   }
 
   const fields = type.fieldsArray
@@ -372,6 +380,7 @@ const readMessage = (
     maxSize: numberLimit(type.name, limits, "max_size"),
     maxItems: numberLimit(type.name, limits, "max_items"),
     unknownApart: flagLimit(type.name, limits, "unknown_apart"),
+    dropsUnknown,
     root:
       isRoot && maxBytes !== undefined && maxDepth !== undefined
         ? { maxBytes, maxDepth }
