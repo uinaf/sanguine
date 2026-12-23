@@ -245,10 +245,14 @@ The fixed amounts cover writers, the author, the client id, the digest and the e
 
 There are two limits: the object limit and the entry limit. A size equal to the limit is allowed. The schema file owns both numbers, and these must hold:
 
-- The entry limit is at least 1024 plus two times the object limit. Then an edit with one change is never refused with `edit_too_large`: a set holds at most the old and the new value. Every object can be deleted.
+- The entry limit is at least 1024 plus two times the object limit. Then an edit with one change to an object within the object limit is never refused with `edit_too_large`: a set holds at most the old and the new value. Every such object can be deleted. Only `load` can bring in a larger object, from a server with higher limits.
 - Author ids and client ids have at most 128 bytes, and digests at most 64.
 - An encoded entry is never longer than its size.
+- The limits on counts allow every object within the object limit in one entry, whole. A field costs at least 257, so an object can have up to the object limit divided by 257 fields, also when they came one by one.
+- A journal accepts a batch with one entry of the entry limit, with everything that the journal adds to it. An adapter that cannot do that refuses to start.
 - A limit can go up in a later version, never down.
+
+The size of the entry is looked at after all changes, so a refusal from section 5 always wins, also when it comes from a later change. A core can stop building an entry that is already too large, but it must still check the changes that are left.
 
 An undo is one entry with up to 10,000 changes (U7). #43 gives it its own limit.
 
@@ -280,7 +284,7 @@ Every answer names its edit by client id and number (T3).
 
 The host gives one more reason itself: `trapped` (section 11). The core never gives it.
 
-`too_large` comes from the journal and is about the batch. The core finds the other two sizes itself.
+`too_large` comes from the journal and is about the batch. For a group of one edit it means that the adapter is broken, because section 6 promises that one entry always fits. It stays as a safe answer. The core finds the other two sizes itself.
 
 A client that hears `number_reused` has learned nothing about the first edit with that number.
 
