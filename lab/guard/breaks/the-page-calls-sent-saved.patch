@@ -1,0 +1,17 @@
+Break: The page says "Saved" once a move is sent
+Promise: saved-stays-saved
+Rule: R2
+Test: lab/test/browser.test.ts > a tab says saved only when the file has the move
+Message: ann saw "Saved" with the card at 280 180, but the file has it at 80 80
+
+--- a/lab/page/page.ts
++++ b/lab/page/page.ts
+@@ -55,7 +55,7 @@ const create: Change = {
+ 
+ const words: Record<EditState, string> = {
+   open: "Not saved yet",
+-  sent: "Saving",
++  sent: "Saved",
+   saved: "Saved",
+   refused: "Not saved. The server refused it",
+   unknown: "Nobody knows if this is saved",

@@ -1,0 +1,17 @@
+Break: After a reconnect, the client leaves out the edits that it never sent
+Promise: every-edit-ends
+Rule: E5
+Test: lab/test/browser.test.ts > a move made while the server is down is saved after it
+Message: ann waited for {"card":"280 180","status":"Saved"}, but saw {"card":"280 180","status":"Not saved yet"}
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -262,7 +262,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+     show();
+     await sendEdits(
+       now,
+-      edits.filter(({ state }) => state !== "saved"),
++      edits.filter(({ state }) => state === "sent"),
+     );
+   }
+ 

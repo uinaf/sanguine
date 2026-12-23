@@ -1,0 +1,17 @@
+Break: The server confirms before it stores, seen in the browser
+Promise: saved-stays-saved
+Rule: R2
+Test: lab/test/browser.test.ts > a tab says saved only when the file has the move
+Message: ann saw "Saved" with the card at 280 180, but the file has it at 80 80
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -203,6 +203,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     const { expectedHead, entries } = output.value;
+     const head = expectedHead + entries.length;
+ 
++    releaseFrom(ask(core, { case: "stored", value: { head } }));
++
+     const outcome = await store(
+       journal,
+       {

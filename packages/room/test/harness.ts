@@ -11,6 +11,7 @@ import {
   encodeClientMessage,
   type Proposal,
   RefusalReason,
+  type ServerMessage,
 } from "@sanguine.build/proto/v1";
 import { vi } from "vite-plus/test";
 
@@ -142,6 +143,36 @@ export type Tab = {
   isClosed: () => boolean;
 };
 
+/** What a message says, in the words of the specification. */
+export function wordsOf({ kind }: ServerMessage): Array<string> {
+  switch (kind.case) {
+    case "welcome":
+      return [`welcome ${kind.value.you.id} as ${kind.value.clientId} at ${kind.value.position}`];
+    case "entries":
+      return readEntries(kind.value.entries).map(
+        ({ clientId, editNumber }, index) =>
+          `entry ${kind.value.after + index + 1} is ${clientId}${editNumber}`,
+      );
+    case "answer": {
+      const { clientId, editNumber, outcome } = kind.value;
+
+      const reason =
+        outcome.case === "refused"
+          ? Object.entries(RefusalReason).find(([, known]) => known === outcome.value.reason)?.[0]
+          : undefined;
+
+      return [
+        [`${clientId}${editNumber}`, outcome.case, reason]
+          .filter((word) => word !== undefined)
+          .join(" "),
+      ];
+    }
+
+    default:
+      return [kind.case];
+  }
+}
+
 export function newTab({ rooms }: World, author = "ann"): Tab {
   const heard: Array<string> = [];
   let isClosed = false;
@@ -155,43 +186,7 @@ export function newTab({ rooms }: World, author = "ann"): Tab {
         throw new Error("the room sent a message that the schema refuses");
       }
 
-      const { kind } = message.value;
-
-      switch (kind.case) {
-        case "welcome":
-          heard.push(
-            `welcome ${kind.value.you.id} as ${kind.value.clientId} at ${kind.value.position}`,
-          );
-          break;
-        case "entries":
-          for (const [index, entry] of readEntries(kind.value.entries).entries()) {
-            heard.push(
-              `entry ${kind.value.after + index + 1} is ${entry.clientId}${entry.editNumber}`,
-            );
-          }
-
-          break;
-        case "answer": {
-          const { clientId, editNumber, outcome } = kind.value;
-
-          const reason =
-            outcome.case === "refused"
-              ? Object.entries(RefusalReason).find(
-                  ([, known]) => known === outcome.value.reason,
-                )?.[0]
-              : undefined;
-
-          heard.push(
-            [`${clientId}${editNumber}`, outcome.case, reason]
-              .filter((word) => word !== undefined)
-              .join(" "),
-          );
-          break;
-        }
-
-        default:
-          heard.push(kind.case);
-      }
+      heard.push(...wordsOf(message.value));
     },
     close: () => {
       isClosed = true;

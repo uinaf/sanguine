@@ -121,6 +121,9 @@ const client = await openClient(
   },
 );
 
+const stateOfMove = ({ open }: Picture): EditState | undefined =>
+  lastMove === undefined ? open.at(-1)?.state : client.edit(lastMove)?.state;
+
 function draw(): void {
   const picture = client.picture();
   const place = dragged ?? placeOf(picture);
@@ -131,9 +134,7 @@ function draw(): void {
     card.style.translate = `${place.x / unit}px ${place.y / unit}px`;
   }
 
-  const state = lastMove === undefined ? picture.open.at(-1)?.state : client.edit(lastMove)?.state;
-
-  status.textContent = describe(picture, state);
+  status.textContent = describe(picture, dragged === undefined ? stateOfMove(picture) : "open");
 
   if (picture.connection === "live" && place === undefined && !isCreating) {
     isCreating = true;

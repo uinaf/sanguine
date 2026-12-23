@@ -1,0 +1,253 @@
+import { cp, mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import {
+  decodeClientMessage,
+  decodeServerMessage,
+  type Entry,
+  type StoredChange,
+} from "@sanguine.build/proto/v1";
+import { chromium, type Page } from "playwright";
+import { object, parse, string } from "valibot";
+
+import { wordsOf } from "../../packages/room/test/harness.ts";
+import { type Lab, later, newLab, storedIn } from "./lab.ts";
+
+const deadlineMs = 15_000;
+const unit = 64;
+export const evidence = join(import.meta.dirname, "../../.sanguine/evidence");
+
+const Sight = object({ card: string(), status: string() });
+
+type Sight = { card: string; status: string };
+
+export type Person = {
+  /** Waits until the person sees this. Fails at once when a tab says "Saved" too early. */
+  sees: (wanted: Partial<Sight>) => Promise<void>;
+  drags: (right: number, down: number) => Promise<void>;
+};
+
+export type Scene = { lab: Lab; opensTab: (name: string) => Promise<Person> };
+
+function watch(): void {
+  let last = "";
+
+  new MutationObserver(() => {
+    const card = document.querySelector<HTMLElement>("#card");
+    const status = document.querySelector("#status")?.textContent;
+
+    if (card === null || status === undefined) {
+      return;
+    }
+
+    const place = card.hidden ? "nowhere" : card.style.translate.replaceAll("px", "");
+    const sight = JSON.stringify({ card: place, status });
+
+    if (sight !== last) {
+      last = sight;
+      console.debug(sight);
+    }
+  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+}
+
+const placed = ({ kind }: StoredChange): Array<[string, number]> => {
+  const fields =
+    kind.case === "created"
+      ? kind.value.fields
+      : kind.case === "fieldSet" && kind.value.field !== undefined
+        ? [kind.value.field]
+        : [];
+
+  return fields.flatMap(({ name, value }) =>
+    value.kind.case === "whole" ? [[name, value.kind.value / unit]] : [],
+  );
+};
+
+function storedPlace(entries: ReadonlyArray<Entry>): string {
+  const { x, y } = Object.fromEntries(entries.flatMap(({ changes }) => changes.flatMap(placed)));
+
+  return x === undefined || y === undefined ? "nowhere" : `${x} ${y}`;
+}
+
+function wordsOfClient(bytes: Uint8Array): string {
+  const message = decodeClientMessage(bytes);
+
+  if (!message.ok) {
+    return `unreadable: ${message.refusal.reason}`;
+  }
+
+  const { kind } = message.value;
+
+  switch (kind.case) {
+    case "hello":
+      return `hello from "${kind.value.clientId}" at ${kind.value.position}`;
+    case "edit":
+      return `edit ${kind.value.clientId}${kind.value.number}`;
+    default:
+      return kind.case;
+  }
+}
+
+function wordsOfServer(bytes: Uint8Array): string {
+  const message = decodeServerMessage(bytes);
+
+  return message.ok ? wordsOf(message.value).join(", ") : `unreadable: ${message.refusal.reason}`;
+}
+
+function describeStored(lab: Lab): Array<string> {
+  try {
+    return storedIn(lab).map(
+      (entry, index) =>
+        `${index + 1}  ${entry.clientId}${entry.editNumber}  ${JSON.stringify(Object.fromEntries(entry.changes.flatMap(placed)))}`,
+    );
+  } catch (error) {
+    return [`the file cannot be read: ${String(error)}`];
+  }
+}
+
+/** Real tabs with a real server and a real file. A failure keeps what all three had. */
+export async function withPeople(name: string, play: (scene: Scene) => Promise<void>) {
+  const lab = await newLab();
+  const browser = await chromium.launch();
+
+  later(() => browser.close());
+
+  const context = await browser.newContext({ viewport: { width: 640, height: 400 } });
+  const started = performance.now();
+  const pages = new Map<string, Page>();
+  const seen: Array<string> = [];
+  const wire: Array<string> = [];
+  const lookers = new Set<() => void>();
+  const sights = new Map<string, Sight>();
+  let lie: string | undefined;
+
+  const note = (list: Array<string>, line: string) => {
+    list.push(`${String(Math.round(performance.now() - started)).padStart(6)} ms  ${line}`);
+  };
+
+  function look(who: string, sight: Sight): void {
+    sights.set(who, sight);
+    note(seen, `${who} sees the card at ${sight.card}, "${sight.status}"`);
+
+    if (sight.status.startsWith("Saved")) {
+      const stored = storedPlace(storedIn(lab));
+
+      if (stored !== sight.card) {
+        lie ??= `${who} saw "Saved" with the card at ${sight.card}, but the file has it at ${stored}`;
+        note(seen, `TOO EARLY: ${lie}`);
+      }
+    }
+
+    for (const looker of lookers) {
+      looker();
+    }
+  }
+
+  function sees(who: string, wanted: Partial<Sight>): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const end = (how: () => void) => {
+        clearTimeout(timer);
+        lookers.delete(looker);
+        how();
+      };
+
+      const looker = () => {
+        const { card, status } = sights.get(who) ?? { card: "nowhere", status: "nothing" };
+
+        if (lie !== undefined) {
+          const problem = lie;
+
+          end(() => {
+            reject(new Error(problem));
+          });
+        } else if ((wanted.card ?? card) === card && (wanted.status ?? status) === status) {
+          end(resolve);
+        }
+      };
+
+      const timer = setTimeout(() => {
+        end(() => {
+          reject(
+            new Error(
+              `${who} waited for ${JSON.stringify(wanted)}, but saw ${JSON.stringify(sights.get(who))}`,
+            ),
+          );
+        });
+      }, deadlineMs);
+
+      lookers.add(looker);
+      looker();
+    });
+  }
+
+  async function opensTab(who: string): Promise<Person> {
+    const page = await context.newPage();
+
+    pages.set(who, page);
+    page.on("console", (message) => {
+      if (message.type() === "debug") {
+        look(who, parse(Sight, JSON.parse(message.text())));
+      } else {
+        note(seen, `${who} has a ${message.type()} in the console: ${message.text()}`);
+      }
+    });
+    page.on("pageerror", (error) => {
+      note(seen, `${who} has an error in the page: ${error.message}`);
+    });
+    page.on("websocket", (socket) => {
+      note(wire, `${who} connects`);
+      socket.on("framesent", ({ payload }) => {
+        note(wire, `${who} -> ${wordsOfClient(new Uint8Array(Buffer.from(payload)))}`);
+      });
+      socket.on("framereceived", ({ payload }) => {
+        note(wire, `${who} <- ${wordsOfServer(new Uint8Array(Buffer.from(payload)))}`);
+      });
+      socket.on("close", () => {
+        note(wire, `${who} is cut off`);
+      });
+    });
+    await page.addInitScript(watch);
+    await page.goto(`http://127.0.0.1:${lab.port}/`);
+
+    return {
+      sees: (wanted) => sees(who, wanted),
+      drags: async (right, down) => {
+        const { x, y } = (await page.locator("#card").boundingBox()) ?? { x: 0, y: 0 };
+
+        await page.mouse.move(x + 20, y + 20);
+        await page.mouse.down();
+        await page.mouse.move(x + 20 + right, y + 20 + down, { steps: 5 });
+        await page.mouse.up();
+      },
+    };
+  }
+
+  async function keepEvidence(): Promise<string> {
+    const folder = join(evidence, name.replaceAll(/[^a-z0-9]+/gu, "-"));
+
+    await rm(folder, { recursive: true, force: true });
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "seen.txt"), `${seen.join("\n")}\n`);
+    await writeFile(join(folder, "wire.txt"), `${wire.join("\n")}\n`);
+    await writeFile(join(folder, "stored.txt"), `${describeStored(lab).join("\n")}\n`);
+    await cp(lab.storage, join(folder, "storage"), { recursive: true });
+
+    for (const [who, page] of pages) {
+      await page.screenshot({ path: join(folder, `seen-by-${who}.png`), timeout: 5000 });
+    }
+
+    return folder;
+  }
+
+  try {
+    await lab.start();
+    await play({ lab, opensTab });
+  } catch (error) {
+    const problem = Error.isError(error) ? error.message : String(error);
+    const kept = await keepEvidence().catch((failure: unknown) => `nowhere: ${String(failure)}`);
+
+    throw new Error(`${problem}\nWhat the tabs saw, sent and stored is in ${kept}`, {
+      cause: error,
+    });
+  }
+}
