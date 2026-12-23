@@ -20,6 +20,7 @@ beforeEach(async () => {
       cp(join(source, path), join(root, path), { recursive: true }),
     ),
   );
+  await writeFile(join(root, "tools/browser.ts"), 'console.log("stand-in");');
   await mkdir(join(root, "node_modules"));
   await writeFile(join(root, "node_modules/.modules.yaml"), "");
 
@@ -69,6 +70,15 @@ test("names a tool with the wrong version", async () => {
 
   expect(code).toBe(1);
   expect(output).toContain('answered "blood 0.0.19 x", need "blood 0.0.20"');
+});
+
+test("names a browser that does not start", async () => {
+  await writeFile(join(root, "tools/browser.ts"), 'throw new Error("no browser");');
+
+  const { code, output } = await doctor();
+
+  expect(code).toBe(1);
+  expect(output).toContain("WRONG  chromium: it does not start. Run: pnpm run setup");
 });
 
 test("has its own exit code when it could not run", async () => {

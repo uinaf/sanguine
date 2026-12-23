@@ -68,6 +68,25 @@ function checkPackages(root: string): Finding {
     : { tag: "wrong", name: "npm packages", problem: "not installed", fix: "Run: pnpm install" };
 }
 
+async function checkBrowser(root: string): Promise<Finding> {
+  const name = "chromium";
+
+  try {
+    const { stdout } = await run(process.execPath, [join(root, "tools/browser.ts")], {
+      timeout: 30_000,
+    });
+
+    return { tag: "right", name, version: stdout.trim() };
+  } catch {
+    return {
+      tag: "wrong",
+      name,
+      problem: "it does not start",
+      fix: `${setupFix}. If that does not help on Linux, it misses system packages. Run: pnpm exec playwright install-deps chromium`,
+    };
+  }
+}
+
 async function checkLab(checkout: Checkout): Promise<Finding> {
   const name = "lab";
   const fix = "Run: pnpm run teardown";
@@ -98,6 +117,7 @@ await runMain(async () => {
     ...(
       await Promise.all(Object.values(tools).map((tool) => checkTool(checkout.root, tool)))
     ).flat(),
+    await checkBrowser(checkout.root),
     await checkLab(checkout),
   ];
 
