@@ -17,7 +17,7 @@ await runMain(async () => {
 
   await Promise.all(Object.values(tools).map((tool) => install(root, tool, platform)));
   await removeOldVersions(root, platform);
-  await installBrowser(root);
+  installBrowser(root);
   console.log("Setup is complete");
 
   return exit.ok;

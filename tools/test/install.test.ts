@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { number, object, parse } from "valibot";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
@@ -90,4 +91,28 @@ test("keeps the other programs when the download of a repair fails", async () =>
   archive = Buffer.from("damaged");
   await expect(install(root, tool, platform)).rejects.toThrow("has the wrong SHA-256");
   expect(await readFile(join(folder, "other"), "utf8")).toBe("still works");
+});
+
+test("says why Chromium could not be installed", async () => {
+  await mkdir(join(root, "node_modules/playwright"), { recursive: true });
+  await writeFile(
+    join(root, "node_modules/playwright/cli.js"),
+    'console.log("no space left on the disk"); process.exit(1);',
+  );
+
+  const module = pathToFileURL(join(import.meta.dirname, "../install.ts")).href;
+
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `import { installBrowser } from ${JSON.stringify(module)}; installBrowser(${JSON.stringify(root)});`,
+    ],
+    { encoding: "utf8" },
+  );
+
+  expect(status).toBe(1);
+  expect(stdout).toContain("no space left on the disk");
+  expect(stderr).toContain("could not install Chromium");
 });

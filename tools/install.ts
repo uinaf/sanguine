@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
@@ -108,15 +108,16 @@ export async function removeOldVersions(root: string, platform: Platform): Promi
   );
 }
 
-export async function installBrowser(root: string): Promise<void> {
+export function installBrowser(root: string): void {
   try {
-    await run(process.execPath, [
-      join(root, "node_modules/playwright/cli.js"),
-      "install",
-      "--only-shell",
-      "chromium",
-    ]);
+    execFileSync(
+      process.execPath,
+      [join(root, "node_modules/playwright/cli.js"), "install", "--only-shell", "chromium"],
+      { stdio: "inherit" },
+    );
   } catch (error) {
-    throw new CouldNotRun("could not install Chromium for the browser tests", { cause: error });
+    throw new CouldNotRun("could not install Chromium for the browser tests, see the lines above", {
+      cause: error,
+    });
   }
 }
