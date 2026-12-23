@@ -110,24 +110,26 @@ const printValue = ({ kind }: Value): string => {
     return "nothing";
   }
 
-  return kind.case === "unknown" ? "an unknown value" : show(kind.value);
+  return kind.case === "unknown" ? "an unknown value" : show(kind.value, 40);
 };
 
 const short = (text: string): string => (/^[\w-]{1,20}$/.test(text) ? text : show(text));
 
-const show = (value: Part): string => {
+const show = (value: Part, most = 240): string => {
   if (value === undefined || value === null) {
     return "nothing";
   }
 
   if (isBytes(value)) {
-    return cut(hexOf(value));
+    return cut(hexOf(value), most);
   }
 
-  return cut(JSON.stringify(value, (_, part: Part) => (isBytes(part) ? hexOf(part) : part)));
+  const text = JSON.stringify(value, (_, part: Part) => (isBytes(part) ? hexOf(part) : part));
+
+  return cut(text, most);
 };
 
 const hexOf = (bytes: Uint8Array): string => `bytes ${Buffer.from(bytes).toString("hex")}`;
 
-const cut = (text: string): string =>
-  text.length <= 240 ? text : `${text.slice(0, 60)}… (${text.length} characters)`;
+const cut = (text: string, most: number): string =>
+  text.length <= most ? text : `${text.slice(0, Math.ceil(most / 3))}… (${text.length} characters)`;

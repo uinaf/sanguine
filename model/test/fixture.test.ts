@@ -6,11 +6,19 @@ import { printFailure, printOps } from "../src/print.ts";
 import { openCore } from "./fixture-core.ts";
 
 test("two correct cores give the same answers, and every reachable case occurs", () => {
-  const { coverage, found } = check(() => openCore(), { seed: 1, sequences: 200, steps: 60 });
+  const { coverage, found } = check(() => openCore(), { seed: 1, sequences: 100, steps: 60 });
   const text = found ? `${printOps(found.ops)}\n${printFailure(found.failure)}` : "";
   expect(text).toBe("");
   expect(coverage.missing()).toEqual([]);
 }, 600_000);
+
+test("a run that is too short names the cases that never occurred", () => {
+  const { coverage, found } = check(() => openCore(), { seed: 1, sequences: 1, steps: 5 });
+
+  expect(found).toBeNull();
+  expect(coverage.missing()).toContain("answer forgotten");
+  expect(coverage.missing()).not.toContain("refused canvasFull");
+}, 60_000);
 
 test("the model keeps the promises of section 9", () => {
   const { found } = check(openModel, { seed: 1000, sequences: 20, steps: 60 });

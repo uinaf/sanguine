@@ -18,10 +18,15 @@ test.for([
   ["nothing_removes_field", "fields", 2],
   ["javascript_order", "id", 2],
   ["characters_not_bytes", "output.toStore", 2],
-  ["entry_limit_off_by_one", "output.toStore", 2],
-  ["size_before_changes", "reason", 3],
-  ["full_object_stays", "output", 3],
   ["unknown_kept", "output.toStore", 2],
 ] as const)("catches %s", { timeout: 120_000 }, ([wrong, where, longest]) => {
   expectCaught(wrong, where, longest);
+});
+
+test.for([
+  ["entry_limit_off_by_one", "output.toStore", 2],
+  ["size_before_changes", "reason", 3],
+  ["full_object_stays", "output", 3],
+] as const)("catches %s at the size limits", { timeout: 120_000 }, ([wrong, where, longest]) => {
+  expectCaught(wrong, where, longest, 0);
 });

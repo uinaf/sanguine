@@ -44,16 +44,16 @@ export const check = (open: OpenCore, { seed, sequences, steps }: Plan): Result 
     );
   };
 
-  for (const [name, ops] of Object.entries(fixedCases)) {
-    const found = run({ tag: "fixed", name }, ops);
+  for (let at = 0; at < sequences; at += 1) {
+    const found = run({ tag: "seed", seed: seed + at }, generate(seed + at, steps));
 
     if (found) {
       return { coverage, sequences: done, found };
     }
   }
 
-  for (let at = 0; at < sequences; at += 1) {
-    const found = run({ tag: "seed", seed: seed + at }, generate(seed + at, steps));
+  for (const [name, ops] of Object.entries(fixedCases)) {
+    const found = run({ tag: "fixed", name }, ops);
 
     if (found) {
       return { coverage, sequences: done, found };

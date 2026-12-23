@@ -69,7 +69,7 @@ const manyPages: ReadonlyArray<Op> = [1, 2, 3, 4, 5].flatMap((number) => [
   stored,
 ]);
 
-/** Sequences that the generator could miss. They run before the generated ones. */
+/** Sequences that the generator could miss. They are large, so they run last. */
 export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),

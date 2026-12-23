@@ -5,14 +5,20 @@ import { printFailure, printOps } from "../src/print.ts";
 import { openCore } from "./fixture-core.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
 
-const plan = { seed: 1, sequences: 60, steps: 60 };
-
-/** The unbroken fixture passes the same plan in fixture.test.ts, so a failure here is the plant. */
-export const expectCaught = (wrong: WrongAnswer, where: string, longest: number): void => {
-  const { found } = check(() => openCore(wrong), plan);
+/**
+ * The unbroken fixture passes these sequences in fixture.test.ts, so a failure here is the plant.
+ * With 0 generated sequences, only the fixed cases run.
+ */
+export const expectCaught = (
+  wrong: WrongAnswer,
+  where: string,
+  longest: number,
+  sequences = 60,
+): void => {
+  const { found } = check(() => openCore(wrong), { seed: 1, sequences, steps: 60 });
 
   if (!found) {
-    throw new Error(`${wrong} got through ${plan.sequences} sequences`);
+    throw new Error(`${wrong} got through ${sequences} sequences`);
   }
 
   const text = `${printOps(found.ops)}\n${printFailure(found.failure)}`;
