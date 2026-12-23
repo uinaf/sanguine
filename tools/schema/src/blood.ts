@@ -131,6 +131,8 @@ const readScalar = (field: Field): string => {
   }
 };
 
+const local = (name: string): string => `${name}_`;
+
 const readCase = (schema: Schema, message: Message, field: Field): string => {
   const { type, maxCount, oneof } = field;
   const lines: string[] = [];
@@ -140,7 +142,7 @@ const readCase = (schema: Schema, message: Message, field: Field): string => {
       oneof === undefined ? [field] : message.fields.filter((member) => member.oneof === oneof);
     lines.push(`seen = schema.wire.once(seen, ${maskOf(group)}, ${maskOf([field])}, start)?`);
   } else {
-    lines.push(`schema.wire.room(${field.name}.len(), ${maxCount}, start)?`);
+    lines.push(`schema.wire.room(${local(field.name)}.len(), ${maxCount}, start)?`);
   }
 
   if (type.kind === "message") {
@@ -153,10 +155,10 @@ const readCase = (schema: Schema, message: Message, field: Field): string => {
 
   lines.push(`let value = ${readScalar(field)}`);
 
-  if (maxCount !== undefined) lines.push(`${field.name}.push(move value)`);
-  else if (oneof !== undefined) lines.push(`${oneof} = .${pascal(field.name)}(move value)`);
-  else if (type.kind === "message") lines.push(`${field.name} = .Some(move value)`);
-  else lines.push(`${field.name} = move value`);
+  if (maxCount !== undefined) lines.push(`${local(field.name)}.push(move value)`);
+  else if (oneof !== undefined) lines.push(`${local(oneof)} = .${pascal(field.name)}(move value)`);
+  else if (type.kind === "message") lines.push(`${local(field.name)} = .Some(move value)`);
+  else lines.push(`${local(field.name)} = move value`);
 
   return `            ${keyOf(field)} => {\n${lines.map((line) => `                ${line}`).join("\n")}\n            }`;
 };
@@ -185,7 +187,7 @@ const declare = (message: Message, slot: Slot): string => {
   if (slot.kind === "oneof") {
     const { name } = slot.oneof;
 
-    return `    let ${name}: ${oneofName(message, name)} = .Unknown`;
+    return `    let ${local(name)}: ${oneofName(message, name)} = .Unknown`;
   }
 
   const { field } = slot;
@@ -194,7 +196,7 @@ const declare = (message: Message, slot: Slot): string => {
       ? `Option<${typeName(field.type)}>`
       : fieldTypeName(field);
 
-  return `    let ${field.name}: ${type} = ${initial(field)}`;
+  return `    let ${local(field.name)}: ${type} = ${initial(field)}`;
 };
 
 const readerOf = (schema: Schema, message: Message): string => {
@@ -210,7 +212,7 @@ const readerOf = (schema: Schema, message: Message): string => {
     ...(message.fields.some(({ maxCount }) => maxCount === undefined)
       ? ["    let seen: u32 = 0"]
       : []),
-    "    let unknown: Vec<u8> = []",
+    "    let unknown_: Vec<u8> = []",
     "    while r.at < end {",
     "        let start = r.at",
     "        let key = r.key(data, end)?",
@@ -218,20 +220,20 @@ const readerOf = (schema: Schema, message: Message): string => {
     ...message.fields.map((field) => readCase(schema, message, field)),
     "            _ => {",
     `                r.skip(data, key, ${maskOf(message.fields)}, start, end)?`,
-    "                unknown.push_bytes(data[start..r.at])",
+    "                unknown_.push_bytes(data[start..r.at])",
     "            }",
     "        }",
     "    }",
     ...message.fields.flatMap(({ name, countsFrom }) =>
       countsFrom === undefined
         ? []
-        : [`    schema.wire.counted(${countsFrom}, ${name}.len(), end)?`],
+        : [`    schema.wire.counted(${local(countsFrom)}, ${local(name)}.len(), end)?`],
     ),
     ...(scalars.length > 0 ? [`    schema.wire.all_seen(seen, ${maskOf(scalars)}, end)?`] : []),
     ...required.map(
-      ({ name }) => `    let .Some(${name}) = move ${name} else { fail schema.wire.missing(end) }`,
+      ({ name }) => `    let .Some(${local(name)}) = move ${local(name)} else { fail schema.wire.missing(end) }`,
     ),
-    `    ${message.name} { ${[...names, "unknown"].map((name) => `${name}: move ${name}`).join(", ")} }`,
+    `    ${message.name} { ${[...names, "unknown"].map((name) => `${name}: move ${local(name)}`).join(", ")} }`,
     "}\n",
   ].join("\n");
 };
@@ -242,20 +244,31 @@ const childOf = (
   key: number,
   value: string,
   where: string,
+  suffix: string,
 ): string[] => {
   const max = maxBytesOf(schema, name);
   const write = `write_${snake(name)}(${value}, mut w)?`;
 
   return [
-    "let before = w.used()",
+    `let before${suffix} = w.used()`,
     ...(max === undefined
       ? [write]
-      : [`let outer = w.narrow(${max}, ${where})`, write, "w.widen(move outer)"]),
-    `w.message(${key}, before)?`,
+      : [
+          `let outer${suffix} = w.narrow(${max}, ${where})`,
+          write,
+          `w.widen(move outer${suffix})`,
+        ]),
+    `w.message(${key}, before${suffix})?`,
   ];
 };
 
-const writeValue = (schema: Schema, message: Message, field: Field, value: string): string[] => {
+const writeValue = (
+  schema: Schema,
+  message: Message,
+  field: Field,
+  value: string,
+  suffix = "",
+): string[] => {
   const { type } = field;
   const key = keyOf(field);
   const where = `"${message.name}.${field.name}"`;
@@ -269,8 +282,8 @@ const writeValue = (schema: Schema, message: Message, field: Field, value: strin
       ];
     case "enum":
       return [
-        `let number = ${type.name}.to_number(${value}).to_u64()`,
-        `w.unsigned(${key}, number, ${type.min}, ${MAX_ENUM}, ${where})?`,
+        `let number${suffix} = ${type.name}.to_number(${value}).to_u64()`,
+        `w.unsigned(${key}, number${suffix}, ${type.min}, ${MAX_ENUM}, ${where})?`,
       ];
     case "signed":
       return [`w.signed(${key}, ${value}, ${where})?`];
@@ -278,7 +291,7 @@ const writeValue = (schema: Schema, message: Message, field: Field, value: strin
     case "bytes":
       return [`w.${type.kind}(${key}, ${value}, ${type.minBytes}, ${type.maxBytes}, ${where})?`];
     case "message":
-      return childOf(schema, type.name, key, value, where);
+      return childOf(schema, type.name, key, value, where, suffix);
   }
 };
 
@@ -348,19 +361,11 @@ const writeSlot = (schema: Schema, message: Message, slot: Slot): string[] => {
   }
 
   const present = isPresent(field, name);
-  const lines = writeValue(schema, message, field, name);
+  const lines = writeValue(schema, message, field, name, `_${field.name}`);
 
-  if (present !== undefined) return block(`if ${present}`, lines, "    ");
-
-  return lines.map((line) =>
-    `    ${line}`
-      .replace("let before", `let before_${field.name}`)
-      .replace(", before,", `, before_${field.name},`)
-      .replace("let outer", `let outer_${field.name}`)
-      .replace("move outer)", `move outer_${field.name})`)
-      .replace("let number", `let number_${field.name}`)
-      .replace(", number,", `, number_${field.name},`),
-  );
+  return present === undefined
+    ? lines.map((line) => `    ${line}`)
+    : block(`if ${present}`, lines, "    ");
 };
 
 const writerOf = (schema: Schema, message: Message): string =>
