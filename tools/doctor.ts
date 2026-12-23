@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+import { checkBrowser } from "./browser.ts";
 import { type Checkout, thisCheckout } from "./checkout.ts";
 import { exit, runMain } from "./exit.ts";
 import { askHealth, isRunning, labAddress, readRecord } from "./lab-process.ts";
@@ -66,25 +67,6 @@ function checkPackages(root: string): Finding {
   return existsSync(join(root, "node_modules/.modules.yaml"))
     ? { tag: "right", name: "npm packages", version: "installed" }
     : { tag: "wrong", name: "npm packages", problem: "not installed", fix: "Run: pnpm install" };
-}
-
-async function checkBrowser(root: string): Promise<Finding> {
-  const name = "chromium";
-
-  try {
-    const { stdout } = await run(process.execPath, [join(root, "tools/browser.ts")], {
-      timeout: 30_000,
-    });
-
-    return { tag: "right", name, version: stdout.trim() };
-  } catch {
-    return {
-      tag: "wrong",
-      name,
-      problem: "it does not start",
-      fix: `${setupFix}. If that does not help on Linux, it misses system packages. Run: pnpm exec playwright install-deps chromium`,
-    };
-  }
 }
 
 async function checkLab(checkout: Checkout): Promise<Finding> {
