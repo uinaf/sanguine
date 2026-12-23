@@ -1,0 +1,17 @@
+Break: An own saved edit leaves the screen before its entry shows
+Promise: same-canvas
+Rule: E9
+Test: packages/client/test/client.test.ts > an own saved card stays when the device is full while the tab loads again
+Message: before its entry loads again: expected { card: { x: +0 } } to deeply equal { card: { x: +0 }, mine: {} }
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -210,7 +210,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+       next = undefined;
+     }
+ 
+-    landed = landed.filter(({ position }) => position > shown.position);
++    landed = [];
+ 
+     try {
+       if (author !== "") {

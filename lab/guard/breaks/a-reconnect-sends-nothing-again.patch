@@ -6,7 +6,7 @@ Message: expected [ 'hello', 'edit 3' ] to deeply equal [ 'hello', 'edit 2', 'ed
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -295,7 +295,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -310,7 +310,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      show();
      await sendEdits(
        now,

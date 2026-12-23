@@ -6,7 +6,7 @@ Message: the connection to the silent server: expected 'open' to be 'closed'
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -255,7 +255,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -271,7 +271,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    async function waitFor(now: Connection, isWaiting: () => boolean): Promise<void> {
      await clock.sleep(patience.answerMs, now.over.signal);
  

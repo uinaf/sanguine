@@ -6,7 +6,7 @@ Message: expected [ 'kept 1 open', 'sent 1', 'kept 1 open' ] to deeply equal [ '
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -234,8 +234,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -250,8 +250,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        return;
      }
  

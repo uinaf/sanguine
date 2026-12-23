@@ -6,9 +6,9 @@ Message: expected [ { state: 'not sent' }, { state: 'not sent' } ] to deeply equ
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -270,7 +270,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-     ends.clear();
+@@ -284,7 +284,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
+   function endAll(): void {
      for (const { edit, state } of edits) {
 -      end(edit.number, { state: state === "open" ? "not sent" : "unknown" });
 +      end(edit.number, { state: "not sent" });
