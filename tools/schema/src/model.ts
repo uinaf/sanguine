@@ -23,6 +23,7 @@ export interface Field {
   readonly number: number;
   readonly type: FieldType;
   readonly maxCount: number | undefined;
+  readonly countsFrom: string | undefined;
   readonly oneof: string | undefined;
   readonly comment: string | undefined;
 }
@@ -79,7 +80,7 @@ const RESERVED_NAMES = new Set([
   "key",
 ]);
 
-type Limits = ReadonlyMap<string, number | boolean>;
+type Limits = ReadonlyMap<string, number | boolean | string>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -90,7 +91,7 @@ const readLimits = (
   option: string,
   allowed: readonly string[],
 ): Limits => {
-  const limits = new Map<string, number | boolean>();
+  const limits = new Map<string, number | boolean | string>();
 
   if (parsed === undefined || parsed === null) return limits;
   if (!Array.isArray(parsed)) return refuse(where, "has options that the parser could not read");
@@ -110,9 +111,10 @@ const readLimits = (
 
         if (
           typeof amount !== "boolean" &&
+          typeof amount !== "string" &&
           (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0)
         ) {
-          return refuse(where, `the limit ${limit} is not a whole number or true`);
+          return refuse(where, `the limit ${limit} is not a whole number, true or a name`);
         }
 
         limits.set(limit, amount);
@@ -126,19 +128,21 @@ const readLimits = (
 const numberLimit = (where: string, limits: Limits, name: string): number | undefined => {
   const value = limits.get(name);
 
-  return typeof value === "boolean" ? refuse(where, `${name} must be a number`) : value;
+  return value === undefined || typeof value === "number"
+    ? value
+    : refuse(where, `${name} must be a number`);
 };
 
 const flagLimit = (where: string, limits: Limits, name: string): boolean => {
   const value = limits.get(name);
 
-  return typeof value === "number"
-    ? refuse(where, `${name} must be true or false`)
-    : value === true;
+  return value === undefined || typeof value === "boolean"
+    ? value === true
+    : refuse(where, `${name} must be true or false`);
 };
 
 const scalarLimits = (type: string, repeated: boolean): readonly string[] => {
-  const count = repeated ? ["max_count"] : [];
+  const count = repeated ? ["max_count", "counts_from"] : [];
 
   if (type === "string" || type === "bytes") return ["min_bytes", "max_bytes", ...count];
   if (type === "uint32" || type === "uint64") return ["min", "max"];
@@ -220,7 +224,12 @@ const readField = (
   const limits = readLimits(where, field.parsedOptions, FIELD_OPTION, allowed);
   const type = readType(where, field, limits, names);
   const maxCount = numberLimit(where, limits, "max_count");
+  const countsFrom = limits.get("counts_from");
   const oneof = field.partOf?.name;
+
+  if (countsFrom !== undefined && typeof countsFrom !== "string") {
+    return refuse(where, "counts_from must be the name of a field");
+  }
 
   if (field.repeated) {
     if (type.kind !== "message" && type.kind !== "text" && type.kind !== "bytes") {
@@ -239,6 +248,7 @@ const readField = (
     number: field.id,
     type,
     maxCount,
+    countsFrom,
     oneof,
     comment: comment(field.comment),
   };
@@ -270,6 +280,16 @@ const readMessage = (
     .map((field) => readField(type.name, field, names))
     .toSorted((left, right) => left.number - right.number);
 
+  for (const { name, countsFrom } of fields) {
+    if (countsFrom === undefined) continue;
+
+    const base = fields.find((field) => field.name === countsFrom);
+
+    if (base?.type.kind !== "unsigned" || base.maxCount !== undefined || base.oneof !== undefined) {
+      return refuse(`${type.name}.${name}`, `counts_from ${countsFrom} is not a number field`);
+    }
+  }
+
   return {
     name: type.name,
     comment: comment(type.comment),
@@ -300,6 +320,10 @@ const readEnum = (type: protobuf.Enum): Enum => {
       comment: comment(type.comments[name]),
     };
   });
+
+  if (values.some(({ number }, index) => number !== index)) {
+    return refuse(type.name, "numbers its values from 0 without gaps");
+  }
 
   if (values.find(({ number }) => number === 0)?.name !== "unspecified") {
     return refuse(type.name, `needs ${prefix}UNSPECIFIED = 0`);
