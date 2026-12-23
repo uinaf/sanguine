@@ -2,7 +2,8 @@ Break: The shown copy has entries that are not stored
 Promise: a-guess-stays-a-guess
 Rule: R1, SPEC 2
 Test: packages/core/test/copies.test.ts > a preview shows open edits and changes nothing that lasts
-Message: to deeply equal { card: { a: null, b: 1 } }
+Expected: "b": 1,
+Got: "b": 3,
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
