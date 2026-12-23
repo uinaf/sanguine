@@ -1,0 +1,18 @@
+Break: The client sends an edit before the device marks it as sent
+Promise: every-edit-ends
+Rule: E2
+Test: packages/client/test/client.test.ts > an edit shows at once, and the device marks it as sent before it is sent
+Message: expected [ 'kept 1 open', 'kept 1 open'
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -202,8 +202,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+       return;
+     }
+ 
++    void keep();
+     edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));
+-    await keep();
+ 
+     if (connection !== now) {
+       return;

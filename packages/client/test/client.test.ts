@@ -313,7 +313,7 @@ test("a server that does not answer is left, and the edit is never called refuse
   expect(server.isClosed).toBe(false);
   clock.pass(1);
   await settle();
-  expect(server.isClosed).toBe(true);
+  expect(server.isClosed, "the client leaves the silent server").toBe(true);
   expect(client.edit(1)).toEqual({ state: "sent" });
   clock.pass(patience.longestPauseMs);
 
@@ -413,7 +413,7 @@ test("an edit that traps the core is not taken, and the tab goes on with a new c
   await expect(client.change([set("card", "x", 64)])).rejects.toThrow("does not take the edit");
   isPoison = false;
   expect(server.said).toHaveLength(2);
-  expect(server.isClosed).toBe(true);
+  expect(server.isClosed, "the tab connects again").toBe(true);
   clock.pass(patience.longestPauseMs);
 
   const again = await line(1);

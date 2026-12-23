@@ -1,0 +1,17 @@
+Break: The client waits forever for an answer
+Promise: every-edit-ends
+Rule: E8
+Test: packages/client/test/client.test.ts > a server that does not answer is left, and the edit is never called refused
+Message: the client leaves the silent server: expected false to be true
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -223,7 +223,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   async function waitFor(now: Connection, isWaiting: () => boolean): Promise<void> {
+     await clock.sleep(patience.answerMs, now.over.signal);
+ 
+-    if (connection === now && isWaiting()) {
++    if (connection === now && !isWaiting()) {
+       now.socket?.close();
+       hangUp(now);
+     }

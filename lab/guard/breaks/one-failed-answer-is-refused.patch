@@ -1,0 +1,17 @@
+Break: The first failed answer refuses the edits
+Promise: every-edit-ends
+Rule: rules 1
+Test: packages/room/test/room.test.ts > an edit is refused only when every attempt failed, and hears the same again
+Message: to have a length of 1 but got 2
+
+--- a/packages/room/src/commit.ts
++++ b/packages/room/src/commit.ts
+@@ -66,7 +66,7 @@ export async function store(
+       case "failed":
+         tooLarge ||= answer.reason === "too_large";
+ 
+-        if (!isUnsure && attempt >= patience.attempts) {
++        if (!isUnsure && attempt >= 1) {
+           return { tag: "not stored", reason: answer.reason, tooLarge };
+         }
+ 
