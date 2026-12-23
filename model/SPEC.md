@@ -46,11 +46,13 @@ The core keeps two copies of the same shape, **decided** and **confirmed** (R1).
 
 The core also remembers one **open group**, or none (J1). While a group is open, its answers are held back.
 
-A new core has two empty copies and no open group.
+A client also has a third copy, **shown**: the confirmed copy with the client's open edits on top. It is a guess for the screen. Nothing in it ever reaches the other two copies, because only the server's decision settles a number. When no preview is in use, the shown copy is equal to the confirmed one.
+
+A new core has empty copies and no open group.
 
 ## 3. Inputs and outputs
 
-There are four inputs. Each one gives one output.
+There are five inputs. Each one gives one output.
 
 | Input | Carries |
 |---|---|
@@ -58,6 +60,7 @@ There are four inputs. Each one gives one output.
 | `decide` | A group of edits in order |
 | `stored` | Nothing |
 | `dropped` | What to tell the clients: `forget`, `unavailable` or `too_large` |
+| `preview` | A client's open edits in order |
 
 | Output part | Meaning |
 |---|---|
@@ -106,6 +109,21 @@ The host sends this when the batch is not stored, or when it stops being the own
 4. With `unavailable` or `too_large`, decide the same edits again in the same order, with one difference: step 4 of section 4 refuses with that reason and looks no further. The confirmed copy becomes equal to the decided one. The output has the answers.
 
 The host may use `unavailable` and `too_large` only when every attempt to store the batch answered `failed`. After `fenced` or `conflict` it uses `forget`, because the batch may be stored. **Chosen here:** the core gives these refusals itself, so that it can repeat them (E3).
+
+**When a batch is too large.** `dropped` with `too_large` refuses every new edit of the group, also a small one that did nothing wrong. So the host uses it only for a group of one edit. For a larger group, when every attempt answered `failed`, it sends `dropped` with `forget` and decides the same edits again in the same order, one edit per `decide`. Each of these is a new decision with a new batch id (J2), and each waits for its answer before the next one starts (J1). Then only the edit that is too large by itself is refused. R3 does the same after a trap. For `unavailable`, smaller groups do not help, and the host refuses the whole group.
+
+### `preview`
+
+A client uses this to show its open edits before the server has answered. A server never needs it. **Chosen here.**
+
+1. If a group is open, the fault is `batch_open`.
+2. The shown copy becomes equal to the confirmed one. The preview before this one is gone.
+3. Decide the edits in order on the shown copy (section 4). An edit that is refused changes no object, and the next edit continues. An edit that the confirmed copy already has as saved is not applied again, because of step 3 of section 4.
+4. The decided and the confirmed copy do not change. No group opens. The output is empty: a guess is not an answer.
+
+Every other input that gives no fault ends the preview. After `load`, the client sends `preview` again with the edits that are still open. A client never sends `decide`, `stored` or `dropped`.
+
+An edit that has no effect in the preview is still open. The client keeps it until the server answers (E5).
 
 ### Order of answers and entries
 
@@ -212,7 +230,7 @@ A client that hears `number_forgotten` or `number_reused` has learned nothing ab
 
 ## 8. Reading the state
 
-The host can ask for a full view of either copy. Reading changes nothing, and it is allowed while a group is open. The view has no choices in it, so two correct cores give equal views:
+The host can ask for a full view of the decided or the confirmed copy. Reading changes nothing, and it is allowed while a group is open. The view has no choices in it, so two correct cores give equal views:
 
 - the head
 - all objects in byte order of the id: id, type, and all fields in byte order of the name, each with value and writer
@@ -221,14 +239,18 @@ The host can ask for a full view of either copy. Reading changes nothing, and it
 
 Joining clients, snapshots and followers get only the confirmed copy (R1).
 
+A view of the shown copy has the objects and nothing else, in the same order. Its head, deleted ids and client records are guesses, so they cannot be read.
+
 ## 9. What must always be true
 
 These follow from the sections above. A test can check them without the model.
 
-- While no group is open, the two copies are equal.
+- While no group is open, the decided and the confirmed copy are equal.
 - While a group is open, the confirmed copy does not change.
 - The same inputs in the same order give the same outputs and the same views, on every host.
 - Load all entries from position 1 to the confirmed head into a new core. It then has the same head, objects and deleted ids as the confirmed copy. It has no refusals, and all its floors are 1. It has every saved number that the confirmed copy has.
+- `preview` changes nothing that lasts. Take any sequence of inputs, add `preview` steps anywhere, and compare. Every other step gives the same output, and the decided and confirmed views are the same after every step.
+- The shown copy depends only on the confirmed copy and the last `preview`. An older preview leaves no trace.
 - An edit is saved at most once.
 - An object id is created at most once.
 
@@ -261,6 +283,17 @@ These follow from the sections above. A test can check them without the model.
 | 1 | `decide`: A1/x is saved, then `stored` | A1 saved at 1 |
 | 2 | `decide`: A2/y with oldest open number 2 is saved, then `stored` | A2 saved at 2. The answer of A1 is forgotten |
 | 3 | `decide`: A1/x again, with oldest open number 1 | A1 refused `number_forgotten` |
+
+**A guess that turns out wrong.** This core runs in client A. `card` does not exist in its confirmed copy yet.
+
+| Step | Input | Output | Shown copy |
+|---|---|---|---|
+| 1 | `preview`: A1/x sets `card.x` = 64 | Nothing | No objects. The edit has no effect yet, and A1 is not settled |
+| 2 | `load`: entry 1, B1/y by bot creates `card` | Nothing | `card` without fields |
+| 3 | `preview`: A1/x again | Nothing | `card` with `x` = 64 |
+| 4 | `load`: entry 2, A1/x by ann set `card.x` to 64 | Nothing | `card` with `x` = 64, now confirmed |
+
+With `decide` in place of `preview`, step 1 would settle A1 as refused with `object_missing`, and step 3 would only repeat that refusal.
 
 ## 11. Not part of this version
 
