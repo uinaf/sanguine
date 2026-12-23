@@ -10,7 +10,7 @@ export default defineConfig({
         cache: {
           input: [
             "parser/**",
-            "src/{parser,tree}.ts",
+            "src/{load,parser,tree}.ts",
             { pattern: "tools/{checkout,exit,pinned,toolchain}.ts", base: "workspace" },
           ],
           output: ["dist/**"],
@@ -22,8 +22,16 @@ export default defineConfig({
         cache: false,
         dependsOn: setup,
       },
+      search: {
+        command: "node search/main.ts",
+        cache: false,
+        dependsOn: ["build"],
+      },
       verify: {
-        command: "node src/main.ts ../../blood",
+        command: [
+          "node src/main.ts --host ../../blood/wasm --host ../../blood/schema-check ../../blood",
+          "node search/main.ts --seed 301710 --count 160",
+        ],
         cache: false,
         dependsOn: ["build"],
       },

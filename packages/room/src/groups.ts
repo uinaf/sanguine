@@ -1,6 +1,6 @@
-import { type Change, maxBytes, type Proposal } from "@sanguine.build/proto/v1";
+import { itemsInEdit, maxBytes, maxItems, type Proposal } from "@sanguine.build/proto/v1";
 
-const limits = { proposals: 256, items: 100_000, bytes: maxBytes.coreInput };
+const limits = { proposals: 256, items: maxItems.coreInput, bytes: maxBytes.coreInput };
 const maxEntries = 10_000;
 const maxEntriesBytes = 4 * 1024 * 1024;
 
@@ -8,21 +8,12 @@ const proposalBytes = 256;
 
 export type Waiting = { proposal: Proposal; bytes: number };
 
-const itemsInChange = ({ kind }: Change): number =>
-  1 + (kind.case === "create" ? kind.value.fields.length : 0);
-
-const itemsIn = ({ edit }: Proposal): number =>
-  1 + edit.changes.reduce((sum, change) => sum + itemsInChange(change), 0);
-
-/** An edit that does not fit alone would stop the core each time that its client sends it. */
-export const fitsAlone = (proposal: Proposal): boolean => itemsIn(proposal) <= limits.items;
-
 /** Takes the edits of the next group out of the list, in order and at least one. */
 export function takeGroup(waiting: Array<Waiting>): Array<Proposal> {
   let [count, items, bytes] = [0, 0, 0];
 
   for (const next of waiting) {
-    items += itemsIn(next.proposal);
+    items += 1 + itemsInEdit(next.proposal.edit);
     bytes += next.bytes + proposalBytes;
 
     const isFull = count === limits.proposals || items > limits.items || bytes > limits.bytes;

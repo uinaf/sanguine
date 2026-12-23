@@ -1,14 +1,14 @@
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, remove } from "../../core/test/words.ts";
-import { fitsAlone, inPieces, takeGroup } from "../src/groups.ts";
+import { inPieces, takeGroup } from "../src/groups.ts";
 
 const small = (index: number) => ({
   proposal: edit(`A${index + 1}/x`, "ann", [remove("none")]),
   bytes: 60,
 });
 
-const wide = Object.fromEntries(Array.from({ length: 4000 }, (_, index) => [`f${index}`, 1]));
+const wide = Object.fromEntries(Array.from({ length: 1015 }, (_, index) => [`f${index}`, 1]));
 
 test("a group has at most 256 edits, in order", () => {
   const waiting = Array.from({ length: 300 }, (_, index) => small(index));
@@ -21,20 +21,16 @@ test("a group has at most 256 edits, in order", () => {
   expect(takeGroup(waiting)).toEqual([]);
 });
 
-test("a group has at most 100,000 changes and fields, but always one edit", () => {
-  const changes = Array.from({ length: 10 }, (_, index) => create(`o${index}`, wide));
+test("a group has at most 100,000 items, but always one edit", () => {
+  const changes = Array.from({ length: 4 }, (_, index) => create(`o${index}`, wide));
 
-  const waiting = [1, 2, 3].map((number) => ({
-    proposal: edit(`A${number}/x`, "ann", changes),
+  const waiting = Array.from({ length: 30 }, (_, index) => ({
+    proposal: edit(`A${index + 1}/x`, "ann", changes),
     bytes: 1000,
   }));
 
-  const [first] = waiting;
-
-  expect(takeGroup(waiting)).toHaveLength(2);
-  expect(takeGroup(waiting)).toHaveLength(1);
-  expect(first && fitsAlone(first.proposal)).toBe(true);
-  expect(fitsAlone(edit("A1/x", "ann", [...changes, ...changes, ...changes]))).toBe(false);
+  expect(takeGroup(waiting)).toHaveLength(24);
+  expect(takeGroup(waiting)).toHaveLength(6);
 });
 
 test("a group fits in one message for the core", () => {

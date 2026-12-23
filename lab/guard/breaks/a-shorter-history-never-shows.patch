@@ -1,0 +1,17 @@
+Break: After a restore, a tab waits for as many entries as before
+Promise: same-canvas
+Rule: E11, E12
+Test: packages/client/test/client.test.ts > a shorter history takes the place of the picture, also after a gap
+Message: expected { card: { x: +0 }, other: {} } to deeply equal { card: { x: +0 } }
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -440,7 +440,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   async function startOver(): Promise<void> {
+     const last = connection;
+ 
+-    next = { core: await openCore(), position: 0, goal: next?.goal ?? shown.position };
++    next = { core: await openCore(), position: 0, goal: shown.position };
+     last?.socket?.close();
+ 
+     if (last !== undefined) {

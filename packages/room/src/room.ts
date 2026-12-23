@@ -1,6 +1,7 @@
 import { ask, type Core } from "@sanguine.build/core";
 import type { Claim, Journal } from "@sanguine.build/journal";
 import {
+  type Answer,
   type ClientMessage,
   type CoreOutputKind,
   decodeClientMessage,
@@ -15,7 +16,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import { type BatchState, type Clock, store } from "./commit.ts";
-import { fitsAlone, inPieces, takeGroup, type Waiting } from "./groups.ts";
+import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { blame, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./commit.ts";
@@ -64,6 +65,8 @@ type Connection = { peer: Peer; state: "hello" | "joining" | "live" | "offline";
 class Broken extends Error {
   override readonly name = "Broken";
 }
+
+const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
 
 /** Claims first and reads second (O1). */
 export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {
@@ -145,23 +148,42 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     end(undefined);
   }
 
-  function release({ answers, toSend }: Released): void {
-    if (toSend !== undefined) {
-      log.push(...toSend.entries);
+  function sendEntries(connection: Connection, after: number, upTo: number): void {
+    for (const value of inPieces(after, log.slice(after, upTo))) {
+      send(connection, { case: "entries", value });
+    }
+  }
+
+  function tell(connection: Connection, answers: ReadonlyArray<Answer>, before: number): void {
+    const mine = answers.filter(({ clientId }) => clientId === connection.client);
+    let sent = before;
+    let decided = before;
+
+    for (const value of answers) {
+      if (value.outcome.case === "saved") {
+        decided = Math.max(decided, value.outcome.value.position);
+      } else if (mine.includes(value)) {
+        sendEntries(connection, sent, decided);
+        sent = decided;
+        send(connection, { case: "answer", value });
+      }
     }
 
-    const pieces = toSend === undefined ? [] : [...inPieces(toSend.after, toSend.entries)];
-    const live = [...connections].filter((connection) => connection.state === "live");
+    sendEntries(connection, sent, log.length);
 
-    for (const connection of live) {
-      for (const value of pieces) {
-        send(connection, { case: "entries", value });
-      }
+    for (const value of mine.filter(isSaved)) {
+      send(connection, { case: "answer", value });
+    }
+  }
 
-      for (const value of answers) {
-        if (value.clientId === connection.client) {
-          send(connection, { case: "answer", value });
-        }
+  function release({ answers, toSend }: Released): void {
+    const before = log.length;
+
+    log.push(...(toSend?.entries ?? []));
+
+    for (const connection of connections) {
+      if (connection.state === "live") {
+        tell(connection, answers, before);
       }
     }
   }
@@ -299,9 +321,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       },
     });
 
-    for (const value of inPieces(after, log.slice(after))) {
-      send(connection, { case: "entries", value });
-    }
+    sendEntries(connection, after, log.length);
   }
 
   function take(connection: Connection, { kind, oldestOpenEdit }: ClientMessage, bytes: number) {
@@ -323,11 +343,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         const outcome = { case: "refused", value: { reason: RefusalReason.trapped } } as const;
 
         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
-      } else if (fitsAlone(proposal)) {
+      } else {
         waiting.push({ proposal, bytes: traps.alone.has(nameOf(kind.value)) ? Infinity : bytes });
         void decideAll();
-      } else {
-        drop(connection);
       }
     } else if (kind.case !== "drag") {
       drop(connection);

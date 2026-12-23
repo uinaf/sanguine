@@ -1,6 +1,6 @@
 Break: The decided copy has the guesses of a preview
 Promise: a-guess-stays-a-guess
-Rule: SPEC 8
+Rule: SPEC 3
 Test: packages/core/test/copies.test.ts > a preview shows open edits and changes nothing that lasts
 Message: to deeply equal { Object (head, objects, ...) }
 

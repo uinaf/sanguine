@@ -2,6 +2,7 @@ import { defineConfig } from "vite-plus";
 
 const blood = "node ../tools/pinned.ts blood";
 const setup = ["sanguine-workspace#setup"];
+const wasm = "--emit cdylib --target wasm32-unknown-unknown";
 
 const input = [
   "**/*.blood",
@@ -18,7 +19,10 @@ export default defineConfig({
         dependsOn: setup,
       },
       build: {
-        command: `${blood} build wasm.open --emit cdylib --target wasm32-unknown-unknown -o dist/core.wasm`,
+        command: [
+          `${blood} build wasm.open ${wasm} -o dist/core.wasm`,
+          `${blood} build schemacheck.root ${wasm} -o dist/schemacheck.wasm`,
+        ],
         cache: { input, output: ["dist/**"] },
         dependsOn: ["check"],
       },

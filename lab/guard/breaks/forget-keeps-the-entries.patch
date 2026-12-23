@@ -1,5 +1,5 @@
 Break: `dropped` with `forget` keeps the entries of the group
-Promise: every-edit-ends
+Promise: saved-stays-saved
 Rule: SPEC 3
 Test: packages/core/test/examples.test.ts > a refusal that depended on an entry that was dropped and forgotten
 Message: to match object

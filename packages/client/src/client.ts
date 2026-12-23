@@ -105,23 +105,47 @@ type Connection = {
   over: AbortController;
 };
 
+type Copy = { core: Core; position: number };
+
+type NextCopy = Copy & { goal: number };
+
 const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
   one.length === other.length && one.every((byte, index) => byte === other[index]);
+
+function readShown(core: Core): Array<CanvasObject> {
+  const found: Array<CanvasObject> = [];
+
+  for (let page = 0; ; page += 1) {
+    const output = ask(core, { case: "read", value: { copy: StateCopy.shown, page } });
+
+    if (output.case !== "shown") {
+      throw new Broken(`the core does not show its objects: ${output.case}`);
+    }
+
+    found.push(...output.value.objects);
+
+    if (!output.value.more) {
+      return found;
+    }
+  }
+}
 
 /** A mistake in `onChange` stays outside: it never ends the connection. */
 export async function openClient(tab: Tab, onChange: () => void): Promise<Client> {
   const { openCore, device, clock, connect, digest, random, report } = tab;
   const kept = await device.load();
   const ends = new Map<number, EditEnd>();
+  const unrecordedEnds = new Map<number, EditEnd>();
   const stopped = new AbortController();
 
-  let core = await openCore();
-  let position = 0;
+  let shown: Copy = { core: await openCore(), position: 0 };
+  let next: NextCopy | undefined;
   let author = "";
   let clientId = kept?.clientId ?? "";
   let historyId = kept?.historyId ?? "";
   let nextNumber = kept?.nextNumber ?? 1;
   let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
+  let recorded = edits;
   let objects: ReadonlyArray<CanvasObject> = [];
   let connection: Connection | undefined;
   let turns: Promise<void> = Promise.resolve();
@@ -141,12 +165,22 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     queueMicrotask(onChange);
   };
 
-  const keep = () => device.keep({ clientId, historyId, nextNumber, edits });
+  async function keep(): Promise<void> {
+    await device.keep({ clientId, historyId, nextNumber, edits });
+    recorded = edits;
+
+    for (const [number, how] of unrecordedEnds) {
+      ends.set(number, how);
+    }
+
+    unrecordedEnds.clear();
+    announce();
+  }
 
   const oldestOpenEdit = (): number =>
     edits.find(({ state }) => state !== "saved")?.edit.number ?? nextNumber;
 
-  function preview(list: ReadonlyArray<OpenEdit>): void {
+  function preview(core: Core, list: ReadonlyArray<OpenEdit>): void {
     const proposals = list.map(({ edit }) => ({
       author: { id: author },
       oldestOpenEdit: 1,
@@ -160,30 +194,28 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
   }
 
-  function readShown(): Array<CanvasObject> {
-    const shown: Array<CanvasObject> = [];
-
-    for (let page = 0; ; page += 1) {
-      const output = ask(core, { case: "read", value: { copy: StateCopy.shown, page } });
-
-      if (output.case !== "shown") {
-        throw new Broken(`the core does not show its objects: ${output.case}`);
-      }
-
-      shown.push(...output.value.objects);
-
-      if (!output.value.more) {
-        return shown;
-      }
-    }
-  }
-
   function show(): void {
-    if (author !== "") {
-      preview(edits);
+    if (
+      next !== undefined &&
+      connection?.state === "live" &&
+      next.position >= Math.max(next.goal, connection.newest)
+    ) {
+      shown = next;
+      next = undefined;
     }
 
-    objects = readShown();
+    try {
+      if (author !== "") {
+        preview(shown.core, recorded);
+      }
+
+      objects = readShown(shown.core);
+    } catch (error) {
+      if (next === undefined) {
+        throw error;
+      }
+    }
+
     announce();
   }
 
@@ -230,13 +262,11 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   function end(number: number, how: EditEnd): void {
-    ends.set(number, how);
+    unrecordedEnds.set(number, how);
     edits = edits.filter(({ edit }) => edit.number !== number);
   }
 
-  async function startAgain(): Promise<void> {
-    core = await openCore();
-    position = 0;
+  function endAll(): void {
     ends.clear();
 
     for (const { edit, state } of edits) {
@@ -245,13 +275,16 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   async function welcome(now: Connection, value: Welcome): Promise<void> {
-    const isOther =
-      (clientId !== "" && clientId !== value.clientId) ||
-      (historyId !== "" && historyId !== value.historyId);
+    const isOtherClient = clientId !== "" && clientId !== value.clientId;
+    const isOtherHistory = historyId !== "" && historyId !== value.historyId;
 
-    if (isOther) {
-      await startAgain();
-      nextNumber = clientId === value.clientId ? nextNumber : 1;
+    if (isOtherHistory) {
+      next = { core: await openCore(), position: 0, goal: 0 };
+    }
+
+    if (isOtherClient || isOtherHistory) {
+      endAll();
+      nextNumber = isOtherClient ? 1 : nextNumber;
     }
 
     ({ clientId, historyId } = value);
@@ -267,11 +300,13 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   async function loadEntries({ after, entries }: Entries): Promise<void> {
-    if (after !== position) {
-      throw new Broken(`the next entries follow ${after}, and this tab has ${position}`);
+    const copy = next ?? shown;
+
+    if (after !== copy.position) {
+      throw new Broken(`the next entries follow ${after}, and this tab has ${copy.position}`);
     }
 
-    const output = ask(core, { case: "load", value: { after, entries } });
+    const output = ask(copy.core, { case: "load", value: { after, entries } });
 
     if (output.case !== "done") {
       throw new Broken(`the core does not take the entries after ${after}`);
@@ -290,7 +325,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       }
     }
 
-    position += entries.length;
+    copy.position += entries.length;
     await keep();
     show();
   }
@@ -314,17 +349,20 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     show();
   }
 
-  async function add(number: number, next: ReadonlyArray<OpenEdit>): Promise<void> {
+  async function add(number: number, more: ReadonlyArray<OpenEdit>): Promise<void> {
     const before = edits;
 
     try {
-      preview(next);
+      preview(shown.core, more);
     } catch (error) {
-      await startOver();
+      if (next === undefined && Error.isError(error) && error.name === "CoreTrapped") {
+        await startOver();
+      }
+
       throw new Broken("the core does not take the edit", { cause: error });
     }
 
-    edits = next;
+    edits = more;
     nextNumber = number + 1;
     ends.delete(number);
 
@@ -402,8 +440,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   async function startOver(): Promise<void> {
     const last = connection;
 
-    core = await openCore();
-    position = 0;
+    next = { core: await openCore(), position: 0, goal: next?.goal ?? shown.position };
     last?.socket?.close();
 
     if (last !== undefined) {
@@ -444,6 +481,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       opened: () => {
         void inTurn(async () => {
           if (connection === now) {
+            const { position } = next ?? shown;
             const history = position === 0 ? "" : historyId;
 
             send({ case: "hello", value: { protocol, clientId, historyId: history, position } });
@@ -468,18 +506,20 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       return "offline";
     }
 
-    return connection.state === "live" && position >= connection.newest ? "live" : "hello";
+    return connection.state === "live" && next === undefined && shown.position >= connection.newest
+      ? "live"
+      : "hello";
   }
 
   return {
     picture: () => ({
       connection: connectionState(),
       objects,
-      open: edits.map(({ edit, state }) => ({ number: edit.number, state })),
+      open: recorded.map(({ edit, state }) => ({ number: edit.number, state })),
     }),
     edit: (number) =>
       ends.get(number) ??
-      edits.filter(({ edit }) => edit.number === number).map(({ state }) => ({ state }))[0],
+      recorded.filter(({ edit }) => edit.number === number).map(({ state }) => ({ state }))[0],
     change: (changes) =>
       inTurn(async () => {
         if (author === "") {
@@ -494,9 +534,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
         const number = nextNumber;
         const edit = { clientId, number, digest: await digest(content.bytes), changes };
-        const next: ReadonlyArray<OpenEdit> = [...edits, { edit, state: "open" }];
 
-        await add(number, next);
+        await add(number, [...edits, { edit, state: "open" }]);
         await sendNew(number);
 
         return number;

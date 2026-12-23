@@ -1,0 +1,13 @@
+// right: 3
+namespace example
+
+pub fn case() -> u64 {
+    let n: u64 = 0
+    let v: Vec<u64> = [1, 2]
+    loop {
+        if n == 3 { return n }
+        n += 1
+        for x in v { if x == 2 { break x } } else { 0 }
+    }
+    n
+}

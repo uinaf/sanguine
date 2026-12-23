@@ -16,7 +16,7 @@ export default defineConfig({
       test: {
         command: "vp test run",
         cache: false,
-        dependsOn: ["@sanguine.build/blood#build"],
+        dependsOn: ["@sanguine.build/blood#build", "@sanguine.build/blood-lint#build"],
       },
       licenses: { command: "node tools/licenses.ts", cache: false },
       workflows: {
@@ -39,11 +39,11 @@ export default defineConfig({
     exclude: ignoredByGit,
     passWithNoTests: false,
   },
-  fmt: { ignorePatterns: [...ignoredByGit, "docs/rules.md", "pnpm-lock.yaml"] },
+  fmt: { ignorePatterns: [...ignoredByGit, "docs/rules.md", "pnpm-lock.yaml", "proto/gen/**"] },
   lint: {
     extends: [uinaf],
     env,
-    ignorePatterns: [...ignorePatterns, ...ignoredByGit],
+    ignorePatterns: [...ignorePatterns, ...ignoredByGit, "proto/gen/**"],
     options: { ...options, typeCheck: true },
     overrides: [{ files: ["lab/**", "tools/**"], rules: { "no-console": "off" } }],
   },
