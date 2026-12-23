@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.cache/
+.sanguine/
+.blood/
+.vite/
+.worktrees/
+.claude/worktrees/
+*.log
+.DS_Store
