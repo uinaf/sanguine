@@ -25,10 +25,12 @@ import type {
   CoreOutputKind,
   Entry,
   Proposal,
+  Read,
   SettledNumber,
   View,
 } from "./messages.ts";
 import type { Core } from "./core.ts";
+import { cutPages, partsOf, viewOfPart } from "./pages.ts";
 import { hasUnknownKind, hasUnknownPart } from "./unknown.ts";
 import { byBytes, same } from "./values.ts";
 
@@ -56,6 +58,8 @@ export interface State {
   readonly confirmed: Copy;
   readonly shown: Copy;
   readonly open: Group | null;
+  /** The page that may be read next. Null when no reading goes on. */
+  readonly nextPage: { readonly copy: StateCopy; readonly page: number } | null;
 }
 
 export interface Step {
@@ -68,6 +72,7 @@ const settledOn = (copy: Copy): State => ({
   confirmed: copy,
   shown: copy,
   open: null,
+  nextPage: null,
 });
 
 export const newState: State = settledOn({ head: 0, document: emptyDocument, clients: new Map() });
@@ -79,7 +84,15 @@ const release = (answers: readonly Answer[]): CoreOutputKind => ({
   value: { answers },
 });
 
-export const step = (state: State, { kind: input }: CoreInput): Step => {
+export const step = (state: State, input: CoreInput | null): Step => {
+  if (input?.kind.case === "read") return readPage(state, input.kind.value);
+  const next = input
+    ? change(state, input)
+    : { state, output: { case: "fault", value: Fault.unreadable } as const };
+  return { state: { ...next.state, nextPage: null }, output: next.output };
+};
+
+const change = (state: State, { kind: input }: CoreInput): Step => {
   const { open, confirmed, decided } = state;
   const fault = (value: Fault): Step => ({ state, output: { case: "fault", value } });
 
@@ -101,6 +114,7 @@ export const step = (state: State, { kind: input }: CoreInput): Step => {
           confirmed,
           shown: confirmed,
           open: { proposals, answers, entries },
+          nextPage: null,
         },
         output: { case: "toStore", value: { expectedHead: confirmed.head, entries } },
       };
@@ -129,7 +143,6 @@ export const step = (state: State, { kind: input }: CoreInput): Step => {
       return { state: { ...state, shown }, output: done };
     }
     case "read":
-      return { state, output: read(state, input.value.copy) };
     case "unknown":
       return fault(Fault.unreadable);
   }
@@ -273,17 +286,40 @@ const withClient = (copy: Copy, clientId: string, client: Client): Copy => ({
   clients: new Map(copy.clients).set(clientId, client),
 });
 
-const read = (state: State, copy: StateCopy): CoreOutputKind => {
-  if (copy === StateCopy.confirmed) return { case: "view", value: viewCopy(state.confirmed) };
-  if (copy === StateCopy.decided) return { case: "view", value: viewCopy(state.decided) };
-  if (copy === StateCopy.shown) {
-    return { case: "shown", value: { objects: viewObjects(state.shown.document) } };
-  }
-  return { case: "fault", value: Fault.unreadable };
+/** Small, so that views of a few objects already need several pages. */
+const pageSize = 4096;
+
+const readPage = (state: State, { copy, page }: Read): Step => {
+  const fault = (value: Fault): Step => ({
+    state: { ...state, nextPage: null },
+    output: { case: "fault", value },
+  });
+  const wanted = {
+    [StateCopy.confirmed]: state.confirmed,
+    [StateCopy.decided]: state.decided,
+    [StateCopy.shown]: state.shown,
+  }[copy];
+  if (!wanted) return fault(Fault.unreadable);
+
+  const { nextPage } = state;
+  const isNext = nextPage?.copy === copy && nextPage.page === page;
+  if (page !== 0 && !isNext) return fault(Fault.readInterrupted);
+
+  const isShown = copy === StateCopy.shown;
+  const view = viewCopy(wanted);
+  const parts = partsOf(isShown ? { ...view, deletedIds: [], clients: [] } : view);
+  const pages = cutPages(parts, pageSize);
+  const more = page + 1 < pages.length;
+  const { objects, deletedIds, clients } = viewOfPart(pages[page] ?? []);
+  return {
+    state: { ...state, nextPage: more ? { copy, page: page + 1 } : null },
+    output: isShown
+      ? { case: "shown", value: { objects, more } }
+      : { case: "view", value: { head: wanted.head, objects, deletedIds, clients, more } },
+  };
 };
 
-const viewCopy = (copy: Copy): View => ({
-  head: copy.head,
+const viewCopy = (copy: Copy): Pick<View, "objects" | "deletedIds" | "clients"> => ({
   objects: viewObjects(copy.document),
   deletedIds: [...copy.document.deleted].toSorted(byBytes),
   clients: [...copy.clients]
@@ -306,9 +342,7 @@ export const openModel = (): Model => {
   return {
     step: (bytes) => {
       const input = decodeCoreInput(bytes);
-      const result: Step = input.ok
-        ? step(state, input.value)
-        : { state, output: { case: "fault", value: Fault.unreadable } };
+      const result = step(state, input.ok ? input.value : null);
       state = result.state;
       return bytesOf(encodeCoreOutput({ kind: result.output }));
     },

@@ -25,6 +25,7 @@ export type {
   Entry,
   Field,
   Proposal,
+  Read,
   SettledNumber,
   StoredChange,
   StoredField,

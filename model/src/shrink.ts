@@ -110,6 +110,7 @@ const simplerOps = (op: Op): readonly Op[] => {
         ...(op.landed ? [{ ...op, landed: false }] : []),
       ];
     case "strange":
+    case "read":
       return [];
   }
 };

@@ -2,11 +2,11 @@ import { decodeCoreOutput, decodeEntry, encodeCoreInput, StateCopy } from "./mes
 import type {
   Answer,
   CanvasObject,
+  ClientRecord,
   CoreInputKind,
   CoreOutputKind,
   Entry,
   Fault,
-  View,
 } from "./messages.ts";
 
 /** Takes one encoded CoreInput and gives one encoded CoreOutput. */
@@ -82,14 +82,64 @@ const readEntries = (after: number, entries: readonly Uint8Array[]): Entries => 
   }),
 });
 
-export const readView = (core: Core, copy: "confirmed" | "decided"): View => {
-  const output = ask(core, encodeInput({ case: "read", value: { copy: StateCopy[copy] } }));
-  if (output.case === "view") return output.value;
-  throw new Error(`a read got the output ${output.case}`);
+export type CopyName = "confirmed" | "decided" | "shown";
+
+export interface Page {
+  readonly head: number | null;
+  readonly objects: readonly CanvasObject[];
+  readonly deletedIds: readonly string[];
+  readonly clients: readonly ClientRecord[];
+  readonly more: boolean;
+}
+
+export const readPage = (core: Core, copy: CopyName, page: number): Page | Fault => {
+  const output = ask(core, encodeInput({ case: "read", value: { copy: StateCopy[copy], page } }));
+  if (output.case === "fault") return output.value;
+  if (output.case === "shown" && copy === "shown") {
+    return { ...output.value, head: null, deletedIds: [], clients: [] };
+  }
+  if (output.case === "view" && copy !== "shown") return output.value;
+  throw new Error(`a read of the ${copy} copy got the output ${output.case}`);
 };
 
-export const readShown = (core: Core): readonly CanvasObject[] => {
-  const output = ask(core, encodeInput({ case: "read", value: { copy: StateCopy.shown } }));
-  if (output.case === "shown") return output.value.objects;
-  throw new Error(`a read got the output ${output.case}`);
+/** All pages of one reading, put together. */
+const readCopy = (core: Core, copy: CopyName): Omit<Page, "more"> => {
+  const objects: CanvasObject[] = [];
+  const deletedIds: string[] = [];
+  const clients: ClientRecord[] = [];
+  let head: number | null = null;
+
+  for (let number = 0; ; number += 1) {
+    const page = readPage(core, copy, number);
+    if (typeof page === "number") throw new Error(`page ${number} got the fault ${page}`);
+    if (number > 0 && page.head !== head) throw new Error("the head changed between two pages");
+    ({ head } = page);
+    const parts = [page.objects.length > 0, page.deletedIds.length > 0, page.clients.length > 0];
+    const isLate = [deletedIds.length + clients.length > 0, clients.length > 0, false];
+    if (parts.some((has, at) => has && isLate[at])) throw new Error("a page is out of order");
+    if (page.more && !parts.includes(true)) throw new Error("a page is empty and says more");
+    objects.push(...page.objects);
+    deletedIds.push(...page.deletedIds);
+    for (const client of page.clients) {
+      const last = clients.at(-1);
+      if (last?.clientId === client.clientId && last.floor === client.floor) {
+        clients.splice(-1, 1, { ...last, settled: [...last.settled, ...client.settled] });
+      } else clients.push(client);
+    }
+    if (!page.more) return { head, objects, deletedIds, clients };
+  }
 };
+
+export interface CopyView {
+  readonly head: number;
+  readonly objects: readonly CanvasObject[];
+  readonly deletedIds: readonly string[];
+  readonly clients: readonly ClientRecord[];
+}
+
+export const readView = (core: Core, copy: "confirmed" | "decided"): CopyView => {
+  const { head, ...rest } = readCopy(core, copy);
+  return { head: head ?? 0, ...rest };
+};
+
+export const readShown = (core: Core): readonly CanvasObject[] => readCopy(core, "shown").objects;

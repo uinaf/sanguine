@@ -6,7 +6,7 @@ import type { CanvasObject, Change, Create, Edit, Field, Proposal, Value } from 
 import { clientOf, openModel } from "./model.ts";
 import type { Model } from "./model.ts";
 import { Random } from "./random.ts";
-import { Run, strangeInputs } from "./run.ts";
+import { badTurns, Run, strangeInputs } from "./run.ts";
 import type { Op } from "./run.ts";
 import { nothing, textSize, valueOf } from "./values.ts";
 
@@ -114,6 +114,10 @@ class World {
   #chooseOp(): Op {
     const random = this.#random;
     if (random.chance(2)) return { tag: "strange", what: random.pick(strangeInputs) };
+    if (random.chance(4)) {
+      const copy = random.pick(["confirmed", "decided", "shown"] as const);
+      return { tag: "read", copy, turn: random.pick(badTurns) };
+    }
     if (this.#run.forgotten.length > 0 && random.chance(40)) return this.#restart();
 
     const isOpen = this.#run.open.length > 0;

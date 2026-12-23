@@ -1,9 +1,10 @@
 import { stopped } from "./compare.ts";
 import type { Failure } from "./compare.ts";
 import { encodeInput, quiet, readShown, readView, send } from "./core.ts";
-import type { Core, OpenCore } from "./core.ts";
+import type { Core, CopyView, OpenCore } from "./core.ts";
 import { maxSize, RefusalReason } from "./messages.ts";
-import type { CanvasObject, SettledNumber, View } from "./messages.ts";
+import { Fault } from "./messages.ts";
+import type { CanvasObject, SettledNumber } from "./messages.ts";
 import { entriesOf, Run } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
 import { same } from "./values.ts";
@@ -20,6 +21,7 @@ export const invariants = {
   lastPreview: "an older preview leaves no trace",
   savedOnce: "an edit is saved at most once",
   createdOnce: "an object id is created at most once",
+  pageOrder: "a page out of turn is refused",
   deletable: "deleting one object is never refused for its size",
 } as const;
 export type Invariant = (typeof invariants)[keyof typeof invariants];
@@ -32,6 +34,7 @@ interface Step {
 }
 
 interface Played {
+  readonly failure: Failure | null;
   readonly steps: readonly [Step, ...Step[]];
   readonly log: readonly Uint8Array[];
 }
@@ -41,6 +44,7 @@ export const checkInvariants = (open: OpenCore, ops: readonly Op[]): Failure | n
   try {
     const record = play(open, ops);
     return (
+      record.failure ??
       checkSteps(record.steps) ??
       checkLog(record) ??
       checkReload(open, record) ??
@@ -62,16 +66,29 @@ const play = (open: OpenCore, ops: readonly Op[]): Played => {
   const run = new Run<Core>(open);
   const steps: [Step, ...Step[]] = [{ op: 0, sent: null, seen: run.look(quiet) }];
   for (const [op, wanted] of ops.entries()) {
+    if (wanted.tag === "read") {
+      const { fault, seen } = run.readOutOfTurn(wanted.copy, wanted.turn);
+      const step: Step = { op, sent: null, seen };
+      if (fault !== Fault.readInterrupted) {
+        const failure = broken(step, invariants.pageOrder, Fault.readInterrupted, fault);
+        return { steps, log: run.log, failure };
+      }
+      const before = lastOf(steps).seen;
+      if (!same({ ...before, output: quiet }, seen)) {
+        return { steps, log: run.log, failure: broken(step, invariants.lightRead, before, seen) };
+      }
+      continue;
+    }
     const work = run.plan(wanted);
     if (work.fresh) steps.push({ op, sent: null, seen: run.restart() });
     for (const sent of work.inputs) steps.push({ op, sent, seen: run.send(sent) });
   }
-  return { steps, log: run.log };
+  return { steps, log: run.log, failure: null };
 };
 
 const checkSteps = (steps: readonly Step[]): Failure | null => {
   let isOpen = false;
-  let confirmed: View | null = null;
+  let confirmed: CopyView | null = null;
   let shown: readonly CanvasObject[] = [];
 
   for (const step of steps) {
@@ -116,7 +133,7 @@ const checkDelete = (step: Step): Failure | null => {
   return null;
 };
 
-const settledIn = (view: View, clientId: string): readonly SettledNumber[] =>
+const settledIn = (view: CopyView, clientId: string): readonly SettledNumber[] =>
   view.clients.find((client) => client.clientId === clientId)?.settled ?? [];
 
 const sizeOf = ({ id, type, fields }: CanvasObject): number => {
@@ -164,7 +181,7 @@ const checkReload = (open: OpenCore, { steps, log }: Played): Failure | null => 
   if (fault !== null) return wrong("no fault", fault);
 
   const now = readView(fresh, "confirmed");
-  const contentOf = ({ head, objects, deletedIds }: View) => ({ head, objects, deletedIds });
+  const contentOf = ({ head, objects, deletedIds }: CopyView) => ({ head, objects, deletedIds });
   if (!same(contentOf(confirmed), contentOf(now))) {
     return wrong(contentOf(confirmed), contentOf(now));
   }

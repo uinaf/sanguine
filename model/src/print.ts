@@ -34,6 +34,8 @@ export const printOp = (op: Op): string => {
     }
     case "strange":
       return `an input that cannot be read: ${op.what}`;
+    case "read":
+      return `read a page of the ${op.copy} copy out of turn: ${op.turn}`;
   }
 };
 

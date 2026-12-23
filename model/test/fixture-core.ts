@@ -1,0 +1,552 @@
+import type { Core } from "../src/core.ts";
+import {
+  decodeCoreInput,
+  decodeEntry,
+  DropReason,
+  encodeCoreOutput,
+  encodeEntry,
+  Fault,
+  maxSize,
+  RefusalReason,
+  StateCopy,
+} from "../src/messages.ts";
+import type {
+  Answer,
+  CanvasObject,
+  Change,
+  ClientRecord,
+  CoreInputKind,
+  CoreOutputKind,
+  Entry,
+  Field,
+  Proposal,
+  SettledNumber,
+  StoredChange,
+  StoredField,
+  Value,
+} from "../src/messages.ts";
+
+/** Each one breaks one promise of SPEC.md. The comment says what the core then does. */
+export const wrongAnswers = {
+  one_value: "stores 128 as 129",
+  resend_saved_twice: "does not know a number that it has saved",
+  digest_ignored: "gives the first answer also to another digest",
+  highest_number_only: "treats every number below the highest one as settled",
+  forgotten_is_refused: "refuses a forgotten number",
+  floor_not_capped: "takes an oldest open number above the edit's own number",
+  reused_raises_floor: "raises the floor for a reused number",
+  refusal_leaves_early: "sends refusals before the batch is stored",
+  drop_keeps_group: "keeps the decided copy after a drop",
+  drop_not_remembered: "forgets the refusals of a batch that was too large",
+  late_head_accepted: "confirms the open group for any head",
+  deleted_id_returns: "lets a deleted id come back",
+  half_an_edit: "keeps the first changes of a refused edit",
+  same_value_skipped: "keeps the old writer when the value is the same",
+  replaced_from_start: "stores the value from before the edit as replaced",
+  nothing_removes_field: "drops a field that is set to nothing",
+  javascript_order: "sorts objects the way JavaScript does",
+  characters_not_bytes: "counts characters in the size of an object",
+  entry_limit_off_by_one: "refuses an entry that is exactly at the limit",
+  size_before_changes: "looks at the entry size before all changes are checked",
+  unknown_kept: "saves an edit with an unknown field",
+  entry_not_checked: "does not compare the replaced value of a loaded entry",
+  half_a_load: "keeps the good entries of a load that has a bad one",
+  bad_entry_first: "looks at the entries before the position",
+  preview_settles: "settles the refusals of a preview",
+  preview_stacks: "starts a preview from the preview before it",
+  empty_load_keeps_preview: "keeps the preview after a load without entries",
+  read_ends_preview: "ends the preview when a copy is read",
+  interrupted_read_goes_on: "gives the next page after another input",
+  page_repeats_object: "gives the last object of a page again on the next one",
+} as const;
+export type WrongAnswer = keyof typeof wrongAnswers;
+
+const isWrongAnswer = (name: string): name is WrongAnswer => name in wrongAnswers;
+
+interface Settled {
+  digest: Uint8Array;
+  outcome: SettledNumber["outcome"];
+}
+
+interface FixtureObject {
+  type: string;
+  fields: StoredField[];
+}
+
+interface FixtureClient {
+  floor: number;
+  settled: Map<number, Settled>;
+}
+
+interface Sheet {
+  head: number;
+  objects: Map<string, FixtureObject>;
+  deleted: Set<string>;
+  clients: Map<string, FixtureClient>;
+}
+
+interface Group {
+  proposals: readonly Proposal[];
+  answers: Answer[];
+  entries: Uint8Array[];
+}
+
+const partsInAPage = 3;
+
+class FixtureCore implements Core {
+  readonly #wrong: WrongAnswer | undefined;
+  #confirmed: Sheet = { head: 0, objects: new Map(), deleted: new Set(), clients: new Map() };
+  #decided: Sheet = structuredClone(this.#confirmed);
+  #shown: Sheet = structuredClone(this.#confirmed);
+  #group: Group | null = null;
+  #reading: { copy: number; page: number } | null = null;
+
+  constructor(wrong: WrongAnswer | undefined) {
+    this.#wrong = wrong;
+  }
+
+  readonly step = (bytes: Uint8Array): Uint8Array => {
+    const input = decodeCoreInput(bytes);
+    const kind = input.ok ? input.value.kind : null;
+    if (kind?.case === "read") {
+      if (this.#wrong === "read_ends_preview") this.#shown = structuredClone(this.#confirmed);
+      return encode(this.#read(kind.value.copy, kind.value.page));
+    }
+    if (this.#wrong !== "interrupted_read_goes_on") this.#reading = null;
+    if (!kind) return encode(fault(Fault.unreadable));
+    const output = this.#take(kind);
+    if (output.case !== "fault" && kind.case !== "preview") {
+      const isKept =
+        this.#wrong === "empty_load_keeps_preview" &&
+        kind.case === "load" &&
+        kind.value.entries.length === 0;
+      if (!isKept) this.#shown = structuredClone(this.#confirmed);
+    }
+    return encode(output);
+  };
+
+  #take(input: CoreInputKind): CoreOutputKind {
+    if (input.case === "load") return this.#load(input.value.after, input.value.entries);
+    if (input.case === "decide") {
+      if (this.#group) return fault(Fault.batchOpen);
+      return this.#decide(input.value.proposals);
+    }
+    if (input.case === "preview") {
+      if (this.#group) return fault(Fault.batchOpen);
+      if (this.#wrong !== "preview_stacks") this.#shown = structuredClone(this.#confirmed);
+      this.#decideAll(this.#shown, input.value.proposals);
+      if (this.#wrong === "preview_settles") {
+        for (const [id, client] of this.#shown.clients) {
+          const isRefused = [...client.settled.values()].some((one) => one.outcome.case === "refused");
+          if (!isRefused) continue;
+          this.#confirmed.clients.set(id, structuredClone(client));
+          this.#decided.clients.set(id, structuredClone(client));
+        }
+      }
+      return { case: "done", value: {} };
+    }
+    if (input.case === "stored") {
+      if (!this.#group) return fault(Fault.noBatch);
+      const { answers, entries } = this.#group;
+      if (input.value.head !== this.#decided.head && this.#wrong !== "late_head_accepted") {
+        return fault(Fault.wrongHead);
+      }
+      const after = this.#confirmed.head;
+      this.#confirmed = structuredClone(this.#decided);
+      this.#group = null;
+      const early = this.#wrong === "refusal_leaves_early";
+      return {
+        case: "released",
+        value: {
+          answers: early ? answers.filter(({ outcome }) => outcome.case !== "refused") : answers,
+          toSend: { after, entries },
+        },
+      };
+    }
+    if (input.case === "dropped") return this.#drop(input.value.head, input.value.reason);
+    return fault(Fault.unreadable);
+  }
+
+  #drop(head: number, reason: number): CoreOutputKind {
+    const known: number[] = [DropReason.forget, DropReason.unavailable, DropReason.tooLarge];
+    if (!known.includes(reason)) return fault(Fault.unreadable);
+    if (!this.#group) return fault(Fault.noBatch);
+    if (head !== this.#decided.head) return fault(Fault.wrongHead);
+    const { proposals } = this.#group;
+    this.#group = null;
+    if (this.#wrong === "drop_keeps_group") this.#confirmed = structuredClone(this.#decided);
+    this.#decided = structuredClone(this.#confirmed);
+    if (reason === DropReason.forget) return { case: "done", value: {} };
+    const refusal =
+      reason === DropReason.unavailable ? RefusalReason.unavailable : RefusalReason.tooLarge;
+    const { answers } = this.#decideAll(this.#decided, proposals, refusal);
+    if (this.#wrong === "drop_not_remembered") this.#decided = structuredClone(this.#confirmed);
+    this.#confirmed = structuredClone(this.#decided);
+    return { case: "released", value: { answers } };
+  }
+
+  #decide(proposals: readonly Proposal[]): CoreOutputKind {
+    const { answers, entries } = this.#decideAll(this.#decided, proposals);
+    if (entries.length === 0) {
+      this.#confirmed = structuredClone(this.#decided);
+      return { case: "released", value: { answers } };
+    }
+    this.#group = { proposals, answers, entries };
+    return { case: "toStore", value: { expectedHead: this.#confirmed.head, entries } };
+  }
+
+  #decideAll(sheet: Sheet, proposals: readonly Proposal[], refusal?: number) {
+    const answers: Answer[] = [];
+    const entries: Uint8Array[] = [];
+    for (const proposal of proposals) {
+      const outcome = this.#decideOne(sheet, proposal, refusal, entries);
+      const { clientId, number } = proposal.edit;
+      answers.push({ clientId, editNumber: number, outcome });
+    }
+    return { answers, entries };
+  }
+
+  #decideOne(
+    sheet: Sheet,
+    { author, oldestOpenEdit, edit }: Proposal,
+    refusal: number | undefined,
+    entries: Uint8Array[],
+  ): Answer["outcome"] {
+    const { clientId, number, digest } = edit;
+    const client = sheet.clients.get(clientId) ?? { floor: 1, settled: new Map() };
+    const capped = this.#wrong === "floor_not_capped" ? oldestOpenEdit : Math.min(oldestOpenEdit, number);
+    const raise = (): void => {
+      sheet.clients.set(clientId, client);
+      client.floor = Math.max(client.floor, capped);
+      for (const old of client.settled.keys()) if (old < client.floor) client.settled.delete(old);
+    };
+
+    if (number < client.floor) {
+      return this.#wrong === "forgotten_is_refused"
+        ? refused(RefusalReason.numberReused)
+        : { case: "forgotten", value: {} };
+    }
+    const settled = client.settled.get(number);
+    const isUnknown = this.#wrong === "resend_saved_twice" && settled?.outcome.case === "saved";
+    if (settled && !isUnknown) {
+      const isSame = Buffer.compare(settled.digest, digest) === 0;
+      if (!isSame && this.#wrong !== "digest_ignored") {
+        if (this.#wrong === "reused_raises_floor") raise();
+        return refused(RefusalReason.numberReused);
+      }
+      raise();
+      return settled.outcome;
+    }
+    if (this.#wrong === "highest_number_only" && number < Math.max(0, ...client.settled.keys())) {
+      return refused(RefusalReason.numberReused);
+    }
+    raise();
+    const outcome =
+      refusal === undefined ? this.#save(sheet, author.id, edit, entries) : refused(refusal);
+    client.settled.set(number, { digest, outcome });
+    return outcome;
+  }
+
+  #save(
+    sheet: Sheet,
+    author: string,
+    edit: Proposal["edit"],
+    entries: Uint8Array[],
+  ): Settled["outcome"] {
+    if (edit.changes.length === 0) return refused(RefusalReason.noChanges);
+    const text = JSON.stringify(edit, (key, value: unknown) => (key === "unknown" ? "?" : value));
+    const isUnknown = text.includes('"unknown":"?"') || text.includes('"case":"unknown"');
+    const isOnlyField = !text.includes('"case":"unknown"');
+    if (isUnknown && !(this.#wrong === "unknown_kept" && isOnlyField)) {
+      return refused(RefusalReason.unknownKind);
+    }
+
+    const start = structuredClone(sheet);
+    const stored: StoredChange[] = [];
+    let size = 1024;
+    const tooLarge = (): boolean =>
+      size > maxSize.entry - (this.#wrong === "entry_limit_off_by_one" ? 1 : 0);
+    for (const change of edit.changes) {
+      const result = this.#change(sheet, author, change, start, true);
+      if (typeof result === "number") {
+        if (this.#wrong !== "half_an_edit") this.#restore(sheet, start);
+        return refused(result);
+      }
+      stored.push(result);
+      size += sizeOfStored(result);
+      if (this.#wrong === "size_before_changes" && tooLarge()) break;
+    }
+    if (tooLarge()) {
+      this.#restore(sheet, start);
+      return refused(RefusalReason.editTooLarge);
+    }
+    sheet.head += 1;
+    const entry: Entry = {
+      format: 1,
+      author: { id: author },
+      clientId: edit.clientId,
+      editNumber: edit.number,
+      digest: edit.digest,
+      changes: stored,
+    };
+    const bytes = encodeEntry(entry);
+    if (!bytes.ok) throw new Error(`entry: ${bytes.refusal.reason} ${bytes.refusal.field}`);
+    entries.push(bytes.bytes);
+    return { case: "saved", value: { position: sheet.head } };
+  }
+
+  #restore(sheet: Sheet, start: Sheet): void {
+    sheet.objects = start.objects;
+    sheet.deleted = start.deleted;
+  }
+
+  #change(
+    sheet: Sheet,
+    author: string,
+    { kind }: Change,
+    start: Sheet,
+    withLimit: boolean,
+  ): StoredChange | number {
+    if (kind.case === "unknown") return RefusalReason.unknownKind;
+    const { objectId } = kind.value;
+    const object = sheet.objects.get(objectId);
+    if (sheet.deleted.has(objectId)) {
+      const isBack = this.#wrong === "deleted_id_returns" && kind.case === "create" && !object;
+      if (!isBack) return RefusalReason.objectDeleted;
+    }
+
+    if (kind.case === "create") {
+      if (object) return RefusalReason.objectExists;
+      const fields: StoredField[] = [];
+      for (const { name, value } of kind.value.fields) {
+        if (fields.some((field) => field.name === name)) return RefusalReason.fieldTwice;
+        fields.push({ name, value: this.#kept(value), writer: { id: author } });
+      }
+      const { type } = kind.value;
+      if (withLimit && this.#size(objectId, type, fields) > maxSize.canvasObject) {
+        return RefusalReason.objectTooLarge;
+      }
+      sheet.objects.set(objectId, { type, fields: sorted(fields) });
+      const plain = fields.map(({ name, value }) => ({ name, value }));
+      return { kind: { case: "created", value: { objectId, type, fields: plain } } };
+    }
+    if (!object) return RefusalReason.objectMissing;
+    if (kind.case === "delete") {
+      sheet.objects.delete(objectId);
+      sheet.deleted.add(objectId);
+      const { type, fields } = object;
+      return { kind: { case: "deleted", value: { object: { id: objectId, type, fields } } } };
+    }
+
+    const { name } = kind.value.field;
+    const value = this.#kept(kind.value.field.value);
+    const old = object.fields.find((field) => field.name === name);
+    const others = object.fields.filter((field) => field.name !== name);
+    const isSkipped =
+      this.#wrong === "same_value_skipped" && old && JSON.stringify(old.value) === JSON.stringify(value);
+    const writer = isSkipped ? old.writer : { id: author };
+    const isRemoved = this.#wrong === "nothing_removes_field" && value.kind.case === "nothing";
+    const fields = isRemoved ? others : sorted([...others, { name, value, writer }]);
+    if (withLimit && this.#size(objectId, object.type, fields) > maxSize.canvasObject) {
+      return RefusalReason.objectTooLarge;
+    }
+    sheet.objects.set(objectId, { type: object.type, fields });
+    const before =
+      this.#wrong === "replaced_from_start"
+        ? start.objects.get(objectId)?.fields.find((field) => field.name === name)
+        : old;
+    return {
+      kind: {
+        case: "fieldSet",
+        value: {
+          objectId,
+          field: { name, value },
+          replaced: before?.value ?? { kind: { case: "nothing", value: {} } },
+          replacedWriter: before?.writer,
+        },
+      },
+    };
+  }
+
+  #kept(value: Value): Value {
+    const { kind } = value;
+    if (kind.case === "nothing") return { kind: { case: "nothing", value: {} } };
+    if (this.#wrong === "one_value" && kind.case === "whole" && kind.value === 128) {
+      return { kind: { case: "whole", value: 129 } };
+    }
+    return { kind };
+  }
+
+  #size(id: string, type: string, fields: readonly Field[]): number {
+    const count = (text: string): number =>
+      this.#wrong === "characters_not_bytes" ? text.length : Buffer.byteLength(text);
+    return sizeOf(id, type, fields, count);
+  }
+
+  #load(after: number, entries: readonly Uint8Array[]): CoreOutputKind {
+    if (this.#group) return fault(Fault.batchOpen);
+    const isLate = after !== this.#confirmed.head;
+    if (isLate && this.#wrong !== "bad_entry_first") return fault(Fault.wrongPosition);
+    const sheet = structuredClone(this.#confirmed);
+    for (const bytes of entries) {
+      const entry = decodeEntry(bytes);
+      if (!entry.ok || !this.#apply(sheet, entry.value)) {
+        if (this.#wrong === "half_a_load") {
+          this.#confirmed = sheet;
+          this.#decided = structuredClone(sheet);
+          this.#shown = structuredClone(sheet);
+        }
+        return fault(Fault.badEntry);
+      }
+    }
+    if (isLate) return fault(Fault.wrongPosition);
+    this.#confirmed = sheet;
+    this.#decided = structuredClone(sheet);
+    return { case: "done", value: {} };
+  }
+
+  #apply(sheet: Sheet, entry: Entry): boolean {
+    const { clientId, editNumber, digest, author, changes } = entry;
+    const client = sheet.clients.get(clientId) ?? { floor: 1, settled: new Map() };
+    if (entry.format !== 1 || changes.length === 0) return false;
+    if (editNumber < client.floor || client.settled.has(editNumber)) return false;
+
+    const draft = structuredClone(sheet);
+    for (const stored of changes) {
+      const change = asked(stored);
+      if (!change || JSON.stringify(stored).includes('"case":"unknown"')) return false;
+      const again = this.#change(draft, author.id, change, sheet, false);
+      if (typeof again === "number") return false;
+      if (this.#wrong !== "entry_not_checked" && plain(again) !== plain(stored)) return false;
+    }
+    sheet.head += 1;
+    sheet.objects = draft.objects;
+    sheet.deleted = draft.deleted;
+    const outcome = { case: "saved", value: { position: sheet.head } } as const;
+    client.settled.set(editNumber, { digest, outcome });
+    sheet.clients.set(clientId, client);
+    return true;
+  }
+
+  #read(copy: number, page: number): CoreOutputKind {
+    const sheet = {
+      [StateCopy.confirmed]: this.#confirmed,
+      [StateCopy.decided]: this.#decided,
+      [StateCopy.shown]: this.#shown,
+    }[copy];
+    const last = this.#reading;
+    this.#reading = null;
+    if (!sheet) return fault(Fault.unreadable);
+    if (page > 0 && (last?.copy !== copy || last.page + 1 !== page)) {
+      return fault(Fault.readInterrupted);
+    }
+
+    const order =
+      this.#wrong === "javascript_order"
+        ? (a: string, b: string) => (a < b ? -1 : 1)
+        : (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+    const objects = [...sheet.objects]
+      .toSorted(([a], [b]) => order(a, b))
+      .map(([id, { type, fields }]): CanvasObject => ({ id, type, fields }));
+    const isShown = copy === StateCopy.shown;
+    const ids = isShown ? [] : [...sheet.deleted].toSorted(order);
+    const clients = isShown ? [] : [...sheet.clients].toSorted(([a], [b]) => order(a, b));
+    const records = clients.flatMap(([clientId, client]) => {
+      const settled = [...client.settled]
+        .toSorted(([a], [b]) => a - b)
+        .map(([number, one]): SettledNumber => ({ number, ...one }));
+      const cut = Math.max(1, Math.ceil(settled.length / 2));
+      return Array.from({ length: cut }, (_, at): ClientRecord => {
+        return { clientId, floor: client.floor, settled: settled.slice(2 * at, 2 * at + 2) };
+      });
+    });
+
+    const start = page * partsInAPage;
+    const end = start + partsInAPage;
+    const inPage = <T>(list: readonly T[], before: number): readonly T[] =>
+      list.slice(Math.max(0, start - before), Math.max(0, end - before));
+    const more = end < objects.length + ids.length + records.length;
+    if (more) this.#reading = { copy, page };
+    const isRepeated = this.#wrong === "page_repeats_object" && start > 0 && start < objects.length;
+    const found = isRepeated ? objects.slice(start - 1, end) : inPage(objects, 0);
+    if (isShown) return { case: "shown", value: { objects: found, more } };
+    return {
+      case: "view",
+      value: {
+        head: sheet.head,
+        objects: found,
+        deletedIds: inPage(ids, objects.length),
+        clients: inPage(records, objects.length + ids.length),
+        more,
+      },
+    };
+  }
+}
+
+const refused = (reason: number) => ({ case: "refused", value: { reason } }) as const;
+
+const fault = (value: number): CoreOutputKind => ({ case: "fault", value });
+
+const sorted = (fields: readonly StoredField[]): StoredField[] =>
+  fields.toSorted((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)));
+
+const plain = (stored: StoredChange): string =>
+  JSON.stringify(stored, (key, value: unknown) => {
+    if (key === "unknown") return undefined;
+    return value instanceof Uint8Array ? Buffer.from(value).toString("hex") : value;
+  });
+
+const asked = ({ kind }: StoredChange): Change | null => {
+  if (kind.case === "created") return { kind: { case: "create", value: kind.value } };
+  if (kind.case === "deleted") {
+    return { kind: { case: "delete", value: { objectId: kind.value.object.id } } };
+  }
+  if (kind.case === "unknown") return null;
+  const { objectId, field } = kind.value;
+  return { kind: { case: "setField", value: { objectId, field } } };
+};
+
+const sizeOf = (
+  id: string,
+  type: string,
+  fields: readonly Field[],
+  count = (text: string): number => Buffer.byteLength(text),
+): number => {
+  let size = 256 + count(id) + count(type);
+  for (const { name, value } of fields) size += 256 + count(name) + contentOf(value, count);
+  return size;
+};
+
+const contentOf = (
+  { kind }: Value,
+  count = (text: string): number => Buffer.byteLength(text),
+): number => {
+  if (kind.case === "text") return count(kind.value);
+  return kind.case === "data" ? kind.value.length : 0;
+};
+
+const sizeOfStored = ({ kind }: StoredChange): number => {
+  if (kind.case === "created") {
+    return sizeOf(kind.value.objectId, kind.value.type, kind.value.fields);
+  }
+  if (kind.case === "deleted") {
+    const { id, type, fields } = kind.value.object;
+    return sizeOf(id, type, fields);
+  }
+  if (kind.case === "unknown") return 0;
+  const { objectId, field, replaced } = kind.value;
+  const names = Buffer.byteLength(objectId) + Buffer.byteLength(field.name);
+  return 256 + names + contentOf(field.value) + contentOf(replaced);
+};
+
+const encode = (kind: CoreOutputKind): Uint8Array => {
+  const output = encodeCoreOutput({ kind });
+  if (output.ok) return output.bytes;
+  throw new Error(`output: ${output.refusal.reason} ${output.refusal.field}`);
+};
+
+export const openCore = (wrong?: string): Core => {
+  if (wrong === undefined) return new FixtureCore(undefined);
+  if (isWrongAnswer(wrong)) return new FixtureCore(wrong);
+  throw new Error(`no wrong answer has the name ${wrong}`);
+};

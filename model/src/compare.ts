@@ -1,8 +1,9 @@
+import { quiet } from "./core.ts";
 import type { OpenCore } from "./core.ts";
 import { openModel } from "./model.ts";
 import type { State } from "./model.ts";
 import { Run } from "./run.ts";
-import type { Op, Seen, Sent } from "./run.ts";
+import type { BadTurn, Op, Seen, Sent } from "./run.ts";
 import { findDifference } from "./values.ts";
 
 export interface Failure {
@@ -13,10 +14,11 @@ export interface Failure {
   readonly got: unknown;
 }
 
-/** Told about each step of the model, never about the core. */
+/** Told what the model did, and for a reading out of turn whether the core had more pages. */
 export interface Watcher {
   readonly restarted: (op: Op, before: Run<ReturnType<typeof openModel>>) => void;
   readonly stepped: (op: Op, sent: Sent, before: State, seen: Seen) => void;
+  readonly readOutOfTurn: (turn: BadTurn, more: boolean) => void;
 }
 
 export const compare = (
@@ -36,6 +38,17 @@ export const compare = (
         return stopped(step, error);
       }
     };
+
+    if (op.tag === "read") {
+      const { fault, seen } = model.readOutOfTurn(op.copy, op.turn);
+      const failure = check({ ...seen, output: { ...quiet, fault } }, () => {
+        const got = (core ??= new Run(open)).readOutOfTurn(op.copy, op.turn);
+        watcher?.readOutOfTurn(op.turn, got.more);
+        return { ...got.seen, output: { ...quiet, fault: got.fault } };
+      });
+      if (failure) return failure;
+      continue;
+    }
 
     const work = model.plan(op);
     if (work.fresh) {

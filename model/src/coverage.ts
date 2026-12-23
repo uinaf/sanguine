@@ -5,7 +5,7 @@ import { DropReason, Fault, lastNumber, maxSize, RefusalReason } from "./message
 import type { CanvasObject, Proposal, StoredChange, Value } from "./messages.ts";
 import { clientOf, decideEdit } from "./model.ts";
 import type { Copy } from "./model.ts";
-import { strangeInputs } from "./run.ts";
+import { badTurns, strangeInputs } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
 import { hasUnknownKind } from "./unknown.ts";
 import { byBytes, same } from "./values.ts";
@@ -47,6 +47,10 @@ const cases = [
   "fault while a preview is shown",
   ...strangeInputs.map((what) => `unreadable input: ${what}` as const),
   "head of an older group",
+  ...badTurns.map((turn) => `page out of turn: ${turn}` as const),
+  "input between two pages, and more would follow",
+  "page skipped, and more would follow",
+  "page of another copy, and more would follow",
 
   "resend below the floor",
   "resend at the floor",
@@ -168,6 +172,14 @@ export class Coverage implements Watcher {
     if (before.open.length > 0) this.#saw(`new core with an open group that was ${fate}`);
     else if (before.forgotten.length > 0) this.#saw(`new core after a drop that was ${fate}`);
     this.startSequence();
+  };
+
+  readonly readOutOfTurn: Watcher["readOutOfTurn"] = (turn, more) => {
+    this.#saw("fault readInterrupted");
+    this.#saw(`page out of turn: ${turn}`);
+    this.#saw("input between two pages, and more would follow", more && turn === "interrupted");
+    this.#saw("page skipped, and more would follow", more && turn === "skipped");
+    this.#saw("page of another copy, and more would follow", more && turn === "other_copy");
   };
 
   readonly stepped: Watcher["stepped"] = (op, sent, before, seen) => {

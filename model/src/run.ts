@@ -1,13 +1,17 @@
-import { encodeInput, quiet, readShown, readView, send } from "./core.ts";
-import type { Core, Output } from "./core.ts";
+import { encodeInput, quiet, readPage, readShown, readView, send } from "./core.ts";
+import type { Core, CopyName, CopyView, Output, Page } from "./core.ts";
 import { damage } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { decodeEntry, DropReason } from "./messages.ts";
-import type { CanvasObject, CoreInputKind, Entry, Proposal, View } from "./messages.ts";
+import type { CanvasObject, CoreInputKind, Entry, Fault, Proposal } from "./messages.ts";
 import { same } from "./values.ts";
 
 export const strangeInputs = ["cut_short", "empty", "kind", "drop_reason", "copy"] as const;
 export type StrangeInput = (typeof strangeInputs)[number];
+
+/** Ways to ask for a page that is not the next one. Each must give the fault readInterrupted. */
+export const badTurns = ["no_start", "past_the_end", "skipped", "other_copy", "interrupted"] as const;
+export type BadTurn = (typeof badTurns)[number];
 
 export type DropAnswer = "forget" | "unavailable" | "tooLarge";
 
@@ -23,7 +27,8 @@ export type Op =
       readonly afterOff: number;
     }
   | { readonly tag: "restart"; readonly landed: boolean; readonly chunk: number }
-  | { readonly tag: "strange"; readonly what: StrangeInput };
+  | { readonly tag: "strange"; readonly what: StrangeInput }
+  | { readonly tag: "read"; readonly copy: CopyName; readonly turn: BadTurn };
 
 /** An input on its way to a core. A strange one has bytes that no message describes. */
 export interface Sent {
@@ -39,9 +44,16 @@ export interface Work {
 
 export interface Seen {
   readonly output: Output;
-  readonly decided: View;
-  readonly confirmed: View;
+  readonly decided: CopyView;
+  readonly confirmed: CopyView;
   readonly shown: readonly CanvasObject[];
+}
+
+export interface OutOfTurn {
+  readonly fault: Fault | null;
+  /** True when the page before said that more follows. */
+  readonly more: boolean;
+  readonly seen: Seen;
 }
 
 export class Run<C extends Core> {
@@ -81,6 +93,8 @@ export class Run<C extends Core> {
       }
       case "strange":
         return { fresh: false, inputs: [this.#strange(op.what)] };
+      case "read":
+        return { fresh: false, inputs: [] };
     }
   }
 
@@ -105,6 +119,29 @@ export class Run<C extends Core> {
       }
     }
     return this.look(output);
+  }
+
+  /** Ends with the wrong page and gives the answer to it. */
+  readOutOfTurn(copy: CopyName, turn: BadTurn): OutOfTurn {
+    const other = copy === "shown" ? "confirmed" : "shown";
+    const first = (): boolean => {
+      const page = readPage(this.core, copy, 0);
+      return typeof page !== "number" && page.more;
+    };
+    let more = false;
+    let next = 1;
+    if (turn === "no_start") send(this.core, this.#strange("empty").bytes);
+    else more = first();
+    if (turn === "past_the_end") {
+      for (let page: Page | Fault | null = null; more; next += 1) {
+        page = readPage(this.core, copy, next);
+        more = typeof page !== "number" && page.more;
+      }
+    }
+    if (turn === "skipped") next = 2;
+    if (turn === "interrupted") send(this.core, this.#strange("empty").bytes);
+    const last = readPage(this.core, turn === "other_copy" ? other : copy, next);
+    return { fault: typeof last === "number" ? last : null, more, seen: this.look(quiet) };
   }
 
   look(output: Output): Seen {
@@ -135,7 +172,7 @@ export class Run<C extends Core> {
       empty: () => new Uint8Array(),
       kind: () => new Uint8Array([0xa0, 0x06, 0x01]),
       drop_reason: () => encodeInput({ case: "dropped", value: { head, reason: 99 } }),
-      copy: () => encodeInput({ case: "read", value: { copy: 99 } }),
+      copy: () => encodeInput({ case: "read", value: { copy: 99, page: 0 } }),
     }[what]();
     return { bytes, kind: null, isDamaged: true };
   }

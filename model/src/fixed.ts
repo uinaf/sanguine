@@ -1,5 +1,6 @@
 import { repeatedWrites } from "./generate.ts";
 import type { Change, Field } from "./messages.ts";
+import { badTurns } from "./run.ts";
 import type { Op } from "./run.ts";
 import { nothing, valueOf } from "./values.ts";
 
@@ -25,6 +26,17 @@ const missing: Change = {
 };
 const stored: Op = { tag: "stored", headOff: 0 };
 
+/** Four of them fit in one entry, and 20 are larger than any page can be. */
+const largeObject = (objectId: string): Change => {
+  const value = valueOf({ case: "data", value: new Uint8Array(65_000).fill(1) });
+  const fields = ["a", "b", "c", "d"].map((name) => ({ name, value }));
+  return { kind: { case: "create", value: { objectId, type: "t", fields } } };
+};
+const manyPages: readonly Op[] = [1, 2, 3, 4, 5].flatMap((number) => [
+  decide(number, [1, 2, 3, 4].map((at) => largeObject(`${number}${at}`))),
+  stored,
+]);
+
 /** Sequences that the generator could miss. They run before the generated ones. */
 export const fixedCases: Readonly<Record<string, readonly Op[]>> = {
   "repeated writes, one below and one above the entry limit": [
@@ -36,5 +48,9 @@ export const fixedCases: Readonly<Record<string, readonly Op[]>> = {
     stored,
     decide(4, repeatedWrites(id, field, 1)),
     decide(5, [...repeatedWrites(id, field, 1), missing]),
+  ],
+  "a view that no core can give in one page": [
+    ...manyPages,
+    ...badTurns.map((turn): Op => ({ tag: "read", copy: "confirmed", turn })),
   ],
 };
