@@ -49,7 +49,7 @@ afterAll(() => rm(folder, { recursive: true, force: true }));
 test("exits with 0 when all files are clean, and skips Blood's own cache", async () => {
   expect(await lint("clean")).toEqual({
     code: 0,
-    output: "No unsafe patterns in 1 Blood files\n",
+    output: "Unsafe patterns: 0. Blood files checked: 1\n",
   });
 });
 

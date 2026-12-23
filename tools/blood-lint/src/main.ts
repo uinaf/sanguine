@@ -32,12 +32,12 @@ await runMain(async () => {
   }
 
   if (findings.length > 0) {
-    console.error(`${findings.length} unsafe patterns in ${sources.length} files`);
+    console.error(`Unsafe patterns: ${findings.length}. Blood files checked: ${sources.length}`);
 
     return exit.failed;
   }
 
-  console.log(`No unsafe patterns in ${sources.length} Blood files`);
+  console.log(`Unsafe patterns: 0. Blood files checked: ${sources.length}`);
 
   return exit.ok;
 });
