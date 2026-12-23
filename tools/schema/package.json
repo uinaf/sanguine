@@ -15,6 +15,9 @@
     "valibot": "catalog:"
   },
   "devDependencies": {
+    "@sanguine.build/proto-effect": "workspace:*",
+    "ajv": "catalog:",
+    "effect": "catalog:",
     "vite-plus": "catalog:"
   }
 }

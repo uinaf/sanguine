@@ -53,6 +53,9 @@ export const wireTypeOf = ({ kind }: FieldType): number =>
 
 export const keyOf = (field: Field): number => field.number * 8 + wireTypeOf(field.type);
 
+export const isOptional = ({ type, maxCount }: Field): boolean =>
+  maxCount === undefined && type.kind === "message" && !type.required;
+
 export const mustAppear = ({ type, maxCount, oneof }: Field): boolean => {
   if (maxCount !== undefined || oneof !== undefined) {
     return false;

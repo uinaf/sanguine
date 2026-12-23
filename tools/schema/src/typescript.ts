@@ -2,6 +2,7 @@ import {
   apartIn,
   hidesUnknown,
   hidesUnknownKind,
+  isOptional,
   keyOf,
   maskOf,
   maxBytesOf,
@@ -19,12 +20,9 @@ import {
   type Message,
   type Schema,
 } from "./model.ts";
-import { camel, oneofName } from "./names.ts";
+import { camel, docs, oneofName } from "./names.ts";
 
 const lowerFirst = (name: string): string => name.charAt(0).toLowerCase() + name.slice(1);
-
-const docs = (comment: string | undefined, indent = ""): string =>
-  comment === undefined ? "" : `${indent}/** ${comment.replaceAll("\n", ` `)} */\n`;
 
 const typeName = (type: FieldType): string => {
   switch (type.kind) {
@@ -42,9 +40,6 @@ const typeName = (type: FieldType): string => {
       return type.name;
   }
 };
-
-const isOptional = ({ type, maxCount }: Field): boolean =>
-  maxCount === undefined && type.kind === "message" && !type.required;
 
 const fieldTypeName = (field: Field): string =>
   field.maxCount === undefined ? typeName(field.type) : `readonly ${typeName(field.type)}[]`;
