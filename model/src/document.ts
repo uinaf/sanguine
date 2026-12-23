@@ -44,19 +44,16 @@ interface ChangedAll {
   readonly stored: readonly StoredChange[];
 }
 
-export type SizeCheck = "check_sizes" | "any_size";
-
 export const applyChanges = (
   before: Document,
   changes: readonly Change[],
   author: string,
-  sizes: SizeCheck,
 ): ChangedAll | RefusedChange => {
   let document = before;
   const stored: StoredChange[] = [];
 
   for (const change of changes) {
-    const result = applyChange(document, change, author, sizes);
+    const result = applyChange(document, change, author);
     if (result.tag === "refused") return result;
     document = result.document;
     stored.push(result.stored);
@@ -69,7 +66,6 @@ const applyChange = (
   document: Document,
   { kind }: Change,
   author: string,
-  sizes: SizeCheck,
 ): Changed | RefusedChange => {
   if (kind.case === "unknown") return refused(RefusalReason.unknownKind);
 
@@ -79,7 +75,7 @@ const applyChange = (
   const object = document.objects.get(objectId);
   if (kind.case === "create") {
     if (object) return refused(RefusalReason.objectExists);
-    return create(document, kind.value, author, sizes);
+    return create(document, kind.value, author);
   }
   if (!object) return refused(RefusalReason.objectMissing);
 
@@ -88,7 +84,7 @@ const applyChange = (
     const old = object.fields.get(name);
     const fields = new Map(object.fields).set(name, { value: plainValue(value), writer: author });
     const next = { type: object.type, fields };
-    if (sizes === "check_sizes" && isTooLarge(viewObject(objectId, next))) {
+    if (isTooLarge(viewObject(objectId, next))) {
       return refused(RefusalReason.objectTooLarge);
     }
     const stored: StoredChange = {
@@ -118,12 +114,11 @@ const create = (
   document: Document,
   { objectId, type, fields }: Create,
   author: string,
-  sizes: SizeCheck,
 ): Changed | RefusedChange => {
   if (new Set(fields.map((field) => field.name)).size < fields.length) {
     return refused(RefusalReason.fieldTwice);
   }
-  if (sizes === "check_sizes" && isTooLarge({ id: objectId, type, fields })) {
+  if (isTooLarge({ id: objectId, type, fields })) {
     return refused(RefusalReason.objectTooLarge);
   }
   const plain = fields.map(({ name, value }) => ({ name, value: plainValue(value) }));

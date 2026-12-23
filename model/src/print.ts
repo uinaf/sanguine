@@ -45,10 +45,10 @@ const printOff = (what: string, off: number): string =>
 const printProposals = (proposals: readonly Proposal[]): string =>
   proposals.length === 0 ? "no edits" : proposals.map(printProposal).join(" | ");
 
-const printProposal = ({ author, oldestOpenEdit, edit, unknown }: Proposal): string => {
+const printProposal = ({ author, oldestOpenEdit, edit }: Proposal): string => {
   const digest = Buffer.from(edit.digest).toString("hex").replace(/^(00)+(?=..)/, "");
   const open = oldestOpenEdit === 1 ? "" : ` (oldest open ${oldestOpenEdit})`;
-  const extra = edit.unknown || unknown ? " with an unknown field" : "";
+  const extra = edit.unknown ? " with an unknown field" : "";
   const changes = edit.changes.length === 0 ? "no changes" : printChanges(edit.changes);
   return `${edit.clientId}${edit.number}/${digest}${open} by ${short(author.id)}${extra}: ${changes}`;
 };

@@ -5,9 +5,17 @@ import { nothing, valueOf } from "./values.ts";
 /** Field 100 of the schema's messages, which no version has. */
 export const strangeField = new Uint8Array([0xa0, 0x06, 0x01]);
 
-const wholeEntry = ["no_changes", "number_twice", "format", "cut_short", "unknown_field"] as const;
+const wholeEntry = [
+  "no_changes",
+  "number_twice",
+  "format",
+  "cut_short",
+  "unknown_field",
+  "above_entry_limit",
+] as const;
 const oneChange = [
   "unknown_change",
+  "unknown_inner_field",
   "unknown_value",
   "replaced_value",
   "replaced_writer",
@@ -46,6 +54,8 @@ const damageEntry = (entry: Entry, before: Entry | undefined, kind: Damage): Ent
       return { ...entry, format: 2 };
     case "unknown_field":
       return { ...entry, unknown: strangeField };
+    case "above_entry_limit":
+      return { ...entry, changes: ["l1", "l2", "l3", "l4", "l5"].map((id) => largeCreate(id, 4)) };
     default: {
       const at = entry.changes.findLastIndex((change) => damageChange(change, kind) !== null);
       const changes = entry.changes.map((change, index) =>
@@ -60,6 +70,7 @@ const damageChange = ({ kind }: StoredChange, damaged: ChangeDamage): StoredChan
   if (damaged === "unknown_change") {
     return { kind: { case: "unknown" }, unknown: strangeField };
   }
+  if (damaged === "unknown_inner_field") return withUnknownInside(kind);
   if (kind.case === "fieldSet") {
     const set = (value: Partial<typeof kind.value>): StoredChange => ({
       kind: { case: "fieldSet", value: { ...kind.value, ...value } },
@@ -82,14 +93,47 @@ const damageChange = ({ kind }: StoredChange, damaged: ChangeDamage): StoredChan
     if (damaged === "created_field_twice" && first) {
       return { kind: { case: "created", value: { ...kind.value, fields: [...fields, first] } } };
     }
-    if (damaged === "above_object_limit") {
-      const value = valueOf({ case: "text", value: "x".repeat(65_000) });
-      const large = ["l1", "l2", "l3", "l4", "l5"].map((name) => ({ name, value }));
-      return { kind: { case: "created", value: { ...kind.value, fields: large } } };
-    }
-    return null;
+    return damaged === "above_object_limit" ? largeCreate(kind.value.objectId, 5) : null;
   }
   return kind.case === "deleted" ? damageDeleted(kind.value.object, damaged) : null;
+};
+
+/** Four fields stay within the object limit, and five do not. */
+const largeCreate = (objectId: string, count: number): StoredChange => {
+  const value = valueOf({ case: "text", value: "x".repeat(65_000) });
+  const fields = Array.from({ length: count }, (_, at) => ({ name: `l${at}`, value }));
+  return { kind: { case: "created", value: { objectId, type: "t", fields } } };
+};
+
+/** A field that no version has, at each place inside a stored change. */
+const withUnknownInside = (kind: StoredChange["kind"]): StoredChange | null => {
+  const unknown = strangeField;
+  const inside = <T extends { readonly value: Value }>(field: T): T => {
+    const inner = field.value.kind;
+    const deep = inner.case === "nothing" ? ({ case: "nothing", value: { unknown } } as const) : inner;
+    return { ...field, value: { kind: deep, unknown }, unknown };
+  };
+  switch (kind.case) {
+    case "created": {
+      const fields = kind.value.fields.map(inside);
+      return { kind: { case: "created", value: { ...kind.value, fields, unknown } }, unknown };
+    }
+    case "fieldSet": {
+      const field = inside(kind.value.field);
+      return { kind: { case: "fieldSet", value: { ...kind.value, field, unknown } }, unknown };
+    }
+    case "deleted": {
+      const { object } = kind.value;
+      const fields = object.fields.map((field) => ({
+        ...inside(field),
+        writer: { ...field.writer, unknown },
+      }));
+      const value = { object: { ...object, fields, unknown }, unknown };
+      return { kind: { case: "deleted", value }, unknown };
+    }
+    case "unknown":
+      return null;
+  }
 };
 
 const damageDeleted = (

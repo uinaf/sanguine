@@ -254,11 +254,6 @@ const mapProposals = (
 ): readonly Op[] =>
   ops.map((op) => ("proposals" in op ? { ...op, proposals: op.proposals.map(change) } : op));
 
-const withoutUnknown = (proposal: Proposal): readonly Proposal[] =>
-  proposal.unknown !== undefined
-    ? [{ author: proposal.author, oldestOpenEdit: proposal.oldestOpenEdit, edit: proposal.edit }]
-    : [];
-
 const passes: readonly Pass[] = [
   withoutRun(32),
   withoutRun(8),
@@ -266,7 +261,6 @@ const passes: readonly Pass[] = [
   withoutRun(1),
   eachOp(simplerOps),
   eachProposal(simplerEdits),
-  eachProposal(withoutUnknown),
   renamed(({ edit }) => [edit.clientId], renameClient, ["A", "B", "C"]),
   renamed(({ author }) => [author.id], renameAuthor, ["ann", "bot"]),
   renamed(objectIdsOf, renameObject, ["card", "note", "box"]),

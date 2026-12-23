@@ -113,7 +113,7 @@ class World {
 
   #chooseOp(): Op {
     const random = this.#random;
-    if (random.chance(2)) return { tag: "strange", what: random.pick(strangeInputs) };
+    if (random.chance(2)) return { tag: "strange", what: random.pickFrom(cheapInputs) ?? "empty" };
     if (random.chance(4)) {
       const copy = random.pick(["confirmed", "decided", "shown"] as const);
       return { tag: "read", copy, turn: random.pick(badTurns) };
@@ -221,7 +221,6 @@ class World {
       author: { id: random.pick(this.#authors) },
       oldestOpenEdit: this.#oldestOpen(client, number),
       edit: random.chance(4) ? this.#withUnknownPart(edit) : edit,
-      ...(random.chance(2) && { unknown: strangeField }),
     };
   }
 
@@ -438,6 +437,9 @@ class World {
 }
 
 const limit = maxSize.canvasObject;
+
+/** The input of 8 MiB is a fixed case, because it is slow. */
+const cheapInputs = strangeInputs.filter((what) => what !== "entry_of_too_many_bytes");
 
 const create = (value: Create): Change => ({ kind: { case: "create", value } });
 

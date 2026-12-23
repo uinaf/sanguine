@@ -49,6 +49,9 @@ export const fixedCases: Readonly<Record<string, readonly Op[]>> = {
     decide(4, repeatedWrites(id, field, 1)),
     decide(5, [...repeatedWrites(id, field, 1), missing]),
   ],
+  "an entry of more bytes than the schema allows": [
+    { tag: "strange", what: "entry_of_too_many_bytes" },
+  ],
   "a view that no core can give in one page": [
     ...manyPages,
     ...badTurns.map((turn): Op => ({ tag: "read", copy: "confirmed", turn })),

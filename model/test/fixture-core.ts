@@ -15,6 +15,7 @@ import type {
   CanvasObject,
   Change,
   ClientRecord,
+  CoreInput,
   CoreInputKind,
   CoreOutputKind,
   Entry,
@@ -39,6 +40,10 @@ export const wrongAnswers = {
   drop_keeps_group: "keeps the decided copy after a drop",
   drop_not_remembered: "forgets the refusals of a batch that was too large",
   late_head_accepted: "confirms the open group for any head",
+  limits_not_loaded: "loads an entry that is above a limit",
+  unknown_part_ignored: "decides although the input has an unknown field outside the edit",
+  unknown_field_copied: "copies an unknown field from a loaded entry into a new one",
+  empty_decide_released: "answers an empty group with an empty release",
   deleted_id_returns: "lets a deleted id come back",
   half_an_edit: "keeps the first changes of a refused edit",
   same_value_skipped: "keeps the old writer when the value is the same",
@@ -96,8 +101,8 @@ const partsInAPage = 3;
 class FixtureCore implements Core {
   readonly #wrong: WrongAnswer | undefined;
   #confirmed: Sheet = { head: 0, objects: new Map(), deleted: new Set(), clients: new Map() };
-  #decided: Sheet = structuredClone(this.#confirmed);
-  #shown: Sheet = structuredClone(this.#confirmed);
+  #decided: Sheet = copyOf(this.#confirmed);
+  #shown: Sheet = copyOf(this.#confirmed);
   #group: Group | null = null;
   #reading: { copy: number; page: number } | null = null;
 
@@ -107,9 +112,10 @@ class FixtureCore implements Core {
 
   readonly step = (bytes: Uint8Array): Uint8Array => {
     const input = decodeCoreInput(bytes);
-    const kind = input.ok ? input.value.kind : null;
+    const isKnown = input.ok && (this.#wrong === "unknown_part_ignored" || !hasStrangePart(input.value));
+    const kind = isKnown ? input.value.kind : null;
     if (kind?.case === "read") {
-      if (this.#wrong === "read_ends_preview") this.#shown = structuredClone(this.#confirmed);
+      if (this.#wrong === "read_ends_preview") this.#shown = copyOf(this.#confirmed);
       return encode(this.#read(kind.value.copy, kind.value.page));
     }
     if (this.#wrong !== "interrupted_read_goes_on") this.#reading = null;
@@ -120,7 +126,7 @@ class FixtureCore implements Core {
         this.#wrong === "empty_load_keeps_preview" &&
         kind.case === "load" &&
         kind.value.entries.length === 0;
-      if (!isKept) this.#shown = structuredClone(this.#confirmed);
+      if (!isKept) this.#shown = copyOf(this.#confirmed);
     }
     return encode(output);
   };
@@ -133,14 +139,14 @@ class FixtureCore implements Core {
     }
     if (input.case === "preview") {
       if (this.#group) return fault(Fault.batchOpen);
-      if (this.#wrong !== "preview_stacks") this.#shown = structuredClone(this.#confirmed);
+      if (this.#wrong !== "preview_stacks") this.#shown = copyOf(this.#confirmed);
       this.#decideAll(this.#shown, input.value.proposals);
       if (this.#wrong === "preview_settles") {
         for (const [id, client] of this.#shown.clients) {
           const isRefused = [...client.settled.values()].some((one) => one.outcome.case === "refused");
           if (!isRefused) continue;
-          this.#confirmed.clients.set(id, structuredClone(client));
-          this.#decided.clients.set(id, structuredClone(client));
+          this.#confirmed.clients.set(id, copyOfClient(client));
+          this.#decided.clients.set(id, copyOfClient(client));
         }
       }
       return { case: "done", value: {} };
@@ -152,7 +158,7 @@ class FixtureCore implements Core {
         return fault(Fault.wrongHead);
       }
       const after = this.#confirmed.head;
-      this.#confirmed = structuredClone(this.#decided);
+      this.#confirmed = copyOf(this.#decided);
       this.#group = null;
       const early = this.#wrong === "refusal_leaves_early";
       return {
@@ -174,22 +180,23 @@ class FixtureCore implements Core {
     if (head !== this.#decided.head) return fault(Fault.wrongHead);
     const { proposals } = this.#group;
     this.#group = null;
-    if (this.#wrong === "drop_keeps_group") this.#confirmed = structuredClone(this.#decided);
-    this.#decided = structuredClone(this.#confirmed);
+    if (this.#wrong === "drop_keeps_group") this.#confirmed = copyOf(this.#decided);
+    this.#decided = copyOf(this.#confirmed);
     if (reason === DropReason.forget) return { case: "done", value: {} };
     const refusal =
       reason === DropReason.unavailable ? RefusalReason.unavailable : RefusalReason.tooLarge;
     const { answers } = this.#decideAll(this.#decided, proposals, refusal);
-    if (this.#wrong === "drop_not_remembered") this.#decided = structuredClone(this.#confirmed);
-    this.#confirmed = structuredClone(this.#decided);
+    if (this.#wrong === "drop_not_remembered") this.#decided = copyOf(this.#confirmed);
+    this.#confirmed = copyOf(this.#decided);
     return { case: "released", value: { answers } };
   }
 
   #decide(proposals: readonly Proposal[]): CoreOutputKind {
     const { answers, entries } = this.#decideAll(this.#decided, proposals);
     if (entries.length === 0) {
-      this.#confirmed = structuredClone(this.#decided);
-      return { case: "released", value: { answers } };
+      this.#confirmed = copyOf(this.#decided);
+      const isEmpty = answers.length === 0 && this.#wrong !== "empty_decide_released";
+      return isEmpty ? { case: "done", value: {} } : { case: "released", value: { answers } };
     }
     this.#group = { proposals, answers, entries };
     return { case: "toStore", value: { expectedHead: this.#confirmed.head, entries } };
@@ -263,13 +270,13 @@ class FixtureCore implements Core {
       return refused(RefusalReason.unknownKind);
     }
 
-    const start = structuredClone(sheet);
+    const start = copyOf(sheet);
     const stored: StoredChange[] = [];
     let size = 1024;
     const tooLarge = (): boolean =>
       size > maxSize.entry - (this.#wrong === "entry_limit_off_by_one" ? 1 : 0);
     for (const change of edit.changes) {
-      const result = this.#change(sheet, author, change, start, true);
+      const result = this.#change(sheet, author, change, start);
       if (typeof result === "number") {
         if (this.#wrong !== "half_an_edit") this.#restore(sheet, start);
         return refused(result);
@@ -298,8 +305,8 @@ class FixtureCore implements Core {
   }
 
   #restore(sheet: Sheet, start: Sheet): void {
-    sheet.objects = start.objects;
-    sheet.deleted = start.deleted;
+    sheet.objects = new Map(start.objects);
+    sheet.deleted = new Set(start.deleted);
   }
 
   #change(
@@ -307,7 +314,6 @@ class FixtureCore implements Core {
     author: string,
     { kind }: Change,
     start: Sheet,
-    withLimit: boolean,
   ): StoredChange | number {
     if (kind.case === "unknown") return RefusalReason.unknownKind;
     const { objectId } = kind.value;
@@ -325,7 +331,7 @@ class FixtureCore implements Core {
         fields.push({ name, value: this.#kept(value), writer: { id: author } });
       }
       const { type } = kind.value;
-      if (withLimit && this.#size(objectId, type, fields) > maxSize.canvasObject) {
+      if (this.#size(objectId, type, fields) > maxSize.canvasObject) {
         return RefusalReason.objectTooLarge;
       }
       sheet.objects.set(objectId, { type, fields: sorted(fields) });
@@ -349,7 +355,7 @@ class FixtureCore implements Core {
     const writer = isSkipped ? old.writer : { id: author };
     const isRemoved = this.#wrong === "nothing_removes_field" && value.kind.case === "nothing";
     const fields = isRemoved ? others : sorted([...others, { name, value, writer }]);
-    if (withLimit && this.#size(objectId, object.type, fields) > maxSize.canvasObject) {
+    if (this.#size(objectId, object.type, fields) > maxSize.canvasObject) {
       return RefusalReason.objectTooLarge;
     }
     sheet.objects.set(objectId, { type: object.type, fields });
@@ -372,6 +378,7 @@ class FixtureCore implements Core {
 
   #kept(value: Value): Value {
     const { kind } = value;
+    if (this.#wrong === "unknown_field_copied") return value;
     if (kind.case === "nothing") return { kind: { case: "nothing", value: {} } };
     if (this.#wrong === "one_value" && kind.case === "whole" && kind.value === 128) {
       return { kind: { case: "whole", value: 129 } };
@@ -389,21 +396,21 @@ class FixtureCore implements Core {
     if (this.#group) return fault(Fault.batchOpen);
     const isLate = after !== this.#confirmed.head;
     if (isLate && this.#wrong !== "bad_entry_first") return fault(Fault.wrongPosition);
-    const sheet = structuredClone(this.#confirmed);
+    const sheet = copyOf(this.#confirmed);
     for (const bytes of entries) {
       const entry = decodeEntry(bytes);
       if (!entry.ok || !this.#apply(sheet, entry.value)) {
         if (this.#wrong === "half_a_load") {
           this.#confirmed = sheet;
-          this.#decided = structuredClone(sheet);
-          this.#shown = structuredClone(sheet);
+          this.#decided = copyOf(sheet);
+          this.#shown = copyOf(sheet);
         }
         return fault(Fault.badEntry);
       }
     }
     if (isLate) return fault(Fault.wrongPosition);
     this.#confirmed = sheet;
-    this.#decided = structuredClone(sheet);
+    this.#decided = copyOf(sheet);
     return { case: "done", value: {} };
   }
 
@@ -413,11 +420,13 @@ class FixtureCore implements Core {
     if (entry.format !== 1 || changes.length === 0) return false;
     if (editNumber < client.floor || client.settled.has(editNumber)) return false;
 
-    const draft = structuredClone(sheet);
+    const size = changes.reduce((sum, change) => sum + sizeOfStored(change), 1024);
+    if (size > maxSize.entry && this.#wrong !== "limits_not_loaded") return false;
+    const draft = copyOf(sheet);
     for (const stored of changes) {
       const change = asked(stored);
       if (!change || JSON.stringify(stored).includes('"case":"unknown"')) return false;
-      const again = this.#change(draft, author.id, change, sheet, false);
+      const again = this.#change(draft, author.id, change, sheet);
       if (typeof again === "number") return false;
       if (this.#wrong !== "entry_not_checked" && plain(again) !== plain(stored)) return false;
     }
@@ -485,6 +494,19 @@ class FixtureCore implements Core {
   }
 }
 
+/** Objects and settled numbers are replaced and never changed, so copying the maps is enough. */
+const copyOf = ({ head, objects, deleted, clients }: Sheet): Sheet => ({
+  head,
+  objects: new Map(objects),
+  deleted: new Set(deleted),
+  clients: new Map([...clients].map(([id, client]) => [id, copyOfClient(client)])),
+});
+
+const copyOfClient = ({ floor, settled }: FixtureClient): FixtureClient => ({
+  floor,
+  settled: new Map(settled),
+});
+
 const refused = (reason: number) => ({ case: "refused", value: { reason } }) as const;
 
 const fault = (value: number): CoreOutputKind => ({ case: "fault", value });
@@ -539,6 +561,14 @@ const sizeOfStored = ({ kind }: StoredChange): number => {
   const { objectId, field, replaced } = kind.value;
   const names = Buffer.byteLength(objectId) + Buffer.byteLength(field.name);
   return 256 + names + contentOf(field.value) + contentOf(replaced);
+};
+
+const hasStrangePart = (input: CoreInput): boolean => {
+  if (input.unknown) return true;
+  const { kind } = input;
+  if (kind.case === "unknown" || kind.value.unknown) return true;
+  if (kind.case !== "decide" && kind.case !== "preview") return false;
+  return kind.value.proposals.some(({ author, unknown }) => author.unknown ?? unknown);
 };
 
 const encode = (kind: CoreOutputKind): Uint8Array => {

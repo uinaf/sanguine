@@ -61,6 +61,9 @@ export const send = (core: Core, input: Uint8Array): Reply => {
     case "released": {
       const { answers, toSend } = output.value;
       const entries = toSend?.entries ?? [];
+      if (answers.length === 0 && entries.length === 0) {
+        throw new Error("an empty output must be Done");
+      }
       const sent = toSend && readEntries(toSend.after, entries);
       return { output: { ...quiet, answers, toSend: sent ?? null }, entries };
     }

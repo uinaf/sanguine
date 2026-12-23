@@ -72,7 +72,6 @@ const cases = [
   "unknown kind of change",
   "unknown kind of value",
   "unknown field only",
-  "unknown field beside the edit",
 
   "group of 0",
   "group of 1",
@@ -141,7 +140,7 @@ export const notReachable: ReadonlyMap<Case, string> = new Map([
   ["refused trapped", "only the host gives it"],
 ]);
 
-const harmless: readonly string[] = ["none", "unknown_field", "above_object_limit"];
+const harmless: readonly string[] = ["none", "unknown_field", "unknown_inner_field"];
 
 export class Coverage implements Watcher {
   readonly counts = new Map<Case, number>(cases.map((name) => [name, 0]));
@@ -324,7 +323,6 @@ export class Coverage implements Watcher {
       this.changes += edit.changes.length;
       this.#saw("oldest open number above the edit's number", oldestOpenEdit > number);
       this.#saw("largest number", number === lastNumber);
-      this.#saw("unknown field beside the edit", proposal.unknown !== undefined);
       this.#saw("resend below the floor", number < floor);
 
       if (first && same(first.digest, digest)) {
@@ -373,12 +371,12 @@ export class Coverage implements Watcher {
       const size = objectSize({ ...last.kind.value, id: last.kind.value.objectId });
       this.#saw("object 1 above the limit", size === maxSize.canvasObject + 1);
     }
-    const all = applyChanges(copy.document, edit.changes, author.id, "check_sizes");
+    const all = applyChanges(copy.document, edit.changes, author.id);
     if (outcome.value.reason === RefusalReason.editTooLarge && all.tag === "changed") {
       this.#saw("entry 1 above the limit", entrySize(all.stored) === maxSize.entry + 1);
     }
     if (all.tag === "refused" && edit.changes.length > 1) {
-      const start = applyChanges(copy.document, edit.changes.slice(0, -1), author.id, "check_sizes");
+      const start = applyChanges(copy.document, edit.changes.slice(0, -1), author.id);
       if (start.tag !== "changed") return;
       this.#saw("refused after a good change");
       const isLarge = entrySize(start.stored) > maxSize.entry;

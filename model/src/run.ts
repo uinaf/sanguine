@@ -1,12 +1,22 @@
 import { encodeInput, quiet, readPage, readShown, readView, send } from "./core.ts";
 import type { Core, CopyName, CopyView, Output, Page } from "./core.ts";
-import { damage } from "./damage.ts";
+import { damage, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { decodeEntry, DropReason } from "./messages.ts";
 import type { CanvasObject, CoreInputKind, Entry, Fault, Proposal } from "./messages.ts";
 import { same } from "./values.ts";
 
-export const strangeInputs = ["cut_short", "empty", "kind", "drop_reason", "copy"] as const;
+export const strangeInputs = [
+  "cut_short",
+  "empty",
+  "kind",
+  "drop_reason",
+  "copy",
+  "unknown_field",
+  "unknown_field_beside_the_edit",
+  "entry_of_no_bytes",
+  "entry_of_too_many_bytes",
+] as const;
 export type StrangeInput = (typeof strangeInputs)[number];
 
 /** Ways to ask for a page that is not the next one. Each must give the fault readInterrupted. */
@@ -170,9 +180,19 @@ export class Run<C extends Core> {
       cut_short: () =>
         encodeInput({ case: "dropped", value: { head, reason: DropReason.forget } }).slice(0, -1),
       empty: () => new Uint8Array(),
-      kind: () => new Uint8Array([0xa0, 0x06, 0x01]),
+      kind: () => strangeField,
       drop_reason: () => encodeInput({ case: "dropped", value: { head, reason: 99 } }),
       copy: () => encodeInput({ case: "read", value: { copy: 99, page: 0 } }),
+      unknown_field: () =>
+        encodeInput({ case: "decide", value: { proposals: [], unknown: strangeField } }),
+      unknown_field_beside_the_edit: () => {
+        const edit = { clientId: "A", number: 1, digest: new Uint8Array(32), changes: [] };
+        const author = { id: "ann", unknown: strangeField };
+        const proposals = [{ author, oldestOpenEdit: 1, edit }];
+        return encodeInput({ case: "preview", value: { proposals } });
+      },
+      entry_of_no_bytes: () => loadOf(0),
+      entry_of_too_many_bytes: () => loadOf(8 * 1024 * 1024 + 1),
     }[what]();
     return { bytes, kind: null, isDamaged: true };
   }
@@ -182,6 +202,17 @@ const one = (kind: CoreInputKind): Work => ({
   fresh: false,
   inputs: [{ bytes: encodeInput(kind), kind, isDamaged: false }],
 });
+
+/** The codec does not write these, so this puts the bytes together by hand. */
+const loadOf = (entryBytes: number): Uint8Array => {
+  const varint = (value: number): readonly number[] =>
+    value < 128 ? [value] : [(value & 127) | 128, ...varint(value >>> 7)];
+  const entry = [0x12, ...varint(entryBytes)];
+  const start = [0x0a, ...varint(entry.length + entryBytes), ...entry];
+  const bytes = new Uint8Array(start.length + entryBytes);
+  bytes.set(start);
+  return bytes;
+};
 
 const load = (after: number, entries: readonly Uint8Array[]): Sent => {
   const kind = { case: "load", value: { after, entries } } as const;

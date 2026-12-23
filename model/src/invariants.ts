@@ -2,8 +2,7 @@ import { stopped } from "./compare.ts";
 import type { Failure } from "./compare.ts";
 import { encodeInput, quiet, readShown, readView, send } from "./core.ts";
 import type { Core, CopyView, OpenCore } from "./core.ts";
-import { maxSize, RefusalReason } from "./messages.ts";
-import { Fault } from "./messages.ts";
+import { Fault, RefusalReason } from "./messages.ts";
 import type { CanvasObject, SettledNumber } from "./messages.ts";
 import { entriesOf, Run } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
@@ -116,7 +115,6 @@ const checkSteps = (steps: readonly Step[]): Failure | null => {
 const checkDelete = (step: Step): Failure | null => {
   const { sent, seen } = step;
   if (sent?.kind?.case !== "decide") return null;
-  if (seen.confirmed.objects.some((object) => sizeOf(object) > maxSize.canvasObject)) return null;
 
   for (const [at, { edit }] of sent.kind.value.proposals.entries()) {
     const outcome = seen.output.answers[at]?.outcome;
@@ -134,16 +132,6 @@ const checkDelete = (step: Step): Failure | null => {
 
 const settledIn = (view: CopyView, clientId: string): readonly SettledNumber[] =>
   view.clients.find((client) => client.clientId === clientId)?.settled ?? [];
-
-const sizeOf = ({ id, type, fields }: CanvasObject): number => {
-  let size = 256 + Buffer.byteLength(id) + Buffer.byteLength(type);
-  for (const { name, value } of fields) {
-    size += 256 + Buffer.byteLength(name);
-    if (value.kind.case === "text") size += Buffer.byteLength(value.kind.value);
-    if (value.kind.case === "data") size += value.kind.value.length;
-  }
-  return size;
-};
 
 const lastOf = (steps: Played["steps"]): Step => steps.at(-1) ?? steps[0];
 

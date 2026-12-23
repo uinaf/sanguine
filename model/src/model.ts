@@ -31,7 +31,7 @@ import type {
 } from "./messages.ts";
 import type { Core } from "./core.ts";
 import { cutPages, partsOf, viewOfPart } from "./pages.ts";
-import { hasUnknownKind, hasUnknownPart } from "./unknown.ts";
+import { hasUnknownKind, hasUnknownOutsideEdits, hasUnknownPart } from "./unknown.ts";
 import { byBytes, same } from "./values.ts";
 
 type Settled = Pick<SettledNumber, "digest" | "outcome">;
@@ -79,16 +79,15 @@ export const newState: State = settledOn({ head: 0, document: emptyDocument, cli
 
 const done: CoreOutputKind = { case: "done", value: {} };
 
-const release = (answers: readonly Answer[]): CoreOutputKind => ({
-  case: "released",
-  value: { answers },
-});
+const release = (answers: readonly Answer[]): CoreOutputKind =>
+  answers.length === 0 ? done : { case: "released", value: { answers } };
 
 export const step = (state: State, input: CoreInput | null): Step => {
-  if (input?.kind.case === "read") return readPage(state, input.kind.value);
-  const next = input
-    ? change(state, input)
-    : { state, output: { case: "fault", value: Fault.unreadable } as const };
+  if (input?.kind.case === "read" && !hasUnknownOutsideEdits(input)) return readPage(state, input.kind.value);
+  const next =
+    input && !hasUnknownOutsideEdits(input)
+      ? change(state, input)
+      : { state, output: { case: "fault", value: Fault.unreadable } as const };
   return { state: { ...next.state, nextPage: null }, output: next.output };
 };
 
@@ -214,7 +213,7 @@ export const decideEdit = (
   if (hasUnknownPart(edit)) return refuse(RefusalReason.unknownKind);
   if (copy.head === lastNumber) return refuse(RefusalReason.canvasFull);
 
-  const result = applyChanges(copy.document, changes, author.id, "check_sizes");
+  const result = applyChanges(copy.document, changes, author.id);
   if (result.tag === "refused") return refuse(result.reason);
   if (entrySize(result.stored) > maxSize.entry) return refuse(RefusalReason.editTooLarge);
 
@@ -256,8 +255,9 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
   if (changes.length === 0) return null;
   if (editNumber < client.floor || client.settled.has(editNumber)) return null;
 
-  const result = applyChanges(copy.document, changes.map(requestOf), author.id, "any_size");
+  const result = applyChanges(copy.document, changes.map(requestOf), author.id);
   if (result.tag === "refused" || !same(result.stored, changes)) return null;
+  if (entrySize(changes) > maxSize.entry) return null;
 
   const position = copy.head + 1;
   const next = { ...copy, head: position, document: result.document };
