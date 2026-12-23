@@ -2,16 +2,16 @@ Break: The tab goes on with a core that trapped
 Promise: every-edit-ends
 Rule: E5
 Test: packages/client/test/client.test.ts > an edit that traps the core is not taken, and the tab goes on with a new core
-Message: the tab connects again: expected false to be true
+Message: the connection of the lost core: expected 'open' to be 'closed'
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -355,7 +355,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -377,7 +377,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      try {
        preview(shown.core, more);
      } catch (error) {
 -      if (next === undefined && Error.isError(error) && error.name === "CoreTrapped") {
 +      if (next === undefined && Error.isError(error) && error.name === "Trapped") {
-         await startOver();
+         startOver(error);
        }
  

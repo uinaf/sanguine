@@ -185,7 +185,7 @@ test("an edit is refused only when every attempt failed, and hears the same agai
   for (let attempt = 1; attempt < patience.attempts; attempt += 1) {
     await settle();
     expect(here.batches).toHaveLength(attempt);
-    expect(ann.heard).toHaveLength(1);
+    expect(ann.heard).toEqual(["welcome ann as A at 0"]);
     here.clock.pass(patience.longestBetweenMs);
   }
 
@@ -313,7 +313,7 @@ test("a room that lost its claim refuses nothing, and the next one knows what wa
   await until(ann.heard, "reconnect");
   expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
   expect(bot.heard).toEqual(["welcome bot as B at 0", "reconnect"]);
-  expect([ann.isClosed(), bot.isClosed()]).toEqual([true, true]);
+  expect([ann.connection(), bot.connection()]).toEqual(["closed", "closed"]);
   here.answer((batch, really) => really(batch));
 
   const again = await joined(here, "A");
@@ -448,7 +448,7 @@ test("the newest connection of a client counts, and the older one is closed", as
   const older = await joined(here, "A");
   const newer = await joined(here, "A");
 
-  expect(older.isClosed(), "the older connection is closed").toBe(true);
+  expect(older.connection(), "the older connection").toBe("closed");
   older.edit(card);
   await settle();
   expect(here.batches).toHaveLength(0);
@@ -461,28 +461,26 @@ test("a message that a client may not send closes its connection and changes not
   const here = world();
   const ann = await joined(here, "A");
 
-  const wrong = [
-    await joined(here, "B"),
-    await joined(here, "C"),
-    newTab(here),
-    newTab(here),
-    newTab(here),
-  ];
+  const impostor = await joined(here, "B");
+  const garbage = await joined(here, "C");
+  const [early, ahead, newer] = [newTab(here), newTab(here), newTab(here)];
 
-  const [impostor, garbage, early, ahead, newer] = wrong;
-
-  impostor?.edit(card);
-  garbage?.sayBytes(new Uint8Array([255, 255]));
-  early?.edit(card);
-  ahead?.say({
+  impostor.edit(card);
+  garbage.sayBytes(new Uint8Array([255, 255]));
+  early.edit(card);
+  ahead.say({
     case: "hello",
     value: { protocol: 1, clientId: "A", historyId: "history", position: 9 },
   });
-  newer?.say({ case: "hello", value: { protocol: 2, clientId: "", historyId: "", position: 0 } });
+  newer.say({ case: "hello", value: { protocol: 2, clientId: "", historyId: "", position: 0 } });
   await settle();
-  expect(wrong.map((tab) => tab.isClosed())).toEqual([true, true, true, true, true]);
+
+  for (const [who, tab] of Object.entries({ impostor, garbage, early, ahead, newer })) {
+    expect(tab.connection(), `the connection of: ${who}`).toBe("closed");
+  }
+
   expect(here.batches).toHaveLength(0);
-  expect(ann.isClosed()).toBe(false);
+  expect(ann.connection()).toBe("open");
   ann.edit(card);
   await until(ann.heard, "A1 saved");
 });

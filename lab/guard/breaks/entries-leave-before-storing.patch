@@ -6,7 +6,7 @@ Message: heard too early: expected 'entry 1 is A1,entry 1 is A1' to be ''
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -203,6 +203,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -225,6 +225,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      const { expectedHead, entries } = output.value;
      const head = expectedHead + entries.length;
  

@@ -35,7 +35,7 @@ type Line = {
   tell: (kind: ServerMessageKind) => void;
   tellBytes: (bytes: Uint8Array) => void;
   cut: () => void;
-  isClosed: boolean;
+  state: "open" | "closed";
 };
 
 const clients: Array<Client> = [];
@@ -80,11 +80,16 @@ async function newTab(device = newDevice(), openCore = newCore) {
   const clock = newClock();
   const lines: Array<Line> = [];
   const problems: Array<string> = [];
+  const network = { isBroken: false };
 
   const connect = (listener: Listener) => {
+    if (network.isBroken) {
+      throw new Error("no network");
+    }
+
     const line: Line = {
       said: [],
-      isClosed: false,
+      state: "open",
       tell: (kind) => {
         const message = encodeServerMessage({ kind });
 
@@ -117,7 +122,7 @@ async function newTab(device = newDevice(), openCore = newCore) {
         );
       },
       close: () => {
-        line.isClosed = true;
+        line.state = "closed";
       },
     };
   };
@@ -153,7 +158,7 @@ async function newTab(device = newDevice(), openCore = newCore) {
   };
 
   return {
-    ...{ client, clock, device, lines, line, problems },
+    ...{ client, clock, device, lines, line, network, problems },
     shows: () => Object.fromEntries(client.picture().objects.map(plainFields)),
   };
 }
@@ -190,6 +195,9 @@ async function liveTab(device = newDevice(), openCore = newCore) {
 
   return { ...tab, server: line };
 }
+
+const wordsOf = ({ said }: Line): Array<string> =>
+  said.map(({ kind }) => (kind.case === "edit" ? `edit ${kind.value.number}` : kind.case));
 
 function digestIn({ said }: Line): Uint8Array {
   const sent = said.find(({ kind }) => kind.case === "edit")?.kind;
@@ -301,7 +309,7 @@ test("a tab that loads again keeps its picture until the new one is complete", a
   server.tell(refused(1, "unavailable"));
   await settle();
   device.isFull = false;
-  expect(server.isClosed).toBe(true);
+  expect(server.state).toBe("closed");
   expect(shows(), "the picture after a full device").toEqual({
     card: { x: 0, y: 1 },
     other: { x: 5 },
@@ -340,7 +348,7 @@ test("a shorter history takes the place of the picture, also after a gap", async
   again.tell(welcome(1, "A", "restored"));
   again.tell(entries(7, card));
   await settle();
-  expect(again.isClosed).toBe(true);
+  expect(again.state).toBe("closed");
   clock.pass(patience.longestPauseMs);
 
   const last = await line(2);
@@ -391,9 +399,8 @@ test("a lost connection sends the same edits again, and names the oldest open on
     },
   ]);
   again.tell(welcome(1));
-  await vi.waitFor(() => {
-    expect(again.said).toHaveLength(3);
-  });
+  await settle();
+  expect(wordsOf(again)).toEqual(["hello", "edit 2", "edit 3"]);
 
   const second = server.said.filter(({ kind }) => kind.case === "edit")[1];
 
@@ -412,10 +419,10 @@ test("a server that does not answer is left, and the edit is never called refuse
   await client.change([set("card", "x", 64)]);
   clock.pass(patience.answerMs - 1);
   await settle();
-  expect(server.isClosed).toBe(false);
+  expect(server.state).toBe("open");
   clock.pass(1);
   await settle();
-  expect(server.isClosed, "the client leaves the silent server").toBe(true);
+  expect(server.state, "the connection to the silent server").toBe("closed");
   expect(client.edit(1)).toEqual({ state: "sent" });
   clock.pass(patience.longestPauseMs);
 
@@ -423,7 +430,7 @@ test("a server that does not answer is left, and the edit is never called refuse
 
   clock.pass(patience.answerMs);
   await settle();
-  expect(silent.isClosed).toBe(true);
+  expect(silent.state).toBe("closed");
 });
 
 test("a page that opens again goes on with the edits that the device kept", async () => {
@@ -465,8 +472,10 @@ test.for([
   });
   await settle();
   expect([client.edit(1), client.edit(2)]).toEqual([{ state: "unknown" }, { state: "not sent" }]);
-  expect(shows()).toEqual(left);
-  expect(again.said).toHaveLength(1);
+  expect(await client.change([create("new")]), "a number names one edit only").toBe(3);
+  expect(client.edit(1)).toEqual({ state: "unknown" });
+  expect(shows()).toEqual({ ...left, new: {} });
+  expect(wordsOf(again)).toEqual(["hello", "edit 3"]);
 });
 
 test("a gap or a message that makes no sense starts again from the first entry", async () => {
@@ -516,7 +525,7 @@ test("an edit that traps the core is not taken, and the tab goes on with a new c
   await expect(client.change([set("card", "x", 64)])).rejects.toThrow("does not take the edit");
   isPoison = false;
   expect(server.said).toHaveLength(2);
-  expect(server.isClosed, "the tab connects again").toBe(true);
+  expect(server.state, "the connection of the lost core").toBe("closed");
   clock.pass(patience.longestPauseMs);
 
   const again = await line(1);
@@ -530,6 +539,148 @@ test("an edit that traps the core is not taken, and the tab goes on with a new c
   expect(await client.change([set("card", "x", 128)])).toBe(2);
 });
 
+test("an edit that the device has keeps its number, also when the core stops right after", async () => {
+  let isPoison = false;
+  let isKept = false;
+  const own = newDevice();
+
+  const device: TestDevice = {
+    ...own,
+    keep: async (kept) => {
+      await own.keep(kept);
+      isPoison = kept.edits.length === 1 && !isKept;
+      isKept ||= isPoison;
+    },
+  };
+
+  const { client, clock, line, shows } = await liveTab(device, async () => {
+    const core = await newCore();
+
+    return {
+      step: (input) => {
+        if (isPoison) {
+          throw new CoreTrapped("planted");
+        }
+
+        return core.step(input);
+      },
+    };
+  });
+
+  expect(await client.change([set("card", "x", 64)]).catch(String)).toBe(1);
+  isPoison = false;
+  expect(client.edit(1)).toEqual({ state: "open" });
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  again.tell(welcome(1));
+  again.tell(entries(0, card));
+  await settle();
+  expect(shows()).toEqual({ card: { x: 64 } });
+  expect(wordsOf(again)).toEqual(["hello", "edit 1"]);
+});
+
+test("an own saved card stays when the connection drops while the tab loads again", async () => {
+  const { client, clock, server, line, shows } = await liveTab();
+
+  await client.change([create("mine")]);
+  server.tell(entries(7, card));
+  await settle();
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  const mine = bytesOf({
+    ...entry("A1/x", "ann", [created("mine")]),
+    digest: digestIn(server),
+  });
+
+  again.tell(welcome(3));
+  again.tell(entries(0, card));
+  again.tell(entries(1, mine));
+  await settle();
+  again.cut();
+  await settle();
+  expect(client.edit(1)).toEqual({ state: "saved", position: 2 });
+  expect(shows()).toEqual({ card: { x: 0 }, mine: {} });
+});
+
+test("an own saved card stays when the device is full while the tab loads again", async () => {
+  const { client, clock, device, server, line, shows } = await liveTab();
+
+  await client.change([create("mine")]);
+  server.tell(entries(7, card));
+  await settle();
+  clock.pass(patience.longestPauseMs);
+
+  const second = await line(1);
+
+  const mine = bytesOf({
+    ...entry("A1/x", "ann", [created("mine")]),
+    digest: digestIn(server),
+  });
+
+  second.tell(welcome(2));
+  await settle();
+  device.isFull = true;
+  second.tell(entries(0, card, mine));
+  await settle();
+  expect(second.state).toBe("closed");
+  device.isFull = false;
+  clock.pass(patience.longestPauseMs);
+
+  const third = await line(2);
+
+  third.tell(welcome(2));
+  third.tell(entries(0, card));
+  await settle();
+  expect(shows(), "before its entry loads again").toEqual({ card: { x: 0 }, mine: {} });
+  third.tell(entries(1, mine));
+  await settle();
+  expect(shows()).toEqual({ card: { x: 0 }, mine: {} });
+  expect(client.edit(1)).toEqual({ state: "saved", position: 2 });
+});
+
+test("a tab that cannot open a new core or a connection tries again", async () => {
+  let isFull = false;
+
+  const { client, clock, line, lines, network, server, shows } = await liveTab(
+    newDevice(),
+    async () => {
+      if (isFull) {
+        throw new Error("no memory for a core");
+      }
+
+      return newCore();
+    },
+  );
+
+  isFull = true;
+  server.tell(entries(7, card));
+  await settle();
+  expect(server.state, "the connection of the lost copy").toBe("closed");
+  clock.pass(patience.longestPauseMs);
+  await settle();
+  isFull = false;
+  network.isBroken = true;
+  clock.pass(patience.longestPauseMs);
+  await settle();
+  expect(client.picture().connection).toBe("offline");
+  network.isBroken = false;
+  clock.pass(patience.longestPauseMs);
+  await settle();
+  expect(lines.length, "the connections of the tab").toBe(2);
+
+  const again = await line(1);
+
+  again.tell(welcome(1));
+  again.tell(entries(0, card));
+  await settle();
+  expect(client.picture().connection).toBe("live");
+  expect(shows()).toEqual({ card: { x: 0 } });
+});
+
 test("an edit that does not fit beside the open ones is not taken, and nothing else changes", async () => {
   const { client, server } = await liveTab();
   const changes = Array.from({ length: 4000 }, (_, index) => set("card", "x", index));
@@ -540,7 +691,7 @@ test("an edit that does not fit beside the open ones is not taken, and nothing e
 
   await expect(client.change(changes)).rejects.toThrow("does not take the edit");
   expect(client.picture().open).toHaveLength(24);
-  expect(server.isClosed, "the tab connects again for nothing").toBe(false);
+  expect(server.state).toBe("open");
   expect(await client.change([set("card", "x", 1)])).toBe(25);
 }, 30_000);
 
