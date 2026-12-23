@@ -1,0 +1,22 @@
+Break: A conflict that was fixed in a guarded file keeps the review
+Promise: nobody-reviews-alone
+Rule: #29
+Test: tools/test/review.test.ts > a guarded file that main deleted and we kept needs a new review
+Message: expected { code: +0, …(1) } to match object
+
+diff --git a/tools/review.ts b/tools/review.ts
+--- a/tools/review.ts
++++ b/tools/review.ts
+@@ -115,10 +115,10 @@ async function mergeAgain(commit: string, main: string): Promise<Array<string>>
+ 
+ async function listUnreviewed(base: string, commit: string, head: string): Promise<Array<string>> {
+   const main = (await git("merge-base", base, head)).trim();
+-  const [tree = "", ...conflicts] = await mergeAgain(commit, main);
++  const [tree = ""] = await mergeAgain(commit, main);
+   const changed = await git("diff", "--name-only", "--no-renames", "-z", tree, head);
+ 
+-  return [...new Set([...conflicts, ...changed.split("\0")])].filter((path) => isGuarded(path));
++  return [...new Set([...changed.split("\0")])].filter((path) => isGuarded(path));
+ }
+ 
+ async function readReview(pull: number, { kind, id }: Link): Promise<Review | undefined> {
