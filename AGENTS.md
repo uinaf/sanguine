@@ -16,6 +16,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | `pnpm exec vp ...`  | Vite+: `vp check --fix`, `vp test <file>`, `vp run <task>`             |
 
 - Every checkout gets its own port and its own `.sanguine/` folder. `SANGUINE_PORT` sets another port.
+- Blood commands in one checkout share a store. When two run at once, one can refuse with "superseded". Run them one after the other, and chain new Blood tasks with `dependsOn` in [`blood/vite.config.ts`](blood/vite.config.ts).
 - Our tools exit with 0 for good, 1 for a problem that they found, and 2 when they could not run. A 2 proves nothing.
 
 ## Prove

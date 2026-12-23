@@ -28,21 +28,16 @@ const sum = await askBlood(2, 3);
 
 await appendFile(starts, `${new Date().toISOString()}\n`);
 
+const count = (await readFile(starts, "utf8")).trim().split("\n").length;
+const page = `<!doctype html><title>Sanguine lab</title><p>Checkout ${checkout} started ${count} times. Blood says 2 + 3 = ${sum}.</p>`;
+
 const server = createServer((request, response) => {
-  void (async () => {
-    if (request.url === "/health") {
-      response.end(checkout);
-
-      return;
-    }
-
-    const count = (await readFile(starts, "utf8")).trim().split("\n").length;
-
+  if (request.url === "/health") {
+    response.end(checkout);
+  } else {
     response.setHeader("content-type", "text/html; charset=utf-8");
-    response.end(
-      `<!doctype html><title>Sanguine lab</title><p>Checkout ${checkout} started ${count} times. Blood says 2 + 3 = ${sum}.</p>`,
-    );
-  })();
+    response.end(page);
+  }
 });
 
 server.listen(Number(setting("SANGUINE_PORT")), "127.0.0.1");
