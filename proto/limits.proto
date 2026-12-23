@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+// Limits that every codec enforces while it reads and before it writes.
+package sanguine.limits;
+
+import "google/protobuf/descriptor.proto";
+
+message MessageLimits {
+  // Largest encoded size. Also checked where the message is nested in another one.
+  uint32 max_bytes = 1;
+  // This message is read and written on its own, so the generator exports its codec.
+  bool root = 2;
+  // Deepest nesting below a root. The generator refuses a schema that can go deeper.
+  uint32 max_depth = 3;
+  // Largest size by the formula in model/SPEC.md. The core checks this one, not the codec.
+  uint32 max_size = 4;
+}
+
+message FieldLimits {
+  // Length of a string in UTF-8, or of bytes.
+  uint32 min_bytes = 1;
+  uint32 max_bytes = 2;
+  // Most items in a repeated field.
+  uint32 max_count = 3;
+  // Smallest and largest number. Every number also stays within 2^53 - 1.
+  uint64 min = 4;
+  uint64 max = 5;
+  // A message without this field is refused.
+  bool required = 6;
+}
+
+extend google.protobuf.MessageOptions {
+  MessageLimits message = 50000;
+}
+
+extend google.protobuf.FieldOptions {
+  FieldLimits field = 50000;
+}
