@@ -46,7 +46,7 @@ async function findExamples(): Promise<Array<Example>> {
       .toSorted()
       .map(async (name) => {
         const text = await readFile(join(examples, name), "utf8");
-        const right = /^\/\/ right: (\d+)\n/u.exec(text)?.[1];
+        const right = /^\/\/ right: (\d+)\r?\n/u.exec(text)?.[1];
 
         return right === undefined ? [] : [{ name, side: name.split("/")[1] ?? "", right, text }];
       }),
@@ -111,6 +111,11 @@ async function answers(text: string): Promise<Answers> {
 
 await runMain(async () => {
   const waiting = await findExamples();
+
+  if (waiting.length === 0) {
+    throw new CouldNotRun("no example says which answer is right");
+  }
+
   const lines: Array<string> = [];
   let failed = false;
 

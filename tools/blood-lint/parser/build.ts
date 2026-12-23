@@ -44,7 +44,11 @@ async function fetchCompiler(): Promise<string> {
     await git("fetch", "--quiet", "--depth=1", "--filter=blob:none", "origin", source.commit);
     await git("checkout", "--quiet", source.commit);
     await rm(join(scratch, ".git"), { recursive: true });
-    await rename(scratch, target);
+    await rename(scratch, target).catch((error: unknown) => {
+      if (!existsSync(target)) {
+        throw error;
+      }
+    });
   } catch (error) {
     throw new CouldNotRun(`cannot fetch the source of Blood ${source.version}`, { cause: error });
   } finally {
