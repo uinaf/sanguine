@@ -83,13 +83,25 @@ export function calledFunctions(
     return found.flatMap((declared) => (declared.kind === "function" ? [declared] : []));
   }
 
+  return enumOf(name, scope) === undefined ? [] : "constructor";
+}
+
+function enumOf(name: string, scope: Scope): Type | undefined {
   const cut = name.lastIndexOf(".");
   const owners = cut < 0 ? [] : lookUp(scope.knowledge, scope.home, name.slice(0, cut));
+  const [owner] = owners;
 
-  return owners.length > 0 &&
-    owners.every((owner) => owner.kind === "enum" && owner.variants.has(name.slice(cut + 1)))
-    ? "constructor"
-    : [];
+  const isVariant = owners.every(
+    (declared) => declared.kind === "enum" && declared.variants.has(name.slice(cut + 1)),
+  );
+
+  if (owner === undefined || !isVariant) {
+    return undefined;
+  }
+
+  return owners.length === 1
+    ? { name: owner.name, args: owner.generics.map(() => unknown), view: false }
+    : unknown;
 }
 
 function callType(node: Node, scope: Scope): Type {
@@ -100,7 +112,17 @@ function callType(node: Node, scope: Scope): Type {
   }
 
   const found = calledFunctions(node, scope);
-  const [only, ...others] = found === "constructor" ? [] : found;
+
+  if (found === "constructor") {
+    const head = receiver ?? kid(node, "callee");
+    const written = head === undefined ? undefined : dottedName(head);
+
+    return written === undefined
+      ? unknown
+      : (enumOf(node.kind === "DotCall" ? `${written}.${node.text}` : written, scope) ?? unknown);
+  }
+
+  const [only, ...others] = found;
 
   if (only === undefined || others.length > 0) {
     return unknown;

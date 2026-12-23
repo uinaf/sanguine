@@ -7,9 +7,10 @@ import {
   lookUp,
   readType,
 } from "../knowledge.ts";
+import { valueOf } from "../manifest.ts";
 import type { Problem, Rule } from "../rule.ts";
 import { find, type Scope } from "../scope.ts";
-import { dottedName, kid, kidsOf, type Node } from "../tree.ts";
+import { dottedName, kid, type Node } from "../tree.ts";
 import { calledFunctions, isFloatLiteral, isStatic } from "../types.ts";
 
 const outside = "The core must give the same answer everywhere.";
@@ -35,7 +36,9 @@ const hostNames =
   /^std\.(?:(?:sys|os|sync|tasks|task|time|clock|rand|random|gen|env|fs|net|process|thread|perf|hot|rt)(?:\.|$)|(?:Atomic|Mutex|Shared|Channel|Sink|Semaphore|Barrier|Latch|Gen|Task)(?:\.|$))/u;
 
 const hostMessage = (name: string): string =>
-  `\`${name}\` belongs to the host: capabilities, tasks and channels stay out of the core. ${outside} Take the value as an input instead.`;
+  `\`${name}\` belongs to the host: capabilities, tasks, channels and host packages stay out of the core. ${outside} Take the value as an input instead.`;
+
+const isHost = (declared: Declaration): boolean => declared.host || hostNames.test(declared.name);
 
 function typeProblem(node: Node, scope: Scope): string | undefined {
   const type = readType(scope.knowledge, scope.home, node);
@@ -44,7 +47,9 @@ function typeProblem(node: Node, scope: Scope): string | undefined {
     return `\`${node.text}\` is a float or holds one. ${wholeNumbers}`;
   }
 
-  if (hostNames.test(type.name) || hostNames.test(`std.${node.text}`)) {
+  const isOfHost = scope.knowledge.names.get(type.name)?.some(isHost) === true;
+
+  if (isOfHost || hostNames.test(type.name) || hostNames.test(`std.${node.text}`)) {
     return hostMessage(node.text);
   }
 
@@ -82,7 +87,7 @@ function callProblem(node: Node, scope: Scope): string | undefined {
     return `No checked file declares \`${written}\`, so the lint cannot tell if it returns a float or asks the host. Use a function that a checked file or \`std\` declares.`;
   }
 
-  if (!isMethod && found.some(({ name }) => hostNames.test(name))) {
+  if (isMethod ? found.every(({ host }) => host) : found.some(isHost)) {
     return hostMessage(written);
   }
 
@@ -90,8 +95,6 @@ function callProblem(node: Node, scope: Scope): string | undefined {
     ? `\`${written}\` takes or returns a float${isMethod && found.length > 1 ? ", or the lint cannot tell which one this is" : ""}. ${wholeNumbers}`
     : undefined;
 }
-
-const isHost = (declared: Declaration): boolean => hostNames.test(declared.name);
 
 function valueProblem(node: Node, scope: Scope): string | undefined {
   const name = dottedName(node);
@@ -166,14 +169,7 @@ function isEmptyList(node: Node | undefined): boolean {
   return node?.kind === "List" && node.kids.length === 0;
 }
 
-function valueOf(construct: Node, name: string): Node | undefined {
-  const field = kidsOf(construct, "field").find((candidate) => candidate.text === name);
-
-  return field === undefined ? undefined : kid(field, "value");
-}
-
-export function checkCoreManifest(root: Node): Array<Problem> {
-  const manifest = kid(root, "body") ?? root;
+export function checkCoreManifest(manifest: Node): Array<Problem> {
   const caps = valueOf(manifest, "caps");
   const deps = valueOf(manifest, "deps")?.kids ?? [];
   const problems: Array<Problem> = [];
@@ -198,9 +194,4 @@ export function checkCoreManifest(root: Node): Array<Problem> {
   }
 
   return problems;
-}
-
-/** A host package gives symbols to a host. The core never does, so nobody can exempt it by mistake. */
-export function isHostPackage(root: Node): boolean {
-  return valueOf(kid(root, "body") ?? root, "ffi") !== undefined;
 }

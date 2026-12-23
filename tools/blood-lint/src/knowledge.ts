@@ -14,6 +14,8 @@ export type Declaration = {
   name: string;
   where: string;
   prelude: boolean;
+  /** Declared in a package that connects the core to a host. */
+  host: boolean;
   generics: Array<string>;
 } & (
   | {
@@ -35,7 +37,12 @@ export type Knowledge = {
   members: Map<string, Array<FunctionDeclaration>>;
 };
 
-export type Known = { path: string; root: Node; line: (offset: number) => number };
+export type Known = {
+  path: string;
+  root: Node;
+  host: boolean;
+  line: (offset: number) => number;
+};
 
 const scalars = new Set("bool u8 u16 u32 u64 i8 i16 i32 i64 f16 f32 f64 integer ()".split(" "));
 
@@ -48,6 +55,8 @@ export const unknown = plain("?");
 export const scalar = (name: string): Type => plain(name);
 
 export const isKnown = (type: Type): boolean => type.name !== "?";
+
+export const isComplete = (type: Type): boolean => isKnown(type) && type.args.every(isComplete);
 
 export function homeOf(item: Node): Home {
   const namespace = kid(item, "namespace")?.text ?? "";
@@ -156,7 +165,7 @@ type Reader = (node: Node | undefined) => Type;
 function functionFrom(
   node: Node,
   read: Reader,
-): Omit<FunctionDeclaration, "name" | "where" | "prelude" | "generics"> {
+): Omit<FunctionDeclaration, "name" | "where" | "prelude" | "host" | "generics"> {
   const result = kid(node, "return");
 
   return {
@@ -173,14 +182,14 @@ function functionFrom(
 const fieldsOf = (node: Node, read: Reader): Map<string, Type> =>
   new Map(kidsOf(node, "field").map((field) => [field.text, read(kid(field, "type"))]));
 
-type Pending = { node: Node; name: string; where: string; home: Home };
+type Pending = { node: Node; name: string; where: string; host: boolean; home: Home };
 
-function pendingIn({ path, root, line }: Known): Array<Pending> {
+function pendingIn({ path, root, host, line }: Known): Array<Pending> {
   const list = (node: Node, namespace: string, prefix: string): Array<Pending> => {
     const name = prefix === "" ? fullName(namespace, node.text) : `${prefix}.${node.text}`;
     const own = homeOf(node);
     const home = { ...own, namespace, owner: prefix === "" ? own.owner : prefix };
-    const here = { node, name, where: `${path}:${line(node.lo)}`, home };
+    const here = { node, name, where: `${path}:${line(node.lo)}`, host, home };
 
     return ["Trait", "Service", "Impl"].includes(node.kind)
       ? [here, ...kidsOf(node, "item").flatMap((member) => list(member, namespace, name))]
@@ -221,10 +230,11 @@ export function learn(files: Array<Known>, before?: Knowledge): Knowledge {
     }
   };
 
-  for (const { node, name, where, home } of pending) {
+  for (const { node, name, where, host, home } of pending) {
     const common = {
       name,
       where,
+      host,
       prelude: kidsOf(node, "attribute").some(({ text }) => text === "prelude"),
       generics: kidsOf(node, "generic").map(({ text }) => text),
     };
@@ -390,7 +400,12 @@ export function variantFields(
 
 function match(wanted: Type, given: Type, found: Map<string, Type>): void {
   if (wanted.name.startsWith("'")) {
-    found.set(wanted.name.slice(1), given);
+    const name = wanted.name.slice(1);
+    const before = found.get(name);
+
+    if (before === undefined || !isComplete(before)) {
+      found.set(name, given);
+    }
   } else if (wanted.name === given.name) {
     for (const [index, argument] of wanted.args.entries()) {
       match(argument, given.args[index] ?? unknown, found);

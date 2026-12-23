@@ -5,7 +5,7 @@ import { CouldNotRun, exit, runMain } from "../../exit.ts";
 import { type Outcome, runCases } from "../search/compile.ts";
 
 const examples = join(import.meta.dirname, "../examples");
-const heading = /^\/\/ right: (\d+)\r?\nnamespace example\r?\n/u;
+const heading = /^\/\/ right: (\d+)\r?\n(?:\/\/ also: .*\r?\n)?namespace example\r?\n/u;
 
 type Example = { id: string; name: string; right: string; text: string };
 

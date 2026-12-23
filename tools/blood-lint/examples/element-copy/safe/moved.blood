@@ -5,7 +5,7 @@ struct Cursor { at: u64 }
 
 pub fn case() -> u64 {
     let first: Option<Cursor> = .Some(Cursor { at: 0 })
-    let c = match first {
+    let c = match move first {
         .Some(found) => move found,
         .None => Cursor { at: 9 },
     }

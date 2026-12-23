@@ -17,5 +17,5 @@ pub fn case() -> u64 {
     ages.by_name.insert(1, 1)
     let names = ages.names()
     names.push(2)
-    names.len() + all_names([ages]).len() - 1
+    names.len() + all_names([move ages]).len() - 1
 }

@@ -23,23 +23,23 @@ export async function parserStamp(): Promise<string> {
   return hash.digest("hex");
 }
 
-function readBuilt(name: string): Promise<Buffer<ArrayBuffer>> {
-  return readFile(join(built, name)).catch((error: unknown) => {
+function readBuilt(folder: string, name: string): Promise<Buffer<ArrayBuffer>> {
+  return readFile(join(folder, name)).catch((error: unknown) => {
     throw new CouldNotRun(`the Blood parser is not built. ${build}`, { cause: error });
   });
 }
 
-export async function loadBuilt(): Promise<{ parser: Parser; std: Knowledge }> {
-  if ((await readBuilt("stamp")).toString() !== (await parserStamp())) {
+export async function loadBuilt(folder = built): Promise<{ parser: Parser; std: Knowledge }> {
+  if ((await readBuilt(folder, "stamp")).toString() !== (await parserStamp())) {
     throw new CouldNotRun(`the built Blood parser is older than its sources. ${build}`);
   }
 
-  const parser = await loadParser(await readBuilt("parser.wasm"));
-  const std = parser.source(await readBuilt("std.blood"));
+  const parser = await loadParser(await readBuilt(folder, "parser.wasm"));
+  const std = parser.source(await readBuilt(folder, "std.blood"));
 
   if (std.tag === "refused") {
     throw new CouldNotRun(`cannot read the signatures of std: ${std.reason}`);
   }
 
-  return { parser, std: learn([{ path: "std", root: std.root, line: () => 0 }]) };
+  return { parser, std: learn([{ path: "std", root: std.root, host: false, line: () => 0 }]) };
 }

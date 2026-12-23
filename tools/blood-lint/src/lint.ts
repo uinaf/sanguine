@@ -2,9 +2,10 @@ import { basename } from "node:path";
 
 import { CouldNotRun } from "../../exit.ts";
 import { homeOf, type Knowledge, learn } from "./knowledge.ts";
+import { bodyOf, givesSymbols } from "./manifest.ts";
 import type { Parser } from "./parser.ts";
 import type { Problem, Rule } from "./rule.ts";
-import { checkCoreManifest, corePure, isHostPackage } from "./rules/core-pure.ts";
+import { checkCoreManifest, corePure } from "./rules/core-pure.ts";
 import { coreOnly, everywhere } from "./rules/index.ts";
 import { emptyScope, walk } from "./scope.ts";
 import { kidsOf, type Node } from "./tree.ts";
@@ -59,12 +60,12 @@ function checkSource(source: Source, root: Node, knowledge: Knowledge): Array<Fi
 
   if (source.kind === "manifest") {
     if (source.core) {
-      for (const problem of checkCoreManifest(root)) {
+      for (const problem of checkCoreManifest(bodyOf(root))) {
         report(corePure, problem);
       }
-    } else if (basename(source.path) === "package.blood" && !isHostPackage(root)) {
+    } else if (basename(source.path) === "package.blood" && !givesSymbols(bodyOf(root))) {
       throw new CouldNotRun(
-        `${source.path} has no \`ffi\`, so it is a part of the core and \`--host\` cannot name it`,
+        `${source.path} gives no symbol to a host with \`ffi\`, so it is a part of the core and cannot be in the list of host packages`,
       );
     }
   } else {
@@ -103,9 +104,9 @@ export function lint(parser: Parser, std: Knowledge, sources: Array<Source>): Re
   }
 
   const knowledge = learn(
-    trees.flatMap(({ source: { path, bytes, kind }, root }) =>
+    trees.flatMap(({ source: { path, bytes, kind, core }, root }) =>
       kind === "source"
-        ? [{ path, root, line: (offset: number) => position(bytes, offset).line }]
+        ? [{ path, root, host: !core, line: (offset: number) => position(bytes, offset).line }]
         : [],
     ),
     std,

@@ -1,23 +1,24 @@
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+import { thisCheckout } from "../../checkout.ts";
 import { CouldNotRun, exit, runMain } from "../../exit.ts";
-import { readSources } from "./files.ts";
-import { lint } from "./lint.ts";
-import { loadBuilt } from "./load.ts";
+import { hosts } from "./hosts.ts";
+import { run } from "./run.ts";
 
 await runMain(async () => {
-  const { positionals, values } = parseArgs({
-    allowPositionals: true,
-    options: { host: { type: "string", multiple: true, default: [] } },
-  });
+  const { positionals } = parseArgs({ allowPositionals: true });
 
   if (positionals.length === 0) {
-    throw new CouldNotRun("name the folders to check: main.ts [--host FOLDER]... FOLDER...");
+    throw new CouldNotRun("name the folders to check: main.ts FOLDER...");
   }
 
-  const sources = await readSources(positionals, values.host);
-  const { parser, std } = await loadBuilt();
-  const { findings, unreadable } = lint(parser, std, sources);
+  const { root } = thisCheckout();
+
+  const { findings, unreadable, files } = await run(
+    positionals,
+    hosts.map((host) => join(root, host)),
+  );
 
   for (const { path, line, column, rule, message } of findings) {
     console.error(`${path}:${line}:${column}: ${rule}: ${message}`);
@@ -28,16 +29,16 @@ await runMain(async () => {
   }
 
   if (unreadable.length > 0) {
-    throw new CouldNotRun(`${unreadable.length} of ${sources.length} files were not checked`);
+    throw new CouldNotRun(`${unreadable.length} of ${files} files were not checked`);
   }
 
   if (findings.length > 0) {
-    console.error(`Unsafe patterns: ${findings.length}. Blood files checked: ${sources.length}`);
+    console.error(`Unsafe patterns: ${findings.length}. Blood files checked: ${files}`);
 
     return exit.failed;
   }
 
-  console.log(`Unsafe patterns: 0. Blood files checked: ${sources.length}`);
+  console.log(`Unsafe patterns: 0. Blood files checked: ${files}`);
 
   return exit.ok;
 });

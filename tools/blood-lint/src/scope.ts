@@ -9,16 +9,21 @@ import {
   unknown,
   variantFields,
 } from "./knowledge.ts";
-import { copiesIn, copiesInParts } from "./fresh.ts";
+import { copiesIn } from "./fresh.ts";
 import { kid, kidsOf, type Node } from "./tree.ts";
 import { elementType, typeOf } from "./types.ts";
 
 /**
- * What a change to the name reaches. `own`: the value itself. `copy`: a copy of `copies`, although it
- * reads like the original. `read`: a parameter or pattern that only lends the value. `is`: a copy
- * from an `is` test.
+ * What a change to the name reaches. `own`: the value itself. `lent`: the value of someone else, on
+ * purpose, with `mut`. `copy`: a copy of `copies`, although it reads like the original. `read`: a
+ * parameter or a loop name that only lends the value. `is`: a copy from an `is` test.
  */
-export type Origin = "own" | "copy" | "read" | "is";
+export type Origin = "own" | "lent" | "copy" | "read" | "is";
+
+const givenBy = new Map<string, Origin>([
+  ["mut", "lent"],
+  ["view", "read"],
+]);
 
 /** The place that a copy came from. `steps` are the parts that later names took from it. */
 export type Source = { node: Node; steps: Array<Node>; root: Binding | undefined };
@@ -68,9 +73,23 @@ function bind(scope: Scope, bindings: Array<Binding>): Scope {
   return { ...scope, names };
 }
 
-function variantOf(knowledge: Knowledge, type: Type, path: string): Map<string, Type> {
+function typeFrom({ knowledge, home }: Scope, path: string): Type {
+  const owner = path.slice(0, Math.max(path.lastIndexOf("."), 0));
+
+  const [declared, ...others] = [path, owner]
+    .flatMap((name) => lookUp(knowledge, home, name))
+    .filter(({ kind }) => kind === "struct" || kind === "enum");
+
+  return declared === undefined || others.length > 0
+    ? unknown
+    : { name: declared.name, args: declared.generics.map(() => unknown), view: false };
+}
+
+function variantOf(scope: Scope, given: Type, path: string): Map<string, Type> {
+  const type = isKnown(given) ? given : typeFrom(scope, path);
+
   return isKnown(type)
-    ? variantFields(knowledge, type, path.slice(path.lastIndexOf(".") + 1))
+    ? variantFields(scope.knowledge, type, path.slice(path.lastIndexOf(".") + 1))
     : new Map<string, Type>();
 }
 
@@ -81,7 +100,7 @@ function namesIn(pattern: Node, type: Type, scope: Scope): Array<Named> {
     case "NamePattern":
       return pattern.text.includes(".") ? [] : [{ name: pattern.text, type }];
     case "VariantPattern": {
-      const fields = variantOf(scope.knowledge, type, pattern.text);
+      const fields = variantOf(scope, type, pattern.text);
       const [only, ...others] = fields.values();
 
       return kidsOf(pattern, "field").flatMap((field, index) => {
@@ -118,7 +137,7 @@ function patternBindings(
 }
 
 function taken(value: Node | undefined, scope: Scope): boolean {
-  return value !== undefined && copiesInParts(value, scope).length === 0;
+  return value !== undefined && copiesIn(value, scope).length === 0;
 }
 
 function testBindings(node: Node | undefined, scope: Scope): Array<Binding> {
@@ -139,7 +158,7 @@ function paramBindings(node: Node, scope: Scope): Array<Binding> {
   return kidsOf(node, "param").map((param) => ({
     name: param.text,
     type: readType(scope.knowledge, scope.home, kid(param, "type")),
-    origin: param.access === "view" ? "read" : "own",
+    origin: givenBy.get(param.access) ?? "own",
     copies: [],
   }));
 }
@@ -149,15 +168,14 @@ function loopBindings(node: Node, scope: Scope): Array<Binding> {
   const written = kid(node, "type");
   const sourceType = typeOf(source, scope);
 
-  const own =
-    source?.access !== "view" || (kid(node, "to") === undefined && source.kind === "Move");
+  const access = source?.kind === "Move" ? "move" : (source?.access ?? "view");
 
   const type = kid(node, "to") === undefined ? elementType(sourceType) : sourceType;
 
   return patternBindings(
     node,
     written === undefined ? type : readType(scope.knowledge, scope.home, written),
-    own ? "own" : "read",
+    givenBy.get(access) ?? "own",
     scope,
   );
 }
@@ -201,7 +219,7 @@ function bindingsFor(node: Node, child: Node, scope: Scope): Array<Binding> {
         return [];
       }
 
-      const copies = copiesInParts(value, scope);
+      const copies = copiesIn(value, scope);
 
       return patternBindings(
         node,
@@ -247,15 +265,10 @@ function armBindings(match: Node, arm: Node, scope: Scope): Array<Binding> {
     return patternBindings(arm, unknown, "own", scope);
   }
 
-  const type = typeOf(value, scope);
+  const copies = copiesIn(value, scope);
+  const origin = copies.length === 0 ? "own" : "copy";
 
-  if (copiesIn(value, scope).length > 0) {
-    return patternBindings(arm, type, "read", scope);
-  }
-
-  const copies = copiesInParts(value, scope);
-
-  return patternBindings(arm, type, copies.length === 0 ? "own" : "copy", scope, copies);
+  return patternBindings(arm, typeOf(value, scope), origin, scope, copies);
 }
 
 export function scopeOf(node: Node, child: Node, scope: Scope): Scope {

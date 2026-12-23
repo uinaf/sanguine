@@ -1,9 +1,9 @@
-import { canName, copiesIn, rootOf } from "../fresh.ts";
-import { isCopy } from "../knowledge.ts";
+import { canName, copiesIn, copiesOf, hasCopyType, partsOf, resultsOf, rootOf } from "../fresh.ts";
+import { hasView, isCopy, readType } from "../knowledge.ts";
 import { type Write, writesOf } from "../places.ts";
 import type { Problem, Rule } from "../rule.ts";
-import type { Scope } from "../scope.ts";
-import type { Node } from "../tree.ts";
+import { type Scope, scopeOf, type Source } from "../scope.ts";
+import { kid, kidsOf, type Node } from "../tree.ts";
 
 const picks = new Map([
   ["If", "an `if`"],
@@ -21,15 +21,11 @@ const picks = new Map([
 const isCall = (node: Node): boolean => node.kind === "Call" || node.kind === "DotCall";
 
 function changesOnlyNew({ node, scope, hidden }: Write): boolean {
-  return copiesIn(node, scope).length === 0 || (hidden && isCall(rootOf(node)));
+  return copiesIn(node, scope, true).length === 0 || (hidden && isCall(rootOf(node)));
 }
 
 function writesTo(node: Node, scope: Scope, wanted: (write: Write) => boolean): Array<Write> {
   return writesOf(node, scope).filter(wanted);
-}
-
-function onlyRenames(node: Node, { place }: Write): boolean {
-  return node.kind === "Assign" && place?.steps.length === 0;
 }
 
 export const mutPlace: Rule = {
@@ -59,14 +55,40 @@ export const isBinding: Rule = {
     })),
 };
 
-function silentCopy(node: Node, write: Write, show: (node: Node) => string): Array<Problem> {
+type Show = (node: Node) => string;
+
+const quoted = ({ node, steps }: Source, show: Show): string =>
+  `\`${[node, ...steps].map(show).join("")}\``;
+
+function sourcesOf(copies: Array<Source>, show: Show): Array<string> {
+  return [...new Set(copies.map((source) => quoted(source, show)))];
+}
+
+function isMovable({ node, root }: Source): boolean {
+  return node.kind === "Path" && root?.origin === "own";
+}
+
+function adviceFor(copies: Array<Source>, scope: Scope, show: Show): string {
+  const sources = sourcesOf(copies, show);
+  const isNamed = copies.every((source) => canName(source, scope));
+  const [first = ""] = sources;
+
+  const change =
+    sources.length > 1
+      ? `Write the change once in each branch, with the original name there${isNamed ? `: ${sources.join(", ")}` : ""}.`
+      : `Change ${isNamed ? `${first} itself` : "the original by its own name"}.`;
+
+  return copies.every(isMovable)
+    ? `${change} If you want a copy, write \`.clone()\`. If you want to take the value, write \`move\` in front of the original.`
+    : `${change} If you want a copy, write \`.clone()\` on the original.`;
+}
+
+function changedCopy(node: Node, write: Write, show: Show): Array<Problem> {
   const { place, scope } = write;
 
   if (
     place === undefined ||
-    place.binding.origin === "own" ||
-    place.binding.origin === "is" ||
-    onlyRenames(node, write) ||
+    ["own", "lent", "is"].includes(place.binding.origin) ||
     isCopy(scope.knowledge, place.binding.type) === "yes"
   ) {
     return [];
@@ -84,38 +106,133 @@ function silentCopy(node: Node, write: Write, show: (node: Node) => string): Arr
     ];
   }
 
-  const sources = [
-    ...new Set(copies.map(({ node: from, steps }) => `\`${[from, ...steps].map(show).join("")}\``)),
-  ];
-
-  const named = copies.every((source) => canName(source, scope));
-
-  const meant =
-    "If you want a copy, write `.clone()`. If you want to take the value, write `move`.";
-
-  const start = `\`${name}\` can be a silent copy of ${sources.join(" or ")}, so \`${change}\` can change only the copy.`;
-
-  if (sources.length > 1) {
-    return [
-      {
-        at: node,
-        message: `${start} Write the change once in each branch, with the original name there${named ? `: ${sources.join(", ")}` : ""}. ${meant}`,
-        issue: 2791,
-      },
-    ];
-  }
+  const sources = sourcesOf(copies, show);
 
   return [
     {
       at: node,
-      message: `${start} Change ${named ? sources.join() : "the original"} by its own name. ${meant}`,
+      message: `\`${name}\` can be a silent copy of ${sources.join(" or ")}, so \`${change}\` can change only the copy. ${adviceFor(copies, scope, show)}`,
+      issue: sources.length > 1 ? 2791 : 649,
     },
   ];
+}
+
+type Kept = { value: Node; scope: Scope; around: Scope };
+
+function keptBy(node: Node, scope: Scope): Array<Kept> {
+  const here = (value: Node): Kept => ({
+    value,
+    scope: scopeOf(node, value, scope),
+    around: scope,
+  });
+
+  switch (node.kind) {
+    case "Assign":
+    case "Continue":
+    case "Fail":
+      return kidsOf(node, "value").map(here);
+    case "Fn": {
+      const body = kid(node, "body");
+      const result = kid(node, "return");
+
+      if (body === undefined || result === undefined) {
+        return [];
+      }
+
+      const type = readType(scope.knowledge, scope.home, result);
+
+      if (hasView(type) || isCopy(scope.knowledge, type) === "yes") {
+        return [];
+      }
+
+      return [here(body), ...returnedIn(body, scopeOf(node, body, scope), scope)];
+    }
+
+    default:
+      return [];
+  }
+}
+
+function returnedIn(node: Node, scope: Scope, around: Scope): Array<Kept> {
+  if (node.kind === "Closure") {
+    return [];
+  }
+
+  return node.kids.flatMap((child) => {
+    const inner = scopeOf(node, child, scope);
+
+    return node.kind === "Return"
+      ? [{ value: child, scope: inner, around }]
+      : returnedIn(child, inner, around);
+  });
+}
+
+const reads = new Set(["Binary", "LetPat", "Match"]);
+
+function partsBelow(node: Node, scope: Scope): Array<Kept> {
+  return node.kids.flatMap((child) => {
+    if (child.kind === "Tuple" && child.role !== "body" && reads.has(node.kind)) {
+      return [];
+    }
+
+    const inner = scopeOf(node, child, scope);
+
+    return (partsOf(child, inner) ?? []).map((value) => ({ value, scope: inner, around: inner }));
+  });
+}
+
+function silentStore({ value, scope, around }: Kept, show: Show): Array<Problem> {
+  return resultsOf(value, scope).flatMap((leaf) => {
+    const { node } = leaf;
+
+    if (
+      node.kind === "Move" ||
+      node.access === "move" ||
+      partsOf(node, leaf.scope) !== undefined ||
+      hasCopyType(node, leaf.scope)
+    ) {
+      return [];
+    }
+
+    const copies = copiesOf(leaf, around);
+    const kept = sourcesOf(copies, show).join(" or ");
+
+    return copies.length === 0
+      ? []
+      : [
+          {
+            at: node,
+            message: `\`${show(node)}\` is not plainly new, so this keeps a silent copy of ${kept === `\`${show(node)}\`` ? "it" : kept}. ${copies.every(isMovable) ? "Write `move` in front of it to hand the value over, or `.clone()` after it if you want a copy." : "If you want a copy, write `.clone()`. If you want to change the original, change it where it is."}`,
+          },
+        ];
+  });
+}
+
+function movedCopy(node: Node, scope: Scope, show: Show): Array<Problem> {
+  return node.kids
+    .filter(({ access, role }) => access === "move" && role !== "param")
+    .flatMap((child) => {
+      const copies = copiesIn(child, scope);
+
+      return copies.length === 0 || partsOf(child, scope) !== undefined || hasCopyType(child, scope)
+        ? []
+        : [
+            {
+              at: child,
+              message: `\`move ${show(child)}\` takes only a silent copy of ${sourcesOf(copies, show).join(" or ")}, and the original stays. ${adviceFor(copies, scope, show)}`,
+            },
+          ];
+    });
 }
 
 export const elementCopy: Rule = {
   id: "element-copy",
   issue: 649,
-  check: (node, scope, { show }) =>
-    writesOf(node, scope).flatMap((write) => silentCopy(node, write, show)),
+  check: (node, scope, { show }) => [
+    ...[...keptBy(node, scope), ...partsBelow(node, scope)].flatMap((kept) =>
+      silentStore(kept, show),
+    ),
+    ...movedCopy(node, scope, show),
+    ...writesOf(node, scope).flatMap((write) => changedCopy(node, write, show)),
+  ],
 };

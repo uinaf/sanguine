@@ -1,4 +1,12 @@
-import { hasView, isBuiltInRead, isKnown, lookUp, methodsOf, type Type } from "./knowledge.ts";
+import {
+  hasView,
+  isBuiltInRead,
+  isCopy,
+  isComplete,
+  lookUp,
+  methodsOf,
+  type Type,
+} from "./knowledge.ts";
 import { find, holds, type Scope, scopeOf, type Source } from "./scope.ts";
 import { dottedName, kid, kidsOf, type Node } from "./tree.ts";
 import { calledFunctions, isStatic, typeOf } from "./types.ts";
@@ -20,17 +28,13 @@ const bodies = new Map([
 const leaves = new Set(["Return", "Fail", "Break", "Continue"]);
 
 const alwaysNew = new Set([
-  "Move",
   "Lit",
   "Format",
   "Binary",
   "Unary",
   "Is",
-  "Construct",
-  "List",
   "Comprehension",
   "Repeat",
-  "Tuple",
   "Closure",
   "ImplicitVariant",
   "Assign",
@@ -122,8 +126,6 @@ function isNewCall(node: Node, scope: Scope): boolean {
 
 const isOpen = (type: Type): boolean => type.name.startsWith("'") || type.args.some(isOpen);
 
-const isComplete = (type: Type): boolean => isKnown(type) && type.args.every(isComplete);
-
 function canBeView(argument: Node, scope: Scope): boolean {
   if (argument.kind === "Closure") {
     const body = kid(argument, "body");
@@ -142,22 +144,64 @@ function canBeView(argument: Node, scope: Scope): boolean {
   });
 }
 
-/** The places that Blood can copy into the result of `value` without a word. */
-export function copiesIn(value: Node, scope: Scope): Array<Source> {
-  return resultsOf(value, scope).flatMap((leaf) => {
-    const node = (leaf.node.kind === "Move" ? kid(leaf.node, "value") : undefined) ?? leaf.node;
-    const root = rootOf(node);
-    const binding = root.kind === "Path" ? find(leaf.scope, root.text) : undefined;
+const holders = new Set(["Tuple", "List", "Construct"]);
+const partRoles = new Set(["item", "arg", "field", "update"]);
 
-    if (binding?.origin === "copy") {
-      return binding.copies.map((source) => ({
-        ...source,
-        steps: [...source.steps, { ...node, lo: root.hi }],
-      }));
-    }
+/** The parts of a new tuple, list, struct or variant. Nothing for any other expression. */
+export function partsOf(node: Node, scope: Scope): Array<Node> | undefined {
+  const isHolder =
+    holders.has(node.kind) ||
+    ((node.kind === "Call" || node.kind === "DotCall") &&
+      calledFunctions(node, scope) === "constructor");
 
-    return isNew(leaf, scope) ? [] : [{ node, steps: [], root: binding }];
-  });
+  return isHolder
+    ? node.kids
+        .filter(({ role }) => partRoles.has(role))
+        .map((part) => (part.kind === "FieldValue" ? (kid(part, "value") ?? part) : part))
+    : undefined;
+}
+
+export function hasCopyType(node: Node, scope: Scope): boolean {
+  return isCopy(scope.knowledge, typeOf(node, scope)) === "yes";
+}
+
+/**
+ * The places that `value` can be a silent copy of. Nothing when it is plainly new: a literal, the
+ * result of a call, or a local value that `move` hands over. Parts of a `Copy` type count only with
+ * `all`, because a change to such a part can matter only through `mut`.
+ */
+export function copiesIn(value: Node, scope: Scope, all = false): Array<Source> {
+  return resultsOf(value, scope).flatMap((leaf) => copiesOf(leaf, scope, all));
+}
+
+export function copiesOf(leaf: Leaf, around: Scope, all = false): Array<Source> {
+  const inner = leaf.node.kind === "Move" ? kid(leaf.node, "value") : undefined;
+  const node = inner ?? leaf.node;
+  const root = rootOf(node);
+  const parts = partsOf(root, leaf.scope);
+
+  if (parts !== undefined) {
+    return parts
+      .filter((part) => all || !hasCopyType(part, leaf.scope))
+      .flatMap((part) => copiesIn(part, leaf.scope, all));
+  }
+
+  const binding = root.kind === "Path" ? find(leaf.scope, root.text) : undefined;
+
+  if (binding === undefined) {
+    return isNew(node, root, leaf.scope) ? [] : [{ node, steps: [], root: binding }];
+  }
+
+  if (binding.origin === "copy") {
+    return binding.copies.map((source) => ({
+      ...source,
+      steps: [...source.steps, { ...node, lo: root.hi }],
+    }));
+  }
+
+  const isTaken = node.access === "move" || !holds(around, binding);
+
+  return binding.origin === "own" && isTaken ? [] : [{ node, steps: [], root: binding }];
 }
 
 /** Whether the words of the source still mean the same place here. */
@@ -165,54 +209,14 @@ export function canName({ root }: Source, scope: Scope): boolean {
   return root !== undefined && holds(scope, root);
 }
 
-const holders = new Set(["Tuple", "List", "Construct"]);
-const partRoles = new Set(["item", "arg", "field", "update"]);
-
-/** The same for a pattern: it also gives names to the parts of a new tuple or a new struct. */
-export function copiesInParts(value: Node, scope: Scope): Array<Source> {
-  const parts = resultsOf(value, scope).flatMap((leaf) => {
-    const { node } = leaf;
-
-    const isHolder =
-      holders.has(node.kind) ||
-      ((node.kind === "Call" || node.kind === "DotCall") &&
-        calledFunctions(node, leaf.scope) === "constructor");
-
-    return isHolder
-      ? node.kids
-          .filter(({ role }) => partRoles.has(role))
-          .flatMap((part) =>
-            copiesInParts(
-              part.kind === "FieldValue" ? (kid(part, "value") ?? part) : part,
-              leaf.scope,
-            ),
-          )
-      : [];
-  });
-
-  return [...copiesIn(value, scope), ...parts];
-}
-
-function isNew({ node, scope }: Leaf, around: Scope): boolean {
-  const root = rootOf(node);
-
+function isNew(node: Node, root: Node, scope: Scope): boolean {
   if (root.kind === "Call" || root.kind === "DotCall") {
     return isNewCall(root, scope);
   }
 
-  if (root.kind !== "Path") {
-    return alwaysNew.has(root.kind);
-  }
+  const name = root.kind === "Path" ? dottedName(node) : undefined;
 
-  const binding = find(scope, root.text);
-
-  if (binding === undefined) {
-    const name = dottedName(node);
-
-    return name !== undefined && isStaticName(name, scope);
-  }
-
-  return binding.origin === "own" && !holds(around, binding);
+  return alwaysNew.has(root.kind) || (name !== undefined && isStaticName(name, scope));
 }
 
 function isStaticName(name: string, scope: Scope): boolean {
