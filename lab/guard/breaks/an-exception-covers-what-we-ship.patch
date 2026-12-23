@@ -1,8 +1,8 @@
 Break: An exception for development also covers something that we ship
 Promise: licenses-fit
 Rule: #20
-Test: tools/test/licenses.test.ts > an exception covers only its own packages and license, and nothing that we ship
-Message: lightningcss-unrelated
+Test: tools/test/licenses.test.ts > in a real workspace > allows an exception for development and refuses it in something we ship
+Message: expected { code: +0, …(1) } to match object
 
 diff --git a/tools/license-policy.ts b/tools/license-policy.ts
 --- a/tools/license-policy.ts
