@@ -1,8 +1,9 @@
 Break: The room tells people "saved" when the journal does not know
 Promise: saved-stays-saved
 Rule: J5, R2
-Test: lab/sim/test/stories.test.ts > stories of one server keep every promise
-Message: left before it was stored
+Script: lab/sim/main.ts --promise saved-stays-saved --replay sim1_PY-xDoMwDER_Bd3sgXbokF-pOhhiqbSQVLYpA8q_Vwmo051O53fyDhOJCDfCyPOC4LoKwXkwhAvBRL-ih5_Z_G9qdO37nmAuH0O474gZAa-8auIZBK7to9Io7faZNwSk7J15VonUcbJNtFvTO-UtgeDTIhVf6ERKnPzkHZPOQ4NNsQmPjoBRhV1QH9Gal0f5AQ
+Expected: a server sends only what the log holds
+Got: left before it was stored: Ann is sent entry 1, and the log does not have it like that
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts

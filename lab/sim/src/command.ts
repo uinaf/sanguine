@@ -8,7 +8,8 @@ import { known } from "./fixed.ts";
 import { type Found, play } from "./play.ts";
 import { shrink } from "./shrink.ts";
 import { fromToken, type Story, tell, toToken } from "./story.ts";
-import { codeOf, exitCodes, kindOf, tellTrouble } from "./verdict.ts";
+import { reportVerdict } from "./report.ts";
+import { codeOf, exitCodes, kindOf, promiseOf, tellTrouble, type Trouble } from "./verdict.ts";
 import { type Options, runStory } from "./world.ts";
 
 const root = join(import.meta.dirname, "../../..");
@@ -23,6 +24,7 @@ export type Values = {
   readonly partial: boolean;
   readonly lenient: boolean;
   readonly replay?: string | undefined;
+  readonly promise?: string | undefined;
   readonly trace: boolean;
   readonly counts: boolean;
   readonly json: boolean;
@@ -50,9 +52,29 @@ async function openModule(core: string): Promise<WebAssembly.Module> {
   return WebAssembly.compile(bytes);
 }
 
-async function replay(options: Options, token: string, { trace, json }: Values): Promise<number> {
+async function report(name: string | undefined, troubles: ReadonlyArray<Trouble>): Promise<void> {
+  if (name === undefined) {
+    return;
+  }
+
+  const promise = promiseOf(name);
+
+  if (promise === undefined) {
+    throw new CouldNotRun(`the judge does not know the promise "${name}"`);
+  }
+
+  await reportVerdict(promise, troubles);
+}
+
+async function replay(
+  options: Options,
+  token: string,
+  { trace, json, promise }: Values,
+): Promise<number> {
   const story = fromToken(token);
   const { trouble, digest, lines } = await runStory(story, { ...options, keepLines: trace });
+
+  await report(promise, trouble === undefined ? [] : [trouble]);
 
   if (json) {
     console.log(JSON.stringify({ token, trouble: trouble ?? null, digest }));
@@ -143,6 +165,11 @@ async function playStories(options: Options, values: Values): Promise<number> {
 
   const start = performance.now();
   const { counts, found, events, digest } = await play(options, plan);
+  await report(
+    values.promise,
+    found.map(({ trouble }) => trouble),
+  );
+
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
   const kinds = Map.groupBy(found, ({ trouble }) => kindOf(trouble));
 

@@ -11,7 +11,7 @@ const Values = object({
   ...{ real: boolean(), all: boolean(), quick: boolean(), partial: boolean(), lenient: boolean() },
   ...{ counts: boolean(), json: boolean(), trace: boolean() },
   ...{ known: boolean(), breaks: boolean() },
-  ...{ replay: optional(string()), core: optional(string()) },
+  ...{ replay: optional(string()), promise: optional(string()), core: optional(string()) },
   break: optional(array(string()), []),
 });
 

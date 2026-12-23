@@ -26,6 +26,7 @@ const usage = `node lab/sim/main.ts [options]
   --breaks          plant every deliberate break and say what the simulator catches
 
   --break <patch>   plant this patch first. Works with everything above
+  --promise <id>    write the result file of lab/guard, for this promise
   --core <file>     another build of the core
 
 Exit codes:
@@ -54,6 +55,7 @@ const options = {
   known: { type: "boolean", default: false },
   breaks: { type: "boolean", default: false },
   break: { type: "string", multiple: true },
+  promise: { type: "string" },
   core: { type: "string" },
   help: { type: "boolean", default: false },
 } satisfies ParseArgsConfig["options"];

@@ -29,6 +29,11 @@ export type What = keyof typeof findings;
 
 export type PromiseId = (typeof findings)[What][0];
 
+export const promiseOf = (name: string): PromiseId | undefined =>
+  Object.values(findings)
+    .map(([promise]) => promise)
+    .find((promise) => promise === name);
+
 export type Broken = {
   readonly tag: "broken";
   readonly promise: PromiseId;

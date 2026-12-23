@@ -37,3 +37,11 @@ Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 `--breaks` plants every break of [`lab/guard/breaks`](../guard/breaks) and [`breaks`](breaks), and says which ones the judge catches. It takes minutes, so `verify` does not run it.
 
 A break counts as caught only when the judge names the promise that the break names. [`src/blind.ts`](src/blind.ts) lists the others, each with its reason. Another check must catch those.
+
+A new break here follows the format of the guard ([#29](https://github.com/uinaf/sanguine/issues/29)). Its script plays one small story, so the recorded values stay the same when the generator changes:
+
+```
+Script: lab/sim/main.ts --promise same-canvas --replay <token>
+```
+
+`--promise` writes the guard's result file. Only the judge can fill it. After a crash, a timeout or another broken promise there is no result.

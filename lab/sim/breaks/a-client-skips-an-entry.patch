@@ -1,8 +1,9 @@
 Break: The client drops entries that do not follow its own, and goes on
 Promise: same-canvas
 Rule: E9
-Test: lab/sim/test/stories.test.ts > stories of one server keep every promise
-Message: canvases differ
+Script: lab/sim/main.ts --promise same-canvas --replay sim1_jc1RC4JAEATg_zLP-3CnkLF_JXrYdClBO7m9lBD_e6hlDxL0Ngx8MyNMtQJnhFKaFpziQwlJLgbOCaax12hgT2jE0hbmyh0KR7CknYFPI6oAhlZ1AkESOHfOLVvLVL3eSJnAKKNKUsyvce4n2vPiy_3K_fHj29D_r7O3_nHuN96qmVx1v5ATBnmCUYXhDsItDGDYIB2m8_QC
+Expected: each page shows what the log gives
+Got: canvases differ: Cem sees: card card 2 { mark: edit 18 by Ann, place: edit 18 by Ann } The log gives: card card 1 { mark: edit 1 by Bo, place: edit 1 by Bo } card card 2 { mark: edit 18 by Ann, place: … sha256:42d124bf4aa9effa
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts

@@ -1,7 +1,9 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { array, object, parse, string } from "valibot";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import { breaks, guardBreaks, plants, sim } from "./run.ts";
 
@@ -37,6 +39,12 @@ test.each([
     code: 2,
     args: ["--break", import.meta.filename],
     says: "could not run: git apply",
+  },
+  {
+    name: "a promise has no such name",
+    code: 2,
+    args: ["--promise", "all-is-well", "--stories", "1", "--partial"],
+    says: 'could not run: the judge does not know the promise "all-is-well"',
   },
   {
     name: "the product throws",
@@ -100,3 +108,54 @@ test("a planted lost edit is caught, made small and played again from its token"
   expect(parse(array(string()), steps).length).toBeLessThanOrEqual(3);
   expect(sim("--replay", token).code).toBe(0);
 }, 60_000);
+
+test.each([
+  {
+    name: "the judge names the promise",
+    ...{ patch: join(breaks, "an-unknown-answer-counts-as-saved.patch"), code: 1 },
+    result: {
+      ...{ passed: false, promise: "saved-stays-saved" },
+      expected: "a server sends only what the log holds",
+      got: expect.stringMatching(/^left before it was stored: \w+ is sent entry \d+/u),
+    },
+  },
+  {
+    name: "every promise is kept",
+    ...{ patch: undefined, code: 0 },
+    result: { passed: true, promise: "saved-stays-saved" },
+  },
+  {
+    name: "the judge names another promise",
+    ...{ patch: join(guardBreaks, "a-deleted-id-comes-back.patch"), code: 1 },
+    result: undefined,
+  },
+  {
+    name: "the product throws",
+    ...{ patch: join(plants, "the-room-throws.patch"), code: 3 },
+    result: undefined,
+  },
+])(
+  "the guard gets a result only from the judge: $name",
+  async ({ patch, code, result }) => {
+    const folder = await mkdtemp(join(tmpdir(), "sanguine-sim-"));
+    const file = join(folder, "report.json");
+
+    vi.stubEnv("GUARD_REPORT", file);
+
+    try {
+      const seen = sim(
+        ...["--promise", "saved-stays-saved", "--stories", "300", "--quick", "--partial"],
+        ...(patch === undefined ? [] : ["--break", patch]),
+      );
+
+      const written = await readFile(file, "utf8").catch(() => undefined);
+
+      expect(seen.code).toBe(code);
+      expect(written === undefined ? undefined : JSON.parse(written)).toEqual(result);
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(folder, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
