@@ -1,0 +1,135 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import type { Answer, Batch, Journal } from "@sanguine.build/journal";
+import type { Clients } from "@sanguine.build/room";
+import { array, instance, object, parse } from "valibot";
+
+import { openStorage } from "../../storage.ts";
+
+const history = "history-1";
+
+export type Disk = {
+  /** One for each server process. */
+  readonly open: () => { journal: Journal; clients: Clients };
+  /** What is stored after a position, read past the product. */
+  readonly read: (after: number) => ReadonlyArray<Uint8Array>;
+  readonly close: () => void;
+};
+
+type Canvas = { fence: number; batch: string | undefined; log: Array<Uint8Array> };
+
+function store(canvas: Canvas | undefined, batch: Batch): Answer {
+  if (canvas === undefined || batch.history !== history || batch.fence !== canvas.fence) {
+    return { tag: "fenced", fence: canvas?.fence ?? 0 };
+  }
+
+  if (canvas.batch === batch.batchId) {
+    return { tag: "stored", head: canvas.log.length };
+  }
+
+  if (canvas.log.length !== batch.expectedHead) {
+    return { tag: "conflict", head: canvas.log.length };
+  }
+
+  canvas.log.push(...batch.entries.map((entry) => entry.slice()));
+  canvas.batch = batch.batchId;
+
+  return { tag: "stored", head: canvas.log.length };
+}
+
+/** Follows section 1 of `docs/rules.md` step by step. */
+export function openMemory(name: string): Disk {
+  const ids = new Set<string>();
+  let canvas: Canvas | undefined;
+
+  const only = (wanted: string): Canvas | undefined => {
+    if (wanted !== name) {
+      throw new Error(`the case has no canvas "${wanted}"`);
+    }
+
+    return canvas;
+  };
+
+  const journal: Journal = {
+    claim: async (wanted) => {
+      const known = only(wanted);
+
+      canvas = { batch: undefined, log: [], ...known, fence: (known?.fence ?? 0) + 1 };
+
+      return { history, fence: canvas.fence, head: canvas.log.length };
+    },
+    commit: async (batch) => store(only(batch.canvas), batch),
+    read: async (wanted, asked, after) => {
+      const known = only(wanted);
+
+      if (known === undefined) {
+        throw new Error(`nobody has claimed the canvas "${wanted}"`);
+      }
+
+      return asked === history
+        ? {
+            tag: "entries",
+            entries: known.log
+              .slice(after)
+              .map((entry, index) => ({ position: after + index + 1, entry: entry.slice() })),
+          }
+        : { tag: "restored", history };
+    },
+  };
+
+  return {
+    open: () => ({
+      journal,
+      clients: {
+        knows: async (wanted, client) => {
+          only(wanted);
+
+          return ids.has(client);
+        },
+        remember: async (wanted, client) => {
+          only(wanted);
+          ids.add(client);
+        },
+      },
+    }),
+    read: (after) => canvas?.log.slice(after) ?? [],
+    close: () => {},
+  };
+}
+
+const Rows = array(object({ entry: instance(Uint8Array) }));
+
+/** The storage of the lab, in a real file, with one connection for each server process. */
+export function openSqlite(name: string): Disk {
+  const folder = mkdtempSync(join(tmpdir(), "sanguine-sim-"));
+  const file = join(folder, "lab.db");
+  const opened = [openStorage(file, () => history)];
+  const reader = new DatabaseSync(file, { readOnly: true });
+
+  const select = reader.prepare(
+    "SELECT entry FROM entry WHERE canvas = ? AND position > ? ORDER BY position",
+  );
+
+  return {
+    open: () => {
+      const storage = openStorage(file, () => history);
+
+      opened.push(storage);
+
+      return storage;
+    },
+    read: (after) => parse(Rows, select.all(name, after)).map(({ entry }) => entry),
+    close: () => {
+      reader.close();
+
+      for (const storage of opened) {
+        storage.close();
+      }
+
+      rmSync(folder, { recursive: true, force: true });
+    },
+  };
+}

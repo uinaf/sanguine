@@ -1,0 +1,92 @@
+import { newRandom, type Random } from "./random.ts";
+import { cuts, moments, type Step, type Story, tampers, troubles } from "./story.ts";
+
+type Fault = Exclude<Step["do"], "edit">;
+
+const faults: readonly [Fault, ...Array<Fault>] = [
+  "cut",
+  "cut",
+  "cut",
+  "message",
+  "slow",
+  "kill",
+  "kill",
+  "kill",
+  "journal",
+  "journal",
+  "journal",
+  "journal",
+  "route",
+  "route",
+  "visit",
+  "trap",
+  "close",
+  "close",
+  "full",
+];
+
+function newFault(random: Random, at: number, tabs: number, servers: number): Step {
+  const { between, chance, pick } = random;
+  const tab = between(1, tabs);
+  const server = between(1, servers);
+
+  switch (pick(...faults)) {
+    case "cut":
+      return { do: "cut", at, tab, how: pick(...cuts) };
+    case "message":
+      return { do: "message", at, tab, way: pick("up", "down"), how: pick(...tampers) };
+    case "slow":
+      return { do: "slow", at, tab, ms: between(500, 6000), lasts: between(2000, 15_000) };
+    case "kill":
+      return {
+        ...{ do: "kill", at, server, when: pick(...moments) },
+        ...{ down: between(0, 4000), vanishes: chance(30) },
+      };
+    case "journal":
+      return { do: "journal", at, server, how: pick(...troubles), times: pick(1, 1, 2, 5, 6) };
+    case "route":
+      return { do: "route", at, tab, server };
+    case "visit":
+      return { do: "visit", at, server };
+    case "trap":
+      return { do: "trap", at, server, how: pick("any", "group") };
+    case "close":
+      return { do: "close", at, tab, lasts: between(0, 5000), crashes: chance(70) };
+    case "full":
+      return { do: "full", at, tab, times: pick(1, 2) };
+  }
+}
+
+/** The same seed always gives the same story. */
+export function newStory(seed: number): Story {
+  const random = newRandom(seed);
+  const { between, chance, pick } = random;
+  const lengthMs = pick(3000, 10_000, 30_000);
+  const steps: Array<Step> = [];
+  const editCount = between(3, 24);
+  const tabs = between(1, 4);
+  const servers = pick(1, 2, 2);
+
+  for (let id = 1; id <= editCount; id += 1) {
+    steps.push({
+      ...{ do: "edit", at: between(200, lengthMs), tab: between(1, tabs), id },
+      act:
+        id <= 2
+          ? "create"
+          : pick(
+              ...(["create", "create", "move", "move", "move", "move", "move", "move"] as const),
+              ...(["delete", "create and delete", "nothing", chance(20) ? "trap" : "move"] as const),
+            ),
+      card: id <= 2 ? id : between(1, 5),
+    });
+  }
+
+  for (let count = between(0, 9); count > 0; count -= 1) {
+    steps.push(newFault(random, between(0, lengthMs), tabs, servers));
+  }
+
+  return {
+    ...{ seed, calm: false, tabs, servers, last: between(1, servers) },
+    steps: steps.toSorted((one, other) => one.at - other.at),
+  };
+}

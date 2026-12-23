@@ -1,0 +1,123 @@
+import { once } from "node:events";
+
+import { instance, number, object, parse } from "valibot";
+import { WebSocket, WebSocketServer } from "ws";
+
+export type End = "tab" | "server";
+
+/** Carries bytes between two ends. When and whether they arrive is decided elsewhere. */
+export type Wire = {
+  readonly opened: Promise<void>;
+  /** Gives the bytes as the other end gets them. */
+  readonly carry: (from: End, bytes: Uint8Array) => Promise<Uint8Array>;
+  /** Resolves when both ends know that it is closed. */
+  readonly close: (by: End) => Promise<void>;
+};
+
+export type Wires = {
+  readonly connect: () => Wire;
+  /** Knocks where nobody listens. */
+  readonly knock: () => Promise<void>;
+  readonly close: () => Promise<void>;
+};
+
+export const memoryWires = (): Wires => ({
+  connect: () => ({
+    opened: Promise.resolve(),
+    carry: async (_, bytes) => bytes.slice(),
+    close: async () => {},
+  }),
+  knock: async () => {},
+  close: async () => {},
+});
+
+function inbox(socket: WebSocket) {
+  const waiting: Array<(bytes: Uint8Array) => void> = [];
+
+  socket.binaryType = "arraybuffer";
+  socket.on("message", (data) => {
+    const next = waiting.shift();
+
+    if (next === undefined) {
+      throw new Error("a real socket gave a message that nobody sent");
+    }
+
+    next(new Uint8Array(parse(instance(ArrayBuffer), data)));
+  });
+
+  return () =>
+    new Promise<Uint8Array>((resolve) => {
+      waiting.push(resolve);
+    });
+}
+
+/** A real WebSocket over loopback for each connection. */
+export async function socketWires(): Promise<Wires> {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  const closed = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+
+  await Promise.all([once(server, "listening"), once(closed, "listening")]);
+
+  const portOf = (from: WebSocketServer): number =>
+    parse(object({ port: number() }), from.address()).port;
+
+  const nobody = portOf(closed);
+
+  closed.close();
+  await once(closed, "close");
+
+  return {
+    connect: () => {
+      const accepted = once(server, "connection");
+      const tab = new WebSocket(`ws://127.0.0.1:${portOf(server)}`);
+      const atTab = inbox(tab);
+
+      const ends = Promise.all([accepted, once(tab, "open")]).then(([[socket]]) => {
+        const other = parse(instance(WebSocket), socket);
+
+        return { tab, server: other, atTab, atServer: inbox(other) };
+      });
+
+      return {
+        opened: ends.then(() => {}),
+        carry: async (from, bytes) => {
+          const { server: other, atServer } = await ends;
+          const arrival = from === "tab" ? atServer() : atTab();
+
+          (from === "tab" ? tab : other).send(bytes);
+
+          return arrival;
+        },
+        close: async (by) => {
+          const { server: other } = await ends;
+
+          const both = [tab, other]
+            .filter(({ readyState }) => readyState !== WebSocket.CLOSED)
+            .map((socket) => once(socket, "close"));
+
+          (by === "tab" ? tab : other).close();
+          await Promise.all(both);
+        },
+      };
+    },
+    knock: async () => {
+      const socket = new WebSocket(`ws://127.0.0.1:${nobody}`);
+      const isOpen = once(socket, "open").then(() => true);
+
+      socket.on("error", () => {});
+      isOpen.catch(() => {});
+
+      if (await Promise.race([isOpen, once(socket, "close").then(() => false)])) {
+        throw new Error("a socket opened where nobody listens");
+      }
+    },
+    close: async () => {
+      for (const socket of server.clients) {
+        socket.terminate();
+      }
+
+      server.close();
+      await once(server, "close");
+    },
+  };
+}

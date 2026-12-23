@@ -1,0 +1,22 @@
+{
+  "name": "@sanguine.build/sim",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "verify": "node main.ts --short"
+  },
+  "dependencies": {
+    "@sanguine.build/client": "workspace:*",
+    "@sanguine.build/core": "workspace:*",
+    "@sanguine.build/journal": "workspace:*",
+    "@sanguine.build/proto": "workspace:*",
+    "@sanguine.build/room": "workspace:*",
+    "valibot": "catalog:",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2",
+    "vite-plus": "catalog:"
+  }
+}

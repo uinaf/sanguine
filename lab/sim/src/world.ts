@@ -1,0 +1,195 @@
+import { createHash } from "node:crypto";
+
+import { CoreTrapped } from "@sanguine.build/core";
+
+import { newJudge } from "./judge.ts";
+import { openNetwork } from "./network.ts";
+import { canvas, newServer, Planted, type Server } from "./server.ts";
+import { type Broken, newRun } from "./stage.ts";
+import { openMemory, openSqlite } from "./storage.ts";
+import type { Step, Story } from "./story.ts";
+import { newTab, type Tab } from "./tab.ts";
+import { memoryWires, socketWires } from "./wire.ts";
+
+/** How long everything may take to end after the last fault, in the time of the run. */
+const patienceMs = 600_000;
+/** Long enough for the last batch on its way. */
+const restMs = 30_000;
+
+export type Options = {
+  readonly module: WebAssembly.Module;
+  readonly counts?: Map<string, number>;
+  readonly keepLines?: boolean;
+  /** Real SQLite and a real socket in place of the fakes. */
+  readonly real?: boolean;
+};
+
+export type Result = {
+  readonly broken: Broken | undefined;
+  readonly digest: string;
+  readonly lines: ReadonlyArray<string>;
+  readonly events: number;
+};
+
+function causes(error: unknown): Array<unknown> {
+  return Error.isError(error) ? [error, ...causes(error.cause)] : [error];
+}
+
+const sha256 = (content: Uint8Array): Uint8Array =>
+  new Uint8Array(createHash("sha256").update(content).digest());
+
+export async function runStory(story: Story, options: Options): Promise<Result> {
+  const { module, counts = new Map(), keepLines = false, real = false } = options;
+  const run = newRun(story, counts, keepLines);
+  const { stage } = run;
+  const disk = real ? openSqlite(canvas) : openMemory(canvas);
+  const wires = real ? await socketWires() : memoryWires();
+  const tabs = new Map<number, Tab>();
+  const servers = new Map<number, Server>();
+  const routes = new Map<number, number>();
+  let ids = 0;
+
+  const judge = newJudge({
+    ...{ stage, disk, canvas, tabs },
+    isExplained: (error, tab) =>
+      (tab !== undefined && network.wasTampered(tab)) ||
+      causes(error).some(
+        (cause) =>
+          cause instanceof Planted || (cause instanceof CoreTrapped && cause.message === "planted"),
+      ),
+  });
+
+  const network = openNetwork(stage, wires, { left: judge.left });
+
+  const serverOf = (number: number) => servers.get(number);
+  const tabOf = (number: number) => tabs.get(number);
+
+  for (let number = 1; number <= story.servers; number += 1) {
+    servers.set(
+      number,
+      newServer(number, {
+        ...{ stage, disk, judge, module, lost: network.loseServer },
+        newId: () => `id-${(ids += 1)}`,
+      }),
+    );
+  }
+
+  for (let number = 1; number <= story.tabs; number += 1) {
+    const tab = newTab(number, {
+      ...{ stage, network, judge, module, digest: sha256 },
+      addressFor: (asked) => serverOf(routes.get(asked) ?? 1)?.address(),
+    });
+
+    tabs.set(number, tab);
+    stage.after(0, `${tab.name} opens the page`, tab.open);
+  }
+
+  function act(step: Step): void {
+    switch (step.do) {
+      case "edit":
+        tabOf(step.tab)?.edit(step.act, step.card, step.id);
+        break;
+      case "cut":
+        network.cut(step.tab, step.how);
+        break;
+      case "message":
+        network.tamper(step.tab, step.way, step.how);
+        break;
+      case "slow":
+        network.slow(step.tab, step.ms, stage.now() + step.lasts);
+        break;
+      case "kill":
+        serverOf(step.server)?.kill(step);
+        break;
+      case "journal":
+        serverOf(step.server)?.trouble(step.how, step.times);
+        break;
+      case "route":
+        routes.set(step.tab, step.server);
+        break;
+      case "visit":
+        serverOf(step.server)?.visit();
+        break;
+      case "trap":
+        serverOf(step.server)?.trap(step.how);
+        break;
+      case "close": {
+        const tab = tabOf(step.tab);
+
+        tab?.close(step.crashes);
+
+        if (tab !== undefined) {
+          stage.after(step.lasts, `${tab.name} opens the page again`, tab.open);
+        }
+
+        break;
+      }
+
+      case "full":
+        tabOf(step.tab)?.fill(step.times);
+        break;
+    }
+  }
+
+  let isOver = false;
+
+  for (const step of story.steps) {
+    stage.after(step.at, `story: ${step.do}`, () => {
+      act(step);
+    });
+  }
+
+  const lastStep = Math.max(0, ...story.steps.map(({ at }) => at));
+
+  stage.after(lastStep + 1, "the bad day is over", () => {
+    isOver = true;
+    run.calmDown();
+
+    for (const [number, tab] of tabs) {
+      routes.set(number, story.last);
+      tab.fill(0);
+      tab.open();
+    }
+
+    for (const server of servers.values()) {
+      server.heal();
+    }
+
+    network.heal();
+
+    for (const number of tabs.keys()) {
+      network.cut(number, "clean");
+    }
+  });
+
+  try {
+    let quietSince: number | undefined;
+
+    while (run.broken() === undefined && (await run.step())) {
+      judge.look();
+
+      for (const server of servers.values()) {
+        stage.saw(`room ${server.state()}`);
+      }
+
+      if (isOver) {
+        quietSince = judge.isQuiet() ? (quietSince ?? stage.now()) : undefined;
+
+        const isDone = quietSince !== undefined && stage.now() - quietSince >= restMs;
+
+        if (isDone || stage.now() > lastStep + patienceMs) {
+          break;
+        }
+      }
+    }
+
+    if (run.broken() === undefined) {
+      judge.finish();
+    }
+
+    return { broken: run.broken(), events: run.events(), ...run.end() };
+  } finally {
+    disk.close();
+    await wires.close();
+  }
+}

@@ -1,0 +1,176 @@
+import { deflateRawSync, inflateRawSync } from "node:zlib";
+
+import {
+  array,
+  boolean,
+  integer,
+  literal,
+  type InferOutput,
+  maxValue,
+  minValue,
+  number,
+  object,
+  parse,
+  picklist,
+  pipe,
+  variant,
+} from "valibot";
+
+const whole = pipe(number(), integer(), minValue(0), maxValue(2 ** 32));
+const place = pipe(number(), integer(), minValue(1), maxValue(9));
+
+export const acts = ["create", "move", "delete", "create and delete", "nothing", "trap"] as const;
+export const cuts = ["clean", "late", "half-open"] as const;
+export const tampers = ["drop", "double", "swap"] as const;
+
+export const moments = [
+  "now",
+  "before the commit",
+  "during the commit",
+  "after the commit",
+  "at the claim",
+  "at the read",
+  "at a new client id",
+  "at a new core",
+] as const;
+
+export const troubles = [
+  "stored, answer lost",
+  "stored, answer late",
+  "stored, answer unknown",
+  "stored, call throws",
+  "not stored, answer lost",
+  "not stored, answer unknown",
+  "not stored, call throws",
+  "lands late",
+  "unavailable",
+  "too large",
+  "group too large",
+  "claim fails",
+  "read fails",
+  "client id fails",
+] as const;
+
+const Step = variant("do", [
+  object({ do: literal("edit"), at: whole, tab: place, act: picklist(acts), card: place, id: whole }),
+  object({ do: literal("cut"), at: whole, tab: place, how: picklist(cuts) }),
+  object({
+    do: literal("message"),
+    at: whole,
+    tab: place,
+    way: picklist(["up", "down"]),
+    how: picklist(tampers),
+  }),
+  object({ do: literal("slow"), at: whole, tab: place, ms: whole, lasts: whole }),
+  object({
+    do: literal("kill"),
+    at: whole,
+    server: place,
+    when: picklist(moments),
+    down: whole,
+    vanishes: boolean(),
+  }),
+  object({
+    do: literal("journal"),
+    at: whole,
+    server: place,
+    how: picklist(troubles),
+    times: place,
+  }),
+  object({ do: literal("route"), at: whole, tab: place, server: place }),
+  object({ do: literal("visit"), at: whole, server: place }),
+  object({ do: literal("trap"), at: whole, server: place, how: picklist(["any", "group"]) }),
+  object({ do: literal("close"), at: whole, tab: place, lasts: whole, crashes: boolean() }),
+  object({ do: literal("full"), at: whole, tab: place, times: place }),
+]);
+
+const Story = object({
+  seed: whole,
+  /** `calm`: every delay is the same. */
+  calm: boolean(),
+  tabs: place,
+  servers: place,
+  /** Everyone goes to this server when the bad day is over. */
+  last: place,
+  steps: array(Step),
+});
+
+export type Step = InferOutput<typeof Step>;
+export type Story = InferOutput<typeof Story>;
+
+export const toToken = (story: Story): string =>
+  `sim1_${deflateRawSync(JSON.stringify(story), { level: 9 }).toString("base64url")}`;
+
+export function fromToken(token: string): Story {
+  if (!token.startsWith("sim1_")) {
+    throw new Error("a token starts with sim1_");
+  }
+
+  const text = inflateRawSync(Buffer.from(token.slice(5), "base64url"), {
+    maxOutputLength: 1_000_000,
+  });
+
+  return parse(Story, JSON.parse(text.toString("utf8")));
+}
+
+const names = ["Ann", "Bo", "Cem", "Dee", "Eli", "Fay", "Gus", "Hal", "Ivy"];
+
+export const nameOf = (tab: number): string => names[tab - 1] ?? `tab ${tab}`;
+
+const whenKilled: Record<(typeof moments)[number], string> = {
+  now: "",
+  "before the commit": " as it sends its next batch, which never arrives",
+  "during the commit": " while its next batch is on its way, and the batch still lands",
+  "after the commit": " after its next batch is stored and before it hears that",
+  "at the claim": " during its next claim",
+  "at the read": " while it reads the log",
+  "at a new client id": " while it stores a new client id",
+  "at a new core": " while it opens a core",
+};
+
+const seconds = (ms: number): string => `${ms / 1000} s`;
+
+export function inWords(step: Step): string {
+  switch (step.do) {
+    case "edit":
+      return `${nameOf(step.tab)} makes edit ${step.id}: ${step.act}${step.act === "nothing" ? "" : ` card ${step.card}`}`;
+    case "cut":
+      return {
+        clean: `${nameOf(step.tab)}'s connection is cut, and both sides notice`,
+        late: `${nameOf(step.tab)}'s connection is cut. What was sent still reaches the server later`,
+        "half-open": `${nameOf(step.tab)}'s connection goes dead, and nobody notices`,
+      }[step.how];
+    case "message": {
+      const way = step.way === "up" ? "from" : "to";
+
+      return {
+        drop: `the next message ${way} ${nameOf(step.tab)} is lost`,
+        double: `the next message ${way} ${nameOf(step.tab)} arrives twice`,
+        swap: `the next message ${way} ${nameOf(step.tab)} arrives after the one behind it`,
+      }[step.how];
+    }
+
+    case "slow":
+      return `${nameOf(step.tab)} reads one message in ${seconds(step.ms)}, for ${seconds(step.lasts)}`;
+    case "kill":
+      return `server ${step.server} is killed${whenKilled[step.when]}. It is back after ${seconds(step.down)}${step.vanishes ? ", and nobody notices the dead connections" : ""}`;
+    case "journal":
+      return `the journal of server ${step.server}, next ${step.times} time(s): ${step.how}`;
+    case "route":
+      return `the next connection of ${nameOf(step.tab)} goes to server ${step.server}`;
+    case "visit":
+      return `a stranger knocks at server ${step.server}, so it opens the canvas`;
+    case "trap":
+      return `the core of server ${step.server} stops on the next ${step.how === "any" ? "group" : "group of two or more edits"}`;
+    case "close":
+      return `${nameOf(step.tab)}'s page ${step.crashes ? "crashes" : "closes"} and opens again after ${seconds(step.lasts)}`;
+    case "full":
+      return `the device of ${nameOf(step.tab)} is full, ${step.times} time(s)`;
+  }
+}
+
+export const tell = ({ tabs, servers, last, calm, steps }: Story): string =>
+  [
+    `${tabs} tab(s), ${servers} server(s)${calm ? ", every delay is the same" : ""}. In the end everyone goes to server ${last}.`,
+    ...steps.map((step) => `  ${(step.at / 1000).toFixed(3)} s  ${inWords(step)}`),
+  ].join("\n");
