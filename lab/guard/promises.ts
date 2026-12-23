@@ -1,0 +1,224 @@
+export type Planned = { name: string; what: string; rule: string; issue: number };
+
+export type Promised = { id: string; promise: string; planned: Array<Planned> };
+
+export const promises: Array<Promised> = [
+  {
+    id: "saved-stays-saved",
+    promise: "A saved edit is never lost",
+    planned: [
+      { name: "confirm-before-storing", what: "Confirm before storing", rule: "R2", issue: 21 },
+      { name: "no-disk-flush", what: "Turn off the disk flush", rule: "J6", issue: 36 },
+    ],
+  },
+  {
+    id: "no-edit-twice",
+    promise: "No edit happens twice",
+    planned: [
+      {
+        name: "a-reconnect-forgets-numbers",
+        what: "Forget the edit numbers after a reconnect",
+        rule: "E4",
+        issue: 39,
+      },
+      {
+        name: "no-head-check",
+        what: "Skip the head check in `commit`",
+        rule: "rules 1",
+        issue: 36,
+      },
+    ],
+  },
+  {
+    id: "every-edit-ends",
+    promise: "Every edit ends as saved or refused, and the answer is true",
+    planned: [
+      { name: "a-timeout-is-refused", what: "Call a timeout refused", rule: "J5", issue: 37 },
+    ],
+  },
+  {
+    id: "wrong-edits-change-nothing",
+    promise: "An edit that breaks a rule or a limit is refused, and changes nothing",
+    planned: [],
+  },
+  {
+    id: "old-server-writes-nothing",
+    promise: "A late write from an old server is refused",
+    planned: [
+      { name: "no-fence-check", what: "Remove the fence check", rule: "rules 1", issue: 36 },
+    ],
+  },
+  {
+    id: "stop-is-final",
+    promise: "After Stop, nothing more from the run is saved",
+    planned: [
+      { name: "stop-returns-early", what: "Return before Stop is stored", rule: "S1", issue: 44 },
+      { name: "stop-only-in-memory", what: "Keep Stop only in memory", rule: "S8", issue: 44 },
+    ],
+  },
+  {
+    id: "removed-means-out",
+    promise: "After a removal, the person receives and saves nothing",
+    planned: [
+      {
+        name: "no-wait-after-a-takeover",
+        what: "Skip the wait after a takeover",
+        rule: "S3",
+        issue: 48,
+      },
+      {
+        name: "access-only-at-connect",
+        what: "Check access only at connect",
+        rule: "S6",
+        issue: 48,
+      },
+    ],
+  },
+  {
+    id: "same-canvas",
+    promise: "Everyone sees the same canvas",
+    planned: [{ name: "a-client-skips-an-entry", what: "Skip one entry", rule: "E9", issue: 25 }],
+  },
+  {
+    id: "bad-log-is-refused",
+    promise: "A stored log that does not fit is refused, and nothing of it is loaded",
+    planned: [],
+  },
+  {
+    id: "a-guess-stays-a-guess",
+    promise: "What a screen shows before the answer never becomes a saved fact",
+    planned: [],
+  },
+  {
+    id: "deleted-stays-deleted",
+    promise: "The id of a deleted object is never used again",
+    planned: [],
+  },
+  {
+    id: "holds-win",
+    promise: "An agent never overwrites a hold",
+    planned: [
+      {
+        name: "agents-start-at-once",
+        what: "Let agents start at once after a restart",
+        rule: "H5",
+        issue: 45,
+      },
+      { name: "no-clock-margin", what: "Set the clock margin to zero", rule: "H6", issue: 45 },
+    ],
+  },
+  {
+    id: "undo-keeps-later-work",
+    promise: "Undo keeps later work and lists it",
+    planned: [
+      {
+        name: "undo-goes-back-too-far",
+        what: "Go back to the value before the run",
+        rule: "U4",
+        issue: 46,
+      },
+      { name: "undo-hides-a-skip", what: "Leave one skip off the list", rule: "U1", issue: 46 },
+    ],
+  },
+  {
+    id: "no-orphans",
+    promise: "No child exists without its parent",
+    planned: [
+      {
+        name: "undo-removes-a-used-parent",
+        what: "Drop the rule for used parents",
+        rule: "U6",
+        issue: 46,
+      },
+      {
+        name: "undo-ignores-a-deleted-place",
+        what: "Drop the rule for deleted places",
+        rule: "U5",
+        issue: 46,
+      },
+      { name: "undo-makes-a-loop", what: "Drop the rule for loops", rule: "U5", issue: 46 },
+    ],
+  },
+  {
+    id: "typing-survives",
+    promise: "Typing is never lost or mixed",
+    planned: [
+      { name: "text-in-arrival-order", what: "Use the order of arrival", rule: "T1", issue: 60 },
+      {
+        name: "a-refusal-without-a-name",
+        what: "Leave the edit's name off a refusal",
+        rule: "T3",
+        issue: 60,
+      },
+    ],
+  },
+  {
+    id: "access-is-one-table",
+    promise: "The button and the server agree about access, and both are right",
+    planned: [
+      { name: "no-server-check", what: "Skip the server's check", rule: "S6", issue: 47 },
+      { name: "both-sides-wrong", what: "Change one line on both sides", rule: "S6", issue: 47 },
+    ],
+  },
+  {
+    id: "artifacts-stay-inside",
+    promise: "An artifact cannot reach the app, or the network without permission",
+    planned: [
+      { name: "an-artifact-escapes", what: "Each break that #79 lists", rule: "#79", issue: 79 },
+    ],
+  },
+  {
+    id: "frames-do-not-drift",
+    promise: "Live frames never drift from the canvas",
+    planned: [
+      { name: "the-canvas-is-late", what: "Delay the canvas by one frame", rule: "#88", issue: 88 },
+    ],
+  },
+  {
+    id: "same-layout",
+    promise: "Text has the same layout everywhere",
+    planned: [{ name: "another-font", what: "Use Noto Sans 2.010", rule: "#91", issue: 91 }],
+  },
+  {
+    id: "effect-is-optional",
+    promise: "Nobody gets Effect without asking for it",
+    planned: [
+      { name: "core-needs-effect", what: "Add Effect to the core package", rule: "#56", issue: 56 },
+    ],
+  },
+  {
+    id: "messages-are-checked",
+    promise: "A damaged or oversized message is refused",
+    planned: [],
+  },
+  {
+    id: "no-unsafe-blood",
+    promise: "Blood code that compiles to a wrong answer does not get in",
+    planned: [],
+  },
+  {
+    id: "checkouts-stay-apart",
+    promise: "Two checkouts of the lab never touch each other",
+    planned: [],
+  },
+  {
+    id: "the-lab-cleans-up",
+    promise: "The lab leaves nothing running",
+    planned: [],
+  },
+  {
+    id: "licenses-fit",
+    promise: "We ship nothing with a license that we cannot ship",
+    planned: [],
+  },
+  {
+    id: "builds-are-new",
+    promise: "A build never holds the code from before an edit",
+    planned: [],
+  },
+  {
+    id: "the-guard-works",
+    promise: "The guard tells a caught break from every other result",
+    planned: [],
+  },
+];

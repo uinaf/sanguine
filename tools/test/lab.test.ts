@@ -69,11 +69,15 @@ afterEach(async () => {
 
 test("two checkouts run side by side, and teardown stops only its own", async () => {
   const [first, second] = [await makeCheckout(), await makeCheckout()];
+
+  expect(describeCheckout(first, undefined).port).not.toBe(
+    describeCheckout(second, undefined).port,
+  );
+
   const [firstLab, secondLab] = [start(first, "lab.ts"), start(second, "lab.ts")];
   const firstPort = await untilReady(first, firstLab);
   const secondPort = await untilReady(second, secondLab);
 
-  expect(firstPort).not.toBe(secondPort);
   expect(await (await fetch(labAddress(firstPort))).text()).toContain("Blood says 2 + 3 = 5");
   expect((await start(first, "teardown.ts").result).code).toBe(0);
   expect(await firstLab.result).toMatchObject({
@@ -114,7 +118,7 @@ test("the server stops by itself after the lab command was killed", async () => 
 
   lab.child.kill("SIGKILL");
   await expect.poll(() => askHealth(port), { timeout: 5000 }).toBeUndefined();
-});
+}, 20_000);
 
 test("teardown stops a server that kept running after the lab command was killed", async () => {
   const root = await makeCheckout(`

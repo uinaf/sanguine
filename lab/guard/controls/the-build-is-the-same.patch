@@ -1,0 +1,18 @@
+Break: Only the name of a Blood test is different
+Promise: the-guard-works
+Rule: #29
+Test: lab/guard/test/sample.test.ts > the sample adds two numbers
+Message: to be 5n // Object.is
+Expect: could not run
+
+diff --git a/blood/placeholder/placeholder.blood b/blood/placeholder/placeholder.blood
+--- a/blood/placeholder/placeholder.blood
++++ b/blood/placeholder/placeholder.blood
+@@ -5,6 +5,6 @@ pub fn add(left: i32, right: i32) -> i64 {
+     left.to_i64() + right.to_i64()
+ }
+ 
+-test "adding does not overflow" {
++test "adding is exact" {
+     assert add(2_147_483_647, 1) == 2_147_483_648
+ }

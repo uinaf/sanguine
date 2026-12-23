@@ -1,0 +1,19 @@
+Break: The sample subtracts
+Promise: the-guard-works
+Rule: #29
+Test: lab/guard/test/sample.test.ts > the sample adds two numbers
+Message: expected -1n to be 5n
+Expect: caught
+
+diff --git a/blood/placeholder/placeholder.blood b/blood/placeholder/placeholder.blood
+--- a/blood/placeholder/placeholder.blood
++++ b/blood/placeholder/placeholder.blood
+@@ -2,7 +2,7 @@ namespace placeholder
+ 
+ @export("placeholder_add")
+ pub fn add(left: i32, right: i32) -> i64 {
+-    left.to_i64() + right.to_i64()
++    left.to_i64() - right.to_i64()
+ }
+ 
+ test "adding does not overflow" {

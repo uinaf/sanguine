@@ -1,0 +1,18 @@
+Break: Every checkout gets the same port
+Promise: checkouts-stay-apart
+Rule: #20
+Test: tools/test/lab.test.ts > two checkouts run side by side, and teardown stops only its own
+Message: not to be 32767
+
+diff --git a/tools/checkout.ts b/tools/checkout.ts
+--- a/tools/checkout.ts
++++ b/tools/checkout.ts
+@@ -25,7 +25,7 @@ export function describeCheckout(root: string, chosenPort: string | undefined):
+     id: digest.toString("hex").slice(0, 12),
+     port:
+       chosenPort === undefined
+-        ? firstPort + (digest.readUInt32BE(0) % (lastPort - firstPort + 1))
++        ? lastPort
+         : parsePort(chosenPort),
+     state,
+     storage: join(state, "storage"),
