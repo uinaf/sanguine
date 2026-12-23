@@ -152,3 +152,17 @@ test("a stored entry above a limit is never applied", async () => {
     ),
   ).toBe("nothing");
 });
+
+test("a stored entry with too many new objects is never applied", async () => {
+  const core = await newCore();
+
+  const objects = (last: number) =>
+    ["one1", "two2", "six6", "ten0"].map((id, index) =>
+      created(id, fields(index === 3 ? last : room)),
+    );
+
+  expect(brief(core, load(0, bytesOf(entry("A1/x", "ann", objects(room - 1023)))))).toBe(
+    "fault badEntry",
+  );
+  expect(brief(core, load(0, bytesOf(entry("A1/x", "ann", objects(room - 1024)))))).toBe("nothing");
+});

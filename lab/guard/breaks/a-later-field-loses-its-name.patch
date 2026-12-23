@@ -2,7 +2,8 @@ Break: A field that is added later counts without its name
 Promise: wrong-edits-change-nothing
 Rule: SPEC 6
 Test: packages/core/test/sizes.test.ts > a field that is added later counts with its name
-Message: expected '1 to store after 1' to be 'A1 refused objectTooLarge'
+Expected: A1 refused objectTooLarge
+Got: 1 to store after 1
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
