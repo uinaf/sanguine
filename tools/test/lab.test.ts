@@ -119,6 +119,7 @@ test("the server stops by itself after the lab command was killed", async () => 
 test("teardown stops a server that kept running after the lab command was killed", async () => {
   const root = await makeCheckout(`
     import { createServer } from "node:http";
+    setTimeout(() => process.exit(), 30_000);
     createServer((_, response) => response.end(process.env.SANGUINE_CHECKOUT))
       .listen(Number(process.env.SANGUINE_PORT), "127.0.0.1");
   `);
@@ -144,7 +145,7 @@ test("the lab stops when the process that started it is killed", async () => {
     process.execPath,
     [
       "-e",
-      `require("node:child_process").spawn(process.execPath, ["tools/lab.ts"], { stdio: "ignore" }); setInterval(() => {}, 1000);`,
+      `require("node:child_process").spawn(process.execPath, ["tools/lab.ts"], { stdio: "ignore" }); setTimeout(() => {}, 30_000);`,
     ],
     { cwd: root, stdio: "ignore", env: { ...process.env, SANGUINE_PORT: String(port) } },
   );
@@ -163,7 +164,7 @@ test("a server that crashes leaves no child behind", async () => {
   const root = await makeCheckout(`
     import { spawn } from "node:child_process";
     import { writeFileSync } from "node:fs";
-    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30_000)"], { stdio: "ignore" });
     writeFileSync("child.pid", String(child.pid));
     throw new Error("planted failure");
   `);
@@ -190,6 +191,7 @@ test("a server that ends at once is reported at once", async () => {
 test("a server that ignores the polite signal is stopped by force", async () => {
   const root = await makeCheckout(`
     import { createServer } from "node:http";
+    setTimeout(() => process.exit(), 30_000);
     process.on("SIGTERM", () => {});
     createServer((_, response) => response.end(process.env.SANGUINE_CHECKOUT))
       .listen(Number(process.env.SANGUINE_PORT), "127.0.0.1");
