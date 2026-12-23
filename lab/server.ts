@@ -42,7 +42,12 @@ const server = createServer((request, response) => {
 
 server.listen(Number(setting("SANGUINE_PORT")), "127.0.0.1");
 
-process.once("SIGTERM", () => {
+function stop(): void {
   server.close();
   server.closeAllConnections();
-});
+  process.stdin.destroy();
+}
+
+process.once("SIGTERM", stop);
+
+process.stdin.resume().once("end", stop);

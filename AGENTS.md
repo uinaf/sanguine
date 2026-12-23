@@ -12,11 +12,12 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | `pnpm lab`          | Builds Blood and starts the lab. It stops with the process that started it |
 | `pnpm run teardown` | Stops the lab of this checkout, also after a crash. It keeps its files     |
 | `pnpm run doctor`   | Names each missing or wrong tool and how to get it                         |
-| `pnpm blood <verb>` | The pinned Blood compiler. Run it inside `blood/`                          |
+| `pnpm blood <verb>` | The pinned Blood compiler. It works only inside `blood/`                   |
 | `pnpm exec vp ...`  | Vite+: `vp check --fix`, `vp test <file>`, `vp run <task>`                 |
 
 - Every checkout gets its own port and its own `.sanguine/` folder. `SANGUINE_PORT` sets another port.
-- Blood commands in one checkout share a store. When two run at once, one can refuse with "superseded". Run them one after the other, and chain new Blood tasks with `dependsOn` in [`blood/vite.config.ts`](blood/vite.config.ts).
+- Run one Blood command at a time in a checkout, and none beside `pnpm verify`. They share a store, and two at once can refuse each other with "superseded". Chain new Blood tasks with `dependsOn` in [`blood/vite.config.ts`](blood/vite.config.ts).
+- Always use `pnpm blood`. Plain Blood 0.0.20 can [link old code after an edit](https://github.com/anomalyco/blood/issues/2519). Our command builds cold for everything except `check`, `lint` and `test --engine vm`.
 - Our tools exit with 0 for good, 1 for a problem that they found, and 2 when they could not run. A 2 proves nothing.
 
 ## Prove

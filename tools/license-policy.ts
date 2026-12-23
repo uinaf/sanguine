@@ -1,7 +1,7 @@
 import parseSpdx from "spdx-expression-parse";
-import { array, object, parse, record, string } from "valibot";
+import { array, object, optional, parse, record, string } from "valibot";
 
-export type Dependency = { name: string; license: string };
+export type Dependency = { name: string; license: string; shipped: boolean };
 
 const allowed = new Set([
   "0BSD",
@@ -19,16 +19,19 @@ const allowed = new Set([
   "Zlib",
 ]);
 
-export type Exception = { packages: RegExp; license: string; reason: string };
-
-export const exceptions: Array<Exception> = [
+const developmentExceptions = [
   {
-    packages: /^lightningcss(?:-[a-z0-9-]+)?$/u,
+    packages: [
+      "lightningcss",
+      "lightningcss-darwin-arm64",
+      "lightningcss-linux-arm64-gnu",
+      "lightningcss-linux-x64-gnu",
+    ],
     license: "MPL-2.0",
     reason: "Vite uses it to build CSS. It is a development tool, and we never ship its code",
   },
   {
-    packages: /^spdx-exceptions$/u,
+    packages: ["spdx-exceptions"],
     license: "CC-BY-3.0",
     reason: "A list of license names that only the license check reads. We never ship it",
   },
@@ -55,20 +58,64 @@ function readExpression(license: string): parseSpdx.Info | undefined {
 }
 
 export function findBadLicenses(dependencies: Array<Dependency>): Array<Dependency> {
-  return dependencies.filter(({ name, license }) => {
+  return dependencies.filter(({ name, license, shipped }) => {
     const expression = readExpression(license);
 
     return !(
       (expression !== undefined && isAllowed(expression)) ||
-      exceptions.some((rule) => rule.license === license && rule.packages.test(name))
+      (!shipped &&
+        developmentExceptions.some(
+          (rule) => rule.license === license && rule.packages.includes(name),
+        ))
     );
   });
 }
 
-const PnpmLicenses = record(string(), array(object({ name: string() })));
+const Licenses = record(string(), array(object({ name: string(), versions: array(string()) })));
 
-export function readPnpmLicenses(json: string): Array<Dependency> {
-  return Object.entries(parse(PnpmLicenses, JSON.parse(json))).flatMap(([license, packages]) =>
-    packages.map(({ name }) => ({ name, license })),
+function listLicenses(
+  json: string,
+): Array<{ name: string; license: string; versions: Array<string> }> {
+  return Object.entries(parse(Licenses, JSON.parse(json))).flatMap(([license, packages]) =>
+    packages.map(({ name, versions }) => ({ name, license, versions })),
+  );
+}
+
+export function readLicenses(all: string, shipped: string): Array<Dependency> {
+  const shippedVersions = new Set(
+    listLicenses(shipped).flatMap(({ name, versions }) =>
+      versions.map((version) => `${name}@${version}`),
+    ),
+  );
+
+  return listLicenses(all).map(({ name, license, versions }) => ({
+    name,
+    license,
+    shipped: versions.some((version) => shippedVersions.has(`${name}@${version}`)),
+  }));
+}
+
+const Direct = optional(record(string(), object({ from: string(), version: string() })), {});
+const Workspace = array(object({ name: string(), dependencies: Direct, devDependencies: Direct }));
+
+export type WorkspacePackage = { name: string; needs: Array<string> };
+
+export function readWorkspace(json: string): Array<WorkspacePackage> {
+  return parse(Workspace, JSON.parse(json)).map(({ name, dependencies, devDependencies }) => ({
+    name,
+    needs: [...Object.values(dependencies), ...Object.values(devDependencies)].flatMap(
+      ({ from, version }) => (version.startsWith("link:") ? [] : [from]),
+    ),
+  }));
+}
+
+export function findUnlisted(
+  workspace: Array<WorkspacePackage>,
+  dependencies: Array<Dependency>,
+): Array<string> {
+  const listed = new Set(dependencies.map(({ name }) => name));
+
+  return workspace.flatMap(({ name, needs }) =>
+    needs.filter((need) => !listed.has(need)).map((need) => `${need} in ${name}`),
   );
 }
