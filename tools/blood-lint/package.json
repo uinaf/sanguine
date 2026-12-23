@@ -1,0 +1,9 @@
+{
+  "name": "@sanguine.build/blood-lint",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  }
+}

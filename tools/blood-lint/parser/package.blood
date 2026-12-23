@@ -1,0 +1,7 @@
+Package {
+    name: "sanguine_parser"
+    trust: .Compiler
+    caps: [.Net]
+    ffi: Ffi { symbols: ["parse_source", "parse_manifest", "read_tree"] }
+    deps: [Dep { name: "blood", source: .Path { path: "../compiler" }, caps: [.Net] }]
+}
