@@ -64,7 +64,7 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
-    name: "a page never saves an edit that it did not take",
+    name: "a page never sends an edit that it did not take",
     rule: "E5",
     story: calm(1, 1, [
       edit(1000, "Ann", 1, "create", 1),
@@ -79,6 +79,11 @@ export const fixed: ReadonlyArray<Fixed> = [
       edit(1000, "Ann", 1, "create", 1),
       { do: "cut", at: 1022, tab: 1, how: "clean" },
       { do: "trap", at: 1030, server: 1, how: "any" },
+      { do: "device", at: 1100, tab: 1, ms: 1000, lasts: 10_000 },
+      {
+        ...{ do: "moment", at: 1100, tab: 1, when: "during a write", how: "crash" },
+        ...{ skip: 2, lasts: 1000 },
+      },
     ]),
   },
 ];

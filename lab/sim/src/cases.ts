@@ -14,13 +14,15 @@ const allOften = (names: ReadonlyArray<string>): Cases<string> =>
 
 const connections: Cases<Picture["connection"]> = { offline: "often", hello: "often", live: "often" };
 
-const edits: Cases<EditState["state"] | "not taken"> = {
+const edits: Cases<EditState | "not taken"> = {
   ...{ open: "often", sent: "often", saved: "often", refused: "often", "not taken": "often" },
   unknown: { never: "nothing restores a canvas or forgets a client yet (E10 to E12)" },
+  "not sent": { never: "nothing restores a canvas or forgets a client yet (E10 to E12)" },
 };
 
 const rooms: Cases<ReturnType<Rooms["state"]> | "down"> = {
   ...{ closed: "often", serving: "often", waiting: "often", unsure: "often", down: "often" },
+  "stepped down": { never: "it needs a second server that lives (#38)" },
 };
 
 const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {

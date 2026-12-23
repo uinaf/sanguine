@@ -21,6 +21,7 @@ export type Values = {
   readonly all: boolean;
   readonly quick: boolean;
   readonly partial: boolean;
+  readonly lenient: boolean;
   readonly replay?: string | undefined;
   readonly trace: boolean;
   readonly counts: boolean;
@@ -80,7 +81,7 @@ async function explain(
   { name, story, trouble }: Found,
   values: Values,
 ): Promise<void> {
-  const { real, quick, json } = values;
+  const { real, lenient, quick, json } = values;
   const tryStory = async (next: Story) => (await runStory(next, options)).trouble;
 
   if ((await tryStory(story))?.seen !== trouble.seen) {
@@ -95,6 +96,7 @@ async function explain(
     "node lab/sim/main.ts",
     ...values.break.map((patch) => `--break ${relative(process.cwd(), patch)}`),
     ...(real ? ["--real"] : []),
+    ...(lenient ? ["--lenient"] : []),
     `--replay ${token}`,
   ].join(" ");
 
@@ -195,7 +197,7 @@ export async function runCommand(
     return tryBreaks(root);
   }
 
-  const options = { module: await openModule(values.core), real: values.real, onStart };
+  const options = { module: await openModule(values.core), real: values.real, lenient: values.lenient, onStart };
 
   if (values.replay !== undefined) {
     return replay(options, values.replay, values);

@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { basename, join } from "node:path";
 
-import { literal, number, object, parse, safeParse, string, union } from "valibot";
+import { literal, number, object, safeParse, string, union } from "valibot";
 
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { blind } from "./blind.ts";
@@ -60,7 +60,7 @@ function run(args: ReadonlyArray<string>): Promise<{ code: number; output: strin
 export async function tryBreak({ file, promise, isReal }: Break): Promise<Tried> {
   const { code, output, problem } = await run([
     join(import.meta.dirname, "../main.ts"),
-    ...["--break", file, "--json", "--all", "--quick", "--partial"],
+    ...["--break", file, "--json", "--all", "--quick", "--partial", "--lenient"],
     ...(isReal ? ["--real", "--stories", "300"] : ["--stories", "2000"]),
   ]);
 

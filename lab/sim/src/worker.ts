@@ -8,7 +8,7 @@ import { exitCodes } from "./verdict.ts";
 
 const Values = object({
   ...{ stories: string(), from: string(), servers: string() },
-  ...{ real: boolean(), all: boolean(), quick: boolean(), partial: boolean() },
+  ...{ real: boolean(), all: boolean(), quick: boolean(), partial: boolean(), lenient: boolean() },
   ...{ counts: boolean(), json: boolean(), trace: boolean() },
   ...{ known: boolean(), breaks: boolean() },
   ...{ replay: optional(string()), core: optional(string()) },

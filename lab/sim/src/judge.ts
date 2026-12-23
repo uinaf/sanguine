@@ -130,8 +130,16 @@ function sayChange({ kind }: Change | StoredChange): string {
 const say = (changes: ReadonlyArray<Change | StoredChange>): string =>
   changes.map(sayChange).join("; ");
 
-function apply(canvas: Canvas, { author, changes }: Entry): void {
-  for (const { kind } of changes) {
+function apply(
+  canvas: Canvas,
+  { author, changes }: Entry,
+  before: (change: StoredChange) => void = () => {},
+): void {
+  for (const change of changes) {
+    const { kind } = change;
+
+    before(change);
+
     if (kind.case === "created") {
       const { objectId, type, fields } = kind.value;
 
@@ -187,9 +195,10 @@ type Open = { batch: Batch; attempt: number; sentAt: number; heard: Answer["tag"
 type Owner = { claim: Claim; open: Open | undefined; isUnsure: boolean; isOver: boolean };
 
 export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Judge {
-  const { fail, stop, saw, now } = stage;
+  const { fail, object, saw, now } = stage;
   const edits = new Map<number, Edit>();
   const log: Array<Stored> = [];
+  const stored: Canvas = new Map();
   const positions = new Map<number, number>();
   const deleted = new Map<string, number>();
   const seen = new Map<number, Seen>();
@@ -204,11 +213,40 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
 
   const expect = (isRight: boolean, why: string) => {
     if (!isRight) {
-      stop("misused", why);
+      object("misused", why);
     }
   };
 
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
+
+  /** What the log may not hold, whatever the core said. */
+  function mayStore({ kind }: StoredChange, edit: Edit, position: number): void {
+    if (kind.case === "deleted") {
+      deleted.set(kind.value.object.id, position);
+    }
+
+    const wrong = (why: string) => {
+      fail("stored a wrong edit", `${who(edit)} is entry ${position}, and ${why}`);
+    };
+
+    if (kind.case === "created") {
+      const { objectId, fields } = kind.value;
+
+      if (deleted.has(objectId)) {
+        fail("a deleted id came back", `${who(edit)} creates ${objectId} again`);
+      } else if (stored.has(objectId)) {
+        wrong(`${objectId} exists already`);
+      } else if (new Set(fields.map(({ name }) => name)).size < fields.length) {
+        wrong(`it sets a field of ${objectId} twice`);
+      }
+    } else if (kind.case !== "unknown") {
+      const id = kind.case === "fieldSet" ? kind.value.objectId : kind.value.object.id;
+
+      if (!stored.has(id)) {
+        wrong(`${id} does not exist`);
+      }
+    }
+  }
 
   function readNew(): void {
     for (const bytes of disk.read(log.length)) {
@@ -228,17 +266,15 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
 
       log.push({ entry, bytes });
 
-      for (const { kind } of entry.changes) {
-        if (kind.case === "deleted") {
-          deleted.set(kind.value.object.id, position);
-        }
-      }
-
       if (edit === undefined || ids.size !== 1) {
         fail("stored something else", `nobody asked for entry ${position}: ${say(entry.changes)}`);
 
         return;
       }
+
+      apply(stored, entry, (change) => {
+        mayStore(change, edit, position);
+      });
 
       const first = positions.get(id);
 
@@ -275,6 +311,14 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
   }
 
   function hearEdit(edit: Edit, client: Client): void {
+    if ((edit.told === "saved" || edit.told === "refused") && edit.number !== undefined) {
+      const again = client.edit(edit.number)?.state;
+
+      if (again === "open" || again === "sent") {
+        fail("an end was taken back", `${who(edit)} was ${edit.told}, and now it is ${again}`);
+      }
+    }
+
     if (edit.told !== "taken" || edit.number === undefined) {
       return;
     }
@@ -412,7 +456,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
     const decoded = decodeServerMessage(bytes);
 
     if (!decoded.ok) {
-      stop("misused", `a message to ${nameOf(tab)} cannot be read`);
+      object("misused", `a message to ${nameOf(tab)} cannot be read`);
 
       return;
     }
@@ -422,7 +466,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
     const newest = lineOf.get(`${server} ${client}`);
 
     if (client !== undefined && newest !== line && kind.case !== "reconnect") {
-      stop("misused", `${server} still talks on ${line}, and ${newest} is newer (E7)`);
+      object("misused", `${server} still talks on ${line}, and ${newest} is newer (E7)`);
     }
 
     switch (kind.case) {
@@ -520,7 +564,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
         const isEarly = Error.isError(error) && error.message === "the canvas has not loaded yet";
 
         if (!isEarly && !isExplained(error, edit.tab)) {
-          stop("crashed", `the page does not take ${who(edit)}: ${sayError(error)}`);
+          object("crashed", `the page does not take ${who(edit)}: ${sayError(error)}`);
         }
       }
     },
@@ -574,7 +618,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
       };
 
       if (owner === undefined || owner.isOver) {
-        stop("misused", `${server} commits and owns nothing`);
+        object("misused", `${server} commits and owns nothing`);
 
         return { isAwaited: () => false, hears: () => {} };
       }
@@ -635,7 +679,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
       stage.note(`${name} reports: ${sayError(problem)}`);
 
       if (!isExplained(problem, tab)) {
-        stop("crashed", `${name}: ${sayError(problem)}`);
+        object("crashed", `${name}: ${sayError(problem)}`);
       }
     },
     look: () => {

@@ -27,7 +27,7 @@ function must(command: string, args: Array<string>, cwd: string): string {
  * place of the shipped one when Node loads it. A patched core is built in a copy.
  */
 export async function plant(patches: ReadonlyArray<string>): Promise<Planted> {
-  const core = join(root, "blood/dist/core.wasm");
+  const core = process.env["SANGUINE_CORE"] ?? join(root, "blood/dist/core.wasm");
 
   if (patches.length === 0) {
     return { core, remove: async () => {} };

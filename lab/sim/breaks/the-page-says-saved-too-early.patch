@@ -1,13 +1,17 @@
 Break: The page says "saved" when it has sent the edit
 Promise: saved-stays-saved
 Rule: E5
-Test: lab/sim/test/stories.test.ts > every story of one server keeps every promise
+Test: lab/sim/test/stories.test.ts > stories of one server keep every promise
 Message: saved but not stored
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -202,3 +202,3 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -234,7 +234,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+       return;
+     }
  
 -    edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));
 +    edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "saved" : state }));
      await keep();
+ 
+     if (connection !== now) {

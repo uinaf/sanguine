@@ -22,6 +22,8 @@ export type Stage = {
   readonly fail: (what: What, seen: string) => void;
   /** The story ends without a verdict. */
   readonly stop: (tag: Exclude<Trouble["tag"], "broken">, seen: string) => void;
+  /** Like `stop`, but a lenient run goes on, to see which promise breaks. */
+  readonly object: (tag: "misused" | "crashed", seen: string) => void;
 };
 
 type Event = { at: number; order: number; what: string; act: () => void };
@@ -41,7 +43,11 @@ const immediate = (): Promise<void> =>
     setImmediate(resolve);
   });
 
-export function newRun(story: Story, counts: Map<string, number>, keepLines: boolean): Run {
+export function newRun(
+  story: Story,
+  counts: Map<string, number>,
+  { keepLines, isLenient }: { readonly keepLines: boolean; readonly isLenient: boolean },
+): Run {
   const queue: Array<Event> = [];
   const used = new Map<string, number>();
   const lines: Array<string> = [];
@@ -127,6 +133,13 @@ export function newRun(story: Story, counts: Map<string, number>, keepLines: boo
       },
       stop: (tag, seen) => {
         meet({ tag, seen });
+      },
+      object: (tag, seen) => {
+        if (isLenient) {
+          note(`${tag}: ${seen}`);
+        } else {
+          meet({ tag, seen });
+        }
       },
     },
     step: async () => {

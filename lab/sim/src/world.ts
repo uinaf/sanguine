@@ -26,6 +26,8 @@ export type Options = {
   readonly keepLines?: boolean;
   /** Real SQLite and a real socket in place of the fakes. */
   readonly real?: boolean;
+  /** Go on after a forbidden call and after a problem that the product reported. */
+  readonly lenient?: boolean;
   readonly onStart?: ((story: Story) => void) | undefined;
 };
 
@@ -49,11 +51,11 @@ const sha256 = (content: Uint8Array): Uint8Array =>
   new Uint8Array(createHash("sha256").update(content).digest());
 
 export async function runStory(story: Story, options: Options): Promise<Result> {
-  const { module, counts = new Map(), keepLines = false, real = false } = options;
+  const { module, counts = new Map(), keepLines = false, real = false, lenient = false } = options;
 
   options.onStart?.(story);
 
-  const run = newRun(story, counts, keepLines);
+  const run = newRun(story, counts, { keepLines, isLenient: lenient });
   const { stage } = run;
   const disk = real ? openSqlite(canvas) : openMemory(canvas);
   const wires = real ? await socketWires() : memoryWires();

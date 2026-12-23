@@ -1,7 +1,7 @@
 Break: The room tells people "saved" when the journal does not know
 Promise: saved-stays-saved
 Rule: J5, R2
-Test: lab/sim/test/stories.test.ts > a planted lost edit is caught, shrunk and played again from its token
+Test: lab/sim/test/stories.test.ts > stories of one server keep every promise
 Message: left before it was stored
 
 --- a/packages/room/src/commit.ts

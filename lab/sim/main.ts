@@ -13,6 +13,7 @@ const usage = `node lab/sim/main.ts [options]
   --real            real SQLite and a real socket in place of the fakes
   --all             go on after a trouble, and shrink one story of each kind
   --quick           do not shrink
+  --lenient         go on after a forbidden call or a reported problem
   --partial         do not fail when a case never occurred
   --counts          print how often each case occurred
   --json            one line of JSON for each trouble, and one for the run
@@ -41,6 +42,7 @@ const options = {
   real: { type: "boolean", default: false },
   all: { type: "boolean", default: false },
   quick: { type: "boolean", default: false },
+  lenient: { type: "boolean", default: false },
   partial: { type: "boolean", default: false },
   counts: { type: "boolean", default: false },
   json: { type: "boolean", default: false },
@@ -89,7 +91,7 @@ function watch(values: ReturnType<typeof readOptions>, patienceMs: number): Prom
       console.log(
         values.json
           ? JSON.stringify({ token, trouble })
-          : `${tellTrouble(trouble)}\nReplay: node lab/sim/main.ts --replay ${token}`,
+          : `${tellTrouble(trouble)}\nReplay: ${["node lab/sim/main.ts", ...(values.break ?? []).map((patch) => `--break ${patch}`)].join(" ")} --replay ${token}`,
       );
       void worker.terminate();
       end(exitCodes["timed out"]);
