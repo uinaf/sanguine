@@ -310,9 +310,12 @@ test.for([
   decide(core, edit("A1/x", "ann", ["a", "b", "c", "d"].map(change)));
   stored(core, 1);
 
-  expect(readPage(core, "confirmed", 0)).toMatchObject({ head: 1, more: true });
-  expect(readPage(core, "confirmed", 1)).toMatchObject({ head: 1 });
+  expect(readPage(core, "confirmed", 0)).toMatchObject({
+    tag: "page",
+    page: { head: 1, more: true },
+  });
+  expect(readPage(core, "confirmed", 1)).toMatchObject({ tag: "page", page: { head: 1 } });
   readPage(core, "confirmed", 0);
   preview(core);
-  expect(readPage(core, "confirmed", 1)).toBe(Fault.readInterrupted);
+  expect(readPage(core, "confirmed", 1)).toEqual({ tag: "fault", fault: Fault.readInterrupted });
 });

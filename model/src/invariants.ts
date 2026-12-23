@@ -290,17 +290,17 @@ const checkAgain = (open: OpenCore, steps: Played["steps"]): Failure | null => {
       const { output } = send(core, step.sent.bytes);
       const isLast = at === steps.length - 1;
       const isPreview = step.sent.kind?.case === "preview";
+      const isFirstLook = look === "previews" && (isPreview || isLast);
 
       const again: Seen = {
         ...step.seen,
         output,
-        ...((look === "everything" || (look === "previews" && (isPreview || isLast))) && {
-          shown: readShown(core),
-        }),
+        ...(isFirstLook && { shown: readShown(core) }),
         ...((look !== "previews" || isLast) && {
           decided: readView(core, "decided"),
           confirmed: readView(core, "confirmed"),
         }),
+        ...(look === "everything" && { shown: readShown(core) }),
       };
 
       if (!same(step.seen, again)) {
