@@ -1,5 +1,14 @@
 import { newRandom, type Random } from "./random.ts";
-import { cuts, moments, pageMoments, type Step, type Story, strikesAt, tampers, troubles } from "./story.ts";
+import {
+  cuts,
+  moments,
+  pageMoments,
+  type Step,
+  type Story,
+  strikesAt,
+  tampers,
+  troubles,
+} from "./story.ts";
 
 type Fault = Exclude<Step["do"], "edit">;
 
@@ -38,14 +47,18 @@ const whileStartingOver = [
 
 type Moment = Extract<Step, { do: "moment" }>;
 
-function newMoment({ between, pick }: Random, at: number, tab: number, when: Moment["when"]): Moment {
+function newMoment(
+  { between, pick }: Random,
+  at: number,
+  tab: number,
+  when: Moment["when"],
+): Moment {
   return {
     ...{ do: "moment", at, tab, when, how: pick(...strikesAt[when]) },
     ...{ skip: pick(0, 0, 0, 1, 2), lasts: between(0, 2000) },
   };
 }
 
-/** Something that makes a page start over, and one or two things that hit it while it does. */
 function newStartOver(random: Random, at: number, tab: number): Array<Step> {
   const { between, chance, pick } = random;
 
@@ -122,7 +135,13 @@ export function newStory(seed: number, servers: number): Story {
           ? "create"
           : pick(
               ...(["create", "create", "move", "move", "move", "move", "move", "move"] as const),
-              ...(["delete", "create and delete", "nothing", "set a field twice", chance(20) ? "trap" : "move"] as const),
+              ...([
+                "delete",
+                "create and delete",
+                "nothing",
+                "set a field twice",
+                chance(20) ? "trap" : "move",
+              ] as const),
             ),
       card: id <= 2 ? id : between(1, 5),
     });

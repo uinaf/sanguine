@@ -18,10 +18,18 @@ const Line = object({
 
 const Failure = object({ code: number() });
 
-type Break = { readonly name: string; readonly file: string; readonly promise: string; readonly isReal: boolean };
+type Break = {
+  readonly name: string;
+  readonly file: string;
+  readonly promise: string;
+  readonly isReal: boolean;
+};
 
 /** `caught`: the judge named the promise that the break names. Nothing else counts. */
-export type Tried = { readonly tag: "caught" | "not caught" | "could not run"; readonly why: string };
+export type Tried = {
+  readonly tag: "caught" | "not caught" | "could not run";
+  readonly why: string;
+};
 
 async function readBreaks(folder: string): Promise<Array<Break>> {
   const names = (await readdir(folder)).filter((name) => name.endsWith(".patch")).toSorted();
@@ -44,7 +52,9 @@ async function readBreaks(folder: string): Promise<Array<Break>> {
   );
 }
 
-function run(args: ReadonlyArray<string>): Promise<{ code: number; output: string; problem: string }> {
+function run(
+  args: ReadonlyArray<string>,
+): Promise<{ code: number; output: string; problem: string }> {
   return new Promise((resolve) => {
     execFile(process.execPath, args, { maxBuffer: 64_000_000 }, (error, output, problem) => {
       const failure = safeParse(Failure, error);
@@ -78,7 +88,9 @@ export async function tryBreak({ file, promise, isReal }: Break): Promise<Tried>
     });
 
   const words = troubles.map((trouble) =>
-    "promise" in trouble ? `${trouble.promise} (${trouble.what})` : `${trouble.tag} (${trouble.seen})`,
+    "promise" in trouble
+      ? `${trouble.promise} (${trouble.what})`
+      : `${trouble.tag} (${trouble.seen})`,
   );
 
   const isCaught =
@@ -123,9 +135,9 @@ export async function tryBreaks(root: string): Promise<number> {
         ? [`caught now, take it out of lab/sim/src/blind.ts: ${name}`]
         : [];
     }),
-    ...[...reasons.keys()]
-      .filter((name) => !names.has(name))
-      .map((name) => `lab/sim/src/blind.ts names a break that does not exist: ${name}`),
+    ...[...reasons.keys()].flatMap((name) =>
+      names.has(name) ? [] : [`lab/sim/src/blind.ts names a break that does not exist: ${name}`],
+    ),
   ];
 
   const caught = [...seen.values()].filter(({ tag }) => tag === "caught").length;

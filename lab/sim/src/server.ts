@@ -10,7 +10,9 @@ import type { Disk } from "./storage.ts";
 import type { Step } from "./story.ts";
 
 type Trouble = Extract<Step, { do: "journal" }>["how"];
+
 type Kill = Extract<Step, { do: "kill" }>;
+
 type Trap = Extract<Step, { do: "trap" }>["how"];
 
 export const canvas = "canvas";
@@ -43,11 +45,7 @@ export type Setting = {
 export const poison = "poison";
 
 const isPoisoned = ({ edit }: Proposal): boolean =>
-  edit.changes.some(
-    ({ kind }) =>
-      kind.case === "setField" &&
-      kind.value.field.name === poison,
-  );
+  edit.changes.some(({ kind }) => kind.case === "setField" && kind.value.field.name === poison);
 
 const reach: Partial<Record<Trouble, "late" | "never">> = {
   "lands late": "late",
@@ -55,6 +53,9 @@ const reach: Partial<Record<Trouble, "late" | "never">> = {
   "not stored, answer unknown": "never",
   "not stored, call throws": "never",
 };
+
+const tagOf = (answer: Answer): string =>
+  answer.tag === "failed" ? `failed ${answer.reason}` : answer.tag;
 
 export function newServer(number: number, setting: Setting): Server {
   const { stage, disk, judge, module, newId, lost } = setting;
@@ -91,7 +92,6 @@ export function newServer(number: number, setting: Setting): Server {
     return true;
   };
 
-  /** The next trouble of a kind that this call can have. */
   const takeTrouble = (fits: (trouble: Trouble) => boolean): Trouble | undefined => {
     const at = troubles.findIndex(fits);
 
@@ -115,9 +115,6 @@ export function newServer(number: number, setting: Setting): Server {
         return answer;
     }
   }
-
-  const tagOf = (answer: Answer): string =>
-    answer.tag === "failed" ? `failed ${answer.reason}` : answer.tag;
 
   function commit(journal: Journal, me: Process, batch: Batch): Promise<Answer> {
     return new Promise((resolve, reject) => {
@@ -216,33 +213,33 @@ export function newServer(number: number, setting: Setting): Server {
     });
   }
 
+  function mustStop(input: Uint8Array): boolean {
+    const decoded = decodeCoreInput(input);
+
+    if (!decoded.ok || decoded.value.kind.case !== "decide") {
+      return false;
+    }
+
+    const { proposals } = decoded.value.kind.value;
+
+    if (proposals.some(isPoisoned)) {
+      stage.saw("core stopped by an edit");
+
+      return true;
+    }
+
+    if (trap === "any" || (trap === "group" && proposals.length > 1)) {
+      stage.saw(`core stopped by ${proposals.length > 1 ? "a group" : "chance"}`);
+      trap = undefined;
+
+      return true;
+    }
+
+    return false;
+  }
+
   function watchCore(core: Core): Core {
     let stopped: CoreTrapped | undefined;
-
-    const mustStop = (input: Uint8Array): boolean => {
-      const decoded = decodeCoreInput(input);
-
-      if (!decoded.ok || decoded.value.kind.case !== "decide") {
-        return false;
-      }
-
-      const { proposals } = decoded.value.kind.value;
-
-      if (proposals.some(isPoisoned)) {
-        stage.saw("core stopped by an edit");
-
-        return true;
-      }
-
-      if (trap === "any" || (trap === "group" && proposals.length > 1)) {
-        stage.saw(`core stopped by ${proposals.length > 1 ? "a group" : "chance"}`);
-        trap = undefined;
-
-        return true;
-      }
-
-      return false;
-    };
 
     return {
       step: (input) => {

@@ -96,8 +96,7 @@ export function newTab(number: number, room: Room): Tab {
   let isFull = 0;
   let slow = { ms: 0, until: 0 };
 
-  const deviceMs = (): number =>
-    slow.until > stage.now() ? slow.ms : stage.delay("device");
+  const deviceMs = (): number => (slow.until > stage.now() ? slow.ms : stage.delay("device"));
 
   let mustStop = false;
 
@@ -169,6 +168,7 @@ export function newTab(number: number, room: Room): Tab {
 
   function keep(me: Process, next: Kept): Promise<void> {
     const ms = deviceMs();
+
     const during = momentAt(
       isStartingOver ? "during a write while it starts over" : "during a write",
     );
@@ -310,7 +310,7 @@ export function newTab(number: number, room: Room): Tab {
         },
         (error: unknown) => {
           if (me.isAlive) {
-            judge.doesNotTake(id, error);
+            judge.doesNotTake(id, new Error("the page does not take it", { cause: error }));
           }
         },
       );

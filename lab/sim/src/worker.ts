@@ -23,7 +23,7 @@ async function work(): Promise<number> {
     const { runCommand } = await import("./command.ts");
 
     return await runCommand({ ...values, core: values.core ?? planted.core }, (story) => {
-      parentPort?.postMessage(story);
+      parentPort?.postMessage({ story });
     });
   } finally {
     await planted.remove();
@@ -31,12 +31,12 @@ async function work(): Promise<number> {
 }
 
 try {
-  parentPort?.postMessage(await work());
+  parentPort?.postMessage({ code: await work() });
 } catch (error) {
-  if (!(error instanceof CouldNotRun)) {
+  if (!Error.isError(error) || error.name !== CouldNotRun.name) {
     throw error;
   }
 
   console.error("could not run:", error.message);
-  parentPort?.postMessage(exitCodes["could not run"]);
+  parentPort?.postMessage({ code: exitCodes["could not run"] });
 }

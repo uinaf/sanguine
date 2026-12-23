@@ -4,13 +4,13 @@ import {
   array,
   boolean,
   integer,
-  is,
   literal,
   type InferOutput,
   maxValue,
   minValue,
   number,
   object,
+  optional,
   parse,
   picklist,
   pipe,
@@ -31,6 +31,7 @@ export const acts = [
   "set a field twice",
   "trap",
 ] as const;
+
 export const cuts = ["clean", "late", "half-open"] as const;
 export const tampers = ["drop", "double", "swap"] as const;
 
@@ -87,7 +88,14 @@ export const strikesAt: Readonly<
 type Strike = (typeof strikes)[number];
 
 const Step = variant("do", [
-  object({ do: literal("edit"), at: whole, tab: place, act: picklist(acts), card: place, id: whole }),
+  object({
+    do: literal("edit"),
+    at: whole,
+    tab: place,
+    act: picklist(acts),
+    card: place,
+    id: whole,
+  }),
   object({ do: literal("cut"), at: whole, tab: place, how: picklist(cuts) }),
   object({
     do: literal("message"),
@@ -125,27 +133,23 @@ const Step = variant("do", [
     tab: place,
     when: picklist(pageMoments),
     how: picklist(strikes),
-    /** So many moments of this kind pass first. */
     skip: whole,
-    /** How long a page that crashes stays closed. */
     lasts: whole,
   }),
 ]);
 
 const Story = object({
   seed: whole,
-  /** `calm`: every delay is the same. */
   calm: boolean(),
   tabs: place,
   servers: place,
-  /** Everyone goes to this server when the bad day is over. */
   last: place,
-  /** When the bad day is over. After that, nothing fails any more. */
   lasts: whole,
   steps: array(Step),
 });
 
 export type Step = InferOutput<typeof Step>;
+
 export type Story = InferOutput<typeof Story>;
 
 export const toToken = (story: Story): string =>
@@ -167,7 +171,8 @@ export function fromToken(token: string): Story {
   }
 }
 
-export const isStory = (value: unknown): value is Story => is(Story, value);
+/** From the thread that runs the stories: the one that starts, or the exit code of the run. */
+export const Message = object({ story: optional(Story), code: optional(number()) });
 
 const names = ["Ann", "Bo", "Cem", "Dee", "Eli", "Fay", "Gus", "Hal", "Ivy"];
 

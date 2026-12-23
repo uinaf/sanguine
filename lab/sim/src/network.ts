@@ -6,7 +6,9 @@ import type { Step } from "./story.ts";
 import type { End, Wire, Wires } from "./wire.ts";
 
 type Way = "up" | "down";
+
 type How = Extract<Step, { do: "message" }>["how"];
+
 type Cut = Extract<Step, { do: "cut" }>["how"];
 
 /** A server as the network sees it. */
@@ -36,7 +38,6 @@ type Line = {
   readonly server: Process;
   readonly pipes: Record<Way, Pipe>;
   readonly cut: (how: Cut) => void;
-  /** The other machine is gone. With `quietly`, this end does not hear it. */
   readonly lose: (end: End, quietly: boolean) => void;
   readonly notice: () => void;
   readonly sever: () => void;
@@ -89,7 +90,12 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
   function dial(caller: Caller, address: Address | undefined, listener: Listener): Socket {
     const { tab, author, process } = caller;
     const name = `line ${(calls += 1)} of ${process.name}`;
-    const states: Record<End, "opening" | "open" | "closed"> = { tab: "opening", server: "opening" };
+
+    const states: Record<End, "opening" | "open" | "closed"> = {
+      tab: "opening",
+      server: "opening",
+    };
+
     let isDead = false;
     let seat: Seat | undefined;
     let wire: Wire | undefined;

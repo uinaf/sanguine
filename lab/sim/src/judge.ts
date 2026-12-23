@@ -16,27 +16,25 @@ import type { Stage } from "./stage.ts";
 import type { Disk } from "./storage.ts";
 import { nameOf } from "./story.ts";
 
-/** What one person asked for and what the page told them. */
 type Edit = {
   readonly id: number;
   readonly tab: number;
   readonly changes: ReadonlyArray<Change>;
   number: number | undefined;
-  /** `asking`: the page has not said yes. `not taken`: it said no, or it closed before the edit was kept. */
   told: "asking" | "not taken" | "taken" | "saved" | "refused";
-  /** The look in which the page gave its last word. */
   endedIn: number;
 };
 
 type Stored = { entry: Entry; bytes: Uint8Array };
 
 type Field = { value: string; writer: string };
+
 type Card = { type: string; fields: Map<string, Field> };
+
 export type Canvas = Map<string, Card>;
 
 type Seen = {
   picture: Picture["objects"];
-  /** The newest entry that this page showed in each field. A guess of its own does not count. */
   fields: Map<string, number>;
   cards: Set<string>;
   gone: Set<string>;
@@ -61,7 +59,7 @@ export type Watched = {
 export type Judge = {
   readonly asks: (tab: number, id: number, changes: ReadonlyArray<Change>) => void;
   readonly takes: (id: number, number: number) => void;
-  readonly doesNotTake: (id: number, error: unknown) => void;
+  readonly doesNotTake: (id: number, error: Error) => void;
   readonly opens: (tab: number) => void;
   readonly closes: (tab: number, kept: Kept | undefined) => void;
   readonly claims: (server: string, claim: Claim) => void;
@@ -82,7 +80,7 @@ export type Court = {
   readonly disk: Disk;
   readonly canvas: string;
   readonly tabs: ReadonlyMap<number, Watched>;
-  readonly isExplained: (error: unknown, tab: number | undefined) => boolean;
+  readonly isExplained: (error: Error, tab: number | undefined) => boolean;
 };
 
 const plain = ({ kind }: Value): string =>
@@ -101,7 +99,6 @@ function marksOf({ kind }: StoredChange): Array<string> {
   }
 }
 
-/** The change that a person asked for, or that the log stores, in the same words. */
 function sayChange({ kind }: Change | StoredChange): string {
   switch (kind.case) {
     case "create":
@@ -152,7 +149,9 @@ function apply(
     } else if (kind.case === "fieldSet") {
       const { objectId, field } = kind.value;
 
-      canvas.get(objectId)?.fields.set(field.name, { value: plain(field.value), writer: author.id });
+      canvas
+        .get(objectId)
+        ?.fields.set(field.name, { value: plain(field.value), writer: author.id });
     } else if (kind.case === "deleted") {
       canvas.delete(kind.value.object.id);
     }
@@ -207,7 +206,6 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
   const clients = new Set<string>();
   const clientOf = new Map<string, string>();
   const lineOf = new Map<string, string>();
-  /** Refusals on their way to a page. It may close after it wrote them down and before it says so. */
   const refusals = new Set<string>();
   let looks = 0;
 
@@ -219,7 +217,6 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
 
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
 
-  /** What the log may not hold, whatever the core said. */
   function mayStore({ kind }: StoredChange, edit: Edit, position: number): void {
     if (kind.case === "deleted") {
       deleted.set(kind.value.object.id, position);
@@ -281,11 +278,11 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
       if (first !== undefined) {
         fail("stored twice", `${who(edit)} is entry ${first} and entry ${position}`);
       } else if (edit.told === "refused" || edit.told === "not taken") {
-        fail("refused but stored", `${who(edit)} was ${edit.told}, and now it is entry ${position}`);
-      } else if (
-        say(edit.changes) !== say(entry.changes) ||
-        entry.author.id !== nameOf(edit.tab)
-      ) {
+        fail(
+          "refused but stored",
+          `${who(edit)} was ${edit.told}, and now it is entry ${position}`,
+        );
+      } else if (say(edit.changes) !== say(entry.changes) || entry.author.id !== nameOf(edit.tab)) {
         fail(
           "stored something else",
           `${who(edit)} is stored as "${say(entry.changes)}" by ${entry.author.id}`,
@@ -296,7 +293,6 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
     }
   }
 
-  /** From now on the page knows that this edit is stored, so what it shows of it must stay. */
   function confirm({ id, tab }: Edit, position: number): void {
     const before = seen.get(tab);
 
@@ -417,9 +413,7 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
           (edit) =>
             edit.tab === tab &&
             (edit.told === "taken" || edit.told === "asking" || edit.endedIn === looks) &&
-            edit.changes.some(
-              ({ kind }) => kind.case === "delete" && kind.value.objectId === id,
-            ),
+            edit.changes.some(({ kind }) => kind.case === "delete" && kind.value.objectId === id),
         );
 
         if (!isHidden && deleted.has(id)) {
@@ -432,7 +426,6 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
     }
   }
 
-  /** A refusal for a trouble of the journal needs more than one attempt, for one entry alone. */
   function expectRefusal(server: string, reason: string): void {
     const last = owners.get(server)?.open;
 
@@ -511,8 +504,9 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
 
         if (outcome.case === "refused") {
           const reason =
-            Object.entries(RefusalReason).find(([, known]) => known === outcome.value.reason)?.[0] ??
-            String(outcome.value.reason);
+            Object.entries(RefusalReason).find(
+              ([, known]) => known === outcome.value.reason,
+            )?.[0] ?? String(outcome.value.reason);
 
           saw(`refused ${reason}`);
           refusals.add(`${tab} ${editNumber}`);
@@ -561,10 +555,12 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
         edit.endedIn = looks;
         saw("edit not taken");
 
-        const isEarly = Error.isError(error) && error.message === "the canvas has not loaded yet";
+        const isEarly = chainOf(error).some(
+          ({ message }) => message === "the canvas has not loaded yet",
+        );
 
         if (!isEarly && !isExplained(error, edit.tab)) {
-          object("crashed", `the page does not take ${who(edit)}: ${sayError(error)}`);
+          object("crashed", `${who(edit)}: ${sayError(error)}`);
         }
       }
     },
@@ -589,7 +585,10 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
           } else if (refusals.has(`${tab} ${edit.number}`)) {
             edit.told = "refused";
           } else {
-            fail("the device lost an edit", `${who(edit)} has no answer, and the device dropped it`);
+            fail(
+              "the device lost an edit",
+              `${who(edit)} has no answer, and the device dropped it`,
+            );
           }
         }
       }
@@ -747,12 +746,18 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
   };
 }
 
-export function sayError(error: unknown): string {
-  if (!Error.isError(error)) {
-    return String(error);
+/** An error and everything that caused it. */
+export function chainOf(error: Error): ReadonlyArray<Error> {
+  const chain = [error];
+
+  for (let next = error.cause; Error.isError(next); next = next.cause) {
+    chain.push(next);
   }
 
-  return error.cause === undefined
-    ? error.message
-    : `${error.message}, because ${sayError(error.cause)}`;
+  return chain;
 }
+
+export const sayError = (error: Error): string =>
+  chainOf(error)
+    .map(({ message }) => message)
+    .join(", because ");

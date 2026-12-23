@@ -12,7 +12,6 @@ const edit = (at: number, who: Name, id: number, act: Act, card: number): Step =
   ...{ id, act, card },
 });
 
-/** Every delay is the same, so that a change in the generator or in the luck cannot lose a case. */
 const calm = (servers: number, last: number, steps: ReadonlyArray<Step>): Story => ({
   ...{ seed: 1, calm: true, tabs: 2, servers, last, lasts: 12_000 },
   steps: [...steps],

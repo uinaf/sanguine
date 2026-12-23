@@ -42,7 +42,6 @@ const stored = (changes: ReadonlyArray<Change>): Array<StoredChange> =>
     }
   });
 
-/** One page, one log and a judge. Nothing of the product runs. */
 function court() {
   const run = newRun(
     { seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 1, steps: [] },
@@ -80,7 +79,6 @@ function court() {
     judge,
     log,
     trouble: run.trouble,
-    /** Ann makes an edit, and the page takes it. */
     asks: (number: number, act: Parameters<typeof changesOf>[0], on = 1) => {
       judge.asks(1, number, changesOf(act, on, number));
       judge.takes(number, number);
@@ -251,9 +249,7 @@ test("the judge finds nothing when an edit ends well", () => {
   now.asks(2, "delete");
   now.says(2, refused());
   now.judge.look();
-  now.hears(
-    answer({ case: "refused", value: { reason: RefusalReason.numberReused } }),
-  );
+  now.hears(answer({ case: "refused", value: { reason: RefusalReason.numberReused } }));
   now.judge.finish();
 
   expect(now.trouble()).toBeUndefined();

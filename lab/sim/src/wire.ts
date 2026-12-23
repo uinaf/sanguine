@@ -51,15 +51,15 @@ function inbox(socket: WebSocket) {
     });
 }
 
+const portOf = (from: WebSocketServer): number =>
+  parse(object({ port: number() }), from.address()).port;
+
 /** A real WebSocket over loopback for each connection. */
 export async function socketWires(): Promise<Wires> {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   const closed = new WebSocketServer({ host: "127.0.0.1", port: 0 });
 
   await Promise.all([once(server, "listening"), once(closed, "listening")]);
-
-  const portOf = (from: WebSocketServer): number =>
-    parse(object({ port: number() }), from.address()).port;
 
   const nobody = portOf(closed);
 
@@ -91,9 +91,9 @@ export async function socketWires(): Promise<Wires> {
         close: async (by) => {
           const { server: other } = await ends;
 
-          const both = [tab, other]
-            .filter(({ readyState }) => readyState !== WebSocket.CLOSED)
-            .map((socket) => once(socket, "close"));
+          const both = [tab, other].flatMap((socket) =>
+            socket.readyState === WebSocket.CLOSED ? [] : [once(socket, "close")],
+          );
 
           (by === "tab" ? tab : other).close();
           await Promise.all(both);

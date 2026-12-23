@@ -50,11 +50,7 @@ async function openModule(core: string): Promise<WebAssembly.Module> {
   return WebAssembly.compile(bytes);
 }
 
-async function replay(
-  options: Options,
-  token: string,
-  { trace, json }: Values,
-): Promise<number> {
+async function replay(options: Options, token: string, { trace, json }: Values): Promise<number> {
   const story = fromToken(token);
   const { trouble, digest, lines } = await runStory(story, { ...options, keepLines: trace });
 
@@ -156,7 +152,8 @@ async function playStories(options: Options, values: Values): Promise<number> {
     }
   }
 
-  const gaps = found.length > 0 || values.partial || plan.servers > 1 ? [] : findGaps(counts, plan.stories);
+  const gaps =
+    found.length > 0 || values.partial || plan.servers > 1 ? [] : findGaps(counts, plan.stories);
 
   const code = codeOf(found.map(({ trouble }) => trouble));
   const whole = code === exitCodes.kept && gaps.length > 0 ? exitCodes.incomplete : code;
@@ -168,7 +165,9 @@ async function playStories(options: Options, values: Values): Promise<number> {
   }
 
   if (values.counts) {
-    for (const [name, count] of [...counts].toSorted()) {
+    for (const [name, count] of [...counts].toSorted(([one], [other]) =>
+      one.localeCompare(other, "en"),
+    )) {
       console.log(`${String(count).padStart(9)}  ${name}`);
     }
   }
@@ -189,15 +188,17 @@ async function playStories(options: Options, values: Values): Promise<number> {
   return whole;
 }
 
-export async function runCommand(
-  values: Values,
-  onStart: (story: Story) => void,
-): Promise<number> {
+export async function runCommand(values: Values, onStart: (story: Story) => void): Promise<number> {
   if (values.breaks) {
     return tryBreaks(root);
   }
 
-  const options = { module: await openModule(values.core), real: values.real, lenient: values.lenient, onStart };
+  const options = {
+    module: await openModule(values.core),
+    real: values.real,
+    lenient: values.lenient,
+    onStart,
+  };
 
   if (values.replay !== undefined) {
     return replay(options, values.replay, values);

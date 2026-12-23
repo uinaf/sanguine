@@ -4,7 +4,6 @@ import type { Rooms } from "@sanguine.build/room";
 
 import { acts, cuts, moments, pageMoments, strikesAt, tampers, troubles } from "./story.ts";
 
-/** `rare` cases must occur in a long run. A case that never occurs needs a reason. */
 type Case = "often" | "rare" | { readonly never: string };
 
 type Cases<Name extends string> = Readonly<Record<Name, Case>>;
@@ -12,7 +11,11 @@ type Cases<Name extends string> = Readonly<Record<Name, Case>>;
 const allOften = (names: ReadonlyArray<string>): Cases<string> =>
   Object.fromEntries(names.map((name) => [name, "often"]));
 
-const connections: Cases<Picture["connection"]> = { offline: "often", hello: "often", live: "often" };
+const connections: Cases<Picture["connection"]> = {
+  offline: "often",
+  hello: "often",
+  live: "often",
+};
 
 const edits: Cases<EditState | "not taken"> = {
   ...{ open: "often", sent: "often", saved: "often", refused: "often", "not taken": "often" },

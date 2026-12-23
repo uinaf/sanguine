@@ -1,8 +1,10 @@
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { Worker } from "node:worker_threads";
 
+import { parse } from "valibot";
+
 import { CouldNotRun, runMain } from "../../tools/exit.ts";
-import { isStory, toToken } from "./src/story.ts";
+import { Message, type Story, toToken } from "./src/story.ts";
 import { exitCodes, tellTrouble, type Trouble } from "./src/verdict.ts";
 
 const usage = `node lab/sim/main.ts [options]
@@ -64,12 +66,11 @@ function readOptions() {
   }
 }
 
-/** The stories run in a thread, so that an endless loop in the product still ends with a verdict. */
 function watch(values: ReturnType<typeof readOptions>, patienceMs: number): Promise<number> {
   const worker = new Worker(new URL("src/worker.ts", import.meta.url), { workerData: values });
 
   return new Promise((resolve) => {
-    let story: unknown;
+    let story: Story | undefined;
     let heardAt = performance.now();
 
     let isOver = false;
@@ -86,7 +87,7 @@ function watch(values: ReturnType<typeof readOptions>, patienceMs: number): Prom
       }
 
       const trouble: Trouble = { tag: "timed out", seen };
-      const token = isStory(story) ? toToken(story) : "";
+      const token = story === undefined ? "" : toToken(story);
 
       console.log(
         values.json
@@ -103,12 +104,14 @@ function watch(values: ReturnType<typeof readOptions>, patienceMs: number): Prom
       }
     }, 100);
 
-    worker.on("message", (message: unknown) => {
-      if (typeof message === "number") {
-        end(message);
-      } else {
-        story = message;
-        heardAt = performance.now();
+    worker.on("message", (message) => {
+      const { code, story: next } = parse(Message, message);
+
+      story = next;
+      heardAt = performance.now();
+
+      if (code !== undefined) {
+        end(code);
       }
     });
     worker.on("error", (error) => {

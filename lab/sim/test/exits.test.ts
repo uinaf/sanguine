@@ -62,12 +62,16 @@ test.each([
     args: ["--stories", "3"],
     says: "never occurred: journal: group too large",
   },
-])("$name: $code", ({ code, args, says }) => {
-  const { code: seen, output } = sim(...args);
+])(
+  "$name: $code",
+  ({ code, args, says }) => {
+    const { code: seen, output } = sim(...args);
 
-  expect(output).toContain(says);
-  expect(seen).toBe(code);
-}, 60_000);
+    expect(output).toContain(says);
+    expect(seen).toBe(code);
+  },
+  60_000,
+);
 
 const Found = object({
   token: string(),

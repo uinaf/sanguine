@@ -68,7 +68,6 @@ const withoutServer = (story: Story): Story => ({
     .map((step) => ("server" in step ? { ...step, server: 1 } : step)),
 });
 
-/** A story ends after its last step. */
 const closed = (story: Story): Story => ({
   ...story,
   lasts: Math.max(story.lasts, ...story.steps.map(({ at }) => at + 1)),

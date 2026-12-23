@@ -1,4 +1,3 @@
-/** What the judge can find, the promise it breaks, and what the judge expected. */
 const findings = {
   "stored twice": ["no-edit-twice", "every edit is stored at most once"],
   "saved but not stored": ["saved-stays-saved", "an edit that is saved is in the log"],
@@ -11,13 +10,19 @@ const findings = {
   "gave up on an edit": ["every-edit-ends", "each edit ends as saved or refused"],
   "the device lost an edit": ["every-edit-ends", "the device keeps an edit until its answer"],
   "an end was taken back": ["every-edit-ends", "an edit that has ended is never open again"],
-  "a deleted id came back": ["deleted-stays-deleted", "the id of a deleted card is never used again"],
+  "a deleted id came back": [
+    "deleted-stays-deleted",
+    "the id of a deleted card is never used again",
+  ],
   "stored a wrong edit": ["wrong-edits-change-nothing", "an edit that breaks a rule is not stored"],
   "never ended": ["every-edit-ends", "each edit ends after the bad day"],
   "never live again": ["same-canvas", "each page is live after the bad day"],
   "canvases differ": ["same-canvas", "each page shows what the log gives"],
   "went back": ["same-canvas", "a page never goes back to something older"],
-  "shows what is not stored": ["a-guess-stays-a-guess", "a page shows only stored work and its own open edits"],
+  "shows what is not stored": [
+    "a-guess-stays-a-guess",
+    "a page shows only stored work and its own open edits",
+  ],
 } as const;
 
 export type What = keyof typeof findings;
@@ -35,9 +40,7 @@ export type Broken = {
 /** Every way in which a story can go wrong. Only `broken` is a verdict of the judge. */
 export type Trouble =
   | Broken
-  /** A loop called a fake, or a socket, in a way that the rules do not allow. */
   | { readonly tag: "misused"; readonly seen: string }
-  /** The product reported or threw something that nothing in the story explains. */
   | { readonly tag: "crashed"; readonly seen: string }
   | { readonly tag: "timed out"; readonly seen: string };
 

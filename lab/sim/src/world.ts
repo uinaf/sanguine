@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { CoreTrapped } from "@sanguine.build/core";
 
-import { newJudge, sayError } from "./judge.ts";
+import { chainOf, newJudge, sayError } from "./judge.ts";
 import { openNetwork } from "./network.ts";
 import { canvas, newServer, Planted, type Server } from "./server.ts";
 import { newRun } from "./stage.ts";
@@ -12,12 +12,10 @@ import { newTab, type Tab } from "./tab.ts";
 import type { Trouble } from "./verdict.ts";
 import { memoryWires, socketWires } from "./wire.ts";
 
-/** How long everything may take to end after the last fault, in the time of the run. */
 const patienceMs = 600_000;
-/** Long enough for the last batch on its way. */
+
 const restMs = 30_000;
 
-/** Far above what any story needs. A story that gets here has no verdict. */
 const mostEvents = 100_000;
 
 export type Options = {
@@ -38,20 +36,25 @@ export type Result = {
   readonly events: number;
 };
 
-function causes(error: unknown): Array<unknown> {
-  return Error.isError(error) ? [error, ...causes(error.cause)] : [error];
-}
+const placeOf = (error: Error): string =>
+  /at .*?(?<place>[\w-]+\/[\w-]+\.ts:\d+)/u.exec(chainOf(error).at(-1)?.stack ?? "")?.groups?.[
+    "place"
+  ] ?? "somewhere";
 
-/** The first line of our own code in the stack. */
-const placeOf = (error: unknown): string =>
-  /at .*?(?<place>[\w-]+\/[\w-]+\.ts:\d+)/u.exec(Error.isError(error) ? (error.stack ?? "") : "")
-    ?.groups?.["place"] ?? "somewhere";
+const isPlanted = ({ name, message }: Error): boolean =>
+  name === Planted.name || (name === CoreTrapped.name && message === "planted");
 
 const sha256 = (content: Uint8Array): Uint8Array =>
   new Uint8Array(createHash("sha256").update(content).digest());
 
 export async function runStory(story: Story, options: Options): Promise<Result> {
-  const { module, counts = new Map(), keepLines = false, real = false, lenient = false } = options;
+  const {
+    module,
+    counts = new Map<string, number>(),
+    keepLines = false,
+    real = false,
+    lenient = false,
+  } = options;
 
   options.onStart?.(story);
 
@@ -67,11 +70,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   const judge = newJudge({
     ...{ stage, disk, canvas, tabs },
     isExplained: (error, tab) =>
-      (tab !== undefined && network.wasTampered(tab)) ||
-      causes(error).some(
-        (cause) =>
-          cause instanceof Planted || (cause instanceof CoreTrapped && cause.message === "planted"),
-      ),
+      (tab !== undefined && network.wasTampered(tab)) || chainOf(error).some(isPlanted),
   });
 
   const network = openNetwork(stage, wires, { left: judge.left });
@@ -152,9 +151,12 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     }
   }
 
-  /** A page that waits for an answer must notice a dead connection by itself (E8). */
   const isWaiting = (number: number): boolean =>
-    tabs.get(number)?.client()?.picture().open.some(({ state }) => state === "sent") === true;
+    tabs
+      .get(number)
+      ?.client()
+      ?.picture()
+      .open.some(({ state }) => state === "sent") === true;
 
   let isOver = false;
 
@@ -187,8 +189,12 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     }
   });
 
-  const unhandled = (error: unknown) => {
-    stage.stop("crashed", `nobody handles this error: ${sayError(error)}`);
+  const crash = (error: Error): void => {
+    stage.stop("crashed", `${sayError(error)}, thrown ${placeOf(error)}`);
+  };
+
+  const unhandled: NodeJS.UnhandledRejectionListener = (cause) => {
+    crash(new Error("nobody handles this error", { cause }));
   };
 
   process.on("unhandledRejection", unhandled);
@@ -226,9 +232,8 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     if (run.trouble() === undefined) {
       judge.finish();
     }
-
-  } catch (error) {
-    stage.stop("crashed", `${sayError(error)}, thrown ${placeOf(error)}`);
+  } catch (cause) {
+    crash(new Error("the run stopped", { cause }));
   } finally {
     process.off("unhandledRejection", unhandled);
     disk.close();
