@@ -40,6 +40,7 @@ export interface Message {
   readonly oneofs: readonly Oneof[];
   readonly maxBytes: number | undefined;
   readonly maxSize: number | undefined;
+  readonly unknownApart: boolean;
   readonly root: { readonly maxBytes: number; readonly maxDepth: number } | undefined;
 }
 
@@ -265,6 +266,7 @@ const readMessage = (
     "root",
     "max_depth",
     "max_size",
+    "unknown_apart",
   ]);
   const maxBytes = numberLimit(type.name, limits, "max_bytes");
   const maxDepth = numberLimit(type.name, limits, "max_depth");
@@ -297,6 +299,7 @@ const readMessage = (
     oneofs: type.oneofsArray.map(({ name, comment: text }) => ({ name, comment: comment(text) })),
     maxBytes,
     maxSize: numberLimit(type.name, limits, "max_size"),
+    unknownApart: flagLimit(type.name, limits, "unknown_apart"),
     root:
       isRoot && maxBytes !== undefined && maxDepth !== undefined
         ? { maxBytes, maxDepth }

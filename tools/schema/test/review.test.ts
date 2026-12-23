@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as v1 from "../../../proto/gen/v1.ts";
+import { fill, fullObjects, largestObject, objectSize } from "./entries.ts";
 
 const digest = new Uint8Array(32).fill(7);
 const longText = "x".repeat(65_536);
@@ -74,6 +75,8 @@ test("a read names its page", () => {
   assert.ok(back.ok && back.value.kind.case === "read");
   assert.equal(back.value.kind.value.page, 3);
 });
+
+const withoutUnknown = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 const pageRoom = 4_194_304 - 1024;
 
@@ -160,10 +163,35 @@ test("one client with 1,000,001 settled numbers fits in pages", () => {
   assert.equal(next, 1_000_002);
 });
 
-test("one full object fits in a page", () => {
-  assert.ok(v1.maxBytes.view >= v1.maxSize.canvasObject + 1024);
-  assert.ok(v1.maxBytes.shown >= v1.maxSize.canvasObject + 1024);
-});
+const [[, manyFields]] = fullObjects;
+
+for (const [what, object] of [
+  ["bytes", largestObject()],
+  ["number of fields", { id: "o", type: "t", fields: fill(manyFields) }],
+] as const) {
+  test(`the largest object by ${what} fits in one page`, () => {
+    const size = objectSize(object.id, object.type, object.fields);
+    assert.ok(size <= v1.maxSize.canvasObject && size > v1.maxSize.canvasObject - 260);
+
+    const view: v1.View = {
+      head: Number.MAX_SAFE_INTEGER,
+      objects: [object],
+      deletedIds: [],
+      clients: [],
+      more: true,
+    };
+    assert.deepEqual(withoutUnknown(throughCodec(view)), view);
+
+    const shown: v1.CoreOutput = {
+      kind: { case: "shown", value: { objects: [object], more: true } },
+    };
+    const written = v1.encodeCoreOutput(shown);
+    assert.ok(written.ok);
+    const back = v1.decodeCoreOutput(written.bytes);
+    assert.ok(back.ok);
+    assert.deepEqual(withoutUnknown(back.value), shown);
+  });
+}
 
 test("the last entry has an exact position too", () => {
   const load = (after: number): v1.CoreInput => ({

@@ -1,4 +1,14 @@
-import { keyOf, maskOf, maxBytesOf, mustAppear, type Slot, slotsOf } from "./layout.ts";
+import {
+  apartIn,
+  hidesUnknown,
+  hidesUnknownKind,
+  keyOf,
+  maskOf,
+  maxBytesOf,
+  mustAppear,
+  type Slot,
+  slotsOf,
+} from "./layout.ts";
 import {
   type Enum,
   type Field,
@@ -8,22 +18,12 @@ import {
   type Message,
   type Schema,
 } from "./model.ts";
-
-const camel = (name: string): string =>
-  name.replaceAll(/_([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
-
-const pascal = (name: string): string => {
-  const inner = camel(name);
-
-  return inner.charAt(0).toUpperCase() + inner.slice(1);
-};
+import { camel, oneofName } from "./names.ts";
 
 const lowerFirst = (name: string): string => name.charAt(0).toLowerCase() + name.slice(1);
 
 const docs = (comment: string | undefined, indent = ""): string =>
   comment === undefined ? "" : `${indent}/** ${comment.replaceAll("\n", ` `)} */\n`;
-
-const oneofName = (message: Message, name: string): string => `${message.name}${pascal(name)}`;
 
 const typeName = (type: FieldType): string => {
   switch (type.kind) {
@@ -54,7 +54,7 @@ const interfaceOf = (message: Message): string => {
     if (slot.kind === "oneof") {
       const { name, comment } = slot.oneof;
 
-      return `${docs(comment, "  ")}  readonly ${camel(name)}: ${oneofName(message, name)};`;
+      return `${docs(comment, "  ")}  readonly ${camel(name)}: ${oneofName(message.name, name)};`;
     }
 
     const { field } = slot;
@@ -71,7 +71,7 @@ const interfaceOf = (message: Message): string => {
     );
 
     return [
-      `export type ${oneofName(message, slot.oneof.name)} =\n${members.join("\n")}\n  | { readonly case: "unknown" };\n`,
+      `export type ${oneofName(message.name, slot.oneof.name)} =\n${members.join("\n")}\n  | { readonly case: "unknown" };\n`,
     ];
   });
 
@@ -129,7 +129,7 @@ const initial = ({ kind }: FieldType): string => {
 
 const declare = (message: Message, slot: Slot): string => {
   if (slot.kind === "oneof") {
-    return `  let ${camel(slot.oneof.name)}: ${oneofName(message, slot.oneof.name)} = UNKNOWN_CASE;`;
+    return `  let ${camel(slot.oneof.name)}: ${oneofName(message.name, slot.oneof.name)} = UNKNOWN_CASE;`;
   }
 
   const { field } = slot;
@@ -336,6 +336,58 @@ const writerOf = (schema: Schema, message: Message): string =>
     "};\n",
   ].join("\n");
 
+const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string => {
+  const prefix = onlyKinds ? "hasUnknownKind" : "hasUnknown";
+  const left = apartIn(schema, message);
+  const apart = left.length === 0 ? "" : ` It does not look into ${left.join(" or ")}.`;
+  const tests = slotsOf(message).flatMap((slot) => {
+    if (slot.kind === "oneof") {
+      const name = `value.${camel(slot.oneof.name)}`;
+
+      return [
+        `${name}.case === "unknown"`,
+        ...slot.members.flatMap(({ name: member, type }) => {
+          if (!hidesUnknown(schema, type, onlyKinds)) return [];
+
+          const test =
+            type.kind === "enum"
+              ? `!isKnown${type.name}(${name}.value)`
+              : `${prefix}${typeName(type)}(${name}.value)`;
+
+          return [`(${name}.case === "${camel(member)}" && ${test})`];
+        }),
+      ];
+    }
+
+    const { field } = slot;
+    const name = `value.${camel(field.name)}`;
+
+    if (!hidesUnknown(schema, field.type, onlyKinds)) return [];
+    if (field.type.kind === "enum") return [`!isKnown${field.type.name}(${name})`];
+
+    const test = `${prefix}${typeName(field.type)}`;
+
+    if (field.maxCount !== undefined) return [`${name}.some(${test})`];
+
+    return [isOptional(field) ? `(${name} !== undefined && ${test}(${name}))` : `${test}(${name})`];
+  });
+  const all = onlyKinds
+    ? tests
+    : ["(value.unknown !== undefined && value.unknown.length > 0)", ...tests];
+
+  return [
+    ...(message.root === undefined
+      ? []
+      : [
+          onlyKinds
+            ? `/** Whether a oneof or an enum in here has a value that this schema does not have.${apart} */`
+            : `/** Whether anything in here is not in this schema: a field, a kind or a number of an enum.${apart} */`,
+        ]),
+    `${message.root === undefined ? "" : "export "}const ${prefix}${message.name} = (value: ${message.name}): boolean =>`,
+    `  ${all.join(" ||\n  ")};\n`,
+  ].join("\n");
+};
+
 const rootOf = ({ name, root }: Message): string =>
   root === undefined
     ? ""
@@ -387,7 +439,9 @@ export const typescript = (schema: Schema, source: string): string =>
     ...schema.enums.map(enumOf),
     ...schema.messages.map(interfaceOf),
     ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
+    ...schema.messages.flatMap((message) => [
+      unknownOf(schema, message, false),
+      ...(hidesUnknownKind(schema, message) ? [unknownOf(schema, message, true)] : []),
+    ]),
     ...schema.messages.map(rootOf).filter((text) => text !== ""),
   ].join("\n");
-
-export const typescriptNames = { camel, pascal, lowerFirst };

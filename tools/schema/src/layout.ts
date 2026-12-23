@@ -59,3 +59,31 @@ export const mustAppear = ({ type, maxCount, oneof }: Field): boolean => {
 
 export const maxBytesOf = (schema: Schema, name: string): number | undefined =>
   schema.messages.find((message) => message.name === name)?.maxBytes;
+
+export const hidesUnknownKind = (schema: Schema, message: Message): boolean =>
+  message.oneofs.length > 0 || message.fields.some(({ type }) => hidesUnknown(schema, type, true));
+
+export const hidesUnknown = (schema: Schema, type: FieldType, onlyKinds: boolean): boolean => {
+  if (type.kind === "enum") return true;
+  if (type.kind !== "message") return false;
+
+  const child = schema.messages.find(({ name }) => name === type.name);
+
+  if (child === undefined || child.unknownApart) return false;
+
+  return !onlyKinds || hidesUnknownKind(schema, child);
+};
+
+/** The messages inside this one that a look for unknown parts leaves out. */
+export const apartIn = (schema: Schema, message: Message): readonly string[] => {
+  const found = message.fields.flatMap(({ type }) => {
+    const child =
+      type.kind === "message" ? schema.messages.find(({ name }) => name === type.name) : undefined;
+
+    if (child === undefined) return [];
+
+    return child.unknownApart ? [child.name] : apartIn(schema, child);
+  });
+
+  return [...new Set(found)];
+};

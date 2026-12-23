@@ -1,11 +1,9 @@
 import type { Field, FieldType, Message, Schema } from "../src/model.ts";
 import { slotsOf } from "../src/layout.ts";
-import { typescriptNames } from "../src/typescript.ts";
+import { camel } from "../src/names.ts";
 import { below, pick, type Random } from "./random.ts";
 
 export type Plain = Record<string, unknown>;
-
-const { camel } = typescriptNames;
 
 const LETTERS = ["a", "b", "Z", "0", "-", "é", "漢", "🩸", "\u0000", "\ufeff", "\uffff"] as const;
 

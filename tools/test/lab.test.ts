@@ -122,6 +122,25 @@ test("teardown stops the server after the lab command was killed", async () => {
   expect(await askHealth(port)).toBeUndefined();
 });
 
+test("the lab stops when the process that started it is killed", async () => {
+  const root = await makeCheckout();
+  const { id, port } = describeCheckout(root, undefined);
+
+  const parent = spawn(
+    process.execPath,
+    [
+      "-e",
+      `require("node:child_process").spawn(process.execPath, ["tools/lab.ts"], { stdio: "ignore" }); setInterval(() => {}, 1000);`,
+    ],
+    { cwd: root, stdio: "ignore", env: { ...process.env, SANGUINE_PORT: String(port) } },
+  );
+
+  await expect.poll(() => askHealth(port), { timeout: 15_000 }).toBe(id);
+  parent.kill("SIGKILL");
+  await expect.poll(() => askHealth(port), { timeout: 5000 }).toBeUndefined();
+  await expect.poll(() => readRecord(describeCheckout(root, undefined))).toBeUndefined();
+}, 30_000);
+
 test("a server that crashes leaves no child behind", async () => {
   const root = await makeCheckout(`
     import { spawn } from "node:child_process";

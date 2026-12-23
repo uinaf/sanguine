@@ -40,7 +40,8 @@ message StoredField {
   Author writer = 3 [(sanguine.limits.field) = {required: true}];
 }
 
-// An object as the canvas holds it. Fields are sorted by the bytes of their names.
+// An object as the canvas holds it. Fields are sorted by the bytes of their names. Its size limit
+// holds for every edit and also for every entry that is loaded.
 message CanvasObject {
   option (sanguine.limits.message) = {max_size: 262144};
   string id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
@@ -73,9 +74,10 @@ message Change {
   }
 }
 
-// Saved as a whole or refused as a whole.
+// Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds
+// anything in it.
 message Edit {
-  option (sanguine.limits.message) = {root: true, max_bytes: 1048576, max_depth: 8};
+  option (sanguine.limits.message) = {root: true, max_bytes: 1048576, max_depth: 8, unknown_apart: true};
   string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   // Each client counts from 1.
   uint64 number = 2 [(sanguine.limits.field) = {min: 1}];
@@ -115,7 +117,9 @@ message StoredChange {
   }
 }
 
-// One line of the log. Entries carries its position.
+// One line of the log. Entries carries its position. An unknown field in it has no meaning for this
+// format: the core ignores it and never copies it into a new entry. An unknown kind is BAD_ENTRY,
+// and has_unknown_kind finds it.
 message Entry {
   option (sanguine.limits.message) = {root: true, max_bytes: 8388608, max_depth: 8, max_size: 1048576};
   // Version of the meaning of an entry. This file is 1.
@@ -223,14 +227,21 @@ enum StateCopy {
   STATE_COPY_SHOWN = 3;
 }
 
-// Asks for one page of a copy. The host starts with page 0 and asks for the next number while the
-// last page said more. Any other input ends the reading, and the next page is then the fault
-// read_interrupted. Page 0 always starts again.
+// Asks for one page of a copy. Page 0 starts a reading, also while another one goes on. While a page
+// says more, the host asks for the next number of the same copy. Any other page number or copy is
+// the fault READ_INTERRUPTED. Every input other than read ends the reading, also one that gives a
+// fault, and so does a read that gives a fault.
+//
+// All pages of one reading, put together in order, are the copy. Where the core cuts it is free, but
+// a page that says more always goes on: it has an object, a deleted id, a client that was not there
+// yet, or the next settled number of one. An object is never cut. An empty copy has one empty page.
 message Read {
   StateCopy copy = 1 [(sanguine.limits.field) = {min: 1}];
   uint32 page = 2;
 }
 
+// The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
+// is refused alone, and the encoded entries.
 message CoreInput {
   option (sanguine.limits.message) = {root: true, max_bytes: 33555456, max_depth: 10};
   oneof kind {
@@ -247,18 +258,19 @@ enum Fault {
   FAULT_UNSPECIFIED = 0;
   FAULT_BATCH_OPEN = 1;
   FAULT_WRONG_POSITION = 2;
+  // An entry that cannot be read, has an unknown kind, does not fit the copy, or makes an object or
+  // an entry larger than its size limit.
   FAULT_BAD_ENTRY = 3;
   FAULT_NO_BATCH = 4;
   // Stored or Dropped names another head than the open group has.
   FAULT_WRONG_HEAD = 5;
-  // The bytes are not a CoreInput, or it has a kind, a copy or a drop reason that this core does not
-  // know. An entry that cannot be read is BAD_ENTRY.
+  // The bytes are not a CoreInput, or something in it is unknown outside of an edit and an entry.
   FAULT_UNREADABLE = 6;
-  // Another input came between two pages, or the page is not the next one.
+  // The page does not follow the last one. See Read.
   FAULT_READ_INTERRUPTED = 7;
 }
 
-// The core did what the input asked and has nothing to say.
+// The core did what the input asked and has nothing to say, also after a Decide without proposals.
 message Done {}
 
 // Entries to store in one commit. The answers wait for Stored.
@@ -268,6 +280,7 @@ message Batch {
   repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 256, counts_from: "expected_head"}];
 }
 
+// Always has at least one answer.
 message Released {
   repeated Answer answers = 1 [(sanguine.limits.field) = {max_count: 256}];
   // Absent when nothing new was confirmed.
@@ -289,10 +302,10 @@ message ClientRecord {
   repeated SettledNumber settled = 3 [(sanguine.limits.field) = {max_count: 1000000}];
 }
 
-// One page of the confirmed or the decided copy. All pages together hold the objects, then the
-// deleted ids, then the clients, each in the order of model/SPEC.md. A client whose settled numbers
-// do not fit comes again on the next page, with the same floor and the numbers that follow. The core
-// decides where a page ends. One full object always fits.
+// One page of the confirmed or the decided copy: the objects, then the deleted ids, then the clients,
+// each in the order of model/SPEC.md. Every page has the head. A client whose settled numbers do not
+// fit comes again on the next page, with the same floor and the numbers that follow. An object of the
+// largest size always fits.
 message View {
   option (sanguine.limits.message) = {max_bytes: 4194304};
   uint64 head = 1;
@@ -302,7 +315,7 @@ message View {
   bool more = 5;
 }
 
-// One page of the shown copy.
+// One page of the shown copy. An object of the largest size always fits.
 message Shown {
   option (sanguine.limits.message) = {max_bytes: 4194304};
   repeated CanvasObject objects = 1 [(sanguine.limits.field) = {max_count: 1000000}];

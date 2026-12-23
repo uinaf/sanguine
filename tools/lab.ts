@@ -21,6 +21,7 @@ import {
 
 const startLimitMs = 30_000;
 const pollMs = 50;
+const parentPollMs = 250;
 
 async function requireFreePort(port: number): Promise<void> {
   const probe = createServer();
@@ -126,6 +127,15 @@ await runMain(async () => {
       ended.abort();
     });
   }
+
+  const parent = process.ppid;
+
+  setInterval(() => {
+    if (process.ppid !== parent) {
+      asked.abort();
+      ended.abort();
+    }
+  }, parentPollMs).unref();
 
   await requireStopped(checkout);
   await requireFreePort(checkout.port);

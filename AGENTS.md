@@ -6,14 +6,14 @@ Sanguine is infrastructure for canvases that people and agents edit together. [T
 
 You need two things: Node, in the version of [`.node-version`](.node-version), and [pnpm](https://pnpm.io/installation). Everything else is pinned and installed inside the checkout, `vp` too.
 
-| Command             | What it does                                                           |
-| ------------------- | ---------------------------------------------------------------------- |
-| `pnpm verify`       | Installs what is missing and runs every check. CI runs the same        |
-| `pnpm lab`          | Builds Blood and starts the lab. Ctrl-C stops it                       |
-| `pnpm run teardown` | Stops the lab of this checkout, also after a crash. It keeps its files |
-| `pnpm run doctor`   | Names each missing or wrong tool and how to get it                     |
-| `pnpm blood <verb>` | The pinned Blood compiler. Run it inside `blood/`                      |
-| `pnpm exec vp ...`  | Vite+: `vp check --fix`, `vp test <file>`, `vp run <task>`             |
+| Command             | What it does                                                               |
+| ------------------- | -------------------------------------------------------------------------- |
+| `pnpm verify`       | Installs what is missing and runs every check. CI runs the same            |
+| `pnpm lab`          | Builds Blood and starts the lab. It stops with the process that started it |
+| `pnpm run teardown` | Stops the lab of this checkout, also after a crash. It keeps its files     |
+| `pnpm run doctor`   | Names each missing or wrong tool and how to get it                         |
+| `pnpm blood <verb>` | The pinned Blood compiler. Run it inside `blood/`                          |
+| `pnpm exec vp ...`  | Vite+: `vp check --fix`, `vp test <file>`, `vp run <task>`                 |
 
 - Every checkout gets its own port and its own `.sanguine/` folder. `SANGUINE_PORT` sets another port.
 - Blood commands in one checkout share a store. When two run at once, one can refuse with "superseded". Run them one after the other, and chain new Blood tasks with `dependsOn` in [`blood/vite.config.ts`](blood/vite.config.ts).

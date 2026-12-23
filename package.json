@@ -9,7 +9,7 @@
     "lab": "vp run @sanguine.build/blood#build && node tools/lab.ts",
     "setup": "node tools/setup.ts",
     "teardown": "node tools/teardown.ts",
-    "verify": "vp run ready && vp run -r verify"
+    "verify": "vp run ready && vp run --filter \"!sanguine-workspace\" verify"
   },
   "devDependencies": {
     "@types/node": "catalog:",
