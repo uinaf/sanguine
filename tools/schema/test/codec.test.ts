@@ -221,14 +221,9 @@ const reads: ReadonlyArray<readonly [string, Uint8Array, ReadRefusal]> = [
     { reason: "too_long", at: 1 },
   ],
   [
-    "10,001 changes",
-    join(
-      client,
-      numbered,
-      digested,
-      bytes(...Array.from({ length: 10_001 }, () => [34, 0]).flat()),
-    ),
-    { reason: "too_many", at: 20_040 },
+    "4,061 changes",
+    join(client, numbered, digested, bytes(...Array.from({ length: 4061 }, () => [34, 0]).flat())),
+    { reason: "too_many", at: 8160 },
   ],
   ["more than 1 MiB", new Uint8Array(1_048_577), { reason: "message_too_large", at: 0 }],
 ];
@@ -271,8 +266,8 @@ const writes: ReadonlyArray<readonly [string, Edit, WriteRefusal]> = [
     { reason: "bad_unknown", field: "Edit.unknown" },
   ],
   [
-    "10,001 changes",
-    { ...anEdit, changes: Array.from({ length: 10_001 }, () => ({ kind: { case: "unknown" } })) },
+    "4,061 changes",
+    { ...anEdit, changes: Array.from({ length: 4061 }, () => ({ kind: { case: "unknown" } })) },
     { reason: "too_many", field: "Edit.changes" },
   ],
 ];

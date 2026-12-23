@@ -1,5 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { blood } from "./blood.ts";
+import { bloodCheck } from "./blood-check.ts";
 import { readSchema } from "./model.ts";
 import { typescript } from "./typescript.ts";
 
@@ -13,6 +15,8 @@ const outputs = async (): Promise<ReadonlyMap<string, string>> => {
     const source = `proto/${version}/sanguine.proto`;
     const schema = readSchema(await readFile(join(root, source), "utf8"));
     files.set(`proto/gen/${version}.ts`, typescript(schema, source));
+    files.set(`blood/schema/${version}.blood`, blood(schema, source, version));
+    files.set(`blood/schema-check/${version}.blood`, bloodCheck(schema, source, version));
   }
 
   return files;

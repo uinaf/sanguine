@@ -1,0 +1,3585 @@
+// Generated from proto/v1/sanguine.proto by tools/schema. Do not edit.
+namespace schema.v1
+
+/// Largest size of CanvasObject by the formula in model/SPEC.md. The core checks it.
+pub const MAX_CANVAS_OBJECT_SIZE: u64 = 262144
+
+/// Largest size of Entry by the formula in model/SPEC.md. The core checks it.
+pub const MAX_ENTRY_SIZE: u64 = 1048576
+
+/// model/SPEC.md says when each one is given. A newer server can send more of them.
+@derive(Copy, Eq, Show)
+pub enum RefusalReason {
+    Unspecified
+    NumberReused
+    NoChanges
+    CanvasFull
+    ObjectDeleted
+    ObjectExists
+    ObjectMissing
+    FieldTwice
+    ObjectTooLarge
+    EditTooLarge
+    Unavailable
+    TooLarge
+    /// The core stopped on this edit. Only the host gives this reason.
+    Trapped
+    /// A change or value of a kind that the server does not know.
+    UnknownKind
+    /// A number that a newer peer sent.
+    Other(u32)
+}
+
+pub fn RefusalReason.to_number(value: RefusalReason) -> u32 {
+    match value {
+        .Unspecified => 0,
+        .NumberReused => 1,
+        .NoChanges => 2,
+        .CanvasFull => 3,
+        .ObjectDeleted => 4,
+        .ObjectExists => 5,
+        .ObjectMissing => 6,
+        .FieldTwice => 7,
+        .ObjectTooLarge => 8,
+        .EditTooLarge => 9,
+        .Unavailable => 10,
+        .TooLarge => 11,
+        .Trapped => 12,
+        .UnknownKind => 13,
+        .Other(number) => number,
+    }
+}
+
+pub fn RefusalReason.from_number(number: u32) -> RefusalReason {
+    match number {
+        0 => .Unspecified,
+        1 => .NumberReused,
+        2 => .NoChanges,
+        3 => .CanvasFull,
+        4 => .ObjectDeleted,
+        5 => .ObjectExists,
+        6 => .ObjectMissing,
+        7 => .FieldTwice,
+        8 => .ObjectTooLarge,
+        9 => .EditTooLarge,
+        10 => .Unavailable,
+        11 => .TooLarge,
+        12 => .Trapped,
+        13 => .UnknownKind,
+        other => .Other(other),
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum DropReason {
+    Unspecified
+    Forget
+    Unavailable
+    TooLarge
+    /// A number that a newer peer sent.
+    Other(u32)
+}
+
+pub fn DropReason.to_number(value: DropReason) -> u32 {
+    match value {
+        .Unspecified => 0,
+        .Forget => 1,
+        .Unavailable => 2,
+        .TooLarge => 3,
+        .Other(number) => number,
+    }
+}
+
+pub fn DropReason.from_number(number: u32) -> DropReason {
+    match number {
+        0 => .Unspecified,
+        1 => .Forget,
+        2 => .Unavailable,
+        3 => .TooLarge,
+        other => .Other(other),
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum StateCopy {
+    Unspecified
+    Confirmed
+    Decided
+    Shown
+    /// A number that a newer peer sent.
+    Other(u32)
+}
+
+pub fn StateCopy.to_number(value: StateCopy) -> u32 {
+    match value {
+        .Unspecified => 0,
+        .Confirmed => 1,
+        .Decided => 2,
+        .Shown => 3,
+        .Other(number) => number,
+    }
+}
+
+pub fn StateCopy.from_number(number: u32) -> StateCopy {
+    match number {
+        0 => .Unspecified,
+        1 => .Confirmed,
+        2 => .Decided,
+        3 => .Shown,
+        other => .Other(other),
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    Unspecified
+    BatchOpen
+    WrongPosition
+    /// An entry that cannot be read, has an unknown kind, does not fit the copy, or makes an object or
+    /// an entry larger than its size limit.
+    BadEntry
+    NoBatch
+    /// Stored or Dropped names another head than the open group has.
+    WrongHead
+    /// The bytes are not a CoreInput, or something in it is unknown outside of an edit and an entry.
+    Unreadable
+    /// The page does not follow the last one. See Read.
+    ReadInterrupted
+    /// A number that a newer peer sent.
+    Other(u32)
+}
+
+pub fn Fault.to_number(value: Fault) -> u32 {
+    match value {
+        .Unspecified => 0,
+        .BatchOpen => 1,
+        .WrongPosition => 2,
+        .BadEntry => 3,
+        .NoBatch => 4,
+        .WrongHead => 5,
+        .Unreadable => 6,
+        .ReadInterrupted => 7,
+        .Other(number) => number,
+    }
+}
+
+pub fn Fault.from_number(number: u32) -> Fault {
+    match number {
+        0 => .Unspecified,
+        1 => .BatchOpen,
+        2 => .WrongPosition,
+        3 => .BadEntry,
+        4 => .NoBatch,
+        5 => .WrongHead,
+        6 => .Unreadable,
+        7 => .ReadInterrupted,
+        other => .Other(other),
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum ReconnectReason {
+    Unspecified
+    SteppedDown
+    TooSlow
+    /// A number that a newer peer sent.
+    Other(u32)
+}
+
+pub fn ReconnectReason.to_number(value: ReconnectReason) -> u32 {
+    match value {
+        .Unspecified => 0,
+        .SteppedDown => 1,
+        .TooSlow => 2,
+        .Other(number) => number,
+    }
+}
+
+pub fn ReconnectReason.from_number(number: u32) -> ReconnectReason {
+    match number {
+        0 => .Unspecified,
+        1 => .SteppedDown,
+        2 => .TooSlow,
+        other => .Other(other),
+    }
+}
+
+/// A field that someone set to nothing. A field that nobody wrote is not listed at all.
+@derive(Eq, Show)
+pub struct Nothing {
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub enum ValueKind {
+    Nothing(Nothing)
+    Flag(bool)
+    /// Lengths are whole numbers of 1/64 pixel.
+    Whole(i64)
+    Text(str)
+    Data(Vec<u8>)
+    Unknown
+}
+
+@derive(Eq, Show)
+pub struct Value {
+    /// No case means a kind that this peer does not know. It is kept and passed on.
+    pub kind: ValueKind
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// The person or agent that an edit comes from. The server sets it, never the client.
+@derive(Eq, Show)
+pub struct Author {
+    pub id: str
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Field {
+    pub name: str
+    pub value: Value
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct StoredField {
+    pub name: str
+    pub value: Value
+    pub writer: Author
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// An object as the canvas holds it. Fields are sorted by the bytes of their names. Its size limit
+/// holds for every edit and also for every entry that is loaded.
+@derive(Eq, Show)
+pub struct CanvasObject {
+    pub id: str
+    pub type: str
+    pub fields: Vec<StoredField>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Create {
+    pub object_id: str
+    pub type: str
+    pub fields: Vec<Field>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct SetField {
+    pub object_id: str
+    pub field: Field
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Delete {
+    pub object_id: str
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub enum ChangeKind {
+    Create(Create)
+    SetField(SetField)
+    Delete(Delete)
+    Unknown
+}
+
+@derive(Eq, Show)
+pub struct Change {
+    pub kind: ChangeKind
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds
+/// anything in it.
+/// 
+/// Its items are its changes and the fields of the objects that it creates. By the size formula in
+/// model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above
+/// max_size, so it could never be saved. The client's own codec refuses to write it. The client then
+/// tells the person that the change is too large and never adds it to the open edits.
+@derive(Eq, Show)
+pub struct Edit {
+    pub client_id: str
+    /// Each client counts from 1.
+    pub number: u64
+    /// SHA-256 of the bytes that the client's encoder wrote for EditContent. The client computes it
+    /// once, stores it with the edit and sends the same 32 bytes on every resend. The server never
+    /// computes it again. It only compares.
+    pub digest: Vec<u8>
+    pub changes: Vec<Change>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// What the client hashes for the digest of an edit. It is never sent.
+@derive(Eq, Show)
+pub struct EditContent {
+    pub changes: Vec<Change>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct FieldSet {
+    pub object_id: str
+    pub field: Field
+    pub replaced: Value
+    /// Absent when nobody had written the field.
+    pub replaced_writer: Option<Author>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Deleted {
+    pub object: CanvasObject
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub enum StoredChangeKind {
+    Created(Create)
+    FieldSet(FieldSet)
+    Deleted(Deleted)
+    Unknown
+}
+
+@derive(Eq, Show)
+pub struct StoredChange {
+    /// No case means a change that this peer does not know. It must not apply the entry.
+    pub kind: StoredChangeKind
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// One line of the log. Entries carries its position. An unknown field in it has no meaning for this
+/// format, so the reader does not keep it. An unknown kind is BAD_ENTRY, and has_unknown_kind finds
+/// it.
+/// 
+/// Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry
+/// takes less than 32 MiB.
+@derive(Eq, Show)
+pub struct Entry {
+    /// Version of the meaning of an entry. This file is 1.
+    pub format: u32
+    pub author: Author
+    pub client_id: str
+    pub edit_number: u64
+    pub digest: Vec<u8>
+    pub changes: Vec<StoredChange>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// Entries in order. The first one has position after + 1, and there are no gaps. Positions are not
+/// sent, so whoever packs rows of the journal must check first that they are consecutive.
+@derive(Eq, Show)
+pub struct Entries {
+    pub after: u64
+    /// Each item is an encoded Entry, so that a host can store and send it without reading it.
+    pub entries: Vec<Vec<u8>>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Saved {
+    pub position: u64
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// The number is below the client's floor, so its first answer is gone.
+@derive(Eq, Show)
+pub struct Forgotten {
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Refused {
+    pub reason: RefusalReason
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub enum AnswerOutcome {
+    Saved(Saved)
+    Refused(Refused)
+    Forgotten(Forgotten)
+    Unknown
+}
+
+@derive(Eq, Show)
+pub struct Answer {
+    pub client_id: str
+    pub edit_number: u64
+    pub outcome: AnswerOutcome
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// An edit with what the host knows about its sender.
+@derive(Eq, Show)
+pub struct Proposal {
+    pub author: Author
+    pub oldest_open_edit: u64
+    pub edit: Edit
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Decide {
+    pub proposals: Vec<Proposal>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Stored {
+    /// The head that the open group reaches.
+    pub head: u64
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Dropped {
+    /// The head that the open group would have reached.
+    pub head: u64
+    pub reason: DropReason
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// All open edits of one tab, to show and not to settle. Its size limit and the item limit of
+/// CoreInput are the limits on unsaved work in one tab: a client refuses a new local edit that would
+/// not fit here any more, and says so.
+@derive(Eq, Show)
+pub struct ShowOpenEdits {
+    pub proposals: Vec<Proposal>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// Asks for one page of a copy. Page 0 starts a reading, also while another one goes on. While a page
+/// says more, the host asks for the next number of the same copy. Any other page number or copy is
+/// the fault READ_INTERRUPTED. Every input other than read ends the reading, also one that gives a
+/// fault, and so does a read that gives a fault.
+/// 
+/// All pages of one reading, put together in order, are the copy. Where the core cuts it is free, but
+/// a page that says more always goes on: it has an object, a deleted id, a client that was not there
+/// yet, or the next settled number of one. An object is never cut. An empty copy has one empty page.
+@derive(Eq, Show)
+pub struct Read {
+    pub copy: StateCopy
+    pub page: u32
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub enum CoreInputKind {
+    Load(Entries)
+    Decide(Decide)
+    Stored(Stored)
+    Dropped(Dropped)
+    Preview(ShowOpenEdits)
+    Read(Read)
+    Unknown
+}
+
+/// The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
+/// is refused alone, and the encoded entries.
+/// 
+/// Its items are the proposals and everything that counts for the edits in them, or the entries to
+/// load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
+/// this.
+/// 
+/// Reading an input takes at most three times its bytes and 1 KiB for each item, so any input
+/// takes less than 196 MiB. That does not count what the core reads from the entries of a load.
+/// 
+/// A whole load takes less than 130 MiB, but only if the core frees each entry before it reads the
+/// next one. All entries at once can need more than 4 GiB.
+@derive(Eq, Show)
+pub struct CoreInput {
+    pub kind: CoreInputKind
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// The core did what the input asked and has nothing to say, also after a Decide without proposals.
+@derive(Eq, Show)
+pub struct Done {
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// Entries to store in one commit. The answers wait for Stored.
+@derive(Eq, Show)
+pub struct Batch {
+    pub expected_head: u64
+    /// Each item is an encoded Entry.
+    pub entries: Vec<Vec<u8>>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// Always has at least one answer.
+@derive(Eq, Show)
+pub struct Released {
+    pub answers: Vec<Answer>
+    /// Absent when nothing new was confirmed.
+    pub to_send: Option<Entries>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub enum SettledNumberOutcome {
+    Saved(Saved)
+    Refused(Refused)
+    Unknown
+}
+
+@derive(Eq, Show)
+pub struct SettledNumber {
+    pub number: u64
+    pub digest: Vec<u8>
+    pub outcome: SettledNumberOutcome
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct ClientRecord {
+    pub client_id: str
+    pub floor: u64
+    pub settled: Vec<SettledNumber>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// One page of the confirmed or the decided copy: the objects, then the deleted ids, then the clients,
+/// each in the order of model/SPEC.md. Every page has the head. A client whose settled numbers do not
+/// fit comes again on the next page, with the same floor and the numbers that follow. An object of the
+/// largest size always fits.
+@derive(Eq, Show)
+pub struct View {
+    pub head: u64
+    pub objects: Vec<CanvasObject>
+    pub deleted_ids: Vec<str>
+    pub clients: Vec<ClientRecord>
+    pub more: bool
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// One page of the shown copy. An object of the largest size always fits.
+@derive(Eq, Show)
+pub struct Shown {
+    pub objects: Vec<CanvasObject>
+    pub more: bool
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub enum CoreOutputKind {
+    Done(Done)
+    ToStore(Batch)
+    Released(Released)
+    View(View)
+    Shown(Shown)
+    Fault(Fault)
+    Unknown
+}
+
+@derive(Eq, Show)
+pub struct CoreOutput {
+    pub kind: CoreOutputKind
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Hello {
+    /// The protocol that the client speaks. This file is 1.
+    pub protocol: u32
+    /// Empty on a first visit. The server then gives one out.
+    pub client_id: str
+    /// Empty when the client has no entries yet.
+    pub history_id: str
+    /// Last entry that the client has.
+    pub position: u64
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+/// What a drag shows before it is an edit. It is never stored.
+@derive(Eq, Show)
+pub struct DragPreview {
+    pub object_id: str
+    /// Empty when the drag is over.
+    pub fields: Vec<Field>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub enum ClientMessageKind {
+    Hello(Hello)
+    Edit(Edit)
+    Drag(DragPreview)
+    Unknown
+}
+
+@derive(Eq, Show)
+pub struct ClientMessage {
+    /// The lowest number without an answer, or the next number when all have one.
+    pub oldest_open_edit: u64
+    pub kind: ClientMessageKind
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Welcome {
+    pub you: Author
+    pub client_id: str
+    pub history_id: str
+    /// Newest confirmed entry. The client is live once it has it.
+    pub position: u64
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct PeerDrag {
+    pub author: Author
+    pub client_id: str
+    pub drag: DragPreview
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Reconnect {
+    pub reason: ReconnectReason
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub struct Compressed {
+    /// Exact size after decompression.
+    pub size: u32
+    /// Raw DEFLATE of an encoded ServerMessage that is not compressed itself.
+    pub deflate: Vec<u8>
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+@derive(Eq, Show)
+pub enum ServerMessageKind {
+    Welcome(Welcome)
+    Entries(Entries)
+    Answer(Answer)
+    Reconnect(Reconnect)
+    Drag(PeerDrag)
+    Compressed(Compressed)
+    Unknown
+}
+
+@derive(Eq, Show)
+pub struct ServerMessage {
+    pub kind: ServerMessageKind
+    /// Fields that this schema does not have, as they arrived.
+    pub unknown: Vec<u8> = []
+}
+
+priv fn read_nothing(data: [u8], mut r: schema.wire.Reader, end: u64) -> Nothing fails { schema.wire.ReadRefused } {
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            _ => {
+                newer = newer + r.skip(data, key, 0, start, end)?
+            }
+        }
+    }
+    Nothing { unknown: r.unknown(data, from, end, 0, newer) }
+}
+
+priv fn write_nothing(m: Nothing, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 0, "Nothing.unknown")?
+}
+
+priv fn read_value(data: [u8], mut r: schema.wire.Reader, end: u64) -> Value fails { schema.wire.ReadRefused } {
+    let kind_: ValueKind = .Unknown
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 62, 2, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_nothing(data, mut r, stop)?
+                kind_ = .Nothing(move value)
+            }
+            16 => {
+                seen = schema.wire.once(seen, 62, 4, start)?
+                let value = r.unsigned(data, end, 0, 1)? == 1
+                kind_ = .Flag(move value)
+            }
+            24 => {
+                seen = schema.wire.once(seen, 62, 8, start)?
+                let value = r.signed(data, end)?
+                kind_ = .Whole(move value)
+            }
+            34 => {
+                seen = schema.wire.once(seen, 62, 16, start)?
+                let value = r.text(data, end, 0, 65536)?
+                kind_ = .Text(move value)
+            }
+            42 => {
+                seen = schema.wire.once(seen, 62, 32, start)?
+                let value = r.bytes(data, end, 0, 65536)?
+                kind_ = .Data(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 62, start, end)?
+            }
+        }
+    }
+    Value { kind: move kind_, unknown: r.unknown(data, from, end, 62, newer) }
+}
+
+priv fn write_value(m: Value, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 62, "Value.unknown")?
+    match m.kind {
+        .Nothing(value) => {
+            let before = w.used()
+            write_nothing(value, mut w)?
+            w.message(10, before)?
+        }
+        .Flag(value) => {
+            w.flag(16, value)?
+        }
+        .Whole(value) => {
+            w.signed(24, value, "Value.whole")?
+        }
+        .Text(value) => {
+            w.text(34, value, 0, 65536, "Value.text")?
+        }
+        .Data(value) => {
+            w.bytes(42, value, 0, 65536, "Value.data")?
+        }
+        .Unknown => ()
+    }
+}
+
+priv fn read_author(data: [u8], mut r: schema.wire.Reader, end: u64) -> Author fails { schema.wire.ReadRefused } {
+    let id_: str = ""
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 128)?
+                id_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    Author { id: move id_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_author(m: Author, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "Author.unknown")?
+    w.text(10, m.id, 1, 128, "Author.id")?
+}
+
+priv fn read_field(data: [u8], mut r: schema.wire.Reader, end: u64) -> Field fails { schema.wire.ReadRefused } {
+    let name_: str = ""
+    let value_: Option<Value> = .None
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                name_ = move value
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_value(data, mut r, stop)?
+                value_ = .Some(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    let .Some(value_) = move value_ else { fail schema.wire.missing(end) }
+    Field { name: move name_, value: move value_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_field(m: Field, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "Field.unknown")?
+    let before_value = w.used()
+    write_value(m.value, mut w)?
+    w.message(18, before_value)?
+    w.text(10, m.name, 1, 64, "Field.name")?
+}
+
+priv fn read_stored_field(data: [u8], mut r: schema.wire.Reader, end: u64) -> StoredField fails { schema.wire.ReadRefused } {
+    let name_: str = ""
+    let value_: Option<Value> = .None
+    let writer_: Option<Author> = .None
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                name_ = move value
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_value(data, mut r, stop)?
+                value_ = .Some(move value)
+            }
+            26 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_author(data, mut r, stop)?
+                writer_ = .Some(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 14, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    let .Some(value_) = move value_ else { fail schema.wire.missing(end) }
+    let .Some(writer_) = move writer_ else { fail schema.wire.missing(end) }
+    StoredField { name: move name_, value: move value_, writer: move writer_, unknown: r.unknown(data, from, end, 14, newer) }
+}
+
+priv fn write_stored_field(m: StoredField, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 14, "StoredField.unknown")?
+    let before_writer = w.used()
+    write_author(m.writer, mut w)?
+    w.message(26, before_writer)?
+    let before_value = w.used()
+    write_value(m.value, mut w)?
+    w.message(18, before_value)?
+    w.text(10, m.name, 1, 64, "StoredField.name")?
+}
+
+priv fn read_canvas_object(data: [u8], mut r: schema.wire.Reader, end: u64) -> CanvasObject fails { schema.wire.ReadRefused } {
+    let id_: str = ""
+    let type_: str = ""
+    let fields_: Vec<StoredField> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                id_ = move value
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.text(data, end, 1, 64)?
+                type_ = move value
+            }
+            26 => {
+                r.room(fields_.len(), 1015, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_stored_field(data, mut r, stop)?
+                fields_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 14, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 6, end)?
+    CanvasObject { id: move id_, type: move type_, fields: move fields_, unknown: r.unknown(data, from, end, 14, newer) }
+}
+
+priv fn write_canvas_object(m: CanvasObject, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 14, "CanvasObject.unknown")?
+    let count_fields = m.fields.len()
+    w.count(count_fields, 1015, "CanvasObject.fields")?
+    for index in 0..count_fields {
+        let before = w.used()
+        write_stored_field(m.fields[count_fields - 1 - index], mut w)?
+        w.message(26, before)?
+    }
+    w.text(18, m.type, 1, 64, "CanvasObject.type")?
+    w.text(10, m.id, 1, 64, "CanvasObject.id")?
+}
+
+priv fn read_create(data: [u8], mut r: schema.wire.Reader, end: u64) -> Create fails { schema.wire.ReadRefused } {
+    let object_id_: str = ""
+    let type_: str = ""
+    let fields_: Vec<Field> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                object_id_ = move value
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.text(data, end, 1, 64)?
+                type_ = move value
+            }
+            26 => {
+                r.room(fields_.len(), 1015, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_field(data, mut r, stop)?
+                fields_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 14, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 6, end)?
+    Create { object_id: move object_id_, type: move type_, fields: move fields_, unknown: r.unknown(data, from, end, 14, newer) }
+}
+
+priv fn write_create(m: Create, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 14, "Create.unknown")?
+    let count_fields = m.fields.len()
+    w.count(count_fields, 1015, "Create.fields")?
+    for index in 0..count_fields {
+        let before = w.used()
+        write_field(m.fields[count_fields - 1 - index], mut w)?
+        w.message(26, before)?
+    }
+    w.text(18, m.type, 1, 64, "Create.type")?
+    w.text(10, m.object_id, 1, 64, "Create.object_id")?
+}
+
+priv fn read_set_field(data: [u8], mut r: schema.wire.Reader, end: u64) -> SetField fails { schema.wire.ReadRefused } {
+    let object_id_: str = ""
+    let field_: Option<Field> = .None
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                object_id_ = move value
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_field(data, mut r, stop)?
+                field_ = .Some(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    let .Some(field_) = move field_ else { fail schema.wire.missing(end) }
+    SetField { object_id: move object_id_, field: move field_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_set_field(m: SetField, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "SetField.unknown")?
+    let before_field = w.used()
+    write_field(m.field, mut w)?
+    w.message(18, before_field)?
+    w.text(10, m.object_id, 1, 64, "SetField.object_id")?
+}
+
+priv fn read_delete(data: [u8], mut r: schema.wire.Reader, end: u64) -> Delete fails { schema.wire.ReadRefused } {
+    let object_id_: str = ""
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                object_id_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    Delete { object_id: move object_id_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_delete(m: Delete, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "Delete.unknown")?
+    w.text(10, m.object_id, 1, 64, "Delete.object_id")?
+}
+
+priv fn read_change(data: [u8], mut r: schema.wire.Reader, end: u64) -> Change fails { schema.wire.ReadRefused } {
+    let kind_: ChangeKind = .Unknown
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 14, 2, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_create(data, mut r, stop)?
+                kind_ = .Create(move value)
+            }
+            18 => {
+                seen = schema.wire.once(seen, 14, 4, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_set_field(data, mut r, stop)?
+                kind_ = .SetField(move value)
+            }
+            26 => {
+                seen = schema.wire.once(seen, 14, 8, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_delete(data, mut r, stop)?
+                kind_ = .Delete(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 14, start, end)?
+            }
+        }
+    }
+    Change { kind: move kind_, unknown: r.unknown(data, from, end, 14, newer) }
+}
+
+priv fn write_change(m: Change, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 14, "Change.unknown")?
+    match m.kind {
+        .Create(value) => {
+            let before = w.used()
+            write_create(value, mut w)?
+            w.message(10, before)?
+        }
+        .SetField(value) => {
+            let before = w.used()
+            write_set_field(value, mut w)?
+            w.message(18, before)?
+        }
+        .Delete(value) => {
+            let before = w.used()
+            write_delete(value, mut w)?
+            w.message(26, before)?
+        }
+        .Unknown => ()
+    }
+}
+
+priv fn read_edit(data: [u8], mut r: schema.wire.Reader, end: u64) -> Edit fails { schema.wire.ReadRefused } {
+    let kept = r.hold(4075)
+    let client_id_: str = ""
+    let number_: u64 = 0
+    let digest_: Vec<u8> = []
+    let changes_: Vec<Change> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                client_id_ = move value
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                number_ = move value
+            }
+            26 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let value = r.bytes(data, end, 32, 32)?
+                digest_ = move value
+            }
+            34 => {
+                r.room(changes_.len(), 4060, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_change(data, mut r, stop)?
+                changes_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 30, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 14, end)?
+    r.release(kept)
+    Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, unknown: r.unknown(data, from, end, 30, newer) }
+}
+
+priv fn write_edit(m: Edit, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    let kept = w.hold(4075, "Edit")
+    w.unknown(m.unknown, 30, "Edit.unknown")?
+    let count_changes = m.changes.len()
+    w.count(count_changes, 4060, "Edit.changes")?
+    for index in 0..count_changes {
+        let before = w.used()
+        write_change(m.changes[count_changes - 1 - index], mut w)?
+        w.message(34, before)?
+    }
+    w.bytes(26, m.digest, 32, 32, "Edit.digest")?
+    w.unsigned(16, m.number, 1, 9007199254740991, "Edit.number")?
+    w.text(10, m.client_id, 1, 64, "Edit.client_id")?
+    w.release(move kept)
+}
+
+priv fn read_edit_content(data: [u8], mut r: schema.wire.Reader, end: u64) -> EditContent fails { schema.wire.ReadRefused } {
+    let kept = r.hold(4075)
+    let changes_: Vec<Change> = []
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                r.room(changes_.len(), 4060, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_change(data, mut r, stop)?
+                changes_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    r.release(kept)
+    EditContent { changes: move changes_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_edit_content(m: EditContent, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    let kept = w.hold(4075, "EditContent")
+    w.unknown(m.unknown, 2, "EditContent.unknown")?
+    let count_changes = m.changes.len()
+    w.count(count_changes, 4060, "EditContent.changes")?
+    for index in 0..count_changes {
+        let before = w.used()
+        write_change(m.changes[count_changes - 1 - index], mut w)?
+        w.message(10, before)?
+    }
+    w.release(move kept)
+}
+
+priv fn read_field_set(data: [u8], mut r: schema.wire.Reader, end: u64) -> FieldSet fails { schema.wire.ReadRefused } {
+    let object_id_: str = ""
+    let field_: Option<Field> = .None
+    let replaced_: Option<Value> = .None
+    let replaced_writer_: Option<Author> = .None
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                object_id_ = move value
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_field(data, mut r, stop)?
+                field_ = .Some(move value)
+            }
+            26 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_value(data, mut r, stop)?
+                replaced_ = .Some(move value)
+            }
+            34 => {
+                seen = schema.wire.once(seen, 16, 16, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_author(data, mut r, stop)?
+                replaced_writer_ = .Some(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 30, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    let .Some(field_) = move field_ else { fail schema.wire.missing(end) }
+    let .Some(replaced_) = move replaced_ else { fail schema.wire.missing(end) }
+    FieldSet { object_id: move object_id_, field: move field_, replaced: move replaced_, replaced_writer: move replaced_writer_, unknown: r.unknown(data, from, end, 30, newer) }
+}
+
+priv fn write_field_set(m: FieldSet, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 30, "FieldSet.unknown")?
+    if m.replaced_writer is .Some(value) {
+        let before = w.used()
+        write_author(value, mut w)?
+        w.message(34, before)?
+    }
+    let before_replaced = w.used()
+    write_value(m.replaced, mut w)?
+    w.message(26, before_replaced)?
+    let before_field = w.used()
+    write_field(m.field, mut w)?
+    w.message(18, before_field)?
+    w.text(10, m.object_id, 1, 64, "FieldSet.object_id")?
+}
+
+priv fn read_deleted(data: [u8], mut r: schema.wire.Reader, end: u64) -> Deleted fails { schema.wire.ReadRefused } {
+    let object_: Option<CanvasObject> = .None
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_canvas_object(data, mut r, stop)?
+                object_ = .Some(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    let .Some(object_) = move object_ else { fail schema.wire.missing(end) }
+    Deleted { object: move object_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_deleted(m: Deleted, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "Deleted.unknown")?
+    let before_object = w.used()
+    write_canvas_object(m.object, mut w)?
+    w.message(10, before_object)?
+}
+
+priv fn read_stored_change(data: [u8], mut r: schema.wire.Reader, end: u64) -> StoredChange fails { schema.wire.ReadRefused } {
+    let kind_: StoredChangeKind = .Unknown
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 14, 2, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_create(data, mut r, stop)?
+                kind_ = .Created(move value)
+            }
+            18 => {
+                seen = schema.wire.once(seen, 14, 4, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_field_set(data, mut r, stop)?
+                kind_ = .FieldSet(move value)
+            }
+            26 => {
+                seen = schema.wire.once(seen, 14, 8, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_deleted(data, mut r, stop)?
+                kind_ = .Deleted(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 14, start, end)?
+            }
+        }
+    }
+    StoredChange { kind: move kind_, unknown: r.unknown(data, from, end, 14, newer) }
+}
+
+priv fn write_stored_change(m: StoredChange, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 14, "StoredChange.unknown")?
+    match m.kind {
+        .Created(value) => {
+            let before = w.used()
+            write_create(value, mut w)?
+            w.message(10, before)?
+        }
+        .FieldSet(value) => {
+            let before = w.used()
+            write_field_set(value, mut w)?
+            w.message(18, before)?
+        }
+        .Deleted(value) => {
+            let before = w.used()
+            write_deleted(value, mut w)?
+            w.message(26, before)?
+        }
+        .Unknown => ()
+    }
+}
+
+priv fn read_entry(data: [u8], mut r: schema.wire.Reader, end: u64) -> Entry fails { schema.wire.ReadRefused } {
+    let kept = r.hold(4075)
+    let format_: u32 = 0
+    let author_: Option<Author> = .None
+    let client_id_: str = ""
+    let edit_number_: u64 = 0
+    let digest_: Vec<u8> = []
+    let changes_: Vec<StoredChange> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 1, 4294967295)?.to_u32()
+                format_ = move value
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_author(data, mut r, stop)?
+                author_ = .Some(move value)
+            }
+            26 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let value = r.text(data, end, 1, 64)?
+                client_id_ = move value
+            }
+            32 => {
+                seen = schema.wire.once(seen, 16, 16, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                edit_number_ = move value
+            }
+            42 => {
+                seen = schema.wire.once(seen, 32, 32, start)?
+                let value = r.bytes(data, end, 32, 32)?
+                digest_ = move value
+            }
+            50 => {
+                r.room(changes_.len(), 4060, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_stored_change(data, mut r, stop)?
+                changes_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 126, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 58, end)?
+    let .Some(author_) = move author_ else { fail schema.wire.missing(end) }
+    r.release(kept)
+    Entry { format: move format_, author: move author_, client_id: move client_id_, edit_number: move edit_number_, digest: move digest_, changes: move changes_, unknown: r.unknown(data, from, end, 126, newer) }
+}
+
+priv fn write_entry(m: Entry, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    let kept = w.hold(4075, "Entry")
+    w.unknown(m.unknown, 126, "Entry.unknown")?
+    let count_changes = m.changes.len()
+    w.count(count_changes, 4060, "Entry.changes")?
+    for index in 0..count_changes {
+        let before = w.used()
+        write_stored_change(m.changes[count_changes - 1 - index], mut w)?
+        w.message(50, before)?
+    }
+    w.bytes(42, m.digest, 32, 32, "Entry.digest")?
+    w.unsigned(32, m.edit_number, 1, 9007199254740991, "Entry.edit_number")?
+    w.text(26, m.client_id, 1, 64, "Entry.client_id")?
+    let before_author = w.used()
+    write_author(m.author, mut w)?
+    w.message(18, before_author)?
+    w.unsigned(8, m.format.to_u64(), 1, 4294967295, "Entry.format")?
+    w.release(move kept)
+}
+
+priv fn read_entries(data: [u8], mut r: schema.wire.Reader, end: u64) -> Entries fails { schema.wire.ReadRefused } {
+    let after_: u64 = 0
+    let entries_: Vec<Vec<u8>> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 0, 9007199254740991)?
+                after_ = move value
+            }
+            18 => {
+                r.room(entries_.len(), 10000, start)?
+                let value = r.bytes(data, end, 1, 8388608)?
+                entries_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    schema.wire.counted(after_, entries_.len(), end)?
+    Entries { after: move after_, entries: move entries_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_entries(m: Entries, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    schema.wire.followed(m.after, m.entries.len(), "Entries.entries")?
+    w.unknown(m.unknown, 6, "Entries.unknown")?
+    let count_entries = m.entries.len()
+    w.count(count_entries, 10000, "Entries.entries")?
+    for index in 0..count_entries {
+        w.bytes(18, m.entries[count_entries - 1 - index], 1, 8388608, "Entries.entries")?
+    }
+    if m.after != 0 {
+        w.unsigned(8, m.after, 0, 9007199254740991, "Entries.after")?
+    }
+}
+
+priv fn read_saved(data: [u8], mut r: schema.wire.Reader, end: u64) -> Saved fails { schema.wire.ReadRefused } {
+    let position_: u64 = 0
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                position_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    Saved { position: move position_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_saved(m: Saved, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "Saved.unknown")?
+    w.unsigned(8, m.position, 1, 9007199254740991, "Saved.position")?
+}
+
+priv fn read_forgotten(data: [u8], mut r: schema.wire.Reader, end: u64) -> Forgotten fails { schema.wire.ReadRefused } {
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            _ => {
+                newer = newer + r.skip(data, key, 0, start, end)?
+            }
+        }
+    }
+    Forgotten { unknown: r.unknown(data, from, end, 0, newer) }
+}
+
+priv fn write_forgotten(m: Forgotten, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 0, "Forgotten.unknown")?
+}
+
+priv fn read_refused(data: [u8], mut r: schema.wire.Reader, end: u64) -> Refused fails { schema.wire.ReadRefused } {
+    let reason_: RefusalReason = RefusalReason.from_number(0)
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let number = r.unsigned(data, end, 1, 2147483647)?.to_u32()
+                let value = RefusalReason.from_number(number)
+                reason_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    Refused { reason: move reason_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_refused(m: Refused, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "Refused.unknown")?
+    let number_reason = RefusalReason.to_number(m.reason).to_u64()
+    w.unsigned(8, number_reason, 1, 2147483647, "Refused.reason")?
+}
+
+priv fn read_answer(data: [u8], mut r: schema.wire.Reader, end: u64) -> Answer fails { schema.wire.ReadRefused } {
+    let client_id_: str = ""
+    let edit_number_: u64 = 0
+    let outcome_: AnswerOutcome = .Unknown
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                client_id_ = move value
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                edit_number_ = move value
+            }
+            26 => {
+                seen = schema.wire.once(seen, 56, 8, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_saved(data, mut r, stop)?
+                outcome_ = .Saved(move value)
+            }
+            34 => {
+                seen = schema.wire.once(seen, 56, 16, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_refused(data, mut r, stop)?
+                outcome_ = .Refused(move value)
+            }
+            42 => {
+                seen = schema.wire.once(seen, 56, 32, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_forgotten(data, mut r, stop)?
+                outcome_ = .Forgotten(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 62, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 6, end)?
+    Answer { client_id: move client_id_, edit_number: move edit_number_, outcome: move outcome_, unknown: r.unknown(data, from, end, 62, newer) }
+}
+
+priv fn write_answer(m: Answer, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 62, "Answer.unknown")?
+    match m.outcome {
+        .Saved(value) => {
+            let before = w.used()
+            write_saved(value, mut w)?
+            w.message(26, before)?
+        }
+        .Refused(value) => {
+            let before = w.used()
+            write_refused(value, mut w)?
+            w.message(34, before)?
+        }
+        .Forgotten(value) => {
+            let before = w.used()
+            write_forgotten(value, mut w)?
+            w.message(42, before)?
+        }
+        .Unknown => ()
+    }
+    w.unsigned(16, m.edit_number, 1, 9007199254740991, "Answer.edit_number")?
+    w.text(10, m.client_id, 1, 64, "Answer.client_id")?
+}
+
+priv fn read_proposal(data: [u8], mut r: schema.wire.Reader, end: u64) -> Proposal fails { schema.wire.ReadRefused } {
+    let author_: Option<Author> = .None
+    let oldest_open_edit_: u64 = 0
+    let edit_: Option<Edit> = .None
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_author(data, mut r, stop)?
+                author_ = .Some(move value)
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                oldest_open_edit_ = move value
+            }
+            26 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let stop = r.message(data, end, 1048576)?
+                let value = read_edit(data, mut r, stop)?
+                edit_ = .Some(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 14, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 4, end)?
+    let .Some(author_) = move author_ else { fail schema.wire.missing(end) }
+    let .Some(edit_) = move edit_ else { fail schema.wire.missing(end) }
+    Proposal { author: move author_, oldest_open_edit: move oldest_open_edit_, edit: move edit_, unknown: r.unknown(data, from, end, 14, newer) }
+}
+
+priv fn write_proposal(m: Proposal, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 14, "Proposal.unknown")?
+    let before_edit = w.used()
+    let outer_edit = w.narrow(1048576, "Proposal.edit")
+    write_edit(m.edit, mut w)?
+    w.widen(move outer_edit)
+    w.message(26, before_edit)?
+    w.unsigned(16, m.oldest_open_edit, 1, 9007199254740991, "Proposal.oldest_open_edit")?
+    let before_author = w.used()
+    write_author(m.author, mut w)?
+    w.message(10, before_author)?
+}
+
+priv fn read_decide(data: [u8], mut r: schema.wire.Reader, end: u64) -> Decide fails { schema.wire.ReadRefused } {
+    let proposals_: Vec<Proposal> = []
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                r.room(proposals_.len(), 256, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_proposal(data, mut r, stop)?
+                proposals_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    Decide { proposals: move proposals_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_decide(m: Decide, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "Decide.unknown")?
+    let count_proposals = m.proposals.len()
+    w.count(count_proposals, 256, "Decide.proposals")?
+    for index in 0..count_proposals {
+        let before = w.used()
+        write_proposal(m.proposals[count_proposals - 1 - index], mut w)?
+        w.message(10, before)?
+    }
+}
+
+priv fn read_stored(data: [u8], mut r: schema.wire.Reader, end: u64) -> Stored fails { schema.wire.ReadRefused } {
+    let head_: u64 = 0
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                head_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    Stored { head: move head_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_stored(m: Stored, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "Stored.unknown")?
+    w.unsigned(8, m.head, 1, 9007199254740991, "Stored.head")?
+}
+
+priv fn read_dropped(data: [u8], mut r: schema.wire.Reader, end: u64) -> Dropped fails { schema.wire.ReadRefused } {
+    let head_: u64 = 0
+    let reason_: DropReason = DropReason.from_number(0)
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                head_ = move value
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let number = r.unsigned(data, end, 1, 2147483647)?.to_u32()
+                let value = DropReason.from_number(number)
+                reason_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 6, end)?
+    Dropped { head: move head_, reason: move reason_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_dropped(m: Dropped, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "Dropped.unknown")?
+    let number_reason = DropReason.to_number(m.reason).to_u64()
+    w.unsigned(16, number_reason, 1, 2147483647, "Dropped.reason")?
+    w.unsigned(8, m.head, 1, 9007199254740991, "Dropped.head")?
+}
+
+priv fn read_show_open_edits(data: [u8], mut r: schema.wire.Reader, end: u64) -> ShowOpenEdits fails { schema.wire.ReadRefused } {
+    let proposals_: Vec<Proposal> = []
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                r.room(proposals_.len(), 100000, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_proposal(data, mut r, stop)?
+                proposals_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    ShowOpenEdits { proposals: move proposals_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_show_open_edits(m: ShowOpenEdits, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "ShowOpenEdits.unknown")?
+    let count_proposals = m.proposals.len()
+    w.count(count_proposals, 100000, "ShowOpenEdits.proposals")?
+    for index in 0..count_proposals {
+        let before = w.used()
+        write_proposal(m.proposals[count_proposals - 1 - index], mut w)?
+        w.message(10, before)?
+    }
+}
+
+priv fn read_read(data: [u8], mut r: schema.wire.Reader, end: u64) -> Read fails { schema.wire.ReadRefused } {
+    let copy_: StateCopy = StateCopy.from_number(0)
+    let page_: u32 = 0
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let number = r.unsigned(data, end, 1, 2147483647)?.to_u32()
+                let value = StateCopy.from_number(number)
+                copy_ = move value
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 0, 4294967295)?.to_u32()
+                page_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    Read { copy: move copy_, page: move page_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_read(m: Read, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "Read.unknown")?
+    if m.page != 0 {
+        w.unsigned(16, m.page.to_u64(), 0, 4294967295, "Read.page")?
+    }
+    let number_copy = StateCopy.to_number(m.copy).to_u64()
+    w.unsigned(8, number_copy, 1, 2147483647, "Read.copy")?
+}
+
+priv fn read_core_input(data: [u8], mut r: schema.wire.Reader, end: u64) -> CoreInput fails { schema.wire.ReadRefused } {
+    let kept = r.hold(100000)
+    let kind_: CoreInputKind = .Unknown
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 126, 2, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_entries(data, mut r, stop)?
+                kind_ = .Load(move value)
+            }
+            18 => {
+                seen = schema.wire.once(seen, 126, 4, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_decide(data, mut r, stop)?
+                kind_ = .Decide(move value)
+            }
+            26 => {
+                seen = schema.wire.once(seen, 126, 8, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_stored(data, mut r, stop)?
+                kind_ = .Stored(move value)
+            }
+            34 => {
+                seen = schema.wire.once(seen, 126, 16, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_dropped(data, mut r, stop)?
+                kind_ = .Dropped(move value)
+            }
+            42 => {
+                seen = schema.wire.once(seen, 126, 32, start)?
+                let stop = r.message(data, end, 33554432)?
+                let value = read_show_open_edits(data, mut r, stop)?
+                kind_ = .Preview(move value)
+            }
+            50 => {
+                seen = schema.wire.once(seen, 126, 64, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_read(data, mut r, stop)?
+                kind_ = .Read(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 126, start, end)?
+            }
+        }
+    }
+    r.release(kept)
+    CoreInput { kind: move kind_, unknown: r.unknown(data, from, end, 126, newer) }
+}
+
+priv fn write_core_input(m: CoreInput, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    let kept = w.hold(100000, "CoreInput")
+    w.unknown(m.unknown, 126, "CoreInput.unknown")?
+    match m.kind {
+        .Load(value) => {
+            let before = w.used()
+            write_entries(value, mut w)?
+            w.message(10, before)?
+        }
+        .Decide(value) => {
+            let before = w.used()
+            write_decide(value, mut w)?
+            w.message(18, before)?
+        }
+        .Stored(value) => {
+            let before = w.used()
+            write_stored(value, mut w)?
+            w.message(26, before)?
+        }
+        .Dropped(value) => {
+            let before = w.used()
+            write_dropped(value, mut w)?
+            w.message(34, before)?
+        }
+        .Preview(value) => {
+            let before = w.used()
+            let outer = w.narrow(33554432, "CoreInput.preview")
+            write_show_open_edits(value, mut w)?
+            w.widen(move outer)
+            w.message(42, before)?
+        }
+        .Read(value) => {
+            let before = w.used()
+            write_read(value, mut w)?
+            w.message(50, before)?
+        }
+        .Unknown => ()
+    }
+    w.release(move kept)
+}
+
+priv fn read_done(data: [u8], mut r: schema.wire.Reader, end: u64) -> Done fails { schema.wire.ReadRefused } {
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            _ => {
+                newer = newer + r.skip(data, key, 0, start, end)?
+            }
+        }
+    }
+    Done { unknown: r.unknown(data, from, end, 0, newer) }
+}
+
+priv fn write_done(m: Done, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 0, "Done.unknown")?
+}
+
+priv fn read_batch(data: [u8], mut r: schema.wire.Reader, end: u64) -> Batch fails { schema.wire.ReadRefused } {
+    let expected_head_: u64 = 0
+    let entries_: Vec<Vec<u8>> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 0, 9007199254740991)?
+                expected_head_ = move value
+            }
+            18 => {
+                r.room(entries_.len(), 256, start)?
+                let value = r.bytes(data, end, 1, 8388608)?
+                entries_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    schema.wire.counted(expected_head_, entries_.len(), end)?
+    Batch { expected_head: move expected_head_, entries: move entries_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_batch(m: Batch, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    schema.wire.followed(m.expected_head, m.entries.len(), "Batch.entries")?
+    w.unknown(m.unknown, 6, "Batch.unknown")?
+    let count_entries = m.entries.len()
+    w.count(count_entries, 256, "Batch.entries")?
+    for index in 0..count_entries {
+        w.bytes(18, m.entries[count_entries - 1 - index], 1, 8388608, "Batch.entries")?
+    }
+    if m.expected_head != 0 {
+        w.unsigned(8, m.expected_head, 0, 9007199254740991, "Batch.expected_head")?
+    }
+}
+
+priv fn read_released(data: [u8], mut r: schema.wire.Reader, end: u64) -> Released fails { schema.wire.ReadRefused } {
+    let answers_: Vec<Answer> = []
+    let to_send_: Option<Entries> = .None
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                r.room(answers_.len(), 256, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_answer(data, mut r, stop)?
+                answers_.push(move value)
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_entries(data, mut r, stop)?
+                to_send_ = .Some(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    Released { answers: move answers_, to_send: move to_send_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_released(m: Released, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "Released.unknown")?
+    if m.to_send is .Some(value) {
+        let before = w.used()
+        write_entries(value, mut w)?
+        w.message(18, before)?
+    }
+    let count_answers = m.answers.len()
+    w.count(count_answers, 256, "Released.answers")?
+    for index in 0..count_answers {
+        let before = w.used()
+        write_answer(m.answers[count_answers - 1 - index], mut w)?
+        w.message(10, before)?
+    }
+}
+
+priv fn read_settled_number(data: [u8], mut r: schema.wire.Reader, end: u64) -> SettledNumber fails { schema.wire.ReadRefused } {
+    let number_: u64 = 0
+    let digest_: Vec<u8> = []
+    let outcome_: SettledNumberOutcome = .Unknown
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                number_ = move value
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.bytes(data, end, 32, 32)?
+                digest_ = move value
+            }
+            26 => {
+                seen = schema.wire.once(seen, 24, 8, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_saved(data, mut r, stop)?
+                outcome_ = .Saved(move value)
+            }
+            34 => {
+                seen = schema.wire.once(seen, 24, 16, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_refused(data, mut r, stop)?
+                outcome_ = .Refused(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 30, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 6, end)?
+    SettledNumber { number: move number_, digest: move digest_, outcome: move outcome_, unknown: r.unknown(data, from, end, 30, newer) }
+}
+
+priv fn write_settled_number(m: SettledNumber, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 30, "SettledNumber.unknown")?
+    match m.outcome {
+        .Saved(value) => {
+            let before = w.used()
+            write_saved(value, mut w)?
+            w.message(26, before)?
+        }
+        .Refused(value) => {
+            let before = w.used()
+            write_refused(value, mut w)?
+            w.message(34, before)?
+        }
+        .Unknown => ()
+    }
+    w.bytes(18, m.digest, 32, 32, "SettledNumber.digest")?
+    w.unsigned(8, m.number, 1, 9007199254740991, "SettledNumber.number")?
+}
+
+priv fn read_client_record(data: [u8], mut r: schema.wire.Reader, end: u64) -> ClientRecord fails { schema.wire.ReadRefused } {
+    let client_id_: str = ""
+    let floor_: u64 = 0
+    let settled_: Vec<SettledNumber> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                client_id_ = move value
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                floor_ = move value
+            }
+            26 => {
+                r.room(settled_.len(), 1000000, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_settled_number(data, mut r, stop)?
+                settled_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 14, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 6, end)?
+    ClientRecord { client_id: move client_id_, floor: move floor_, settled: move settled_, unknown: r.unknown(data, from, end, 14, newer) }
+}
+
+priv fn write_client_record(m: ClientRecord, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 14, "ClientRecord.unknown")?
+    let count_settled = m.settled.len()
+    w.count(count_settled, 1000000, "ClientRecord.settled")?
+    for index in 0..count_settled {
+        let before = w.used()
+        write_settled_number(m.settled[count_settled - 1 - index], mut w)?
+        w.message(26, before)?
+    }
+    w.unsigned(16, m.floor, 1, 9007199254740991, "ClientRecord.floor")?
+    w.text(10, m.client_id, 1, 64, "ClientRecord.client_id")?
+}
+
+priv fn read_view(data: [u8], mut r: schema.wire.Reader, end: u64) -> View fails { schema.wire.ReadRefused } {
+    let head_: u64 = 0
+    let objects_: Vec<CanvasObject> = []
+    let deleted_ids_: Vec<str> = []
+    let clients_: Vec<ClientRecord> = []
+    let more_: bool = false
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 0, 9007199254740991)?
+                head_ = move value
+            }
+            18 => {
+                r.room(objects_.len(), 1000000, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_canvas_object(data, mut r, stop)?
+                objects_.push(move value)
+            }
+            26 => {
+                r.room(deleted_ids_.len(), 2000000, start)?
+                let value = r.text(data, end, 1, 64)?
+                deleted_ids_.push(move value)
+            }
+            34 => {
+                r.room(clients_.len(), 1000000, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_client_record(data, mut r, stop)?
+                clients_.push(move value)
+            }
+            40 => {
+                seen = schema.wire.once(seen, 32, 32, start)?
+                let value = r.unsigned(data, end, 0, 1)? == 1
+                more_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 62, start, end)?
+            }
+        }
+    }
+    View { head: move head_, objects: move objects_, deleted_ids: move deleted_ids_, clients: move clients_, more: move more_, unknown: r.unknown(data, from, end, 62, newer) }
+}
+
+priv fn write_view(m: View, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 62, "View.unknown")?
+    if m.more {
+        w.flag(40, m.more)?
+    }
+    let count_clients = m.clients.len()
+    w.count(count_clients, 1000000, "View.clients")?
+    for index in 0..count_clients {
+        let before = w.used()
+        write_client_record(m.clients[count_clients - 1 - index], mut w)?
+        w.message(34, before)?
+    }
+    let count_deleted_ids = m.deleted_ids.len()
+    w.count(count_deleted_ids, 2000000, "View.deleted_ids")?
+    for index in 0..count_deleted_ids {
+        w.text(26, m.deleted_ids[count_deleted_ids - 1 - index], 1, 64, "View.deleted_ids")?
+    }
+    let count_objects = m.objects.len()
+    w.count(count_objects, 1000000, "View.objects")?
+    for index in 0..count_objects {
+        let before = w.used()
+        write_canvas_object(m.objects[count_objects - 1 - index], mut w)?
+        w.message(18, before)?
+    }
+    if m.head != 0 {
+        w.unsigned(8, m.head, 0, 9007199254740991, "View.head")?
+    }
+}
+
+priv fn read_shown(data: [u8], mut r: schema.wire.Reader, end: u64) -> Shown fails { schema.wire.ReadRefused } {
+    let objects_: Vec<CanvasObject> = []
+    let more_: bool = false
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                r.room(objects_.len(), 1000000, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_canvas_object(data, mut r, stop)?
+                objects_.push(move value)
+            }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 0, 1)? == 1
+                more_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    Shown { objects: move objects_, more: move more_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_shown(m: Shown, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "Shown.unknown")?
+    if m.more {
+        w.flag(16, m.more)?
+    }
+    let count_objects = m.objects.len()
+    w.count(count_objects, 1000000, "Shown.objects")?
+    for index in 0..count_objects {
+        let before = w.used()
+        write_canvas_object(m.objects[count_objects - 1 - index], mut w)?
+        w.message(10, before)?
+    }
+}
+
+priv fn read_core_output(data: [u8], mut r: schema.wire.Reader, end: u64) -> CoreOutput fails { schema.wire.ReadRefused } {
+    let kind_: CoreOutputKind = .Unknown
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 126, 2, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_done(data, mut r, stop)?
+                kind_ = .Done(move value)
+            }
+            18 => {
+                seen = schema.wire.once(seen, 126, 4, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_batch(data, mut r, stop)?
+                kind_ = .ToStore(move value)
+            }
+            26 => {
+                seen = schema.wire.once(seen, 126, 8, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_released(data, mut r, stop)?
+                kind_ = .Released(move value)
+            }
+            34 => {
+                seen = schema.wire.once(seen, 126, 16, start)?
+                let stop = r.message(data, end, 4194304)?
+                let value = read_view(data, mut r, stop)?
+                kind_ = .View(move value)
+            }
+            42 => {
+                seen = schema.wire.once(seen, 126, 32, start)?
+                let stop = r.message(data, end, 4194304)?
+                let value = read_shown(data, mut r, stop)?
+                kind_ = .Shown(move value)
+            }
+            48 => {
+                seen = schema.wire.once(seen, 126, 64, start)?
+                let number = r.unsigned(data, end, 1, 2147483647)?.to_u32()
+                let value = Fault.from_number(number)
+                kind_ = .Fault(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 126, start, end)?
+            }
+        }
+    }
+    CoreOutput { kind: move kind_, unknown: r.unknown(data, from, end, 126, newer) }
+}
+
+priv fn write_core_output(m: CoreOutput, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 126, "CoreOutput.unknown")?
+    match m.kind {
+        .Done(value) => {
+            let before = w.used()
+            write_done(value, mut w)?
+            w.message(10, before)?
+        }
+        .ToStore(value) => {
+            let before = w.used()
+            write_batch(value, mut w)?
+            w.message(18, before)?
+        }
+        .Released(value) => {
+            let before = w.used()
+            write_released(value, mut w)?
+            w.message(26, before)?
+        }
+        .View(value) => {
+            let before = w.used()
+            let outer = w.narrow(4194304, "CoreOutput.view")
+            write_view(value, mut w)?
+            w.widen(move outer)
+            w.message(34, before)?
+        }
+        .Shown(value) => {
+            let before = w.used()
+            let outer = w.narrow(4194304, "CoreOutput.shown")
+            write_shown(value, mut w)?
+            w.widen(move outer)
+            w.message(42, before)?
+        }
+        .Fault(value) => {
+            let number = Fault.to_number(value).to_u64()
+            w.unsigned(48, number, 1, 2147483647, "CoreOutput.fault")?
+        }
+        .Unknown => ()
+    }
+}
+
+priv fn read_hello(data: [u8], mut r: schema.wire.Reader, end: u64) -> Hello fails { schema.wire.ReadRefused } {
+    let protocol_: u32 = 0
+    let client_id_: str = ""
+    let history_id_: str = ""
+    let position_: u64 = 0
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 1, 4294967295)?.to_u32()
+                protocol_ = move value
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.text(data, end, 0, 64)?
+                client_id_ = move value
+            }
+            26 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let value = r.text(data, end, 0, 64)?
+                history_id_ = move value
+            }
+            32 => {
+                seen = schema.wire.once(seen, 16, 16, start)?
+                let value = r.unsigned(data, end, 0, 9007199254740991)?
+                position_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 30, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    Hello { protocol: move protocol_, client_id: move client_id_, history_id: move history_id_, position: move position_, unknown: r.unknown(data, from, end, 30, newer) }
+}
+
+priv fn write_hello(m: Hello, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 30, "Hello.unknown")?
+    if m.position != 0 {
+        w.unsigned(32, m.position, 0, 9007199254740991, "Hello.position")?
+    }
+    if m.history_id.len() > 0 {
+        w.text(26, m.history_id, 0, 64, "Hello.history_id")?
+    }
+    if m.client_id.len() > 0 {
+        w.text(18, m.client_id, 0, 64, "Hello.client_id")?
+    }
+    w.unsigned(8, m.protocol.to_u64(), 1, 4294967295, "Hello.protocol")?
+}
+
+priv fn read_drag_preview(data: [u8], mut r: schema.wire.Reader, end: u64) -> DragPreview fails { schema.wire.ReadRefused } {
+    let object_id_: str = ""
+    let fields_: Vec<Field> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.text(data, end, 1, 64)?
+                object_id_ = move value
+            }
+            18 => {
+                r.room(fields_.len(), 1015, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_field(data, mut r, stop)?
+                fields_.push(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    DragPreview { object_id: move object_id_, fields: move fields_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_drag_preview(m: DragPreview, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "DragPreview.unknown")?
+    let count_fields = m.fields.len()
+    w.count(count_fields, 1015, "DragPreview.fields")?
+    for index in 0..count_fields {
+        let before = w.used()
+        write_field(m.fields[count_fields - 1 - index], mut w)?
+        w.message(18, before)?
+    }
+    w.text(10, m.object_id, 1, 64, "DragPreview.object_id")?
+}
+
+priv fn read_client_message(data: [u8], mut r: schema.wire.Reader, end: u64) -> ClientMessage fails { schema.wire.ReadRefused } {
+    let oldest_open_edit_: u64 = 0
+    let kind_: ClientMessageKind = .Unknown
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                oldest_open_edit_ = move value
+            }
+            18 => {
+                seen = schema.wire.once(seen, 28, 4, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_hello(data, mut r, stop)?
+                kind_ = .Hello(move value)
+            }
+            26 => {
+                seen = schema.wire.once(seen, 28, 8, start)?
+                let stop = r.message(data, end, 1048576)?
+                let value = read_edit(data, mut r, stop)?
+                kind_ = .Edit(move value)
+            }
+            34 => {
+                seen = schema.wire.once(seen, 28, 16, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_drag_preview(data, mut r, stop)?
+                kind_ = .Drag(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 30, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    ClientMessage { oldest_open_edit: move oldest_open_edit_, kind: move kind_, unknown: r.unknown(data, from, end, 30, newer) }
+}
+
+priv fn write_client_message(m: ClientMessage, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 30, "ClientMessage.unknown")?
+    match m.kind {
+        .Hello(value) => {
+            let before = w.used()
+            write_hello(value, mut w)?
+            w.message(18, before)?
+        }
+        .Edit(value) => {
+            let before = w.used()
+            let outer = w.narrow(1048576, "ClientMessage.edit")
+            write_edit(value, mut w)?
+            w.widen(move outer)
+            w.message(26, before)?
+        }
+        .Drag(value) => {
+            let before = w.used()
+            write_drag_preview(value, mut w)?
+            w.message(34, before)?
+        }
+        .Unknown => ()
+    }
+    w.unsigned(8, m.oldest_open_edit, 1, 9007199254740991, "ClientMessage.oldest_open_edit")?
+}
+
+priv fn read_welcome(data: [u8], mut r: schema.wire.Reader, end: u64) -> Welcome fails { schema.wire.ReadRefused } {
+    let you_: Option<Author> = .None
+    let client_id_: str = ""
+    let history_id_: str = ""
+    let position_: u64 = 0
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_author(data, mut r, stop)?
+                you_ = .Some(move value)
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.text(data, end, 1, 64)?
+                client_id_ = move value
+            }
+            26 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let value = r.text(data, end, 1, 64)?
+                history_id_ = move value
+            }
+            32 => {
+                seen = schema.wire.once(seen, 16, 16, start)?
+                let value = r.unsigned(data, end, 0, 9007199254740991)?
+                position_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 30, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 12, end)?
+    let .Some(you_) = move you_ else { fail schema.wire.missing(end) }
+    Welcome { you: move you_, client_id: move client_id_, history_id: move history_id_, position: move position_, unknown: r.unknown(data, from, end, 30, newer) }
+}
+
+priv fn write_welcome(m: Welcome, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 30, "Welcome.unknown")?
+    if m.position != 0 {
+        w.unsigned(32, m.position, 0, 9007199254740991, "Welcome.position")?
+    }
+    w.text(26, m.history_id, 1, 64, "Welcome.history_id")?
+    w.text(18, m.client_id, 1, 64, "Welcome.client_id")?
+    let before_you = w.used()
+    write_author(m.you, mut w)?
+    w.message(10, before_you)?
+}
+
+priv fn read_peer_drag(data: [u8], mut r: schema.wire.Reader, end: u64) -> PeerDrag fails { schema.wire.ReadRefused } {
+    let author_: Option<Author> = .None
+    let client_id_: str = ""
+    let drag_: Option<DragPreview> = .None
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_author(data, mut r, stop)?
+                author_ = .Some(move value)
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.text(data, end, 1, 64)?
+                client_id_ = move value
+            }
+            26 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_drag_preview(data, mut r, stop)?
+                drag_ = .Some(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 14, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 4, end)?
+    let .Some(author_) = move author_ else { fail schema.wire.missing(end) }
+    let .Some(drag_) = move drag_ else { fail schema.wire.missing(end) }
+    PeerDrag { author: move author_, client_id: move client_id_, drag: move drag_, unknown: r.unknown(data, from, end, 14, newer) }
+}
+
+priv fn write_peer_drag(m: PeerDrag, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 14, "PeerDrag.unknown")?
+    let before_drag = w.used()
+    write_drag_preview(m.drag, mut w)?
+    w.message(26, before_drag)?
+    w.text(18, m.client_id, 1, 64, "PeerDrag.client_id")?
+    let before_author = w.used()
+    write_author(m.author, mut w)?
+    w.message(10, before_author)?
+}
+
+priv fn read_reconnect(data: [u8], mut r: schema.wire.Reader, end: u64) -> Reconnect fails { schema.wire.ReadRefused } {
+    let reason_: ReconnectReason = ReconnectReason.from_number(0)
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let number = r.unsigned(data, end, 1, 2147483647)?.to_u32()
+                let value = ReconnectReason.from_number(number)
+                reason_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 2, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 2, end)?
+    Reconnect { reason: move reason_, unknown: r.unknown(data, from, end, 2, newer) }
+}
+
+priv fn write_reconnect(m: Reconnect, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 2, "Reconnect.unknown")?
+    let number_reason = ReconnectReason.to_number(m.reason).to_u64()
+    w.unsigned(8, number_reason, 1, 2147483647, "Reconnect.reason")?
+}
+
+priv fn read_compressed(data: [u8], mut r: schema.wire.Reader, end: u64) -> Compressed fails { schema.wire.ReadRefused } {
+    let size_: u32 = 0
+    let deflate_: Vec<u8> = []
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            8 => {
+                seen = schema.wire.once(seen, 2, 2, start)?
+                let value = r.unsigned(data, end, 1, 16777216)?.to_u32()
+                size_ = move value
+            }
+            18 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.bytes(data, end, 1, 16777216)?
+                deflate_ = move value
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 6, start, end)?
+            }
+        }
+    }
+    schema.wire.all_seen(seen, 6, end)?
+    Compressed { size: move size_, deflate: move deflate_, unknown: r.unknown(data, from, end, 6, newer) }
+}
+
+priv fn write_compressed(m: Compressed, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 6, "Compressed.unknown")?
+    w.bytes(18, m.deflate, 1, 16777216, "Compressed.deflate")?
+    w.unsigned(8, m.size.to_u64(), 1, 16777216, "Compressed.size")?
+}
+
+priv fn read_server_message(data: [u8], mut r: schema.wire.Reader, end: u64) -> ServerMessage fails { schema.wire.ReadRefused } {
+    let kind_: ServerMessageKind = .Unknown
+    let seen: u32 = 0
+    let from = r.at
+    let newer: u64 = 0
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        match key {
+            10 => {
+                seen = schema.wire.once(seen, 126, 2, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_welcome(data, mut r, stop)?
+                kind_ = .Welcome(move value)
+            }
+            18 => {
+                seen = schema.wire.once(seen, 126, 4, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_entries(data, mut r, stop)?
+                kind_ = .Entries(move value)
+            }
+            26 => {
+                seen = schema.wire.once(seen, 126, 8, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_answer(data, mut r, stop)?
+                kind_ = .Answer(move value)
+            }
+            34 => {
+                seen = schema.wire.once(seen, 126, 16, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_reconnect(data, mut r, stop)?
+                kind_ = .Reconnect(move value)
+            }
+            42 => {
+                seen = schema.wire.once(seen, 126, 32, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_peer_drag(data, mut r, stop)?
+                kind_ = .Drag(move value)
+            }
+            50 => {
+                seen = schema.wire.once(seen, 126, 64, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_compressed(data, mut r, stop)?
+                kind_ = .Compressed(move value)
+            }
+            _ => {
+                newer = newer + r.skip(data, key, 126, start, end)?
+            }
+        }
+    }
+    ServerMessage { kind: move kind_, unknown: r.unknown(data, from, end, 126, newer) }
+}
+
+priv fn write_server_message(m: ServerMessage, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
+    w.unknown(m.unknown, 126, "ServerMessage.unknown")?
+    match m.kind {
+        .Welcome(value) => {
+            let before = w.used()
+            write_welcome(value, mut w)?
+            w.message(10, before)?
+        }
+        .Entries(value) => {
+            let before = w.used()
+            write_entries(value, mut w)?
+            w.message(18, before)?
+        }
+        .Answer(value) => {
+            let before = w.used()
+            write_answer(value, mut w)?
+            w.message(26, before)?
+        }
+        .Reconnect(value) => {
+            let before = w.used()
+            write_reconnect(value, mut w)?
+            w.message(34, before)?
+        }
+        .Drag(value) => {
+            let before = w.used()
+            write_peer_drag(value, mut w)?
+            w.message(42, before)?
+        }
+        .Compressed(value) => {
+            let before = w.used()
+            write_compressed(value, mut w)?
+            w.message(50, before)?
+        }
+        .Unknown => ()
+    }
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Nothing.has_unknown(m: Nothing) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Value.has_unknown(m: Value) -> bool {
+    if m.unknown.len() > 0 { return true }
+    let in_kind = match m.kind {
+        .Nothing(value) => value.has_unknown(),
+        .Flag(_) => false,
+        .Whole(_) => false,
+        .Text(_) => false,
+        .Data(_) => false,
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Value.has_unknown_kind(m: Value) -> bool {
+    let in_kind = match m.kind {
+        .Nothing(_) => false,
+        .Flag(_) => false,
+        .Whole(_) => false,
+        .Text(_) => false,
+        .Data(_) => false,
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Author.has_unknown(m: Author) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Field.has_unknown(m: Field) -> bool {
+    if m.unknown.len() > 0 { return true }
+    if m.value.has_unknown() { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Field.has_unknown_kind(m: Field) -> bool {
+    if m.value.has_unknown_kind() { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn StoredField.has_unknown(m: StoredField) -> bool {
+    if m.unknown.len() > 0 { return true }
+    if m.value.has_unknown() { return true }
+    if m.writer.has_unknown() { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn StoredField.has_unknown_kind(m: StoredField) -> bool {
+    if m.value.has_unknown_kind() { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn CanvasObject.has_unknown(m: CanvasObject) -> bool {
+    if m.unknown.len() > 0 { return true }
+    for item in m.fields {
+        if item.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn CanvasObject.has_unknown_kind(m: CanvasObject) -> bool {
+    for item in m.fields {
+        if item.has_unknown_kind() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Create.has_unknown(m: Create) -> bool {
+    if m.unknown.len() > 0 { return true }
+    for item in m.fields {
+        if item.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Create.has_unknown_kind(m: Create) -> bool {
+    for item in m.fields {
+        if item.has_unknown_kind() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn SetField.has_unknown(m: SetField) -> bool {
+    if m.unknown.len() > 0 { return true }
+    if m.field.has_unknown() { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn SetField.has_unknown_kind(m: SetField) -> bool {
+    if m.field.has_unknown_kind() { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Delete.has_unknown(m: Delete) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Change.has_unknown(m: Change) -> bool {
+    if m.unknown.len() > 0 { return true }
+    let in_kind = match m.kind {
+        .Create(value) => value.has_unknown(),
+        .SetField(value) => value.has_unknown(),
+        .Delete(value) => value.has_unknown(),
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Change.has_unknown_kind(m: Change) -> bool {
+    let in_kind = match m.kind {
+        .Create(value) => value.has_unknown_kind(),
+        .SetField(value) => value.has_unknown_kind(),
+        .Delete(_) => false,
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Edit.has_unknown(m: Edit) -> bool {
+    if m.unknown.len() > 0 { return true }
+    for item in m.changes {
+        if item.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Edit.has_unknown_kind(m: Edit) -> bool {
+    for item in m.changes {
+        if item.has_unknown_kind() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn EditContent.has_unknown(m: EditContent) -> bool {
+    if m.unknown.len() > 0 { return true }
+    for item in m.changes {
+        if item.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn EditContent.has_unknown_kind(m: EditContent) -> bool {
+    for item in m.changes {
+        if item.has_unknown_kind() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn FieldSet.has_unknown(m: FieldSet) -> bool {
+    if m.unknown.len() > 0 { return true }
+    if m.field.has_unknown() { return true }
+    if m.replaced.has_unknown() { return true }
+    if m.replaced_writer is .Some(value) {
+        if value.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn FieldSet.has_unknown_kind(m: FieldSet) -> bool {
+    if m.field.has_unknown_kind() { return true }
+    if m.replaced.has_unknown_kind() { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Deleted.has_unknown(m: Deleted) -> bool {
+    if m.unknown.len() > 0 { return true }
+    if m.object.has_unknown() { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Deleted.has_unknown_kind(m: Deleted) -> bool {
+    if m.object.has_unknown_kind() { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn StoredChange.has_unknown(m: StoredChange) -> bool {
+    if m.unknown.len() > 0 { return true }
+    let in_kind = match m.kind {
+        .Created(value) => value.has_unknown(),
+        .FieldSet(value) => value.has_unknown(),
+        .Deleted(value) => value.has_unknown(),
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn StoredChange.has_unknown_kind(m: StoredChange) -> bool {
+    let in_kind = match m.kind {
+        .Created(value) => value.has_unknown_kind(),
+        .FieldSet(value) => value.has_unknown_kind(),
+        .Deleted(value) => value.has_unknown_kind(),
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Entry.has_unknown_kind(m: Entry) -> bool {
+    for item in m.changes {
+        if item.has_unknown_kind() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Entries.has_unknown(m: Entries) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Saved.has_unknown(m: Saved) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Forgotten.has_unknown(m: Forgotten) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Refused.has_unknown(m: Refused) -> bool {
+    if m.unknown.len() > 0 { return true }
+    if m.reason is .Other(_) { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Refused.has_unknown_kind(m: Refused) -> bool {
+    if m.reason is .Other(_) { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Answer.has_unknown(m: Answer) -> bool {
+    if m.unknown.len() > 0 { return true }
+    let in_outcome = match m.outcome {
+        .Saved(value) => value.has_unknown(),
+        .Refused(value) => value.has_unknown(),
+        .Forgotten(value) => value.has_unknown(),
+        .Unknown => true,
+    }
+    if in_outcome { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Answer.has_unknown_kind(m: Answer) -> bool {
+    let in_outcome = match m.outcome {
+        .Saved(_) => false,
+        .Refused(value) => value.has_unknown_kind(),
+        .Forgotten(_) => false,
+        .Unknown => true,
+    }
+    if in_outcome { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+/// It does not look into Edit.
+pub fn Proposal.has_unknown(m: Proposal) -> bool {
+    if m.unknown.len() > 0 { return true }
+    if m.author.has_unknown() { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+/// It does not look into Edit.
+pub fn Decide.has_unknown(m: Decide) -> bool {
+    if m.unknown.len() > 0 { return true }
+    for item in m.proposals {
+        if item.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Stored.has_unknown(m: Stored) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Dropped.has_unknown(m: Dropped) -> bool {
+    if m.unknown.len() > 0 { return true }
+    if m.reason is .Other(_) { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Dropped.has_unknown_kind(m: Dropped) -> bool {
+    if m.reason is .Other(_) { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+/// It does not look into Edit.
+pub fn ShowOpenEdits.has_unknown(m: ShowOpenEdits) -> bool {
+    if m.unknown.len() > 0 { return true }
+    for item in m.proposals {
+        if item.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Read.has_unknown(m: Read) -> bool {
+    if m.unknown.len() > 0 { return true }
+    if m.copy is .Other(_) { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Read.has_unknown_kind(m: Read) -> bool {
+    if m.copy is .Other(_) { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+/// It does not look into Edit.
+pub fn CoreInput.has_unknown(m: CoreInput) -> bool {
+    if m.unknown.len() > 0 { return true }
+    let in_kind = match m.kind {
+        .Load(value) => value.has_unknown(),
+        .Decide(value) => value.has_unknown(),
+        .Stored(value) => value.has_unknown(),
+        .Dropped(value) => value.has_unknown(),
+        .Preview(value) => value.has_unknown(),
+        .Read(value) => value.has_unknown(),
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+/// It does not look into Edit.
+pub fn CoreInput.has_unknown_kind(m: CoreInput) -> bool {
+    let in_kind = match m.kind {
+        .Load(_) => false,
+        .Decide(_) => false,
+        .Stored(_) => false,
+        .Dropped(value) => value.has_unknown_kind(),
+        .Preview(_) => false,
+        .Read(value) => value.has_unknown_kind(),
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Done.has_unknown(m: Done) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Batch.has_unknown(m: Batch) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Released.has_unknown(m: Released) -> bool {
+    if m.unknown.len() > 0 { return true }
+    for item in m.answers {
+        if item.has_unknown() { return true }
+    }
+    if m.to_send is .Some(value) {
+        if value.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Released.has_unknown_kind(m: Released) -> bool {
+    for item in m.answers {
+        if item.has_unknown_kind() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn SettledNumber.has_unknown(m: SettledNumber) -> bool {
+    if m.unknown.len() > 0 { return true }
+    let in_outcome = match m.outcome {
+        .Saved(value) => value.has_unknown(),
+        .Refused(value) => value.has_unknown(),
+        .Unknown => true,
+    }
+    if in_outcome { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn SettledNumber.has_unknown_kind(m: SettledNumber) -> bool {
+    let in_outcome = match m.outcome {
+        .Saved(_) => false,
+        .Refused(value) => value.has_unknown_kind(),
+        .Unknown => true,
+    }
+    if in_outcome { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn ClientRecord.has_unknown(m: ClientRecord) -> bool {
+    if m.unknown.len() > 0 { return true }
+    for item in m.settled {
+        if item.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn ClientRecord.has_unknown_kind(m: ClientRecord) -> bool {
+    for item in m.settled {
+        if item.has_unknown_kind() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn View.has_unknown(m: View) -> bool {
+    if m.unknown.len() > 0 { return true }
+    for item in m.objects {
+        if item.has_unknown() { return true }
+    }
+    for item in m.clients {
+        if item.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn View.has_unknown_kind(m: View) -> bool {
+    for item in m.objects {
+        if item.has_unknown_kind() { return true }
+    }
+    for item in m.clients {
+        if item.has_unknown_kind() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Shown.has_unknown(m: Shown) -> bool {
+    if m.unknown.len() > 0 { return true }
+    for item in m.objects {
+        if item.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Shown.has_unknown_kind(m: Shown) -> bool {
+    for item in m.objects {
+        if item.has_unknown_kind() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn CoreOutput.has_unknown(m: CoreOutput) -> bool {
+    if m.unknown.len() > 0 { return true }
+    let in_kind = match m.kind {
+        .Done(value) => value.has_unknown(),
+        .ToStore(value) => value.has_unknown(),
+        .Released(value) => value.has_unknown(),
+        .View(value) => value.has_unknown(),
+        .Shown(value) => value.has_unknown(),
+        .Fault(value) => value is .Other(_),
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn CoreOutput.has_unknown_kind(m: CoreOutput) -> bool {
+    let in_kind = match m.kind {
+        .Done(_) => false,
+        .ToStore(_) => false,
+        .Released(value) => value.has_unknown_kind(),
+        .View(value) => value.has_unknown_kind(),
+        .Shown(value) => value.has_unknown_kind(),
+        .Fault(value) => value is .Other(_),
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Hello.has_unknown(m: Hello) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn DragPreview.has_unknown(m: DragPreview) -> bool {
+    if m.unknown.len() > 0 { return true }
+    for item in m.fields {
+        if item.has_unknown() { return true }
+    }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn DragPreview.has_unknown_kind(m: DragPreview) -> bool {
+    for item in m.fields {
+        if item.has_unknown_kind() { return true }
+    }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+/// It does not look into Edit.
+pub fn ClientMessage.has_unknown(m: ClientMessage) -> bool {
+    if m.unknown.len() > 0 { return true }
+    let in_kind = match m.kind {
+        .Hello(value) => value.has_unknown(),
+        .Edit(_) => false,
+        .Drag(value) => value.has_unknown(),
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+/// It does not look into Edit.
+pub fn ClientMessage.has_unknown_kind(m: ClientMessage) -> bool {
+    let in_kind = match m.kind {
+        .Hello(_) => false,
+        .Edit(_) => false,
+        .Drag(value) => value.has_unknown_kind(),
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Welcome.has_unknown(m: Welcome) -> bool {
+    if m.unknown.len() > 0 { return true }
+    if m.you.has_unknown() { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn PeerDrag.has_unknown(m: PeerDrag) -> bool {
+    if m.unknown.len() > 0 { return true }
+    if m.author.has_unknown() { return true }
+    if m.drag.has_unknown() { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn PeerDrag.has_unknown_kind(m: PeerDrag) -> bool {
+    if m.drag.has_unknown_kind() { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Reconnect.has_unknown(m: Reconnect) -> bool {
+    if m.unknown.len() > 0 { return true }
+    if m.reason is .Other(_) { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Reconnect.has_unknown_kind(m: Reconnect) -> bool {
+    if m.reason is .Other(_) { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn Compressed.has_unknown(m: Compressed) -> bool {
+    if m.unknown.len() > 0 { return true }
+    false
+}
+
+/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
+pub fn ServerMessage.has_unknown(m: ServerMessage) -> bool {
+    if m.unknown.len() > 0 { return true }
+    let in_kind = match m.kind {
+        .Welcome(value) => value.has_unknown(),
+        .Entries(value) => value.has_unknown(),
+        .Answer(value) => value.has_unknown(),
+        .Reconnect(value) => value.has_unknown(),
+        .Drag(value) => value.has_unknown(),
+        .Compressed(value) => value.has_unknown(),
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn ServerMessage.has_unknown_kind(m: ServerMessage) -> bool {
+    let in_kind = match m.kind {
+        .Welcome(_) => false,
+        .Entries(_) => false,
+        .Answer(value) => value.has_unknown_kind(),
+        .Reconnect(value) => value.has_unknown_kind(),
+        .Drag(value) => value.has_unknown_kind(),
+        .Compressed(_) => false,
+        .Unknown => true,
+    }
+    if in_kind { return true }
+    false
+}
+
+const EDIT_BYTES: u64 = 1048576
+
+pub fn Edit.encode(message: Edit) -> Vec<u8> fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.new(EDIT_BYTES, "Edit")
+    write_edit(message, mut w)?
+    w.finish()
+}
+
+pub fn Edit.decode(data: [u8]) -> Edit fails { schema.wire.ReadRefused } {
+    let r = schema.wire.Reader.start(data, EDIT_BYTES, true)?
+    let end = data.len()
+    read_edit(data, mut r, end)?
+}
+
+const EDIT_CONTENT_BYTES: u64 = 1048576
+
+pub fn EditContent.encode(message: EditContent) -> Vec<u8> fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.new(EDIT_CONTENT_BYTES, "EditContent")
+    write_edit_content(message, mut w)?
+    w.finish()
+}
+
+pub fn EditContent.decode(data: [u8]) -> EditContent fails { schema.wire.ReadRefused } {
+    let r = schema.wire.Reader.start(data, EDIT_CONTENT_BYTES, true)?
+    let end = data.len()
+    read_edit_content(data, mut r, end)?
+}
+
+const ENTRY_BYTES: u64 = 8388608
+
+pub fn Entry.encode(message: Entry) -> Vec<u8> fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.new(ENTRY_BYTES, "Entry")
+    write_entry(message, mut w)?
+    w.finish()
+}
+
+pub fn Entry.decode(data: [u8]) -> Entry fails { schema.wire.ReadRefused } {
+    let r = schema.wire.Reader.start(data, ENTRY_BYTES, false)?
+    let end = data.len()
+    read_entry(data, mut r, end)?
+}
+
+const CORE_INPUT_BYTES: u64 = 33555456
+
+pub fn CoreInput.encode(message: CoreInput) -> Vec<u8> fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.new(CORE_INPUT_BYTES, "CoreInput")
+    write_core_input(message, mut w)?
+    w.finish()
+}
+
+pub fn CoreInput.decode(data: [u8]) -> CoreInput fails { schema.wire.ReadRefused } {
+    let r = schema.wire.Reader.start(data, CORE_INPUT_BYTES, true)?
+    let end = data.len()
+    read_core_input(data, mut r, end)?
+}
+
+const CORE_OUTPUT_BYTES: u64 = 301989888
+
+pub fn CoreOutput.encode(message: CoreOutput) -> Vec<u8> fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.new(CORE_OUTPUT_BYTES, "CoreOutput")
+    write_core_output(message, mut w)?
+    w.finish()
+}
+
+pub fn CoreOutput.decode(data: [u8]) -> CoreOutput fails { schema.wire.ReadRefused } {
+    let r = schema.wire.Reader.start(data, CORE_OUTPUT_BYTES, true)?
+    let end = data.len()
+    read_core_output(data, mut r, end)?
+}
+
+const CLIENT_MESSAGE_BYTES: u64 = 1052672
+
+pub fn ClientMessage.encode(message: ClientMessage) -> Vec<u8> fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.new(CLIENT_MESSAGE_BYTES, "ClientMessage")
+    write_client_message(message, mut w)?
+    w.finish()
+}
+
+pub fn ClientMessage.decode(data: [u8]) -> ClientMessage fails { schema.wire.ReadRefused } {
+    let r = schema.wire.Reader.start(data, CLIENT_MESSAGE_BYTES, true)?
+    let end = data.len()
+    read_client_message(data, mut r, end)?
+}
+
+const SERVER_MESSAGE_BYTES: u64 = 16777216
+
+pub fn ServerMessage.encode(message: ServerMessage) -> Vec<u8> fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.new(SERVER_MESSAGE_BYTES, "ServerMessage")
+    write_server_message(message, mut w)?
+    w.finish()
+}
+
+pub fn ServerMessage.decode(data: [u8]) -> ServerMessage fails { schema.wire.ReadRefused } {
+    let r = schema.wire.Reader.start(data, SERVER_MESSAGE_BYTES, true)?
+    let end = data.len()
+    read_server_message(data, mut r, end)?
+}
