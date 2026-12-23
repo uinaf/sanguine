@@ -1,9 +1,13 @@
-import { type Knowledge, mayWrite } from "./knowledge.ts";
+import { methodCandidates, rootOf } from "./fresh.ts";
+import { isBuiltInRead } from "./knowledge.ts";
 import { type Binding, find, type Scope, walk } from "./scope.ts";
 import { kid, type Node } from "./tree.ts";
-import { typeOf } from "./types.ts";
+import { calledFunctions, isStatic } from "./types.ts";
 
 export type Place = { binding: Binding; steps: Array<string>; node: Node };
+
+/** `node` is the changed expression and `place` its name, when it has one. */
+export type Write = { node: Node; place: Place | undefined; scope: Scope; hidden: boolean };
 
 export function placeOf(node: Node | undefined, scope: Scope): Place | undefined {
   if (node?.kind === "Path") {
@@ -31,15 +35,11 @@ export function overlap(left: Place, right: Place): boolean {
   );
 }
 
-export function samePlace(left: Place, right: Place): boolean {
-  return left.steps.length === right.steps.length && overlap(left, right);
-}
-
-export function placesIn(knowledge: Knowledge, node: Node, scope: Scope): Array<Place> {
+export function placesIn(node: Node, scope: Scope): Array<Place> {
   const inner = new Set<Node>();
   const found: Array<Place> = [];
 
-  walk(knowledge, node, scope, (here, itsScope) => {
+  walk(node, scope, (here, itsScope) => {
     const place = placeOf(here, itsScope);
 
     if (place === undefined) {
@@ -60,35 +60,48 @@ export function placesIn(knowledge: Knowledge, node: Node, scope: Scope): Array<
   return found;
 }
 
-export function writesOf(knowledge: Knowledge, node: Node, scope: Scope): Array<Place> {
-  const written = node.kids.filter((child) => child.access === "mut");
+/** A method that the lint does not know can change its receiver. */
+export function mayChangeReceiver(node: Node, scope: Scope): boolean {
+  const { found } = methodCandidates(node, scope);
 
-  if (node.kind === "Assign") {
-    written.push(...node.kids.filter((child) => child.role === "place"));
-  }
-
-  if (node.kind === "DotCall") {
-    const receiver = kid(node, "receiver");
-
-    if (
-      receiver !== undefined &&
-      mayWrite(knowledge, node.text, typeOf(knowledge, receiver, scope))
-    ) {
-      written.push(receiver);
-    }
-  }
-
-  return written.flatMap((child) => placeOf(child, scope) ?? []);
+  return found.length === 0
+    ? !isBuiltInRead(node.text)
+    : found.some(({ params }) => params[0]?.access === "mut");
 }
 
-export function writesIn(knowledge: Knowledge, node: Node, scope: Scope): Array<Place> {
-  const found: Array<Place> = [];
+export function writesOf(node: Node, scope: Scope): Array<Write> {
+  const write = (target: Node, hidden: boolean): Write => ({
+    node: target,
+    place: placeOf(target, scope),
+    scope,
+    hidden,
+  });
 
-  walk(knowledge, node, scope, (here, itsScope) => {
-    if (here.kind !== "Fn" && here.kind !== "Closure" && here.kind !== "Sig") {
-      found.push(...writesOf(knowledge, here, itsScope));
-    }
+  const written = node.kids
+    .filter(({ access, role }) => (access === "mut" && role !== "param") || role === "place")
+    .map((child) => write(child, false));
+
+  const receiver = node.kind === "DotCall" ? kid(node, "receiver") : undefined;
+
+  return receiver !== undefined && !isStatic(receiver, scope) && mayChangeReceiver(node, scope)
+    ? [...written, write(receiver, true)]
+    : written;
+}
+
+export function writesIn(node: Node, scope: Scope): Array<Write> {
+  const found: Array<Write> = [];
+
+  walk(node, scope, (here, itsScope) => {
+    found.push(...writesOf(here, itsScope));
   });
 
   return found;
+}
+
+/** Whether a change to the result of this call can reach only a temporary view. */
+export function returnsNew(node: Node, scope: Scope): boolean {
+  const root = rootOf(node);
+  const found = calledFunctions(root, scope);
+
+  return found === "constructor" || (found.length > 0 && found.every(({ result }) => !result.view));
 }

@@ -396,7 +396,7 @@ fn pattern(mut t: Tree, s: blood.Surface, role: str, id: blood.SurfacePatId) {
         .Lit { spelling } => t.open("LitPattern", p.span, spelling)
         .Variant { path, fields, .. } => {
             t.open("VariantPattern", p.span, path)
-            for f in fields { pattern(mut t, s, "field", f.pat) }
+            labelled(mut t, s, fields)
         }
         .Tuple { items } => {
             t.open("TuplePattern", p.span, "")
@@ -414,10 +414,19 @@ fn pattern(mut t: Tree, s: blood.Surface, role: str, id: blood.SurfacePatId) {
             t.open("QuotePattern", p.span, "")
             expr(mut t, s, "value", "view", owner)
             maybe(mut t, s, "name", variant)
-            for f in fields { pattern(mut t, s, "field", f.pat) }
+            labelled(mut t, s, fields)
         }
     }
     t.close()
+}
+
+fn labelled(mut t: Tree, s: blood.Surface, all: Vec<blood.SurfacePatField>) {
+    for f in all {
+        t.edge("field", "view")
+        t.open("FieldPattern", s.pats[f.pat.index()].span, f.name)
+        pattern(mut t, s, "pattern", f.pat)
+        t.close()
+    }
 }
 
 fn types(mut t: Tree, s: blood.Surface, role: str, ids: Vec<blood.SurfaceTyId>) {
@@ -623,6 +632,9 @@ fn item(mut t: Tree, s: blood.Surface, it: blood.SurfaceItem) {
             expr(mut t, s, "action", "view", action)
         }
     }
+    t.edge("namespace", "view")
+    t.open("Namespace", it.span, it.ns)
+    t.close()
     attributes(mut t, s, it.attrs)
     generics(mut t, s, it.generics)
     for c in it.contracts { expr(mut t, s, "contract", "view", c.cond) }

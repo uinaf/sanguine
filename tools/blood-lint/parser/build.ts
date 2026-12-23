@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { thisCheckout } from "../../checkout.ts";
 import { CouldNotRun, exit, runMain } from "../../exit.ts";
 import { cacheFolder, tools } from "../../toolchain.ts";
+import { built, parserStamp } from "../src/load.ts";
 import { loadParser, type Parser } from "../src/parser.ts";
 import { kid, type Node } from "../src/tree.ts";
 
@@ -108,7 +109,8 @@ function signature(bytes: Uint8Array, item: Node): string {
   const text = (lo: number, hi: number): string =>
     new TextDecoder().decode(bytes.subarray(lo, hi)).trim();
 
-  const body = item.kind === "Fn" ? kid(item, "body") : undefined;
+  const body =
+    item.kind === "Fn" ? kid(item, "body") : item.kind === "Const" ? kid(item, "value") : undefined;
 
   if (body === undefined) {
     return text(item.lo, item.hi);
@@ -120,7 +122,7 @@ function signature(bytes: Uint8Array, item: Node): string {
 }
 
 async function writeSignatures(parser: Parser, std: string, output: string): Promise<void> {
-  const kinds = new Set(["Fn", "Sig", "Struct", "Enum", "Alias", "Trait"]);
+  const kinds = new Set(["Fn", "Sig", "Struct", "Enum", "Alias", "Trait", "Const"]);
   const signatures: Array<string> = [];
 
   for (const file of await bloodFiles(std)) {
@@ -134,11 +136,13 @@ async function writeSignatures(parser: Parser, std: string, output: string): Pro
     signatures.push(
       ...parsed.root.kids
         .filter((item) => kinds.has(item.kind))
-        .map((item) => signature(bytes, item)),
+        .map(
+          (item) => `namespace ${kid(item, "namespace")?.text || "std"}\n${signature(bytes, item)}`,
+        ),
     );
   }
 
-  await writeFile(output, `namespace std\n${signatures.join("\n")}\n`);
+  await writeFile(output, `${signatures.join("\n")}\n`);
 }
 
 await runMain(async () => {
@@ -148,17 +152,19 @@ await runMain(async () => {
     );
   }
 
-  const output = join(here, "../dist");
+  const stamp = await parserStamp();
 
-  await mkdir(output, { recursive: true });
+  await rm(built, { recursive: true, force: true });
+  await mkdir(built, { recursive: true });
 
   const compiler = await fetchCompiler();
 
-  await buildParser(compiler, join(output, "parser.wasm"));
+  await buildParser(compiler, join(built, "parser.wasm"));
 
-  const parser = await loadParser(await readFile(join(output, "parser.wasm")));
+  const parser = await loadParser(await readFile(join(built, "parser.wasm")));
 
-  await writeSignatures(parser, join(compiler, "std"), join(output, "std.blood"));
+  await writeSignatures(parser, join(compiler, "std"), join(built, "std.blood"));
+  await writeFile(join(built, "stamp"), stamp);
 
   return exit.ok;
 });

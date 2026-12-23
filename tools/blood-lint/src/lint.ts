@@ -1,10 +1,13 @@
-import { type Knowledge, learn } from "./knowledge.ts";
+import { basename } from "node:path";
+
+import { CouldNotRun } from "../../exit.ts";
+import { homeOf, type Knowledge, learn } from "./knowledge.ts";
 import type { Parser } from "./parser.ts";
 import type { Problem, Rule } from "./rule.ts";
-import { checkCoreManifest, corePure } from "./rules/core-pure.ts";
+import { checkCoreManifest, corePure, isHostPackage } from "./rules/core-pure.ts";
 import { coreOnly, everywhere } from "./rules/index.ts";
-import { walk } from "./scope.ts";
-import type { Node } from "./tree.ts";
+import { emptyScope, walk } from "./scope.ts";
+import { kidsOf, type Node } from "./tree.ts";
 
 export type Source = {
   path: string;
@@ -38,17 +41,17 @@ function quote(bytes: Uint8Array, node: Node): string {
 
 function checkSource(source: Source, root: Node, knowledge: Knowledge): Array<Finding> {
   const found = new Map<string, Finding>();
-  const context = { knowledge, show: (node: Node) => quote(source.bytes, node) };
+  const context = { show: (node: Node) => quote(source.bytes, node) };
 
-  const report = (rule: Rule, { at, message }: Problem): void => {
+  const report = (rule: Rule, { at, message, issue = rule.issue }: Problem): void => {
     const finding = {
       path: source.path,
       ...position(source.bytes, at.lo),
       rule: rule.id,
       message:
-        rule.issue === undefined
+        issue === undefined
           ? message
-          : `${message} See https://github.com/anomalyco/blood/issues/${rule.issue}`,
+          : `${message} See https://github.com/anomalyco/blood/issues/${issue}`,
     };
 
     found.set(`${finding.line}:${finding.column}:${rule.id}`, finding);
@@ -59,23 +62,29 @@ function checkSource(source: Source, root: Node, knowledge: Knowledge): Array<Fi
       for (const problem of checkCoreManifest(root)) {
         report(corePure, problem);
       }
+    } else if (basename(source.path) === "package.blood" && !isHostPackage(root)) {
+      throw new CouldNotRun(
+        `${source.path} has no \`ffi\`, so it is a part of the core and \`--host\` cannot name it`,
+      );
     }
   } else {
     const rules = source.core ? [...everywhere, ...coreOnly] : everywhere;
 
-    walk(knowledge, root, undefined, (node, scope) => {
-      for (const rule of rules) {
-        for (const problem of rule.check(node, scope, context)) {
-          report(rule, problem);
+    for (const item of kidsOf(root, "item")) {
+      walk(item, { ...emptyScope(knowledge), home: homeOf(item) }, (node, scope) => {
+        for (const rule of rules) {
+          for (const problem of rule.check(node, scope, context)) {
+            report(rule, problem);
+          }
         }
-      }
-    });
+      });
+    }
   }
 
   return [...found.values()].toSorted((a, b) => a.line - b.line || a.column - b.column);
 }
 
-export function lint(parser: Parser, std: Array<Node>, sources: Array<Source>): Report {
+export function lint(parser: Parser, std: Knowledge, sources: Array<Source>): Report {
   const unreadable: Array<Unreadable> = [];
   const trees: Array<{ source: Source; root: Node }> = [];
 
@@ -93,10 +102,14 @@ export function lint(parser: Parser, std: Array<Node>, sources: Array<Source>): 
     }
   }
 
-  const knowledge = learn([
-    ...std,
-    ...trees.flatMap(({ source, root }) => (source.kind === "source" ? [root] : [])),
-  ]);
+  const knowledge = learn(
+    trees.flatMap(({ source: { path, bytes, kind }, root }) =>
+      kind === "source"
+        ? [{ path, root, line: (offset: number) => position(bytes, offset).line }]
+        : [],
+    ),
+    std,
+  );
 
   return {
     findings: trees.flatMap(({ source, root }) => checkSource(source, root, knowledge)),

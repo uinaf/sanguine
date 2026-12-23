@@ -75,10 +75,6 @@ export function lastName(dotted: string): string {
   return dotted.slice(dotted.lastIndexOf(".") + 1);
 }
 
-export function startsUpper(name: string): boolean {
-  return /^[A-Z]/u.test(name);
-}
-
 export function dottedName(node: Node): string | undefined {
   switch (node.kind) {
     case "Path":
