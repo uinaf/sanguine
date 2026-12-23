@@ -20,6 +20,7 @@ beforeEach(async () => {
       cp(join(source, path), join(root, path), { recursive: true }),
     ),
   );
+  await writeFile(join(root, "tools/browser-probe.ts"), 'console.log("stand-in");');
   await mkdir(join(root, "node_modules"));
   await writeFile(join(root, "node_modules/.modules.yaml"), "");
 
