@@ -17,6 +17,7 @@ import {
   tryBreak,
 } from "./desk.ts";
 import { checkNames, countNotBuilt, describePromises, readContract } from "./list.ts";
+import { promises } from "./promises.ts";
 import { stopEverything } from "./run.ts";
 import { exitCode, type Outcome, type Verdict } from "./verdict.ts";
 
@@ -191,8 +192,14 @@ await runMain(async () => {
   const code = exitCode([...seen, ...unreadable.map(() => "could not run" as const)]);
 
   console.log(
-    `${seen.filter((tag) => tag === "caught").length} of ${seen.length + unreadable.length} breaks and controls gave the right result. ${countNotBuilt(real)} promises are not proven yet. See them with: pnpm guard --list`,
+    `${seen.filter((tag) => tag === "caught").length} of ${seen.length + unreadable.length} breaks and controls gave the right result`,
   );
+
+  if (positionals.length === 0) {
+    console.log(
+      `${countNotBuilt(real)} of ${promises.length} promises still miss a break. See them with: pnpm guard --list`,
+    );
+  }
 
   return code;
 });
