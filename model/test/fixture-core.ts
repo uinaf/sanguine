@@ -37,6 +37,10 @@ export const wrongAnswers = {
   floor_not_capped: "takes an oldest open number above the edit's own number",
   reused_raises_floor: "raises the floor for a reused number",
   refusal_leaves_early: "sends refusals before the batch is stored",
+  forget_keeps_decided: "does not take the decided copy back when it forgets a group",
+  confirmed_too_early: "confirms the group before it is stored",
+  shared_between_cores: "refuses ids that another core has deleted",
+  full_object_stays: "refuses to delete an object near the limit",
   drop_keeps_group: "keeps the decided copy after a drop",
   drop_not_remembered: "forgets the refusals of a batch that was too large",
   late_head_accepted: "confirms the open group for any head",
@@ -97,6 +101,7 @@ interface Group {
 }
 
 const partsInAPage = 3;
+const deletedAnywhere = new Set<string>();
 
 class FixtureCore implements Core {
   readonly #wrong: WrongAnswer | undefined;
@@ -180,6 +185,9 @@ class FixtureCore implements Core {
     if (head !== this.#decided.head) return fault(Fault.wrongHead);
     const { proposals } = this.#group;
     this.#group = null;
+    if (this.#wrong === "forget_keeps_decided" && reason === DropReason.forget) {
+      return { case: "done", value: {} };
+    }
     if (this.#wrong === "drop_keeps_group") this.#confirmed = copyOf(this.#decided);
     this.#decided = copyOf(this.#confirmed);
     if (reason === DropReason.forget) return { case: "done", value: {} };
@@ -199,7 +207,9 @@ class FixtureCore implements Core {
       return isEmpty ? { case: "done", value: {} } : { case: "released", value: { answers } };
     }
     this.#group = { proposals, answers, entries };
-    return { case: "toStore", value: { expectedHead: this.#confirmed.head, entries } };
+    const expectedHead = this.#confirmed.head;
+    if (this.#wrong === "confirmed_too_early") this.#confirmed = copyOf(this.#decided);
+    return { case: "toStore", value: { expectedHead, entries } };
   }
 
   #decideAll(sheet: Sheet, proposals: readonly Proposal[], refusal?: number) {
@@ -319,6 +329,11 @@ class FixtureCore implements Core {
       if (!isBack) return RefusalReason.objectDeleted;
     }
 
+    if (this.#wrong === "shared_between_cores") {
+      if (deletedAnywhere.has(objectId)) return RefusalReason.objectDeleted;
+      if (kind.case === "delete" && object) deletedAnywhere.add(objectId);
+    }
+
     if (kind.case === "create") {
       if (object) return RefusalReason.objectExists;
       const fields: StoredField[] = [];
@@ -339,6 +354,8 @@ class FixtureCore implements Core {
       sheet.objects.delete(objectId);
       sheet.deleted.add(objectId);
       const { type, fields } = object;
+      const isStuck = this.#size(objectId, type, fields) > maxSize.canvasObject - 1024;
+      if (isStuck && this.#wrong === "full_object_stays") return RefusalReason.editTooLarge;
       return { kind: { case: "deleted", value: { object: { id: objectId, type, fields } } } };
     }
 

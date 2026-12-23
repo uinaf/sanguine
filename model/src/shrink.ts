@@ -221,16 +221,15 @@ const renameObject: Rename = (proposal, from, objectId) =>
   );
 
 const renumbered: Pass = (ops, at) => {
-  const used = proposalsOf(ops).flatMap(({ edit, oldestOpenEdit }) => [
-    edit.number,
-    oldestOpenEdit,
-  ]);
+  const used = proposalsOf(ops).flatMap(({ edit, oldestOpenEdit }) =>
+    oldestOpenEdit === 1 ? [edit.number] : [edit.number, oldestOpenEdit],
+  );
   const order = [...new Set(used)].toSorted((a, b) => a - b);
   if (at > 0 || order.every((number, index) => number === index + 1)) return null;
   const small = (number: number): number => order.indexOf(number) + 1;
   return mapProposals(ops, (proposal) => ({
     ...proposal,
-    oldestOpenEdit: small(proposal.oldestOpenEdit),
+    oldestOpenEdit: proposal.oldestOpenEdit === 1 ? 1 : small(proposal.oldestOpenEdit),
     edit: { ...proposal.edit, number: small(proposal.edit.number) },
   }));
 };
