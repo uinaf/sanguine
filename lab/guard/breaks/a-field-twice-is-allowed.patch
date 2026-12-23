@@ -1,0 +1,15 @@
+Break: A new object can have a field twice
+Test: packages/core/test/refusals.test.ts > an edit with a field twice is refused and changes nothing
+Message: to deeply equal { Object (answers) }
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -167,7 +167,7 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Document, author: str, ch
+     }
+     fields.sort_by({ a, b => a.name.cmp(b.name) })
+     for index in 1..fields.len() {
+-        if fields[index - 1].name == fields[index].name { fail refusal(.FieldTwice) }
++        if fields[index - 1].name == fields[index].name { }
+     }
+     let size = OBJECT_BASE + id.len() + change.type.len()
+     for field in fields {

@@ -1,0 +1,15 @@
+Break: A copy lists objects that its open group deleted
+Test: packages/core/test/copies.test.ts > objects and deleted ids are in byte order, not in the order of JavaScript
+Message: to deeply equal [ 'ab', '😀' ]
+
+--- a/blood/core/view.blood
++++ b/blood/core/view.blood
+@@ -38,7 +38,7 @@ pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: cor
+     let above = top.document.objects.keys_cloned()
+     let objects: Vec<str> = []
+     for id in merged(move below, above) {
+-        if !top.document.deleted.contains(id) { objects.push(id.clone()) }
++        if true { objects.push(id.clone()) }
+     }
+     let deleted: Vec<str> = []
+     let clients: Vec<str> = []

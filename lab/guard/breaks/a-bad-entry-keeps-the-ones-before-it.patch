@@ -1,0 +1,18 @@
+Break: A `load` that fails keeps the entries before the bad one
+Test: packages/core/test/copies.test.ts > an entry with no change does not fit, and nothing before it stays
+Message: to deeply equal
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -74,7 +74,10 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
+     let layer = core.state.State.new(c.confirmed.head)
+     for entry in asked.entries {
+         try { core.load.apply(c.confirmed, mut layer, entry)? } catch {
+-            core.load.BadEntry {} => fail Failed { fault: .BadEntry }
++            core.load.BadEntry {} => {
++                c.confirm(move layer)
++                fail Failed { fault: .BadEntry }
++            }
+         }
+     }
+     c.confirm(move layer)

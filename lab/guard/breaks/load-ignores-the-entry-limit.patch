@@ -1,0 +1,14 @@
+Break: `load` accepts an entry above the limit
+Test: packages/core/test/sizes.test.ts > a stored entry above a limit is never applied
+Message: to be 'fault badEntry'
+
+--- a/blood/core/load.blood
++++ b/blood/core/load.blood
+@@ -46,7 +46,6 @@ pub fn apply(base: core.state.State, mut top: core.state.State, bytes: Vec<u8>)
+             BadEntry {} => fail BadEntry {}
+         }
+     }
+-    fits(!d.is_too_large())?
+     top.document.absorb(move d.document)
+     top.head += 1
+     let digest = core.state.digest_from(entry.digest)

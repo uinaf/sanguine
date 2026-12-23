@@ -29,7 +29,9 @@ export type Plain = null | boolean | number | string | Uint8Array;
 type Fields = Readonly<Record<string, Plain>>;
 
 const module = await WebAssembly.compile(
-  await readFile(join(import.meta.dirname, "../../../blood/dist/core.wasm")),
+  await readFile(
+    process.env["SANGUINE_CORE"] ?? join(import.meta.dirname, "../../../blood/dist/core.wasm"),
+  ),
 );
 
 export const newCore = async (): Promise<Core> => openCore(module);

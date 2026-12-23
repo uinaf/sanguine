@@ -1,0 +1,15 @@
+Break: `load` accepts an entry of another format
+Test: packages/core/test/copies.test.ts > an entry with another format does not fit, and nothing before it stays
+Message: to be 'fault badEntry'
+
+--- a/blood/core/load.blood
++++ b/blood/core/load.blood
+@@ -36,7 +36,7 @@ pub fn apply(base: core.state.State, mut top: core.state.State, bytes: Vec<u8>)
+     let entry = try { schema.v1.Entry.decode(bytes)? } catch {
+         schema.wire.ReadRefused { .. } => fail BadEntry {}
+     }
+-    fits(entry.format == 1 && entry.changes.len() > 0 && !entry.has_unknown_kind())?
++    fits(entry.changes.len() > 0 && !entry.has_unknown_kind())?
+     fits(entry.edit_number >= core.state.floor_of(base, top, entry.client_id))?
+     fits(core.state.settled_of(base, top, entry.client_id, entry.edit_number) is .None)?
+     let d = core.document.Draft.new()

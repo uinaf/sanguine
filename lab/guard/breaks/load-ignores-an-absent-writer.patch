@@ -1,0 +1,15 @@
+Break: `load` accepts an entry without the replaced writer
+Test: packages/core/test/copies.test.ts > an entry with a writer that is absent does not fit, and nothing before it stays
+Message: to be 'fault badEntry'
+
+--- a/blood/core/load.blood
++++ b/blood/core/load.blood
+@@ -21,7 +21,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
+                     let .Some(before) = replaced.writer else { fail BadEntry {} }
+                     fits(before == writer.id)?
+                 }
+-                .None => fits(replaced.writer is .None)?
++                .None => {}
+             }
+         }
+         .Deleted(delete) => {

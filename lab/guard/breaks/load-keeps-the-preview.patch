@@ -1,0 +1,15 @@
+Break: `load` does not end the preview
+Test: packages/core/test/copies.test.ts > a preview shows open edits and changes nothing that lasts
+Message: to deeply equal { card: { a: null, b: 1 } }
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -77,7 +77,7 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
+             core.load.BadEntry {} => fail Failed { fault: .BadEntry }
+         }
+     }
+-    c.confirm(move layer)
++    c.confirmed.absorb(move layer)
+     done()
+ }
+ 

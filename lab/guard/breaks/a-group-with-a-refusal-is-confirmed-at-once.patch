@@ -1,0 +1,15 @@
+Break: A group with a refusal is confirmed before it is stored
+Test: packages/core/test/examples.test.ts > a group with a refusal and a repeat
+Message: to deeply equal { after: +0, …(1) }
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -91,7 +91,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
+         answers.push(answer_to(proposal, decided.outcome))
+         if decided.entry is .Some(entry) { entries.push(encoded(entry)) }
+     }
+-    if entries.len() == 0 {
++    if entries.len() == 0 || entries.len() < answers.len() {
+         c.confirm(move layer)
+         return released(move answers)
+     }

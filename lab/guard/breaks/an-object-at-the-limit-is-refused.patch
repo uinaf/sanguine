@@ -1,0 +1,15 @@
+Break: An object exactly at the limit is refused
+Test: packages/core/test/sizes.test.ts > an object may be as large as the limit, and no larger
+Message: to match object { after: +0 }
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -152,7 +152,7 @@ priv fn Draft.has(d: Draft, base: Document, top: Document, id: str) -> bool {
+ }
+ 
+ priv fn within(size: u64) fails { Refusal } {
+-    if size > schema.v1.MAX_CANVAS_OBJECT_SIZE { fail refusal(.ObjectTooLarge) }
++    if size >= schema.v1.MAX_CANVAS_OBJECT_SIZE { fail refusal(.ObjectTooLarge) }
+ }
+ 
+ /// A refusal leaves the draft half done. The caller throws it away.

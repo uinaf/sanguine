@@ -1,0 +1,15 @@
+Break: `stored` accepts the head of an older batch
+Test: packages/core/test/examples.test.ts > a group with a refusal and a repeat
+Message: to be 'fault wrongHead'
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -63,7 +63,7 @@ priv fn Core.no_group(c: Core) fails { Failed } {
+ /// Closes the group, if it is the one that the host means.
+ priv fn Core.close(mut c: Core, head: u64) -> Group fails { Failed } {
+     if c.group is .None { fail Failed { fault: .NoBatch } }
+-    if head != c.layer.head { fail Failed { fault: .WrongHead } }
++    if head > c.layer.head { fail Failed { fault: .WrongHead } }
+     let .Some(group) = std.mem.replace(mut c.group, Option<Group>.None) else { fail Failed { fault: .NoBatch } }
+     group
+ }

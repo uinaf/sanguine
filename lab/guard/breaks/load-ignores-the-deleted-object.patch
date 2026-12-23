@@ -1,0 +1,15 @@
+Break: `load` does not compare a deleted object
+Test: packages/core/test/copies.test.ts > an entry with a deleted object without a field does not fit, and nothing before it stays
+Message: to be 'fault badEntry'
+
+--- a/blood/core/load.blood
++++ b/blood/core/load.blood
+@@ -26,7 +26,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
+         }
+         .Deleted(delete) => {
+             let object = d.delete(base.document, top.document, delete.object.id)?
+-            fits(object.is_equal(delete.object))?
++            let _ = object.is_equal(delete.object)
+         }
+         .Unknown => fail BadEntry {}
+     }

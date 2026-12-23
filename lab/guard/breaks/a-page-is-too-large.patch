@@ -1,0 +1,15 @@
+Break: A page can be larger than its limit
+Test: packages/core/test/copies.test.ts > a large copy comes in pages, whole and in order
+Message: the core stopped and gets no more inputs
+
+--- a/blood/core/view.blood
++++ b/blood/core/view.blood
+@@ -2,7 +2,7 @@
+ namespace core.view
+ 
+ /// A page of the schema holds 4 MiB. The rest is room for the parts around the items.
+-const PAGE_SIZE: u64 = 4_000_000
++const PAGE_SIZE: u64 = 40_000_000
+ /// More than one settled number takes: a number, a digest and an answer.
+ const SETTLED_SIZE: u64 = 80
+ /// More than a client takes without its settled numbers.

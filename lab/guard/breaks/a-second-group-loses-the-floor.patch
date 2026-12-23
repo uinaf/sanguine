@@ -1,0 +1,15 @@
+Break: A client's floor is lost in the next group
+Test: packages/core/test/refusals.test.ts > the floor forgets every number below it, never above the edit's own number
+Message: to deeply equal { answers: [ …(2) ] }
+
+--- a/blood/core/state.blood
++++ b/blood/core/state.blood
+@@ -85,7 +85,7 @@ priv fn change(mut layer: std.BTreeMap<str, Client>, base: std.BTreeMap<str, Cli
+     let client = match layer.remove(id) {
+         .Some(changed) => move changed
+         .None => match base.get_view(id) {
+-            .Some(known) => Client.new(known.floor)
++            .Some(_) => Client.new(1)
+             .None => Client.new(1)
+         }
+     }

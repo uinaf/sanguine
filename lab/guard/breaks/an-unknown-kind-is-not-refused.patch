@@ -1,0 +1,14 @@
+Break: An edit with an unknown part goes on
+Test: packages/core/test/refusals.test.ts > an edit with an unknown field deep inside is refused and changes nothing
+Message: to deeply equal { Object (answers) }
+
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -42,7 +42,6 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
+ priv fn save(base: core.state.State, mut top: core.state.State, asked: schema.v1.Proposal) -> schema.v1.Entry fails { core.document.Refusal } {
+     let edit = asked.edit
+     if edit.changes.len() == 0 { fail core.document.Refusal { reason: .NoChanges } }
+-    if edit.has_unknown() { fail core.document.Refusal { reason: .UnknownKind } }
+     if top.head >= schema.wire.MAX_NUMBER { fail core.document.Refusal { reason: .CanvasFull } }
+     let d = core.document.Draft.new()
+     let changes: Vec<schema.v1.StoredChange> = []
