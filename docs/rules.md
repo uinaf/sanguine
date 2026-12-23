@@ -8,31 +8,37 @@ Every rule needs a test that has failed with the rule removed. Changing a rule n
 
 ```ts
 interface Journal {
-  claim(canvas: string): Promise<{ history: string; fence: number; head: number }>
-  commit(batch: Batch): Promise<Answer>
-  read(canvas: string, history: string, after: number): Promise<Entries | { tag: "starts_at"; position: number } | { tag: "restored"; history: string }>
+  claim(canvas: string): Promise<{ history: string; fence: number; head: number }>;
+  commit(batch: Batch): Promise<Answer>;
+  read(
+    canvas: string,
+    history: string,
+    after: number,
+  ): Promise<
+    Entries | { tag: "starts_at"; position: number } | { tag: "restored"; history: string }
+  >;
 
   // Modelled in issue #35 before they are written.
-  renew(owner: Owner): Promise<"held" | "lost">
-  saveSnapshot(owner: Owner, position: number, parts: Uint8Array[]): Promise<"stored" | "fenced">
-  cut(owner: Owner, below: number): Promise<"cut" | "fenced">
+  renew(owner: Owner): Promise<"held" | "lost">;
+  saveSnapshot(owner: Owner, position: number, parts: Uint8Array[]): Promise<"stored" | "fenced">;
+  cut(owner: Owner, below: number): Promise<"cut" | "fenced">;
 }
 
-type Owner = { canvas: string; history: string; fence: number }
-type Entries = { tag: "entries"; entries: { position: number; entry: Uint8Array }[] }
+type Owner = { canvas: string; history: string; fence: number };
+type Entries = { tag: "entries"; entries: { position: number; entry: Uint8Array }[] };
 
 type Batch = Owner & {
-  expectedHead: number
-  batchId: string
-  entries: Uint8Array[]
-}
+  expectedHead: number;
+  batchId: string;
+  entries: Uint8Array[];
+};
 
 type Answer =
   | { tag: "stored"; head: number }
   | { tag: "fenced"; fence: number }
   | { tag: "conflict"; head: number }
   | { tag: "failed"; reason: "unavailable" | "too_large" }
-  | { tag: "unknown" }
+  | { tag: "unknown" };
 ```
 
 `commit` does this in one transaction, in this order:
@@ -43,12 +49,12 @@ type Answer =
 4. If the head is not `expectedHead`, answer `conflict`.
 5. Store all entries, the new head and the batch id. Extend the claim. Flush to disk. Answer `stored`.
 
-| Answer | What the server does |
-|---|---|
-| `stored` | Confirms the edits and sends them out |
+| Answer               | What the server does                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| `stored`             | Confirms the edits and sends them out                                                       |
 | `fenced`, `conflict` | Steps down and tells clients to reconnect. Refuses nothing, because the batch may be stored |
-| `failed` | Sends the same batch again. Refuses only when every attempt answered `failed` |
-| `unknown` | Sends the same batch again. Every timeout is `unknown` |
+| `failed`             | Sends the same batch again. Refuses only when every attempt answered `failed`               |
+| `unknown`            | Sends the same batch again. Every timeout is `unknown`                                      |
 
 - J1. One open batch per canvas. Decide the next one only after an answer.
 - J2. A batch id is new for each decision and the same for each resend.
@@ -125,13 +131,13 @@ type Answer =
 - U8. An undo needs every entry from the run's first change to now. If some of them are gone, refuse all of it and say that the run is too old.
 - U9. Two undos of different runs are decided one after the other. This is not modelled yet. [#43](https://github.com/uinaf/sanguine/issues/43) models it before it ships.
 
-| Reason for a skip | Meaning |
-|---|---|
-| `changed` | Someone else changed this field later |
-| `in_use` | The run made this object, and someone changed it or put something in it |
-| `deleted` | Someone else deleted the object |
-| `held` | Someone is holding it now |
-| `blocked` | Its old place is gone, or moving it back would make a loop |
+| Reason for a skip | Meaning                                                                 |
+| ----------------- | ----------------------------------------------------------------------- |
+| `changed`         | Someone else changed this field later                                   |
+| `in_use`          | The run made this object, and someone changed it or put something in it |
+| `deleted`         | Someone else deleted the object                                         |
+| `held`            | Someone is holding it now                                               |
+| `blocked`         | Its old place is gone, or moving it back would make a loop              |
 
 **The model that checks undo follows U1 to U9**, with added and removed objects, objects that the run made and someone used, and holds. "Replay the log without the run" is not that model. It is right only for stories with field changes, so it is an extra check there.
 
