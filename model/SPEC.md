@@ -276,6 +276,8 @@ Every answer names its edit by client id and number (T3).
 | `unavailable` | yes |
 | `too_large` | yes |
 
+The host gives one more reason itself: `trapped` (section 11). The core never gives it.
+
 `too_large` comes from the journal and is about the batch. The core finds the other two sizes itself.
 
 A client that hears `number_reused` has learned nothing about the first edit with that number.
@@ -349,6 +351,20 @@ These follow from the sections above. A test can check them without the model.
 
 With `decide` in place of `preview`, step 1 would settle A1 as refused with `object_missing`, and step 3 would only repeat that refusal.
 
+**A trap must not bring back a refused edit.** This one is for the host. `x` does not exist at first.
+
+| Step | What happens | Result |
+|---|---|---|
+| 1 | A1 deletes `x` | A hears refused `object_missing`. A second copy of A1 is still on its way |
+| 2 | B1 creates `x` | B hears saved |
+| 3 | The copy of A1 arrives. It is decided in one group with C1, and C1 traps | The core is lost. A1 and C1 are suspects |
+| 4 | The host closes all connections, claims, reads, and loads a new core | `x` is there. The new core does not know that A1 was refused |
+| 5 | A reconnects with oldest open number 2 | A1 never comes back. `x` stays |
+| 6 | C reconnects and sends C1 again. It is decided alone and traps | The host recovers again. C1 is now a trapping edit |
+| 7 | C sends C1 again | The host finds no entry for it. C hears refused `trapped` and is blocked for a minute |
+
+If the host had decided A1 again in step 4, it would have deleted the object of B.
+
 ## 11. What the host must do
 
 The core trusts the host with these. A core cannot notice when one of them is broken.
@@ -360,7 +376,27 @@ The core trusts the host with these. A core cannot notice when one of them is br
 - Not finding a batch in the log proves nothing (J5). Never send `dropped` because of an empty read.
 - `unavailable` and `too_large` only when every attempt answered `failed`.
 - `fenced` or `conflict`: `forget`, then stop using this core. Tell the clients to reconnect and refuse nothing. To serve again, claim, read the journal and load it into a new core (O1). Its floors and refusals start empty.
-- After a trap: claim first, read the journal, load it into a new core, then decide the same edits again, one for each `decide` (R3). An edit that was stored gets its saved answer from the log.
+
+**After a trap**
+
+A trap loses the core, and with it every refusal and floor. So the host does what a new server does (R3):
+
+1. Remember the edits of the group that trapped: client id, number and digest. These are the suspects. Remember nothing else of the group.
+2. Close every connection. A copy that is still on its way then belongs to an older connection and is ignored (E7).
+3. Claim, read the journal, and load it into a new core. Never decide an edit again from the host's own memory: its client may have heard "refused" already, and E4 is safe only because that client never sends it again.
+4. The clients reconnect and send what is still open (E5, E6). Decide a suspect alone, one for each `decide`. Every other edit goes the normal way. A suspect that gets an answer is no suspect any more.
+
+An edit that traps when it is alone in its `decide` is a **trapping edit**. The host recovers in the same way and does not give this edit to a core again, because every question about it would trap again. When it comes back, the host answers it from the entries that it read after the claim. After a claim no older batch can land, so this look is complete:
+
+| In the log | Answer from the host |
+|---|---|
+| An entry with this client id, number and digest | Saved, with the position of that entry |
+| An entry with this client id and number, and another digest | Refused, `number_reused` |
+| No such entry | Refused, `trapped` |
+
+- After `trapped`, the host takes no edits from this client for a minute (R3). It does not refuse them. The client keeps them and sends them again.
+- The host keeps trapping edits, with their digests, as long as it runs, so the same request gets the same answer (E3). Another digest under that number is refused with `number_reused`.
+- If `load` traps on a stored entry, R4 holds: the canvas opens read-only.
 
 **Clients**
 
