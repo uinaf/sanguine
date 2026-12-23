@@ -1,0 +1,403 @@
+import {
+  type Answer,
+  type ClientMessage,
+  decodeClientMessage,
+  encodeServerMessage,
+  RefusalReason,
+  type ServerMessageKind,
+} from "@sanguine.build/proto/v1";
+import { afterEach, expect, test, vi } from "vite-plus/test";
+
+import {
+  bytesOf,
+  create,
+  created,
+  entry,
+  fieldSet,
+  newCore,
+  plainFields,
+  set,
+} from "../../core/test/words.ts";
+import { newClock, settle } from "../../room/test/harness.ts";
+import {
+  type Client,
+  type Kept,
+  type Listener,
+  openClient,
+  patience,
+  type Tab,
+} from "../src/client.ts";
+
+type Line = {
+  said: Array<ClientMessage>;
+  tell: (kind: ServerMessageKind) => void;
+  tellBytes: (bytes: Uint8Array) => void;
+  cut: () => void;
+  isClosed: boolean;
+};
+
+const clients: Array<Client> = [];
+
+afterEach(() => {
+  for (const client of clients.splice(0)) {
+    client.close();
+  }
+});
+
+function newDevice(kept?: Kept) {
+  const events: Array<string> = [];
+
+  const device = {
+    kept,
+    isFull: false,
+    events,
+    load: async () => device.kept,
+    keep: async (next: Kept) => {
+      if (device.isFull) {
+        throw new Error("the device is full");
+      }
+
+      device.kept = next;
+      events.push(`kept ${next.edits.map(({ edit, state }) => `${edit.number} ${state}`).join()}`);
+    },
+  };
+
+  return device;
+}
+
+async function newTab(device = newDevice()) {
+  const clock = newClock();
+  const lines: Array<Line> = [];
+  const problems: Array<string> = [];
+
+  const connect = (listener: Listener) => {
+    const line: Line = {
+      said: [],
+      isClosed: false,
+      tell: (kind) => {
+        const message = encodeServerMessage({ kind });
+
+        if (!message.ok) {
+          throw new Error(`the test made a wrong message: ${message.refusal.field}`);
+        }
+
+        listener.received(message.bytes);
+      },
+      tellBytes: listener.received,
+      cut: listener.closed,
+    };
+
+    lines.push(line);
+    queueMicrotask(listener.opened);
+
+    return {
+      send: (bytes: Uint8Array) => {
+        const message = decodeClientMessage(bytes);
+
+        if (!message.ok) {
+          throw new Error("the client sent a message that the schema refuses");
+        }
+
+        line.said.push(message.value);
+        device.events.push(
+          message.value.kind.case === "edit"
+            ? `sent ${message.value.kind.value.number}`
+            : `said ${message.value.kind.case}`,
+        );
+      },
+      close: () => {
+        line.isClosed = true;
+      },
+    };
+  };
+
+  const tab: Tab = {
+    ...{ openCore: newCore, device, clock, connect },
+    digest: async (content) =>
+      new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
+    random: () => 0.5,
+    report: ({ message, cause }) => {
+      problems.push(`${message}: ${Error.isError(cause) ? cause.message : ""}`);
+    },
+  };
+
+  const client = await openClient(tab, () => {});
+
+  clients.push(client);
+
+  const line = async (index: number): Promise<Line> => {
+    await vi.waitFor(() => {
+      if ((lines[index]?.said.length ?? 0) === 0) {
+        throw new Error(`the client did not say hello on connection ${index}`);
+      }
+    });
+
+    const found = lines[index];
+
+    if (found === undefined) {
+      throw new Error(`there is no connection ${index}`);
+    }
+
+    return found;
+  };
+
+  return {
+    ...{ client, clock, device, lines, line, problems },
+    shows: () => Object.fromEntries(client.picture().objects.map(plainFields)),
+  };
+}
+
+const welcome = (position = 0, clientId = "A", historyId = "history"): ServerMessageKind => ({
+  case: "welcome",
+  value: { you: { id: "ann" }, clientId, historyId, position },
+});
+
+const answer = (editNumber: number, outcome: Answer["outcome"]): ServerMessageKind => ({
+  case: "answer",
+  value: { clientId: "A", editNumber, outcome },
+});
+
+const refused = (number: number, reason: keyof typeof RefusalReason) =>
+  answer(number, { case: "refused", value: { reason: RefusalReason[reason] } });
+
+const card = bytesOf(entry("S1/s", "ann", [created("card", { x: 0 })]));
+
+const entries = (after: number, ...list: ReadonlyArray<Uint8Array>): ServerMessageKind => ({
+  case: "entries",
+  value: { after, entries: list },
+});
+
+async function liveTab(device = newDevice()) {
+  const tab = await newTab(device);
+  const line = await tab.line(0);
+
+  line.tell(welcome(1));
+  line.tell(entries(0, card));
+  await vi.waitFor(() => {
+    expect(tab.shows()).toEqual({ card: { x: 0 } });
+  });
+
+  return { ...tab, server: line };
+}
+
+function digestIn({ said }: Line): Uint8Array {
+  const sent = said.find(({ kind }) => kind.case === "edit")?.kind;
+
+  if (sent?.case !== "edit") {
+    throw new Error("the client sent no edit");
+  }
+
+  return sent.value.digest;
+}
+
+test("a new client asks for an id, and changes nothing before it has one", async () => {
+  const tab = await newTab();
+
+  await expect(tab.client.change([create("card")])).rejects.toThrow("has not loaded yet");
+
+  const line = await tab.line(0);
+
+  expect(line.said).toEqual([
+    {
+      oldestOpenEdit: 1,
+      kind: { case: "hello", value: { protocol: 1, clientId: "", historyId: "", position: 0 } },
+    },
+  ]);
+  line.tell(welcome());
+  await vi.waitFor(() => {
+    expect(tab.client.picture().connection).toBe("live");
+  });
+  expect(tab.device.kept).toMatchObject({ clientId: "A", historyId: "history", nextNumber: 1 });
+});
+
+test("an edit shows at once, and the device marks it as sent before it is sent", async () => {
+  const { client, device, shows } = await liveTab();
+
+  device.events.length = 0;
+  expect(await client.change([set("card", "x", 64)])).toBe(1);
+  expect(shows()).toEqual({ card: { x: 64 } });
+  expect(client.edit(1)).toEqual({ state: "sent" });
+  expect(device.events).toEqual(["kept 1 open", "kept 1 sent", "sent 1"]);
+});
+
+test("an edit is saved only when the server says so, and stays until its entry loads", async () => {
+  const { client, server, shows } = await liveTab();
+
+  await client.change([set("card", "x", 64)]);
+  server.tell(entries(1, bytesOf(entry("B1/x", "bot", [fieldSet("card", "x", 9, 0, "ann")]))));
+  await settle();
+  expect(client.edit(1)).toEqual({ state: "sent" });
+  expect(shows()).toEqual({ card: { x: 64 } });
+  server.tell(answer(1, { case: "saved", value: { position: 3 } }));
+  await settle();
+  expect(client.edit(1)).toEqual({ state: "saved" });
+  expect(client.picture().open).toEqual([{ number: 1, state: "saved" }]);
+  expect(shows()).toEqual({ card: { x: 64 } });
+
+  const mine = bytesOf({
+    ...entry("A1/x", "ann", [fieldSet("card", "x", 64, 9, "bot")]),
+    digest: digestIn(server),
+  });
+
+  const byBot = bytesOf(entry("B2/x", "bot", [fieldSet("card", "x", 7, 64, "ann")]));
+
+  server.tell(entries(2, mine, byBot));
+  await settle();
+  expect(client.edit(1)).toEqual({ state: "saved", position: 3 });
+  expect(client.picture().open).toEqual([]);
+  expect(shows()).toEqual({ card: { x: 7 } });
+});
+
+test("a refused edit leaves the picture at once, and a reused number says nothing", async () => {
+  const { client, server, shows } = await liveTab();
+
+  await client.change([set("card", "x", 64)]);
+  await client.change([set("card", "y", 1)]);
+  server.tell(refused(1, "unavailable"));
+  await settle();
+  expect(client.edit(1)).toEqual({ state: "refused", reason: RefusalReason.unavailable });
+  expect(shows()).toEqual({ card: { x: 0, y: 1 } });
+  server.tell(refused(2, "numberReused"));
+  await settle();
+  expect(client.edit(2)).toEqual({ state: "unknown" });
+  expect(shows()).toEqual({ card: { x: 0 } });
+});
+
+test("a lost connection sends the same edits again, and names the oldest open one", async () => {
+  const { client, clock, server, line } = await liveTab();
+
+  await client.change([set("card", "x", 64)]);
+  await client.change([set("card", "x", 128)]);
+  server.tell(refused(1, "unavailable"));
+  await settle();
+  server.cut();
+  expect(client.picture().connection).toBe("offline");
+  await client.change([set("card", "y", 1)]);
+  expect(client.edit(3)).toEqual({ state: "open" });
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  expect(again.said).toEqual([
+    {
+      oldestOpenEdit: 2,
+      kind: {
+        case: "hello",
+        value: { protocol: 1, clientId: "A", historyId: "history", position: 1 },
+      },
+    },
+  ]);
+  again.tell(welcome(1));
+  await vi.waitFor(() => {
+    expect(again.said).toHaveLength(3);
+  });
+
+  const second = server.said.filter(({ kind }) => kind.case === "edit")[1];
+
+  expect(again.said[1]?.kind).toEqual(second?.kind);
+  expect(again.said[2]).toMatchObject({ oldestOpenEdit: 2, kind: { value: { number: 3 } } });
+  server.tell(refused(2, "unavailable"));
+  server.cut();
+  await settle();
+  expect(client.edit(2)).toEqual({ state: "sent" });
+  expect(client.picture().connection).toBe("live");
+});
+
+test("a server that does not answer is left, and the edit is never called refused", async () => {
+  const { client, clock, server, line } = await liveTab();
+
+  await client.change([set("card", "x", 64)]);
+  clock.pass(patience.answerMs - 1);
+  await settle();
+  expect(server.isClosed).toBe(false);
+  clock.pass(1);
+  await settle();
+  expect(server.isClosed).toBe(true);
+  expect(client.edit(1)).toEqual({ state: "sent" });
+  clock.pass(patience.longestPauseMs);
+
+  const silent = await line(1);
+
+  clock.pass(patience.answerMs);
+  await settle();
+  expect(silent.isClosed).toBe(true);
+});
+
+test("a page that opens again goes on with the edits that the device kept", async () => {
+  const first = await liveTab();
+
+  await first.client.change([set("card", "x", 64)]);
+  first.client.close();
+
+  const { client, line, shows } = await newTab(newDevice(first.device.kept));
+  const server = await line(0);
+
+  expect(server.said[0]).toMatchObject({ oldestOpenEdit: 1, kind: { value: { clientId: "A" } } });
+  server.tell(welcome(1));
+  server.tell(entries(0, card));
+  await vi.waitFor(() => {
+    expect(shows()).toEqual({ card: { x: 64 } });
+  });
+  expect(server.said[1]?.kind).toEqual(first.server.said[1]?.kind);
+  expect(await client.change([set("card", "x", 128)])).toBe(2);
+});
+
+test.for([
+  ["history", "A", "restored"],
+  ["client id", "Z", "history"],
+])("another %s makes a sent edit unknown, never refused", async ([, clientId, historyId]) => {
+  const { client, clock, server, line, shows } = await liveTab();
+
+  await client.change([set("card", "x", 64)]);
+  server.cut();
+  await client.change([set("card", "x", 128)]);
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  again.tell(welcome(0, clientId, historyId));
+  await vi.waitFor(() => {
+    expect(client.picture().connection).toBe("live");
+  });
+  await settle();
+  expect([client.edit(1), client.edit(2)]).toEqual([{ state: "unknown" }, { state: "not sent" }]);
+  expect(shows()).toEqual({});
+  expect(again.said).toHaveLength(1);
+});
+
+test("a gap or a message that makes no sense starts again from the first entry", async () => {
+  const { client, clock, server, line, problems, shows } = await liveTab();
+
+  await client.change([set("card", "y", 1)]);
+  server.tell(entries(5, card));
+  await settle();
+  expect(problems).toEqual([
+    "the tab starts again from the first entry: the next entries follow 5, and this tab has 1",
+  ]);
+  expect(client.edit(1)).toEqual({ state: "sent" });
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  expect(again.said[0]).toMatchObject({ kind: { value: { historyId: "", position: 0 } } });
+  again.tell(welcome(1));
+  again.tell(entries(0, card));
+  await vi.waitFor(() => {
+    expect(shows()).toEqual({ card: { x: 0, y: 1 } });
+  });
+  again.tellBytes(new Uint8Array([255, 255]));
+  await settle();
+  expect(problems[1]).toContain("cannot be read");
+});
+
+test("an edit that the device cannot keep is not taken", async () => {
+  const { client, device, server, shows } = await liveTab();
+
+  device.isFull = true;
+  await expect(client.change([set("card", "x", 64)])).rejects.toThrow("the device did not keep");
+  expect(shows()).toEqual({ card: { x: 0 } });
+  expect(server.said).toHaveLength(1);
+  device.isFull = false;
+  await client.change([set("card", "x", 128)]);
+  expect(shows()).toEqual({ card: { x: 128 } });
+});

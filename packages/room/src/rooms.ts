@@ -1,0 +1,88 @@
+import { type Host, openRoom, type Peer, type Room, type RoomState, type Seat } from "./room.ts";
+
+export type { Clients, Clock, Host, Peer, Room, RoomState, Seat } from "./room.ts";
+
+export interface Rooms {
+  /** Messages that arrive while the room opens wait for it. */
+  readonly join: (canvas: string, peer: Peer) => Seat;
+  readonly state: (canvas: string) => RoomState | "closed";
+  readonly close: () => void;
+}
+
+/** Opens a room when somebody joins. After a room stepped down, the next one claims again. */
+export function openRooms(host: Host): Rooms {
+  const opening = new Map<string, Promise<Room>>();
+  const open = new Map<string, Room>();
+
+  function roomOf(canvas: string): Promise<Room> {
+    const known = opening.get(canvas);
+
+    if (known !== undefined) {
+      return known;
+    }
+
+    const forget = () => {
+      opening.delete(canvas);
+      open.delete(canvas);
+    };
+
+    const next = openRoom(canvas, host).then((room) => {
+      open.set(canvas, room);
+      void room.ended.then(forget);
+
+      return room;
+    });
+
+    opening.set(canvas, next);
+    next.catch(forget);
+
+    return next;
+  }
+
+  return {
+    state: (canvas) => open.get(canvas)?.state() ?? "closed",
+    close: () => {
+      for (const room of open.values()) {
+        room.stepDown();
+      }
+    },
+    join: (canvas, peer) => {
+      const early: Array<Uint8Array> = [];
+      let seat: Seat | "left" | undefined;
+
+      const enter = async () => {
+        const room = await roomOf(canvas);
+
+        if (seat !== "left") {
+          seat = room.join(peer);
+
+          for (const message of early.splice(0)) {
+            seat.receive(message);
+          }
+        }
+      };
+
+      enter().catch((error: unknown) => {
+        host.report(new Error(`the room "${canvas}" does not open`, { cause: error }));
+        peer.close();
+      });
+
+      return {
+        receive: (message) => {
+          if (seat === undefined) {
+            early.push(message);
+          } else if (seat !== "left") {
+            seat.receive(message);
+          }
+        },
+        leave: () => {
+          if (seat !== undefined && seat !== "left") {
+            seat.leave();
+          }
+
+          seat = "left";
+        },
+      };
+    },
+  };
+}

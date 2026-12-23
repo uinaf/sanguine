@@ -1,0 +1,17 @@
+{
+  "name": "@sanguine.build/client",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/client.ts"
+  },
+  "dependencies": {
+    "@sanguine.build/core": "workspace:*",
+    "@sanguine.build/proto": "workspace:*"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  }
+}

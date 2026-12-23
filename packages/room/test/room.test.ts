@@ -1,0 +1,336 @@
+import { CoreTrapped } from "@sanguine.build/core";
+import type { Answer } from "@sanguine.build/journal";
+import { afterEach, expect, test } from "vite-plus/test";
+
+import { create, edit, newCore, remove, set } from "../../core/test/words.ts";
+import { patience } from "../src/commit.ts";
+import type { Host } from "../src/rooms.ts";
+import { joined, newTab, newWorld, settle, until, type World } from "./harness.ts";
+
+const worlds: Array<World> = [];
+
+afterEach(() => {
+  for (const world of worlds.splice(0)) {
+    world.close();
+  }
+});
+
+function world(changed?: Partial<Host>): World {
+  const next = newWorld(changed);
+
+  worlds.push(next);
+
+  return next;
+}
+
+const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
+const move = edit("B1/x", "bot", [set("card", "x", 64)]);
+const failed: Answer = { tag: "failed", reason: "unavailable" };
+
+test("a new client gets an id that is stored first, and everyone hears a saved edit", async () => {
+  const here = world();
+  const stranger = newTab(here);
+
+  stranger.say({ case: "hello", value: { protocol: 1, clientId: "", historyId: "", position: 0 } });
+  await until(stranger.heard, "welcome ann as id-1 at 0");
+  expect(here.clients).toEqual(new Set(["id-1"]));
+
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await until(ann.heard, "A1 saved");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
+  expect(stranger.heard).toEqual(["welcome ann as id-1 at 0", "entry 1 is A1"]);
+});
+
+test("a client id that the server never gave out is not used", async () => {
+  const here = world();
+  const tab = newTab(here);
+
+  tab.say({ case: "hello", value: { protocol: 1, clientId: "Z", historyId: "", position: 0 } });
+  await until(tab.heard, "welcome ann as id-1 at 0");
+});
+
+test("nobody hears anything before the batch is stored", async () => {
+  const here = world();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.edit(card);
+  await settle();
+  expect(here.rooms.state("canvas")).toBe("waiting");
+  expect([ann.heard, bot.heard]).toEqual([["welcome ann as A at 0"], ["welcome bot as B at 0"]]);
+
+  const late = await joined(here, "C");
+
+  expect(late.heard).toEqual(["welcome ann as C at 0"]);
+  stored.resolve(undefined);
+  await until(ann.heard, "A1 saved");
+  expect(here.rooms.state("canvas")).toBe("serving");
+  expect(bot.heard).toEqual(["welcome bot as B at 0", "entry 1 is A1"]);
+  expect(late.heard).toEqual(["welcome ann as C at 0", "entry 1 is A1"]);
+});
+
+test("edits that arrive while a batch is open go together into the next one", async () => {
+  const here = world();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.edit(card);
+  await settle();
+  bot.edit(move);
+  ann.edit(edit("A2/x", "ann", [remove("none")]));
+  bot.edit(edit("B2/x", "bot", [set("card", "x", 128)]));
+  await settle();
+  expect(here.batches).toHaveLength(1);
+  stored.resolve(undefined);
+  await until(bot.heard, "B2 saved");
+  expect(here.batches.map(({ expectedHead, entries }) => [expectedHead, entries.length])).toEqual([
+    [0, 1],
+    [1, 2],
+  ]);
+  expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(2);
+  expect(ann.heard).toContain("A2 refused objectMissing");
+});
+
+test("a lost answer is unknown: the same batch goes again and is saved once", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+  let isLost = true;
+
+  here.answer(async (batch, really) => {
+    const answer = await really(batch);
+
+    if (isLost) {
+      isLost = false;
+
+      return new Promise(() => {});
+    }
+
+    return answer;
+  });
+  ann.edit(card);
+  await settle();
+  here.clock.pass(patience.answerMs - 1);
+  await settle();
+  expect(here.rooms.state("canvas")).toBe("waiting");
+  here.clock.pass(1);
+  await settle();
+  expect(here.rooms.state("canvas")).toBe("unsure");
+  expect(ann.heard).toEqual(["welcome ann as A at 0"]);
+  here.clock.pass(patience.betweenMs);
+  await until(ann.heard, "A1 saved");
+  expect(here.batches).toHaveLength(2);
+  expect(here.batches[1]).toEqual(here.batches[0]);
+  expect(await here.journal.read("canvas", "history", 0)).toMatchObject({ entries: { length: 1 } });
+});
+
+test("after one unknown, no number of failed answers refuses the edit", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+  let calls = 0;
+
+  here.answer(async (batch, really) => {
+    calls += 1;
+
+    if (calls === 2) {
+      throw new Error("the connection was cut");
+    }
+
+    return calls < 40 ? failed : really(batch);
+  });
+  ann.edit(card);
+
+  for (let round = 0; round < 40; round += 1) {
+    await settle();
+    here.clock.pass(patience.longestBetweenMs);
+  }
+
+  await until(ann.heard, "A1 saved");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
+  expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(1);
+});
+
+test("an edit is refused only when every attempt failed, and hears the same again", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+
+  here.answer(async () => failed);
+  ann.edit(card);
+
+  for (let attempt = 1; attempt < patience.attempts; attempt += 1) {
+    await settle();
+    expect(here.batches).toHaveLength(attempt);
+    expect(ann.heard).toHaveLength(1);
+    here.clock.pass(patience.longestBetweenMs);
+  }
+
+  await until(ann.heard, "A1 refused unavailable");
+  expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(1);
+  here.answer((batch, really) => really(batch));
+  ann.edit(card);
+  ann.edit(edit("A2/x", "ann", [create("card")]));
+  await until(ann.heard, "A2 saved");
+  expect(ann.heard.slice(1)).toEqual([
+    "A1 refused unavailable",
+    "A1 refused unavailable",
+    "entry 1 is A2",
+    "A2 saved",
+  ]);
+});
+
+test("a group that is too large is decided again, one edit at a time", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+  const first = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    if (batch.expectedHead === 0) {
+      await first.promise;
+
+      return really(batch);
+    }
+
+    const size = batch.entries.reduce((sum, { length }) => sum + length, 0);
+
+    return size > 1000 ? { tag: "failed", reason: "too_large" } : really(batch);
+  });
+  ann.edit(card);
+  await settle();
+  ann.edit(edit("A2/x", "ann", [set("card", "t", "t".repeat(600))]));
+  ann.edit(edit("A3/x", "ann", [set("card", "u", "u".repeat(2000))]));
+  ann.edit(edit("A4/x", "ann", [set("card", "v", "v".repeat(600))]));
+  first.resolve(undefined);
+
+  for (let round = 0; round < 2 * patience.attempts; round += 1) {
+    await settle();
+    here.clock.pass(patience.longestBetweenMs);
+  }
+
+  await until(ann.heard, "A4 saved");
+  expect(ann.heard.filter((line) => line.startsWith("A"))).toEqual([
+    "A1 saved",
+    "A2 saved",
+    "A3 refused tooLarge",
+    "A4 saved",
+  ]);
+  expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(5);
+});
+
+test("a room that lost its claim refuses nothing, and the next one knows what was stored", async () => {
+  const here = world();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+
+  here.answer(async (batch, really) => {
+    await really(batch);
+    await here.journal.claim("canvas");
+
+    return really(batch);
+  });
+  ann.edit(card);
+  await until(ann.heard, "reconnect");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "reconnect"]);
+  expect(bot.heard).toEqual(["welcome bot as B at 0", "reconnect"]);
+  expect([ann.isClosed(), bot.isClosed()]).toEqual([true, true]);
+  here.answer((batch, really) => really(batch));
+
+  const again = await joined(here, "A");
+
+  again.edit(card);
+  await until(again.heard, "A1 saved");
+  expect(again.heard).toEqual(["welcome ann as A at 1", "entry 1 is A1", "A1 saved"]);
+  expect(here.batches).toHaveLength(1);
+});
+
+test("a core that traps loses no saved edit, and nobody hears refused", async () => {
+  let traps = 1;
+
+  const here = world({
+    openCore: async () => {
+      const core = await newCore();
+
+      return {
+        step: (input) => {
+          const output = core.step(input);
+
+          if (output.length > 200 && traps > 0) {
+            traps -= 1;
+            throw new CoreTrapped("planted");
+          }
+
+          return output;
+        },
+      };
+    },
+  });
+
+  const ann = await joined(here, "A");
+  const long = edit("A2/x", "ann", [set("card", "t", "t".repeat(200))]);
+
+  ann.edit(card);
+  await until(ann.heard, "A1 saved");
+  ann.edit(long);
+  await until(ann.heard, "reconnect");
+  expect(here.problems.map(({ message }) => message)).toEqual(['the room "canvas" stopped']);
+
+  const again = await joined(here, "A", { position: 1 });
+
+  again.edit(card);
+  again.edit(long);
+  await until(again.heard, "A2 saved");
+  expect(again.heard).toEqual(["welcome ann as A at 1", "A1 saved", "entry 2 is A2", "A2 saved"]);
+});
+
+test("the newest connection of a client counts, and the older one is closed", async () => {
+  const here = world();
+  const older = await joined(here, "A");
+  const newer = await joined(here, "A");
+
+  expect(older.isClosed()).toBe(true);
+  older.edit(card);
+  await settle();
+  expect(here.batches).toHaveLength(0);
+  newer.edit(card);
+  await until(newer.heard, "A1 saved");
+  expect(older.heard).toEqual(["welcome ann as A at 0"]);
+});
+
+test("a message that a client may not send closes its connection and changes nothing", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+
+  const wrong = [
+    await joined(here, "B"),
+    await joined(here, "C"),
+    newTab(here),
+    newTab(here),
+    newTab(here),
+  ];
+
+  const [impostor, garbage, early, ahead, newer] = wrong;
+
+  impostor?.edit(card);
+  garbage?.sayBytes(new Uint8Array([255, 255]));
+  early?.edit(card);
+  ahead?.say({
+    case: "hello",
+    value: { protocol: 1, clientId: "A", historyId: "history", position: 9 },
+  });
+  newer?.say({ case: "hello", value: { protocol: 2, clientId: "", historyId: "", position: 0 } });
+  await settle();
+  expect(wrong.map((tab) => tab.isClosed())).toEqual([true, true, true, true, true]);
+  expect(here.batches).toHaveLength(0);
+  expect(ann.isClosed()).toBe(false);
+  ann.edit(card);
+  await until(ann.heard, "A1 saved");
+});
