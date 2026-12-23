@@ -50,6 +50,7 @@ const fieldTypeName = (field: Field): string =>
 
 const interfaceOf = (message: Message): string => {
   const slots = slotsOf(message);
+
   const lines = slots.map((slot) => {
     if (slot.kind === "oneof") {
       const { name, comment } = slot.oneof;
@@ -62,8 +63,11 @@ const interfaceOf = (message: Message): string => {
 
     return `${docs(field.comment, "  ")}  readonly ${camel(field.name)}${optional ? "?" : ""}: ${fieldTypeName(field)}${optional ? " | undefined" : ""};`;
   });
+
   const unions = slots.flatMap((slot) => {
-    if (slot.kind === "field") return [];
+    if (slot.kind === "field") {
+      return [];
+    }
 
     const members = slot.members.map(
       (member) =>
@@ -135,7 +139,9 @@ const declare = (message: Message, slot: Slot): string => {
   const { field } = slot;
   const name = camel(field.name);
 
-  if (field.maxCount !== undefined) return `  const ${name}: ${typeName(field.type)}[] = [];`;
+  if (field.maxCount !== undefined) {
+    return `  const ${name}: ${typeName(field.type)}[] = [];`;
+  }
 
   const type = typeName(field.type);
 
@@ -155,7 +161,9 @@ const readCase = (schema: Schema, message: Message, field: Field): string => {
     field.oneof === undefined
       ? [field]
       : message.fields.filter(({ oneof }) => oneof === field.oneof);
+
   const once = `        seen = reader.once(seen, ${maskOf(group)}, ${maskOf([field])}, start);`;
+
   const assign =
     field.oneof === undefined
       ? `        ${name} = ${value};`
@@ -170,14 +178,17 @@ const readerOf = (schema: Schema, message: Message): string => {
   const must = message.fields.filter(mustAppear);
   const scalars = must.filter(({ type }) => type.kind !== "message");
   const mask = maskOf(scalars);
+
   const names = slots.map((slot) =>
     camel(slot.kind === "oneof" ? slot.oneof.name : slot.field.name),
   );
+
   const counted = message.fields.flatMap(({ name, countsFrom }) =>
     countsFrom === undefined
       ? []
       : [`  reader.counted(${camel(countsFrom)}, ${camel(name)}.length, end);`],
   );
+
   const checks = [
     ...counted,
     ...(scalars.length > 0
@@ -277,6 +288,7 @@ const isPresent = ({ type }: Field, value: string): string | undefined => {
 const writeSlot = (schema: Schema, message: Message, slot: Slot): string => {
   if (slot.kind === "oneof") {
     const name = `value.${camel(slot.oneof.name)}`;
+
     const cases = slot.members.map((member) =>
       [
         `    case "${camel(member.name)}": {`,
@@ -340,6 +352,7 @@ const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string
   const prefix = onlyKinds ? "hasUnknownKind" : "hasUnknown";
   const left = apartIn(schema, message);
   const apart = left.length === 0 ? "" : ` It does not look into ${left.join(" or ")}.`;
+
   const tests = slotsOf(message).flatMap((slot) => {
     if (slot.kind === "oneof") {
       const name = `value.${camel(slot.oneof.name)}`;
@@ -347,7 +360,9 @@ const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string
       return [
         `${name}.case === "unknown"`,
         ...slot.members.flatMap(({ name: member, type }) => {
-          if (!hidesUnknown(schema, type, onlyKinds)) return [];
+          if (!hidesUnknown(schema, type, onlyKinds)) {
+            return [];
+          }
 
           const test =
             type.kind === "enum"
@@ -362,15 +377,23 @@ const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string
     const { field } = slot;
     const name = `value.${camel(field.name)}`;
 
-    if (!hidesUnknown(schema, field.type, onlyKinds)) return [];
-    if (field.type.kind === "enum") return [`!isKnown${field.type.name}(${name})`];
+    if (!hidesUnknown(schema, field.type, onlyKinds)) {
+      return [];
+    }
+
+    if (field.type.kind === "enum") {
+      return [`!isKnown${field.type.name}(${name})`];
+    }
 
     const test = `${prefix}${typeName(field.type)}`;
 
-    if (field.maxCount !== undefined) return [`${name}.some(${test})`];
+    if (field.maxCount !== undefined) {
+      return [`${name}.some(${test})`];
+    }
 
     return [isOptional(field) ? `(${name} !== undefined && ${test}(${name}))` : `${test}(${name})`];
   });
+
   const all = onlyKinds
     ? tests
     : ["(value.unknown !== undefined && value.unknown.length > 0)", ...tests];

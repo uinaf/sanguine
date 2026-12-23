@@ -1,9 +1,30 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { test } from "node:test";
-import * as v1 from "../../../proto/gen/v1.ts";
+import { test } from "vite-plus/test";
+import {
+  type CoreInputKind,
+  type CoreOutputKind,
+  decodeClientMessage,
+  decodeCoreInput,
+  decodeCoreOutput,
+  type Decoded,
+  decodeEdit,
+  decodeEditContent,
+  decodeEntry,
+  decodeServerMessage,
+  encodeClientMessage,
+  encodeCoreInput,
+  encodeCoreOutput,
+  type Encoded,
+  encodeEdit,
+  encodeEditContent,
+  encodeEntry,
+  encodeServerMessage,
+  type WriteRefusal,
+} from "../../../proto/gen/v1.ts";
 import { readSchema } from "../src/model.ts";
+import { refusalOf } from "./values.ts";
 
 const schema = readSchema(
   readFileSync(resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"), "utf8"),
@@ -11,7 +32,6 @@ const schema = readSchema(
 
 const PAD_HEAD = 7;
 
-/** A field that the schema does not have, of exactly this many bytes. */
 const pad = (size: number): Uint8Array => {
   assert.ok(size >= PAD_HEAD);
   const out = new Uint8Array(size);
@@ -35,13 +55,13 @@ interface Limited {
   readonly message: string;
   readonly within: string;
   readonly limit: number;
-  readonly write: (unknown: Uint8Array | undefined) => v1.Encoded;
-  readonly read: (data: Uint8Array) => v1.Decoded<unknown>;
-  readonly tooLong: v1.WriteRefusal;
+  readonly write: (unknown: Uint8Array | undefined) => Encoded;
+  readonly read: (data: Uint8Array) => Decoded<unknown>;
+  readonly tooLong: WriteRefusal;
 }
 
-const input = (kind: v1.CoreInputKind): v1.Encoded => v1.encodeCoreInput({ kind });
-const output = (kind: v1.CoreOutputKind): v1.Encoded => v1.encodeCoreOutput({ kind });
+const input = (kind: CoreInputKind): Encoded => encodeCoreInput({ kind });
+const output = (kind: CoreOutputKind): Encoded => encodeCoreOutput({ kind });
 
 const root = (
   message: string,
@@ -57,38 +77,38 @@ const root = (
   tooLong: { reason: "message_too_large", field: message },
 });
 
-const limited: readonly Limited[] = [
-  root("Edit", 1_048_576, (unknown) => v1.encodeEdit({ ...edit, unknown }), v1.decodeEdit),
+const limited: ReadonlyArray<Limited> = [
+  root("Edit", 1_048_576, (unknown) => encodeEdit({ ...edit, unknown }), decodeEdit),
   root(
     "EditContent",
     1_048_576,
-    (unknown) => v1.encodeEditContent({ changes: [], unknown }),
-    v1.decodeEditContent,
+    (unknown) => encodeEditContent({ changes: [], unknown }),
+    decodeEditContent,
   ),
-  root("Entry", 8_388_608, (unknown) => v1.encodeEntry({ ...entry, unknown }), v1.decodeEntry),
+  root("Entry", 8_388_608, (unknown) => encodeEntry({ ...entry, unknown }), decodeEntry),
   root(
     "CoreInput",
     33_555_456,
-    (unknown) => v1.encodeCoreInput({ kind: { case: "unknown" }, unknown }),
-    v1.decodeCoreInput,
+    (unknown) => encodeCoreInput({ kind: { case: "unknown" }, unknown }),
+    decodeCoreInput,
   ),
   root(
     "CoreOutput",
     301_989_888,
-    (unknown) => v1.encodeCoreOutput({ kind: { case: "unknown" }, unknown }),
-    v1.decodeCoreOutput,
+    (unknown) => encodeCoreOutput({ kind: { case: "unknown" }, unknown }),
+    decodeCoreOutput,
   ),
   root(
     "ClientMessage",
     1_052_672,
-    (unknown) => v1.encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "unknown" }, unknown }),
-    v1.decodeClientMessage,
+    (unknown) => encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "unknown" }, unknown }),
+    decodeClientMessage,
   ),
   root(
     "ServerMessage",
     16_777_216,
-    (unknown) => v1.encodeServerMessage({ kind: { case: "unknown" }, unknown }),
-    v1.decodeServerMessage,
+    (unknown) => encodeServerMessage({ kind: { case: "unknown" }, unknown }),
+    decodeServerMessage,
   ),
   {
     message: "Edit",
@@ -99,7 +119,7 @@ const limited: readonly Limited[] = [
         case: "decide",
         value: { proposals: [{ author, oldestOpenEdit: 1, edit: { ...edit, unknown } }] },
       }),
-    read: v1.decodeCoreInput,
+    read: decodeCoreInput,
     tooLong: { reason: "too_long", field: "Proposal.edit" },
   },
   {
@@ -107,11 +127,11 @@ const limited: readonly Limited[] = [
     within: "ClientMessage",
     limit: 1_048_576,
     write: (unknown) =>
-      v1.encodeClientMessage({
+      encodeClientMessage({
         oldestOpenEdit: 1,
         kind: { case: "edit", value: { ...edit, unknown } },
       }),
-    read: v1.decodeClientMessage,
+    read: decodeClientMessage,
     tooLong: { reason: "too_long", field: "ClientMessage.edit" },
   },
   {
@@ -119,7 +139,7 @@ const limited: readonly Limited[] = [
     within: "CoreInput",
     limit: 33_554_432,
     write: (unknown) => input({ case: "preview", value: { proposals: [], unknown } }),
-    read: v1.decodeCoreInput,
+    read: decodeCoreInput,
     tooLong: { reason: "too_long", field: "CoreInput.preview" },
   },
   {
@@ -131,7 +151,7 @@ const limited: readonly Limited[] = [
         case: "view",
         value: { head: 0, objects: [], deletedIds: [], clients: [], more: false, unknown },
       }),
-    read: v1.decodeCoreOutput,
+    read: decodeCoreOutput,
     tooLong: { reason: "too_long", field: "CoreOutput.view" },
   },
   {
@@ -139,7 +159,7 @@ const limited: readonly Limited[] = [
     within: "CoreOutput",
     limit: 4_194_304,
     write: (unknown) => output({ case: "shown", value: { objects: [], more: false, unknown } }),
-    read: v1.decodeCoreOutput,
+    read: decodeCoreOutput,
     tooLong: { reason: "too_long", field: "CoreOutput.shown" },
   },
 ];
@@ -151,11 +171,9 @@ const oneMore = (data: Uint8Array): Uint8Array => {
   return out;
 };
 
-/** The same message, but the nested one says that it has one byte more. */
 const longer = (data: Uint8Array, limit: number): Uint8Array => {
-  const digits = (value: number): Buffer =>
-    Buffer.from([(value % 128) + 128, (Math.floor(value / 128) % 128) + 128]);
-  const at = Buffer.from(data.buffer, data.byteOffset, 64).indexOf(digits(limit));
+  const digits = Buffer.from([(limit % 128) + 128, (Math.floor(limit / 128) % 128) + 128]);
+  const at = Buffer.from(data.buffer, data.byteOffset, 64).indexOf(digits);
   assert.ok(at > 0);
   const out = data.slice();
   out[at] = 129;
@@ -163,7 +181,6 @@ const longer = (data: Uint8Array, limit: number): Uint8Array => {
   return out;
 };
 
-/** Encoded size of the smallest message of each kind, without padding. */
 const emptySize = new Map([
   ["Edit", 39],
   ["Entry", 46],
@@ -183,6 +200,7 @@ test("every place where a message has its own limit is in this test", () => {
             .map((outer) => `${name} in ${outer.name}`),
         ],
   );
+
   assert.deepEqual(
     limited.map(({ message, within }) => `${message} in ${within}`).toSorted(),
     places.toSorted(),
@@ -198,7 +216,7 @@ for (const { message, within, limit, write, read, tooLong } of limited) {
     const back = read(full.bytes);
     assert.ok(back.ok, back.ok ? "" : `${back.refusal.reason} at ${back.refusal.at}`);
 
-    assert.deepEqual(write(pad(room + 1)), { ok: false, refusal: tooLong });
+    assert.deepEqual(refusalOf(write(pad(room + 1))), tooLong);
 
     const refused = read(within === "itself" ? oneMore(full.bytes) : longer(full.bytes, limit));
     assert.ok(!refused.ok);
@@ -206,32 +224,29 @@ for (const { message, within, limit, write, read, tooLong } of limited) {
   });
 }
 
-const largeItems: readonly (readonly [
-  string,
-  number,
-  (item: Uint8Array) => v1.Encoded,
-  Limited["read"],
-])[] = [
+const largeItems: ReadonlyArray<
+  readonly [string, number, (item: Uint8Array) => Encoded, Limited["read"]]
+> = [
   [
     "an entry to load",
     8_388_608,
     (item) => input({ case: "load", value: { after: 0, entries: [item] } }),
-    v1.decodeCoreInput,
+    decodeCoreInput,
   ],
   [
     "an entry to store",
     8_388_608,
     (item) => output({ case: "toStore", value: { expectedHead: 0, entries: [item] } }),
-    v1.decodeCoreOutput,
+    decodeCoreOutput,
   ],
   [
     "compressed bytes, with the message around them",
     16_777_216 - 15,
     (deflate) =>
-      v1.encodeServerMessage({
+      encodeServerMessage({
         kind: { case: "compressed", value: { size: 16_777_216, deflate } },
       }),
-    v1.decodeServerMessage,
+    decodeServerMessage,
   ],
 ];
 

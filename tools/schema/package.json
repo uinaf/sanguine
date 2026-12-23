@@ -6,13 +6,13 @@
   "type": "module",
   "scripts": {
     "generate": "node src/main.ts generate",
-    "check": "node src/main.ts check",
-    "test": "node --test test/*.test.ts",
-    "types": "tsc --noEmit"
+    "verify": "node src/main.ts check"
+  },
+  "dependencies": {
+    "protobufjs": "catalog:",
+    "valibot": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "26.1.0",
-    "protobufjs": "8.8.1",
-    "typescript": "7.1.2"
+    "vite-plus": "catalog:"
   }
 }
