@@ -15,7 +15,7 @@ export interface Root {
   readonly encode: (value: unknown) => v1.Encoded;
 }
 
-const rootOf = <T>(
+const codecOf = <T>(
   decode: (data: Uint8Array) => v1.Decoded<T>,
   encode: (value: T) => v1.Encoded,
   hasUnknown: (value: T) => boolean,
@@ -39,20 +39,20 @@ const rootOf = <T>(
 });
 
 export const roots: ReadonlyMap<string, Root> = new Map([
-  ["Edit", rootOf(v1.decodeEdit, v1.encodeEdit, v1.hasUnknownEdit, v1.hasUnknownKindEdit)],
+  ["Edit", codecOf(v1.decodeEdit, v1.encodeEdit, v1.hasUnknownEdit, v1.hasUnknownKindEdit)],
   [
     "EditContent",
-    rootOf(
+    codecOf(
       v1.decodeEditContent,
       v1.encodeEditContent,
       v1.hasUnknownEditContent,
       v1.hasUnknownKindEditContent,
     ),
   ],
-  ["Entry", rootOf(v1.decodeEntry, v1.encodeEntry, v1.hasUnknownEntry, v1.hasUnknownKindEntry)],
+  ["Entry", codecOf(v1.decodeEntry, v1.encodeEntry, v1.hasUnknownEntry, v1.hasUnknownKindEntry)],
   [
     "CoreInput",
-    rootOf(
+    codecOf(
       v1.decodeCoreInput,
       v1.encodeCoreInput,
       v1.hasUnknownCoreInput,
@@ -61,7 +61,7 @@ export const roots: ReadonlyMap<string, Root> = new Map([
   ],
   [
     "CoreOutput",
-    rootOf(
+    codecOf(
       v1.decodeCoreOutput,
       v1.encodeCoreOutput,
       v1.hasUnknownCoreOutput,
@@ -70,7 +70,7 @@ export const roots: ReadonlyMap<string, Root> = new Map([
   ],
   [
     "ClientMessage",
-    rootOf(
+    codecOf(
       v1.decodeClientMessage,
       v1.encodeClientMessage,
       v1.hasUnknownClientMessage,
@@ -79,7 +79,7 @@ export const roots: ReadonlyMap<string, Root> = new Map([
   ],
   [
     "ServerMessage",
-    rootOf(
+    codecOf(
       v1.decodeServerMessage,
       v1.encodeServerMessage,
       v1.hasUnknownServerMessage,
@@ -87,3 +87,10 @@ export const roots: ReadonlyMap<string, Root> = new Map([
     ),
   ],
 ]);
+
+export const rootOf = (name: string): Root => {
+  const root = roots.get(name);
+  if (root === undefined) throw new Error(`no root ${name}`);
+
+  return root;
+};

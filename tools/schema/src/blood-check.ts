@@ -84,10 +84,12 @@ const recode = (schema: Schema, version: string, message: Message): string => {
   const name = `schema.${version}.${message.name}`;
 
   return [
-    `priv fn recode_${snake(message.name)}(data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.ReadRefused, schema.wire.WriteRefused } {`,
+    `priv fn recode_${snake(message.name)}(mode: u32, data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.ReadRefused, schema.wire.WriteRefused } {`,
     `    let message = ${name}.decode(data)?`,
+    "    if mode == 0 { return put_value(mut out, []) }",
     "    let encoded = message.encode()?",
     "    put_value(mut out, encoded)",
+    "    if mode == 1 { return }",
     '    out.push_str(if message.has_unknown() { "u" } else { "-" })',
     hidesUnknownKind(schema, message)
       ? '    out.push_str(if message.has_unknown_kind() { "k" } else { "-" })'
@@ -216,11 +218,11 @@ export const bloodCheck = (schema: Schema, source: string, version: string): str
     ...roots.map((message) => recode(schema, version, message)),
     ...roots.map(encode),
     "/// Roots have the numbers of their order in the schema.",
-    "pub fn recode(root: u32, data: [u8], mut out: std.bytes.Bytes) {",
+    "pub fn recode(root: u32, mode: u32, data: [u8], mut out: std.bytes.Bytes) {",
     "    try {",
     "        match root {",
     ...roots.map(
-      ({ name }, index) => `            ${index} => recode_${snake(name)}(data, mut out)?,`,
+      ({ name }, index) => `            ${index} => recode_${snake(name)}(mode, data, mut out)?,`,
     ),
     "            _ => (),",
     "        }",

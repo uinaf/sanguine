@@ -18,5 +18,5 @@
     "isolatedModules": true,
     "noEmit": true
   },
-  "include": ["src", "test", "../../proto/ts", "../../proto/gen"]
+  "include": ["src", "test", "bench", "../../proto/ts", "../../proto/gen"]
 }

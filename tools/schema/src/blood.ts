@@ -230,7 +230,8 @@ const readerOf = (schema: Schema, message: Message): string => {
     ),
     ...(scalars.length > 0 ? [`    schema.wire.all_seen(seen, ${maskOf(scalars)}, end)?`] : []),
     ...required.map(
-      ({ name }) => `    let .Some(${local(name)}) = move ${local(name)} else { fail schema.wire.missing(end) }`,
+      ({ name }) =>
+        `    let .Some(${local(name)}) = move ${local(name)} else { fail schema.wire.missing(end) }`,
     ),
     `    ${message.name} { ${[...names, "unknown"].map((name) => `${name}: move ${local(name)}`).join(", ")} }`,
     "}\n",
@@ -252,11 +253,7 @@ const childOf = (
     `let before${suffix} = w.used()`,
     ...(max === undefined
       ? [write]
-      : [
-          `let outer${suffix} = w.narrow(${max}, ${where})`,
-          write,
-          `w.widen(move outer${suffix})`,
-        ]),
+      : [`let outer${suffix} = w.narrow(${max}, ${where})`, write, `w.widen(move outer${suffix})`]),
     `w.message(${key}, before${suffix})?`,
   ];
 };
@@ -352,11 +349,7 @@ const writeSlot = (schema: Schema, message: Message, slot: Slot): string[] => {
   }
 
   if (isOptional(field)) {
-    return block(
-      `if ${name} is .Some(value)`,
-      writeValue(schema, message, field, "value"),
-      "    ",
-    );
+    return block(`if ${name} is .Some(value)`, writeValue(schema, message, field, "value"), "    ");
   }
 
   const present = isPresent(field, name);
@@ -409,11 +402,19 @@ const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string
 
     if (!hidesUnknown(schema, field.type, onlyKinds)) return [];
     if (field.maxCount !== undefined) {
-      return [`    for item in m.${field.name} {`, `        if item.${name}() { return true }`, "    }"];
+      return [
+        `    for item in m.${field.name} {`,
+        `        if item.${name}() { return true }`,
+        "    }",
+      ];
     }
     if (field.type.kind === "enum") return [`    if m.${field.name} is .Other(_) { return true }`];
     if (isOptional(field)) {
-      return [`    if m.${field.name} is .Some(value) {`, `        if value.${name}() { return true }`, "    }"];
+      return [
+        `    if m.${field.name} is .Some(value) {`,
+        `        if value.${name}() { return true }`,
+        "    }",
+      ];
     }
 
     return [`    if m.${field.name}.${name}() { return true }`];
@@ -443,7 +444,8 @@ const rootOf = ({ name, root }: Message): string =>
 
 pub fn ${name}.decode(data: [u8]) -> ${name} fails { schema.wire.ReadRefused } {
     let r = schema.wire.Reader.start(data, ${root.maxBytes})?
-    read_${snake(name)}(data, mut r, data.len())?
+    let end = data.len()
+    read_${snake(name)}(data, mut r, end)?
 }
 `;
 

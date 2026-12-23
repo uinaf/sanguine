@@ -12,7 +12,10 @@ const spoiled = (type: FieldType, random: Random): readonly unknown[] => {
     case "unsigned": {
       const widest = type.bits === 32 ? 2 ** 32 - 1 : 2 ** 53;
 
-      return [...(type.min > 0 ? [type.min - 1] : []), ...(type.max < widest ? [type.max + 1] : [])];
+      return [
+        ...(type.min > 0 ? [type.min - 1] : []),
+        ...(type.max < widest ? [type.max + 1] : []),
+      ];
     }
     case "signed":
       return [2 ** 53, -(2 ** 53)];

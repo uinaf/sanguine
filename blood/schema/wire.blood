@@ -238,7 +238,9 @@ pub fn Writer.new(max_bytes: u64, name: str) -> Writer {
 pub fn Writer.used(w: Writer) -> u64 { w.data.len() - w.at }
 
 pub fn Writer.finish(w: Writer) -> Vec<u8> {
-    w.data.view_range(w.at, w.data.len()).to_vec()
+    let start = w.at
+    let end = w.data.len()
+    w.data.view_range(start, end).to_vec()
 }
 
 /// Gives the next part a smaller budget. Hand the answer to `widen` afterwards.
@@ -256,13 +258,14 @@ pub fn Writer.widen(mut w: Writer, move outer: Option<Budget>) {
 @cold
 priv fn Writer.grow(mut w: Writer, size: u64) {
     let length = w.data.len()
-    let used = length - w.at
+    let start = w.at
+    let used = length - start
     let wanted = used + size
     let double = length * 2
     let capped = if double < w.budget.end { double } else { w.budget.end }
     let next = if capped > wanted { capped } else { wanted }
     let grown = std.bytes.Bytes.zeroed(next)
-    grown.copy_from_slice(next - used, w.data.view_of(), w.at, used)
+    grown.copy_from_slice(next - used, w.data.view_of(), start, used)
     w.data = move grown
     w.at = next - used
 }
@@ -365,4 +368,34 @@ pub fn Writer.unknown(mut w: Writer, value: [u8], known: u32, field: str) fails 
     }
     let at = w.back(size)?
     w.data.copy_from_slice(at, value, 0, size)
+}
+
+priv fn fill(mut w: Writer, count: u64) fails { WriteRefused } {
+    let part = std.bytes.Bytes.zeroed(200)
+    for _ in 0..count { w.bytes(10, part.view_of(), 0, 200, "Test.part")? }
+}
+
+test "the buffer of a writer never passes its limit" {
+    let w = Writer.new(1_000, "Test")
+    let refused = try { fill(mut w, 4)?; false } catch { WriteRefused { .. } => true }
+    assert !refused
+    assert w.used() == 812
+    let too_much = try { fill(mut w, 1)?; false } catch {
+        WriteRefused { reason, field } => reason == .MessageTooLarge && field == "Test"
+    }
+    assert too_much
+    assert w.data.len() <= 1_000
+}
+
+test "a nested message has the smaller of two limits" {
+    let w = Writer.new(1_000, "Test")
+    let outer = w.narrow(500, "Test.inner")
+    let refused = try { fill(mut w, 3)?; "" } catch { WriteRefused { field, .. } => field.clone() }
+    assert refused == "Test.inner"
+    assert w.data.len() <= 500
+    w.widen(move outer)
+    let after = try { fill(mut w, 2)?; "" } catch { WriteRefused { field, .. } => field.clone() }
+    assert after == ""
+    let wider = w.narrow(5_000, "Test.inner")
+    assert wider is .None
 }

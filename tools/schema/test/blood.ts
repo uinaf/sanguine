@@ -69,7 +69,11 @@ const answerOf = (reply: Uint8Array): Answer => {
 };
 
 export interface Blood {
+  /** Reads a message, writes it again and names every field. */
   readonly recode: (root: string, data: Uint8Array) => Answer;
+  /** The same without the names. */
+  readonly rewrite: (root: string, data: Uint8Array) => Answer;
+  readonly read: (root: string, data: Uint8Array) => Answer;
   readonly encode: (root: string, described: Uint8Array) => Answer;
   readonly memory: () => number;
 }
@@ -100,11 +104,16 @@ export const loadBlood = async (schema: Schema): Promise<Blood> => {
     }
   };
 
-  const ask = (name: string, root: string, data: Uint8Array): Answer => {
+  const ask = (
+    name: string,
+    root: string,
+    data: Uint8Array,
+    ...mode: readonly number[]
+  ): Answer => {
     const size = withBuffer(data.length, (at) => {
       new Uint8Array(memory.buffer).set(data, at);
 
-      return Number(call(name, handle, names.indexOf(root), at, data.length)) >>> 0;
+      return Number(call(name, handle, names.indexOf(root), ...mode, at, data.length)) >>> 0;
     });
     assert.notEqual(size, 0xffff_ffff, "Blood lost its session");
 
@@ -116,7 +125,9 @@ export const loadBlood = async (schema: Schema): Promise<Blood> => {
   };
 
   return {
-    recode: (root, data) => ask("check_recode", root, data),
+    recode: (root, data) => ask("check_recode", root, data, 2),
+    rewrite: (root, data) => ask("check_recode", root, data, 1),
+    read: (root, data) => ask("check_recode", root, data, 0),
     encode: (root, described) => ask("check_encode", root, described),
     memory: () => memory.buffer.byteLength,
   };
@@ -206,12 +217,7 @@ const number64 = (value: number): Uint8Array => {
   return out;
 };
 
-const packValue = (
-  schema: Schema,
-  type: FieldType,
-  value: unknown,
-  out: Uint8Array[],
-): void => {
+const packValue = (schema: Schema, type: FieldType, value: unknown, out: Uint8Array[]): void => {
   switch (type.kind) {
     case "flag":
       out.push(number32(value === true ? 1 : 0));

@@ -8,8 +8,10 @@ import * as v1 from "../../../proto/gen/v1.ts";
 import { readSchema } from "../src/model.ts";
 import { type Answer, loadBlood, nameFields, packed } from "./blood.ts";
 import { fullEntries } from "./entries.ts";
+import { emptySize, largeItems, limited, overLimit, pad } from "./limited.ts";
 import { below, pick, type Random, seeded } from "./random.ts";
-import { roots } from "./roots.ts";
+import { rootOf, roots } from "./roots.ts";
+import { edits } from "./shapes.ts";
 import { spoiledMessage } from "./spoil.ts";
 import { makeMessage, messageOf, places } from "./values.ts";
 
@@ -22,13 +24,6 @@ const other = protobuf.parse(source, new protobuf.Root()).root;
 const blood = await loadBlood(schema);
 const scale = Number(process.env["SCHEMA_FUZZ_SCALE"] ?? 1);
 const seed = Number(process.env["SCHEMA_FUZZ_SEED"] ?? 23);
-
-const rootOf = (name: string) => {
-  const root = roots.get(name);
-  assert.ok(root !== undefined);
-
-  return root;
-};
 
 const short = (answer: Answer): string =>
   answer.kind === "value"
@@ -88,7 +83,8 @@ const damaged = (data: Uint8Array, random: Random): Uint8Array => {
       () => current.subarray(to),
       () => Uint8Array.of(...current.subarray(at, to), ...current.subarray(at)),
       () => Uint8Array.of(...newerField(random), ...current.subarray(at)),
-      () => Uint8Array.of(...new Uint8Array(1 + below(random, 10)).fill(0xff), ...current.subarray(at)),
+      () =>
+        Uint8Array.of(...new Uint8Array(1 + below(random, 10)).fill(0xff), ...current.subarray(at)),
     ])();
     current = Uint8Array.of(...head, ...insert);
   }
@@ -209,4 +205,63 @@ test("Blood refuses one item too many", () => {
     reason: "too_many",
     at: 10_000 * change.bytes.length,
   });
+});
+
+const MOST_TO_WRITE = scale > 1 ? 2 ** 30 : 2 ** 26;
+
+for (const place of limited) {
+  const { message, within, root, limit, value, tooLong } = place;
+
+  test(`Blood: ${message} in ${within} may have ${limit} bytes and not one more`, () => {
+    if (within === "itself") {
+      const zeros = blood.read(root, new Uint8Array(limit));
+      assert.deepEqual(zeros, { kind: "unreadable", reason: "bad_key", at: 0 });
+      const more = blood.read(root, new Uint8Array(limit + 1));
+      assert.deepEqual(more, { kind: "unreadable", reason: "message_too_large", at: 0 });
+    }
+
+    // One output of 288 MiB takes more than 1 GiB to write, so only a long run does it.
+    if (limit > MOST_TO_WRITE) return;
+
+    const about = messageOf(schema, root);
+    const full = value(pad(limit - emptySize(message)));
+    const wanted = written(rootOf(root).encode(full), "");
+    assert.ok(wanted.kind === "value");
+    same(blood.encode(root, packed(schema, about, full)), wanted, message);
+    same(blood.rewrite(root, wanted.bytes), wanted, message);
+
+    const over = value(pad(limit - emptySize(message) + 1));
+    same(
+      blood.encode(root, packed(schema, about, over)),
+      { kind: "unwritable", ...tooLong },
+      message,
+    );
+    const refused = blood.read(root, overLimit(place, wanted.bytes));
+    assert.ok(refused.kind === "unreadable");
+    assert.equal(refused.reason, tooLong.reason);
+  });
+}
+
+for (const { what, root, limit, value } of largeItems) {
+  test(`Blood: ${what} may have ${limit} bytes and not one more`, () => {
+    const about = messageOf(schema, root);
+
+    for (const length of [limit, limit + 1]) {
+      const item = value(new Uint8Array(length));
+      const wanted = written(rootOf(root).encode(item), "");
+      same(blood.encode(root, packed(schema, about, item)), wanted, what);
+      if (wanted.kind === "value") same(blood.rewrite(root, wanted.bytes), wanted, what);
+    }
+  });
+}
+
+test("reading one edit of the largest size takes less than 20 MiB", async (context) => {
+  for (const [what, edit] of edits) {
+    const data = v1.encodeEdit(edit);
+    assert.ok(data.ok);
+    const fresh = await loadBlood(schema);
+    assert.equal(fresh.read("Edit", data.bytes).kind, "value");
+    context.diagnostic(`${what}: ${data.bytes.length} bytes take ${fresh.memory()}`);
+    assert.ok(fresh.memory() < 20 * 1_048_576, `${what} take ${fresh.memory()} bytes`);
+  }
 });

@@ -75,13 +75,14 @@ pub fn check_open() -> u64 {
     std.hot.box_new<Session>(Session { reply: std.bytes.Bytes.new() })
 }
 
-/// Reads one message and writes it again. The reply waits for `check_read`.
+/// Reads one message. Mode 1 also writes it again, and mode 2 also names every field.
+/// The reply waits for `check_read`.
 @export("check_recode")
-pub fn check_recode(handle: u64, root: u32, data: [u8]) -> u32 {
+pub fn check_recode(handle: u64, root: u32, mode: u32, data: [u8]) -> u32 {
     let .Some(s) = std.hot.try_box_take<Session>(handle) else { return NO_HANDLE }
     defer { std.hot.box_put<Session>(handle, move s) }
     s.reply.clear()
-    schemacheck.v1.recode(root, data, mut s.reply)
+    schemacheck.v1.recode(root, mode, data, mut s.reply)
     s.reply.len().to_u32()
 }
 

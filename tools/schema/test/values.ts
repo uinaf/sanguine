@@ -156,11 +156,7 @@ export const makeMessage = (schema: Schema, message: Message, random: Random): P
 };
 
 /** Every message in this one, where a newer peer can add a field. */
-export const places = (
-  schema: Schema,
-  message: Message,
-  value: Plain,
-): readonly Plain[] => [
+export const places = (schema: Schema, message: Message, value: Plain): readonly Plain[] => [
   value,
   ...slotsOf(message).flatMap((slot) => {
     const chosen = slot.kind === "oneof" ? (value[camel(slot.oneof.name)] as Plain) : undefined;
@@ -175,6 +171,8 @@ export const places = (
     const found = chosen === undefined ? value[camel(field.name)] : chosen["value"];
     const items = field.maxCount === undefined ? [found] : (found as readonly unknown[]);
 
-    return items.flatMap((item) => (item === undefined ? [] : places(schema, child, item as Plain)));
+    return items.flatMap((item) =>
+      item === undefined ? [] : places(schema, child, item as Plain),
+    );
   }),
 ];
