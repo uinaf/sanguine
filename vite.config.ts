@@ -16,7 +16,7 @@ export default defineConfig({
       test: {
         command: "vp test run",
         cache: false,
-        dependsOn: ["@sanguine.build/blood#build"],
+        dependsOn: ["@sanguine.build/blood#build", "@sanguine.build/blood-lint#build"],
       },
       licenses: { command: "node tools/licenses.ts", cache: false },
       workflows: {
