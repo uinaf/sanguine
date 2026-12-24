@@ -120,10 +120,7 @@ async function fitOne(root: string, file: string): Promise<Fit> {
   return { tag: "moved" };
 }
 
-async function fitAll(
-  root: string,
-  files: Array<string>,
-): Promise<Array<Fit & { file: string }>> {
+async function fitAll(root: string, files: Array<string>): Promise<Array<Fit & { file: string }>> {
   if (git(root, "rev-parse", "--is-shallow-repository")?.trim() !== "false") {
     throw new CouldNotRun(
       "this clone does not have the whole history, so nobody can tell where a break fitted. Get it with: git fetch --unshallow",

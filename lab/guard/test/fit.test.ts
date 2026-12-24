@@ -88,7 +88,7 @@ test("a break whose lines moved gets new line numbers, and nothing else changes"
 });
 
 test("each part of a break moves by its own distance", async () => {
-  await plant(body("one") + far);
+  const before = await plant(body("one") + far);
 
   const code = `${body("one")}// new\n// new\n${far}`;
 
@@ -102,6 +102,9 @@ test("each part of a break moves by its own distance", async () => {
   git("apply", patch);
 
   expect(await readFile(join(root, "code.ts"), "utf8")).toBe(turn(code));
+
+  await writeFile(patch, before);
+
   expect(await fit(far + body("one"))).toBe("its parts have another order in code.ts now");
 });
 
