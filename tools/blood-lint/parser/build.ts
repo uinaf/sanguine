@@ -12,8 +12,8 @@ import { loadParser, type Parser } from "../src/parser.ts";
 import { kid, type Node } from "../src/tree.ts";
 
 const source = {
-  version: "0.0.20",
-  commit: "aca318dd3399d2e5fd63f1c4ac201eb34419c615",
+  version: "0.0.22",
+  commit: "0d07ddcf89721ce27cff19f8a346029fc0f28937",
   repository: "https://github.com/anomalyco/blood.git",
 };
 
