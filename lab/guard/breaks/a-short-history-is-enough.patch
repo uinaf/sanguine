@@ -3,16 +3,16 @@ Promise: a-break-keeps-its-place
 Rule: #29
 Test: lab/guard/test/fit.test.ts > a clone without the whole history is refused
 Expected: assertion 1, CouldNotRun: this clone does not have the whole history
-Got: ask
+Got: it fits no commit of code.ts
 
 diff --git a/lab/guard/fit.ts b/lab/guard/fit.ts
-index c8852f4..b2d3634 100644
+index fc8f452..430eb3f 100644
 --- a/lab/guard/fit.ts
 +++ b/lab/guard/fit.ts
-@@ -124,7 +124,7 @@ export async function fitAgain(
-   root: string,
-   files: Array<string>,
- ): Promise<Array<Fit & { file: string }>> {
+@@ -121,7 +121,7 @@ async function fitOne(root: string, file: string): Promise<Fit> {
+ }
+ 
+ async function fitAll(root: string, files: Array<string>): Promise<Array<Fit & { file: string }>> {
 -  if (git(root, "rev-parse", "--is-shallow-repository")?.trim() !== "false") {
 +  if (git(root, "rev-parse", "--is-shallow-repository")?.trim() === undefined) {
      throw new CouldNotRun(
