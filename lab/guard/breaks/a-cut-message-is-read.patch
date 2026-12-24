@@ -1,0 +1,22 @@
+Break: A length that goes past the end of the message is read as far as it goes
+Promise: messages-are-checked
+Rule: #23
+Test: tools/schema/test/refused.test.ts > TypeScript reads or refuses an edit without its last byte
+Expected: assertion 1, cut_short
+Got: it is read
+
+--- a/proto/ts/wire.ts
++++ b/proto/ts/wire.ts
+@@ -168,11 +168,7 @@ export class Reader {
+       return this.stop("too_short", start);
+     }
+ 
+-    if (length > end - this.at) {
+-      return this.stop("cut_short", start);
+-    }
+-
+-    return length;
++    return Math.min(length, end - this.at);
+   }
+ 
+   message(end: number, max: number): number {
