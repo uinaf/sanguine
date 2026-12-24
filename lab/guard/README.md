@@ -53,7 +53,7 @@ Got: 1,
 
 It moves a break only when the lines that it removes, with all lines around them in the patch, stand exactly once in the file. They must also stand exactly once in the last commit where the break fitted. Otherwise a similar place could be the wrong one. It looks for that commit in `HEAD` and in a merge that is not finished. In a clone without the whole history it stops with 2.
 
-It leaves every other break as it is, names it with the reason, and ends with 1. Then a person decides: make the patch again when the mistake still makes sense, or remove it as described below. A break whose code went to another file is one of these.
+It reads only a plain change of one file, and does not look at the controls. It leaves every other break as it is, names it with the reason, and ends with 1. Then a person decides: make the patch again when the mistake still makes sense, or remove it as described below. A break whose code went to another file is one of these.
 
 ## Take protection away
 

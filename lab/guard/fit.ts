@@ -1,13 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
 
-import { CouldNotRun } from "../../tools/exit.ts";
+import { CouldNotRun, exit } from "../../tools/exit.ts";
 
-export type Fit = { tag: "fits" } | { tag: "moved" } | { tag: "ask"; why: string };
+type Fit = { tag: "fits" } | { tag: "moved" } | { tag: "ask"; why: string };
 
 type Hunk = { at: number; before: Array<string>; removed: Array<string> };
 
+const plainHead = /^--- a\/(\S+)\n\+\+\+ b\/\1$/gmu;
 const numbers = /^@@ -(\d+)((?:,\d+)?) \+(\d+)/u;
 
 function git(root: string, ...args: Array<string>): string | undefined {
@@ -56,10 +57,11 @@ function shift(hunk: string, by: number): string {
 async function fitOne(root: string, file: string): Promise<Fit> {
   const text = await readFile(file, "utf8");
   const [head = "", ...parts] = text.split(/^(?=@@ )/mu);
-  const [path, another] = [...text.matchAll(/^\+\+\+ b\/(.+)$/gmu)].map(([, each = ""]) => each);
+  const [path, another] = [...text.matchAll(plainHead)].map(([, each = ""]) => each);
+  const isPlain = parts.every((part) => /^@@ .*(?:\n[ +-].*)+\n$/u.test(part));
 
-  if (path === undefined || another !== undefined) {
-    return { tag: "ask", why: "it does not change exactly one file" };
+  if (path === undefined || another !== undefined || parts.length === 0 || !isPlain) {
+    return { tag: "ask", why: "it is not a plain change of one file" };
   }
 
   const now = await readFile(join(root, path), "utf8").catch(() => undefined);
@@ -101,8 +103,12 @@ async function fitOne(root: string, file: string): Promise<Fit> {
 
   const found = places.flat();
 
-  if (!isUnique || found.some((at, index) => at < (found[index - 1] ?? 0))) {
+  if (!isUnique) {
     return { tag: "ask", why: `more than one place in ${path} looks like its own` };
+  }
+
+  if (found.some((at, index) => at < (found[index - 1] ?? 0))) {
+    return { tag: "ask", why: `its parts have another order in ${path} now` };
   }
 
   const moved = parts.map((part, index) =>
@@ -114,7 +120,7 @@ async function fitOne(root: string, file: string): Promise<Fit> {
   return { tag: "moved" };
 }
 
-export async function fitAgain(
+async function fitAll(
   root: string,
   files: Array<string>,
 ): Promise<Array<Fit & { file: string }>> {
@@ -134,4 +140,33 @@ export async function fitAgain(
       return { file, ...found };
     }),
   );
+}
+
+export async function moveBreaks(
+  root: string,
+  given: Array<string>,
+): Promise<{ code: number; text: string }> {
+  const folder = join(root, "lab/guard/breaks");
+
+  const files =
+    given.length > 0
+      ? given.map((file) => resolve(file))
+      : (await readdir(folder)).toSorted().map((name) => join(folder, name));
+
+  const seen = await fitAll(root, files);
+  const moved = seen.flatMap(({ tag, file }) => (tag === "moved" ? [relative(root, file)] : []));
+
+  const asked = seen.flatMap((each) =>
+    each.tag === "ask" ? [`A PERSON DECIDES  ${relative(root, each.file)}: ${each.why}`] : [],
+  );
+
+  const lines = [
+    ...asked,
+    `${seen.length - moved.length - asked.length} fit, ${moved.length} moved, ${asked.length} need a person`,
+    ...(moved.length > 0
+      ? ["A moved break proves nothing until it ran again:", `pnpm guard ${moved.join(" ")}`]
+      : []),
+  ];
+
+  return { code: asked.length > 0 ? exit.failed : exit.ok, text: lines.join("\n") };
 }

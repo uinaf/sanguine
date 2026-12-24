@@ -1,20 +1,24 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
-import { fitAgain } from "../fit.ts";
+import { moveBreaks } from "../fit.ts";
 
 let root = "";
 let patch = "";
 
+const similar = "more than one place in code.ts looks like its own";
+const notPlain = "it is not a plain change of one file";
+
 const git = (...args: Array<string>): string =>
-  execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@example.com", ...args], {
-    cwd: root,
-    encoding: "utf8",
-  });
+  execFileSync(
+    "git",
+    ["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", ...args],
+    { cwd: root, encoding: "utf8" },
+  );
 
 const body = (name: string, line = "return left;"): string =>
   [
@@ -30,33 +34,46 @@ const body = (name: string, line = "return left;"): string =>
     "",
   ].join("\n");
 
+const far = body("far", "return near;").replaceAll("();", "(far);");
 const save = (text: string): Promise<void> => writeFile(join(root, "code.ts"), text);
+const turn = (code: string): string => code.replace("left", "right").replace("near", "away");
 
-async function plant(code: string): Promise<string> {
+async function commit(code: string): Promise<void> {
   await save(code);
   git("add", "code.ts");
-  git("-c", "commit.gpgsign=false", "commit", "--quiet", "--message", "code");
-  await save(code.replace("return left;", "return right;"));
+  git("commit", "--quiet", "--message", "code");
+}
+
+async function plant(code: string): Promise<string> {
+  await commit(code);
+  await save(turn(code));
 
   const text = `Break: It turns right\nGot: "right"\n\n${git("diff", "--", "code.ts")}`;
 
   await writeFile(patch, text);
+  await save(code);
 
   return text;
+}
+
+async function move(file = patch, at = root): Promise<string> {
+  const { text } = await moveBreaks(at, [file]);
+  const [first = ""] = text.split("\n");
+
+  return first.replace(/^A PERSON DECIDES {2}\S+: /u, "");
 }
 
 async function fit(code: string): Promise<string> {
   await save(code);
 
-  const [found] = await fitAgain(root, [patch]);
-
-  return found?.tag === "ask" ? found.why : (found?.tag ?? "nothing");
+  return move();
 }
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "sanguine-fit-"));
-  patch = join(root, "a.patch");
-  git("init", "--quiet");
+  patch = join(root, "lab/guard/breaks/a.patch");
+  await mkdir(join(root, "lab/guard/breaks"), { recursive: true });
+  git("init", "--quiet", "--initial-branch", "main");
 });
 
 afterEach(() => rm(root, { recursive: true, force: true }));
@@ -65,19 +82,31 @@ test("a break whose lines moved gets new line numbers, and nothing else changes"
   const before = await plant(body("one"));
   const code = `// new\n// new\n${body("one")}`;
 
-  expect(await fit(code)).toBe("moved");
+  expect(await fit(code)).toBe("0 fit, 1 moved, 0 need a person");
   expect(await readFile(patch, "utf8")).toBe(before.replace("@@ -2,7 +2,7 @@", "@@ -4,7 +4,7 @@"));
-  expect(await fit(code)).toBe("fits");
+  expect(await move()).toBe("1 fit, 0 moved, 0 need a person");
+});
 
-  git("apply", patch);
+test("each part of a break moves by its own distance", async () => {
+  await plant(body("one") + far);
 
-  expect(await readFile(join(root, "code.ts"), "utf8")).toBe(code.replace("left", "right"));
+  const code = `${body("one")}// new\n// new\n${far}`;
+
+  expect(await fit(code)).toBe("0 fit, 1 moved, 0 need a person");
+
+  const said = git("apply", "--verbose", patch);
+
+  expect(said).not.toContain("offset");
+  expect(await readFile(join(root, "code.ts"), "utf8")).toBe(turn(code));
+  expect(await fit(far + body("one"))).toBe("its parts have another order in code.ts now");
 });
 
 test("a break stays as it is when a person must decide", async () => {
   const both = body("one") + body("two");
+
+  await commit(body("one"));
+
   const before = await plant(both);
-  const similar = "more than one place in code.ts looks like its own";
 
   expect(await fit(`${body("one", "return other;")}${body("two")}`)).toBe(similar);
   expect(await fit(`// new\n${both}`)).toBe(similar);
@@ -93,42 +122,83 @@ test("a break stays as it is when a person must decide", async () => {
 test("a second place that is new is not taken either", async () => {
   await plant(body("one"));
 
-  expect(await fit(`// new\n${body("one")}${body("two")}`)).toBe(
-    "more than one place in code.ts looks like its own",
-  );
-});
-
-test("a clone without the whole history is refused", async () => {
-  const before = await plant(body("one"));
-
-  await plant(`// new\n${body("one")}`);
-  await writeFile(patch, before);
-  git("clone", "--quiet", "--depth", "1", `file://${root}`, "shallow");
-
-  const shallow = join(root, "shallow");
-
-  const answer = await fitAgain(shallow, [patch]).then(([found]) => found?.tag, String);
-
-  expect(answer?.split(",")[0]).toBe("CouldNotRun: this clone does not have the whole history");
-  expect(await readFile(patch, "utf8")).toBe(before);
+  expect(await fit(`// new\n${body("one")}${body("two")}`)).toBe(similar);
 });
 
 test("a break that fits only the staged code is not moved", async () => {
-  await plant("// empty\n");
+  await commit("// empty\n");
   await plant(body("one"));
   git("reset", "--quiet", "--soft", "HEAD~1");
 
   expect(await fit(`// new\n${body("one")}`)).toBe("it fits no commit of code.ts");
 });
 
-test("a break that nobody can read does not hide the others", async () => {
+test("a break of the other side moves while a merge is not finished", async () => {
+  await commit(body("one", "return other;"));
+  git("checkout", "--quiet", "-b", "lane");
+  await commit(`// new\n${body("one", "return other;")}`);
+  git("checkout", "--quiet", "main");
   await plant(body("one"));
+  git("checkout", "--quiet", "lane");
+  git("merge", "--quiet", "--no-commit", "main");
+
+  expect(await move()).toBe("0 fit, 1 moved, 0 need a person");
+});
+
+test("a patch that is not a plain change of one file is left to a person", async () => {
+  const text = await plant(body("one"));
+  const [head = ""] = text.split(/^@@/mu);
+  const [, change = ""] = text.split("\n\n");
+
+  const others = {
+    "no part": head,
+    "two files": text + change,
+    "a new name": text.replace("+++ b/code.ts", "+++ b/new.ts"),
+    "a deleted file": text.replace("+++ b/code.ts", "+++ /dev/null"),
+    "a space": text.replaceAll("code.ts", "my code.ts"),
+    "no last line end": `${text}\\ No newline at end of file\n`,
+  };
+
+  const said: Record<string, string> = {};
+
+  for (const [name, each] of Object.entries(others)) {
+    await writeFile(patch, each);
+    said[name] = await move();
+  }
+
+  expect(said).toEqual(Object.fromEntries(Object.keys(others).map((name) => [name, notPlain])));
+});
+
+test("the command names each break that needs a person, and how to run a moved one", async () => {
+  const text = await plant(body("one"));
+
   await save(`// new\n${body("one")}`);
+  await writeFile(join(root, "lab/guard/breaks/b.patch"), text.replace("return left", "return up"));
+  await mkdir(join(root, "lab/guard/breaks/c.patch"));
 
-  const seen = await fitAgain(root, [join(root, "gone.patch"), patch]).then(
-    (all) => all.map(({ tag }) => tag),
-    String,
+  const { code, text: said } = await moveBreaks(root, []);
+
+  expect(said.replace(/Error: .*/u, "Error")).toBe(
+    [
+      "A PERSON DECIDES  lab/guard/breaks/b.patch: code.ts has no such line any more: return up;",
+      "A PERSON DECIDES  lab/guard/breaks/c.patch: Error",
+      "0 fit, 1 moved, 2 need a person",
+      "A moved break proves nothing until it ran again:",
+      "pnpm guard lab/guard/breaks/a.patch",
+    ].join("\n"),
   );
+  expect(code).toBe(1);
+  expect((await moveBreaks(root, [patch])).code).toBe(0);
+});
 
-  expect(seen).toEqual(["ask", "moved"]);
+test("a clone without the whole history is refused", async () => {
+  const before = await plant(body("one"));
+
+  await commit(`// new\n${body("one")}`);
+  git("clone", "--quiet", "--depth", "1", `file://${root}`, "shallow");
+
+  const answer = await move(patch, join(root, "shallow")).catch(String);
+
+  expect(answer.split(",")[0]).toBe("CouldNotRun: this clone does not have the whole history");
+  expect(await readFile(patch, "utf8")).toBe(before);
 });
