@@ -10,17 +10,17 @@ The exit code is 0 for clean, 1 for findings and 2 for "could not run". A file t
 
 ## Rules
 
-| Rule            | Refuses                                                                                 | Upstream                                                                                                       |
-| --------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `nested-alias`  | A call that names one value twice, once inside a nested call                            | [#917](https://github.com/anomalyco/blood/issues/917)                                                          |
-| `lost-update`   | An assignment to `x` whose other side can change `x`                                    | [#1215](https://github.com/anomalyco/blood/issues/1215)                                                        |
-| `mut-place`     | A change to a picked value: `if`, `match`, `loop`, `try`, `??`, a block or a new tuple  | [#1982](https://github.com/anomalyco/blood/issues/1982)                                                        |
-| `copy-shift`    | `Vec.insert` or `Vec.remove`, unless the lint is sure that the element is not `Copy`    | [#2564](https://github.com/anomalyco/blood/issues/2564)                                                        |
-| `is-binding`    | A change to a name that comes from an `is` test                                         | [#940](https://github.com/anomalyco/blood/issues/940)                                                          |
-| `element-copy`  | A value that is not plainly new, as soon as code stores, returns, moves or changes it   | [#649](https://github.com/anomalyco/blood/issues/649), [#2791](https://github.com/anomalyco/blood/issues/2791) |
-| `loop-once`     | A `loop` whose body can end with a value, because it stops after one round              | [#2119](https://github.com/anomalyco/blood/issues/2119)                                                        |
-| `minus-literal` | `-5i64.abs()`, which means `(-5i64).abs()`                                              | [#1740](https://github.com/anomalyco/blood/issues/1740)                                                        |
-| `core-pure`     | Capabilities, `needs`, floats, tasks, channels, and names that no checked file declares |                                                                                                                |
+| Rule            | Refuses                                                                                                                    | Upstream                                                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `nested-alias`  | A call that names one value twice, once inside a nested call                                                               | [#917](https://github.com/anomalyco/blood/issues/917)                                                          |
+| `lost-update`   | An assignment to `x` whose other side can change `x`                                                                       | [#1215](https://github.com/anomalyco/blood/issues/1215)                                                        |
+| `mut-place`     | `mut` before `if`, `match`, `loop` or a block, also when it is harmless. A change to what `try`, `??` or a new tuple gives | [#1982](https://github.com/anomalyco/blood/issues/1982)                                                        |
+| `copy-shift`    | `Vec.insert` or `Vec.remove`, unless the lint is sure that the element is not `Copy`                                       | [#2564](https://github.com/anomalyco/blood/issues/2564)                                                        |
+| `is-binding`    | A change to a name that comes from an `is` test                                                                            | [#940](https://github.com/anomalyco/blood/issues/940)                                                          |
+| `element-copy`  | A value that is not plainly new, as soon as code stores, returns, moves or changes it                                      | [#649](https://github.com/anomalyco/blood/issues/649), [#2791](https://github.com/anomalyco/blood/issues/2791) |
+| `loop-once`     | A `loop` whose body can end with a value, because it stops after one round                                                 | [#2119](https://github.com/anomalyco/blood/issues/2119)                                                        |
+| `minus-literal` | `-5i64.abs()`, which means `(-5i64).abs()`                                                                                 | [#1740](https://github.com/anomalyco/blood/issues/1740)                                                        |
+| `core-pure`     | Capabilities, `needs`, floats, tasks, channels, and names that no checked file declares                                    |                                                                                                                |
 
 When the lint is not sure, it refuses and says how to write the line so that it is sure: a written type, a name of its own, `.clone()` or `move`. So it also refuses some code that is right, such as `v.push(v.len())`.
 

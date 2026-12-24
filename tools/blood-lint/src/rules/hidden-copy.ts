@@ -29,21 +29,28 @@ function writesTo(node: Node, scope: Scope, wanted: (write: Write) => boolean): 
   return writesOf(node, scope).filter(wanted);
 }
 
+const alwaysRefused = new Set(["If", "Match", "Loop", "Block", "Let", "LetPat"]);
+
+const picksOpenly = ({ node, hidden }: Write): boolean =>
+  !hidden && alwaysRefused.has(rootOf(node).kind);
+
 export const mutPlace: Rule = {
   id: "mut-place",
   issue: 1982,
   check: (node, scope) =>
-    writesTo(node, scope, (write) => write.place === undefined && !changesOnlyNew(write)).map(
-      ({ node: target }) => {
-        const root = rootOf(target);
-        const picked = picks.get(root.kind) ?? "something that is not a plain local name";
+    writesTo(
+      node,
+      scope,
+      (write) => write.place === undefined && (picksOpenly(write) || !changesOnlyNew(write)),
+    ).map(({ node: target }) => {
+      const root = rootOf(target);
+      const picked = picks.get(root.kind) ?? "something that is not a plain local name";
 
-        return {
-          at: target,
-          message: `This changes ${picked}, so it can change a copy, and the change is lost. Change a plain name, field or element: write the whole call in each branch, as in \`if left { fill(mut a) } else { fill(mut b) }\`, or name the value with \`let\` first.`,
-        };
-      },
-    ),
+      return {
+        at: target,
+        message: `This changes ${picked}, so it can change a copy, and the change is lost. Change a plain name, field or element: write the whole call in each branch, as in \`if left { fill(mut a) } else { fill(mut b) }\`, or name the value with \`let\` first.`,
+      };
+    }),
 };
 
 export const isBinding: Rule = {
