@@ -185,9 +185,11 @@ test("Ctrl+C while a build still fetches its sources ends it by the signal", asy
   const [programs, started] = [join(root, "programs"), join(root, "started")];
 
   await mkdir(programs);
-  await writeFile(join(programs, "git"), `#!/bin/sh\necho > "${started}"\nexec sleep 60\n`, {
-    mode: 0o755,
-  });
+  await writeFile(
+    join(programs, "git"),
+    `#!/bin/sh\ncase " $* " in *" fetch "*) echo > "${started}"; exec sleep 60;; esac\n`,
+    { mode: 0o755 },
+  );
   await symlink(join(import.meta.dirname, "../../node_modules"), join(root, "node_modules"));
 
   const child = spawn(process.execPath, [join(root, "tools/build.ts"), "parser"], {
@@ -198,9 +200,13 @@ test("Ctrl+C while a build still fetches its sources ends it by the signal", asy
 
   const ended = once(child, "exit");
 
-  await expect.poll(() => existsSync(started), { timeout: 10_000 }).toBe(true);
-  process.kill(-(child.pid ?? Number.NaN), "SIGINT");
-  expect(await ended).toEqual([null, "SIGINT"]);
+  try {
+    await expect.poll(() => existsSync(started), { timeout: 10_000 }).toBe(true);
+    process.kill(-(child.pid ?? Number.NaN), "SIGINT");
+    expect(await ended).toEqual([null, "SIGINT"]);
+  } finally {
+    spawnSync("kill", ["-KILL", "--", `-${child.pid}`]);
+  }
 }, 20_000);
 
 test("a build that something else kills could not run", async () => {

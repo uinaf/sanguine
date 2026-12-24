@@ -1,0 +1,18 @@
+// right: 3
+namespace example
+
+struct Change { number: u64, title: str }
+
+fn stored() -> std.BTreeMap<u64, Change> {
+    let all: std.BTreeMap<u64, Change> = std.BTreeMap.new()
+    all.insert(7, Change { number: 2, title: "a" })
+    all
+}
+
+pub fn case() -> u64 {
+    let pending = stored()
+    let .Some(change) = pending.get_cloned(7) else { return 0 }
+    if change.number == 2 { change.number += 1 } else { return change.number }
+    let .Some(after) = pending.get_cloned(7) else { return 0 }
+    after.number
+}
