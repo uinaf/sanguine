@@ -1,0 +1,11 @@
+// right: 1
+namespace example
+
+pub fn case() -> u64 {
+    let ages: Map<u64, u64> = Map.new()
+    let seen: Set<u64> = Set.new()
+    let _ = ages.insert(1, 2)
+    let _ = seen.insert(1)
+    let _ = seen.remove(1)
+    ages.len() + seen.len()
+}

@@ -1,0 +1,17 @@
+// right: 10
+namespace example
+
+fn set(mut x: u64) { x = 8 }
+
+fn advance(mut x: u64) -> u64 {
+    x += 1
+    x
+}
+
+pub fn case() -> u64 {
+    let nums: Vec<u64> = [3, 4]
+    let k: u64 = 1
+    set(mut nums[k])
+    let step = if true { 1u64 } else { 2u64 }
+    advance(mut step) + nums[k]
+}

@@ -1,0 +1,817 @@
+import { ask, type Core } from "@sanguine.build/core";
+import {
+  type Answer,
+  type CanvasObject,
+  type Change,
+  type ClientMessageKind,
+  decodeEntry,
+  decodeServerMessage,
+  type Edit,
+  encodeClientMessage,
+  encodeEditContent,
+  type Entries,
+  RefusalReason,
+  type ServerMessageKind,
+  StateCopy,
+  type Welcome,
+} from "@sanguine.build/proto/v1";
+
+const protocol = 1;
+
+export const patience = { answerMs: 10_000, longestPauseMs: 2000, coreTries: 5 };
+
+/**
+ * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
+ * the list when its entry loads or when it is refused.
+ */
+export type OpenEdit = { edit: Edit; state: "open" | "sent" | "saved" };
+
+/** Nobody saved it, or nobody knows. `left` and `not sent` never reached a server. */
+export type Problem =
+  | { state: "refused"; reason: RefusalReason | "not sent" }
+  | { state: "unknown" }
+  | { state: "left" };
+
+export type UnseenEdit = { edit: Edit; how: Problem };
+
+/** What the device keeps, so that no edit is lost when the page closes. */
+export type Kept = {
+  clientId: string;
+  historyId: string;
+  nextNumber: number;
+  edits: ReadonlyArray<OpenEdit>;
+  /** They ended without being saved, and the person has not decided about them yet. */
+  unseen: ReadonlyArray<UnseenEdit>;
+};
+
+export interface Device {
+  readonly load: () => Promise<Kept | undefined>;
+  /**
+   * Resolves when the device has it. No edit is sent before that. The record of a closed tab changes
+   * in the same write, or goes away when it has no `kept`.
+   */
+  readonly keep: (kept: Kept, closed?: ClosedRecord) => Promise<void>;
+}
+
+export type ClosedRecord = { name: string; kept: Kept | undefined };
+
+export type Clock = {
+  /** Ends early when `stopped` does. */
+  readonly sleep: (ms: number, stopped: AbortSignal) => Promise<void>;
+};
+
+export type Socket = {
+  readonly send: (message: Uint8Array) => void;
+  readonly close: () => void;
+};
+
+export type Listener = {
+  readonly opened: () => void;
+  readonly received: (message: Uint8Array) => void;
+  /** Also when the connection never opened. */
+  readonly closed: () => void;
+};
+
+export type Tab = {
+  readonly openCore: () => Promise<Core>;
+  readonly device: Device;
+  readonly clock: Clock;
+  readonly connect: (listener: Listener) => Socket;
+  readonly digest: (content: Uint8Array) => Promise<Uint8Array>;
+  /** From 0 up to 1. */
+  readonly random: () => number;
+  readonly report: (problem: Error) => void;
+};
+
+/**
+ * One edit that is not settled, or whose end the person has not seen yet. A `waiting` edit is safe
+ * from a closed tab once it is `kept`.
+ */
+export type Item = { key: string; changes: ReadonlyArray<Change> } & (
+  | { state: "waiting"; step: "keeping" | "kept" | "sent" }
+  | { state: "saved"; position: number | undefined }
+  | { state: "refused"; reason: RefusalReason | "not sent" | "not kept" }
+  | { state: "unknown" }
+  | { state: "left" }
+);
+
+export type Picture = {
+  /** `live` once the picture has every entry that the server had when it said welcome. */
+  connection: "offline" | "hello" | "live";
+  /** The core stopped, and a new one did not open several times. The objects can be old. */
+  isStuck: boolean;
+  objects: ReadonlyArray<CanvasObject>;
+  /** Everything that the person may still have to know about. */
+  list: ReadonlyArray<Item>;
+};
+
+export interface Client {
+  readonly picture: () => Picture;
+  /**
+   * Gives the number of the edit once it shows and the device has it. It can take the place of an
+   * item of the list, in the same write.
+   */
+  readonly change: (changes: ReadonlyArray<Change>, replaces?: string) => Promise<number>;
+  /** Takes an ended edit off the list, because the person has seen it. */
+  readonly seen: (key: string) => Promise<void>;
+  /** Takes over what a closed tab left, in one write with the record of that tab. */
+  readonly adopt: (unseen: ReadonlyArray<UnseenEdit>, closed: ClosedRecord) => Promise<void>;
+  /** Resolves when nothing writes to the device any more. */
+  readonly close: () => Promise<void>;
+}
+
+class Broken extends Error {
+  override readonly name = "Broken";
+}
+
+type Connection = {
+  socket: Socket | undefined;
+  state: "hello" | "live";
+  newest: number;
+  over: AbortController;
+};
+
+type Copy = { core: Core; position: number };
+
+type NextCopy = { core: Core | undefined; position: number; goal: number };
+
+const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
+  one.length === other.length && one.every((byte, index) => byte === other[index]);
+
+export const keyOf = ({ clientId, number }: Edit): string => `${clientId}/${number}`;
+
+const isNot =
+  (key: string) =>
+  ({ edit }: { edit: Edit }): boolean =>
+    keyOf(edit) !== key;
+
+const itemOf = ({ edit, state }: OpenEdit): Item => ({
+  ...{ key: keyOf(edit), changes: edit.changes },
+  ...(state === "saved"
+    ? { state, position: undefined }
+    : { state: "waiting", step: state === "open" ? "kept" : "sent" }),
+});
+
+function readShown(core: Core): Array<CanvasObject> {
+  const found: Array<CanvasObject> = [];
+
+  for (let page = 0; ; page += 1) {
+    const output = ask(core, { case: "read", value: { copy: StateCopy.shown, page } });
+
+    if (output.case !== "shown") {
+      throw new Broken(`the core does not show its objects: ${output.case}`);
+    }
+
+    found.push(...output.value.objects);
+
+    if (!output.value.more) {
+      return found;
+    }
+  }
+}
+
+/** A mistake in `onChange` stays outside: it never ends the connection. */
+export async function openClient(tab: Tab, onChange: () => void): Promise<Client> {
+  const { openCore, device, clock, connect, digest, random, report } = tab;
+  const kept = await device.load();
+  const stopped = new AbortController();
+
+  let shown: Copy = { core: await openCore(), position: 0 };
+  let next: NextCopy | undefined;
+  let author = "";
+  let clientId = kept?.clientId ?? "";
+  let historyId = kept?.historyId ?? "";
+  let nextNumber = kept?.nextNumber ?? 1;
+  let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
+  let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
+  let saved: ReadonlyArray<{ edit: Edit; position: number }> = [];
+  let recorded = { edits, unseen, saved };
+  let onDevice = { clientId, historyId, nextNumber, edits, unseen };
+  let visible = { ...recorded, position: 0 };
+  let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
+  let notKept: ReadonlyArray<Item> = [];
+  let failedCores = 0;
+  let lastKey = 0;
+  let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
+  let objects: ReadonlyArray<CanvasObject> = [];
+  let connection: Connection | undefined;
+  let turns: Promise<void> = Promise.resolve();
+
+  function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const turn = turns.then(work);
+
+    turns = turn.then(
+      () => {},
+      () => {},
+    );
+
+    return turn;
+  }
+
+  const announce = () => {
+    queueMicrotask(onChange);
+  };
+
+  async function openNextCore(): Promise<Core> {
+    try {
+      const core = await openCore();
+
+      failedCores = 0;
+
+      return core;
+    } catch (error) {
+      failedCores += 1;
+      announce();
+      throw error;
+    }
+  }
+
+  async function keep(closed?: ClosedRecord): Promise<void> {
+    await device.keep({ clientId, historyId, nextNumber, edits, unseen }, closed);
+    onDevice = { clientId, historyId, nextNumber, edits, unseen };
+    recorded = { edits, unseen, saved };
+  }
+
+  function isCovered(): boolean {
+    const isSameClient = onDevice.clientId === clientId && onDevice.historyId === historyId;
+
+    return (
+      (isSameClient || onDevice.edits.length === 0) &&
+      onDevice.unseen === unseen &&
+      edits.every(({ edit, state }) =>
+        onDevice.edits.some(
+          (old) =>
+            old.edit === edit &&
+            (old.state === state || (old.state === "sent" && state === "saved")),
+        ),
+      )
+    );
+  }
+
+  async function keepIfPossible(): Promise<void> {
+    try {
+      await keep();
+    } catch (error) {
+      if (!isCovered()) {
+        throw error;
+      }
+
+      report(
+        new Broken("the device did not take a note, and the next one brings it", { cause: error }),
+      );
+      recorded = { edits, unseen, saved };
+    }
+  }
+
+  function showStates(): void {
+    const open = new Set(recorded.edits.map(({ edit }) => keyOf(edit)));
+    const waiting = visible.edits.filter(({ edit }) => !open.has(keyOf(edit)));
+    const held = new Set(waiting.map(({ edit }) => keyOf(edit)));
+
+    visible = {
+      ...visible,
+      edits: [...waiting, ...recorded.edits].toSorted(
+        (one, other) => one.edit.number - other.edit.number,
+      ),
+      unseen: recorded.unseen.filter(({ edit }) => !held.has(keyOf(edit))),
+      saved: recorded.saved.filter(({ edit }) => !held.has(keyOf(edit))),
+    };
+    announce();
+  }
+
+  const oldestOpenEdit = (): number =>
+    onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
+
+  function preview(core: Core, list: ReadonlyArray<OpenEdit>): void {
+    const onTop = new Map(
+      [...landed.filter(({ position }) => position > shown.position), ...list].map(({ edit }) => [
+        edit.number,
+        edit,
+      ]),
+    );
+
+    const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
+
+    const proposals = inOrder.map((edit) => ({
+      author: { id: author },
+      oldestOpenEdit: 1,
+      edit,
+    }));
+
+    const output = ask(core, { case: "preview", value: { proposals } });
+
+    if (output.case !== "done") {
+      throw new Broken(`the core does not show the open edits: ${output.case}`);
+    }
+  }
+
+  function show(): void {
+    if (next?.core !== undefined && next.position >= next.goal) {
+      shown = { core: next.core, position: next.position };
+      next = undefined;
+    }
+
+    landed = landed.filter(({ position }) => position > shown.position);
+
+    try {
+      if (author !== "") {
+        preview(shown.core, recorded.edits);
+      }
+
+      objects = readShown(shown.core);
+    } catch (error) {
+      showStates();
+
+      if (next === undefined) {
+        throw error;
+      }
+
+      return;
+    }
+
+    visible = { ...recorded, position: shown.position };
+    announce();
+  }
+
+  function showKept(): void {
+    try {
+      show();
+    } catch (error) {
+      startOver(error);
+    }
+  }
+
+  function send(kind: ClientMessageKind): void {
+    const message = encodeClientMessage({ oldestOpenEdit: oldestOpenEdit(), kind });
+
+    if (!message.ok) {
+      throw new Broken(`the schema refuses a message: ${message.refusal.field}`);
+    }
+
+    connection?.socket?.send(message.bytes);
+  }
+
+  async function sendEdits(now: Connection, toSend: ReadonlyArray<OpenEdit>): Promise<void> {
+    if (connection !== now || toSend.length === 0) {
+      return;
+    }
+
+    edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));
+    await keepIfPossible();
+    showStates();
+
+    if (connection !== now) {
+      return;
+    }
+
+    for (const { edit } of toSend) {
+      send({ case: "edit", value: edit });
+    }
+
+    const last = toSend.at(-1)?.edit.number ?? 0;
+
+    void waitFor(now, () =>
+      edits.some(({ edit, state }) => edit.number <= last && state === "sent"),
+    );
+  }
+
+  async function waitFor(now: Connection, isWaiting: () => boolean): Promise<void> {
+    await clock.sleep(patience.answerMs, now.over.signal);
+
+    if (connection === now && isWaiting()) {
+      now.socket?.close();
+      hangUp(now);
+    }
+  }
+
+  async function catchUp(now: Connection): Promise<void> {
+    const isBehind = () => connection === now && (next ?? shown).position < now.newest;
+
+    while (isBehind()) {
+      const { position } = next ?? shown;
+
+      await waitFor(now, () => isBehind() && (next ?? shown).position === position);
+    }
+  }
+
+  function end({ edit }: OpenEdit, how: Problem | { state: "saved"; position: number }): void {
+    if (how.state === "saved") {
+      saved = [...saved, { edit, position: how.position }];
+    } else {
+      unseen = [...unseen, { edit, how }];
+    }
+
+    edits = edits.filter((other) => other.edit !== edit);
+  }
+
+  function endAll(): void {
+    for (const each of edits) {
+      end(
+        each,
+        each.state === "open" ? { state: "refused", reason: "not sent" } : { state: "unknown" },
+      );
+    }
+  }
+
+  async function welcome(now: Connection, value: Welcome): Promise<void> {
+    const isOtherClient = clientId !== "" && clientId !== value.clientId;
+    const isOtherHistory = historyId !== "" && historyId !== value.historyId;
+
+    if (isOtherHistory) {
+      next = { core: await openNextCore(), position: 0, goal: value.position };
+      saved = [];
+      landed = [];
+    }
+
+    if (isOtherClient || isOtherHistory) {
+      endAll();
+    }
+
+    ({ clientId, historyId } = value);
+    author = value.you.id;
+    now.state = "live";
+    now.newest = value.position;
+    void catchUp(now);
+    await keepIfPossible();
+    show();
+    await sendEdits(
+      now,
+      edits.filter(({ state }) => state !== "saved"),
+    );
+  }
+
+  async function loadEntries({ after, entries }: Entries): Promise<void> {
+    const copy = next ?? shown;
+
+    if (after !== copy.position) {
+      throw new Broken(`the next entries follow ${after}, and this tab has ${copy.position}`);
+    }
+
+    if (copy.core === undefined) {
+      throw new Broken("there is no core to take the entries");
+    }
+
+    const output = ask(copy.core, { case: "load", value: { after, entries } });
+
+    if (output.case !== "done") {
+      throw new Broken(`the core does not take the entries after ${after}`);
+    }
+
+    for (const [index, bytes] of entries.entries()) {
+      const entry = decodeEntry(bytes);
+
+      if (entry.ok && entry.value.clientId === clientId) {
+        const { editNumber, digest: stored } = entry.value;
+        const mine = edits.find(({ edit }) => edit.number === editNumber);
+
+        if (mine !== undefined && isSame(mine.edit.digest, stored)) {
+          const position = after + index + 1;
+
+          end(mine, { state: "saved", position });
+          landed = [...landed, { edit: mine.edit, position }];
+        } else if (mine !== undefined) {
+          end(mine, { state: "unknown" });
+        }
+      }
+    }
+
+    copy.position += entries.length;
+    await keepIfPossible();
+    show();
+  }
+
+  async function hear({ clientId: to, editNumber, outcome }: Answer): Promise<void> {
+    const mine = edits.find(({ edit }) => edit.number === editNumber);
+
+    if (to !== clientId || mine === undefined) {
+      return;
+    }
+
+    if (outcome.case === "saved") {
+      edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
+    } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {
+      end(mine, { state: "refused", reason: outcome.value.reason });
+    } else {
+      end(mine, { state: "unknown" });
+    }
+
+    await keepIfPossible();
+    show();
+  }
+
+  async function add(newest: OpenEdit, item: Item, replaces: string | undefined): Promise<void> {
+    const before = { edits, unseen };
+
+    try {
+      preview(shown.core, [...edits, newest]);
+    } catch (error) {
+      if (next === undefined && Error.isError(error) && error.name === "CoreTrapped") {
+        startOver(error);
+      }
+
+      throw new Broken("the core does not take the edit", { cause: error });
+    }
+
+    edits = [...edits, newest];
+    unseen = unseen.filter(({ edit }) => keyOf(edit) !== replaces);
+    nextNumber = newest.edit.number + 1;
+
+    try {
+      await keep();
+    } catch (error) {
+      ({ edits, unseen } = before);
+      showKept();
+      throw new Broken("the device did not keep the edit", { cause: error });
+    }
+
+    keeping = keeping.filter(({ key }) => key !== item.key);
+    notKept = notKept.filter(({ key }) => key !== replaces);
+    showKept();
+  }
+
+  async function sendNew(number: number): Promise<void> {
+    const now = connection;
+
+    if (now?.state !== "live") {
+      return;
+    }
+
+    try {
+      await sendEdits(
+        now,
+        edits.filter(({ edit }) => edit.number === number),
+      );
+    } catch (error) {
+      report(new Broken("an edit was not sent", { cause: error }));
+      now.socket?.close();
+      hangUp(now);
+    }
+  }
+
+  async function obey(now: Connection, kind: ServerMessageKind): Promise<void> {
+    switch (kind.case) {
+      case "welcome":
+        await welcome(now, kind.value);
+        break;
+      case "entries":
+        await loadEntries(kind.value);
+        break;
+      case "answer":
+        await hear(kind.value);
+        break;
+      case "reconnect":
+        now.socket?.close();
+        hangUp(now);
+        break;
+      case "compressed":
+      case "drag":
+      case "unknown":
+        break;
+    }
+  }
+
+  async function receive(now: Connection, bytes: Uint8Array): Promise<void> {
+    if (connection !== now) {
+      return;
+    }
+
+    try {
+      const message = decodeServerMessage(bytes);
+
+      if (!message.ok) {
+        throw new Broken(`a message from the server cannot be read: ${message.refusal.reason}`);
+      }
+
+      await obey(now, message.value.kind);
+    } catch (error) {
+      startOver(error);
+    }
+  }
+
+  function startOver(cause: unknown): void {
+    const last = connection;
+
+    report(new Broken("the tab starts again from the first entry", { cause }));
+    next = { core: undefined, position: 0, goal: next?.goal ?? shown.position };
+
+    if (last !== undefined) {
+      last.socket?.close();
+      hangUp(last);
+    }
+  }
+
+  function hangUp(now: Connection): void {
+    if (connection !== now) {
+      return;
+    }
+
+    connection = undefined;
+    now.over.abort();
+    announce();
+    void dialLater();
+  }
+
+  async function dialLater(): Promise<void> {
+    await clock.sleep(random() * patience.longestPauseMs, stopped.signal);
+
+    if (!stopped.signal.aborted) {
+      await inTurn(dial);
+    }
+  }
+
+  function greet(now: Connection): void {
+    if (connection !== now) {
+      return;
+    }
+
+    const { position } = next ?? shown;
+    const history = position === 0 ? "" : historyId;
+
+    try {
+      send({ case: "hello", value: { protocol, clientId, historyId: history, position } });
+    } catch (error) {
+      report(new Broken("the tab cannot say hello", { cause: error }));
+      now.socket?.close();
+      hangUp(now);
+    }
+  }
+
+  async function dial(): Promise<void> {
+    try {
+      if (next !== undefined && next.core === undefined) {
+        next = { ...next, core: await openNextCore() };
+      }
+    } catch (error) {
+      report(new Broken("there is no new core", { cause: error }));
+      void dialLater();
+
+      return;
+    }
+
+    if (stopped.signal.aborted) {
+      return;
+    }
+
+    const now: Connection = {
+      socket: undefined,
+      state: "hello",
+      newest: 0,
+      over: new AbortController(),
+    };
+
+    connection = now;
+
+    try {
+      now.socket = connect({
+        opened: () => {
+          void inTurn(async () => {
+            greet(now);
+          });
+        },
+        received: (bytes) => {
+          void inTurn(() => receive(now, bytes));
+        },
+        closed: () => {
+          hangUp(now);
+        },
+      });
+    } catch (error) {
+      report(new Broken("the tab cannot connect", { cause: error }));
+      hangUp(now);
+
+      return;
+    }
+
+    void waitFor(now, () => now.state === "hello");
+    announce();
+  }
+
+  await inTurn(dial);
+
+  function connectionState(): Picture["connection"] {
+    if (connection === undefined) {
+      return "offline";
+    }
+
+    return connection.state === "live" &&
+      next === undefined &&
+      visible.position >= connection.newest
+      ? "live"
+      : "hello";
+  }
+
+  function listAll(): Array<Item> {
+    const hidden = new Set([
+      ...keeping.map(({ replaces }) => replaces),
+      ...notKept.map(({ key }) => key),
+    ]);
+
+    return [
+      ...visible.unseen
+        .map(({ edit, how }): Item => ({ key: keyOf(edit), changes: edit.changes, ...how }))
+        .filter(({ key }) => !hidden.has(key)),
+      ...notKept.filter(({ key }) => keeping.every(({ replaces }) => replaces !== key)),
+      ...visible.saved.map(({ edit, position }): Item => {
+        return { key: keyOf(edit), changes: edit.changes, state: "saved", position };
+      }),
+      ...visible.edits.map(itemOf),
+      ...keeping,
+    ];
+  }
+
+  async function take(item: Item, replaces: string | undefined): Promise<number> {
+    if (author === "") {
+      throw new Broken("the canvas has not loaded yet");
+    }
+
+    const { changes } = item;
+    const content = encodeEditContent({ changes });
+
+    if (!content.ok) {
+      throw new Broken(`the change is not allowed: ${content.refusal.field}`);
+    }
+
+    const number = nextNumber;
+    const edit = { clientId, number, digest: await digest(content.bytes), changes };
+
+    await add({ edit, state: "open" }, item, replaces);
+    await sendNew(number);
+
+    return number;
+  }
+
+  async function putAside(aside: ReadonlyArray<UnseenEdit>, closed?: ClosedRecord): Promise<void> {
+    const before = unseen;
+
+    unseen = aside;
+
+    try {
+      await keep(closed);
+    } catch (error) {
+      unseen = before;
+      throw new Broken("the device did not take the change of the list", { cause: error });
+    }
+
+    showStates();
+  }
+
+  return {
+    picture: () => ({
+      connection: connectionState(),
+      isStuck: failedCores >= patience.coreTries,
+      objects,
+      list: listAll(),
+    }),
+    change: async (changes, replaces) => {
+      const key = `new/${(lastKey += 1)}`;
+      const item = { key, changes, state: "waiting", step: "keeping", replaces } as const;
+
+      keeping = [...keeping, item];
+      announce();
+
+      try {
+        return await inTurn(() => take(item, replaces));
+      } catch (error) {
+        const failed = replaces ?? key;
+
+        keeping = keeping.filter((other) => other !== item);
+        notKept = [
+          ...notKept.filter((other) => other.key !== failed),
+          { key: failed, changes, state: "refused", reason: "not kept" },
+        ];
+        announce();
+        throw error;
+      }
+    },
+    seen: (key) =>
+      inTurn(async () => {
+        const isOther = isNot(key);
+
+        if (listAll().every((item) => item.key !== key)) {
+          return;
+        }
+
+        notKept = notKept.filter((item) => item.key !== key);
+        saved = saved.filter(isOther);
+        recorded = { ...recorded, saved: recorded.saved.filter(isOther) };
+
+        if (unseen.every(isOther)) {
+          showStates();
+        } else {
+          await putAside(unseen.filter(isOther));
+        }
+      }),
+    adopt: (more, closed) => inTurn(() => putAside([...unseen, ...more], closed)),
+    close: () => {
+      stopped.abort();
+
+      const last = connection;
+
+      connection = undefined;
+      last?.over.abort();
+      last?.socket?.close();
+
+      return turns;
+    },
+  };
+}

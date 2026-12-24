@@ -1,0 +1,15 @@
+// right: 8
+namespace example
+
+struct Cell { n: u64 }
+
+fn Cell.itself(move c: Cell) -> Cell { c }
+
+pub fn case() -> u64 {
+    let cells: Vec<Cell> = [Cell { n: 3 }, Cell { n: 4 }]
+    let k: u64 = 1
+    let c = cells[k]
+    let d = c.itself()
+    d.n = 8
+    cells[k].n
+}

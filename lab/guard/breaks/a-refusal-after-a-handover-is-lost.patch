@@ -1,0 +1,18 @@
+Break: A page forgets how the sent move of a closed tab ended
+Promise: every-edit-ends
+Rule: E5
+Test: packages/client/test/page.test.ts > a move that a closed tab sent goes on with its number, and its refusal stays
+Expected: assertion 5, [1]: "A/1 refused",
+Got: (nothing)
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -74,7 +74,7 @@ export async function openPage(
+ 
+       const { unseen } = (await closed.device.load()) ?? kept;
+ 
+-      await own.adopt(unseen, { name: closed.name, kept: undefined });
++      await own.adopt(unseen.slice(0, 0), { name: closed.name, kept: undefined });
+       saved = [...saved, ...client.picture().list.filter(({ state }) => state === "saved")];
+       helpers = helpers.filter((other) => other !== helper);
+       onChange();

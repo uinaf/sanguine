@@ -1,53 +1,47 @@
 import { expect, test } from "vite-plus/test";
 
 import { lossesOf, mistakeOf, placesOf } from "./fields.ts";
-import type { Place } from "./fields.ts";
-import { noticed, withMistake } from "./sensitive.ts";
+import { lossTrial, mistakeTrial, sources, sweep } from "./sensitive.ts";
 
-const invisible: Readonly<Record<string, string>> = {
-  "CoreInput.stored.head, in 32 bits": "it needs 2^32 entries",
-  "CoreInput.dropped.head, in 32 bits": "it needs 2^32 entries",
-  "CoreInput.preview.proposals.edit.changes.create.fields, backwards":
-    "a preview only shows objects, and their fields are sorted",
-};
+const invisible: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^CoreOutput\b.*: unknown, not seen$/u, "a correct core writes nothing unknown"],
+  [
+    /^CoreInput\.load\.entries.*: unknown, not seen$/u,
+    "a core loads a field that it does not know",
+  ],
+  [/\.entries\.format, /u, "the format is 1, and a core refuses each other one"],
+  [
+    /\.(?:head|expected_head|position|to_send\.after), in 32 bits$/u,
+    "it needs a log of 2^32 entries",
+  ],
+  [
+    /^CoreOutput\.(?:view|shown)\.more, always yes$/u,
+    "no is a field left out, and a mistake adds it",
+  ],
+  [/^CoreInput\.read\.page, (?:at most 3|without its lowest bit)$/u, "it needs a view of 4 pages"],
+  [/\.(?:create|created)\.fields, backwards$/u, "a copy has its fields in their own order"],
+];
 
-const half = <T>(all: ReadonlyArray<T>, wanted: 0 | 1): ReadonlyArray<T> =>
-  all.filter((_, at) => at % 2 === wanted);
+const losses = (["CoreInput", "CoreOutput"] as const)
+  .flatMap((side) =>
+    placesOf(side).flatMap((place) => lossesOf(place).map((loss) => lossTrial(side, place, loss))),
+  )
+  .filter(({ name }) => !invisible.some(([pattern]) => pattern.test(name)));
 
-const mistakenIn = (place: Place): string => {
-  for (let seed = 1; seed <= 200; seed += 1) {
-    const failure = withMistake(place, mistakeOf(place), seed);
+const mistakes = placesOf("CoreOutput").map((place) => mistakeTrial(place, mistakeOf(place)));
 
-    if (failure !== null) {
-      return failure === "no failure" ? `not noticed in seed ${seed}` : "noticed";
-    }
-  }
+const trials = [...losses, ...mistakes];
 
-  return "no output has it";
-};
+/** Two files share the trials, because files run at the same time. */
+export const testFields = (half: 0 | 1): void => {
+  const mine = trials.filter((_, at) => at % 2 === half);
+  const { takeNext, resultOf } = sweep(mine);
 
-/** Two files share the fields, because files run at the same time. */
-export const testFields = (wanted: 0 | 1): void => {
-  const losses = placesOf("CoreInput")
-    .flatMap((place) =>
-      lossesOf(place).map((loss) => ({ place, loss, name: `${place.name}, ${loss.name}` })),
-    )
-    .filter(({ name }) => !(name in invisible));
+  test.for(sources)("the changes that nothing noticed yet meet: $name", () => {
+    expect(takeNext).not.toThrow();
+  });
 
-  test.for(half(losses, wanted))(
-    "a core is caught that takes $name",
-    { timeout: 120_000 },
-    ({ place, loss }) => {
-      const result = noticed(place, loss, 200);
-      expect(result === "never" || result === "unseen" ? result : "noticed").toBe("noticed");
-    },
-  );
-
-  test.for(half(placesOf("CoreOutput"), wanted))(
-    "a mistake is noticed in $name",
-    { timeout: 120_000 },
-    (place) => {
-      expect(mistakenIn(place)).toBe("noticed");
-    },
-  );
+  test.for(mine)("verify notices $name", ({ name }) => {
+    expect(resultOf(name)).toBe("noticed");
+  });
 };

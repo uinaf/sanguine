@@ -39,7 +39,7 @@ Got: 1,
 | `Got`      | What it got instead, cut in the same way. After 200 characters, a fingerprint stands for the rest                                                                                                   |
 
 - A break changes only code that we ship. `promises.ts` says where that is. If a promise is about a tool, its `alsoIn` names the tool, and only the breaks of that promise may change it. No break may change its own check.
-- The assertion must fail in the test itself, not in a hook such as `beforeEach`. Write it with `expect`, imported or from the test's own arguments, and await each one before the next. The guard counts only calls of `expect`, so do not use `assert`. `expect.soft` is refused.
+- The assertion must fail in the test itself, not in a hook such as `beforeEach`. Write it with `expect`, imported or from the test's own arguments, and await each one before the next. The guard counts an assertion only with proof that it ran in turn: its stack must lead back to the test. So it refuses assertions that run at once or in a timer, also in a helper, and it refuses `assert` and `expect.soft`, because another assertion could fail in the place of yours. If the work runs at once, collect the results first, then expect them in order. Inside `vi.waitFor` and `vi.waitUntil` you may use `expect`, if nothing else waits or asserts meanwhile. The guard does not see a `Promise.race`, so keep assertions out of one.
 - The two values are compared exactly, so they must be the same in every run. Compare a name, not a path, a port or a time.
 - Two breaks cannot have the same check and the same values, because nobody could tell them apart.
 - `true` against `false` and a value that the test runner shortened are refused, because they do not show what went wrong.
@@ -65,10 +65,10 @@ It names the promise of the break. The code is 0 when the promise holds and 20 w
 1. It checks that `breaks` holds exactly the files that `promises.ts` names. Then it takes its part of them.
 2. It copies the checkout, builds it twice without a cache, and compares the two builds.
 3. For each break it runs only the named check on the unbroken code, in a new copy. It must pass.
-4. It applies the patch in another new copy. It builds Blood again without a cache only if Blood code changed, and the new build must differ from the good one. It checks the types only of the packages that the break touches.
+4. It applies the patch in another new copy. If Blood code changed, it asks the compiler which programs hold that package, and builds only those again, without a cache. If that is unclear, it builds all. The new build must differ from the good one. It checks the types only of the packages that the break touches.
 5. It runs exactly the same check there, and compares the two values.
 
-Each copy has its own home and temporary folder. Only the installed packages, the compilers and the browser are shared. The guard takes away the right to write to its copy of the first two, and stops with 2 if any shared file changed.
+Each copy has its own home and temporary folder, and no variable that begins with `SANGUINE_`. Only the installed packages, the compilers and the browser are shared. The guard takes away the right to write to its copy of the first two, and stops with 2 if any shared file changed.
 
 Root can write anywhere, so as root the guard runs one job and refuses more. On a machine where you are root, run it as a normal user:
 
@@ -76,14 +76,14 @@ Root can write anywhere, so as root the guard runs one job and refuses more. On 
 useradd --create-home guard && chown -R guard . && su guard -c "pnpm install --force && pnpm guard"
 ```
 
-| Result           | Meaning                                                                                                                                                                                        | Exit code |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| `caught`         | An assertion of the named check failed with the recorded values                                                                                                                                | 0         |
-| `survived`       | The check still passes                                                                                                                                                                         | 1         |
-| `other values`   | The assertion failed, but with other values                                                                                                                                                    | 1         |
-| `another reason` | It failed in another way: a thrown error, a timeout, a missing tool, a crash, or more than one failure                                                                                         | 1         |
-| `does not build` | The Blood compiler or the type check refused it                                                                                                                                                | 1         |
-| `too slow`       | The build or the check ran longer than 3 minutes                                                                                                                                               | 1         |
-| `could not run`  | The patch does not fit or changes other code than we ship, the build is the same as the good one, the check fails without the break, or the failed assertion is in a hook or cannot be counted | 2         |
+| Result           | Meaning                                                                                                                                                                                                                                    | Exit code |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
+| `caught`         | An assertion of the named check failed with the recorded values                                                                                                                                                                            | 0         |
+| `survived`       | The check still passes                                                                                                                                                                                                                     | 1         |
+| `other values`   | The assertion failed, but with other values                                                                                                                                                                                                | 1         |
+| `another reason` | It failed in another way: a thrown error, a timeout, a missing tool, a crash, or more than one failure                                                                                                                                     | 1         |
+| `does not build` | The Blood compiler or the type check refused it                                                                                                                                                                                            | 1         |
+| `too slow`       | The build or the check ran longer than 3 minutes                                                                                                                                                                                           | 1         |
+| `could not run`  | The patch does not fit or changes other code than we ship, the build is the same as the good one, the check fails without the break, the failed assertion is in a hook or has no number, or nothing proves that the assertions ran in turn | 2         |
 
 The [`controls`](controls) are breaks of a small [`sample`](sample) with a known result, such as one that nothing catches. They run every time, and prove nothing about our promises. If one gives another result, the guard itself is wrong and stops with 2.

@@ -1,3 +1,5 @@
+import { array, is, number, object, string } from "valibot";
+
 import type { Damage } from "../src/damage.ts";
 import { entrySize, viewObjects } from "../src/document.ts";
 import type { Failure } from "../src/failure.ts";
@@ -5,7 +7,7 @@ import { Fault, maxSize, RefusalReason } from "../src/messages.ts";
 import type { Answer, CanvasObject, Proposal, StoredChange } from "../src/messages.ts";
 import type { BadTurn, Op } from "../src/run.ts";
 import { hasUnknownKind, hasUnknownPart } from "../src/unknown.ts";
-import { byBytes, isList, isRecord, same } from "../src/values.ts";
+import { byBytes, same } from "../src/values.ts";
 import type { Part } from "../src/values.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
 import {
@@ -46,25 +48,25 @@ const someEdit =
   ({ edits }) =>
     edits.some(test);
 
-const hasEntryOf = (part: Part, { proposal: { edit } }: EditMoment): boolean => {
-  const entries = isRecord(part) ? part["entries"] : undefined;
+const WithEntries = object({
+  entries: array(object({ clientId: string(), editNumber: number() })),
+});
 
-  return (
-    isList(entries) &&
-    entries.some(
-      (entry) =>
-        isRecord(entry) &&
-        entry["clientId"] === edit.clientId &&
-        entry["editNumber"] === edit.number,
-    )
+const hasEntryOf = (part: Part, { proposal: { edit } }: EditMoment): boolean =>
+  is(WithEntries, part) &&
+  part.entries.some(
+    ({ clientId, editNumber }) => clientId === edit.clientId && editNumber === edit.number,
   );
-};
 
-/** The edit that the core stored, or did not store, must be the one that the break is about. */
 const someEntry =
   (side: "expected" | "got", test: (edit: EditMoment) => boolean): Mismatch["when"] =>
   ({ edits }, failure) =>
     edits.some((edit) => hasEntryOf(failure[side], edit) && test(edit));
+
+const deletedIn = (proposals: ReadonlyArray<Proposal>): ReadonlyArray<string> =>
+  proposals.flatMap(({ edit }) =>
+    edit.changes.flatMap(({ kind }) => (kind.case === "delete" ? [kind.value.objectId] : [])),
+  );
 
 const someStored = (test: (change: StoredChange) => boolean): Mismatch["when"] =>
   someEdit((edit) => storedOf(edit).some(test));
@@ -176,6 +178,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: `${outcome}.value.reason`,
     expected: objectMissing,
     got: numberReused,
+    fixed: "a number below one already settled, for an object that is missing",
     when: someEdit((edit) => isNew(edit) && edit.proposal.edit.number < highestSettled(edit)),
   },
   reused_raises_floor: {
@@ -251,6 +254,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: `${outcome}.value.reason`,
     expected: objectMissing,
     got: objectDeleted,
+    fixed: "an object that was created and deleted in a group that got lost",
     when: ({ edits: [edit, ...others] }) =>
       edit !== undefined &&
       others.length === 0 &&
@@ -266,13 +270,14 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: "output.toStore",
     got: null,
     fixed: atLimits,
-    when: someEntry("expected", ({ before, proposal }) =>
-      proposal.edit.changes.some(
-        ({ kind }) =>
-          kind.case === "delete" &&
-          heldSize(before.document, kind.value.objectId) > maxSize.canvasObject - 1024,
-      ),
-    ),
+    when: (moment, failure) =>
+      someEntry("expected", ({ before, proposal }) =>
+        deletedIn([proposal]).some(
+          (id) =>
+            heldSize(before.document, id) > maxSize.canvasObject - 1024 &&
+            !moment.earlier.some((op) => "proposals" in op && deletedIn(op.proposals).includes(id)),
+        ),
+      )(moment, failure),
   },
   entry_limit_off_by_one: {
     op: "decide",
@@ -412,7 +417,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     op: "decide",
     where: "output.toStore",
     expected: null,
-    when: someEntry("got", (edit) => reasonOf(edit) === objectDeleted),
+    when: someEntry("got", (edit) => isNew(edit) && reasonOf(edit) === objectDeleted),
   },
   same_value_skipped: {
     op: "decide",
@@ -459,7 +464,8 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
   preview_stacks: {
     op: "preview",
     where: "shown.length",
-    when: (moment) => hasPreview(moment) && arePlain(moment),
+    when: (moment, { expected, got }) =>
+      hasPreview(moment) && arePlain(moment) && Number(got) > Number(expected),
   },
   read_ends_preview: {
     op: "preview",
@@ -520,7 +526,9 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
   },
   reading_not_restarted: {
     op: "read",
-    where: "pages.shown: more only when a part is left",
+    where: "pages.shown: the same in each reading: length",
+    expected: 1,
+    fixed: "a short copy read before a long one has ended",
     when: turn("other_started"),
   },
   interrupted_read_goes_on: {

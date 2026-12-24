@@ -24,7 +24,7 @@ It exits with 0 for good, 1 for a difference or a case that never occurred,
 and 2 when it could not run. A core that never ends needs a time limit from outside.`;
 
 const CoreModule = object({
-  openCore: custom<(wrong?: string) => Core>((value) => is(function_(), value)),
+  openCore: custom<(wrong?: string, attempt?: object) => Core>((value) => is(function_(), value)),
 });
 
 const wholeNumber = (text: string, name: string): number => {
@@ -136,7 +136,7 @@ const main = async (): Promise<number> => {
   let result: Result;
 
   try {
-    result = check(() => module.output.openCore(wrong), plan);
+    result = check((attempt) => module.output.openCore(wrong, attempt), plan);
   } catch (error) {
     if (error instanceof Error && CheckerBroken.is(error)) {
       print(`The comparison itself broke at ${nameOf(error.source)}.`);

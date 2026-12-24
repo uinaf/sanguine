@@ -1,0 +1,21 @@
+Break: After a restore, the client says that a sent edit was never sent
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/client.test.ts > another history makes a sent edit unknown, never refused
+Expected: assertion 2, [0]: "state": "unknown",
+Got: "reason": "not sent", "state": "refused",
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -406,10 +406,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+ 
+   function endAll(): void {
+     for (const each of edits) {
+-      end(
+-        each,
+-        each.state === "open" ? { state: "refused", reason: "not sent" } : { state: "unknown" },
+-      );
++      end(each, { state: "refused", reason: "not sent" });
+     }
+   }
+ 

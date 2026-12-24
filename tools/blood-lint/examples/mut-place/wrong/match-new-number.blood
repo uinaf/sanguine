@@ -1,0 +1,11 @@
+// right: 2
+namespace example
+
+fn advance(mut x: u64) -> u64 {
+    x += 1
+    x
+}
+
+pub fn case() -> u64 {
+    advance(mut match true { true => 1u64, false => 2u64 })
+}

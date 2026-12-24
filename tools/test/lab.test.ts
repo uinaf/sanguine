@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { access, cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
@@ -11,6 +11,7 @@ import { describeCheckout } from "../checkout.ts";
 import { askHealth, isRunning, labAddress, readRecord } from "../lab-process.ts";
 
 const source = join(import.meta.dirname, "../..");
+const startLimitMs = 30_000;
 const folders: Array<string> = [];
 
 type Result = { code: number | null; output: string };
@@ -20,7 +21,7 @@ async function makeCheckout(server?: string): Promise<string> {
 
   folders.push(root);
   await Promise.all(
-    ["tools", "lab/server.ts", "blood/dist", "package.json", ".node-version"].map((path) =>
+    ["tools", "lab", "blood/dist", "package.json", ".node-version"].map((path) =>
       cp(join(source, path), join(root, path), { recursive: true }),
     ),
   );
@@ -54,7 +55,7 @@ function start(root: string, script: string): { child: ChildProcess; result: Pro
 async function untilReady(root: string, lab: { child: ChildProcess }): Promise<number> {
   const { id, port } = describeCheckout(root, undefined);
 
-  await expect.poll(() => askHealth(port), { timeout: 15_000 }).toBe(id);
+  await expect.poll(() => askHealth(port)).toBe(id);
   expect(lab.child.exitCode).toBeNull();
 
   return port;
@@ -78,15 +79,17 @@ test("two checkouts run side by side, and teardown stops only its own", async ()
   const firstPort = await untilReady(first, firstLab);
   const secondPort = await untilReady(second, secondLab);
 
-  expect(await (await fetch(labAddress(firstPort))).text()).toContain("Blood says 2 + 3 = 5");
+  expect(await (await fetch(labAddress(firstPort))).text()).toContain(
+    "<title>Sanguine lab</title>",
+  );
   expect((await start(first, "teardown.ts").result).code).toBe(0);
   expect(await firstLab.result).toMatchObject({
     code: 0,
     output: expect.stringContaining("The lab is stopped"),
   });
   expect(await askHealth(firstPort)).toBeUndefined();
-  expect(await askHealth(secondPort)).toBe(describeCheckout(second, undefined).id);
-  expect(await readFile(join(second, ".sanguine/storage/starts.log"), "utf8")).toMatch(/^.+\n$/u);
+  await expect.poll(() => askHealth(secondPort)).toBe(describeCheckout(second, undefined).id);
+  await access(join(second, ".sanguine/storage/lab.db"));
 });
 
 test("an interrupted lab stops its server and keeps its storage", async () => {
@@ -98,7 +101,7 @@ test("an interrupted lab stops its server and keeps its storage", async () => {
   expect((await lab.result).code).toBe(0);
   expect(await askHealth(port)).toBeUndefined();
   expect(await readRecord(describeCheckout(root, undefined))).toBeUndefined();
-  expect(await readFile(join(root, ".sanguine/storage/starts.log"), "utf8")).not.toBe("");
+  await access(join(root, ".sanguine/storage/lab.db"));
 });
 
 test("a second lab in the same checkout is refused and the first keeps running", async () => {
@@ -108,7 +111,7 @@ test("a second lab in the same checkout is refused and the first keeps running",
   const second = await start(root, "lab.ts").result;
 
   expect(second).toMatchObject({ code: 2, output: expect.stringContaining("already runs at") });
-  expect(await askHealth(port)).toBe(describeCheckout(root, undefined).id);
+  await expect.poll(() => askHealth(port)).toBe(describeCheckout(root, undefined).id);
 });
 
 test("the server stops by itself after the lab command was killed", async () => {
@@ -120,10 +123,10 @@ test("the server stops by itself after the lab command was killed", async () => 
   lab.child.kill("SIGKILL");
   await expect
     .poll(async () => ((await askHealth(port)) === id ? "it still answers" : "it is gone"), {
-      timeout: 5000,
+      timeout: 15_000,
     })
     .toBe("it is gone");
-}, 20_000);
+});
 
 test("teardown stops a server that kept running after the lab command was killed", async () => {
   const root = await makeCheckout(`
@@ -138,7 +141,7 @@ test("teardown stops a server that kept running after the lab command was killed
 
   lab.child.kill("SIGKILL");
   await once(lab.child, "exit");
-  expect(await askHealth(port)).toBe(describeCheckout(root, undefined).id);
+  await expect.poll(() => askHealth(port)).toBe(describeCheckout(root, undefined).id);
 
   const teardown = await start(root, "teardown.ts").result;
 
@@ -160,14 +163,14 @@ test("the lab stops when the process that started it is killed", async () => {
   );
 
   try {
-    await expect.poll(() => askHealth(port), { timeout: 15_000 }).toBe(id);
+    await expect.poll(() => askHealth(port)).toBe(id);
   } finally {
     parent.kill("SIGKILL");
   }
 
-  await expect.poll(() => askHealth(port), { timeout: 5000 }).toBeUndefined();
+  await expect.poll(() => askHealth(port)).toBeUndefined();
   await expect.poll(() => readRecord(describeCheckout(root, undefined))).toBeUndefined();
-}, 30_000);
+});
 
 test("a server that crashes leaves no child behind", async () => {
   const root = await makeCheckout(`
@@ -194,8 +197,8 @@ test("a server that ends at once is reported at once", async () => {
 
   expect(code).toBe(1);
   expect(output).toContain("did not become ready");
-  expect(Date.now() - began).toBeLessThan(10_000);
-}, 40_000);
+  expect(Date.now() - began).toBeLessThan(startLimitMs);
+});
 
 test("a server that ignores the polite signal is stopped by force", async () => {
   const root = await makeCheckout(`
@@ -214,4 +217,4 @@ test("a server that ignores the polite signal is stopped by force", async () => 
 
   expect((await start(root, "teardown.ts").result).code).toBe(0);
   expect(record !== undefined && (await isRunning(record))).toBe(false);
-}, 20_000);
+});

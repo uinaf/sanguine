@@ -1,0 +1,19 @@
+// right: 11
+namespace example
+
+trait Reader { fn next(mut r: Self) -> u64 }
+
+struct Tape { at: u64 }
+
+impl Reader for Tape {
+    fn next(mut r: Tape) -> u64 {
+        r.at += 1
+        10
+    }
+}
+
+pub fn case() -> u64 {
+    let t = Tape { at: 0 }
+    t.at += t.next()
+    t.at
+}

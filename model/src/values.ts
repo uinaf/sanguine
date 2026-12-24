@@ -18,37 +18,18 @@ export interface Difference {
   readonly core: Part;
 }
 
-/** A field that is absent is the same as one that is undefined. */
-export const same = (a: Part, b: Part): boolean => {
-  if (Object.is(a, b)) {
-    return true;
-  }
-
-  if (isBytes(a) && isBytes(b)) {
-    return Buffer.compare(a, b) === 0;
-  }
-
-  if (isList(a) && isList(b)) {
-    return a.length === b.length && a.every((part, at) => same(part, b[at]));
-  }
-
-  if (isRecord(a) && isRecord(b)) {
-    return (
-      Object.keys(a).every((key) => same(a[key], b[key])) &&
-      Object.keys(b).every((key) => key in a || b[key] === undefined)
-    );
-  }
-
-  return false;
-};
-
-/** Looks for the place only when there is a difference, because most answers are equal. */
+/** Most answers are equal, and then nobody needs a place. */
 export const findDifference = (model: Part, core: Part): Difference | null =>
-  same(model, core) ? null : locate(model, core, "");
+  same(model, core) ? null : locate(model, core);
 
-const locate = (model: Part, core: Part, path: string): Difference | null => {
-  if (same(model, core)) {
+/** Gives the first place that differs. It decides alone, so `same` must never be less strict. */
+export const locate = (model: Part, core: Part, path = ""): Difference | null => {
+  if (Object.is(model, core)) {
     return null;
+  }
+
+  if (isBytes(model) && isBytes(core)) {
+    return Buffer.compare(model, core) === 0 ? null : { path, model, core };
   }
 
   if (isList(model) && isList(core)) {
@@ -90,6 +71,44 @@ const locate = (model: Part, core: Part, path: string): Difference | null => {
   return { path, model, core };
 };
 
+/** A field that is absent is the same as one that is undefined. */
+export const same = (a: Part, b: Part): boolean => {
+  if (Object.is(a, b)) {
+    return true;
+  }
+
+  if (isBytes(a) && isBytes(b)) {
+    return Buffer.compare(a, b) === 0;
+  }
+
+  if (isList(a) && isList(b)) {
+    return a.length === b.length && isSameList(a, b);
+  }
+
+  return isRecord(a) && isRecord(b) && isSameRecord(a, b);
+};
+
+const isSameList = (a: ReadonlyArray<Part>, b: ReadonlyArray<Part>): boolean => {
+  for (const [at, part] of a.entries()) {
+    if (!same(part, b[at])) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+const isSameRecord = (a: object, b: object): boolean => {
+  const inA = Object.entries<Part>({ ...a });
+  const inB = Object.entries<Part>({ ...b });
+
+  if (inA.length !== inB.length || inA.some(([key], at) => key !== inB[at]?.[0])) {
+    return locate(a, b) === null;
+  }
+
+  return inA.every(([, part], at) => same(part, inB[at]?.[1]));
+};
+
 export const partsOf = (record: object): ReadonlyMap<string, Part> =>
   new Map(Object.entries<Part>({ ...record }));
 
@@ -97,5 +116,5 @@ export const isBytes = (part: Part): part is Uint8Array => ArrayBuffer.isView(pa
 
 export const isList = (part: Part): part is ReadonlyArray<Part> => Array.isArray(part);
 
-export const isRecord = (part: Part): part is Readonly<Record<string, Part>> =>
+export const isRecord = (part: Part): part is object =>
   Object(part) === part && !isList(part) && !isBytes(part);

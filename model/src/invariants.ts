@@ -40,7 +40,10 @@ interface Played {
 }
 
 /** Checks a core against itself. The model has no part in it. */
-export const checkInvariants = (open: OpenCore, ops: ReadonlyArray<Op>): Failure | null => {
+export const checkInvariants = (openCore: OpenCore, ops: ReadonlyArray<Op>): Failure | null => {
+  const attempt = {};
+  const open = () => openCore(attempt);
+
   try {
     const record = play(open, ops);
 
@@ -74,7 +77,7 @@ const broken = (step: Step, name: Invariant, expected: Part, got: Part): Failure
   };
 };
 
-const play = (open: OpenCore, ops: ReadonlyArray<Op>): Played => {
+const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
   const run = new Run<Core>(open);
   const steps: [Step, ...Array<Step>] = [{ op: 0, sent: null, seen: run.look(quiet) }];
 
@@ -235,7 +238,7 @@ const checkLog = ({ steps, log }: Played): Failure | null => {
 
 const contentOf = ({ head, objects, deletedIds }: CopyView) => ({ head, objects, deletedIds });
 
-const checkReload = (open: OpenCore, { steps, log }: Played): Failure | null => {
+const checkReload = (open: () => Core, { steps, log }: Played): Failure | null => {
   const last = lastOf(steps);
 
   const wrong = (expected: Part, got: Part): Failure =>
@@ -290,7 +293,7 @@ const checkReload = (open: OpenCore, { steps, log }: Played): Failure | null => 
 const isShownPreview = (step: Step | undefined): boolean =>
   step?.sent?.kind?.case === "preview" && step.seen.output.fault === null;
 
-const checkAgain = (open: OpenCore, steps: Played["steps"]): Failure | null => {
+const checkAgain = (open: () => Core, steps: Played["steps"]): Failure | null => {
   const replay = (
     where: Invariant,
     isLeftOut: (step: Step, next: Step | undefined) => boolean,
