@@ -1,4 +1,5 @@
-import type { Change, Proposal } from "@sanguine.build/proto/v1";
+import type { Proposal } from "../gen/core.ts";
+import type { Change } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import type { Core } from "../src/core.ts";

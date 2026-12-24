@@ -1,0 +1,18 @@
+Break: A path alias lets the client import a file inside the package of the core
+Promise: the-core-keeps-its-messages
+Rule: #23
+Test: tools/schema/test/aliases.test.ts > no file of the workspace gives a module a second name
+Expected: assertion 1, []
+Got: [ "packages/client/tsconfig.json has paths: import by the name of the package instead", ]
+
+diff --git a/packages/client/tsconfig.json b/packages/client/tsconfig.json
+--- a/packages/client/tsconfig.json
++++ b/packages/client/tsconfig.json
+@@ -1,4 +1,7 @@
+ {
+   "extends": "../../tsconfig.json",
++  "compilerOptions": {
++    "paths": { "@sanguine.build/core/*": ["../core/*"] }
++  },
+   "include": ["**/*.ts"]
+ }

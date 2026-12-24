@@ -1,23 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import {
-  type Change,
   type CoreInput,
   type CoreOutput,
   decodeCoreInput,
   decodeCoreOutput,
-  decodeEdit,
   encodeCoreInput,
   encodeCoreOutput,
+  type Proposal,
+  StateCopy,
+  type View,
+} from "../../../packages/core/gen/core.ts";
+import {
+  type Change,
+  decodeEdit,
   encodeEdit,
   encodeEditContent,
   encodeEntry,
   type Entry,
   maxSize,
-  type Proposal,
-  StateCopy,
   type Value,
-  type View,
 } from "../../../proto/gen/v1.ts";
 import { instance, is, number, parse } from "valibot";
 import { fill, fullObjects, largestObject, objectSize } from "./entries.ts";

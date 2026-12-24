@@ -2,7 +2,7 @@
 
 import { type Known, type Unknown, unknownIn } from "./read.ts";
 
-const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
+export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
   ["Nothing", {
     kinds: [],
     fields: new Map(),
@@ -157,120 +157,6 @@ const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [5, {"name":"forgotten","wire":2,"message":"Forgotten"}],
     ]),
   }],
-  ["Proposal", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"author","wire":2,"message":"Author"}],
-      [2, {"name":"oldestOpenEdit","wire":0}],
-      [3, {"name":"edit","wire":2,"message":"Edit"}],
-    ]),
-  }],
-  ["Decide", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"proposals","wire":2,"many":true,"message":"Proposal"}],
-    ]),
-  }],
-  ["Stored", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"head","wire":0}],
-    ]),
-  }],
-  ["Dropped", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"head","wire":0}],
-      [2, {"name":"reason","wire":0,"values":[0,1,2,3]}],
-    ]),
-  }],
-  ["ShowOpenEdits", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"proposals","wire":2,"many":true,"message":"Proposal"}],
-    ]),
-  }],
-  ["Read", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"copy","wire":0,"values":[0,1,2,3]}],
-      [2, {"name":"page","wire":0}],
-    ]),
-  }],
-  ["CoreInput", {
-    kinds: [{"name":"kind","fields":[1,2,3,4,5,6]}],
-    fields: new Map([
-      [1, {"name":"load","wire":2,"message":"Entries"}],
-      [2, {"name":"decide","wire":2,"message":"Decide"}],
-      [3, {"name":"stored","wire":2,"message":"Stored"}],
-      [4, {"name":"dropped","wire":2,"message":"Dropped"}],
-      [5, {"name":"preview","wire":2,"message":"ShowOpenEdits"}],
-      [6, {"name":"read","wire":2,"message":"Read"}],
-    ]),
-  }],
-  ["Done", {
-    kinds: [],
-    fields: new Map(),
-  }],
-  ["Batch", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"expectedHead","wire":0}],
-      [2, {"name":"entries","wire":2,"many":true,"message":"Entry"}],
-    ]),
-  }],
-  ["Released", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"answers","wire":2,"many":true,"message":"Answer"}],
-      [2, {"name":"toSend","wire":2,"message":"Entries"}],
-    ]),
-  }],
-  ["SettledNumber", {
-    kinds: [{"name":"outcome","fields":[3,4]}],
-    fields: new Map([
-      [1, {"name":"number","wire":0}],
-      [2, {"name":"digest","wire":2}],
-      [3, {"name":"saved","wire":2,"message":"Saved"}],
-      [4, {"name":"refused","wire":2,"message":"Refused"}],
-    ]),
-  }],
-  ["ClientRecord", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"clientId","wire":2}],
-      [2, {"name":"floor","wire":0}],
-      [3, {"name":"settled","wire":2,"many":true,"message":"SettledNumber"}],
-    ]),
-  }],
-  ["View", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"head","wire":0}],
-      [2, {"name":"objects","wire":2,"many":true,"message":"CanvasObject"}],
-      [3, {"name":"deletedIds","wire":2,"many":true}],
-      [4, {"name":"clients","wire":2,"many":true,"message":"ClientRecord"}],
-      [5, {"name":"more","wire":0}],
-    ]),
-  }],
-  ["Shown", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"objects","wire":2,"many":true,"message":"CanvasObject"}],
-      [2, {"name":"more","wire":0}],
-    ]),
-  }],
-  ["CoreOutput", {
-    kinds: [{"name":"kind","fields":[1,2,3,4,5,6]}],
-    fields: new Map([
-      [1, {"name":"done","wire":2,"message":"Done"}],
-      [2, {"name":"toStore","wire":2,"message":"Batch"}],
-      [3, {"name":"released","wire":2,"message":"Released"}],
-      [4, {"name":"view","wire":2,"message":"View"}],
-      [5, {"name":"shown","wire":2,"message":"Shown"}],
-      [6, {"name":"fault","wire":0,"values":[0,1,2,3,4,5,6,7]}],
-    ]),
-  }],
   ["Hello", {
     kinds: [],
     fields: new Map([
@@ -339,7 +225,7 @@ const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
   }],
 ]);
 
-export type Root = "Edit" | "EditContent" | "Entry" | "CoreInput" | "CoreOutput" | "ClientMessage" | "ServerMessage";
+export type Root = "Edit" | "EditContent" | "Entry" | "ClientMessage" | "ServerMessage";
 
 /** Every field, kind and enum value in these bytes that the schema does not have. Only for tests. */
 export const findUnknown = (root: Root, bytes: Uint8Array): ReadonlyArray<Unknown> =>

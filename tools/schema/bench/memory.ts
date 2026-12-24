@@ -1,12 +1,6 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { readSchema } from "../src/model.ts";
 import { loadBlood } from "../test/blood.ts";
 import { heavy, MEBIBYTE } from "../test/heavy.ts";
-
-const schema = readSchema(
-  readFileSync(resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"), "utf8"),
-);
+import { schema } from "../test/schema.ts";
 
 const mebibytes = (bytes: number): string => (bytes / MEBIBYTE).toFixed(1);
 

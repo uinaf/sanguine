@@ -1,15 +1,18 @@
-import { ask, type Core } from "@sanguine.build/core";
+import {
+  ask,
+  type Core,
+  type CoreOutputKind,
+  DropReason,
+  type Released,
+} from "@sanguine.build/core";
 import type { Claim, Journal } from "@sanguine.build/journal";
 import {
   type Answer,
   type ClientMessage,
-  type CoreOutputKind,
   decodeClientMessage,
-  DropReason,
   encodeServerMessage,
   type Hello,
   ReconnectReason,
-  type Released,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
