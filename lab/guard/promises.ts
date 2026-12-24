@@ -453,6 +453,7 @@ export const promises: Array<Promised> = [
     promise: "No change makes a workload cost more work, or less, without a word",
     alsoIn: ["lab/bench/workloads.ts", "lab/bench/world.ts"],
     breaks: [
+      "a-canvas-keeps-the-largest-room",
       "a-canvas-shows-an-object-twice",
       "a-late-sync-after-each-commit",
       "a-late-sync-at-every-128th-entry",

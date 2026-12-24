@@ -6,7 +6,7 @@ namespace schema.wire
 pub const MAX_NUMBER: u64 = 9_007_199_254_740_991
 const MAX_KEY: u64 = 4_294_967_295
 const FIRST_SIZE: u64 = 256
-const KEPT_SIZE: u64 = 65_536
+const KEPT_SIZE: u64 = 4_096
 
 const VARINT: u32 = 0
 const FIXED64: u32 = 1
