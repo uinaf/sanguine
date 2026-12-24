@@ -232,7 +232,10 @@ test.for(["mouse", "keyboard"] as const)(
 
       const focus = await bob.focus();
 
-      await bob.releases("Move it to 230 80", how);
+      await bob.digestsWait();
+      await bob.releases(how);
+      expect(await bob.question(), "the question after the press").toBe(left);
+      await bob.digestsGoOn(Infinity);
       expect(await bob.answersAll("Drop it"), "the open questions").toEqual([left, own]);
       expect(focus, "the focus while the press goes on").toBe("nothing");
       await lab.start();

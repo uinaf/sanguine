@@ -50,8 +50,10 @@ export type Person = {
   stopsHearing: () => Promise<void>;
   /** Presses a button and keeps it down. */
   presses: (button: string, how: Press) => Promise<void>;
-  /** Lets go. A mouse is over this button by then. */
-  releases: (button: string, how: Press) => Promise<void>;
+  /** Lets go. A mouse is over the first answer of that moment by then. */
+  releases: (how: Press) => Promise<void>;
+  /** The open question once the page has drawn everything that happened so far. */
+  question: () => Promise<string>;
   /** The button that would get the next key, or nothing. */
   focus: () => Promise<string>;
   /** Every status that the person saw since the tab opened. */
@@ -468,14 +470,25 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
           await page.keyboard.down("Space");
         }
       },
-      releases: async (button, how) => {
+      releases: async (how) => {
         if (how === "mouse") {
-          await page.getByRole("button", { name: button }).hover({ timeout: deadlineMs });
+          await page.locator("#answers button").first().hover({ timeout: deadlineMs });
           await page.mouse.up();
         } else {
           await page.keyboard.up("Space");
         }
       },
+      question: () =>
+        page.evaluate(
+          () =>
+            new Promise<string>((resolve) => {
+              requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                  resolve(document.querySelector("#question-text")?.textContent ?? "");
+                });
+              });
+            }),
+        ),
       focus: () =>
         page.evaluate(() => {
           const { activeElement } = document;
