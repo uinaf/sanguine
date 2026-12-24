@@ -1,0 +1,21 @@
+Break: The comparison is clean although a thread had to be stopped after its last answer
+Promise: the-comparison-is-whole
+Rule: #22
+Test: model/test/check-parallel.test.ts > a thread that hangs after its last answer fails the run
+Expected: assertion 1, thread 1 failed: it did not end within 200 ms. It still owed: a clean end
+Got: a clean run
+
+diff --git a/model/src/check-thread.ts b/model/src/check-thread.ts
+--- a/model/src/check-thread.ts
++++ b/model/src/check-thread.ts
+@@ -121,9 +121,7 @@ export class Thread {
+ 
+     this.#worker.postMessage(null);
+ 
+-    if (await this.#isTooLate(this.#ended.promise, withinMs)) {
+-      this.#fail(`it did not end within ${withinMs} ms`);
+-    }
++    await this.#isTooLate(this.#ended.promise, withinMs);
+   }
+ 
+   /** Ends the thread from outside. The code of this end says nothing, but an error still counts. */
