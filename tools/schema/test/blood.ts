@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readBuilt } from "../../built.ts";
 import { slotsOf } from "../src/layout.ts";
 import type { Field, FieldType, Message, Schema } from "../src/model.ts";
 import { camel } from "../src/names.ts";
 import type { CodecRefusal } from "../../../proto/gen/v1.ts";
 import { asItems, asPlain, messageOf, type Plain, type PlainValue } from "./values.ts";
 import { custom, function_ as callable, instance, is, object, parse } from "valibot";
-
-const file = resolve(import.meta.dirname, "../../../blood/dist/schemacheck.wasm");
 
 const reasons: ReadonlyArray<CodecRefusal> = [
   "message_too_large",
@@ -104,8 +101,7 @@ export interface Blood {
 
 export const loadBlood = async (schema: Schema): Promise<Blood> => {
   const names = schema.messages.filter(({ root }) => root !== undefined).map(({ name }) => name);
-  assert.ok(existsSync(file), `${file} is missing. Run the build script of tools/schema first.`);
-  const made = await WebAssembly.instantiate(readFileSync(file), {});
+  const made = await WebAssembly.instantiate(await readBuilt("codec"), {});
   const wasm = parse(exportsSchema, { ...made.instance.exports });
   const { memory } = wasm;
   const handle = wasm.check_open();

@@ -4,14 +4,12 @@ export default defineConfig({
   run: {
     tasks: {
       build: {
-        command:
-          "node ../../../tools/pinned.ts blood build sample.add --emit cdylib --target wasm32-unknown-unknown -o dist/sample.wasm",
-        cwd: "sample",
+        command: "node ../../tools/build.ts sample",
         cache: {
           input: [
             "sample/**/*.blood",
             "vite.config.ts",
-            { pattern: "tools/{pinned,toolchain}.ts", base: "workspace" as const },
+            { pattern: "tools/{blood,build,built,toolchain}.ts", base: "workspace" as const },
           ],
           output: ["sample/dist/**"],
         },

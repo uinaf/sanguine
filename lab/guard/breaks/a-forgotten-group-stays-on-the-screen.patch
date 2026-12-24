@@ -1,0 +1,19 @@
+Break: The shown copy keeps a group that was dropped with `forget`
+Promise: a-guess-stays-a-guess
+Rule: SPEC 3
+Script: model/src/guard.ts a-guess-stays-a-guess 3142
+Expected: shown.length 3
+Got: shown.length 4
+
+diff --git a/blood/core/core.blood b/blood/core/core.blood
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -120,7 +120,7 @@ priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalRea
+             answers.push(answer_to(proposal, decided.outcome))
+         }
+     }
+-    c.confirm(move layer)
++    if always is .Some(_) { c.confirm(move layer) }
+     released(move answers)
+ }
+ 

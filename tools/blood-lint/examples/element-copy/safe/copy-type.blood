@@ -1,0 +1,20 @@
+// right: 18
+namespace example
+
+@derive(Copy)
+struct Spot { x: u64, y: u64 }
+
+fn put(mut s: Spot, x: u64) { s.x = x }
+
+pub fn case() -> u64 {
+    let spots: Vec<Spot> = [Spot { x: 1, y: 1 }]
+    spots[0].x = 8
+    let wanted = spots[0].clone()
+    put(mut wanted, 9)
+    let count = spots[0].x
+    count += 1
+    let next = spots[0]
+    next = Spot { x: count, ..next }
+    spots[0] = next
+    wanted.x + spots[0].x
+}

@@ -1,0 +1,19 @@
+Break: The search of the Blood lint builds from a store that it finds
+Promise: builds-are-new
+Rule: #24
+Test: tools/blood-lint/test/search.test.ts > the search runs the program that it was given, whatever an older store holds
+Expected: assertion 1, "wasm": "42",
+Got: "wasm": "11",
+
+diff --git a/tools/blood-lint/search/compile.ts b/tools/blood-lint/search/compile.ts
+--- a/tools/blood-lint/search/compile.ts
++++ b/tools/blood-lint/search/compile.ts
+@@ -38,7 +38,7 @@
+ 
+     const { stdout } = await run(blood, args, {
+       cwd: folder,
+-      env: { ...process.env, ...shared, ...env, ...extra },
++      env: { ...process.env, ...shared, ...extra },
+       timeout: longest,
+       killSignal: "SIGKILL",
+       maxBuffer: 2 ** 28,

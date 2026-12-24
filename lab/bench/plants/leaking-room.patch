@@ -1,0 +1,20 @@
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -66,6 +66,8 @@ class Broken extends Error {
+   override readonly name = "Broken";
+ }
+ 
++const heard: Array<Uint8Array> = [];
++
+ const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
+ 
+ /** Claims first and reads second (O1). */
+@@ -385,6 +387,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+ 
+           const message = decodeClientMessage(bytes);
+ 
++          heard.push(bytes.slice());
++
+           if (message.ok) {
+             take(connection, message.value, bytes.length);
+           } else {
