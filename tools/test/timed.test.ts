@@ -61,6 +61,7 @@ test("only another version of Blood or of its WASI toolchain can cost time", asy
 
 test("another archive of Blood or of its WASI toolchain can cost time", async () => {
   const old = await readFile(join(import.meta.dirname, "../toolchain.ts"), "utf8");
+
   const swap = ({ sha256 }: { sha256: string }): Promise<boolean> =>
     costs("tools/toolchain.ts", old, old.replace(sha256, "0".repeat(64)));
 
