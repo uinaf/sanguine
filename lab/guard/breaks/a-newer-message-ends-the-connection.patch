@@ -5,9 +5,11 @@ Test: packages/client/test/server.test.ts > a message of a kind that only a newe
 Expected: assertion 1, live with card and second
 Got: offline with card
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01eda7f..9cb62d9 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -562,8 +562,9 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -576,8 +576,9 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
          hangUp(now);
          break;
        case "drag":

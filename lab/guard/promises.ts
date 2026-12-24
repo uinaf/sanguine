@@ -40,7 +40,7 @@ export const promises: Array<Promised> = [
   {
     id: "every-edit-ends",
     promise: "Every edit ends as saved or refused, or as unknown after a restore, and that is true",
-    alsoIn: ["lab/page/device.ts", "lab/page/page.ts"],
+    alsoIn: ["lab/budget.ts", "lab/page/device.ts", "lab/page/page.ts"],
     planned: [
       {
         name: "unknown-is-refused-after-a-restore",
@@ -267,6 +267,12 @@ export const promises: Array<Promised> = [
     id: "work-is-counted",
     promise: "No change makes a workload cost more work, or less, without a word",
     alsoIn: ["lab/bench/workloads.ts", "lab/bench/world.ts"],
+    planned: [],
+  },
+  {
+    id: "what-is-gone-is-forgotten",
+    promise:
+      "A page that left and a room that ended stay in no memory, except for edits that trapped",
     planned: [],
   },
   {

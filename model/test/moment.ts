@@ -32,6 +32,8 @@ export interface Moment {
   readonly before: State;
   readonly inputs: ReadonlyArray<Input>;
   readonly edits: ReadonlyArray<EditMoment>;
+  /** Ids whose deletion this core got from the log, and did not decide itself. */
+  readonly loadedDeletes: ReadonlySet<string>;
 }
 
 const take = (run: Run<Model>, op: Op): ReadonlyArray<Input> => {
@@ -86,8 +88,20 @@ export const lastMoment = (ops: ReadonlyArray<Op>): Moment => {
   const run = new Run(openModel);
   const earlier = ops.slice(0, -1);
 
+  const loadedDeletes = new Set<string>();
+
   for (const one of earlier) {
-    take(run, one);
+    if (one.tag === "restart") {
+      loadedDeletes.clear();
+    }
+
+    const good = take(run, one).filter(({ seen }) => seen.output.fault === null);
+
+    for (const { kind } of loadedEntries({ inputs: good }).flatMap(({ changes }) => changes)) {
+      if (kind.case === "deleted") {
+        loadedDeletes.add(kind.value.object.id);
+      }
+    }
   }
 
   const before = run.core.state();
@@ -99,7 +113,7 @@ export const lastMoment = (ops: ReadonlyArray<Op>): Moment => {
       : [],
   );
 
-  return { op, earlier, before, inputs, edits };
+  return { op, earlier, before, inputs, edits, loadedDeletes };
 };
 
 export const settledDigest = (edit: EditMoment): Uint8Array | undefined =>
@@ -125,6 +139,25 @@ export const unlimited = (edit: EditMoment): ReadonlyArray<StoredChange> | null 
   const result = applyChanges(document, changesOf(edit), edit.proposal.author.id);
 
   return result.tag === "changed" ? result.stored : null;
+};
+
+/** The first change that is refused, and the document directly before it. */
+export const refusedIn = (
+  edit: EditMoment,
+): { readonly change: Change; readonly document: Document } | null => {
+  let { document } = edit.before;
+
+  for (const change of changesOf(edit)) {
+    const result = applyChanges(document, [change], edit.proposal.author.id);
+
+    if (result.tag === "refused") {
+      return { change, document };
+    }
+
+    ({ document } = result);
+  }
+
+  return null;
 };
 
 export const sizeOfGoodPart = (edit: EditMoment): number => {
@@ -155,7 +188,7 @@ export const heldSize = (document: Document, id: string): number => {
   return objectSize({ id, type: object.type, fields });
 };
 
-export const loadedEntries = ({ inputs }: Moment): ReadonlyArray<Entry> =>
+export const loadedEntries = ({ inputs }: Pick<Moment, "inputs">): ReadonlyArray<Entry> =>
   inputs.flatMap(({ sent: { kind } }) =>
     kind?.case === "load"
       ? kind.value.entries.flatMap((bytes) => {

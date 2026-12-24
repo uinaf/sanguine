@@ -8,7 +8,7 @@ Got: nothing happened
 diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -83,7 +83,6 @@ export function openRooms(host: Host): Rooms {
+@@ -87,7 +87,6 @@ export function openRooms(host: Host): Rooms {
  
        enter().catch((error: unknown) => {
          host.report(new Error(`the room "${canvas}" does not open`, { cause: error }));

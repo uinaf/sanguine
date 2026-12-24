@@ -1,6 +1,6 @@
 # The guard
 
-A check counts only after we have seen it fail for the expected reason. Each file in [`breaks`](breaks) is one deliberate mistake in our code. The guard plants it and demands that the named check fails with the recorded values.
+A check counts only after we have seen it fail for the expected reason. Each file in [`breaks`](breaks) is one deliberate mistake in our code, a break. The guard plants it and demands that the named check fails with the recorded values.
 
 The guard protects against honest mistakes, not against someone who wants to cheat.
 
@@ -32,7 +32,7 @@ Got: 1,
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Break`    | The mistake, in plain words                                                                                                                                                                         |
 | `Promise`  | An id from [`promises.ts`](promises.ts)                                                                                                                                                             |
-| `Rule`     | A rule (`E4`), a section of the rules (`rules 1`) or of the core's page (`SPEC 4`), or an issue (`#20`) when no rule covers it. Separate several with a comma                                       |
+| `Rule`     | A rule (`E4`), a section of the rules (`rules 1`) or of [`SPEC.md`](../../model/SPEC.md) (`SPEC 4`), or an issue (`#20`) when no rule covers it. Separate several with a comma                      |
 | `Test`     | The test file, then the name of the test, with `>` between them. A `describe` goes in between                                                                                                       |
 | `Script`   | Instead of `Test`: a script and its options, such as `lab/sim/main.ts --short`                                                                                                                      |
 | `Expected` | The number of the assertion in the test, the place of the difference inside the value, and what the assertion wanted there. Several lines are cut to the part from the first to the last difference |
@@ -86,7 +86,7 @@ For the core, `Script: model/src/guard.ts PROMISE SEED` compares it with [the mo
 
 Each copy has its own home and temporary folder, and no variable that begins with `SANGUINE_`. Only the installed packages, the compilers and the browser are shared. The guard takes away the right to write to its copy of the first two, and stops with 2 if any shared file changed.
 
-Root can write anywhere, so as root the guard runs one job and refuses more. On a machine where you are root, run it as a normal user:
+Root can write anywhere, so as root the guard runs one job and refuses more. On a machine where you are root, run it as a normal user, in a clone that this user can reach. `/root` is closed to it, `/srv` is not:
 
 ```sh
 useradd --create-home guard && chown -R guard . && su guard -c "pnpm install --force && pnpm guard"

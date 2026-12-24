@@ -44,7 +44,7 @@ export type Edit = {
   /** This page heard that it is stored, so its device may let go of it (E5). */
   isKnownSaved: boolean;
   /** Reasons that a server gave this person for it. */
-  readonly refusals: Set<number>;
+  refusals: Set<number>;
 };
 
 export type Books = {
@@ -107,7 +107,7 @@ export function openBooks({ fail }: Stage, disk: Disk): Books {
     if (first !== undefined) {
       fail("stored twice", `${who(edit)} is entry ${first} and entry ${position}`, about);
     } else if (
-      edit.state === "refused" ||
+      (edit.state === "refused" && !edit.isRestored) ||
       edit.state === "not taken" ||
       (edit.wasLeft && !edit.isRestored)
     ) {

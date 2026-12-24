@@ -247,7 +247,7 @@ const checkReload = (open: () => Core, { steps, log }: Played): Failure | null =
   const { confirmed } = last.seen;
   const fresh = open();
 
-  for (const { bytes } of chunks(log, maxCount.entries)) {
+  for (const { bytes } of chunks(log, log.length === 0 ? 0 : maxCount.entries)) {
     const { fault } = send(fresh, bytes).output;
 
     if (fault !== null) {

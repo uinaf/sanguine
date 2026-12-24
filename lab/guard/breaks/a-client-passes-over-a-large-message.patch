@@ -5,9 +5,11 @@ Test: packages/client/test/client.test.ts > a message that is too large closes t
 Expected: assertion 1, closed
 Got: open
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01eda7f..0535464 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -576,6 +576,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -590,6 +590,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        }
  
        if (!message.ok) {

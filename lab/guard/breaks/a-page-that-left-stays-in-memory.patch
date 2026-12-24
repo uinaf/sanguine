@@ -1,0 +1,25 @@
+Break: The room keeps the connection of every page that left
+Promise: what-is-gone-is-forgotten
+Rule: #2
+Test: packages/room/test/memory.test.ts > an open room keeps nothing of a page that was welcomed
+Expected: assertion 2, 0
+Got: 11
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -106,6 +106,7 @@
+ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+   const { journal, clients, newId, clock, report } = host;
+   const connections = new Set<Connection>();
++  const gone: Array<Connection> = [];
+   const waiting: Array<Submission> = [];
+   const stopped = new AbortController();
+   const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
+@@ -116,6 +117,7 @@
+   function drop(connection: Connection): void {
+     connection.state = "offline";
+     connections.delete(connection);
++    gone.push(connection);
+     connection.peer.close();
+   }
+ 

@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { array, object, parse, string } from "valibot";
 import { expect, test, vi } from "vite-plus/test";
 
+import { sayLenient } from "../src/command.ts";
 import { toToken } from "../src/story.ts";
+import { broken } from "../src/verdict.ts";
 import { breaks, plants, sim, simIn } from "./run.ts";
 
 const doubledWelcome = toToken({
@@ -15,6 +17,11 @@ const doubledWelcome = toToken({
     { do: "message", at: 0, tab: 1, way: "down", how: "double" },
     { do: "edit", at: 5000, tab: 1, act: "create", card: 1, id: 1 },
   ],
+});
+
+const calmStory = toToken({
+  ...{ seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 2000 },
+  steps: [{ do: "edit", at: 1000, tab: 1, act: "create", card: 1, id: 1 }],
 });
 
 const planted = (file: string) => ["--break", file, "--stories", "200", "--quick", "--partial"];
@@ -52,6 +59,12 @@ test.each([
     code: 0,
     args: ["--core", "blood/dist/core.wasm", "--stories", "1", "--partial"],
     says: "--core: the stories run on blood/dist/core.wasm, not on the core of the code",
+  },
+  {
+    name: "a part has no break to play",
+    code: 2,
+    args: ["--breaks", "--part", "900/901"],
+    says: "could not run: part 900/901 has no break to play",
   },
   {
     name: "a file is not a core",
@@ -105,13 +118,13 @@ test.each([
     says: "No verdict, crashed\n  Seen: Ann.1: an edit was not sent, because send queue crashed",
   },
   {
-    name: "a lenient run says that it only noted something",
-    code: 0,
+    name: "a lenient run that went on after a crash promises nothing",
+    code: 6,
     args: [
       ...["--break", join(plants, "the-client-fails-to-send.patch"), "--lenient"],
       ...["--replay", doubledWelcome],
     ],
-    says: "Only noted, because of --lenient: 1 forbidden calls or reported problems",
+    says: "Diagnosis with --lenient, no verdict. Broken promises: 0. Unfinished stories: 0. Only noted: 1 forbidden calls",
   },
   {
     name: "the product never comes back",
@@ -138,7 +151,7 @@ test.each([
     name: "a case never occurs",
     code: 6,
     args: ["--stories", "3"],
-    says: "never occurred: journal: group too large",
+    says: "never occurred: journal: stored, answer lost",
   },
 ])(
   "$name: $code",
@@ -150,6 +163,25 @@ test.each([
   },
   60_000,
 );
+
+test("a lenient run never says that a promise was kept", () => {
+  const { code, output } = sim("--replay", calmStory, "--lenient");
+
+  expect(code).toBe(0);
+  expect(output).toContain("Diagnosis with --lenient, no verdict.");
+  expect(output).not.toContain("promise was kept");
+  expect(sim("--replay", calmStory).output).toContain("Every promise was kept");
+});
+
+test("a lenient run counts a story that did not end apart from a broken promise", () => {
+  const troubles = [
+    broken("never ended", "edit 1 of Ann is still open"),
+    { tag: "timed out", seen: "the story is not over after 100001 events" },
+    { tag: "crashed", seen: "the run stopped" },
+  ] as const;
+
+  expect(sayLenient(troubles, 0)).toContain("Broken promises: 1. Unfinished stories: 2.");
+});
 
 const Found = object({
   token: string(),
@@ -198,11 +230,6 @@ test("the printed command works in the folder of the run, also with a space in a
     await rm(folder, { recursive: true, force: true });
   }
 }, 60_000);
-
-const calmStory = toToken({
-  ...{ seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 2000 },
-  steps: [{ do: "edit", at: 1000, tab: 1, act: "create", card: 1, id: 1 }],
-});
 
 const patchOf = (folder: string, name: string) => ["--break", join(folder, `${name}.patch`)];
 

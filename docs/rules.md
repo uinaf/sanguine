@@ -4,6 +4,31 @@ These rules are binding for the core, the server and the clients. Code, tests an
 
 Every rule needs a test that has failed with the rule removed. Changing a rule needs a model run that passes and a second reviewer.
 
+Each rule needs that test before the first release. `pnpm guard --list` lists the rules without a deliberate break. [Planned breaks](../lab/guard/promises.ts) link each to its issue.
+
+## Words
+
+| Word | Meaning |
+|---|---|
+| Canvas | One shared document. It has its own log |
+| Core | The code that decides edits on the server and previews them in each client. It knows no clock, network or disk. It is written in [Blood](https://github.com/anomalyco/blood), a language that compiles to WebAssembly |
+| Client | One open editor with its own client id, such as a tab (E1) |
+| Room | One canvas in the memory of its server, with the two copies of R1 |
+| Claim | What makes one server the **owner** of a canvas, for a limited time (O2). A newer claim takes it over |
+| Fence | A claim number that increases within one canvas history. After a restore the number can repeat, so the journal checks the history id too |
+| Edit | What a client asks to change |
+| Entry | What the log keeps: the result of a saved edit, or something else that must last, such as a stop (S1) |
+| Group | Edits that the core decides together |
+| Batch | The entries that the journal stores in one transaction, such as those of one group |
+| Log | All entries of a canvas in order. The newest part is the **hot log**, and the older part is the **history** (P4). Where a rule names the log and history, log means the hot log |
+| History id | Names one version of the whole log. Restoring a backup creates a new one (E11) |
+| Journal | The code that stores and reads the log in a database, with the calls of section 1 |
+| Trap | The core stops in the middle of an input. That core is lost (R3) |
+| Hold | Temporarily blocks agent edits to an object, its parents and its children. In text it covers only the lines being typed in (H7) |
+| Run | One piece of work of an agent. It can be stopped (S8) and undone (section 7) |
+| Pass | The signed permission to use a canvas, with an end time (S6) |
+| "In the test", "in the model" | Our experiments before this repository, with small test cores, models and real databases. They are not public, so nobody can check their numbers here |
+
 ## 1. Journal
 
 ```ts
@@ -79,8 +104,8 @@ type Answer =
 
 - E1. Each open editor has its own client id from the server. Two tabs never share one. A new tab may take over the id and the unsent edits of a closed one, under an exclusive lock on the device.
 - E2. A client numbers its edits. The entry stores the client id, the number and a digest of the request. The device marks an edit as sent before it sends it.
-- E3. The same number with the same digest gets the first answer again. The same number with another digest is refused. This check comes before every other check, also in text.
-- E4. The server remembers exact numbers and their answers, never only the highest. They are part of every snapshot. Each message from a client names its oldest open edit, and the server forgets the answers below it. A refusal is not an entry, so a crash can forget it. The new server then decides that edit again. This is safe, because a client that heard "refused" never sends it again.
+- E3. The same number with the same digest gets the first answer again. The same number with another digest is refused. This check comes before every other check, also in text. A room tries the edits of a canvas in the order in which they reached it, also after it split a group. When a room stops, each client sends its open edits again in their own order, and nothing promises an order between clients.
+- E4. The server remembers exact numbers and their answers, never only the highest. They are part of every snapshot. Each message from a client names its oldest open edit, and the server forgets the answers below it. A refusal is not an entry, so a crash can forget it. The new server then decides that edit again. A client that heard "refused" does not send it again, but a device that was set back to an older copy does, and then the edit can be stored. **A stored entry outranks a refusal that the device remembers.** When a page finds its own edit in what the server sends, with the same client id, number and digest, the edit is saved.
 - E5. A client keeps an edit on the device until it hears "saved" or "refused" for that exact edit. A slow reader that is reset to the current canvas keeps its id and its unsent edits.
 - E6. When a client reconnects, it names the history id, its last position and its oldest open edit.
 - E7. Both sides ignore messages from an older connection.
@@ -161,7 +186,7 @@ type Answer =
 
 ## 10. Not proven yet
 
-- The real core. The models and test cores passed, and nothing here ran on Sanguine code.
+- All rules together on Sanguine code. The first models and test cores passed. The real core now runs beside [the model](../model/README.md), and the real server and client loops run in [the simulator](../lab/sim/README.md), but only with the rules that are built.
 - Power loss. The tests killed processes. No disk lost power.
 - Undoing an undo, two undos, undo inside shared text.
 - Snapshots, history, cutting, forgetting and restore: P1 to P9, E10 to E13 and J4. [#35](https://github.com/uinaf/sanguine/issues/35) models them before they are written.

@@ -5,9 +5,10 @@ Test: lab/test/browser.test.ts > old moves of closed tabs wait for the person
 Expected: assertion 10, "status": "Needs your answer",
 Got: "status": "Checking the work of a closed tab",
 
+diff --git a/lab/page/device.ts b/lab/page/device.ts
 --- a/lab/page/device.ts
 +++ b/lab/page/device.ts
-@@ -181,7 +181,7 @@ export async function openDevice(): Promise<{ device: Device; closedTabs: Closed
+@@ -180,7 +180,7 @@ export async function openDevice(): Promise<{ device: Device; closedTabs: Closed
          );
        },
        take: async () => {

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sanguine lab panel</title>
+    <link rel="stylesheet" href="./page.css" />
+    <script type="module" src="./page.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Break the lab</h1>
+      <p>
+        <a href="/" target="_blank" rel="noreferrer">Open the lab in a new tab</a>, once for each
+        person. Put the tabs beside this page, then break something.
+      </p>
+
+      <section aria-labelledby="now">
+        <h2 id="now">What is true right now</h2>
+        <dl id="facts"></dl>
+        <p id="alarm" role="alert"></p>
+      </section>
+
+      <section aria-labelledby="break">
+        <h2 id="break">Break it</h2>
+        <ul id="commands"></ul>
+        <p id="problem" role="alert"></p>
+      </section>
+
+      <section aria-labelledby="replay">
+        <h2 id="replay">Replay a saved session</h2>
+        <form id="load">
+          <label for="token">Token from the simulator</label>
+          <input id="token" name="token" required autocomplete="off" spellcheck="false" />
+          <button id="start">Replay</button>
+        </form>
+        <div id="film" hidden>
+          <p id="verdict"></p>
+          <dl id="reason"></dl>
+          <div id="controls">
+            <button id="back" type="button">Back</button>
+            <button id="next" type="button">Next</button>
+            <button id="play" type="button">Play</button>
+            <label for="speed">Speed</label>
+            <select id="speed">
+              <option value="1">1×</option>
+              <option value="10" selected>10×</option>
+              <option value="100">100×</option>
+            </select>
+            <label for="moment">Moment</label>
+            <input id="moment" type="range" min="0" value="0" />
+          </div>
+          <p id="clock"></p>
+          <div id="people"></div>
+          <h3>The story</h3>
+          <ol id="story"></ol>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

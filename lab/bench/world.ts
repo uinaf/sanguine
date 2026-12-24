@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { ask, openCore, StateCopy } from "@sanguine.build/core";
-import { type CanvasObject, type Change, decodeEntry } from "@sanguine.build/proto/v1";
+import {
+  type CanvasObject,
+  type Change,
+  decodeEntry,
+  type RefusalReason,
+} from "@sanguine.build/proto/v1";
 import { array, instance, object, parse } from "valibot";
 
 import { readBuilt } from "../../tools/built.ts";
@@ -22,6 +27,8 @@ const Rows = array(object({ entry: instance(Uint8Array) }));
 
 export type Work = { traffic: Traffic; syncs: number; server: Inside; tabs: CoreWork };
 
+export type NewEdit = { tab: Tab; changes: ReadonlyArray<Change> };
+
 /** What a workload can do. It never sees a count. */
 export type World = {
   readonly startServer: () => Promise<void>;
@@ -29,6 +36,17 @@ export type World = {
   readonly openTab: () => Promise<Tab>;
   /** Ends when the edit is saved and every tab has it. */
   readonly change: (tab: Tab, changes: ReadonlyArray<Change>) => Promise<void>;
+  /**
+   * The server gets all of these edits at once, in this order. So the first one is a batch, and the
+   * others wait for it and are the next batch. Ends like `change`.
+   */
+  readonly together: (edits: ReadonlyArray<NewEdit>) => Promise<void>;
+  /** Ends when the server refused the edit for this reason, and the person has seen it. */
+  readonly refuse: (
+    tab: Tab,
+    changes: ReadonlyArray<Change>,
+    reason: RefusalReason,
+  ) => Promise<void>;
   /** Brings back every tab that lost the server. No tab comes back before this. */
   readonly comeBack: () => Promise<void>;
   readonly pass: (ms: number) => Promise<void>;
@@ -56,9 +74,11 @@ export type Watched = {
 };
 
 const tabCores = watchCores();
-const module = await WebAssembly.compile(await readBuilt("core"));
 
-async function readCanvas(entries: Array<Uint8Array>): Promise<Array<CanvasObject>> {
+async function readCanvas(
+  module: WebAssembly.Module,
+  entries: Array<Uint8Array>,
+): Promise<Array<CanvasObject>> {
   const core = await openCore(module);
   const loaded = ask(core, { case: "load", value: { after: 0, entries } });
   const found: Array<CanvasObject> = [];
@@ -88,7 +108,11 @@ function nameOf(bytes: Uint8Array): string {
   return entry.ok ? `${entry.value.clientId}/${entry.value.editNumber}` : "an unreadable entry";
 }
 
+const find = (tab: Tab, name: string) => tab.client.picture().list.find(({ key }) => key === name);
+
 export async function openWorld(): Promise<Watched> {
+  const module = await WebAssembly.compile(await readBuilt("core"));
+
   tabCores.forget();
 
   const folder = await mkdtemp(join(tmpdir(), "sanguine-bench-"));
@@ -99,6 +123,27 @@ export async function openWorld(): Promise<Watched> {
   const edits: Array<string> = [];
   let areAway = false;
   let early: Difference | undefined;
+
+  async function send({ tab, changes }: NewEdit): Promise<string> {
+    for (const change of changes) {
+      apply(expected, change);
+    }
+
+    const name = `${tab.clientId()}/${await tab.client.change(changes)}`;
+
+    edits.push(name);
+
+    return name;
+  }
+
+  async function saves(tab: Tab, name: string): Promise<void> {
+    await tabs.until(() => {
+      const item = find(tab, name);
+
+      return item?.state === "saved" && item.position !== undefined;
+    }, `saving edit ${name}`);
+    await tab.client.seen(name);
+  }
 
   const world: World = {
     startServer: server.start,
@@ -118,24 +163,38 @@ export async function openWorld(): Promise<Watched> {
       return tab;
     },
     change: async (tab, changes) => {
-      for (const change of changes) {
-        apply(expected, change);
+      await saves(tab, await send({ tab, changes }));
+      await tabs.settle();
+    },
+    together: async (all) => {
+      const sent: Array<{ tab: Tab; name: string }> = [];
+
+      await server.hold();
+
+      for (const edit of all) {
+        sent.push({ tab: edit.tab, name: await send(edit) });
+        await server.holds(sent.length);
       }
 
-      const edit = await tab.client.change(changes);
+      await server.release();
 
-      const name = `${tab.clientId()}/${edit}`;
+      for (const { tab, name } of sent) {
+        await saves(tab, name);
+      }
 
-      edits.push(name);
-      await tabs.until(
-        () =>
-          tab.client
-            .picture()
-            .list.some(
-              (item) => item.key === name && item.state === "saved" && item.position !== undefined,
-            ),
-        `saving edit ${edit}`,
-      );
+      await tabs.settle();
+    },
+    refuse: async (tab, changes, reason) => {
+      const name = `${tab.clientId()}/${await tab.client.change(changes)}`;
+
+      await tabs.until(() => find(tab, name)?.state !== "waiting", `an answer to edit ${name}`);
+
+      const item = find(tab, name);
+
+      if (item?.state !== "refused" || item.reason !== reason) {
+        throw new Error(`edit ${name} is not refused for the reason ${reason}`);
+      }
+
       await tab.client.seen(name);
       await tabs.settle();
     },
@@ -252,7 +311,7 @@ export async function openWorld(): Promise<Watched> {
               expected: `${edits.length} stored edits, each once and in order`,
               got: `${names.length} stored edits, and the first wrong one is number ${wrong + 1}`,
             }
-          : compare(expected, await readCanvas(entries));
+          : compare(expected, await readCanvas(module, entries));
       } finally {
         database.close();
       }

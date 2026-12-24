@@ -18,7 +18,7 @@ jobs:
       matrix:
         task: [wide-compare, wide-test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 100
+    timeout-minutes: 50
     permissions:
       contents: read
 
@@ -43,5 +43,77 @@ jobs:
         env:
           TASK: ${{ matrix.task }}
         run: pnpm exec vp run "@sanguine.build/model#$TASK"
-        # wide-compare took 44 minutes on one thread, and a machine can be 1.5 times slower
-        timeout-minutes: 90
+        # wide-test took 24 minutes and wide-compare 20, and a machine can be 1.5 times slower
+        timeout-minutes: 40
+
+  simulator:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          standalone: true
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Play new stories
+        id: play
+        shell: bash
+        run: timeout 30m pnpm exec vp run "@sanguine.build/sim#daily" 2>&1 | tee simulator.txt
+        # it took 7 and 14 minutes
+        timeout-minutes: 35
+
+      - name: Keep the story that failed
+        if: failure() && steps.play.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator
+          path: simulator.txt
+          if-no-files-found: error
+
+  simulator-breaks:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 70
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          standalone: true
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Plant every break in the simulator
+        env:
+          PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
+        run: timeout 60m pnpm exec vp run "@sanguine.build/sim#breaks" --part "$PART"
+        # the parts took 18 to 33 minutes
+        timeout-minutes: 65

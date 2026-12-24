@@ -5,9 +5,11 @@ Test: packages/client/test/client.test.ts > a message changes nothing when its c
 Expected: assertion 1, (nothing)
 Got: "second": {},
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01eda7f..b8add99 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -568,13 +568,13 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -582,13 +582,13 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    }
  
    async function receive(now: Connection, bytes: Uint8Array): Promise<void> {

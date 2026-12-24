@@ -4,7 +4,15 @@ import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
 import { cleanUp, clientsIn, lockFile, loseFile, storedIn } from "./lab.ts";
-import { blockStorage, evidence, placesIn, stallStorage, withPeople } from "./people.ts";
+import {
+  blockStorage,
+  evidence,
+  hearNothing,
+  placesIn,
+  saySavedAtDrop,
+  stallStorage,
+  withPeople,
+} from "./people.ts";
 
 afterEach(cleanUp);
 
@@ -46,6 +54,181 @@ test("a tab says saved only when the file has the move", { timeout: limitMs }, (
     await ann.sees({ card: "80 80", status: "Nothing to save", question: "" });
     await ann.drags(10, 20);
     await ann.sees({ card: "90 100", status: "Saved" });
+  }),
+);
+
+test(
+  "a move to the same place is saved only when the file has that edit",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+
+      const unlock = lockFile(lab);
+
+      await ann.drags(0, 0);
+      await ann.sees({
+        ...{ card: "80 80", status: "Needs your answer" },
+        question: "The server refused a move to 80 80",
+      });
+      unlock();
+      await ann.clicks("Drop it");
+      await ann.sees({ card: "80 80", status: "Nothing to save", question: "" });
+      await ann.drags(0, 0);
+      await ann.sees({ card: "80 80", status: "Saved" });
+      expect(placesIn(lab), "the places in the file").toEqual(["80 80", "80 80"]);
+    }),
+);
+
+test(
+  "a move to the same place is not saved while the server is down",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await lab.kill();
+      await ann.sees({ status: "Nothing to save. No connection" });
+      await ann.drags(0, 0);
+      await ann.sees({ card: "80 80", status: "Not saved yet. No connection" });
+      await lab.start();
+      await ann.sees({ card: "80 80", status: "Saved" });
+    }),
+);
+
+test("moves to the same place are saved only together", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.digestsWait();
+    await ann.drags(0, 0);
+    await ann.drags(0, 0);
+    await ann.digestsGoOn(1);
+    await vi.waitFor(() => {
+      if (placesIn(lab).length !== 2) {
+        throw new Error("the file does not have the first move yet");
+      }
+    });
+    await ann.grabs(0, 0);
+    await ann.drops();
+    await ann.digestsGoOn(Infinity);
+    await ann.sees({ card: "80 80", status: "Saved" });
+    expect(placesIn(lab), "the places in the file").toEqual(Array(4).fill("80 80"));
+  }),
+);
+
+test(
+  "a refused move that is tried again is saved only when the file has the new edit",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await ann.drags(0, 0);
+      await ann.sees({ card: "80 80", status: "Saved" });
+
+      const unlock = lockFile(lab);
+
+      await ann.drags(0, 0);
+      await ann.sees({
+        ...{ card: "80 80", status: "Needs your answer" },
+        question: "The server refused a move to 80 80",
+      });
+      unlock();
+      await ann.digestsWait();
+      await ann.clicks("Move it to 80 80");
+      await ann.sees({ card: "80 80", status: "Not saved yet. Do not close this tab" });
+      await ann.digestsGoOn(Infinity);
+      await ann.sees({ card: "80 80", status: "Saved", question: "" });
+      expect(placesIn(lab), "the places in the file").toEqual(["80 80", "80 80", "80 80"]);
+    }),
+);
+
+test(
+  "a tab with a saved move does not call the move of a closed tab saved",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann");
+      const bob = await opensTab("bob");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await bob.sees({ card: "80 80", status: "Nothing to save" });
+      await bob.drags(0, 0);
+      await bob.sees({ card: "80 80", status: "Saved" });
+
+      const unlock = lockFile(lab);
+
+      await ann.drags(0, 0);
+      await ann.sees({ card: "80 80", status: "Saving" });
+      await lab.kill();
+      unlock();
+      await ann.closes();
+      await bob.sees({ card: "80 80", status: "Saving. No connection" });
+      await lab.start();
+      await bob.sees({ card: "80 80", status: "Saved" });
+      expect(placesIn(lab), "the places in the file").toEqual(["80 80", "80 80", "80 80"]);
+    }),
+);
+
+test("a dropped move does not take an equal move along", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+
+    const unlock = lockFile(lab);
+
+    await ann.drags(0, 0);
+    await ann.sees({ card: "80 80", status: "Saving" });
+    await ann.fillsDevice();
+    await ann.drags(0, 0);
+    await ann.sees({ question: "This tab could not keep a move to 80 80" });
+    await ann.freesDevice();
+    await ann.clicks("Drop it");
+    await ann.sees({ status: "Saving", question: "" });
+    unlock();
+    await ann.sees({ card: "80 80", status: "Saved" });
+    expect(placesIn(lab), "the places in the file").toEqual(["80 80", "80 80"]);
+  }),
+);
+
+test("a move that a reload lost does not count", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.digestsWait();
+    await ann.drags(0, 0);
+    await ann.sees({ card: "80 80", status: "Not saved yet. Do not close this tab" });
+    await ann.reloads();
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.drags(0, 0);
+    await ann.sees({ card: "80 80", status: "Saved" });
+    expect(placesIn(lab), "the places in the file").toEqual(["80 80", "80 80"]);
+  }),
+);
+
+test("a move is saved also after the file was lost", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.drags(200, 100);
+    await ann.sees({ card: "280 180", status: "Saved" });
+    await lab.kill();
+    await ann.sees({ status: "Saved. No connection" });
+    await loseFile(lab);
+    await lab.start();
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.drags(10, 20);
+    await ann.sees({ card: "90 100", status: "Saved" });
+    expect(placesIn(lab), "the places in the file").toEqual(["80 80", "90 100"]);
   }),
 );
 
@@ -247,6 +430,38 @@ test("a move that a closed tab sent keeps its end", { timeout: limitMs }, ({ tas
     await bob.reloads();
     await bob.sees({ card: "280 180", status: "Nothing to save", question: "" });
   }),
+);
+
+test(
+  "a question waits for its answer until the page has read the canvas",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const question = "The server refused a move to 280 180. The card is at 80 80";
+      const ann = await opensTab("ann");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+
+      const unlock = lockFile(lab);
+
+      await ann.drags(200, 100);
+      await ann.sees({ card: "80 80", status: "Needs your answer", question });
+      unlock();
+      expect(await ann.answering(), "a page that has read the canvas").toBe("can answer");
+      await ann.closes();
+
+      const bob = await opensTab("bob", hearNothing);
+
+      await bob.sees({ card: "nowhere", status: "Needs your answer. No connection" });
+      expect(await bob.answering(), "a page that has read nothing").toBe("waits");
+      await bob.closes();
+
+      const cat = await opensTab("cat");
+
+      await cat.sees({ card: "80 80", status: "Needs your answer", question });
+      await cat.clicks("Drop it");
+      await cat.sees({ card: "80 80", status: "Nothing to save", question: "" });
+    }),
 );
 
 test.for(["mouse", "keyboard"] as const)(
@@ -532,6 +747,43 @@ test("a card that could not be created can be tried again", { timeout: limitMs }
     await ann.clicks("Try again");
     await ann.sees({ card: "80 80", status: "Nothing to save" });
     expect(placesIn(lab)).toEqual(["80 80"]);
+  }),
+);
+
+test("a false saved after the last look is not missed", { timeout: limitMs }, async () => {
+  await expect(
+    withPeople("planted lie", async ({ opensTab }) => {
+      const ann = await opensTab("ann", saySavedAtDrop);
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await ann.drags(0, 0);
+    }),
+  ).rejects.toThrow('why ann sees "Saved"');
+  await rm(join(evidence, "planted-lie"), { recursive: true });
+});
+
+test("a device with an open edit is waited for", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await lab.kill();
+    await ann.sees({ status: "Nothing to save. No connection" });
+    await ann.drags(200, 100);
+    await ann.sees({ status: "Not saved yet. No connection" });
+
+    let hasEnded = false;
+
+    const ending = ann.endsAll().then(() => {
+      hasEnded = true;
+    });
+
+    await ann.question();
+    await ann.question();
+    expect(hasEnded, "the end while the move waits").toBe(false);
+    await lab.start();
+    await ending;
+    await ann.sees({ card: "280 180", status: "Saved" });
   }),
 );
 

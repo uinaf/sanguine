@@ -14,9 +14,9 @@ import {
 } from "@sanguine.build/proto/v1";
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 
-const protocol = 1;
+import { patience } from "./budget.ts";
 
-export const patience = { answerMs: 10_000, longestPauseMs: 2000, coreTries: 5 };
+const protocol = 1;
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
@@ -235,7 +235,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     return (
       (isSameClient || onDevice.edits.length === 0) &&
-      onDevice.unseen === unseen &&
+      unseen.every((each) => onDevice.unseen.includes(each)) &&
       edits.every(({ edit, state }) =>
         onDevice.edits.some(
           (old) =>
@@ -457,14 +457,27 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     for (const [index, bytes] of entries.entries()) {
       const entry = decodeEntry(bytes);
+      const position = after + index + 1;
+
+      if (entry.ok) {
+        const { clientId: writer, editNumber: number, digest: stored } = entry.value;
+
+        const ended = unseen.find(
+          ({ edit }) =>
+            edit.clientId === writer && edit.number === number && isSame(edit.digest, stored),
+        );
+
+        if (ended !== undefined) {
+          unseen = unseen.filter((other) => other !== ended);
+          saved = [...saved, { edit: ended.edit, position }];
+        }
+      }
 
       if (entry.ok && entry.value.clientId === clientId) {
         const { editNumber, digest: stored } = entry.value;
         const mine = edits.find(({ edit }) => edit.number === editNumber);
 
         if (mine !== undefined && isSame(mine.edit.digest, stored)) {
-          const position = after + index + 1;
-
           end(mine, { state: "saved", position });
           landed = [...landed, { edit: mine.edit, position }];
         } else if (mine !== undefined) {
@@ -498,7 +511,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   async function add(newest: OpenEdit, item: Item, replaces: string | undefined): Promise<void> {
-    const before = { edits, unseen };
+    const before = { edits, unseen, saved };
 
     try {
       preview(shown.core, [...edits, newest]);
@@ -512,12 +525,13 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     edits = [...edits, newest];
     unseen = unseen.filter(({ edit }) => keyOf(edit) !== replaces);
+    saved = saved.filter(({ edit }) => keyOf(edit) !== replaces);
     nextNumber = newest.edit.number + 1;
 
     try {
       await keep();
     } catch (error) {
-      ({ edits, unseen } = before);
+      ({ edits, unseen, saved } = before);
       showKept();
       throw new Broken("the device did not keep the edit", { cause: error });
     }
@@ -586,9 +600,13 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   function startOver(cause: unknown): void {
+    report(new Broken("the tab starts again from the first entry", { cause }));
+    readAgain();
+  }
+
+  function readAgain(): void {
     const last = connection;
 
-    report(new Broken("the tab starts again from the first entry", { cause }));
     next = { core: undefined, position: 0, goal: next?.goal ?? shown.position };
 
     if (last !== undefined) {
@@ -708,9 +726,11 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
         .map(({ edit, how }): Item => ({ key: keyOf(edit), changes: edit.changes, ...how }))
         .filter(({ key }) => !hidden.has(key)),
       ...notKept.filter(({ key }) => keeping.every(({ replaces }) => replaces !== key)),
-      ...visible.saved.map(({ edit, position }): Item => {
-        return { key: keyOf(edit), changes: edit.changes, state: "saved", position };
-      }),
+      ...visible.saved
+        .map(({ edit, position }): Item => {
+          return { key: keyOf(edit), changes: edit.changes, state: "saved", position };
+        })
+        .filter(({ key }) => !hidden.has(key)),
       ...visible.edits.map(itemOf),
       ...keeping,
     ];
@@ -798,7 +818,14 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
           await putAside(unseen.filter(isOther));
         }
       }),
-    adopt: (more, closed) => inTurn(() => putAside([...unseen, ...more], closed)),
+    adopt: (more, closed) =>
+      inTurn(() => {
+        if (more.length > 0 && (next ?? shown).position > 0) {
+          readAgain();
+        }
+
+        return putAside([...unseen, ...more], closed);
+      }),
     close: () => {
       stopped.abort();
 

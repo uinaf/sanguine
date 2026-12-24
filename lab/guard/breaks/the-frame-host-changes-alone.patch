@@ -1,0 +1,18 @@
+Break: The package of the frame host is not guarded
+Promise: nobody-reviews-alone
+Rule: #29
+Test: tools/test/review.test.ts > packages/frames/src/a-new-file.ts is guarded
+Expected: assertion 1, [ "packages/frames/src/a-new-file.ts", ]
+Got: []
+
+diff --git a/tools/review-policy.ts b/tools/review-policy.ts
+--- a/tools/review-policy.ts
++++ b/tools/review-policy.ts
+@@ -1,6 +1,6 @@
+ const guarded = [
+   /^docs\/rules\.md$/u,
+-  /^(?:model|packages\/frames)\//u,
++  /^model\//u,
+   /^proto\/(?:.*\/)?[^/]+\.proto$/u,
+   /^lab\/(?:bench|guard|sim)\//u,
+   /(?:^|\/)(?:access|budgets?)(?:[/.]|$)/u,

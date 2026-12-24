@@ -1,7 +1,8 @@
-import type { Change } from "@sanguine.build/proto/v1";
+import { type Change, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { countAll } from "../counts.ts";
+import type { Tab } from "../tabs.ts";
 import { define, pack } from "../workloads.ts";
 import type { World } from "../world.ts";
 
@@ -40,6 +41,65 @@ test("counts what one edit must cost with two tabs", { timeout: 60_000 }, async 
       },
     },
   });
+});
+
+test("counts what edits that share a batch must cost", { timeout: 60_000 }, async () => {
+  const counted = await countAll([
+    pack(
+      define({
+        name: "shared",
+        start: { objects: 0, tabs: 2 },
+        prepare: openTwo,
+        steps: [
+          {
+            name: "add 1 card, and 5 in the batch after it",
+            run: (world, { ann, bob }) =>
+              world.together(
+                ["a", "b", "c", "d", "e", "f"].map((id, index) => ({
+                  tab: index % 2 === 0 ? ann : bob,
+                  changes: [create(id)],
+                })),
+              ),
+          },
+        ],
+      }),
+    ),
+  ]);
+
+  const [batches, tabs, edits] = [2, 2, 6];
+
+  expect(counted).toMatchObject({
+    tag: "right",
+    measured: {
+      shared: {
+        "add 1 card, and 5 in the batch after it": {
+          "messages to the server": edits,
+          "messages to the tabs": batches * tabs + edits,
+          "disk syncs": batches,
+          "database rows written": batches + edits,
+        },
+      },
+    },
+  });
+});
+
+test.each([
+  ["saved", [create("a")]],
+  ["refused for another reason", [create("a"), create("a")]],
+])("an edit that is %s has no numbers", { timeout: 60_000 }, async (_, changes) => {
+  const steps = [
+    {
+      name: "refuse an edit",
+      run: (world: World, { ann }: { ann: Tab }) =>
+        world.refuse(ann, changes, RefusalReason.objectMissing),
+    },
+  ];
+
+  await expect(
+    countAll([
+      pack(define({ name: "no", start: { objects: 0, tabs: 2 }, prepare: openTwo, steps })),
+    ]),
+  ).rejects.toThrow("is not refused for the reason");
 });
 
 test("a canvas that is not as expected has no numbers", { timeout: 60_000 }, async () => {

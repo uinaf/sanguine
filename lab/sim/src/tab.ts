@@ -577,6 +577,10 @@ export function newTab(number: number, room: Room): Tab {
       }
 
       if (how === "send") {
+        if (!judge.wasLive(number)) {
+          return;
+        }
+
         change(again(chosen.changes, id), id, now, chosen.key);
 
         return;

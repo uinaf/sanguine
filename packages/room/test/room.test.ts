@@ -13,7 +13,7 @@ import {
   remove,
   set,
 } from "../../core/test/words.ts";
-import { patience } from "../src/commit.ts";
+import { patience } from "../src/budget.ts";
 import type { Host } from "../src/rooms.ts";
 import {
   becomes,

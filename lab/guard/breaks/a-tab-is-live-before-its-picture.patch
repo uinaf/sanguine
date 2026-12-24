@@ -5,9 +5,11 @@ Test: packages/client/test/client.test.ts > a tab is live only when its picture 
 Expected: assertion 1, [0]: "hello",
 Got: "live",
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01eda7f..5aab523 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -692,7 +692,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -710,7 +710,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      return connection.state === "live" &&
        next === undefined &&

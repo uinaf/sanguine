@@ -3,8 +3,8 @@ import { expect, test, vi } from "vite-plus/test";
 
 import { bytesOf, created, entry, fieldSet, set } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
-import { type Kept, patience } from "../src/client.ts";
-import { lookMs } from "../src/page.ts";
+import { lookMs, patience } from "../src/budget.ts";
+import type { Kept } from "../src/client.ts";
 import {
   card,
   entries,
@@ -171,6 +171,49 @@ test("a saved move of a closed tab leaves the device once it has room", async ()
   await settle();
   expect(recordsIn(store)).toEqual({ own: "" });
   expect(listOf(page)).toEqual(["A/1 saved"]);
+});
+
+test("a page reads the log again for what a closed tab calls refused", async () => {
+  const edit = move("A", 1, 1);
+
+  const mine = bytesOf({
+    ...entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]),
+    digest: edit.digest,
+  });
+
+  const store = storeOf({});
+  const page = await newPage(store);
+
+  greet(await page.line(0), "N", mine);
+  await settle();
+  store.records.set(
+    "one",
+    recordOf("A", {
+      unseen: [{ edit, how: { state: "refused", reason: RefusalReason.objectMissing } }],
+    }),
+  );
+
+  for (const _ of [1, 2]) {
+    page.clock.pass(lookMs);
+    await settle();
+  }
+
+  expect(listOf(page)).toEqual(["A/1 refused"]);
+  page.clock.pass(patience.longestPauseMs);
+  await settle();
+  expect(
+    page.lines.flatMap(({ said }) =>
+      said.map(({ kind }) =>
+        kind.case === "hello" ? `hello at ${kind.value.position}` : `${kind.case}`,
+      ),
+    ),
+    "what the page says on its connections",
+  ).toEqual(["hello at 0", "hello at 0"]);
+  greet(await page.line(1), "N", mine);
+  await settle();
+  expect(listOf(page)).toEqual(["A/1 saved"]);
+  expect(recordsIn(store)).toEqual({ own: "" });
+  expect(page.shows()).toEqual({ card: { x: 1 } });
 });
 
 test("a page says that a closed tab left work until the device took it over", async () => {

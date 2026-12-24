@@ -7,7 +7,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, hex, isEqual, keyOf } from "./books.ts";
-import { decide, empty, marksOf, type Reason } from "./canvas.ts";
+import { type Canvas, decide, empty, marksOf, type Reason } from "./canvas.ts";
 import type { Mail } from "./network.ts";
 import type { People } from "./people.ts";
 import type { Stage } from "./stage.ts";
@@ -17,12 +17,28 @@ type Attempt = { heard: Answer["tag"] | undefined };
 
 type Open = { readonly batch: Batch; readonly attempts: Array<Attempt>; isTooLarge: boolean };
 
-type Arrival = { readonly tries: number; readonly entries: number };
+type Arrival = {
+  readonly edit: Edit | undefined;
+  readonly first: number;
+  last: number;
+  readonly tries: number;
+  readonly entries: number;
+};
+
+type Refusal = {
+  readonly tab: number;
+  readonly edit: Edit;
+  readonly reason: string;
+  readonly first: number;
+  readonly on: ReadonlyArray<Canvas>;
+};
 
 type Owner = {
   readonly claim: Claim;
   readonly tries: Array<Open>;
   readonly arrivals: Map<string, Arrival>;
+  refusals: ReadonlyArray<Refusal>;
+  arrived: number;
   open: Open | undefined;
   knows: number;
   surely: number;
@@ -48,10 +64,20 @@ export type Owners = {
 };
 
 const patienceMs = 1000;
+const passedOver = "an edit that came to this server earlier was not tried first";
 
 const canvasReasons: ReadonlySet<string> = new Set<Reason>([
   ...(["noChanges", "objectDeleted", "objectExists", "objectMissing", "fieldTwice"] as const),
 ]);
+
+const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
+  const decision = decide(now, nameOf(edit.tab), edit.changes);
+
+  return (
+    !decision.ok &&
+    (reason === undefined || [...decision.reasons].some((known) => known === reason))
+  );
+};
 
 export function watchOwners(
   { fail, object, saw, now: time }: Stage,
@@ -157,7 +183,72 @@ export function watchOwners(
         entry?.clientId === client && entry.editNumber === number && hex(entry.digest) !== digest,
     );
 
-  function lieIn(server: string, edit: Edit, reason: string): string | undefined {
+  const cameBefore = ({ arrivals: came }: Owner, first: number): Array<Arrival> =>
+    [...came.values()].filter(({ last }) => last < first);
+
+  function lieAboutCanvas(
+    tab: number,
+    owner: Owner,
+    { first, entries: before }: Arrival,
+    edit: Edit,
+    reason: string,
+  ): string | undefined {
+    const places = cameBefore(owner, first).map(({ edit: each }) =>
+      each !== undefined && owner.tries.some((open) => holds(open, each))
+        ? (placeOf(each) ?? 0)
+        : 0,
+    );
+
+    const isTrueOn = (each: Canvas) => breaks(each, edit, reason);
+    const on = canvases.slice(Math.max(before, ...places)).filter(isTrueOn);
+
+    if (on.length > 0) {
+      owner.refusals = [...owner.refusals, { ...{ tab, edit, reason }, first, on }];
+
+      return undefined;
+    }
+
+    return canvases.slice(before).some(isTrueOn) ? passedOver : "it breaks no such rule";
+  }
+
+  function checkOrder(owner: Owner, open: Open): void {
+    for (const refusal of owner.refusals) {
+      const { tab, edit, reason, first, on } = refusal;
+
+      const waited = cameBefore(owner, first).flatMap(({ edit: each }) =>
+        each !== undefined && holds(open, each) ? [each] : [],
+      );
+
+      const isTrue = on.some((each) => {
+        const now = waited.reduce((canvasNow, next) => {
+          const decision = decide(canvasNow, nameOf(next.tab), next.changes);
+
+          return decision.ok ? decision.canvas : canvasNow;
+        }, each);
+
+        return breaks(now, edit, reason);
+      });
+
+      if (!isTrue) {
+        owner.refusals = owner.refusals.filter((other) => other !== refusal);
+        failRefusal("refused a good edit", tab, edit, reason, passedOver);
+      }
+    }
+  }
+
+  const failRefusal = (
+    kind: "refused a good edit" | "refused but stored",
+    tab: number,
+    edit: Edit,
+    reason: string,
+    why: string,
+  ): void => {
+    fail(kind, `${nameOf(tab)} is told "${reason}" for ${who(edit)}, and ${why}`, {
+      ...{ tab, about: `edit ${edit.id}` },
+    });
+  };
+
+  function lieIn(tab: number, server: string, edit: Edit, reason: string): string | undefined {
     if (placeOf(edit) !== undefined && reason !== "numberReused") {
       return `it is entry ${placeOf(edit)}`;
     }
@@ -169,16 +260,8 @@ export function watchOwners(
       return "it never came to this server";
     }
 
-    const rules = new Set<string>(
-      canvases.slice(arrival.entries).flatMap((each) => {
-        const decision = decide(each, nameOf(edit.tab), edit.changes);
-
-        return decision.ok ? [] : [...decision.reasons];
-      }),
-    );
-
     if (canvasReasons.has(reason)) {
-      return rules.has(reason) ? undefined : "it breaks no such rule";
+      return lieAboutCanvas(tab, owner, arrival, edit, reason);
     }
 
     switch (reason) {
@@ -198,14 +281,6 @@ export function watchOwners(
     }
   }
 
-  function isRefusedBy(edit: Edit, reason: string, last: number): boolean {
-    return canvases.slice(0, last + 1).some((each) => {
-      const decision = decide(each, nameOf(edit.tab), edit.changes);
-
-      return !decision.ok && [...decision.reasons].some((known) => known === reason);
-    });
-  }
-
   function refuse({ tab, line, server }: Mail, edit: Edit, value: number): void {
     const [reason = String(value)] =
       Object.entries(RefusalReason).find(([, known]) => known === value) ?? [];
@@ -214,15 +289,16 @@ export function watchOwners(
 
     edit.refusals.add(value);
 
-    const lie = lieIn(server, edit, reason);
+    const lie = lieIn(tab, server, edit, reason);
 
     if (lie !== undefined) {
-      fail(
-        placeOf(edit) === undefined ? "refused a good edit" : "refused but stored",
-        `${nameOf(tab)} is told "${reason}" for ${who(edit)}, and ${lie}`,
-        { tab, about: `edit ${edit.id}` },
-      );
-    } else if (canvasReasons.has(reason) && !isRefusedBy(edit, reason, reachOf.get(line) ?? 0)) {
+      const kind = placeOf(edit) === undefined ? "refused a good edit" : "refused but stored";
+
+      failRefusal(kind, tab, edit, reason, lie);
+    } else if (
+      canvasReasons.has(reason) &&
+      !canvases.slice(0, (reachOf.get(line) ?? 0) + 1).some((each) => breaks(each, edit, reason))
+    ) {
       fail(
         "refused before its entry",
         `${nameOf(tab)} is told "${reason}" for ${who(edit)}, and nothing up to entry ${reachOf.get(line) ?? 0} gives that`,
@@ -402,7 +478,7 @@ export function watchOwners(
 
       refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
       owners.set(server, {
-        ...{ claim, tries: [], arrivals: new Map() },
+        ...{ claim, tries: [], arrivals: new Map(), refusals: [], arrived: 0 },
         ...{ open: undefined, knows: read, surely: read },
       });
     },
@@ -472,6 +548,7 @@ export function watchOwners(
         batches.add(batch.batchId);
         owner.open = { batch: structuredClone(batch), attempts: [attempt], isTooLarge: false };
         owner.tries.push(owner.open);
+        checkOrder(owner, owner.open);
       }
 
       const now = owner.open;
@@ -557,7 +634,7 @@ export function watchOwners(
         trapped.add(`${server} ${hex(only)}`);
       }
     },
-    arrived: ({ line, server, bytes }) => {
+    arrived: ({ tab, line, server, bytes }) => {
       const message = decodeClientMessage(bytes);
 
       if (message.ok && message.value.kind.case === "hello") {
@@ -579,8 +656,21 @@ export function watchOwners(
         arrivals.set(`${line} ${number}`, hex(digest));
         digestsOf.set(key, (digestsOf.get(key) ?? new Set()).add(hex(digest)));
 
-        if (owner !== undefined && !owner.arrivals.has(hex(digest))) {
-          owner.arrivals.set(hex(digest), { tries: owner.tries.length, entries: entries.length });
+        const known = owner?.arrivals.get(hex(digest));
+
+        if (owner !== undefined) {
+          owner.arrived += 1;
+        }
+
+        if (owner !== undefined && known !== undefined) {
+          known.last = owner.arrived;
+        } else if (owner !== undefined) {
+          owner.arrivals.set(hex(digest), {
+            edit: people.editAt(tab, clientId, number),
+            ...{ first: owner.arrived, last: owner.arrived },
+            tries: owner.tries.length,
+            entries: entries.length,
+          });
         }
       }
     },

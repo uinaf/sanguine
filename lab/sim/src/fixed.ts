@@ -54,6 +54,27 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a page that loads again leaves a server that goes silent",
+    rule: "E8",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "silence", at: 2000, tab: 1 },
+      { do: "page core", at: 2010, tab: 1 },
+      edit(2020, "Ann", 2, "move", 1),
+    ]),
+  },
+  {
+    name: "a page says at once that it did not take an edit before its canvas has loaded",
+    rule: "E5",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "move", 1),
+      { do: "kill", at: 2000, server: 1, when: "now", down: 6000, vanishes: false, gently: false },
+      { do: "close", at: 3000, tab: 1, lasts: 100, crashes: false, forGood: true },
+      { do: "full", at: 3101, tab: 1, times: 2, stays: false },
+      edit(4130, "Ann", 2, "move", 1),
+    ]),
+  },
+  {
     name: "a page whose device is full goes on when it hears saved without the entry",
     rule: "E5",
     story: calm(1, 1, [
@@ -269,6 +290,94 @@ export const fixed: ReadonlyArray<Fixed> = [
       edit(1000, "Ann", 1, "trap", 1),
       edit(7000, "Ann", 2, "create", 1),
     ]),
+  },
+  {
+    name: "a device that goes back twice does not call a stored edit refused",
+    rule: "E4",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "move", 1),
+      { do: "old copy", at: 1012, tab: 1, lasts: 4500 },
+      edit(1100, "Ann", 2, "create", 1),
+      { do: "kill", at: 3100, server: 1, when: "now", down: 2458, vanishes: false, gently: false },
+      { do: "old copy", at: 5100, tab: 1, lasts: 5600 },
+    ]),
+  },
+  {
+    name: "a group that is split keeps its place before the edits that came later",
+    rule: "E3",
+    story: calm(1, 1, [
+      { do: "journal", at: 999, server: 1, how: "not stored, answer unknown", times: 1 },
+      { do: "journal", at: 999, server: 1, how: "group too large", times: 5 },
+      edit(1000, "Ann", 1, "create", 1),
+      edit(1010, "Bo", 2, "create", 2),
+      edit(1020, "Ann", 3, "move", 1),
+      edit(1200, "Bo", 4, "move", 2),
+    ]),
+  },
+  {
+    name: "edits of two people that wait are tried in the order in which they came",
+    rule: "E3",
+    story: calm(1, 1, [
+      { do: "journal", at: 999, server: 1, how: "stored, answer late", times: 1 },
+      edit(1000, "Ann", 1, "create", 1),
+      edit(1040, "Ann", 2, "create", 2),
+      edit(1080, "Bo", 3, "move", 2),
+    ]),
+  },
+  {
+    name: "a page sends its open edits again in their own order",
+    rule: "E3",
+    story: calm(1, 1, [
+      { do: "kill", at: 900, server: 1, when: "now", down: 3000, vanishes: false, gently: false },
+      edit(1000, "Ann", 1, "create", 1),
+      edit(1100, "Ann", 2, "move", 1),
+    ]),
+  },
+  {
+    name: "a device goes back to a copy with an edit like one that the page has made since",
+    rule: "E4",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "nothing", 1),
+      { do: "old copy", at: 2000, tab: 1, lasts: 3000 },
+      edit(2500, "Ann", 2, "nothing", 1),
+      { do: "old copy", at: 3000, tab: 1, lasts: 6000 },
+      { do: "decide", at: 7000, tab: 1, how: "send", item: 0, id: 3 },
+    ]),
+  },
+  {
+    name: "a server forgot an edit, and the device goes back to a copy that says so",
+    rule: "E4",
+    story: calm(1, 1, [
+      { do: "old copy", at: 900, tab: 1, lasts: 3100 },
+      edit(1000, "Ann", 1, "nothing", 1),
+      edit(2000, "Ann", 2, "move", 1),
+      edit(5000, "Ann", 3, "nothing", 1),
+      { do: "old copy", at: 6000, tab: 1, lasts: 1000 },
+    ]),
+  },
+  {
+    name: "a page whose device went back does not hear the answer to its older edit",
+    rule: "E3",
+    story: {
+      ...{ seed: 1258, calm: false, tabs: 1, servers: 1, last: 1, lasts: 10_000 },
+      steps: [
+        edit(600, "Ann", 15, "move", 2),
+        { do: "cut", at: 700, tab: 1, how: "half-open" },
+        edit(2000, "Ann", 16, "move", 2),
+        { do: "old copy", at: 2300, tab: 1, lasts: 1147 },
+        edit(3000, "Ann", 5, "move", 5),
+        edit(3000, "Ann", 6, "move", 3),
+        { do: "trap", at: 3000, server: 1, how: "any" },
+        edit(4800, "Ann", 4, "move", 2),
+        edit(5000, "Ann", 3, "move", 4),
+        { do: "journal", at: 5000, server: 1, how: "unavailable", times: 6 },
+        edit(5000, "Ann", 17, "move", 5),
+        edit(5000, "Ann", 11, "move", 1),
+        edit(5000, "Ann", 2, "create", 2),
+        edit(6000, "Ann", 10, "move", 4),
+        { do: "full", at: 7000, tab: 1, times: 2, stays: false },
+      ],
+    },
   },
 ];
 

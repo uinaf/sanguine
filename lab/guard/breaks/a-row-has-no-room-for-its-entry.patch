@@ -5,14 +5,9 @@ Test: packages/journal/test/sqlite.test.ts > a journal starts only when the larg
 Expected: assertion 1, cannot store an entry
 Got: the journal starts
 
---- a/packages/journal/src/sqlite.ts
-+++ b/packages/journal/src/sqlite.ts
-@@ -18,7 +18,7 @@ import type { Answer, Batch, Claim, Journal, Reading } from "./journal.ts";
- 
- const full = 2;
- const tooBig = 18;
--const rowBytes = 1024;
-+const rowBytes = 0;
- const journalModes = new Set(["wal", "delete", "truncate", "persist"]);
- 
- const Canvas = object({
+diff --git a/packages/journal/src/budget.ts b/packages/journal/src/budget.ts
+--- a/packages/journal/src/budget.ts
++++ b/packages/journal/src/budget.ts
+@@ -1 +1 @@
+-export const rowBytes = 1024;
++export const rowBytes = 0;

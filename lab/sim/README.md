@@ -6,11 +6,13 @@ It runs the shipped room loop, client loop and Blood core in one process, and co
 node lab/sim/main.ts                       # 1,000 stories
 node lab/sim/main.ts --from 5000 --stories 100000 --all --counts
 node lab/sim/main.ts --replay <token>      # one story again. --trace prints every event
-node lab/sim/main.ts --real --stories 100  # real SQLite, a real socket, the device of the lab page
+node lab/sim/main.ts --real --stories 1000 # real SQLite, a real socket, the device of the lab page
 node lab/sim/main.ts --help                # every option and exit code
 ```
 
-It needs the built core. `pnpm verify` builds it and runs the short run.
+On 4 cores it plays about 2,000 stories a minute, and about 1,000 with `--real`.
+
+It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays 24,000 new stories each day, and keeps the output with the token when one fails.
 
 ## When it finds something
 
@@ -20,7 +22,7 @@ A broken promise does not end a story. The run reports every failure, so a known
 
 Only exit code 20 says that a promise is broken. A crash, a timeout and a run that could not start have their own codes.
 
-`--lenient` goes on after a forbidden call or a reported problem, to show what breaks later. Its last line says how many it only noted.
+`--lenient` goes on after a forbidden call or a reported problem, to show what breaks later. It is for a diagnosis: it says how many it only noted, and never that a promise was kept. When it noted something, it ends with 6.
 
 Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 
@@ -50,6 +52,8 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
 - Numbers of the judge's own: a page says that it gets no core after five failures in a row and never before, and no server gives up on an answer of the journal within a second.
 - An excuse covers one report. A lost, doubled or late message lets a page complain once, about exactly the entries that did not follow. A doubled welcome excuses nothing.
 - A refusal needs its reason at the server that gives it, after the edit first came there. What happened at another server excuses nothing.
+- A refusal because of the canvas must also hold with the edits that came to the same room earlier and still wait there. An edit whose end nobody could hear does not count as waiting.
+- A page may call a stored edit refused only after its device went back, and only until it is live.
 - The product has no switch for the simulator. If you need one, change the interface of the loop instead.
 - A fake refuses a call that it does not expect. [`test/fakes.test.ts`](test/fakes.test.ts) runs the same cases with the real parts.
 - Take time, ids and random numbers only from the story. Anything else breaks the replay.
@@ -67,6 +71,7 @@ These are limits of the method. Another check must cover them.
 - Two versions of the code that talk to each other.
 - Two open tabs of one person that share a device. Here each person has one page at a time, and it takes over what the closed tabs left. The browser tests open several.
 - A connection that loses its first message, or lets another one pass it. A WebSocket keeps the order, and the page cannot show its own edits before the welcome. The first message may arrive twice or late.
+- Two edits of one client with the same number and content, after a device went back. When a server forgot one of them, the page may call the other one "unknown" too, and the judge accepts it.
 - A step between two waits. The code of one loop runs until it waits, and no other loop runs in between.
 - Whether pages that lose one server come back at different moments. Each page alone is right. A test of the client loop compares two.
 - What no story does. A seed is a sample and proves nothing about the others. [`src/cases.ts`](src/cases.ts) says what must occur, and what cannot.
@@ -81,13 +86,13 @@ These promises have another check:
 
 `--known` plays the stories that still fail. Each names the issue that it waits for in [`src/fixed.ts`](src/fixed.ts). It complains when one fails in another way, and also when one passes. Then move it to the fixed stories, and let the generated ones do the same thing: `isBuilt` in [`src/generate.ts`](src/generate.ts) holds back what is known to fail.
 
-It also plays 500 generated stories with two servers. They wait for [#38](https://github.com/uinaf/sanguine/issues/38) and [#120](https://github.com/uinaf/sanguine/issues/120), and 16 of them fail today. It complains about a kind of failure that `knownKinds` does not have, and when more than 30 stories fail.
+It also plays 500 generated stories with two servers. They wait for [#38](https://github.com/uinaf/sanguine/issues/38) and [#120](https://github.com/uinaf/sanguine/issues/120), and 15 of them fail today. It complains about a kind of failure that `knownKinds` does not have, and when more than 30 stories fail.
 
 So a new mistake can hide there when it needs two servers, looks like a known kind and breaks only a few stories: a page that is never live, an edit that never ends or is refused wrongly, or a canvas that differs. With one server nothing is excused. #38 closes only when `knownKinds` is empty.
 
 ## Deliberate breaks
 
-`--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. `--part 0/4` does the first quarter. It leaves out the breaks of `work-is-counted`, which [`lab/bench`](../bench) counts.
+`--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. The daily workflow does, in four jobs. `--part 0/4` does the first quarter. It names each break that it leaves out, and says why. A part with nothing to play is no result, and neither is a run that did not end.
 
 A break counts as caught only when the judge names the promise that the break names. [`src/blind.ts`](src/blind.ts) lists the others with one of three reasons: a check is missing here, no story makes the input that it needs, or nobody could notice it. `--breaks` compares every message, write, answer and picture with a run without the break. If something changed, only the first reason is allowed. If nothing changed, it is not.
 

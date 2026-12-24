@@ -363,6 +363,26 @@ function savesOne(now: Court): void {
   now.ends(1, saved(1), card("card 1", "edit 1"));
 }
 
+function goesBackToARefusal(now: Court): void {
+  refusesOne(now);
+
+  const old = new Map([["own", now.recordOf({})]]);
+
+  now.judge.claims("server", { ...claim, fence: 2 });
+  now.judge.hasRead("server", 0);
+  now.judge.closes(1);
+  now.judge.goesBack(1, old);
+  now.judge.asks(2, 2, changesOf("create", 1, 2));
+  now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
+  now.stores(entryOf(1, "move", { before: card("card 1", "edit 2", Bo) }));
+  now.judge.opens(1);
+  now.judge.finds(1, "own", old);
+  now.draws({ connection: "hello" });
+  now.greets({ historyId: "" });
+  now.welcomes(2);
+  now.gives();
+}
+
 const batch = (fence: number) => ({
   ...{ canvas: "canvas", history: "history", fence, expectedHead: 0, batchId: "batch" },
   entries: [new Uint8Array([1])],
@@ -527,6 +547,12 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
 
     return ["never ended", "the page forgot an edit"];
   },
+  "sent out of order": (now) => {
+    now.asks(1, "create");
+    now.asks(2, "move");
+    now.sends(2);
+    now.sends(1);
+  },
   "names an open edit as done": (now) => {
     now.asks(1, "create");
     now.judge.leavesPage({
@@ -649,6 +675,37 @@ test.each(Object.entries(cases))("the judge finds: %s", (what, play) => {
 });
 
 const closer: Readonly<Record<string, { found: What; play: (now: Court) => void }>> = {
+  "a page that is live still calls a stored edit refused after its device went back": {
+    found: "refused but stored",
+    play: (now) => {
+      goesBackToARefusal(now);
+      now.draws({ connection: "live", objects: [card("card 1", "edit 1")] });
+    },
+  },
+  "an edit is refused before one that came earlier": {
+    found: "refused a good edit",
+    play: (now) => {
+      now.asks(1, "create", 2);
+      now.sends(1);
+      now.asks(2, "move", 2);
+      now.sends(2);
+      now.answers(2, refusedFor(RefusalReason.objectMissing));
+      now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
+    },
+  },
+  "an edit is refused although an earlier one of its group is stored": {
+    found: "refused a good edit",
+    play: (now) => {
+      now.asks(1, "create", 2);
+      now.sends(1);
+      now.asks(2, "move", 2);
+      now.sends(2);
+      now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
+      now.stores(entryOf(1, "create", {}, 2));
+      now.gives();
+      now.answers(2, refusedFor(RefusalReason.objectMissing));
+    },
+  },
   "a sent edit leaves the device when only the log has it": {
     found: "the device lost an edit",
     play: (now) => {
@@ -713,12 +770,94 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
   },
 };
 
+test("a refusal is right when nobody heard that the edit before it was refused too", () => {
+  const now = court();
+
+  now.asks(1, "create", 2);
+  now.sends(1);
+  now.asks(2, "move", 2);
+  now.sends(2);
+  now.answers(2, refusedFor(RefusalReason.objectMissing));
+  expect(whats(now)).toEqual([]);
+  now.greets();
+  now.welcomes(0);
+  now.leaves(1);
+  now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
+  expect(whats(now)).toEqual([]);
+});
+
 test.each(Object.entries(closer))("the judge finds: %s", (_, { found, play }) => {
   const now = court();
 
   play(now);
 
   expect(whats(now)).toEqual([found]);
+});
+
+test("a device that went back may call a stored edit refused until its page is live", () => {
+  const now = court();
+
+  goesBackToARefusal(now);
+  expect(whats(now)).toEqual([]);
+  now.keeps([], []);
+  now.ends(1, saved(2), card("card 1", "edit 1"));
+  now.draws({ connection: "live" });
+  expect(whats(now)).toEqual([]);
+});
+
+test("a page that crashes may forget a refused edit that it has just read in the log", () => {
+  const now = court();
+
+  goesBackToARefusal(now);
+  now.keeps([], []);
+  now.judge.closes(1);
+  now.judge.opens(1);
+  now.judge.finds(1, "own", new Map([["own", now.recordOf({})]]));
+  now.draws({ connection: "hello", list: [] });
+  expect(whats(now)).toEqual([]);
+});
+
+test("a page sends what still waits, also when its device could not note that one is saved", () => {
+  const now = court();
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.asks(2, "move");
+  now.stores(entryOf(1, "create"));
+  now.gives();
+  now.greets();
+  now.welcomes(1);
+  now.sends(2);
+  expect(whats(now)).toEqual([]);
+});
+
+test("a page that is welcomed twice may send its edits twice", () => {
+  const now = court();
+
+  now.asks(1, "create");
+  now.asks(2, "move");
+  now.sends(1);
+  now.sends(2);
+  now.leaves(1);
+  now.leaves(2);
+  expect(whats(now)).toEqual([]);
+});
+
+test("an edit that an older copy lacks is the same one when a newer copy has it", () => {
+  const now = court();
+
+  refusesOne(now);
+
+  const newer = new Map([["own", now.recordOf({})]]);
+
+  now.judge.closes(1);
+  now.judge.goesBack(1, new Map([["own", now.recordOf({ unseen: [] })]]));
+  now.judge.goesBack(1, newer);
+  now.judge.opens(1);
+  now.judge.finds(1, "own", newer);
+  now.draws({});
+
+  expect(whats(now)).toEqual([]);
 });
 
 const entriesOf = ({ log }: Court): ServerMessageKind => ({
