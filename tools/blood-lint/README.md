@@ -24,6 +24,8 @@ The exit code is 0 for clean, 1 for findings and 2 for "could not run". A file t
 
 When the lint is not sure, it refuses and says how to write the line so that it is sure: a written type, a name of its own, `.clone()` or `move`. So it also refuses some code that is right, such as `v.push(v.len())`.
 
+Every rule has wrong and safe files in [`examples`](examples). A rule or an example may go only after a second review.
+
 ### Copies
 
 Blood copies a value out of a list, a field or a parameter without a word. A change then reaches only the copy. The lint does not follow such a copy. It lets code read it, and refuses everything else.
@@ -34,7 +36,7 @@ A value is plainly new when it is a literal, the result of a call, or a local va
 | ----------------------------- | ---------------------------------------------------------------- |
 | Read an element               | `let cell = cells[k]`                                            |
 | Change an element             | `cells[k].n = 8`                                                 |
-| Keep a copy on purpose        | `cells[k].clone()`. This is the only form for a wanted copy.     |
+| Keep a copy on purpose        | `cells[k].clone()`. The lint offers no other form.               |
 | Hand a local value over       | `Named { cell: move cell }`                                      |
 | Take the parts of a value out | `match move first { ... }` or `let .Some(cell) = move first ...` |
 
@@ -42,12 +44,11 @@ A value is plainly new when it is a literal, the result of a call, or a local va
 
 The lint checks every member that `workspace.blood` names, whatever the folder is called, and stops with a 2 when it cannot. `core-pure` holds for every package that is not in [`src/hosts.ts`](src/hosts.ts). A package in that list must give at least one symbol to a host with `ffi`, and the core cannot use anything that it declares. A new name in the list needs a second review.
 
-Every rule has wrong and safe files in [`examples`](examples). A rule or an example may go only after a second review.
-
 ## What it cannot see
 
 The lint reads the syntax tree and the declared types. It does not have the types that the compiler infers.
 
+- It lets two open copies pass, and a change to them can still be a mistake: a type with `@derive(Copy)`, and a call that copies by its name, such as `.to_vec()`. [#127](https://github.com/uinaf/sanguine/issues/127) keeps the list of such forms.
 - It knows nine patterns. It does not find a new bug in the compiler.
 - It reads only the signatures of `std`. It does not see a float, a slow shift or a hidden copy inside a `std` function.
 - It does not see code that `@derive` or another generator writes.
@@ -67,7 +68,7 @@ The search writes random programs, builds each from nothing, runs it, and fails 
 - `intent.ts` hands a value through random steps, changes it, and reads the first place back. The program says what it means to change, so a silent copy on the way is a wrong answer.
 - `known.ts` uses a float or a slow shift, and the lint must refuse it.
 
-The search stops with a 2 when one of them gives no wrong answer, because then it proves nothing. `--native` also runs each program as a native build, which needs clang. `--out FILE` keeps every program. `verify` runs a short search.
+The search stops with a 2 when `meaning.ts` or `intent.ts` gives no wrong or no right answer, because then it proves nothing. `--native` also runs each program as a native build, which needs clang. `--out FILE` keeps every program. `verify` runs a short search.
 
 When it finds an escape, add the program to `examples`, watch the test fail, then change the rule for the whole group of programs.
 
