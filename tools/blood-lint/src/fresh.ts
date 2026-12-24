@@ -208,10 +208,12 @@ const copyNames = /(?:^|_)cloned?$|^to_vec$/u;
 
 /** Whether the value can come from a call that copies by its name, such as `.get_cloned(k)`. */
 export function isNamedCopy(value: Node, scope: Scope): boolean {
-  return resultsOf(value, scope).some(({ node }) => {
+  return resultsOf(value, scope).some(({ node, scope: inner }) => {
     const root = rootOf(node.kind === "Move" ? (kid(node, "value") ?? node) : node);
 
-    return root.kind === "DotCall" && copyNames.test(root.text);
+    return root.kind === "Path"
+      ? find(inner, root.text)?.isNamedCopy === true
+      : root.kind === "DotCall" && copyNames.test(root.text);
   });
 }
 

@@ -3,7 +3,7 @@ import { hasView, isScalar } from "../knowledge.ts";
 import { type Place, type Write, writesOf } from "../places.ts";
 import type { Rule } from "../rule.ts";
 import { type Binding, find, holds, type Scope, scopeOf } from "../scope.ts";
-import type { Node } from "../tree.ts";
+import { kid, type Node } from "../tree.ts";
 import { calledFunctions } from "../types.ts";
 
 const rounds = new Set(["For", "While", "Loop", "Comprehension", "Closure"]);
@@ -15,7 +15,23 @@ type Use = { binding: Binding; at: number };
 
 type Change = { binding: Binding; node: Node; round: Node | undefined };
 
-function onlyChanges(node: Node, { hidden }: Write, writes: number, scope: Scope): boolean {
+type At = { scope: Scope; around: ReadonlyArray<Round>; isLate: boolean; isDropped: boolean };
+
+function dropsResult(node: Node, child: Node): boolean {
+  return (
+    (node.kind === "Block" && child.role === "statement") ||
+    (child.role === "value" &&
+      ((node.kind === "Let" && node.text === "_") ||
+        (node.kind === "LetPat" && kid(node, "pattern")?.kind === "AnyPattern")))
+  );
+}
+
+function onlyChanges(
+  node: Node,
+  { hidden }: Write,
+  writes: number,
+  { scope, isDropped }: At,
+): boolean {
   if (node.kind === "Assign") {
     return true;
   }
@@ -29,12 +45,13 @@ function onlyChanges(node: Node, { hidden }: Write, writes: number, scope: Scope
     found.every(({ result, fails, params }) => {
       const access = hidden ? params[0]?.access : "mut";
 
-      return result.name === "()" && !fails && access === "mut";
+      return (isDropped || result.name === "()") && !fails && access === "mut";
     })
   );
 }
 
-function changeIn(node: Node, scope: Scope): Place | undefined {
+function changeIn(node: Node, at: At): Place | undefined {
+  const { scope } = at;
   const writes = writesOf(node, scope);
   const [write] = writes;
   const place = write?.place;
@@ -45,17 +62,16 @@ function changeIn(node: Node, scope: Scope): Place | undefined {
     place.binding.isNamedCopy &&
     !isScalar(place.binding.type) &&
     !hasView(place.binding.type) &&
-    onlyChanges(node, write, writes.length, scope)
+    onlyChanges(node, write, writes.length, at)
     ? place
     : undefined;
 }
 
 type Found = { uses: Array<Use>; changes: Array<Change>; targets: Set<Node> };
 
-type At = { scope: Scope; around: ReadonlyArray<Round>; isLate: boolean };
-
-function collect(node: Node, { scope, around, isLate }: At, found: Found): void {
-  const place = changeIn(node, scope);
+function collect(node: Node, at: At, found: Found): void {
+  const { scope, around, isLate } = at;
+  const place = changeIn(node, at);
 
   if (place !== undefined) {
     const { binding } = place;
@@ -81,6 +97,7 @@ function collect(node: Node, { scope, around, isLate }: At, found: Found): void 
       {
         scope: scopeOf(node, child, scope),
         around: inner,
+        isDropped: dropsResult(node, child),
         isLate: isLate || (atTheEnd.has(node.kind) && child.role === "action"),
       },
       found,
@@ -101,7 +118,7 @@ export const lostChange: Rule = {
 
     const found: Found = { uses: [], changes: [], targets: new Set() };
 
-    collect(node, { scope, around: [], isLate: false }, found);
+    collect(node, { scope, around: [], isLate: false, isDropped: false }, found);
 
     return found.changes
       .filter(
