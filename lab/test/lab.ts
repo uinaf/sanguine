@@ -93,7 +93,7 @@ const fileOf = ({ storage }: Lab): string => join(storage, "lab.db");
 
 /** Reads the file itself, not through the server. */
 export function storedIn(lab: Lab): Array<Entry> {
-  const database = new DatabaseSync(fileOf(lab), { readOnly: true });
+  const database = new DatabaseSync(fileOf(lab), { readOnly: true, timeout: 5000 });
 
   try {
     const rows = parse(
@@ -109,7 +109,7 @@ export function storedIn(lab: Lab): Array<Entry> {
 
 /** The client ids that the server gave out. */
 export function clientsIn(lab: Lab): Array<string> {
-  const database = new DatabaseSync(fileOf(lab), { readOnly: true });
+  const database = new DatabaseSync(fileOf(lab), { readOnly: true, timeout: 5000 });
 
   try {
     const rows = parse(

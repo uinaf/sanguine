@@ -382,6 +382,7 @@ test("a question stays when its answer cannot be kept", { timeout: limitMs }, ({
     await loseFile(lab);
     await lab.start();
     await ann.sees({ card: "80 80", status: "Needs your answer" });
+    await ann.endsAll();
     await ann.fillsDevice();
     await ann.clicks("Move it to 280 180");
     await ann.sees({
@@ -395,6 +396,32 @@ test("a question stays when its answer cannot be kept", { timeout: limitMs }, ({
     });
     expect(placesIn(lab)).toEqual(["80 80"]);
   }),
+);
+
+test(
+  "a move is saved when the device is full before its answer",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await ann.endsAll();
+
+      const unlock = lockFile(lab);
+
+      await ann.drags(200, 100);
+      await ann.sees({ card: "280 180", status: "Saving" });
+      await ann.fillsDevice();
+      unlock();
+      await ann.sees({ card: "280 180", status: "Saved" });
+      await ann.reloads();
+      await ann.sees({ card: "280 180", question: "" });
+      await ann.endsAll();
+      await ann.drags(10, 20);
+      await ann.sees({ card: "290 200", status: "Saved" });
+      expect(placesIn(lab)).toEqual(["80 80", "280 180", "290 200"]);
+    }),
 );
 
 test("a tab without storage says so", { timeout: limitMs }, ({ task }) =>

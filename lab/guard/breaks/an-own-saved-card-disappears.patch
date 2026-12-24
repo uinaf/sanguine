@@ -1,13 +1,13 @@
 Break: An own saved edit leaves the screen before its entry shows
 Promise: same-canvas
 Rule: E9
-Test: packages/client/test/client.test.ts > an own saved card stays when the device is full while the tab loads again
-Expected: assertion 4, "mine": {},
+Test: packages/client/test/client.test.ts > an own saved card stays when the device cannot note the end beside it
+Expected: assertion 2, "mine": {},
 Got: (nothing)
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -278,7 +278,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -311,7 +311,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        next = undefined;
      }
  

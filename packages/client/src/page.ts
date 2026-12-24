@@ -35,7 +35,8 @@ export interface Page {
 
 type Helper = { closed: ClosedTab; client: Client; isEnding: boolean };
 
-const isWaiting = ({ state }: Item): boolean => state === "waiting";
+const isWaiting = (item: Item): boolean =>
+  item.state === "waiting" || (item.state === "saved" && item.position === undefined);
 
 const itemOfHelper = (item: Item): Item =>
   item.state === "saved"
@@ -62,7 +63,7 @@ export async function openPage(
     const { client, closed } = helper;
     const kept = await closed.device.load();
 
-    if (helper.isEnding || kept === undefined || kept.edits.length > 0) {
+    if (helper.isEnding || kept === undefined) {
       return;
     }
 

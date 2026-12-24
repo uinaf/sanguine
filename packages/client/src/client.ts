@@ -186,6 +186,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
   let saved: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let recorded = { edits, unseen, saved };
+  let onDevice = { clientId, historyId, edits, unseen };
   let visible = { ...recorded, position: 0 };
   let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
   let notKept: ReadonlyArray<Item> = [];
@@ -227,7 +228,39 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
   async function keep(closed?: ClosedRecord): Promise<void> {
     await device.keep({ clientId, historyId, nextNumber, edits, unseen }, closed);
+    onDevice = { clientId, historyId, edits, unseen };
     recorded = { edits, unseen, saved };
+  }
+
+  function isCovered(): boolean {
+    const isSameClient = onDevice.clientId === clientId && onDevice.historyId === historyId;
+
+    return (
+      (isSameClient || onDevice.edits.length === 0) &&
+      onDevice.unseen === unseen &&
+      edits.every(({ edit, state }) =>
+        onDevice.edits.some(
+          (old) =>
+            old.edit === edit &&
+            (old.state === state || (old.state === "sent" && state === "saved")),
+        ),
+      )
+    );
+  }
+
+  async function keepIfPossible(): Promise<void> {
+    try {
+      await keep();
+    } catch (error) {
+      if (!isCovered()) {
+        throw error;
+      }
+
+      report(
+        new Broken("the device did not take a note, and the next one brings it", { cause: error }),
+      );
+      recorded = { edits, unseen, saved };
+    }
   }
 
   function showStates(): void {
@@ -247,7 +280,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   const oldestOpenEdit = (): number =>
-    edits.find(({ state }) => state !== "saved")?.edit.number ?? nextNumber;
+    onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? nextNumber;
 
   function preview(core: Core, list: ReadonlyArray<OpenEdit>): void {
     const onTop = new Map(
@@ -324,7 +357,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
 
     edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));
-    await keep();
+    await keepIfPossible();
     showStates();
 
     if (connection !== now) {
@@ -399,7 +432,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     now.state = "live";
     now.newest = value.position;
     void catchUp(now);
-    await keep();
+    await keepIfPossible();
     show();
     await sendEdits(
       now,
@@ -443,7 +476,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
 
     copy.position += entries.length;
-    await keep();
+    await keepIfPossible();
     show();
   }
 
@@ -462,7 +495,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       end(mine, { state: "unknown" });
     }
 
-    await keep();
+    await keepIfPossible();
     show();
   }
 

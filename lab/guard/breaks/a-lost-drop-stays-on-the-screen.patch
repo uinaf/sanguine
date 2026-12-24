@@ -7,7 +7,7 @@ Got: "card": "330 180", "question": "This tab could not keep a move to 330 180",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -741,7 +741,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -774,7 +774,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        } catch (error) {
          const failed = replaces ?? key;
  

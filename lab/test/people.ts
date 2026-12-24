@@ -44,6 +44,8 @@ export type Person = {
   /** Each write to the device ends as it does on a full disk, until the test frees it. */
   fillsDevice: () => Promise<void>;
   freesDevice: () => Promise<void>;
+  /** Waits until the device of this browser has no edit that is still open. */
+  endsAll: () => Promise<void>;
   /** Nothing from the server reaches the tab any more, until it loads again. */
   stopsHearing: () => Promise<void>;
   /** Presses a button and keeps it down. */
@@ -135,6 +137,26 @@ function fillDevice(): void {
     Object.defineProperty(IDBObjectStore.prototype, "put", put);
   });
 }
+
+const hasNoOpenEdit = (): Promise<boolean> =>
+  new Promise((resolve, reject) => {
+    const opening = indexedDB.open("sanguine");
+
+    opening.addEventListener("error", () => {
+      reject(new Error("the device does not open", { cause: opening.error }));
+    });
+    opening.addEventListener("success", () => {
+      const store = opening.result;
+      const reading = store.transaction("tabs").objectStore("tabs").getAll();
+
+      reading.addEventListener("success", () => {
+        const records: ReadonlyArray<{ edits: ReadonlyArray<object> }> = reading.result;
+
+        store.close();
+        resolve(records.length > 0 && records.every(({ edits }) => edits.length === 0));
+      });
+    });
+  });
 
 function dropMessages(): void {
   let isDeaf = false;
@@ -426,6 +448,9 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       },
       fillsDevice: () => page.evaluate(fillDevice),
       freesDevice: () => tell("the device is free"),
+      endsAll: async () => {
+        await page.waitForFunction(hasNoOpenEdit, undefined, { timeout: deadlineMs, polling: 50 });
+      },
       stopsHearing: () => tell("hear nothing"),
       presses: async (button, how) => {
         const pressed = page.getByRole("button", { name: button });

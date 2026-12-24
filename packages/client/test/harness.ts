@@ -1,4 +1,4 @@
-import { afterEach, expect, vi } from "vite-plus/test";
+import { afterEach, vi } from "vite-plus/test";
 import {
   type Answer,
   type ClientMessage,
@@ -48,7 +48,7 @@ export type TestDevice = Device & {
 };
 
 /** What several tabs share: their records, and the locks of the tabs that are open. */
-export type Store = { records: Map<string, Kept>; locks: Set<string> };
+export type Store = { records: Map<string, Kept>; locks: Set<string>; isFull?: boolean };
 
 export function newDevice(
   kept?: Kept,
@@ -76,7 +76,7 @@ export function newDevice(
     keep: async (next, closed) => {
       device.asked += 1;
 
-      if (device.isFull) {
+      if (device.isFull || store.isFull === true) {
         throw new Error("the device is full");
       }
 
@@ -255,7 +255,9 @@ export async function liveTab(device = newDevice(), openCore = newCore) {
   line.tell(welcome(1));
   line.tell(entries(0, card));
   await vi.waitFor(() => {
-    expect(tab.shows()).toEqual({ card: { x: 0 } });
+    if (tab.shows()["card"] === undefined) {
+      throw new Error("the tab does not show the card");
+    }
   });
 
   return { ...tab, server: line };

@@ -12,9 +12,9 @@ Got: "card": "80 80",
  import { DatabaseSync } from "node:sqlite";
  
  import type { Journal } from "@sanguine.build/journal";
-@@ -8,6 +9,8 @@ export type Storage = { journal: Journal; clients: Clients; close: () => void };
- 
- /** The journal and the client ids of the lab, in one file. */
+@@ -11,6 +12,8 @@ export type Storage = { journal: Journal; clients: Clients; close: () => void };
+  * the file, so opening waits for it. Later writes never wait, because that would stop the server.
+  */
  export function openStorage(file: string, newId: () => string): Storage {
 +  rmSync(file, { force: true });
 +
