@@ -3,13 +3,13 @@
 Counts the work that a fixed set of workloads costs, and compares it with [`budget.json`](budget.json). `pnpm verify` fails when a count changes, up or down, and names the step with its old and new number.
 
 ```sh
-pnpm exec vp run @sanguine.build/bench#verify      # build the core and compare everything, about 10 seconds
+pnpm exec vp run @sanguine.build/bench#verify      # build the core and compare everything
 node lab/bench/main.ts check edit                  # compare one workload
 node lab/bench/main.ts repeat 10                   # show that every run gives the same numbers
 node lab/bench/main.ts accept "why it is right"    # take the new numbers
 ```
 
-It needs a C compiler named `cc`.
+The comparison takes 8 seconds on a Linux machine with 4 cores. On a Mac it took 28, because there each disk sync waits for the disk itself. It needs a C compiler named `cc`.
 
 ## Accept a new number
 
