@@ -2,17 +2,17 @@ Break: The client drops a saved edit before its entry loads
 Promise: same-canvas
 Rule: E9
 Test: packages/client/test/client.test.ts > an edit is saved only when the server says so, and stays until its entry loads
-Expected: assertion 5, (nothing)
-Got: "position": 3,
+Expected: assertion 5, [0]: "kept 1 saved and nothing unseen",
+Got: "kept nothing and nothing unseen",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -423,7 +423,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -455,7 +455,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      }
  
      if (outcome.case === "saved") {
 -      edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
-+      end(editNumber, { state: "saved", position: outcome.value.position });
++      end(mine, { state: "saved", position: outcome.value.position });
      } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {
-       end(editNumber, { state: "refused", reason: outcome.value.reason });
+       end(mine, { state: "refused", reason: outcome.value.reason });
      } else {
