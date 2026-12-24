@@ -78,6 +78,10 @@ export async function runProgram(
     if (cwd !== undefined && asked.length === 0 && child?.exitCode === exit.ok) {
       await work?.finish(cwd);
     }
+  } catch (error) {
+    if (asked.length === 0) {
+      throw error;
+    }
   } finally {
     if (place !== undefined) {
       await rm(place.folder, { recursive: true, force: true, maxRetries: 10 });
