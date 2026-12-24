@@ -1,19 +1,19 @@
-Break: An id that was deleted before the open group can be used again
+Break: A new object can take an id that was deleted before the open group
 Promise: deleted-stays-deleted
 Rule: SPEC 5
-Script: model/src/guard.ts deleted-stays-deleted 3142
-Expected: output.answers[0].outcome.value.reason 4
-Got: output.answers[0].outcome.value.reason 6
+Script: model/src/guard.ts deleted-stays-deleted 3172
+Expected: output.toStore.entries.length 1
+Got: output.toStore.entries.length 2
 
 diff --git a/blood/core/document.blood b/blood/core/document.blood
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -145,7 +145,7 @@ priv fn Draft.take(mut d: Draft, base: Document, top: Document, id: str) -> Obje
- }
- 
- priv fn Draft.is_deleted(d: Draft, base: Document, top: Document, id: str) -> bool {
--    d.document.deleted.contains(id) || top.deleted.contains(id) || base.deleted.contains(id)
-+    d.document.deleted.contains(id) || top.deleted.contains(id)
- }
- 
- priv fn Draft.has(d: Draft, base: Document, top: Document, id: str) -> bool {
+@@ -159,7 +159,7 @@ priv fn within(size: u64) fails { Refusal } {
+ /// A refusal leaves the draft half done. The caller throws it away.
+ pub fn Draft.create(mut d: Draft, base: Document, top: Document, author: str, change: schema.v1.Create) fails { Refusal } {
+     let id = change.object_id.clone()
+-    if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
++    if d.document.deleted.contains(id) || top.deleted.contains(id) { fail refusal(.ObjectDeleted) }
+     if d.has(base, top, id) { fail refusal(.ObjectExists) }
+     let fields: Vec<WrittenField> = []
+     for field in change.fields {

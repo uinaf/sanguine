@@ -43,7 +43,6 @@ const Pull = object({
   body: nullable(string(), ""),
   base: object({ ref: string() }),
   head: object({ sha: Commit }),
-  commits: number(),
 });
 
 const Commits = array(
@@ -93,26 +92,33 @@ async function ask<Schema extends GenericSchema>(
   return parse(schema, await response.json());
 }
 
-async function listCommits(pull: number, count: number): Promise<InferOutput<typeof Commits>> {
-  if (count > listLimit) {
+async function listCommits(pull: number, own: Set<string>): Promise<InferOutput<typeof Commits>> {
+  if (own.size > listLimit) {
     throw new CouldNotRun(
-      `this pull request has ${count} commits, and GitHub lists only the first ${listLimit}, so nobody can see if all are signed. Put the change on a new branch with fewer commits, and open a new pull request`,
+      `this pull request has ${own.size} commits, and GitHub lists only the first ${listLimit}, so nobody can see if all are signed. Put the change on a new branch with fewer commits, and open a new pull request`,
     );
   }
 
   const commits: InferOutput<typeof Commits> = [];
 
-  for (let page = 1; commits.length < count; page += 1) {
+  for (let page = 1; page <= Math.ceil((listLimit + 1) / pageSize); page += 1) {
     const path = `pulls/${pull}/commits?per_page=${pageSize}&page=${page}`;
-    const more = await ask(path, Commits);
-
-    if (more === undefined || more.length === 0) {
-      throw new CouldNotRun(
-        `GitHub listed ${commits.length} of the ${count} commits of this pull request. Start this run again`,
-      );
-    }
+    const more = (await ask(path, Commits)) ?? [];
 
     commits.push(...more);
+
+    if (more.length < pageSize) {
+      break;
+    }
+  }
+
+  const listed = new Set(commits.map(({ sha }) => sha));
+  const others = [...own.symmetricDifference(listed)].map((sha) => sha.slice(0, 8));
+
+  if (own.size === 0 || others.length > 0) {
+    throw new CouldNotRun(
+      `Git and GitHub do not name the same commits for this pull request. Git has ${own.size}, GitHub has ${listed.size}, and only one of them has: ${others.join(", ") || "none"}. Start this run again`,
+    );
   }
 
   return commits;
@@ -348,14 +354,15 @@ async function review(): Promise<number> {
     );
   }
 
-  const commits = await listCommits(pull.number, pull.commits);
+  const base = `refs/remotes/origin/${pull.base.ref}`;
+  const own = (await git("rev-list", `${base}..${head}`)).split("\n").filter((sha) => sha !== "");
+  const commits = await listCommits(pull.number, new Set(own));
   const unsigned = commits.filter(({ commit }) => !commit.verification.verified);
 
   if (unsigned.length > 0) {
     return fail(describeUnsigned(unsigned));
   }
 
-  const base = `refs/remotes/origin/${pull.base.ref}`;
   const paths = await listGuarded(base, head);
 
   if (paths.length === 0) {

@@ -24,7 +24,6 @@ function say(seen: string, verdict = "ready", signature = gpt): string {
 let root = "";
 let server: Server;
 let summary = "";
-let commitCount = 0;
 let answers: Map<string, { status: number; body: unknown }>;
 
 function git(...args: Array<string>): string {
@@ -62,24 +61,36 @@ async function commit(files: Record<string, string>): Promise<string> {
   return git("rev-parse", "HEAD");
 }
 
-function listCommits(
-  commits: Array<{ sha: string; reason?: string }>,
-  count = commits.length,
-): void {
+function addCommits(count: number): void {
+  const input = Array.from(
+    { length: count },
+    (_, at) =>
+      `commit refs/heads/lane\ncommitter test <test@example.com> ${1_800_000_000 + at} +0000\ndata 1\nx\n${at === 0 ? "from refs/heads/lane^0\n" : ""}\n`,
+  ).join("");
+
+  execFileSync("git", ["fast-import", "--quiet"], { cwd: root, input });
+}
+
+const ownCommits = (): Array<string> =>
+  git("rev-list", "--reverse", "refs/remotes/origin/main..HEAD")
+    .split("\n")
+    .filter((sha) => sha !== "");
+
+function listCommits(commits: Array<string>, reasons: Record<string, string> = {}): void {
   for (let at = 0; at <= commits.length; at += 100) {
     answers.set(`/repos/uinaf/sanguine/pulls/7/commits?per_page=100&page=${at / 100 + 1}`, {
       status: 200,
-      body: commits.slice(at, at + 100).map(({ sha, reason = "valid" }) => ({
-        sha,
-        commit: { verification: { verified: reason === "valid", reason } },
-      })),
+      body: commits.slice(at, at + 100).map((sha) => {
+        const reason = reasons[sha] ?? "valid";
+
+        return { sha, commit: { verification: { verified: reason === "valid", reason } } };
+      }),
     });
   }
-
-  commitCount = count;
 }
 
 function describePull(text: string): void {
+  listCommits(ownCommits());
   answers.set("/repos/uinaf/sanguine/pulls/7", {
     status: 200,
     body: {
@@ -87,7 +98,6 @@ function describePull(text: string): void {
       body: text,
       base: { ref: "main" },
       head: { sha: git("rev-parse", "HEAD") },
-      commits: commitCount,
     },
   });
 }
@@ -141,7 +151,6 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "sanguine-review-"));
   summary = join(root, ".git-summary");
   answers = new Map();
-  listCommits([{ sha: "a".repeat(40) }]);
   server = createServer((request, response) => {
     const answer = answers.get(request.url ?? "") ?? { status: 404, body: {} };
 
@@ -168,38 +177,63 @@ test("a change without guarded files needs no review", async () => {
 });
 
 test("a commit without a good signature is named on every page, also without guarded files", async () => {
-  const commits = Array.from({ length: 170 }, (_, at) => ({
-    sha: at.toString(16).padStart(8, "0").padEnd(40, "0"),
-  }));
+  addCommits(170);
 
-  await commit({ "README.md": "Hello you\n" });
-  listCommits(commits);
+  const own = ownCommits();
+  const [early = "", late = ""] = [own[3], own[169]];
+
   describePull(claude);
   expect(await check()).toMatchObject({ code: 0 });
-  listCommits(
-    commits.map((each, at) => ({
-      ...each,
-      ...(at === 3 ? { reason: "unsigned" } : null),
-      ...(at === 169 ? { reason: "unknown_key" } : null),
-    })),
-  );
+  listCommits(own, { [early]: "unsigned", [late]: "unknown_key" });
   expect(await check()).toMatchObject({
     code: 1,
-    output: expect.stringContaining("  00000003 unsigned\n  000000a9 unknown_key\n"),
+    output: expect.stringContaining(
+      `  ${early.slice(0, 8)} unsigned\n  ${late.slice(0, 8)} unknown_key\n`,
+    ),
   });
 });
 
-test.each([
-  ["more commits than GitHub lists", 251, "has 251 commits, and GitHub lists only the first 250"],
-  ["fewer listed commits than it has", 250, "listed 100 of the 250 commits"],
-])("it could not run with %s", async (_, count, problem) => {
-  await commit({ "README.md": "Hello you\n" });
-  listCommits(
-    Array.from({ length: 100 }, () => ({ sha: "a".repeat(40) })),
-    count,
-  );
+test("it could not run when two pages overlap and hide a commit", async () => {
+  addCommits(102);
+
+  const own = ownCommits();
+  const [before = "", hidden = "", last = ""] = own.slice(99);
+
   describePull(claude);
+  listCommits([...own.slice(0, 100), before, last], { [hidden]: "unsigned" });
+  expect(await check()).toMatchObject({
+    code: 2,
+    output: expect.stringContaining(`only one of them has: ${hidden.slice(0, 8)}. Start`),
+  });
+});
+
+test.each<[string, (own: Array<string>) => Array<string>, string]>([
+  ["one commit less", (own) => own.slice(1), "Git has 100, GitHub has 99"],
+  ["one commit more", (own) => [...own, "a".repeat(40)], "only one of them has: aaaaaaaa"],
+  ["another head", (own) => [...own.slice(1), "a".repeat(40)], "Git has 100, GitHub has 100"],
+  ["no commit", () => [], "Git has 100, GitHub has 0"],
+])("it could not run when GitHub lists %s", async (_, change, problem) => {
+  addCommits(100);
+  describePull(claude);
+  listCommits(change(ownCommits()));
   expect(await check()).toMatchObject({ code: 2, output: expect.stringContaining(problem) });
+});
+
+test("it could not run with more commits than GitHub lists, or with none", async () => {
+  describePull(claude);
+  expect(await check()).toMatchObject({
+    code: 2,
+    output: expect.stringContaining("Git has 0, GitHub has 0"),
+  });
+  addCommits(250);
+  describePull(claude);
+  expect(await check()).toMatchObject({ code: 0 });
+  addCommits(1);
+  describePull(claude);
+  expect(await check()).toMatchObject({
+    code: 2,
+    output: expect.stringContaining("has 251 commits, and GitHub lists only the first 250"),
+  });
 });
 
 test("a guarded change without a link is refused, and the file is named", async () => {

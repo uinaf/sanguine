@@ -16,9 +16,13 @@ await runMain(async () => {
     );
   }
 
-  const { found } = check(openCore, { seed, sequences: 1, steps: 60, fixed: false });
+  const { found, coverage } = check(openCore, { seed, sequences: 1, steps: 60, fixed: false });
 
   if (found === null) {
+    if (coverage.inputs === 0) {
+      throw new CouldNotRun("the comparison had no input, so it proves nothing");
+    }
+
     return reportResult({ passed: true, promise });
   }
 

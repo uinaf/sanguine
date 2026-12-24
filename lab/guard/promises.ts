@@ -418,7 +418,7 @@ export const promises: Array<Promised> = [
     id: "every-commit-is-signed",
     promise: "A commit that GitHub will not merge is named before the review",
     alsoIn: ["tools/review.ts"],
-    breaks: ["one-signed-commit-is-enough"],
+    breaks: ["a-page-that-overlaps-hides-a-commit", "one-signed-commit-is-enough"],
     planned: [],
   },
   {

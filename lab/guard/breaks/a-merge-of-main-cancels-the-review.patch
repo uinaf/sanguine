@@ -8,7 +8,7 @@ Got: "code": 1, "output": "https://github.com/uinaf/sanguine/pull/7#issuecomment
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -166,7 +166,7 @@ async function mergeAgain(commit: string, main: string): Promise<Array<string>>
+@@ -172,7 +172,7 @@ async function mergeAgain(commit: string, main: string): Promise<Array<string>>
  
  async function listUnreviewed(base: string, commit: string, head: string): Promise<Array<string>> {
    const main = (await git("merge-base", base, head)).trim();
