@@ -1,0 +1,19 @@
+Break: A review counts for guarded changes that came after it
+Promise: nobody-reviews-alone
+Rule: #29
+Test: tools/test/review.test.ts > a guarded change after the review needs a new one
+Expected: assertion 1, "code": 1, "output": StringContaining "guarded files changed after that",
+Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at 18bf8700b7c374733d020b1ac34e0a8d33219d31: https://github.com/uinaf/sanguine/pull/7#issuecomment-1 ",
+
+diff --git a/tools/review.ts b/tools/review.ts
+--- a/tools/review.ts
++++ b/tools/review.ts
+@@ -182,7 +182,7 @@ async function checkReview(
+ 
+   const unreviewed = await listUnreviewed(base, commit, head);
+ 
+-  if (unreviewed.length > 0) {
++  if (unreviewed.length > 1000) {
+     return {
+       problem: `it read ${commit}, and guarded files changed after that. Ask for a new review of ${JSON.stringify(unreviewed)}`,
+     };
