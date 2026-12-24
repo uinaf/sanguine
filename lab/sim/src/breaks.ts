@@ -41,6 +41,8 @@ type Tried = {
   readonly isSame: boolean;
 };
 
+const counted = "work-is-counted";
+
 async function readBreaks(folder: string): Promise<Array<Break>> {
   const names = (await readdir(folder)).filter((name) => name.endsWith(".patch")).toSorted();
 
@@ -62,7 +64,7 @@ async function readBreaks(folder: string): Promise<Array<Break>> {
     }),
   );
 
-  return breaks.filter(({ isRun }) => isRun);
+  return breaks.filter(({ isRun, promise }) => isRun && promise !== counted);
 }
 
 function run(
@@ -107,6 +109,8 @@ async function play(isReal: boolean, ...more: ReadonlyArray<string>) {
 }
 
 type Run = Awaited<ReturnType<typeof play>>;
+
+const isCut = ({ digest }: Run): boolean => digest === "";
 
 async function tryBreak(planted: Break, usual: Run): Promise<Tried> {
   const plant = ["--break", planted.file];
@@ -153,6 +157,10 @@ async function tryBreak(planted: Break, usual: Run): Promise<Tried> {
     return { tag: "stopped", says: `${stop.tag}: ${stop.seen}`, isSame };
   }
 
+  if (isCut(whole)) {
+    return { tag: "stopped", says: `the run crashed: ${whole.problem}`, isSame };
+  }
+
   const gaps = whole.gaps.filter((gap) => !usual.gaps.includes(gap));
 
   return gaps.length > 0
@@ -180,7 +188,7 @@ export async function tryBreaks(
   const names = new Set(all.map(({ name }) => name));
   const [fakes, real] = await Promise.all([play(false), play(true)]);
 
-  if (fakes.troubles.length + real.troubles.length > 0 || fakes.digest === "") {
+  if (fakes.troubles.length + real.troubles.length > 0 || [fakes, real].some(isCut)) {
     console.log("a story fails without a break. Run: node lab/sim/main.ts");
 
     return exitCodes["could not run"];

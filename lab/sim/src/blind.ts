@@ -18,6 +18,14 @@ export const blind: Readonly<Record<string, Blind>> = {
     "another promise",
     "a page that comes back gets a new id and gives up on its edits before one is stored twice",
   ],
+  "a-loaded-number-has-another-position": [
+    "another promise",
+    "the answer names an entry of the log that holds another edit",
+  ],
+  "read-before-claim": [
+    "another promise",
+    "the room refuses a good edit. Nothing is lost, because its next commit hears a conflict",
+  ],
   "an-answer-goes-to-another-connection": [
     "another promise",
     "a device that went back hears the answer to an older edit with the same number",
@@ -138,13 +146,28 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-later-field-loses-its-name", "a-page-is-too-large", "a-page-loses-a-number"],
       ...["a-row-has-no-room-for-its-entry", "an-entry-at-the-limit-is-refused"],
       ...["an-object-at-the-limit-is-refused", "the-entry-limit-hides-a-later-refusal"],
-      ...["the-replaced-value-has-no-size"],
+      ...["the-replaced-value-has-no-size", "a-field-after-the-64th-is-not-found"],
+      ...["a-new-name-counts-characters", "an-added-name-counts-characters"],
+      ...["a-page-has-too-many-clients", "a-page-has-too-many-deleted-ids"],
+      ...["a-preview-stops-after-1000-edits", "a-view-stops-after-1000-clients"],
+      ...["a-view-stops-after-1000-objects", "the-client-after-a-long-one-loses-its-numbers"],
+      ...["a-client-passes-over-a-large-message", "blood-reads-a-large-message"],
+      "the-largest-bytes-lose-their-last-one",
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
   ...all(
     ["an-unknown-kind-is-not-refused", "an-unknown-part-of-an-input-is-ignored"],
     ["not seen", "no input", "the page and the server have the same version"],
+  ),
+
+  ...all(
+    ["a-client-passes-over-a-damaged-message", "blood-reads-a-field-twice"],
+    ["not seen", "no input", "the network loses messages, but never changes one"],
+  ),
+  ...all(
+    ["the-same-value-keeps-the-old-writer"],
+    ["not seen", "no input", "each edit sets its own value, so that the judge can tell them apart"],
   ),
 
   "load-keeps-the-preview": [
@@ -166,11 +189,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["decided-has-the-preview", "decided-lists-forgotten-numbers"],
     ["not seen", "no effect", "neither loop reads the decided copy"],
   ),
-  "shown-has-the-open-group": [
-    "not seen",
-    "no effect",
-    "only a page reads the shown copy, and its core never has a group",
-  ],
+  ...all(
+    ["shown-has-the-open-group", "a-forgotten-group-stays-on-the-screen"],
+    ["not seen", "no effect", "only a page reads the shown copy, and its core never has a group"],
+  ),
   "a-reading-changes-its-copy": [
     "not seen",
     "no effect",

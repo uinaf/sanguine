@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { tryBreaks } from "./breaks.ts";
@@ -31,8 +31,8 @@ export type Values = {
   readonly known: boolean;
   readonly breaks: boolean;
   readonly part: string;
-  readonly break: ReadonlyArray<string>;
   readonly core: string;
+  readonly again: string;
 };
 
 function wholeNumber(
@@ -54,7 +54,9 @@ async function openModule(core: string): Promise<WebAssembly.Module> {
     throw new CouldNotRun(`there is no core at ${core}. Run: pnpm verify`, { cause });
   });
 
-  return WebAssembly.compile(bytes);
+  return WebAssembly.compile(bytes).catch((cause: unknown) => {
+    throw new CouldNotRun(`${core} is not a core`, { cause });
+  });
 }
 
 async function report(
@@ -113,7 +115,7 @@ async function explain(
   trouble: Trouble,
   values: Values,
 ): Promise<void> {
-  const { real, lenient, quick, json } = values;
+  const { quick, json, again: command } = values;
   const tryStory = async (next: Story) => (await runStory(next, options)).troubles;
 
   if (words(await tryStory(story)) !== words(troubles)) {
@@ -122,14 +124,6 @@ async function explain(
 
   const small = quick ? { story, trouble } : await shrink(story, trouble, tryStory);
   const [token, first] = [toToken(small.story), toToken(story)];
-
-  const command = [
-    "node lab/sim/main.ts",
-    ...values.break.map((patch) => `--break ${relative(process.cwd(), patch)}`),
-    ...(real ? ["--real"] : []),
-    ...(lenient ? ["--lenient"] : []),
-    "--replay",
-  ].join(" ");
 
   if (json) {
     console.log(

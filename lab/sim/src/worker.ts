@@ -3,6 +3,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { array, boolean, object, optional, parse, string } from "valibot";
 
 import { CouldNotRun } from "../../../tools/exit.ts";
+import { commandFor } from "./again.ts";
 import { plant } from "./plant.ts";
 import { exitCodes } from "./verdict.ts";
 
@@ -22,9 +23,12 @@ async function work(): Promise<number> {
   try {
     const { runCommand } = await import("./command.ts");
 
-    return await runCommand({ ...values, core: values.core ?? planted.core }, (story) => {
-      parentPort?.postMessage({ story });
-    });
+    return await runCommand(
+      { ...values, core: values.core ?? planted.core, again: commandFor(values) },
+      (story) => {
+        parentPort?.postMessage({ story });
+      },
+    );
   } finally {
     await planted.remove();
   }

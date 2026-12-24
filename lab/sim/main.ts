@@ -4,6 +4,7 @@ import { Worker } from "node:worker_threads";
 import { parse } from "valibot";
 
 import { CouldNotRun, runMain } from "../../tools/exit.ts";
+import { commandFor } from "./src/again.ts";
 import { Message, type Story, toToken } from "./src/story.ts";
 import { exitCodes, tellTrouble, type Trouble } from "./src/verdict.ts";
 
@@ -96,7 +97,7 @@ function watch(values: ReturnType<typeof readOptions>, patienceMs: number): Prom
       console.log(
         values.json
           ? JSON.stringify({ token, trouble })
-          : `${tellTrouble(trouble)}\nReplay: ${["node lab/sim/main.ts", ...(values.break ?? []).map((patch) => `--break ${patch}`)].join(" ")} --replay ${token}`,
+          : `${tellTrouble(trouble)}\nReplay: ${commandFor(values)} ${token}`,
       );
       void worker.terminate();
       end(exitCodes["timed out"]);
