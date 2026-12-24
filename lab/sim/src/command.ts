@@ -34,11 +34,15 @@ export type Values = {
   readonly core: string;
 };
 
-function wholeNumber(name: string, text: string, most = Number.MAX_SAFE_INTEGER): number {
+function wholeNumber(
+  name: string,
+  text: string,
+  { least = 0, most = Number.MAX_SAFE_INTEGER } = {},
+): number {
   const number = Number(text);
 
-  if (!Number.isSafeInteger(number) || number < 0 || number > most) {
-    throw new CouldNotRun(`--${name} needs a whole number up to ${most}`);
+  if (!/^\d+$/u.test(text) || number < least || number > most) {
+    throw new CouldNotRun(`--${name} needs a whole number from ${least} to ${most}`);
   }
 
   return number;
@@ -159,8 +163,8 @@ async function playStories(options: Options, values: Values): Promise<number> {
   const plan = {
     all,
     from: wholeNumber("from", values.from),
-    stories: wholeNumber("stories", values.stories),
-    servers: wholeNumber("servers", values.servers, 2),
+    stories: wholeNumber("stories", values.stories, { least: 1 }),
+    servers: wholeNumber("servers", values.servers, { least: 1, most: 2 }),
   };
 
   const start = performance.now();

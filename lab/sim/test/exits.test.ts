@@ -41,6 +41,18 @@ test.each([
     says: "could not run: git apply",
   },
   {
+    name: "there is no server",
+    code: 2,
+    args: ["--servers", "0"],
+    says: "could not run: --servers needs a whole number from 1 to 2",
+  },
+  {
+    name: "there is no story",
+    code: 2,
+    args: ["--stories", "0"],
+    says: "could not run: --stories needs a whole number from 1 to",
+  },
+  {
     name: "a promise has no such name",
     code: 2,
     args: ["--promise", "all-is-well", "--stories", "1", "--partial"],
