@@ -49,6 +49,7 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
 - When the server and the network are well, each page is live within 60 seconds, also when its device is full.
 - Numbers of the judge's own: a page says that it gets no core after five failures in a row and never before, and no server gives up on an answer of the journal within a second.
 - An excuse covers one report. A lost, doubled or late message lets a page complain once, about exactly the entries that did not follow. A doubled welcome excuses nothing.
+- A refusal needs its reason at the server that gives it, after the edit first came there. What happened at another server excuses nothing.
 - The product has no switch for the simulator. If you need one, change the interface of the loop instead.
 - A fake refuses a call that it does not expect. [`test/fakes.test.ts`](test/fakes.test.ts) runs the same cases with the real parts.
 - Take time, ids and random numbers only from the story. Anything else breaks the replay.
