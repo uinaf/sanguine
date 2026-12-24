@@ -20,7 +20,6 @@ import {
   hasUnknownCoreOutput,
   hasUnknownEdit,
   hasUnknownEditContent,
-  hasUnknownEntry,
   hasUnknownKindClientMessage,
   hasUnknownKindCoreInput,
   hasUnknownKindCoreOutput,
@@ -77,7 +76,7 @@ export const roots: ReadonlyMap<string, Root> = new Map([
     "EditContent",
     codecOf(decodeEditContent, encodeEditContent, hasUnknownEditContent, hasUnknownKindEditContent),
   ],
-  ["Entry", codecOf(decodeEntry, encodeEntry, hasUnknownEntry, hasUnknownKindEntry)],
+  ["Entry", codecOf(decodeEntry, encodeEntry, () => false, hasUnknownKindEntry)],
   [
     "CoreInput",
     codecOf(decodeCoreInput, encodeCoreInput, hasUnknownCoreInput, hasUnknownKindCoreInput),

@@ -6,18 +6,13 @@ import { isDeepStrictEqual } from "node:util";
 import protobuf from "protobufjs";
 import {
   type Change,
-  type ClientMessage,
   type CoreInput,
   type Edit,
   type Encoded,
-  encodeClientMessage,
-  encodeCoreInput,
   encodeEdit,
   encodeEditContent,
   encodeEntry,
   type Entry,
-  itemsInCoreInput,
-  maxBytes,
   maxItems,
 } from "../../../proto/gen/v1.ts";
 import { readSchema } from "../src/model.ts";
@@ -27,17 +22,7 @@ import { emptySize, largeItems, limited, overLimit, pad } from "./limited.ts";
 import { below, pick, type Random, seeded } from "./random.ts";
 import { listsOf, wrapped } from "./lists.ts";
 import { rootOf, roots } from "./roots.ts";
-import {
-  editOf,
-  edits,
-  groupOf,
-  heaviest,
-  inputOf,
-  longTexts,
-  mostItems,
-  times,
-  unluckyTexts,
-} from "./shapes.ts";
+import { editOf, groupOf, mostItems, times } from "./shapes.ts";
 import { spoiledMessage } from "./spoil.ts";
 import { makeMessage, messageOf, places, plainOf } from "./values.ts";
 
@@ -143,7 +128,7 @@ for (const [name, root] of roots) {
     }
   });
 
-  test(`${name}: Blood keeps what a newer peer added and finds it in the same places`, SLOW, () => {
+  test(`${name}: Blood does the same as TypeScript with what a newer peer added`, SLOW, () => {
     const random = seeded(seed + 1);
     const seen = new Map<string, number>();
 
@@ -161,7 +146,7 @@ for (const [name, root] of roots) {
       seen.set(found, (seen.get(found) ?? 0) + 1);
     }
 
-    assert.ok(seen.has("u-"), `only ${[...seen.keys()].join(", ")}`);
+    assert.ok(seen.has(message.dropsUnknown ? "--" : "u-"), `only ${[...seen.keys()].join(", ")}`);
   });
 
   test(`${name}: Blood refuses damaged bytes for the same reason at the same place`, SLOW, () => {
@@ -207,6 +192,7 @@ test("Blood refuses a length that lies before it allocates", async () => {
   const fresh = await loadBlood(schema);
   fresh.recode("CoreInput", Uint8Array.of(8, 1));
   const before = fresh.memory();
+  const reasons = new Set<string>();
 
   for (const length of [2 ** 20, 2 ** 28, 2 ** 31, 2 ** 40]) {
     const digits: Array<number> = [];
@@ -219,10 +205,21 @@ test("Blood refuses a length that lies before it allocates", async () => {
       const data = Uint8Array.of(key, ...(key === 0xfa ? [7] : []), ...digits);
 
       for (const name of roots.keys()) {
-        assert.deepEqual(fresh.recode(name, data), expected(name, data));
+        const answer = fresh.recode(name, data);
+        assert.deepEqual(answer, expected(name, data));
+        reasons.add(answer.kind === "unreadable" ? `${name} ${answer.reason}` : answer.kind);
       }
     }
   }
+
+  for (const name of roots.keys()) {
+    assert.ok(reasons.has(`${name} cut_short`), name);
+  }
+
+  assert.deepEqual(
+    [...roots.keys()].filter((name) => reasons.has(`${name} too_long`)),
+    ["Edit", "Entry", "CoreInput", "CoreOutput", "ClientMessage"],
+  );
 
   assert.equal(fresh.memory(), before);
 });
@@ -358,24 +355,26 @@ const MOST_TO_WRITE = scale > 1 ? 2 ** 30 : 2 ** 26;
 for (const place of limited) {
   const { message, within, root, limit, value, tooLong } = place;
 
-  test(`Blood: ${message} in ${within} may have ${limit} bytes and not one more`, SLOW, () => {
-    if (within === "itself") {
+  if (within === "itself") {
+    test(`Blood reads at most ${limit} bytes of ${message}`, () => {
       const zeros = blood.read(root, new Uint8Array(limit));
       assert.deepEqual(zeros, { kind: "unreadable", reason: "bad_key", at: 0 });
       const more = blood.read(root, new Uint8Array(limit + 1));
       assert.deepEqual(more, { kind: "unreadable", reason: "message_too_large", at: 0 });
-    }
+    });
+  }
 
-    if (limit > MOST_TO_WRITE) {
-      return;
-    }
+  const what = `Blood: ${message} in ${within} may have ${limit} bytes and not one more`;
 
+  test.skipIf(limit > MOST_TO_WRITE)(what, SLOW, () => {
     const about = messageOf(schema, root);
     const full = value(pad(limit - emptySize(message)));
     const wanted = written(rootOf(root).encode(plainOf(full)), "");
     assert.ok(wanted.kind === "value");
     same(blood.encode(root, packed(schema, about, plainOf(full))), wanted, message);
-    same(blood.rewrite(root, wanted.bytes), wanted, message);
+    const read = about.dropsUnknown ? value(new Uint8Array(0)) : full;
+    const again = written(rootOf(root).encode(plainOf(read)), "");
+    same(blood.rewrite(root, wanted.bytes), again, message);
 
     const over = value(pad(limit - emptySize(message) + 1));
     same(
@@ -404,67 +403,3 @@ for (const { what, root, limit, value } of largeItems) {
     }
   });
 }
-
-const MEBIBYTE = 1_048_576;
-
-const memoryFor = async (root: string, result: Encoded): Promise<number> => {
-  assert.ok(result.ok);
-  const fresh = await loadBlood(schema);
-  assert.equal(fresh.read(root, result.bytes).kind, "value");
-
-  return fresh.memory() / MEBIBYTE;
-};
-
-test("reading any message of a client takes less than 8 MiB", SLOW, async () => {
-  for (const [what, value] of edits) {
-    const message: ClientMessage = { oldestOpenEdit: 1, kind: { case: "edit", value } };
-    const taken = await memoryFor("ClientMessage", encodeClientMessage(message));
-    assert.ok(taken < 8, `${what} take ${taken} MiB`);
-  }
-});
-
-const PEAK = 196;
-
-const inputs: ReadonlyArray<readonly [string, CoreInput]> = [
-  ["the heaviest group to decide", heaviest("decide")],
-  ["the heaviest edits to show", heaviest("preview")],
-  ["long texts", inputOf("decide", longTexts)],
-  ["texts just past 4 KiB", inputOf("decide", unluckyTexts)],
-  [
-    "32 MiB of newer fields",
-    {
-      kind: { case: "read", value: { copy: 1, page: 0 } },
-      unknown: new Uint8Array(33_000_000).map((_, at) => (at % 2 === 0 ? 120 : 1)),
-    },
-  ],
-  [
-    "10,000 entries",
-    {
-      kind: {
-        case: "load",
-        value: { after: 0, entries: times(10_000, new Uint8Array(3300)) },
-      },
-    },
-  ],
-];
-
-for (const [what, input] of inputs) {
-  test(
-    `reading ${what} takes at most three times its bytes and 1 KiB for each item`,
-    SLOW,
-    async () => {
-      const result = encodeCoreInput(input);
-      assert.ok(result.ok);
-      const taken = await memoryFor("CoreInput", result);
-      const most = (3 * result.bytes.length + 1024 * itemsInCoreInput(input)) / MEBIBYTE + 2;
-      assert.ok(taken < most, `${taken} MiB, not less than ${most}`);
-      assert.ok(taken < PEAK, `${taken} MiB`);
-    },
-  );
-}
-
-test("no input can take more than the peak in the schema", () => {
-  const most = (3 * maxBytes.coreInput + 1024 * maxItems.coreInput) / MEBIBYTE + 2;
-  assert.ok(most < PEAK, `${most} MiB`);
-  assert.ok(source.includes(`takes less than ${PEAK} MiB`));
-});

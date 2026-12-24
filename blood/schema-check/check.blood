@@ -95,15 +95,18 @@ pub fn check_load(handle: u64, keep: u32, data: [u8]) -> u32 {
     try { read_entries(data, keep == 1)? } catch { schema.wire.ReadRefused { .. } => 0 }
 }
 
+/// Frees the entry when it returns. Blood keeps a local of a loop until the next round has made its
+/// own: https://github.com/anomalyco/blood/issues/1160
+priv fn read_entry(bytes: [u8]) fails { schema.wire.ReadRefused } { let _ = schema.v1.Entry.decode(bytes)? }
+
 priv fn read_entries(data: [u8], keep: bool) -> u32 fails { schema.wire.ReadRefused } {
     let input = schema.v1.CoreInput.decode(data)?
     let count: u32 = 0
     let kept: Vec<schema.v1.Entry> = []
     if input.kind is .Load(entries) {
         for bytes in entries.entries {
-            let entry = schema.v1.Entry.decode(bytes)?
+            if keep { kept.push(schema.v1.Entry.decode(bytes)?) } else { read_entry(bytes)? }
             count += 1
-            if keep { kept.push(move entry) }
         }
     }
     count
@@ -118,6 +121,9 @@ pub fn check_encode(handle: u64, root: u32, data: [u8]) -> u32 {
     schemacheck.v1.encode(root, data, mut s.reply)
     s.reply.len().to_u32()
 }
+
+@export("check_size")
+pub fn check_size(message: u32) -> u32 { schemacheck.v1.size_of(message).to_u32() }
 
 @export("check_read")
 pub fn check_read(handle: u64, mut out: [u8]) -> u32 {
