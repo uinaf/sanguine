@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
 import { cleanUp, clientsIn, lockFile, loseFile, storedIn } from "./lab.ts";
-import { blockStorage, evidence, placesIn, withPeople } from "./people.ts";
+import { blockStorage, evidence, placesIn, stallStorage, withPeople } from "./people.ts";
 
 afterEach(cleanUp);
 
@@ -113,25 +113,28 @@ test(
     }),
 );
 
-test("a drop that the device cannot keep goes back", { timeout: limitMs }, ({ task }) =>
-  withPeople(task.name, async ({ lab, opensTab }) => {
-    const ann = await opensTab("ann");
+test.for(["fails later", "throws at once"] as const)(
+  "a drop that the device cannot keep goes back, when the write %s",
+  { timeout: limitMs },
+  (how, { task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann");
 
-    await ann.sees({ card: "80 80", status: "Nothing to save" });
-    await ann.drags(200, 100);
-    await ann.sees({ card: "280 180", status: "Saved" });
-    await ann.fillsDevice();
-    await ann.drags(50, 0);
-    await ann.sees({
-      ...{ card: "280 180", status: "Needs your answer" },
-      question: "This tab could not keep a move to 330 180. The card is at 280 180",
-    });
-    await ann.reloads();
-    await ann.sees({ card: "280 180", status: "Nothing to save" });
-    await ann.drags(10, 20);
-    await ann.sees({ card: "290 200", status: "Saved" });
-    expect(clientsIn(lab).length, "client ids after a reload").toBe(1);
-  }),
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await ann.drags(200, 100);
+      await ann.sees({ card: "280 180", status: "Saved" });
+      await ann.fillsDevice(how);
+      await ann.drags(50, 0);
+      await ann.sees({
+        ...{ card: "280 180", status: "Needs your answer" },
+        question: "This tab could not keep a move to 330 180. The card is at 280 180",
+      });
+      await ann.reloads();
+      await ann.sees({ card: "280 180", status: "Nothing to save" });
+      await ann.drags(10, 20);
+      await ann.sees({ card: "290 200", status: "Saved" });
+      expect(clientsIn(lab).length, "client ids after a reload").toBe(1);
+    }),
 );
 
 test("old moves of closed tabs wait for the person", { timeout: limitMs }, ({ task }) =>
@@ -481,6 +484,17 @@ test("a tab without storage says so", { timeout: limitMs }, ({ task }) =>
       question: "",
     });
     await ann.clicks("Load the page again");
+  }),
+);
+
+test("a tab whose storage never answers says so", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ opensTab }) => {
+    const ann = await opensTab("ann", stallStorage);
+
+    await ann.sees({
+      ...{ card: "nowhere", status: "The browser does not let this page keep your work" },
+      question: "",
+    });
   }),
 );
 

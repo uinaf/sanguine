@@ -1,0 +1,18 @@
+Break: The client does not connect again when the server asks for it
+Promise: same-canvas
+Rule: #29
+Test: packages/client/test/server.test.ts > a server that asks for a new connection gets one
+Expected: assertion 1, closed
+Got: open
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -558,8 +558,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+         await hear(kind.value);
+         break;
+       case "reconnect":
+-        now.socket?.close();
+-        hangUp(now);
+         break;
+       case "drag":
+       case "unknown":

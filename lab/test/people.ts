@@ -24,6 +24,8 @@ type Sight = { card: string; status: string; question: string };
 
 type Claim = { file: string; server: "said saved" | "said nothing" };
 
+export type FullDevice = "fails later" | "throws at once";
+
 export type Person = {
   /** Waits until the person sees this, up to a deadline. A "Saved" that is too early ends it. */
   sees: (wanted: Partial<Sight>) => Promise<void>;
@@ -41,8 +43,8 @@ export type Person = {
   /** From now on, the digest of a move waits until the test lets it go. */
   digestsWait: () => Promise<void>;
   digestsGoOn: (howMany: number) => Promise<void>;
-  /** Each write to the device ends as it does on a full disk, until the test frees it. */
-  fillsDevice: () => Promise<void>;
+  /** A full disk: a browser takes the write and ends it later. Some writes throw at once. */
+  fillsDevice: (how?: FullDevice) => Promise<void>;
   freesDevice: () => Promise<void>;
   /** Waits until the device of this browser has no edit that is still open. */
   endsAll: () => Promise<void>;
@@ -126,14 +128,25 @@ function holdDigests(): void {
   });
 }
 
-function fillDevice(): void {
-  const full = new DOMException("the disk is full", "QuotaExceededError");
+function fillDevice(how: FullDevice): void {
   const put = Object.getOwnPropertyDescriptor(IDBObjectStore.prototype, "put") ?? {};
+  const full = new DOMException("the disk is full", "QuotaExceededError");
+  const nobody = "a tab that does not exist";
 
-  IDBObjectStore.prototype.put = function endWrite() {
-    this.transaction.abort();
-    throw full;
-  };
+  Object.defineProperty(IDBObjectStore.prototype, "put", {
+    configurable: true,
+    value: function endWrite(this: IDBObjectStore): IDBRequest<number> {
+      const request = this.count(nobody);
+
+      this.transaction.abort();
+
+      if (how === "throws at once") {
+        throw full;
+      }
+
+      return request;
+    },
+  });
 
   addEventListener("the device is free", () => {
     Object.defineProperty(IDBObjectStore.prototype, "put", put);
@@ -183,6 +196,11 @@ export function blockStorage(): void {
   IDBFactory.prototype.open = () => {
     throw new DOMException("the storage is blocked", "SecurityError");
   };
+}
+
+/** A script for a tab whose browser never answers about its storage. */
+export function stallStorage(): void {
+  Object.defineProperty(IDBFactory.prototype, "open", { value: () => new EventTarget() });
 }
 
 function loseCores(): void {
@@ -458,7 +476,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
           await tell("one digest");
         }
       },
-      fillsDevice: () => page.evaluate(fillDevice),
+      fillsDevice: (how = "fails later") => page.evaluate(fillDevice, how),
       freesDevice: () => tell("the device is free"),
       endsAll: async () => {
         await page.waitForFunction(hasNoOpenEdit, undefined, { timeout: deadlineMs, polling: 50 });

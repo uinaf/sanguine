@@ -1,0 +1,17 @@
+Break: A card that a restore took away stays on the screen
+Promise: same-canvas
+Rule: E11
+Test: packages/client/test/server.test.ts > a card that a restore took away does not stay on the screen
+Expected: assertion 6, (nothing)
+Got: "one": {}, "two": {},
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -418,7 +418,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+     if (isOtherHistory) {
+       next = { core: await openNextCore(), position: 0, goal: value.position };
+       saved = [];
+-      landed = [];
+     }
+ 
+     if (isOtherClient || isOtherHistory) {

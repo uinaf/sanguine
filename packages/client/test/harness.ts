@@ -1,4 +1,7 @@
-import { afterEach, vi } from "vite-plus/test";
+import { setImmediate } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
+
+import { afterEach, expect, vi } from "vite-plus/test";
 import {
   type Answer,
   type ClientMessage,
@@ -26,6 +29,8 @@ export type Line = {
   tell: (kind: ServerMessageKind) => void;
   tellBytes: (bytes: Uint8Array) => void;
   cut: () => void;
+  /** Its socket throws at the next message. */
+  isBroken: boolean;
   state: "open" | "closed";
 };
 
@@ -130,6 +135,7 @@ async function newShown<S extends Shown>(
 
     const line: Line = {
       said: [],
+      isBroken: false,
       state: "open",
       tell: (kind) => {
         const message = encodeServerMessage({ kind });
@@ -149,6 +155,10 @@ async function newShown<S extends Shown>(
 
     return {
       send: (bytes: Uint8Array) => {
+        if (line.isBroken) {
+          throw new Error("the socket is broken");
+        }
+
         const message = decodeClientMessage(bytes);
 
         if (!message.ok) {
@@ -300,3 +310,32 @@ export const openEdits = ({ picture }: Shown): Array<number> =>
   picture()
     .list.filter((item) => item.state === "waiting" || (item.state === "saved" && !item.position))
     .map(numberOf);
+
+/** The tab works in turns, so it has taken every message before this ends. */
+export const taken = ({ client }: { client: Pick<Client, "seen"> }): Promise<void> =>
+  client.seen("no edit");
+
+/** Looks until this is there, and fails with what is there when it does not come. */
+export async function sees<T>(look: () => T, wanted: T, what?: string): Promise<void> {
+  const deadline = performance.now() + 5000;
+
+  while (!isDeepStrictEqual(look(), wanted) && performance.now() < deadline) {
+    await setImmediate();
+  }
+
+  expect(look(), what).toEqual(wanted);
+}
+
+export const listOf = ({ client }: { client: Pick<Shown, "picture"> }): Array<string> =>
+  client.picture().list.map(({ key, state }) => `${key} ${state}`);
+
+/** The list as the page saw it each time that it heard of a change. */
+export function sightsOf(tab: { client: Shown; watchers: Array<() => void> }): Array<string> {
+  const sights: Array<string> = [];
+
+  tab.watchers.push(() => {
+    sights.push(listOf(tab).join(", "));
+  });
+
+  return sights;
+}

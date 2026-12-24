@@ -1,4 +1,4 @@
-import type { Edit } from "@sanguine.build/proto/v1";
+import { type Edit, RefusalReason, type ServerMessageKind } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { bytesOf, entry, fieldSet, set } from "../../core/test/words.ts";
@@ -9,9 +9,12 @@ import {
   card,
   entries,
   type Line,
+  listOf,
   newDevice,
   newPage,
   refused,
+  sees,
+  sightsOf,
   type Store,
   unseen,
   welcome,
@@ -56,9 +59,6 @@ async function livePage(store: Store, device = newDevice(undefined, store)) {
 
   return { ...page, server };
 }
-
-const listOf = ({ client }: Pick<Awaited<ReturnType<typeof livePage>>, "client">) =>
-  client.picture().list.map(({ key, state }) => `${key} ${state}`);
 
 test("moves that closed tabs never sent wait for the person, from all tabs at once", async () => {
   const store = storeOf({
@@ -193,4 +193,92 @@ test("a page says that a closed tab left work until the device took it over", as
   expect(says()).toBe("nothing");
   expect(listOf(page)).toEqual(["A/1 left"]);
   expect(recordsIn(store)).toEqual({ own: "A/1 left" });
+});
+
+const turnedDown = (clientId: string, editNumber: number): ServerMessageKind => ({
+  case: "answer",
+  value: {
+    ...{ clientId, editNumber },
+    outcome: { case: "refused", value: { reason: RefusalReason.unavailable } },
+  },
+});
+
+async function pageWithTwoClosedTabs() {
+  const store = storeOf({
+    one: recordOf("A", { edits: [{ edit: move("A", 1, 1), state: "sent" }] }),
+    two: recordOf("B", { edits: [{ edit: move("B", 1, 2), state: "sent" }] }),
+  });
+
+  const page = await livePage(store);
+  const [first, other] = [await page.line(1), await page.line(2)];
+
+  greet(first, "A");
+  greet(other, "B");
+  await sees(
+    () => [first, other].map(wordsOf),
+    [
+      ["hello", "edit 1"],
+      ["hello", "edit 1"],
+    ],
+  );
+
+  return { ...page, first, other };
+}
+
+test("a closed tab that waits for its answer does not hold back the end of another one", async () => {
+  const page = await pageWithTwoClosedTabs();
+
+  page.other.tell(turnedDown("B", 1));
+  await sees(() => listOf(page), ["B/1 refused", "A/1 waiting"]);
+});
+
+test("the page hears of every end of a closed tab, and shows each move once", async () => {
+  const page = await pageWithTwoClosedTabs();
+  const sights = sightsOf(page);
+
+  const mine = bytesOf({
+    ...entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]),
+    digest: move("A", 1, 1).digest,
+  });
+
+  page.other.tell(turnedDown("B", 1));
+  await sees(() => sights.at(-1), "B/1 refused, A/1 waiting", "after a refusal");
+  page.first.tell(entries(1, mine));
+  await sees(() => sights.at(-1), "B/1 refused, A/1 saved", "after an entry");
+  await page.client.seen("A/1");
+  await sees(() => sights.at(-1), "B/1 refused", "once the person has seen it");
+  expect(sights.filter((sight) => sight.split("B/1").length > 2)).toEqual([]);
+});
+
+async function looks({ clock }: Awaited<ReturnType<typeof livePage>>): Promise<void> {
+  clock.pass(lookMs);
+  await sees(() => (clock.sleeping().includes(lookMs) ? "it looked" : "it looks"), "it looked");
+}
+
+test("a tab that only loads again keeps its own questions", async () => {
+  const store = storeOf({});
+  const page = await livePage(store);
+
+  store.records.set("one", recordOf("A", { edits: [{ edit: move("A", 1, 1), state: "open" }] }));
+  await looks(page);
+  expect(recordsIn(store), "while the other tab loads").toEqual({ own: "", one: "A/1 open" });
+  store.locks.add("one");
+  await looks(page);
+  expect(recordsIn(store), "once it is there again").toEqual({ own: "", one: "A/1 open" });
+  expect(page.client.picture().hasMore).toBe(false);
+});
+
+test("the developer hears of a closed tab that cannot be taken over", async () => {
+  const store = storeOf({});
+  const device = newDevice(undefined, store);
+  const page = await livePage(store, device);
+
+  store.records.set("one", recordOf("A", { edits: [{ edit: move("A", 1, 1), state: "open" }] }));
+  device.isFull = true;
+  await looks(page);
+  page.clock.pass(lookMs);
+  await sees(
+    () => page.problems,
+    ["the work of a closed tab is not on the list: the device did not take the change of the list"],
+  );
 });
