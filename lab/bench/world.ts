@@ -23,7 +23,6 @@ import { countSyncs } from "./syncs.ts";
 import { newTabs, type Tab, type Traffic } from "./tabs.ts";
 
 const secondMs = 1000;
-const longestRestMs = 10 * 60 * secondMs;
 const Rows = array(object({ entry: instance(Uint8Array) }));
 
 export type Work = { traffic: Traffic; syncs: number; server: Inside; tabs: CoreWork };
@@ -69,10 +68,10 @@ export type Watched = {
   readonly state: () => Promise<State>;
   /**
    * Lets the simulated time run until no timer waits, so that work that was put off happens now.
-   * Something that repeats never ends, so it stops after ten minutes. The clock of the tabs stands
+   * Something that repeats never ends, so it stops at the limit. The clock of the tabs stands
    * still while they wait for `comeBack`, or they would come back in here.
    */
-  readonly rest: () => Promise<void>;
+  readonly rest: (limitMs: number) => Promise<void>;
   readonly checkTabs: () => Difference | undefined;
   /** Stops the server and reads its file. */
   readonly checkFile: () => Promise<Difference | undefined>;
@@ -232,12 +231,12 @@ export async function openWorld(): Promise<Watched> {
     },
   };
 
-  async function rest(): Promise<void> {
+  async function rest(limitMs: number): Promise<void> {
     if (!server.isRunning()) {
       return;
     }
 
-    await runOut(longestRestMs, [
+    await runOut(limitMs, [
       {
         next: async () => {
           await tabs.settle();
