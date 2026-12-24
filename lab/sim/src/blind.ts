@@ -72,7 +72,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     [
       ...["an-entry-at-the-limit-is-refused", "an-object-at-the-limit-is-refused"],
       ...["the-entry-limit-hides-a-later-refusal", "the-replaced-value-has-no-size"],
-      "a-page-is-too-large",
+      ...["a-later-field-loses-its-name", "a-page-is-too-large"],
     ],
     ["not seen", "no story comes near a limit"],
   ),
