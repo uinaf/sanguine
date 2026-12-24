@@ -1,5 +1,5 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, relative, resolve } from "node:path";
 import { blood } from "./blood.ts";
 import { bloodCheck } from "./blood-check.ts";
 import { effect } from "./effect.ts";
@@ -13,6 +13,23 @@ import { typescript, typescriptOfCore } from "./typescript.ts";
 const [, , name = "", folder = resolve(import.meta.dirname, "../../..")] = process.argv;
 const root = resolve(folder);
 const CORE = "packages/core/gen/core.ts";
+
+const OUTPUT_FOLDERS = [
+  "blood/schema",
+  "blood/schema-check",
+  "packages/core/gen",
+  "proto/effect/gen",
+  "proto/gen",
+  "tools/schema/strict",
+];
+
+const WRITTEN_BY_HAND = new Set([
+  "blood/schema/package.blood",
+  "blood/schema/wire.blood",
+  "blood/schema-check/check.blood",
+  "blood/schema-check/package.blood",
+  "tools/schema/strict/read.ts",
+]);
 
 const outputs = async (): Promise<ReadonlyMap<string, string>> => {
   const files = new Map<string, string>();
@@ -44,6 +61,26 @@ const outputs = async (): Promise<ReadonlyMap<string, string>> => {
   }
 
   return files;
+};
+
+const leftBehind = async (
+  expected: ReadonlyMap<string, string>,
+): Promise<ReadonlyArray<string>> => {
+  const found = await Promise.all(
+    OUTPUT_FOLDERS.map(async (folder) =>
+      readdir(join(root, folder), { recursive: true, withFileTypes: true }).catch(() => []),
+    ),
+  );
+
+  return found
+    .flat()
+    .flatMap((entry) =>
+      entry.isDirectory() || entry.name === ".DS_Store"
+        ? []
+        : [relative(root, join(entry.parentPath, entry.name))],
+    )
+    .filter((path) => !expected.has(path) && !WRITTEN_BY_HAND.has(path))
+    .toSorted();
 };
 
 const generate = async (): Promise<void> => {
@@ -96,6 +133,11 @@ const check = async (): Promise<void> => {
       );
       process.exitCode = 1;
     }
+  }
+
+  for (const path of await leftBehind(files)) {
+    console.error(`${path} comes from no protocol that is there. Delete it.`);
+    process.exitCode = 1;
   }
 };
 

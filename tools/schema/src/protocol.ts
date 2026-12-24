@@ -24,13 +24,14 @@ export const versionsIn = async (root: string): Promise<ReadonlyArray<string>> =
 
 const protosIn = async (folder: string, inside = ""): Promise<ReadonlyArray<string>> => {
   const found = await readdir(join(folder, inside), { withFileTypes: true });
+  const isPackage = found.some(({ name }) => name === "package.json");
 
   const paths = await Promise.all(
     found.map(async (entry) => {
       const path = join(inside, entry.name);
 
       if (entry.isDirectory()) {
-        return entry.name === "node_modules" ? [] : protosIn(folder, path);
+        return isPackage && entry.name === "node_modules" ? [] : protosIn(folder, path);
       }
 
       return path.endsWith(".proto") ? [path] : [];

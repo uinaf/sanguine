@@ -1026,6 +1026,67 @@ for (const [what, from, to, why] of internals) {
   });
 }
 
+for (const path of [
+  "proto/v1/node_modules/extra.proto",
+  "proto/internal/node_modules/a/extra.proto",
+  "proto/node_modules/extra.proto",
+]) {
+  test.concurrent(`a protocol cannot hide in ${path}`, SLOW, async ({ expect }) => {
+    await withCore(async (at) => {
+      await at.write(path, NOTE);
+
+      for (const command of ["generate", "check", "freeze"]) {
+        expect(problemOf(await at.tool(command))).toBe(
+          `${path}: a protocol is one file, sanguine.proto in the folder of its version`,
+        );
+      }
+    });
+  });
+}
+
+test.concurrent("installed packages may hold .proto files", SLOW, async ({ expect }) => {
+  await withCore(async (at) => {
+    for (const folder of ["proto", "proto/effect"]) {
+      await at.write(`${folder}/package.json`, "{}");
+      await at.write(`${folder}/node_modules/a/extra.proto`, "/* not ours */");
+    }
+
+    expect(await at.check()).toEqual({ code: 0, said: `${ABOUT}${NO_RELEASE}`, failed: "" });
+  });
+});
+
+const left = (...paths: ReadonlyArray<string>): string =>
+  paths.map((path) => `${path} comes from no protocol that is there. Delete it.\n`).join("");
+
+test.concurrent("a removed file leaves nothing generated behind", SLOW, async ({ expect }) => {
+  await withCore(async (at) => {
+    await at.write("proto/v2/sanguine.proto", V2);
+    expect((await at.check()).failed).toBe("");
+
+    await rm(join(at.folder, "proto/v2"), { recursive: true });
+
+    const { code, failed } = await at.check();
+
+    expect(failed).toBe(
+      left(
+        "blood/schema-check/v2.blood",
+        "blood/schema/v2.blood",
+        "proto/effect/gen/v2.ts",
+        "proto/gen/v2.messages.ts",
+        "proto/gen/v2.schema.json",
+        "proto/gen/v2.ts",
+        "tools/schema/strict/v2.ts",
+      ),
+    );
+    expect(code).toBe(1);
+
+    await rm(join(at.folder, CORE));
+    expect((await at.check()).failed).toContain(
+      left("packages/core/gen/core.ts", "proto/effect/gen/v2.ts"),
+    );
+  });
+});
+
 test.concurrent("no other internal file can be there", SLOW, async () => {
   await withCore(async (at) => {
     await at.write("proto/internal/more.proto", CORE_FILE);
