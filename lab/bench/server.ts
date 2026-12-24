@@ -7,8 +7,8 @@ import { pathToFileURL } from "node:url";
 
 import { looseTuple, parse } from "valibot";
 
-import { reservePort } from "../port.ts";
 import { Inside } from "./orders.ts";
+import { reservePort } from "./port.ts";
 import type { SyncCounter } from "./syncs.ts";
 
 const startLimitMs = 30_000;
@@ -42,7 +42,7 @@ export const addUp = (before: Inside, now: Inside): Inside => ({
 
 /** The lab's own server in its own process, with `inside.ts` loaded before it. */
 export async function newServer(folder: string, syncs: SyncCounter): Promise<Server> {
-  const port = await reservePort();
+  const { port } = await reservePort();
   const last = join(folder, "last.json");
   let child: ChildProcess | undefined;
 
@@ -122,10 +122,11 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
       ended = over;
       child = next;
 
-      const deadline = Date.now() + startLimitMs;
+      const late = AbortSignal.timeout(startLimitMs);
+      const asked = () => fetch(`http://127.0.0.1:${port}/health`, { signal: late });
 
-      while (!(await fetch(`http://127.0.0.1:${port}/health`).catch(() => undefined))?.ok) {
-        if (next.exitCode !== null || Date.now() > deadline) {
+      while (!(await asked().catch(() => undefined))?.ok) {
+        if (next.exitCode !== null || late.aborted) {
           throw new Error(`the server did not start:\n${problems.trim()}`);
         }
 

@@ -1,7 +1,7 @@
 Break: A page counts a deleted id with 62 bytes, and the longest takes 66
 Promise: same-canvas
 Rule: SPEC 8
-Test: packages/core/test/limits.test.ts > the longest deleted ids, as many as one page can hold and 1 more
+Test: packages/core/test/limits.test.ts > deleted ids of 64 bytes, as many as fit in one page and 1 more
 Expected: assertion 7, []
 Got: [ "the core stopped on it", ]
 
