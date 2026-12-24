@@ -5,7 +5,6 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    "./v1": "./gen/v1.ts",
-    "./v1/open": "./ts/open-v1.ts"
+    "./v1": "./gen/v1.ts"
   }
 }

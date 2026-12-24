@@ -60,6 +60,19 @@ test("a group with a refusal and a repeat", async () => {
   expect(tell(core, stored(2))).toBe("fault noBatch");
 });
 
+test("a second group starts after the entries of the first", async () => {
+  const core = await newCore();
+
+  tell(core, decide(edit("A1/x", "ann", [create("card")])));
+  tell(core, stored(1));
+  expect(tell(core, decide(edit("A2/x", "ann", [create("note")])))).toMatchObject({ after: 1 });
+  expect(tell(core, stored(2))).toEqual({
+    answers: ["A2 saved at 2"],
+    after: 1,
+    toSend: [entry("A2/x", "ann", [created("note")])],
+  });
+});
+
 const withDroppedDelete = async () => {
   const core = await newCore();
 

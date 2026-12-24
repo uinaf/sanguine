@@ -7,7 +7,7 @@ Got: "reason": "unavailable", "tag": "failed",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -108,7 +108,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -111,7 +111,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
        return { tag: "stored", head: canvas.head };
      }
  

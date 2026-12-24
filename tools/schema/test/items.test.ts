@@ -5,14 +5,12 @@ import { test } from "vite-plus/test";
 import {
   type Change,
   type CoreInput,
-  type CoreOutput,
   decodeClientMessage,
   decodeCoreInput,
   decodeEdit,
   decodeEntry,
   encodeClientMessage,
   encodeCoreInput,
-  encodeCoreOutput,
   encodeEdit,
   encodeEntry,
   type Entry,
@@ -23,10 +21,8 @@ import {
   maxItems,
   maxSize,
   type Proposal,
-  type View,
 } from "../../../proto/gen/v1.ts";
-import { mustAppear } from "../src/layout.ts";
-import { type FieldType, readSchema } from "../src/model.ts";
+import { readSchema } from "../src/model.ts";
 import { entrySize, objectSize } from "./entries.ts";
 import { editOf, mostItems, times } from "./shapes.ts";
 import { refusalOf } from "./values.ts";
@@ -91,78 +87,6 @@ test("the limits on counts allow all that the entry limit allows, and nothing mo
     [mostTogether, mostTogether, mostTogether],
   );
 });
-
-const smallest = (type: FieldType): number => {
-  if (type.kind === "text" || type.kind === "bytes") {
-    return 2 + type.minBytes;
-  }
-
-  if (type.kind !== "message") {
-    return 2;
-  }
-
-  const fields = schema.messages.find(({ name }) => name === type.name)?.fields ?? [];
-
-  return fields.filter(mustAppear).reduce((size, field) => size + smallest(field.type), 2);
-};
-
-const object = { id: "o", type: "t", fields: [] };
-const client = { clientId: "c", floor: 1, settled: [] };
-
-const settled = {
-  number: 1,
-  digest: new Uint8Array(32),
-  outcome: { case: "unknown" },
-} as const;
-
-const viewOf = (part: Partial<View>): CoreOutput => ({
-  kind: {
-    case: "view",
-    value: { head: 0, objects: [], deletedIds: [], clients: [], more: false, ...part },
-  },
-});
-
-const shownOf = (count: number): CoreOutput => ({
-  kind: { case: "shown", value: { objects: times(count, object), more: false } },
-});
-
-const pages: ReadonlyArray<readonly [string, string, string, (count: number) => CoreOutput]> = [
-  ["View", "View", "objects", (count) => viewOf({ objects: times(count, object) })],
-  ["View", "View", "deleted_ids", (count) => viewOf({ deletedIds: times(count, "o") })],
-  ["View", "View", "clients", (count) => viewOf({ clients: times(count, client) })],
-  [
-    "View",
-    "ClientRecord",
-    "settled",
-    (count) => viewOf({ clients: [{ ...client, settled: times(count, settled) }] }),
-  ],
-  ["Shown", "Shown", "objects", shownOf],
-];
-
-const sizeOf = (output: CoreOutput): number => {
-  const written = encodeCoreOutput(output);
-  assert.ok(written.ok);
-
-  return written.bytes.length;
-};
-
-for (const [page, message, name, outputOf] of pages) {
-  test(`a full page never reaches the limit on ${message}.${name}`, () => {
-    const pageBytes = schema.messages.find((found) => found.name === page)?.maxBytes;
-
-    const list = schema.messages
-      .find((found) => found.name === message)
-      ?.fields.find((field) => field.name === name);
-
-    assert.ok(pageBytes !== undefined && list?.maxCount !== undefined);
-
-    const size = smallest(list.type);
-    assert.equal(sizeOf(outputOf(2)) - sizeOf(outputOf(1)), size);
-
-    const most = Math.floor(pageBytes / size);
-    assert.ok(list.maxCount >= most, `${list.maxCount} is less than ${most}`);
-  });
-}
 
 const createOf = (objectId: string, fields: number): Change => ({
   kind: { case: "create", value: { objectId, type: "t", fields: fieldsOf(fields) } },

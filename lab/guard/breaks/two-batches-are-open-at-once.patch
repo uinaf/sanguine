@@ -7,7 +7,7 @@ Got: welcome bot as B at 0, reconnect
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -267,10 +267,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -277,10 +277,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
    }
  
    async function decideAll(): Promise<void> {

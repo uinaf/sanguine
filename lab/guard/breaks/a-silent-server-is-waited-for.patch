@@ -7,7 +7,7 @@ Got: open
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -270,7 +270,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -312,7 +312,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    async function waitFor(now: Connection, isWaiting: () => boolean): Promise<void> {
      await clock.sleep(patience.answerMs, now.over.signal);
  

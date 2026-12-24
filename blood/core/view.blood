@@ -92,7 +92,10 @@ priv fn Reading.client(mut r: Reading, base: core.state.State, top: core.state.S
     let settled: Vec<schema.v1.SettledNumber> = []
     while r.next_number < numbers.len() && left >= SETTLED_SIZE {
         let number = numbers[r.next_number]
-        let .Some(found) = core.state.settled_of(base, top, id, number) else { break }
+        let .Some(found) = core.state.settled_of(base, top, id, number) else {
+            assert false
+            break
+        }
         let digest = found.digest[0..32].to_vec()
         let outcome = outcome_of(found.outcome)
         settled.push(schema.v1.SettledNumber { number, digest: move digest, outcome: move outcome })

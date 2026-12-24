@@ -1,0 +1,31 @@
+Break: The client sends an edit while the device still writes that it is sent
+Promise: every-edit-ends
+Rule: E2
+Test: packages/client/test/client.test.ts > an edit is sent only after the device has written that it is sent
+Expected: assertion 4, [1]: (nothing)
+Got: "edit 1",
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -291,17 +291,15 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+     }
+ 
+     edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));
+-    await keep();
+-    showStates();
+-
+-    if (connection !== now) {
+-      return;
+-    }
++    const written = keep();
+ 
+     for (const { edit } of toSend) {
+       send({ case: "edit", value: edit });
+     }
+ 
++    await written;
++    showStates();
++
+     const last = toSend.at(-1)?.edit.number ?? 0;
+ 
+     void waitFor(now, () =>
