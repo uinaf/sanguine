@@ -208,7 +208,7 @@ test("fetch refuses no port that a lab can get", async () => {
 }, 30_000);
 
 test("a lab does not take the server of another one for its own", async () => {
-  const lab = await newLab();
+  const lab = await newLab(undefined, "ignore");
 
   const other = createServer((_, response) => {
     response.end("another lab");
@@ -225,7 +225,7 @@ test.for(["nothing", "half an answer"])(
   "a lab stops waiting at its deadline for a server that sends %s",
   { timeout: 10_000 },
   async (sent) => {
-    const lab = await newLab(1000);
+    const lab = await newLab(1000, "ignore");
 
     const other = createServer((_, response) => {
       if (sent !== "nothing") {

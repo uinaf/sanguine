@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -33,15 +33,41 @@ afterAll(() => rm(root, { recursive: true, force: true }));
 const read = async (folder: string): Promise<Budget> =>
   parse(Budget, JSON.parse(await readFile(join(folder, file), "utf8")));
 
-function acceptIn(folder: string, why: string): { code: number | null; output: string } {
+type Result = { code: number | null; output: string };
+
+function runIn(folder: string, script: string, ...args: Array<string>): Result {
   const { status, stdout, stderr } = spawnSync(
     process.execPath,
-    [join(folder, "lab/bench/main.ts"), "accept", why],
+    [join(folder, "lab/bench", script), ...args],
     { encoding: "utf8" },
   );
 
   return { code: status, output: stdout + stderr };
 }
+
+const acceptIn = (folder: string, why: string): Result => runIn(folder, "main.ts", "accept", why);
+
+test("without the built core or the pinned tools it could not run, and names the command", async () => {
+  const [core, away] = [join(root, "blood/dist/core.wasm"), join(root, "core.wasm")];
+
+  await rename(core, away);
+
+  const counted = runIn(root, "main.ts", "check", "edit");
+
+  await rename(away, core);
+  expect(counted).toEqual({
+    code: 2,
+    output:
+      "could not run: blood/dist/core.wasm or its stamp is missing. Run: node tools/build.ts core\n",
+  });
+
+  for (const script of ["time/main.ts", "time/codec.ts"]) {
+    expect(runIn(root, script, "HEAD")).toEqual({
+      code: 2,
+      output: "could not run: the pinned tools are missing. Run: pnpm run setup\n",
+    });
+  }
+});
 
 test("accept refuses a short reason and leaves the budget as it was", async () => {
   const before = await readFile(join(root, file), "utf8");

@@ -35,7 +35,10 @@ export type Lab = {
 };
 
 /** The real server in its own process, with its own empty storage. */
-export async function newLab(startLimitMs = 15_000): Promise<Lab> {
+export async function newLab(
+  startLimitMs = 15_000,
+  errors: "inherit" | "ignore" = "inherit",
+): Promise<Lab> {
   const storage = await mkdtemp(join(tmpdir(), "sanguine-server-"));
   const { port, free } = await reservePort();
   const checkout = basename(storage);
@@ -62,7 +65,7 @@ export async function newLab(startLimitMs = 15_000): Promise<Lab> {
     ...{ port, storage, kill },
     start: async () => {
       const child = spawn(process.execPath, [join(import.meta.dirname, "../server.ts")], {
-        stdio: ["pipe", "inherit", "inherit"],
+        stdio: ["pipe", "inherit", errors],
         env: {
           ...process.env,
           SANGUINE_CHECKOUT: checkout,

@@ -17,7 +17,7 @@ import {
   findRevision,
   makeSide,
   readPlant,
-  requireCommitted,
+  requireReady,
   root,
   type Side,
   takeBench,
@@ -66,7 +66,7 @@ await runMain(async () => {
     throw new CouldNotRun(usage);
   }
 
-  await requireCommitted();
+  await requireReady();
 
   const plant = values.plant === undefined ? undefined : await readPlant(resolve(values.plant));
   const [revision, bench] = [await findRevision(name), await findRevision("HEAD")];

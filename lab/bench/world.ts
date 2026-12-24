@@ -56,9 +56,11 @@ export type Watched = {
 };
 
 const tabCores = watchCores();
-const module = await WebAssembly.compile(await readBuilt("core"));
 
-async function readCanvas(entries: Array<Uint8Array>): Promise<Array<CanvasObject>> {
+async function readCanvas(
+  module: WebAssembly.Module,
+  entries: Array<Uint8Array>,
+): Promise<Array<CanvasObject>> {
   const core = await openCore(module);
   const loaded = ask(core, { case: "load", value: { after: 0, entries } });
   const found: Array<CanvasObject> = [];
@@ -89,6 +91,8 @@ function nameOf(bytes: Uint8Array): string {
 }
 
 export async function openWorld(): Promise<Watched> {
+  const module = await WebAssembly.compile(await readBuilt("core"));
+
   tabCores.forget();
 
   const folder = await mkdtemp(join(tmpdir(), "sanguine-bench-"));
@@ -252,7 +256,7 @@ export async function openWorld(): Promise<Watched> {
               expected: `${edits.length} stored edits, each once and in order`,
               got: `${names.length} stored edits, and the first wrong one is number ${wrong + 1}`,
             }
-          : compare(expected, await readCanvas(entries));
+          : compare(expected, await readCanvas(module, entries));
       } finally {
         database.close();
       }

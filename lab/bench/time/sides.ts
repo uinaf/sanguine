@@ -51,7 +51,11 @@ export const findRevision = (name: string): Promise<string> =>
   must("git", ["rev-parse", "--verify", "--end-of-options", `${name}^{commit}`], root);
 
 /** The bench and the judge must come from one commit, or a report cannot say what measured it. */
-export async function requireCommitted(): Promise<void> {
+export async function requireReady(): Promise<void> {
+  await access(join(cacheFolder(root), "toolchain")).catch((cause: unknown) => {
+    throw new CouldNotRun("the pinned tools are missing. Run: pnpm run setup", { cause });
+  });
+
   const changed = await must("git", ["status", "--porcelain", "--untracked-files=all"], root);
 
   if (changed !== "") {

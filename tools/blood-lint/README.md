@@ -3,7 +3,7 @@
 Refuses Blood code that compiles and then gives a wrong answer, loses a change, or makes the core depend on its host. Each message says what to write instead.
 
 ```sh
-vp run @sanguine.build/blood-lint#verify
+pnpm exec vp run @sanguine.build/blood-lint#verify
 ```
 
 The exit code is 0 for clean, 1 for findings and 2 for "could not run". A file that the parser cannot read is a 2.
@@ -64,7 +64,7 @@ The comparison of the core with the model is the second net. It runs the built c
 ## Search for an escape
 
 ```sh
-vp run @sanguine.build/blood-lint#search --seed 1 --count 5000
+pnpm exec vp run @sanguine.build/blood-lint#search --seed 1 --count 5000
 ```
 
 The search writes random programs, builds each from nothing, runs it, and fails when the lint accepts a program with a wrong answer. It does not ask the lint what is right. It has three ways to know:
@@ -83,5 +83,5 @@ The lint reads Blood with the compiler's own parser, built from the same version
 
 1. Set the version and the commit of its tag in [`parser/build.ts`](parser/build.ts).
 2. Build. If a `match` in [`parser/parser.blood`](parser/parser.blood) misses a new kind of syntax, add it there and decide which rules must see it.
-3. Run `vp run @sanguine.build/blood-lint#probe`. It builds every example for native and WebAssembly and prints which patterns are still wrong. It needs clang for native builds.
+3. Run `pnpm exec vp run @sanguine.build/blood-lint#probe`. It builds every example for native and WebAssembly and prints which patterns are still wrong. It needs clang for native builds.
 4. Run a long search.

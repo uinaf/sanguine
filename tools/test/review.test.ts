@@ -748,6 +748,18 @@ test("it could not run without an answer, a pull request or the commits", async 
   answers.set("/repos/uinaf/sanguine/pulls/7", { status: 500, body: {} });
   expect(await check()).toMatchObject({ code: 2 });
   describePull(claude);
+
+  const gone = "1".repeat(40);
+
+  answers.set("/repos/uinaf/sanguine/pulls/7", {
+    status: 200,
+    body: { number: 7, body: claude, base: { ref: "main" }, head: { sha: gone } },
+  });
+  expect(await check("7", { REVIEW_HEAD: gone })).toMatchObject({
+    code: 2,
+    output: expect.stringContaining(`does not have ${gone}`),
+  });
+  describePull(claude);
   git("update-ref", "-d", "refs/remotes/origin/main");
   expect(await check()).toMatchObject({
     code: 2,

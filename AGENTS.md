@@ -10,7 +10,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | ------------------- | ----------------------------------------------------------------------------------------------- |
 | `pnpm verify`       | Installs what is missing and runs every check. CI runs the same, split over three jobs          |
 | `pnpm run review N` | Checks that pull request N has the review it needs. CI runs it too                              |
-| `pnpm guard`        | Plants every deliberate break and demands that its check catches it. CI runs it beside `verify` |
+| `pnpm guard`        | Plants every deliberate break and demands that its check catches it. 15 minutes. CI runs it too |
 | `pnpm lab`          | Builds Blood and starts the lab. It stops with the process that started it                      |
 | `pnpm run teardown` | Stops the lab of this checkout, also after a crash. It keeps its files                          |
 | `pnpm run doctor`   | Names each missing or wrong tool and how to get it                                              |
@@ -21,11 +21,11 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 - Run one Blood command at a time in a checkout, and none beside `pnpm verify`. `check`, `lint` and `test --engine vm` share a store, where two at once can refuse each other with "superseded". Chain new Blood tasks with `dependsOn` in [`blood/vite.config.ts`](blood/vite.config.ts).
 - Always use `pnpm blood`. Plain Blood can [link old code after an edit](https://github.com/anomalyco/blood/issues/2519), and [an old store changes the file](https://github.com/anomalyco/blood/issues/3240). So every other command gets a new store and takes it away at the end. `--db` is refused.
 - Tests refuse a Blood file from another compiler or from other sources, and name the command that builds it again.
-- Our tools exit with 0 for good, 1 for a problem that they found, and 2 when they could not run. A 2 proves nothing.
+- Our tools exit with 0 for good, 1 for a problem that they found, and 2 when they could not run. A 2 proves nothing. `pnpm verify` ends with 1 for both, because `vp run` does when it runs several tasks, so read the message.
 
 ## Prove
 
-- `pnpm verify` must be green. It finds every `*.test.ts` file by itself. A package that needs more adds a `verify` script to its `package.json`.
+- `pnpm verify` must be green. It finds every `*.test.ts` file by itself. A package that needs more adds a `verify` script to its `package.json`. The tests that it skips are long ones: the wide run of [the model](model/README.md) plays most of them, and `SCHEMA_FUZZ_SCALE=2` the rest.
 - A check counts only after you have seen it fail for the expected reason. Say what you broke and quote the message.
 - When a browser test fails, `.sanguine/evidence/` keeps what each tab saw, what went over the wire and what the file had. CI keeps it as `browser-evidence`.
 - Take expected results from the rules, a specification or real input and output, never from the code under test.
