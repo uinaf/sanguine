@@ -188,7 +188,14 @@ test("a read says when the log starts later, has a gap or has another history", 
   database.exec("DELETE FROM entry WHERE position = 2");
   await expect(read(journal)).rejects.toThrow("has a gap after position 0");
   database.exec("UPDATE canvas SET head = 2");
-  await expect(read(journal), "as many rows as the head says").rejects.toThrow("has a gap");
+
+  const answer = await read(journal).then(
+    ({ tag, ...rest }) =>
+      `${tag} at ${"entries" in rest ? rest.entries.map(({ position }) => position).join() : ""}`,
+    String,
+  );
+
+  expect(answer, "as many rows as the head says").toContain("has a gap");
   database.exec("UPDATE canvas SET head = 3; DELETE FROM entry WHERE position = 1");
   expect(await read(journal)).toEqual({ tag: "starts_at", position: 3 });
 });
