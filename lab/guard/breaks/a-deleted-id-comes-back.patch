@@ -7,7 +7,7 @@ Got: A1 refused objectExists
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -206,6 +206,5 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Document, author: str, id: s
+@@ -207,6 +207,5 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Document, author: str, id: s
  pub fn Draft.delete(mut d: Draft, base: Document, top: Document, id: str) -> Object fails { Refusal } {
      let object = d.take(base, top, id)?
      d.size += object.size
