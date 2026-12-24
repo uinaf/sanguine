@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -79,3 +80,53 @@ test.each([
     }).trim(),
   ).toBe(expected);
 });
+
+test("a build gives the same file in another folder and after another history", async () => {
+  const build = async (folder: string): Promise<string> => {
+    execFileSync(
+      process.execPath,
+      [
+        ...[pinned, "blood", "build", "schemacheck.root"],
+        ...["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "-o", "out.wasm"],
+      ],
+      { cwd: folder },
+    );
+
+    return createHash("sha256")
+      .update(await readFile(join(folder, "out.wasm")))
+      .digest("hex");
+  };
+
+  const sources = join(import.meta.dirname, "../../blood");
+  const [fresh, used] = [join(root, "fresh"), join(root, "a longer path/used")];
+
+  await Promise.all(
+    [fresh, used].map((folder) =>
+      cp(sources, folder, {
+        recursive: true,
+        filter: (from) => !/[/\\](?:\.blood|dist|node_modules)$/u.test(from),
+      }),
+    ),
+  );
+
+  const workspace = await readFile(join(used, "workspace.blood"), "utf8");
+
+  await mkdir(join(used, "gone"));
+  await writeFile(
+    join(used, "gone/package.blood"),
+    'Package { name: "gone", entry: "gone.add" }\n',
+  );
+  await writeFile(
+    join(used, "gone/gone.blood"),
+    "namespace gone\n\npub fn add(left: i32, right: i32) -> i64 { left.to_i64() + right.to_i64() }\n",
+  );
+  await writeFile(
+    join(used, "workspace.blood"),
+    workspace.replace("members: [", 'members: ["gone", '),
+  );
+  execFileSync(process.execPath, [pinned, "blood", "check"], { cwd: used });
+  await rm(join(used, "gone"), { recursive: true });
+  await writeFile(join(used, "workspace.blood"), workspace);
+
+  expect(await build(used)).toBe(await build(fresh));
+}, 120_000);

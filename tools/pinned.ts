@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { thisCheckout } from "./checkout.ts";
@@ -36,16 +38,26 @@ await runMain(async () => {
     throw new CouldNotRun(`${name} is not installed. Run: pnpm run setup`);
   }
 
-  const child = spawn(file, args, {
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      ...toolEnvironment(root),
-      ...(linksCode(args) ? { BLOOD_QUERY_V2_COLD: "1" } : null),
-    },
-  });
+  const run = async (more: Record<string, string>): Promise<number> => {
+    const child = spawn(file, args, {
+      stdio: "inherit",
+      env: { ...process.env, ...toolEnvironment(root), ...more },
+    });
 
-  await once(child, "exit");
+    await once(child, "exit");
 
-  return child.exitCode ?? exit.failed;
+    return child.exitCode ?? exit.failed;
+  };
+
+  if (name !== "blood" || !linksCode(args)) {
+    return run({});
+  }
+
+  const store = await mkdtemp(join(tmpdir(), "sanguine-blood-store-"));
+
+  try {
+    return await run({ BLOOD_QUERY_V2_COLD: "1", BLOOD_DB: store });
+  } finally {
+    await rm(store, { recursive: true, force: true });
+  }
 });
