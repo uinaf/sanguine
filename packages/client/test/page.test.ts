@@ -55,7 +55,7 @@ async function livePage(store: Store, device = newDevice(undefined, store)) {
   const server = await page.line(0);
 
   greet(server, "N");
-  await settle();
+  await sees(() => page.client.picture().connection, "live");
 
   return { ...page, server };
 }
