@@ -11,14 +11,13 @@ import {
   type ServerMessage,
 } from "../../../proto/gen/v1.ts";
 import { type Opened, openServerMessage } from "../../../proto/ts/open-v1.ts";
-import { readSchema } from "../src/model.ts";
 import { below, type Random, seeded } from "./random.ts";
 import { rootOf } from "./roots.ts";
+import { protocol as schema } from "./schema.ts";
 import { times } from "./shapes.ts";
 import { makeMessage, messageOf } from "./values.ts";
 
 const root = resolve(import.meta.dirname, "../../..");
-const schema = readSchema(await readFile(join(root, "proto/v1/sanguine.proto"), "utf8"));
 const LIMIT = 16 * 1024 * 1024;
 
 const written = (message: ServerMessage): Uint8Array => {

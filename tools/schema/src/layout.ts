@@ -90,34 +90,6 @@ export const hidesUnknown = (schema: Schema, type: FieldType, onlyKinds: boolean
   return !onlyKinds || hidesUnknownKind(schema, child);
 };
 
-/** The messages that a look for unknown parts reaches from a message that is asked for them. */
-export const lookedInto = (schema: Schema): ReadonlySet<string> => {
-  const reached = new Set<string>();
-
-  const reach = (message: Message): void => {
-    reached.add(message.name);
-
-    for (const { type } of message.fields) {
-      const child =
-        type.kind === "message"
-          ? schema.messages.find(({ name }) => name === type.name)
-          : undefined;
-
-      if (child !== undefined && !reached.has(child.name) && hidesUnknown(schema, type, false)) {
-        reach(child);
-      }
-    }
-  };
-
-  for (const message of schema.messages) {
-    if (message.root !== undefined && !message.dropsUnknown) {
-      reach(message);
-    }
-  }
-
-  return reached;
-};
-
 /** The messages inside this one that a look for unknown parts leaves out. */
 export const apartIn = (schema: Schema, message: Message): ReadonlyArray<string> => {
   const found = message.fields.flatMap(({ type }) => {
