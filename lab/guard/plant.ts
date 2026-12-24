@@ -40,6 +40,7 @@ const builds: Array<Build> = [
   },
   {
     task: "@sanguine.build/blood-lint#build",
+    parts: {},
     sources: "tools/blood-lint/parser/",
     output: "tools/blood-lint/dist",
     stores: [".cache/blood"],
