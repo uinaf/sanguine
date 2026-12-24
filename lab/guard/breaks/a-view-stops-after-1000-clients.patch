@@ -1,7 +1,7 @@
 Break: A view has only the first 1,000 clients
 Promise: no-edit-twice
 Rule: E4, SPEC 8
-Test: packages/core/test/limits.test.ts > the largest records of clients, as many as one page can hold and 1 more
+Test: packages/core/test/limits.test.ts > clients with an id of 64 bytes and 1 refusal, as many as fit in one page and 1 more
 Expected: assertion 2, 33287
 Got: 1000
 
