@@ -60,6 +60,7 @@ test("the card survives kill -9 and a restart", { timeout: limitMs }, ({ task })
     await bob.sees({ card: "80 80", status: "Nothing to save" });
     await ann.drags(200, 100);
     await ann.sees({ card: "280 180", status: "Saved" });
+    await bob.sees({ card: "280 180" });
     await lab.kill();
     await ann.sees({ card: "280 180", status: "Saved. No connection" });
     await bob.sees({ card: "280 180", status: "Nothing to save. No connection" });
@@ -494,7 +495,7 @@ test("a failure keeps what the tabs saw, sent and stored", { timeout: limitMs },
     expect.arrayContaining(["seen-by-ann.png", "seen.txt", "storage", "stored.txt", "wire.txt"]),
   );
   expect(await read("seen.txt")).toContain('ann sees the card at 280 180, "Saved"');
-  expect(await read("wire.txt")).toMatch(/ann -> edit \S+2\n[^]+ann <- \S+2 saved\n/u);
+  expect(await read("wire.txt")).toMatch(/ann -> edit \S+2\n[^]+ann <- entry 2 is \S+2\n/u);
   expect(await read("stored.txt")).toMatch(/^2 {2}\S+2 {2}\{"x":280,"y":180\}$/mu);
   await rm(folder, { recursive: true });
 });

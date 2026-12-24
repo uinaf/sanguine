@@ -239,6 +239,9 @@ function wordsOfServer(bytes: Uint8Array): string {
   return message.ok ? wordsOf(message.value).join(", ") : `unreadable: ${message.refusal.reason}`;
 }
 
+const saysSaved = (words: string, edit: string | undefined): boolean =>
+  words.split(", ").some((each) => each === `${edit} saved` || each.endsWith(` is ${edit}`));
+
 function describeStored(lab: Lab): Array<string> {
   try {
     return storedIn(lab).map(
@@ -265,6 +268,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   const lookers = new Set<() => void>();
   const sights = new Map<string, Sight>();
   const statuses = new Map<string, Array<string>>();
+  const lastSent = new Map<string, string>();
   const confirmed = new Set<string>();
   let lie: { who: string; wanted: Claim; got: Claim } | undefined;
 
@@ -353,7 +357,8 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       socket.on("framesent", ({ payload }) => {
         const words = wordsOfClient(new Uint8Array(Buffer.from(payload)));
 
-        if (words.startsWith("edit")) {
+        if (words.startsWith("edit ")) {
+          lastSent.set(who, words.slice("edit ".length));
           confirmed.delete(who);
         }
 
@@ -362,7 +367,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       socket.on("framereceived", ({ payload }) => {
         const words = wordsOfServer(new Uint8Array(Buffer.from(payload)));
 
-        if (words.endsWith(" saved")) {
+        if (saysSaved(words, lastSent.get(who))) {
           confirmed.add(who);
         }
 
