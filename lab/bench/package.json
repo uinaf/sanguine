@@ -1,0 +1,17 @@
+{
+  "name": "@sanguine.build/bench",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@sanguine.build/client": "workspace:*",
+    "@sanguine.build/core": "workspace:*",
+    "@sanguine.build/proto": "workspace:*",
+    "valibot": "catalog:",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2",
+    "vite-plus": "catalog:"
+  }
+}
