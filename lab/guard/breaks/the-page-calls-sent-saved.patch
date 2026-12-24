@@ -12,7 +12,7 @@ Got: "file": "80 80", "server": "said nothing",
  
    if (has("sent")) {
 -    return "Saving";
-+    return "Saved";
++    return list.some(isCreation) ? "Saving" : "Saved";
    }
  
    if (isDragged) {
