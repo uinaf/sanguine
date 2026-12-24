@@ -2,7 +2,7 @@ import { type ChildProcessByStdio, execFileSync, spawn, spawnSync } from "node:c
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
@@ -178,6 +178,30 @@ test.each([
   },
   20_000,
 );
+
+test("Ctrl+C while a build still fetches its sources ends it by the signal", async () => {
+  await once(await buildWith("exit 0"), "exit");
+
+  const [programs, started] = [join(root, "programs"), join(root, "started")];
+
+  await mkdir(programs);
+  await writeFile(join(programs, "git"), `#!/bin/sh\necho > "${started}"\nexec sleep 60\n`, {
+    mode: 0o755,
+  });
+  await symlink(join(import.meta.dirname, "../../node_modules"), join(root, "node_modules"));
+
+  const child = spawn(process.execPath, [join(root, "tools/build.ts"), "parser"], {
+    env: { ...process.env, PATH: `${programs}:${process.env["PATH"]}` },
+    stdio: "ignore",
+    detached: true,
+  });
+
+  const ended = once(child, "exit");
+
+  await expect.poll(() => existsSync(started), { timeout: 10_000 }).toBe(true);
+  process.kill(-(child.pid ?? Number.NaN), "SIGINT");
+  expect(await ended).toEqual([null, "SIGINT"]);
+}, 20_000);
 
 test("a build that something else kills could not run", async () => {
   const child = await buildWith("kill -KILL $$");
