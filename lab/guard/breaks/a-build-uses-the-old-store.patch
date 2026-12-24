@@ -8,9 +8,9 @@ Got: another file
 diff --git a/tools/blood.ts b/tools/blood.ts
 --- a/tools/blood.ts
 +++ b/tools/blood.ts
-@@ -28,7 +28,6 @@
-   return {
+@@ -29,7 +29,6 @@
      folder,
+     sources,
      env: {
 -      BLOOD_DB: join(folder, "store"),
        BLOOD_OBJ_CACHE: join(folder, "objects"),

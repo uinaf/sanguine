@@ -187,9 +187,9 @@ test("a build makes the file loadable again, and a failed or an empty one does n
 
   const { code, output } = await buildWith("exit 0");
 
+  expect(await load()).toBe(otherSources);
   expect(output).toContain("could not run: Blood ended well, but it wrote no core.wasm");
   expect(code).toBe(2);
-  expect(await load()).toBe(otherSources);
   expect((await buildWith(compiles)).code).toBe(0);
   expect(await load()).toBe("loaded");
   expect(await builtText()).toContain("// edited");

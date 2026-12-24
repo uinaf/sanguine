@@ -8,9 +8,9 @@ Got: 11n
 diff --git a/tools/blood.ts b/tools/blood.ts
 --- a/tools/blood.ts
 +++ b/tools/blood.ts
-@@ -28,9 +28,6 @@
-   return {
+@@ -29,9 +29,6 @@
      folder,
+     sources,
      env: {
 -      BLOOD_DB: join(folder, "store"),
 -      BLOOD_OBJ_CACHE: join(folder, "objects"),

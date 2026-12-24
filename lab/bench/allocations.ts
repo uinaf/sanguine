@@ -208,6 +208,8 @@ export type CoreWork = { allocations: number; peakKiB: number };
 export type Cores = {
   /** What the cores did since the last `forget`. */
   look: () => CoreWork;
+  /** The memory of all of them together. */
+  memoryKiB: () => number;
   forget: () => void;
 };
 
@@ -244,6 +246,7 @@ export function watchCores(): Cores {
       allocations: seen.reduce((sum, { allocations }) => sum + Number(allocations.value), 0),
       peakKiB: Math.max(0, ...seen.map(({ memory }) => memory.buffer.byteLength / 1024)),
     }),
+    memoryKiB: () => seen.reduce((sum, { memory }) => sum + memory.buffer.byteLength / 1024, 0),
     forget: () => {
       seen.length = 0;
     },

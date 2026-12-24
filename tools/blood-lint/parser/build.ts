@@ -4,7 +4,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm } from "node:fs/promi
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import type { Extra } from "../../built.ts";
+import type { Extra } from "../../build.ts";
 import { thisCheckout } from "../../checkout.ts";
 import { CouldNotRun } from "../../exit.ts";
 import { cacheFolder, tools } from "../../toolchain.ts";
