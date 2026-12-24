@@ -1,6 +1,9 @@
-import { damages, strangeField } from "./damage.ts";
+import { damages, lateDamages, strangeField } from "./damage.ts";
+import { lastNumber, valueLimit } from "./messages.ts";
 import type { Change, Field, Proposal } from "./messages.ts";
-import type { Op } from "./run.ts";
+import { badTurns } from "./run.ts";
+import type { InputOp, Op, StrangeInput } from "./run.ts";
+import type { CopyName } from "./core.ts";
 import { nothing, valueOf } from "./values.ts";
 
 const text = " Ae\u0301z ";
@@ -34,11 +37,11 @@ const textField = (name: string, value: string): Field => ({
 
 const one: Field = { name: "x", value: valueOf({ case: "whole", value: 1 }) };
 
-const stored: Op = { tag: "stored", headOff: 0 };
+const stored: InputOp = { tag: "stored", headOff: 0 };
 
-const decide = (proposals: ReadonlyArray<Proposal>): Op => ({ tag: "decide", proposals });
+const decide = (proposals: ReadonlyArray<Proposal>): InputOp => ({ tag: "decide", proposals });
 
-const preview = (proposals: ReadonlyArray<Proposal>): Op => ({ tag: "preview", proposals });
+const preview = (proposals: ReadonlyArray<Proposal>): InputOp => ({ tag: "preview", proposals });
 
 const kept: ReadonlyArray<Op> = [stored, { tag: "restart", landed: false, chunk: 0 }];
 
@@ -82,6 +85,7 @@ const strangeProposals = (): ReadonlyArray<Proposal> => {
   return [
     ...changes.map((change, at) => proposal(at + 2, [change])),
     proposal(changes.length + 2, [create("last", "t", [])], "A", { unknown }),
+    proposal(changes.length + 3, [], "A", { unknown }),
   ];
 };
 
@@ -93,30 +97,150 @@ const unknownParts: ReadonlyArray<Op> = [
 
 const twoFields = [textField("a", "v"), one];
 
-const toDamage: ReadonlyArray<Proposal> = [
-  proposal(1, [create("o", "t", twoFields), create("d", "t", twoFields)]),
-  proposal(2, [
-    set("o", textField("a", "w")),
-    set("o", textField("b", "w")),
-    remove("d"),
-    create("card", "t", [one]),
+const toDamage = (at: number): ReadonlyArray<Proposal> => [
+  proposal(2 * at + 1, [create(`o${at}`, "t", twoFields), create(`d${at}`, "t", twoFields)]),
+  proposal(2 * at + 2, [
+    set(`o${at}`, textField("a", "w")),
+    set(`o${at}`, textField("b", "w")),
+    remove(`d${at}`),
+    create(`card${at}`, "t", [one]),
   ]),
 ];
 
-const load = (op: Partial<Extract<Op, { tag: "load" }>>): Op => ({
+const load = (op: Partial<Extract<Op, { tag: "load" }>>): InputOp => ({
   tag: "load",
-  proposals: toDamage,
+  proposals: toDamage(0),
   damage: "none",
   afterOff: 0,
   ...op,
 });
 
+const interrupt = (copy: CopyName, by: InputOp): Op => ({ tag: "interrupt", copy, by });
+
+const small = (number: number): Change => create(`small${number}`, "t", []);
+
+const unreadable: ReadonlyArray<StrangeInput> = [
+  "cut_short",
+  "empty",
+  "kind",
+  "drop_reason",
+  "copy",
+  "unknown_in_input",
+  "too_many_fields",
+];
+
+/** Takes the numbers from `number` to `number + 2`. */
+export const eachInputDuring = (copy: CopyName, number: number): ReadonlyArray<Op> => {
+  const first = [proposal(number, [small(number)])];
+  const second = [proposal(number + 1, [small(number + 1)])];
+  const third = [proposal(number + 2, [small(number + 2)])];
+
+  return [
+    interrupt(copy, preview(first)),
+    interrupt(copy, preview([])),
+    interrupt(copy, decide(first)),
+    interrupt(copy, { tag: "dropped", headOff: 0, answer: "forget" }),
+    interrupt(copy, decide(second)),
+    interrupt(copy, stored),
+    interrupt(copy, load({ proposals: third })),
+    ...unreadable.map((what) => interrupt(copy, { tag: "strange", what })),
+  ];
+};
+
+const longObject: ReadonlyArray<Proposal> = [
+  proposal(1, [
+    create(
+      "o",
+      "t",
+      Array.from({ length: 150 }, (_, at) => ({ ...one, name: `x${String(at).padStart(3, "0")}` })),
+    ),
+  ]),
+  proposal(2, [remove("o")]),
+];
+
+const lateFields: ReadonlyArray<Op> = [
+  decide(longObject.slice(0, 1)),
+  stored,
+  decide([proposal(2, [set("o", textField("x064", "w")), set("o", textField("x149", "w"))])]),
+  ...kept,
+];
+
+const again = (number: number, id = "gone"): ReadonlyArray<Proposal> => [
+  proposal(number, [create(id, "t", [])]),
+];
+
+const deletedAgain: ReadonlyArray<Proposal> = [
+  proposal(20, [create("other", "t", [])]),
+  proposal(21, [remove("other")]),
+  proposal(22, [create("third", "t", [])]),
+];
+
+const comesBack: ReadonlyArray<Op> = [
+  decide(again(1)),
+  stored,
+  decide([proposal(2, [remove("gone")])]),
+  stored,
+  decide(again(3)),
+  preview(again(4)),
+  interrupt("confirmed", decide(again(5))),
+  { tag: "restart", landed: false, chunk: 0 },
+  decide(again(6)),
+  preview(again(7)),
+  interrupt("confirmed", decide(again(8))),
+  load({ proposals: deletedAgain, damage: "created_deleted_id" }),
+  load({ proposals: deletedAgain }),
+  decide(again(23, "other")),
+];
+
+const longText = "x".repeat(valueLimit);
+const longData = new Uint8Array(valueLimit).fill(1);
+
+const longValues: ReadonlyArray<Op> = [
+  decide([
+    proposal(1, [
+      create("o", "t", [
+        textField("text", longText),
+        { name: "data", value: valueOf({ case: "data", value: longData }) },
+      ]),
+      set("o", { name: "data", value: valueOf({ case: "data", value: longData.with(-1, 2) }) }),
+    ]),
+  ]),
+  ...kept,
+];
+
 export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "a text that other rules would change, in every place": texts,
   "an unknown part in each place of an edit": unknownParts,
   "each damage of an entry, loaded into a new core": [
-    ...damages.filter((kind) => kind !== "none").map((damage) => load({ damage })),
+    ...damages
+      .filter((kind) => kind !== "none" && kind !== "created_deleted_id")
+      .map((damage, at) => load({ proposals: toDamage(at + 1), damage })),
     load({}),
+  ],
+  "a deleted id that is created again": comesBack,
+  "changes of fields after the first 64": lateFields,
+  "text and bytes as long as a value can be": longValues,
+  "a log that ends with the largest number": [
+    { tag: "log", first: lastNumber - 4, count: 2 },
+    { tag: "log", first: lastNumber - 2, count: 3 },
+    { tag: "restart", landed: false, chunk: 0 },
+  ],
+  "each input between two pages": [
+    decide([
+      proposal(
+        1,
+        ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => create(id, "t", [])),
+      ),
+    ]),
+    stored,
+    ...badTurns.map((turn): Op => ({ tag: "read", copy: "confirmed", turn })),
+    ...eachInputDuring("confirmed", 2),
+    ...eachInputDuring("shown", 5),
+    ...eachInputDuring("decided", 8),
+  ],
+  "a damaged field at the end of a long object that is deleted": [
+    ...lateDamages.map((damage) => load({ proposals: longObject, damage })),
+    load({ proposals: longObject }),
   ],
   "a position that is only wrong above 8 or 32 bits": [
     load({ afterOff: 2 ** 8 }),

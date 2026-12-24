@@ -2,7 +2,15 @@ import { expect, test } from "vite-plus/test";
 
 import { type CodecBlock, readRounds } from "../time/codec-blocks.ts";
 import { type Case, cases } from "../time/codec-cases.ts";
-import { doesCount, judgeAll, judgeCodec, limitUs } from "../time/codec-judge.ts";
+import {
+  type Codec,
+  type CodecAnswer,
+  doesCount,
+  judgeAll,
+  judgeCodec,
+  limitUs,
+  unsureUs,
+} from "../time/codec-judge.ts";
 import { writeCodecReport } from "../time/codec-report.ts";
 import { usualBlocks } from "../time/judge.ts";
 import { newRandom } from "../workloads.ts";
@@ -53,13 +61,18 @@ test("up to 6 fields have one limit, and each further field adds to it", () => {
   ]);
 });
 
-test.each([create, wide])("the limit itself is allowed: $name", (edit) => {
-  const most = limitUs(edit.fields);
-  const answerTo = (codecUs: number) => measure({ codecUs, noise: 0, edit }).answer;
+test.each([create, wide])(
+  "an answer needs more distance than the profile can be off: $name",
+  (edit) => {
+    const most = limitUs(edit.fields);
+    const answerTo = (codecUs: number) => measure({ codecUs, noise: 0, edit }).answer;
 
-  expect(answerTo(most)).toBe("under");
-  expect(answerTo(most + 0.001)).toBe("over");
-});
+    expect(answerTo(most - unsureUs - 0.001)).toBe("under");
+    expect(answerTo(most - unsureUs + 0.001)).toBe("cannot tell");
+    expect(answerTo(most + unsureUs - 0.001)).toBe("cannot tell");
+    expect(answerTo(most + unsureUs + 0.001)).toBe("over");
+  },
+);
 
 const block: CodecBlock = { core: [8, 8], share: [0.25, 0.25] };
 const whole = Object.fromEntries(cases.map(({ name }) => [name, block]));
@@ -127,17 +140,28 @@ test("only four cores of the slower machine count", () => {
 });
 
 test("a machine that does not count gives times and no answer", () => {
-  const codec = measure({ codecUs: 1 });
+  const fast = measure({ codecUs: 1, edit: wide });
   const side = { revision: "a", core: "b", blood: "0.0.20", plant: undefined };
 
-  const report = (answer: "under" | undefined) =>
+  const report = (answer: CodecAnswer | undefined, ...codecs: ReadonlyArray<Codec>) =>
     writeCodecReport({
-      ...{ codecs: [codec], answer, bench: "a", tookMs: 0, raw: { file: "d", digest: "e" } },
+      ...{
+        codecs: codecs.length === 0 ? [fast] : codecs,
+        answer,
+        bench: "a",
+        tookMs: 0,
+        raw: { file: "d", digest: "e" },
+      },
       ...{ core: side, attempt: { number: 1, earlier: [] } },
     });
 
   expect(report("under")).toMatch(/^\*\*Within the limit\.\*\*/u);
+  expect(report("over", fast, measure({ codecUs: 5, edit: create }))).toMatch(
+    /The edit with the least room below its limit is "create with 6 fields.*": its messages take 5\./u,
+  );
   expect(report(undefined)).toMatch(/^\*\*No answer: this machine does not count\./u);
-  expect(report(undefined)).toContain(`${codec.us.toFixed(3)} µs`);
-  expect(report(undefined)).not.toMatch(/within|over/iu);
+  expect(report(undefined)).toContain(`${fast.us.toFixed(3)} µs`);
+  expect(report(undefined)).not.toMatch(/within the limit|over the limit/iu);
+  expect(report("cannot tell")).toContain("--blocks 32");
+  expect(report("cannot tell", measure({ codecUs: limit }))).toContain("More blocks do not help");
 });

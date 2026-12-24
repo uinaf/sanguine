@@ -60,6 +60,7 @@ test("the card survives kill -9 and a restart", { timeout: limitMs }, ({ task })
     await bob.sees({ card: "80 80", status: "Nothing to save" });
     await ann.drags(200, 100);
     await ann.sees({ card: "280 180", status: "Saved" });
+    await bob.sees({ card: "280 180" });
     await lab.kill();
     await ann.sees({ card: "280 180", status: "Saved. No connection" });
     await bob.sees({ card: "280 180", status: "Nothing to save. No connection" });
@@ -147,6 +148,9 @@ test("old moves of closed tabs wait for the person", { timeout: limitMs }, ({ ta
       await person.sees({ status: "Nothing to save. No connection" });
       await person.drags(10 + 10 * index, 0);
       await person.sees({ status: "Not saved yet. No connection" });
+    }
+
+    for (const person of early) {
       await person.closes();
     }
 
@@ -172,6 +176,47 @@ test("old moves of closed tabs wait for the person", { timeout: limitMs }, ({ ta
     await eve.sees({ card: "280 180", status: "Nothing to save", question: "" });
     expect(placesIn(lab), "the places in the file").toEqual(["80 80", "280 180"]);
   }),
+);
+
+test(
+  "an open tab asks about an old move, and the next tab asks again",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann");
+      const bob = await opensTab("bob");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await bob.sees({ card: "80 80", status: "Nothing to save" });
+      await lab.kill();
+      await ann.sees({ status: "Nothing to save. No connection" });
+      await ann.drags(10, 0);
+      await ann.sees({ status: "Not saved yet. No connection" });
+      await bob.sees({ status: "Nothing to save. No connection" });
+      await bob.drags(20, 0);
+      await bob.sees({ status: "Not saved yet. No connection" });
+      await ann.closes();
+      await bob.sees({
+        ...{ card: "100 80", status: "Needs your answer. No connection" },
+        question: "A closed tab has a move to 90 80 that was not saved. The card is at 100 80",
+      });
+      await bob.closes();
+      await lab.start();
+
+      const cat = await opensTab("cat");
+
+      await cat.sees({ card: "80 80", status: "Needs your answer" });
+      expect((await cat.answersAll("Drop it")).toSorted()).toEqual(
+        ["90 80", "100 80"]
+          .map(
+            (place) =>
+              `A closed tab has a move to ${place} that was not saved. The card is at 80 80`,
+          )
+          .toSorted(),
+      );
+      await cat.sees({ card: "80 80", status: "Nothing to save", question: "" });
+      expect(placesIn(lab), "the places in the file").toEqual(["80 80"]);
+    }),
 );
 
 test("a move that a closed tab sent keeps its end", { timeout: limitMs }, ({ task }) =>
@@ -494,7 +539,7 @@ test("a failure keeps what the tabs saw, sent and stored", { timeout: limitMs },
     expect.arrayContaining(["seen-by-ann.png", "seen.txt", "storage", "stored.txt", "wire.txt"]),
   );
   expect(await read("seen.txt")).toContain('ann sees the card at 280 180, "Saved"');
-  expect(await read("wire.txt")).toMatch(/ann -> edit \S+2\n[^]+ann <- \S+2 saved\n/u);
+  expect(await read("wire.txt")).toMatch(/ann -> edit \S+2\n[^]+ann <- entry 2 is \S+2\n/u);
   expect(await read("stored.txt")).toMatch(/^2 {2}\S+2 {2}\{"x":280,"y":180\}$/mu);
   await rm(folder, { recursive: true });
 });

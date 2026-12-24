@@ -59,7 +59,7 @@ export const isBinding: Rule = {
   check: (node, scope, { show }) =>
     writesTo(node, scope, ({ place }) => place?.binding.origin === "is").map(({ place }) => ({
       at: node,
-      message: `\`${place?.binding.name ?? ""}\` comes from an \`is\` test and holds a copy, so \`${show(node)}\` can change only the copy. Take the value out with \`move\`, change it and store it back.`,
+      message: `\`${place?.binding.name ?? ""}\` comes from an \`is\` test and can hold a copy, so \`${show(node)}\` can change only the copy. Test the call itself, as in \`if open() is .Some(c)\`, or hand a local value over, as in \`if move maybe is .Some(c)\`. To change what a place holds, take the value out with \`move\`, change it and store it back.`,
     })),
 };
 

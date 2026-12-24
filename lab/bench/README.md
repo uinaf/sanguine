@@ -144,7 +144,7 @@ Put the report into the pull request, and link the file with the readings. The r
 
 ## Time the messages of one edit
 
-Reading and writing the messages of one edit has a limit in WebAssembly ([#23](https://github.com/uinaf/sanguine/issues/23)): **3 µs for an edit with up to 6 fields, and 0.2 µs more for each further field.** The rule stands in one place, `limitUs` in [`codec-judge.ts`](time/codec-judge.ts). The check takes about 15 minutes. It does not run in `pnpm verify`, because a shared machine has no steady time.
+Reading and writing the messages of one edit has a limit in WebAssembly ([#23](https://github.com/uinaf/sanguine/issues/23)): **3 µs for an edit with up to 6 fields, and 0.2 µs more for each further field.** The rule stands in one place, `limitUs` in [`codec-judge.ts`](time/codec-judge.ts). The check takes about 12 minutes. It does not run in `pnpm verify`, because a shared machine has no steady time.
 
 ```sh
 node lab/bench/time/codec.ts                                              # HEAD
@@ -161,15 +161,38 @@ Run it when a change touches a `.proto` file, the generator in `tools/schema`, `
 - **Same code:** a profile needs the names of the functions. The check builds the core once more with names, and stops when anything else differs from the core that we ship.
 - **Blocks:** each of the 16 blocks is a new process with two canvases. A block with a missing reading, a profile with few samples, or one without the functions that read and write ends the check without an answer.
 
-| Answer           | What it needs                                                        | Exit code |
-| ---------------- | -------------------------------------------------------------------- | --------- |
-| Within the limit | For every edit, 13 of 16 blocks are within it in their slower canvas | 0         |
-| Over the limit   | For one edit, 13 of 16 blocks are over it in their faster canvas     | 20        |
-| Cannot tell      | Everything else                                                      | 2         |
+| Answer           | What it needs                                                                      | Exit code |
+| ---------------- | ---------------------------------------------------------------------------------- | --------- |
+| Within the limit | For every edit, the slower canvas **plus 0.7 µs** is within it, in 13 of 16 blocks | 0         |
+| Over the limit   | For one edit, the faster canvas **minus 0.7 µs** is over it, in 13 of 16 blocks    | 20        |
+| Cannot tell      | Everything else. Closer to the limit than 0.7 µs, more blocks do not help          | 2         |
 
 Both canvases of a block should take the same time. So a restless machine gives "Cannot tell" and not a wrong answer.
 
-**How far it can be off:** we changed the core in three ways and compared the change in this check with the change on the clock, for 16 edits each. With a slow codec, with every message read and written twice, and with a faster writer, the two differed by about 0.1 µs or less on average, and by up to 0.6 µs for a single edit. A function of the schema that the compiler moves into the core whole is not seen, so read a sudden gain with care.
+### How far it can be off
+
+**0.7 µs, in both directions.** `unsureUs` in [`codec-judge.ts`](time/codec-judge.ts) holds it. A profile that says too little could turn "over" into "within", and one that says too much the other way round. So both answers need this distance from the limit.
+
+We changed the core and compared the change in this check with what it should be, in turns on one machine, for 16 edits each:
+
+| Change to the core                          | Should be       | Off on average | Most for one edit |
+| ------------------------------------------- | --------------- | -------------: | ----------------: |
+| Reading burns time                          | As on the clock |       −0.04 µs |           0.24 µs |
+| Writing burns time                          | As on the clock |       −0.05 µs |           0.39 µs |
+| The core burns time outside of the messages | Nothing         |       +0.02 µs |           0.16 µs |
+| A faster writer                             | As on the clock |       −0.04 µs |           0.32 µs |
+
+- **These four fit the noise** of comparing two cores in 10 rounds.
+- **An open cause:** a first test of the faster writer, with 6 rounds, was off by 0.60 µs for the create with 16 fields and 10,000 objects. That is more than noise. The second test found 0.32 µs for the same edit. We do not know why, so the uncertainty is above the largest value that we saw.
+- **Not seen:** a function of the schema that the compiler moves into the core whole. Read a sudden gain with care.
+
+### What it catches
+
+It says "over" for sure only when the messages of an edit take 0.7 µs more than their limit, plus a little for the noise.
+
+- **A slower codec below that** does not fail this check. It says "cannot tell" at most.
+- **The comparison of two builds above does not catch it either.** One create alone takes almost 4 ms there, so a microsecond more is far below its margin.
+- **One more allocation** does fail `pnpm verify`, because the counts are exact.
 
 ## Use the workloads for something else
 

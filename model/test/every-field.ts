@@ -9,7 +9,11 @@ const invisible: ReadonlyArray<readonly [RegExp, string]> = [
     /^CoreInput\.load\.entries.*: unknown, not seen$/u,
     "a core loads a field that it does not know",
   ],
-  [/\.entries\.format, /u, "the format is 1, and a core refuses each other one"],
+  [
+    /\.entries\.format, (?:at most 3|without its lowest bit)$/u,
+    "the format is 1 or 2, and this changes neither",
+  ],
+  [/^CoreOutput\b.*\.entries\.format, at most 1$/u, "a core writes no other format"],
   [
     /\.(?:head|expected_head|position|to_send\.after), in 32 bits$/u,
     "it needs a log of 2^32 entries",
@@ -19,7 +23,10 @@ const invisible: ReadonlyArray<readonly [RegExp, string]> = [
     "no is a field left out, and a mistake adds it",
   ],
   [/^CoreInput\.read\.page, (?:at most 3|without its lowest bit)$/u, "it needs a view of 4 pages"],
-  [/\.(?:create|created)\.fields, backwards$/u, "a copy has its fields in their own order"],
+  [
+    /^CoreInput\.(?:load|preview)\b.*\.(?:create|created)\.fields, backwards$/u,
+    "the answer has no entry, and a copy has its fields in their own order",
+  ],
 ];
 
 const losses = (["CoreInput", "CoreOutput"] as const)
