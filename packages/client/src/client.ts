@@ -5,16 +5,15 @@ import {
   type Change,
   type ClientMessageKind,
   decodeEntry,
-  decodeServerMessage,
   type Edit,
   encodeClientMessage,
   encodeEditContent,
   type Entries,
   RefusalReason,
-  type ServerMessageKind,
   StateCopy,
   type Welcome,
 } from "@sanguine.build/proto/v1";
+import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 
 const protocol = 1;
 
@@ -186,6 +185,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
   let saved: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let recorded = { edits, unseen, saved };
+  let onDevice = { clientId, historyId, nextNumber, edits, unseen };
   let visible = { ...recorded, position: 0 };
   let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
   let notKept: ReadonlyArray<Item> = [];
@@ -227,7 +227,39 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
   async function keep(closed?: ClosedRecord): Promise<void> {
     await device.keep({ clientId, historyId, nextNumber, edits, unseen }, closed);
+    onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
+  }
+
+  function isCovered(): boolean {
+    const isSameClient = onDevice.clientId === clientId && onDevice.historyId === historyId;
+
+    return (
+      (isSameClient || onDevice.edits.length === 0) &&
+      onDevice.unseen === unseen &&
+      edits.every(({ edit, state }) =>
+        onDevice.edits.some(
+          (old) =>
+            old.edit === edit &&
+            (old.state === state || (old.state === "sent" && state === "saved")),
+        ),
+      )
+    );
+  }
+
+  async function keepIfPossible(): Promise<void> {
+    try {
+      await keep();
+    } catch (error) {
+      if (!isCovered()) {
+        throw error;
+      }
+
+      report(
+        new Broken("the device did not take a note, and the next one brings it", { cause: error }),
+      );
+      recorded = { edits, unseen, saved };
+    }
   }
 
   function showStates(): void {
@@ -247,7 +279,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   const oldestOpenEdit = (): number =>
-    edits.find(({ state }) => state !== "saved")?.edit.number ?? nextNumber;
+    onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
 
   function preview(core: Core, list: ReadonlyArray<OpenEdit>): void {
     const onTop = new Map(
@@ -324,7 +356,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
 
     edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));
-    await keep();
+    await keepIfPossible();
     showStates();
 
     if (connection !== now) {
@@ -399,7 +431,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     now.state = "live";
     now.newest = value.position;
     void catchUp(now);
-    await keep();
+    await keepIfPossible();
     show();
     await sendEdits(
       now,
@@ -443,7 +475,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
 
     copy.position += entries.length;
-    await keep();
+    await keepIfPossible();
     show();
   }
 
@@ -462,7 +494,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       end(mine, { state: "unknown" });
     }
 
-    await keep();
+    await keepIfPossible();
     show();
   }
 
@@ -515,7 +547,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
   }
 
-  async function obey(now: Connection, kind: ServerMessageKind): Promise<void> {
+  async function obey(now: Connection, kind: OpenServerMessage["kind"]): Promise<void> {
     switch (kind.case) {
       case "welcome":
         await welcome(now, kind.value);
@@ -530,7 +562,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
         now.socket?.close();
         hangUp(now);
         break;
-      case "compressed":
       case "drag":
       case "unknown":
         break;
@@ -538,12 +569,12 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   async function receive(now: Connection, bytes: Uint8Array): Promise<void> {
-    if (connection !== now) {
-      return;
-    }
-
     try {
-      const message = decodeServerMessage(bytes);
+      const message = await openServerMessage(bytes);
+
+      if (connection !== now) {
+        return;
+      }
 
       if (!message.ok) {
         throw new Broken(`a message from the server cannot be read: ${message.refusal.reason}`);

@@ -1,0 +1,14 @@
+// right: 8
+namespace example
+
+@derive(Copy)
+struct Spot { x: u64, y: u64 }
+
+struct Card { at: Spot }
+
+pub fn case() -> u64 {
+    let card = Card { at: Spot { x: 1, y: 1 } }
+    let at = card.at
+    at.x = 8
+    card.at.x
+}

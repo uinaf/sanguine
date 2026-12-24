@@ -7,7 +7,7 @@ Got: object 10001 of 10001: card card-00000: color "#f4a261", height 10240, titl
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -286,6 +286,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -318,6 +318,7 @@
        }
  
        objects = readShown(shown.core);

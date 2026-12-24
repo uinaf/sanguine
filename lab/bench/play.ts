@@ -51,6 +51,13 @@ export async function play<Reading>(
       ...steps,
       { name: lastStep, passesMs: 0, isQuiet: false, run: world.stopServer },
     ]) {
+      if (isQuiet && !(passesMs > 0)) {
+        return wrong(name, {
+          expected: "a quiet step names the time that passes in it",
+          got: `${passesMs} ms`,
+        });
+      }
+
       let passed = [0, 0];
 
       const reading = await measure(watched, async () => {

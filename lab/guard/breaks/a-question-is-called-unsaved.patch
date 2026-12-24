@@ -1,0 +1,18 @@
+Break: The status says "Not saved" beside a move whose end nobody knows
+Promise: every-edit-ends
+Rule: E8
+Test: lab/test/browser.test.ts > a sent move without an answer is not called unsaved
+Expected: assertion 4, "status": "Needs your answer",
+Got: "status": "Not saved",
+
+--- a/lab/page/page.ts
++++ b/lab/page/page.ts
+@@ -118,7 +118,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
+   if (isAsked || has("keeping")) {
+     const warning = has("keeping") ? ". Do not close this tab" : "";
+ 
+-    return `${isAsked ? "Needs your answer" : "Not saved yet"}${warning}`;
++    return `${isAsked ? "Not saved" : "Not saved yet"}${warning}`;
+   }
+ 
+   if (has("kept")) {
