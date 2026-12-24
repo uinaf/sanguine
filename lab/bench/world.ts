@@ -189,12 +189,16 @@ export async function openWorld(): Promise<Watched> {
     },
     checkTabs: () => {
       for (const { client } of tabs.all) {
-        const { objects, list } = client.picture();
+        const { objects, list, isStuck } = client.picture();
 
-        const difference =
-          list.length === 0
-            ? compare(expected, objects)
-            : { expected: "no edit on the list", got: `${list.length} edits on the list` };
+        if (isStuck || list.length > 0) {
+          return {
+            expected: "a working core and no edit on the list",
+            got: `${isStuck ? "a stuck" : "a working"} core and ${list.length} on the list`,
+          };
+        }
+
+        const difference = compare(expected, objects);
 
         if (difference !== undefined) {
           return difference;

@@ -1,0 +1,16 @@
+// right: 8
+namespace example
+
+struct Cell { n: u64 }
+
+pub fn case() -> u64 {
+    let cells: Vec<Cell> = [Cell { n: 3 }, Cell { n: 4 }]
+    let k: u64 = 1
+    let p = cells[k]
+    let o = Option.Some(move p)
+    match move o {
+        .Some(c) => { c.n = 8 }
+        .None => ()
+    }
+    cells[k].n
+}

@@ -6,7 +6,7 @@ import { programs } from "../../blood/vite.config.ts";
 import { CouldNotRun } from "../../tools/exit.ts";
 import type { Break } from "./break.ts";
 import { type Check, type Copy, type Outcome, runCheck } from "./check.ts";
-import { type Base, fingerprint, withCopy } from "./copy.ts";
+import { type Base, compilerSource, fingerprint, withCopy } from "./copy.ts";
 import { onePath } from "./one-path.ts";
 import { findPrograms } from "./programs.ts";
 import { mayBreak } from "./promises.ts";
@@ -37,6 +37,13 @@ const builds: Array<Build> = [
     sources: "lab/guard/sample/",
     output: "lab/guard/sample/dist",
     stores: ["lab/guard/sample/.blood", ".cache/blood"],
+  },
+  {
+    task: "@sanguine.build/blood-lint#build",
+    parts: {},
+    sources: "tools/blood-lint/parser/",
+    output: "tools/blood-lint/dist",
+    stores: [".cache/blood"],
   },
 ];
 
@@ -109,6 +116,7 @@ export async function buildGood(base: Base): Promise<void> {
       );
     }
   });
+  await remove(base.tree, [compilerSource]);
 }
 
 async function apply(

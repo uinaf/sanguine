@@ -1,0 +1,27 @@
+// right: 0
+namespace example
+
+fn push_len(mut v: Vec<u64>) -> u64 {
+    v.push(7)
+    v.len()
+}
+
+fn length(v: Vec<u64>, _added: u64) -> u64 { v.len() }
+
+struct Bag { items: Vec<u64>, at: u64 }
+
+fn Bag.add(mut b: Bag) -> u64 {
+    b.items.push(7)
+    b.at += 1
+    10
+}
+
+fn Bag.size(b: Bag, _added: u64) -> u64 { b.items.len() }
+
+pub fn case() -> u64 {
+    let b = Bag { items: [], at: 0 }
+    length(
+        b.items,
+        push_len(mut b.items),
+    )
+}

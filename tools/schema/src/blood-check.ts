@@ -220,7 +220,7 @@ export const bloodCheck = (schema: Schema, source: string, version: string): str
     "        }",
     "    } catch {",
     "        schema.wire.ReadRefused { reason, at } => schemacheck.put_read_refused(mut out, schema.wire.ReadRefused { reason, at }),",
-    "        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field }),",
+    "        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field: move field }),",
     "    }",
     "}\n",
     "/// Builds a message that may break the limits, and writes it.",
@@ -233,7 +233,7 @@ export const bloodCheck = (schema: Schema, source: string, version: string): str
     "            _ => (),",
     "        }",
     "    } catch {",
-    "        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field }),",
+    "        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field: move field }),",
     "    }",
     "}\n",
   ]

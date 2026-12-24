@@ -1,0 +1,11 @@
+// right: 8
+namespace example
+
+fn set(mut x: u64) { x = 8 }
+
+pub fn case() -> u64 {
+    let nums: Vec<u64> = [3, 4]
+    let k: u64 = 1
+    set(mut if k == 1 { [nums[i] for i in 0..2u64][k] } else { [nums[i] for i in 0..2u64][0] })
+    nums[k]
+}
