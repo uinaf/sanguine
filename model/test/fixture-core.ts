@@ -129,7 +129,7 @@ interface Lists {
 }
 
 const partsInAPage = 3;
-const deletedAnywhere = new Set<string>();
+const deletedIn = new WeakMap<object, Set<string>>();
 
 class FixtureCore implements Core {
   readonly #wrong: WrongAnswer | undefined;
@@ -141,8 +141,12 @@ class FixtureCore implements Core {
   #hasStrangeEntry = false;
   #reading: { copy: number; page: number; lists: Lists } | null = null;
 
-  constructor(wrong: WrongAnswer | undefined) {
+  readonly #deletedAnywhere: Set<string>;
+
+  constructor(wrong: WrongAnswer | undefined, attempt: object) {
     this.#wrong = wrong;
+    this.#deletedAnywhere = deletedIn.get(attempt) ?? new Set();
+    deletedIn.set(attempt, this.#deletedAnywhere);
   }
 
   readonly step = (bytes: Uint8Array): Uint8Array => {
@@ -524,12 +528,12 @@ class FixtureCore implements Core {
     }
 
     if (this.#wrong === "shared_between_cores") {
-      if (deletedAnywhere.has(objectId)) {
+      if (this.#deletedAnywhere.has(objectId)) {
         return { refusal: RefusalReason.objectDeleted };
       }
 
       if (kind.case === "delete" && object) {
-        deletedAnywhere.add(objectId);
+        this.#deletedAnywhere.add(objectId);
       }
     }
 
@@ -1006,13 +1010,13 @@ const encode = (kind: CoreOutputKind): Uint8Array => {
   throw new Error(`output: ${output.refusal.reason} ${output.refusal.field}`);
 };
 
-export const openCore = (wrong?: string): Core => {
+export const openCore = (wrong?: string, attempt: object = {}): Core => {
   if (wrong === undefined) {
-    return new FixtureCore(undefined);
+    return new FixtureCore(undefined, attempt);
   }
 
   if (isWrongAnswer(wrong)) {
-    return new FixtureCore(wrong);
+    return new FixtureCore(wrong, attempt);
   }
 
   throw new Error(`no wrong answer has the name ${wrong}`);

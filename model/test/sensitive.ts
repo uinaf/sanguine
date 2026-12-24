@@ -1,74 +1,94 @@
+import { hash } from "node:crypto";
+
+import { openCore } from "../src/blood.ts";
 import { compare } from "../src/compare.ts";
 import type { OpenCore } from "../src/core.ts";
-import type { Failure } from "../src/failure.ts";
 import { fixedCases } from "../src/fixed.ts";
+import { placeCases } from "../src/fixed-places.ts";
 import { generate } from "../src/generate.ts";
-import { openModel } from "../src/model.ts";
 import { Random } from "../src/random.ts";
 import type { Op } from "../src/run.ts";
 import type { Change, Place } from "./fields.ts";
-import { lossSeeds } from "./seeds.ts";
+import { isWide, range, verifySeeds } from "./seeds.ts";
 import { changeAt, parse, write } from "./tree.ts";
 import type { Nodes } from "./tree.ts";
 
-const partsOf = (name: string): ((bytes: Uint8Array) => Nodes) => {
-  const known = new WeakMap<Uint8Array, Nodes>();
+export type Side = "CoreInput" | "CoreOutput";
 
-  return (bytes) => {
-    const nodes = known.get(bytes) ?? parse(bytes, name);
-    known.set(bytes, nodes);
+const partsOf = (side: Side, bytes: Uint8Array): Nodes | null => {
+  try {
+    const nodes = parse(bytes, side);
 
-    return nodes;
-  };
+    return Buffer.compare(write(nodes), bytes) === 0 ? nodes : null;
+  } catch {
+    return null;
+  }
 };
 
-const inputParts = partsOf("CoreInput");
-const outputParts = partsOf("CoreOutput");
-
-const lossyCore =
-  ({ path }: Place, { change }: Change): OpenCore =>
-  () => {
-    const core = openModel();
-
-    return { step: (input) => core.step(changedInput(input, path, change)) };
-  };
-
-const changedInput = (
-  input: Uint8Array,
+const changed = (
+  side: Side,
+  bytes: Uint8Array,
   path: Place["path"],
   change: Change["change"],
 ): Uint8Array => {
-  const isRead = input[0] === 50;
+  const isRead = bytes[0] === 50;
 
-  if (path.length > 0 && (isRead ? 6 : (input[0] ?? 0) >>> 3) !== path[0]) {
-    return input;
+  if (side === "CoreInput" && path.length > 0 && (isRead ? 6 : (bytes[0] ?? 0) >>> 3) !== path[0]) {
+    return bytes;
   }
 
-  try {
-    return write(changeAt(inputParts(input), path, change));
-  } catch {
-    return input;
-  }
+  const parts = partsOf(side, bytes);
+
+  return parts === null ? bytes : write(changeAt(parts, path, change));
 };
 
+const lossyCore =
+  (side: Side, { path }: Place, { change }: Change): OpenCore =>
+  () => {
+    const core = openCore();
+
+    return {
+      step: (input) =>
+        side === "CoreInput"
+          ? core.step(changed(side, input, path, change))
+          : changed(side, core.step(input), path, change),
+    };
+  };
+
 interface Sequence {
-  readonly name: string;
   readonly ops: ReadonlyArray<Op>;
-  readonly inputs: ReadonlyArray<Uint8Array>;
+  readonly messages: Readonly<Record<Side, ReadonlyArray<Uint8Array>>>;
   readonly outputs: ReadonlyArray<Uint8Array>;
 }
 
-const recordOf = (ops: ReadonlyArray<Op>): Pick<Sequence, "inputs" | "outputs"> => {
-  const inputs = new Map<string, Uint8Array>();
+class Messages {
+  readonly #known = new Map<string, Uint8Array>();
+
+  keep(bytes: Uint8Array): Uint8Array {
+    const key = hash("sha256", bytes);
+    const known = this.#known.get(key) ?? bytes;
+    this.#known.set(key, known);
+
+    return known;
+  }
+
+  all(): ReadonlyArray<Uint8Array> {
+    return [...this.#known.values()];
+  }
+}
+
+const recordOf = (ops: ReadonlyArray<Op>): Sequence => {
+  const inputs = new Messages();
+  const known = new Messages();
   const outputs: Array<Uint8Array> = [];
 
-  compare(() => {
-    const core = openModel();
+  const failure = compare(() => {
+    const core = openCore();
 
     return {
       step: (input) => {
-        const output = core.step(input);
-        inputs.set(Buffer.from(input).toString("latin1"), input);
+        inputs.keep(input);
+        const output = known.keep(core.step(input));
         outputs.push(output);
 
         return output;
@@ -76,101 +96,119 @@ const recordOf = (ops: ReadonlyArray<Op>): Pick<Sequence, "inputs" | "outputs"> 
     };
   }, ops);
 
-  return { inputs: [...inputs.values()], outputs };
-};
-
-const largeHeads = "groups that end above position 255";
-const made = new Map<string, Sequence>();
-
-const sequenceOf = (name: string, makeOps: () => ReadonlyArray<Op>): Sequence => {
-  const old = made.get(name);
-
-  if (old) {
-    return old;
+  if (failure) {
+    throw new Error("the core differs without any loss, so this proves nothing");
   }
 
-  const ops = makeOps();
-  const sequence = { name, ops, ...recordOf(ops) };
-  made.set(name, sequence);
-
-  return sequence;
+  return { ops, messages: { CoreInput: inputs.all(), CoreOutput: known.all() }, outputs };
 };
 
-export interface Noticed {
-  readonly by: string;
-  readonly failure: Failure;
+const sequences = function* sequences(): Generator<ReadonlyArray<Op>> {
+  yield* Object.values(placeCases);
+
+  for (const seed of isWide ? range(1, 200) : verifySeeds) {
+    yield generate(seed, 60);
+  }
+
+  yield* Object.values(fixedCases);
+};
+
+type Result = "noticed" | "missed" | "quiet" | "unseen";
+
+export interface Trial {
+  readonly name: string;
+  readonly run: (sequence: Sequence) => Result;
 }
 
-const sequences = function* sequences(): Generator<Sequence> {
-  for (const seed of lossSeeds) {
-    yield sequenceOf(`seed ${seed}`, () => generate(seed, 60));
-  }
+/**
+ * Gives the result of a trial by its name. It takes one sequence after the other for all trials
+ * that are still open, because all of them together do not fit into memory.
+ */
+export const sweep = (trials: ReadonlyArray<Trial>): ((name: string) => Result | undefined) => {
+  const results = new Map<string, Result>();
+  const left = sequences();
 
-  yield sequenceOf(largeHeads, () => fixedCases[largeHeads] ?? []);
+  const isOpen = (name: string): boolean => {
+    const result = results.get(name);
+
+    return result !== "noticed" && result !== "missed";
+  };
+
+  return (name) => {
+    while (isOpen(name)) {
+      const next = left.next();
+
+      if (next.done) {
+        break;
+      }
+
+      const sequence = recordOf(next.value);
+
+      for (const trial of trials.filter((one) => isOpen(one.name))) {
+        const result = trial.run(sequence);
+
+        if (result !== "unseen" || !results.has(trial.name)) {
+          results.set(trial.name, result);
+        }
+      }
+    }
+
+    return results.get(name);
+  };
 };
 
-export const noticed = (place: Place, loss: Change): Noticed | "never" | "unseen" => {
-  let isSeen = false;
-
-  for (const { name, ops, inputs } of sequences()) {
-    const isChanged = inputs.some(
-      (input) => Buffer.compare(input, changedInput(input, place.path, loss.change)) !== 0,
+export const lossTrial = (side: Side, place: Place, loss: Change): Trial => ({
+  name: `${place.name}, ${loss.name}`,
+  run: ({ ops, messages }) => {
+    const isChanged = messages[side].some(
+      (bytes) => Buffer.compare(bytes, changed(side, bytes, place.path, loss.change)) !== 0,
     );
 
     if (!isChanged) {
-      continue;
+      return "unseen";
     }
 
-    isSeen = true;
-    const failure = compare(lossyCore(place, loss), ops);
+    return compare(lossyCore(side, place, loss), ops) ? "noticed" : "quiet";
+  },
+});
 
-    if (failure) {
-      return { by: name, failure };
+/** Changes the field in one output only, the first time that a sequence has it. */
+export const mistakeTrial = ({ name, path }: Place, change: Change["change"]): Trial => ({
+  name: `a mistake in ${name}`,
+  run: ({ ops, outputs }) => {
+    let count = 0;
+
+    for (const output of outputs) {
+      changedOnce(output, path, change, () => {
+        count += 1;
+
+        return false;
+      });
     }
-  }
 
-  return isSeen ? "never" : "unseen";
-};
+    if (count === 0) {
+      return "unseen";
+    }
 
-/** Changes one field in one output of a correct core. Gives null when no output has that field. */
-export const withMistake = (
-  { path }: Place,
-  change: Change["change"],
-  seed: number,
-): Failure | "no failure" | null => {
-  const { ops, outputs } = sequenceOf(`seed ${seed}`, () => generate(seed, 60));
-  let count = 0;
+    const target = new Random(count).between(1, count);
+    count = 0;
 
-  for (const output of outputs) {
-    changedOnce(output, path, change, () => {
-      count += 1;
+    const failure = compare(() => {
+      const core = openCore();
 
-      return false;
-    });
-  }
+      return {
+        step: (input) =>
+          changedOnce(core.step(input), path, change, () => {
+            count += 1;
 
-  if (count === 0) {
-    return null;
-  }
+            return count === target;
+          }),
+      };
+    }, ops);
 
-  const target = new Random(seed).between(1, count);
-  count = 0;
-
-  const failure = compare(() => {
-    const core = openModel();
-
-    return {
-      step: (input) =>
-        changedOnce(core.step(input), path, change, () => {
-          count += 1;
-
-          return count === target;
-        }),
-    };
-  }, ops);
-
-  return failure ?? "no failure";
-};
+    return failure ? "noticed" : "missed";
+  },
+});
 
 const changedOnce = (
   output: Uint8Array,
@@ -180,7 +218,7 @@ const changedOnce = (
 ): Uint8Array => {
   let isChanged = false;
 
-  const nodes = changeAt(outputParts(output), path, (old) => {
+  const nodes = changeAt(parse(output, "CoreOutput"), path, (old) => {
     const next = change(old);
     const isOther = Buffer.compare(write(next), write(old)) !== 0;
 

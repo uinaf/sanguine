@@ -458,7 +458,8 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
   preview_stacks: {
     op: "preview",
     where: "shown.length",
-    when: (moment) => hasPreview(moment) && arePlain(moment),
+    when: (moment, { expected, got }) =>
+      hasPreview(moment) && arePlain(moment) && Number(got) > Number(expected),
   },
   read_ends_preview: {
     op: "preview",

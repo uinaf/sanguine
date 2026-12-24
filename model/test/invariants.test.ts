@@ -4,6 +4,7 @@ import { generate } from "../src/generate.ts";
 import { checkInvariants, invariants } from "../src/invariants.ts";
 import { openCore } from "./fixture-core.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
+import { isWide, range } from "./seeds.ts";
 
 const breaks: Readonly<Record<keyof typeof invariants, WrongAnswer>> = {
   equalCopies: "forget_keeps_decided",
@@ -40,9 +41,21 @@ const names = Object.keys(invariants).filter((name): name is keyof typeof invari
 );
 
 test.for(names)("%s is checked without the model", (name) => {
-  const ops = generate(seeds[name], 60);
-  const failure = checkInvariants(() => openCore(breaks[name]), ops);
+  const broken = new Set<string>();
 
-  expect(failure?.where.split(":", 1)[0]).toBe(invariants[name]);
-  expect(checkInvariants(() => openCore(), ops)).toBeNull();
+  for (const seed of isWide ? range(1, 100) : [seeds[name]]) {
+    const ops = generate(seed, 60);
+    const failure = checkInvariants((attempt) => openCore(breaks[name], attempt), ops);
+
+    if (failure) {
+      expect(checkInvariants(() => openCore(), ops)).toBeNull();
+      broken.add(failure.where.split(":", 1)[0] ?? "");
+    }
+
+    if (broken.has(invariants[name])) {
+      return;
+    }
+  }
+
+  throw new Error(`${breaks[name]} broke only: ${[...broken].join(", ") || "nothing"}`);
 });

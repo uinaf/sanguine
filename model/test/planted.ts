@@ -84,13 +84,9 @@ export const findPlanted = (open: OpenCore, wrong: WrongAnswer): Shrunk => {
 export const plantedNames = Object.keys(wrongAnswers).filter(isWrongAnswer);
 
 const expectCaught = (wrong: WrongAnswer): void => {
-  const { ops, failure, trouble } = findPlanted(() => openCore(wrong), wrong);
+  const { ops, failure, trouble } = findPlanted((attempt) => openCore(wrong, attempt), wrong);
   expect(trouble).toBeNull();
   expect(compare(() => openCore(), ops)).toBeNull();
-
-  if (wrong === "shared_between_cores") {
-    return;
-  }
 
   const text = `${printOps(ops)}\n${printFailure(failure)}`;
   expect(isWanted(ops, failure, mismatches[wrong]), text).toBeTruthy();
@@ -103,7 +99,7 @@ const takenFor = (wrong: WrongAnswer): ReadonlyArray<string> => {
   const own = mismatches[wrong].fixed === undefined ? [] : [...sequencesFor(mismatches[wrong])];
 
   for (const ops of [...plantedSeeds.map((seed) => generate(seed, 60)), ...own]) {
-    const failure = compare(() => openCore(wrong), ops);
+    const failure = compare((attempt) => openCore(wrong, attempt), ops);
 
     for (const other of failure ? plantedNames : []) {
       if (failure && isWanted(ops, failure, mismatches[other])) {

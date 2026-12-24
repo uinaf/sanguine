@@ -13,6 +13,10 @@ concurrency:
 
 jobs:
   model:
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [wide-compare, wide-test]
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
@@ -35,5 +39,8 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
 
-      - name: Compare the core with the model on new sequences
-        run: pnpm exec vp run @sanguine.build/model#wide
+      - name: Run it
+        env:
+          TASK: ${{ matrix.task }}
+        run: pnpm exec vp run "@sanguine.build/model#$TASK"
+        timeout-minutes: 50

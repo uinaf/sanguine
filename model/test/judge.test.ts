@@ -15,7 +15,7 @@ import { shrink } from "../src/shrink.ts";
 import { same, valueOf } from "../src/values.ts";
 import { openCore } from "./fixture-core.ts";
 import { findPlanted, plantedNames } from "./planted.ts";
-import { isWide } from "./seeds.ts";
+import { isWide, range } from "./seeds.ts";
 
 const stoppedCore: OpenCore = () => ({
   step: () => {
@@ -273,11 +273,20 @@ test("the first values stay, and other values at the same place are named as suc
     return write({ kind: { case: "toStore", value: { ...output.kind.value, entries } } });
   });
 
-  const { found } = check(open, { seed: 5, sequences: 1, steps: 60, fixed: false });
+  for (const seed of isWide ? range(1, 200) : [5]) {
+    const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
-  expect(found?.first).toMatchObject({ expected: 128, got: 129 });
-  expect(found?.failure).toMatchObject({ expected: 128, got: 129 });
-  expect(found?.shorter?.failure).toMatchObject({ expected: 1, got: 99 });
+    if (found?.first.expected !== 128 || found.first.got !== 129) {
+      continue;
+    }
+
+    expect(found.failure).toMatchObject({ expected: 128, got: 129 });
+    expect(found.shorter?.failure).toMatchObject({ expected: 1, got: 99 });
+
+    return;
+  }
+
+  throw new Error("no sequence failed first with 128");
 });
 
 test("a range with a seed that repeats another one is refused", () => {

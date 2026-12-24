@@ -1,3 +1,4 @@
+import { placeCases } from "./fixed-places.ts";
 import { repeatedWrites } from "./generate.ts";
 import { objectSize } from "./document.ts";
 import { idLimit, maxCount, maxItems, maxSize } from "./messages.ts";
@@ -336,6 +337,7 @@ const removeAll: Op = {
 
 /** Sequences that the generator could miss. They are large, so they run last. */
 export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
+  ...placeCases,
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),
     stored,

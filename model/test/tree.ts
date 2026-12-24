@@ -62,6 +62,11 @@ export const parse = (bytes: Uint8Array, name: string): Nodes => {
   while (at < bytes.length) {
     const key = Number(varint());
     const number = key >>> 3;
+
+    if (number === 0) {
+      throw new Error("these bytes are not a message");
+    }
+
     const field = fields.find((one) => one.number === number);
     const amount = varint();
 

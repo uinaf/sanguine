@@ -19,7 +19,11 @@ export interface Core {
   readonly step: (input: Uint8Array) => Uint8Array;
 }
 
-export type OpenCore = () => Core;
+/**
+ * One comparison is one attempt, and all its cores get the same object. So a planted break can share
+ * something between them, and the next attempt still starts without it.
+ */
+export type OpenCore = (attempt: object) => Core;
 
 export interface Entries {
   readonly after: number;
