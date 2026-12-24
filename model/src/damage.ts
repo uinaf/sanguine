@@ -35,11 +35,20 @@ const oneChange = [
   "above_object_limit",
 ] as const;
 
-export const damages = ["none", ...wholeEntry, ...oneChange] as const;
+export const lateDamages = [
+  "last_field_content",
+  "last_field_renamed",
+  "last_field_added",
+] as const;
+
+/** The generator takes only these, so its seeds keep their sequences. */
+export const generatedDamages = ["none", ...wholeEntry, ...oneChange] as const;
+
+export const damages = [...generatedDamages, ...lateDamages, "created_deleted_id"] as const;
 
 export type Damage = (typeof damages)[number];
 
-type ChangeDamage = (typeof oneChange)[number];
+type ChangeDamage = (typeof oneChange | typeof lateDamages)[number];
 
 export const damage = (entries: ReadonlyArray<Entry>, kind: Damage): ReadonlyArray<Uint8Array> => {
   const last = entries.at(-1);
@@ -65,6 +74,8 @@ const damageEntry = (entry: Entry, before: Entry | undefined, kind: Damage): Ent
       return before
         ? { ...entry, clientId: before.clientId, editNumber: before.editNumber }
         : entry;
+    case "created_deleted_id":
+      return createDeleted(entry, before);
     case "format":
       return { ...entry, format: 2 };
     case "unknown_field":
@@ -83,6 +94,22 @@ const damageEntry = (entry: Entry, before: Entry | undefined, kind: Damage): Ent
       return { ...entry, changes };
     }
   }
+};
+
+const createDeleted = (entry: Entry, before: Entry | undefined): Entry => {
+  const [objectId] = (before?.changes ?? []).flatMap(({ kind }) =>
+    kind.case === "deleted" ? [kind.value.object.id] : [],
+  );
+
+  const changes = entry.changes.map((change): StoredChange => {
+    const { kind } = change;
+
+    return kind.case === "created" && objectId !== undefined
+      ? { kind: { case: "created", value: { ...kind.value, objectId } } }
+      : change;
+  });
+
+  return { ...entry, changes };
 };
 
 const damageChange = ({ kind }: StoredChange, damaged: ChangeDamage): StoredChange | null => {
@@ -213,6 +240,7 @@ const damageDeleted = (
   damaged: ChangeDamage,
 ): StoredChange | null => {
   const [first, ...rest] = object.fields;
+  const last = object.fields.at(-1);
 
   if (damaged === "deleted_type") {
     const other = { ...object, type: object.type === "t" ? "T" : "t" };
@@ -224,11 +252,21 @@ const damageDeleted = (
     kind: { case: "deleted", value: { object: { ...object, fields } } },
   });
 
-  if (!first) {
+  if (!first || !last) {
     return null;
   }
 
   switch (damaged) {
+    case "last_field_renamed":
+      return withFields(object.fields.with(-1, { ...last, name: `${last.name}~` }));
+    case "last_field_added":
+      return withFields([...object.fields, { ...last, name: `${last.name}~` }]);
+    case "last_field_content": {
+      const other = otherContent(last.value);
+
+      return other && withFields(object.fields.with(-1, { ...last, value: other }));
+    }
+
     case "deleted_value":
       return withFields([{ ...first, value: otherValue(first.value) }, ...rest]);
     case "deleted_content": {

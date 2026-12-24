@@ -1,17 +1,18 @@
-import { placeCases } from "./fixed-places.ts";
+import { eachInputDuring, placeCases } from "./fixed-places.ts";
 import { repeatedWrites } from "./generate.ts";
 import { objectSize } from "./document.ts";
 import { idLimit, maxCount, maxItems, maxSize } from "./messages.ts";
 import type { Change, Field, Proposal, Value } from "./messages.ts";
 import { aboveCounts } from "./raw.ts";
 import { badTurns } from "./run.ts";
-import type { Op } from "./run.ts";
+import type { InputOp, Op } from "./run.ts";
+import type { CopyName } from "./core.ts";
 import { nothing, valueOf } from "./values.ts";
 
 const id = "o";
 const field: Field = { name: "x", value: valueOf({ case: "text", value: "v".repeat(2000) }) };
 
-const decide = (number: number, changes: ReadonlyArray<Change>): Op => ({
+const decide = (number: number, changes: ReadonlyArray<Change>): InputOp => ({
   tag: "decide",
   proposals: [
     {
@@ -30,12 +31,12 @@ const missing: Change = {
   kind: { case: "setField", value: { objectId: "missing", field: { name: "x", value: nothing } } },
 };
 
-const stored: Op = { tag: "stored", headOff: 0 };
+const stored: InputOp = { tag: "stored", headOff: 0 };
 
 const reloaded: Op = { tag: "restart", landed: false, chunk: 0 };
 
 const wholeObject = (objectId: string, size: number): Change => {
-  const names = ["a", "b", "c", "d"];
+  const names = ["a", "b", "c", "名"];
   const empty = names.map((name) => ({ name, value: nothing }));
   const left = size - objectSize({ id: objectId, type: "t", fields: empty });
   const share = Math.floor(left / names.length);
@@ -212,7 +213,14 @@ const digests = (): ReadonlyArray<Op> => {
   return [group([first]), stored, group([...again, first])];
 };
 
+const refusedOf = (clientId: string): Proposal => ({
+  author: { id: "ann" },
+  oldestOpenEdit: 1,
+  edit: { clientId, number: 1, digest: new Uint8Array(32).fill(1), changes: [] },
+});
+
 const manyNumbers: ReadonlyArray<Op> = [
+  group([refusedOf("B")]),
   ...numbers(0, 9).map((at) =>
     group(numbers(1 + at * groupLimit, groupLimit).map((number) => proposal(number, []))),
   ),
@@ -283,6 +291,21 @@ const manyFields = (): ReadonlyArray<Op> => {
   ];
 };
 
+const manyObjects = (): ReadonlyArray<Op> => {
+  const ids = numbers(1, 1200).map((at) => `o${at}`);
+
+  const creates = ids.map((objectId): Change => ({
+    kind: { case: "create", value: { objectId, type: "t", fields: [] } },
+  }));
+
+  return [
+    group([proposal(1, creates)]),
+    stored,
+    reloaded,
+    { tag: "preview", proposals: ids.map((each, at) => proposal(at + 2, [remove(each)])) },
+  ];
+};
+
 const shortNames = numbers(0, 128).map((code) => String.fromCodePoint(code));
 
 const manyItems = (value: Value): ReadonlyArray<Op> => {
@@ -335,6 +358,86 @@ const removeAll: Op = {
   ),
 };
 
+const interrupt = (copy: CopyName, by: InputOp): Op => ({ tag: "interrupt", copy, by });
+
+const previewOf = (...proposals: ReadonlyArray<Proposal>): InputOp => ({
+  tag: "preview",
+  proposals,
+});
+
+const largeIds = [1, 2, 3, 4, 5].map((at) => [1, 2, 3, 4].map((part) => `${at}${part}`));
+
+const readingsInterrupted: ReadonlyArray<Op> = [
+  ...eachInputDuring("confirmed", 6),
+  ...eachInputDuring("shown", 10),
+  ...eachInputDuring("decided", 14),
+  previewOf(
+    ...largeIds.map((ids, at) =>
+      proposal(
+        20 + at,
+        ids.map((one) => largeObject(`p${one}`)),
+      ),
+    ),
+  ),
+  { tag: "read", copy: "shown", turn: "after_a_wrong_page" },
+  { tag: "read", copy: "shown", turn: "page_again" },
+  interrupt("shown", previewOf(...largeIds.map((ids, at) => proposal(20 + at, ids.map(remove))))),
+];
+
+const newField = "a name that counts";
+const newWideField = "名 counts in bytes";
+
+const fillObject = (): ReadonlyArray<Op> => {
+  const text = 100;
+  const sizeWith = (fields: ReadonlyArray<Field>): number => objectSize({ id, type: "t", fields });
+  const sizeOf = (name: string): number => sizeWith([{ name, value: nothing }]) - sizeWith([]);
+  const size = sizeOf(newField) + text;
+  const wideText = size - sizeOf(newWideField);
+
+  return [
+    decide(1, [wholeObject(id, canvasObject - size)]),
+    stored,
+    decide(2, [set(id, newField, text + 1)]),
+    decide(3, [set(id, newWideField, wideText + 1)]),
+    decide(4, [set(id, newWideField, wideText)]),
+    stored,
+    reloaded,
+  ];
+};
+
+const groupsOf = (proposals: ReadonlyArray<Proposal>): ReadonlyArray<Op> =>
+  Array.from({ length: Math.ceil(proposals.length / groupLimit) }, (_, at) =>
+    group(proposals.slice(at * groupLimit, (at + 1) * groupLimit)),
+  );
+
+const nearlyFullPage: ReadonlyArray<Op> = [
+  ...numbers(1, 5).flatMap((number) => [
+    decide(
+      number,
+      [1, 2, 3].map((at) => wholeObject(`${number}${at}`, canvasObject)),
+    ),
+    stored,
+  ]),
+  decide(6, [wholeObject("filler", 40_000)]),
+  stored,
+];
+
+const deletedOverPages: ReadonlyArray<Op> = [
+  decide(
+    7,
+    numbers(1000, 400).flatMap((at): ReadonlyArray<Change> => {
+      const objectId = longText(`${at}`);
+
+      return [
+        { kind: { case: "create", value: { objectId, type: "t", fields: [] } } },
+        remove(objectId),
+      ];
+    }),
+  ),
+  stored,
+  ...nearlyFullPage,
+];
+
 /** Sequences that the generator could miss. They are large, so they run last. */
 export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...placeCases,
@@ -371,6 +474,7 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "one client with more settled numbers than a group has edits": manyNumbers,
   "as many changes as an edit can have": manyChanges(),
   "as many fields as an object can have": manyFields(),
+  "more than 1,000 objects, and a preview of more than 1,000 edits": manyObjects(),
   "as many items as an entry can have": [...manyItems(nothing), stored, reloaded],
   "as many items as an edit can have, too large": manyItems(valueOf({ case: "text", value: "a" })),
   "as many items as an input can have": manyTogether(),
@@ -381,7 +485,11 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "a view that no core can give in one page": [
     ...manyPages,
     ...badTurns.map((turn): Op => ({ tag: "read", copy: "confirmed", turn })),
+    ...readingsInterrupted,
   ],
+  "deleted ids on two pages": deletedOverPages,
+  "more than 1,000 clients": groupsOf(numbers(1, 1280).map((at) => refusedOf(longText(`c${at}`)))),
+  "a new field that fills an object, and one that is 1 above": fillObject(),
   "a number below one already settled, for an object that is missing": [
     decide(2, [create]),
     stored,
