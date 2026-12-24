@@ -12,7 +12,7 @@ export type Promised = {
 
 const shipped = [
   /^blood\/(?!schema-check\/)(?:.+\/)?(?!(?:package|workspace)\.blood$)[^/]+\.blood$/u,
-  /^packages\/[^/]+\/src\//u,
+  /^packages\/[^/]+\/(?:gen|src)\//u,
   /^proto\/(?:gen|ts)\//u,
 ];
 
@@ -387,6 +387,22 @@ export const promises: Array<Promised> = [
     ],
   },
   {
+    id: "the-core-keeps-its-messages",
+    promise: "No release and no other package gets the messages between the core and its host",
+    alsoIn: [
+      "packages/client/tsconfig.json",
+      "packages/core/package.json",
+      "tools/schema/src/protocol.ts",
+    ],
+    breaks: [
+      "a-path-alias-reaches-the-codec",
+      "the-core-gives-out-its-codecs",
+      "the-limits-import-anything",
+      "the-packed-core-has-one-more-entry",
+    ],
+    planned: [],
+  },
+  {
     id: "messages-are-checked",
     promise: "A damaged or oversized message is refused",
     alsoIn: ["lab/server.ts"],
@@ -405,7 +421,7 @@ export const promises: Array<Promised> = [
   },
   {
     id: "a-frozen-protocol-stays",
-    promise: "A protocol that is frozen never changes",
+    promise: "A frozen protocol changes only in comments and white space",
     alsoIn: ["tools/schema/src/frozen.ts"],
     breaks: ["a-frozen-protocol-changes"],
     planned: [],

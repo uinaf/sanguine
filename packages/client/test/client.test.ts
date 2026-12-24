@@ -544,7 +544,7 @@ test("a message changes nothing when its connection drops while it is unpacked",
   expect(shows()).toEqual({ card: { x: 64 } });
 });
 
-test("a compressed message that is broken starts again from the first entry", async () => {
+test("a compressed message that is broken closes the connection", async () => {
   const { client, problems, server, shows } = await liveTab();
 
   server.tell({ case: "compressed", value: { size: 9, deflate: new Uint8Array([255, 255]) } });
@@ -554,7 +554,7 @@ test("a compressed message that is broken starts again from the first entry", as
   expect(shows()).toEqual({ card: { x: 64 } });
 });
 
-test("a message that is too large starts again from the first entry", async () => {
+test("a message that is too large closes the connection", async () => {
   const { client, problems, server, shows } = await liveTab();
 
   server.tellBytes(new Uint8Array(maxBytes.serverMessage + 1));
