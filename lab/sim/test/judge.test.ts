@@ -698,6 +698,7 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
       now.sends(1);
       now.asks(2, "move", 2);
       now.sends(2);
+      now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
       now.stores(entryOf(1, "create", {}, 2));
       now.gives();
       now.answers(2, refusedFor(RefusalReason.objectMissing));
