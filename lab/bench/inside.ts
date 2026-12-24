@@ -7,6 +7,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { number, object, parse } from "valibot";
 
 import { watchCores } from "./allocations.ts";
+import { readLoad, settleMemory } from "./load.ts";
 import { type Inside, Order } from "./orders.ts";
 
 const cores = watchCores();
@@ -49,17 +50,27 @@ mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.UTC(
 
 syncBuiltinESMExports();
 
-const look = (): Inside => ({
-  ...cores.look(),
-  rows: [...open].reduce((sum, database) => sum + rowsIn(database), rowsOfClosed),
-});
+function look(): Inside {
+  const load = readLoad(cores.memoryKiB());
+
+  return {
+    ...cores.look(),
+    rows: [...open].reduce((sum, database) => sum + rowsIn(database), rowsOfClosed),
+    load,
+  };
+}
 
 process.on("message", (message) => {
-  const { passMs } = parse(Order, message);
+  const { passMs, collect } = parse(Order, message);
 
   const work = async () => {
     mock.timers.tick(passMs);
     await nextTurn();
+
+    if (collect) {
+      settleMemory();
+    }
+
     process.send?.(look());
   };
 

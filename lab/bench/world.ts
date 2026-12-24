@@ -9,7 +9,8 @@ import { array, instance, object, parse } from "valibot";
 
 import { type CoreWork, watchCores } from "./allocations.ts";
 import { apply, type Canvas, compare, type Difference, fromObjects } from "./canvas.ts";
-import type { Inside } from "./orders.ts";
+import { readLoad, settleMemory } from "./load.ts";
+import type { Inside, Load } from "./orders.ts";
 import { newServer } from "./server.ts";
 import { countSyncs } from "./syncs.ts";
 import { newTabs, type Tab, type Traffic } from "./tabs.ts";
@@ -33,6 +34,8 @@ export type World = {
 export type Watched = {
   readonly world: World;
   readonly look: () => Promise<Work>;
+  /** Gives the garbage of both processes back. Then it says what each used so far. */
+  readonly settle: () => Promise<{ server: Load; tabs: Load }>;
   readonly checkTabs: () => Difference | undefined;
   /** Stops the server and reads its file. */
   readonly checkFile: () => Promise<Difference | undefined>;
@@ -132,6 +135,13 @@ export async function openWorld(): Promise<Watched> {
       syncs: syncs.read(),
       tabs: tabCores.look(),
     }),
+    settle: async () => {
+      const { load } = await server.settle();
+
+      settleMemory();
+
+      return { server: load, tabs: readLoad(tabCores.memoryKiB()) };
+    },
     checkTabs: () => {
       for (const { client } of tabs.all) {
         const { objects, open } = client.picture();

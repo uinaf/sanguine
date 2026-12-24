@@ -19,6 +19,8 @@ export type Server = {
   /** Asks it to stop, as a deploy does, and waits for its end. */
   readonly stop: () => Promise<void>;
   readonly pass: (ms: number) => Promise<Inside>;
+  /** Gives garbage back, and then looks. */
+  readonly settle: () => Promise<Inside>;
   /** What all its processes did until now. */
   readonly look: () => Promise<Inside>;
   readonly kill: () => void;
@@ -42,7 +44,12 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
   const port = await freePort();
   const last = join(folder, "last.json");
   let child: ChildProcess | undefined;
-  let before: Inside = { allocations: 0, peakKiB: 0, rows: 0 };
+
+  let before: Inside = {
+    ...{ allocations: 0, peakKiB: 0, rows: 0 },
+    load: { cpuMs: 0, keptKiB: 0, peakKiB: 0 },
+  };
+
   let problems = "";
   let ended = new AbortController();
 
@@ -50,6 +57,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
     allocations: before.allocations + now.allocations,
     peakKiB: now.peakKiB,
     rows: before.rows + now.rows,
+    load: { ...now.load, cpuMs: before.load.cpuMs + now.load.cpuMs },
   });
 
   function requireQuiet(): void {
@@ -63,7 +71,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
     ended.signal.throwIfAborted();
   }
 
-  async function pass(ms: number): Promise<Inside> {
+  async function pass(passMs: number, collect = false): Promise<Inside> {
     if (child === undefined) {
       return before;
     }
@@ -72,7 +80,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
 
     const answer = once(child, "message", { signal: ended.signal });
 
-    child.send({ passMs: ms });
+    child.send({ passMs, collect });
 
     const [now] = parse(looseTuple([Inside]), await answer);
 
@@ -80,7 +88,9 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
   }
 
   return {
-    ...{ port, pass },
+    port,
+    pass: (ms) => pass(ms),
+    settle: () => pass(0, true),
     look: () => pass(0),
     start: async () => {
       const next = spawn(
