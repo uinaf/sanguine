@@ -8,7 +8,7 @@ Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at ad3
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -175,7 +175,7 @@ async function listUnreviewed(base: string, commit: string, head: string): Promi
+@@ -183,7 +183,7 @@ async function listUnreviewed(base: string, commit: string, head: string): Promi
    const [tree = "", ...conflicts] = await mergeAgain(commit, main);
    const changed = await git("diff", "--name-only", "--no-renames", "-z", tree, head);
  
