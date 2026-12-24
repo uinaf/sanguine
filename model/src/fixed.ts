@@ -422,19 +422,6 @@ const nearlyFullPage: ReadonlyArray<Op> = [
   stored,
 ];
 
-const pageSizes: ReadonlyArray<Op> = [
-  ...groupsOf(numbers(1, 7168).map((at) => refusedOf(longText(`c${at}`)))),
-  group(
-    [3, 3, 3, 3, 1].map((count, at) =>
-      proposal(
-        at + 1,
-        numbers(1, count).map((each) => wholeObject(`${at}${each}`, canvasObject)),
-      ),
-    ),
-  ),
-  stored,
-];
-
 const deletedOverPages: ReadonlyArray<Op> = [
   decide(
     7,
@@ -450,8 +437,6 @@ const deletedOverPages: ReadonlyArray<Op> = [
   stored,
   ...nearlyFullPage,
 ];
-
-export const slowestCase = "clients that do not fit on the page of the last object";
 
 /** Sequences that the generator could miss. They are large, so they run last. */
 export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
@@ -503,7 +488,7 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     ...readingsInterrupted,
   ],
   "deleted ids on two pages": deletedOverPages,
-  [slowestCase]: pageSizes,
+  "more than 1,000 clients": groupsOf(numbers(1, 1280).map((at) => refusedOf(longText(`c${at}`)))),
   "a new field that fills an object, and one that is 1 above": fillObject(),
   "a number below one already settled, for an object that is missing": [
     decide(2, [create]),

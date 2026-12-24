@@ -29,13 +29,9 @@ test("several threads give the first failure of the plan, and the same short seq
   expect(parallel.passed).toEqual(passed);
 });
 
-test.for([
-  ["the sequences behind it", false],
-  ["the case that starts first", true],
-] as const)("a failure does not wait for %s", async ([, fixed]) => {
+test("a failure does not wait for the sequences behind it", async () => {
   const broken = join(import.meta.dirname, "broken-core.ts");
-  const wrong = "hangs_behind_seed_one";
-  const { found, passed } = await checkParallel(broken, wrong, { ...plan, fixed }, 3);
+  const { found, passed } = await checkParallel(broken, "hangs_behind_seed_one", plan, 3);
 
   expect(found?.source).toEqual({ tag: "seed", seed: 1 });
   expect(passed.seeds).toBe(0);

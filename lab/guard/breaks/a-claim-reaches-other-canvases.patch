@@ -1,0 +1,28 @@
+Break: A claim raises the fence of every canvas
+Promise: every-edit-ends
+Rule: O1
+Test: packages/journal/test/sqlite.test.ts > two canvases in one store never touch each other
+Expected: assertion 1, "head": 2, "tag": "stored",
+Got: "fence": 2, "tag": "fenced",
+
+diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -91,6 +91,8 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+     RETURNING history, fence, head, batch
+   `);
+ 
++  const others = database.prepare("UPDATE canvas SET fence = fence + 1 WHERE id <> ?");
++
+   const insert = database.prepare("INSERT INTO entry (canvas, position, entry) VALUES (?, ?, ?)");
+   const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
+ 
+@@ -190,6 +192,8 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+ 
+   return {
+     claim: async (canvas): Promise<Claim> => {
++      others.run(canvas);
++
+       const { history, fence, head } = parse(Canvas, claim.get(canvas, newHistory()));
+ 
+       return { history, fence, head };

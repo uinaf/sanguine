@@ -7,6 +7,7 @@ import type { Found, Result, Source } from "./check.ts";
 import { checkParallel } from "./check-parallel.ts";
 import { notReachable } from "./coverage.ts";
 import { fixedCases } from "./fixed.ts";
+import { wideCases } from "./fixed-wide.ts";
 import { loadCore } from "./load.ts";
 import { printFailure, printOps } from "./print.ts";
 
@@ -18,6 +19,7 @@ const usage = `node model/src/main.ts --core <file> [options]
   --sequences <n>    generated sequences, one seed each, 300 when not given
   --steps <n>        steps in each sequence, 60 when not given
   --jobs <n>         sequences at the same time, one for each processor when not given
+  --wide             also run the cases that take minutes, as the daily run does
   --partial          do not fail when a case never occurred
 
 It exits with 0 for good, 1 for a difference or a case that never occurred,
@@ -42,6 +44,7 @@ const readOptions = () => {
       sequences: { type: "string", default: "300" },
       steps: { type: "string", default: "60" },
       jobs: { type: "string", default: String(availableParallelism()) },
+      wide: { type: "boolean", default: false },
       partial: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
@@ -55,6 +58,7 @@ const readOptions = () => {
       sequences: wholeNumber(values.sequences, "sequences"),
       steps: wholeNumber(values.steps, "steps"),
       fixed: true,
+      wide: values.wide,
     },
   };
 };
@@ -74,7 +78,7 @@ const replayOf = (source: Source, { core, wrong, plan }: Options & { core: strin
     ...(wrong === undefined ? [] : [`--wrong ${quoted(wrong)}`]),
     ...(source.tag === "seed"
       ? [`--seed ${source.seed} --sequences 1 --steps ${plan.steps}`]
-      : ["--sequences 0"]),
+      : [source.tag === "wide" ? "--sequences 0 --wide" : "--sequences 0"]),
     "--partial",
   ].join(" ");
 
@@ -156,7 +160,7 @@ const main = async (): Promise<number> => {
 
   const { inputs, edits, changes } = coverage;
   const from = plan.sequences === 0 ? "" : `, from seed ${plan.seed}`;
-  const allFixed = Object.keys(fixedCases).length;
+  const allFixed = Object.keys({ ...fixedCases, ...(plan.wide && wideCases) }).length;
   print(`\n${passed.seeds} of ${plan.sequences} sequences passed${from}.`);
   print(`${passed.fixed} of ${allFixed} fixed cases passed.`);
   print(`${inputs} inputs, ${edits} edits, ${changes} changes in ${seconds} s. No difference.`);

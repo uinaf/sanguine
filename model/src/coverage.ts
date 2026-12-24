@@ -17,7 +17,7 @@ import type { Copy } from "./model.ts";
 import { badTurns, strangeInputs } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
 import { hasUnknownKind } from "./unknown.ts";
-import { byBytes, same } from "./values.ts";
+import { byBytes, same, textSize } from "./values.ts";
 
 type Name<T> = Exclude<Extract<keyof T, string>, "unspecified">;
 
@@ -562,8 +562,13 @@ export class Coverage implements Watcher {
       for (const { kind } of decided.entry.changes) {
         if (kind.case === "fieldSet") {
           const { objectId, field } = kind.value;
-          const names = [...(copy.document.objects.get(objectId)?.fields.keys() ?? [])];
-          this.#saw("set a field after the first 64", names.indexOf(field.name) >= 64);
+          const { fields } = copy.document.objects.get(objectId) ?? {};
+          const isBefore = (name: string): boolean => byBytes(name, field.name) < 0;
+
+          const isLate =
+            fields?.has(field.name) && [...fields.keys()].filter(isBefore).length >= 64;
+
+          this.#saw("set a field after the first 64", isLate);
         }
       }
 
@@ -665,7 +670,7 @@ export class Coverage implements Watcher {
     this.#saw(`value ${kind.case}`);
     this.#saw("empty text", kind.case === "text" && kind.value === "");
     this.#saw("empty data", kind.case === "data" && kind.value.length === 0);
-    this.#saw("text at the limit", kind.case === "text" && kind.value.length === valueLimit);
+    this.#saw("text at the limit", kind.case === "text" && textSize(kind.value) === valueLimit);
     this.#saw("data at the limit", kind.case === "data" && kind.value.length === valueLimit);
   }
 }

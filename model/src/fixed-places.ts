@@ -1,5 +1,5 @@
 import { damages, lateDamages, strangeField } from "./damage.ts";
-import { valueLimit } from "./messages.ts";
+import { lastNumber, valueLimit } from "./messages.ts";
 import type { Change, Field, Proposal } from "./messages.ts";
 import { badTurns } from "./run.ts";
 import type { InputOp, Op, StrangeInput } from "./run.ts";
@@ -220,6 +220,11 @@ export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "a deleted id that is created again": comesBack,
   "changes of fields after the first 64": lateFields,
   "text and bytes as long as a value can be": longValues,
+  "a log that ends with the largest number": [
+    { tag: "log", first: lastNumber - 4, count: 2 },
+    { tag: "log", first: lastNumber - 2, count: 3 },
+    { tag: "restart", landed: false, chunk: 0 },
+  ],
   "each input between two pages": [
     decide([
       proposal(
