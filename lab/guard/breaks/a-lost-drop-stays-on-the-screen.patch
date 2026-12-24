@@ -7,7 +7,7 @@ Got: "card": "330 180", "question": "", "status": "Not saved yet. Do not close t
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -210,7 +210,6 @@ async function attempt(it: Try, changes: ReadonlyArray<Change>): Promise<void> {
+@@ -213,7 +213,6 @@ async function attempt(it: Try, changes: ReadonlyArray<Change>): Promise<void> {
      it.state = await client.change(changes);
    } catch (error) {
      console.error(error);

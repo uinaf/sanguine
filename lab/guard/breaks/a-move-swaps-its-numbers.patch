@@ -7,7 +7,7 @@ Got: "card": "280 280",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -225,7 +225,7 @@ async function dropAt(place: Place): Promise<Drop> {
+@@ -228,7 +228,7 @@ async function dropAt(place: Place): Promise<Drop> {
    const drop: Drop = { place, state: "keeping" };
  
    drops.push(drop);

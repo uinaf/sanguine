@@ -7,7 +7,7 @@ Got: "card": "280 180", "question": "Nobody knows if a move to 290 180 was saved
 
 --- a/lab/page/device.ts
 +++ b/lab/page/device.ts
-@@ -122,7 +122,7 @@ async function namesOf(store: IDBDatabase): Promise<Array<string>> {
+@@ -124,7 +124,7 @@ async function namesOf(store: IDBDatabase): Promise<Array<string>> {
  async function claimName(store: IDBDatabase): Promise<string> {
    const last = sessionStorage.getItem("tab");
  

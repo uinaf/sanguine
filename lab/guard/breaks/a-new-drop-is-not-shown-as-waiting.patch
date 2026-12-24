@@ -7,7 +7,7 @@ Got: "status": "Nothing to save",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -99,7 +99,7 @@ const wordOf = ({ state }: Try): Word =>
+@@ -104,7 +104,7 @@ const wordOf = ({ state }: Try): Word =>
  const isWaiting = (each: Try): boolean => ["keeping", "open", "sent"].includes(wordOf(each));
  
  function describe({ connection, open }: Picture): string {

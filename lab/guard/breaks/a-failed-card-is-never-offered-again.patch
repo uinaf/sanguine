@@ -7,7 +7,7 @@ Got: "status": "Nothing to save",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -187,7 +187,7 @@ function draw(): void {
+@@ -190,7 +190,7 @@ function draw(): void {
      creation = undefined;
    }
  

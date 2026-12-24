@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import type { Entry } from "@sanguine.build/proto/v1";
-import { array, instance, number, object, parse } from "valibot";
+import { array, instance, number, object, parse, string } from "valibot";
 import { vi } from "vite-plus/test";
 
 import { readEntries } from "../../packages/core/test/words.ts";
@@ -102,6 +102,22 @@ export function storedIn(lab: Lab): Array<Entry> {
     );
 
     return readEntries(rows.map(({ entry }) => entry));
+  } finally {
+    database.close();
+  }
+}
+
+/** The client ids that the server gave out. */
+export function clientsIn(lab: Lab): Array<string> {
+  const database = new DatabaseSync(fileOf(lab), { readOnly: true });
+
+  try {
+    const rows = parse(
+      array(object({ id: string() })),
+      database.prepare("SELECT id FROM client").all(),
+    );
+
+    return rows.map(({ id }) => id);
   } finally {
     database.close();
   }

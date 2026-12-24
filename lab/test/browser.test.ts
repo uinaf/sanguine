@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterEach, expect, test } from "vite-plus/test";
 
-import { cleanUp, lockFile, loseFile, storedIn } from "./lab.ts";
+import { cleanUp, clientsIn, lockFile, loseFile, storedIn } from "./lab.ts";
 import { evidence, placesIn, withPeople } from "./people.ts";
 
 afterEach(cleanUp);
@@ -109,7 +109,7 @@ test(
 );
 
 test("a drop that the device cannot keep goes back", { timeout: limitMs }, ({ task }) =>
-  withPeople(task.name, async ({ opensTab }) => {
+  withPeople(task.name, async ({ lab, opensTab }) => {
     const ann = await opensTab("ann");
 
     await ann.sees({ card: "80 80", status: "Nothing to save" });
@@ -122,6 +122,7 @@ test("a drop that the device cannot keep goes back", { timeout: limitMs }, ({ ta
     await ann.sees({ card: "280 180", status: "Nothing to save" });
     await ann.drags(10, 20);
     await ann.sees({ card: "290 200", status: "Saved" });
+    expect(clientsIn(lab).length, "client ids after a reload").toBe(1);
   }),
 );
 
@@ -155,6 +156,7 @@ test("a copied tab never uses a number again", { timeout: limitMs }, ({ task }) 
     const bob = await first.opensLab();
 
     await bob.sees({ card: "80 80", status: "Nothing to save" });
+    expect(clientsIn(lab).length, "client ids of two open tabs").toBe(2);
     await ann.drags(200, 100);
     await ann.sees({ card: "280 180", status: "Saved" });
     await bob.sees({ card: "280 180" });
@@ -186,7 +188,7 @@ test(
   { timeout: limitMs },
   ({ task }) =>
     withPeople(task.name, async ({ lab, opensTab }) => {
-      const question = "Nobody knows if a move to 280 180 was saved";
+      const question = "A move to 280 180 was not saved";
       const ann = await opensTab("ann");
 
       await ann.sees({ card: "80 80", status: "Nothing to save" });

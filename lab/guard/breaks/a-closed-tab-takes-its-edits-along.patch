@@ -7,7 +7,7 @@ Got: "card": "80 80",
 
 --- a/lab/page/device.ts
 +++ b/lab/page/device.ts
-@@ -126,7 +126,7 @@ async function claimName(store: IDBDatabase): Promise<string> {
+@@ -128,7 +128,7 @@ async function claimName(store: IDBDatabase): Promise<string> {
      return last;
    }
  

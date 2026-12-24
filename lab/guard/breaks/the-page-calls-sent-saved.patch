@@ -2,17 +2,20 @@ Break: The page says "Saved" once a move is sent
 Promise: saved-stays-saved
 Rule: R2
 Test: lab/test/browser.test.ts > a tab says saved only when the file has the move
-Expected: assertion 1, "file": "80 80", "server": "said saved",
-Got: "file": "nowhere", "server": "said nothing",
+Expected: assertion 1, the-page-calls-sent-saved
+Got: not the-page-calls-sent-saved
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -83,7 +83,7 @@ const words: Record<Word, string> = {
-   unknown: "Nobody knows if this is saved",
-   keeping: "Not saved yet. Do not close this tab",
-   open: "Not saved yet",
--  sent: "Saving",
-+  sent: "Saved",
-   moving: "Moving",
-   saved: "Saved",
- };
+@@ -111,7 +111,10 @@ function describe({ connection, open }: Picture): string {
+   }
+ 
+   const worst = worstFirst.find((word) => now.has(word));
+-  const text = worst === undefined ? "Nothing to save" : words[worst];
++  const text =
++    worst === undefined
++      ? "Nothing to save"
++      : words[worst === "sent" && drops.length > 0 ? "saved" : worst];
+ 
+   return connection === "live" ? text : `${worst === "sent" ? words.open : text}. No connection`;
+ }
