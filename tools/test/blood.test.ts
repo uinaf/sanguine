@@ -1,7 +1,11 @@
-import { execFileSync } from "node:child_process";
+import { type ChildProcessByStdio, execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 
 import { bigint, function_ as callable, parse } from "valibot";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
@@ -78,4 +82,100 @@ test.each([
       encoding: "utf8",
     }).trim(),
   ).toBe(expected);
+});
+
+test("a build gives the same file in another folder and after another history", async () => {
+  const build = async (folder: string): Promise<string> => {
+    execFileSync(
+      process.execPath,
+      [
+        ...[pinned, "blood", "build", "schemacheck.root"],
+        ...["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "-o", "out.wasm"],
+      ],
+      { cwd: folder },
+    );
+
+    return createHash("sha256")
+      .update(await readFile(join(folder, "out.wasm")))
+      .digest("hex");
+  };
+
+  const sources = join(import.meta.dirname, "../../blood");
+  const [fresh, used] = [join(root, "fresh"), join(root, "a longer path/used")];
+
+  await Promise.all(
+    [fresh, used].map((folder) =>
+      cp(sources, folder, {
+        recursive: true,
+        filter: (from) => !/[/\\](?:\.blood|dist|node_modules)$/u.test(from),
+      }),
+    ),
+  );
+
+  const workspace = await readFile(join(used, "workspace.blood"), "utf8");
+
+  await mkdir(join(used, "gone"));
+  await writeFile(
+    join(used, "gone/package.blood"),
+    'Package { name: "gone", entry: "gone.add" }\n',
+  );
+  await writeFile(
+    join(used, "gone/gone.blood"),
+    "namespace gone\n\npub fn add(left: i32, right: i32) -> i64 { left.to_i64() + right.to_i64() }\n",
+  );
+  await writeFile(
+    join(used, "workspace.blood"),
+    workspace.replace("members: [", 'members: ["gone", '),
+  );
+  execFileSync(process.execPath, [pinned, "blood", "check"], { cwd: used });
+  await rm(join(used, "gone"), { recursive: true });
+  await writeFile(join(used, "workspace.blood"), workspace);
+
+  const isSame = (await build(used)) === (await build(fresh));
+
+  expect(isSame ? "the same file" : "another file").toBe("the same file");
+}, 120_000);
+
+async function buildWith(script: string): Promise<ChildProcessByStdio<null, Readable, null>> {
+  await cp(join(pinned, ".."), join(root, "tools"), { recursive: true });
+
+  const folder = toolFolder(root, tools.blood);
+
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, "blood"), `#!/bin/sh\necho "$BLOOD_DB"\n${script}\n`, {
+    mode: 0o755,
+  });
+
+  return spawn(process.execPath, [join(root, "tools/pinned.ts"), "blood", "build", "swap.run"], {
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+}
+
+const waits = "exec sleep 60";
+const endsItself = 'trap "exit 1" INT TERM\nwhile :; do sleep 0.1; done';
+
+test.each([
+  ["SIGINT", waits],
+  ["SIGTERM", waits],
+  ["SIGINT", endsItself],
+] as const)(
+  "%s stops a build, and its store goes away: %j",
+  async (signal, script) => {
+    const child = await buildWith(script);
+    const ended = once(child, "exit");
+    const [text] = await once(child.stdout, "data");
+    const store = String(text).trim();
+
+    expect(existsSync(store)).toBe(true);
+    child.kill(signal);
+    expect(await ended).toEqual([null, signal]);
+    expect(existsSync(store)).toBe(false);
+  },
+  20_000,
+);
+
+test("a build that something else kills could not run", async () => {
+  const child = await buildWith("kill -KILL $$");
+
+  expect(await once(child, "exit")).toEqual([2, null]);
 });
