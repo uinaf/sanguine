@@ -1,10 +1,11 @@
-import { execFileSync, spawn } from "node:child_process";
+import { type ChildProcessByStdio, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 
 import { bigint, function_ as callable, parse } from "valibot";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
@@ -130,33 +131,51 @@ test("a build gives the same file in another folder and after another history", 
   await rm(join(used, "gone"), { recursive: true });
   await writeFile(join(used, "workspace.blood"), workspace);
 
-  expect(await build(used)).toBe(await build(fresh));
+  const isSame = (await build(used)) === (await build(fresh));
+
+  expect(isSame ? "the same file" : "another file").toBe("the same file");
 }, 120_000);
 
-test("a build that is stopped takes its store away", async () => {
+async function buildWith(script: string): Promise<ChildProcessByStdio<null, Readable, null>> {
   await cp(join(pinned, ".."), join(root, "tools"), { recursive: true });
 
   const folder = toolFolder(root, tools.blood);
 
   await mkdir(folder, { recursive: true });
-  await writeFile(join(folder, "blood"), '#!/bin/sh\necho "$BLOOD_DB"\nexec sleep 60\n', {
+  await writeFile(join(folder, "blood"), `#!/bin/sh\necho "$BLOOD_DB"\n${script}\n`, {
     mode: 0o755,
   });
 
-  const child = spawn(
-    process.execPath,
-    [join(root, "tools/pinned.ts"), "blood", "build", "swap.run"],
-    { stdio: ["ignore", "pipe", "inherit"] },
-  );
-
-  const store = await new Promise<string>((resolve) => {
-    child.stdout.once("data", (text) => {
-      resolve(String(text).trim());
-    });
+  return spawn(process.execPath, [join(root, "tools/pinned.ts"), "blood", "build", "swap.run"], {
+    stdio: ["ignore", "pipe", "ignore"],
   });
+}
 
-  expect(existsSync(store)).toBe(true);
-  child.kill("SIGINT");
-  await once(child, "exit");
-  expect(existsSync(store)).toBe(false);
-}, 20_000);
+const waits = "exec sleep 60";
+const endsItself = 'trap "exit 1" INT TERM\nwhile :; do sleep 0.1; done';
+
+test.each([
+  ["SIGINT", waits],
+  ["SIGTERM", waits],
+  ["SIGINT", endsItself],
+] as const)(
+  "%s stops a build, and its store goes away: %j",
+  async (signal, script) => {
+    const child = await buildWith(script);
+    const ended = once(child, "exit");
+    const [text] = await once(child.stdout, "data");
+    const store = String(text).trim();
+
+    expect(existsSync(store)).toBe(true);
+    child.kill(signal);
+    expect(await ended).toEqual([null, signal]);
+    expect(existsSync(store)).toBe(false);
+  },
+  20_000,
+);
+
+test("a build that something else kills could not run", async () => {
+  const child = await buildWith("kill -KILL $$");
+
+  expect(await once(child, "exit")).toEqual([2, null]);
+});

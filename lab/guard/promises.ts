@@ -327,9 +327,9 @@ export const promises: Array<Promised> = [
   },
   {
     id: "builds-are-new",
-    promise: "A build never holds the code from before an edit",
+    promise: "A build holds the code as it is now, and nothing from before an edit",
     alsoIn: ["tools/pinned.ts"],
-    breaks: ["a-build-is-warm"],
+    breaks: ["a-build-is-warm", "a-build-uses-the-old-store"],
     planned: [],
   },
 ];

@@ -1,0 +1,19 @@
+Break: Blood builds cold, but from the store of the checkout
+Promise: builds-are-new
+Rule: #28
+Test: tools/test/blood.test.ts > a build gives the same file in another folder and after another history
+Expected: assertion 1, the same file
+Got: another file
+
+diff --git a/tools/pinned.ts b/tools/pinned.ts
+--- a/tools/pinned.ts
++++ b/tools/pinned.ts
+@@ -57,7 +57,7 @@ async function runWithNewStore(
+   const store = await mkdtemp(join(tmpdir(), "sanguine-blood-store-"));
+ 
+   try {
+-    return await run(file, args, { ...env, BLOOD_QUERY_V2_COLD: "1", BLOOD_DB: store });
++    return await run(file, args, { ...env, BLOOD_QUERY_V2_COLD: "1" });
+   } finally {
+     await rm(store, { recursive: true, force: true });
+   }

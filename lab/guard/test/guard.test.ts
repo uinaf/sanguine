@@ -329,9 +329,14 @@ test("a shared file that a check changes is noticed", async () => {
   }
 });
 
-test("only the pack of Blood's own library may get a new link", async () => {
+test("only the packs of Blood's own library may get a new link", async () => {
   const folder = await mkdtemp(join(tmpdir(), "sanguine-pack-"));
-  const packs = ["toolchain/blood-1/std-store/k2-std/1/backing.pack", "node_modules/backing.pack"];
+  const library = "toolchain/blood-1/std-store/k2-std/1";
+
+  const packs = [
+    ...[`${library}/backing.pack`, `${library}/proofs/1/intern.pack`],
+    ...[`${library}/proofs/1/memo.pack`, `${library}/std.pack`, "node_modules/backing.pack"],
+  ];
 
   const wasChanged = await Promise.all(
     packs.map(async (path) => {
@@ -349,7 +354,7 @@ test("only the pack of Blood's own library may get a new link", async () => {
   );
 
   await rm(folder, { recursive: true, force: true });
-  expect(wasChanged).toEqual([false, true]);
+  expect(wasChanged).toEqual([false, false, false, true, true]);
 });
 
 test("a command that never ends is stopped with everything that it started", async () => {

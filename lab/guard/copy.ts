@@ -22,7 +22,9 @@ const limitMs = 180_000;
 
 /** Pinned to one commit. Without it, the parser of the lint must come from the network. */
 export const compilerSource = ".cache/blood-lint";
-const bloodLibrary = /\/toolchain\/blood-[^/]+\/std-store\/(?:[^/]+\/)*backing\.pack$/u;
+
+const bloodLibrary =
+  /\/toolchain\/blood-[^/]+\/std-store\/(?:[^/]+\/)*(?:backing|intern|memo)\.pack$/u;
 
 export type Base = {
   folder: string;

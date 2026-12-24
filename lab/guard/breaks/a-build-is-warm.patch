@@ -1,4 +1,4 @@
-Break: Blood builds from its store after an edit
+Break: Blood builds from the store of the checkout after an edit
 Promise: builds-are-new
 Rule: #20
 Test: tools/test/blood.test.ts > a rebuild after an edit never runs the old code
@@ -8,12 +8,12 @@ Got: 11n
 diff --git a/tools/pinned.ts b/tools/pinned.ts
 --- a/tools/pinned.ts
 +++ b/tools/pinned.ts
-@@ -41,7 +41,7 @@ await runMain(async () => {
-     env: {
-       ...process.env,
-       ...toolEnvironment(root),
--      ...(linksCode(args) ? { BLOOD_QUERY_V2_COLD: "1" } : null),
-+      ...(linksCode(args) ? { BLOOD_QUERY_V2_COLD: "0" } : null),
-     },
-   });
+@@ -57,7 +57,7 @@ async function runWithNewStore(
+   const store = await mkdtemp(join(tmpdir(), "sanguine-blood-store-"));
  
+   try {
+-    return await run(file, args, { ...env, BLOOD_QUERY_V2_COLD: "1", BLOOD_DB: store });
++    return await run(file, args, env);
+   } finally {
+     await rm(store, { recursive: true, force: true });
+   }
