@@ -2,8 +2,8 @@ Break: The comparison is clean although a thread had to be stopped after its las
 Promise: the-comparison-is-whole
 Rule: #22
 Test: model/test/check-parallel.test.ts > a thread that hangs after its last answer fails the run
-Expected: assertion 1, "thread 1 failed: it did not end within 200 ms. It still owed: a clean end"
-Got: "a clean run"
+Expected: assertion 1, thread 1 failed: it did not end within 200 ms. It still owed: a clean end
+Got: a clean run
 
 diff --git a/model/src/check-thread.ts b/model/src/check-thread.ts
 --- a/model/src/check-thread.ts

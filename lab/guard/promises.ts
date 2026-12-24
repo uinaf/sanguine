@@ -468,7 +468,7 @@ export const promises: Array<Promised> = [
   },
   {
     id: "the-comparison-is-whole",
-    promise: "A comparison is clean only when each thread answers everything and ends without an error",
+    promise: "A comparison is clean only when each thread answers everything and ends well",
     alsoIn: ["model/src/check-parallel.ts", "model/src/check-thread.ts"],
     breaks: [
       "a-late-error-counts-as-clean",
