@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { CouldNotRun } from "../../tools/exit.ts";
 import type { Break } from "./break.ts";
 import { type Check, type Copy, type Outcome, runCheck } from "./check.ts";
-import { type Base, fingerprint, withCopy } from "./copy.ts";
+import { type Base, compilerSource, fingerprint, withCopy } from "./copy.ts";
 import { onePath } from "./one-path.ts";
 import { mayBreak } from "./promises.ts";
 import { type Finished, run } from "./run.ts";
@@ -30,7 +30,7 @@ const builds = [
     task: "@sanguine.build/blood-lint#build",
     sources: "tools/blood-lint/parser/",
     output: "tools/blood-lint/dist",
-    stores: [".cache/blood", ".cache/blood-lint"],
+    stores: [".cache/blood"],
   },
 ];
 
@@ -85,6 +85,7 @@ export async function buildGood(base: Base): Promise<void> {
       );
     }
   });
+  await remove(base.tree, [compilerSource]);
 }
 
 async function apply(
