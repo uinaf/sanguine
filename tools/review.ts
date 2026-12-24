@@ -23,10 +23,12 @@ import { thisCheckout } from "./checkout.ts";
 import { CouldNotRun, exit, runMain } from "./exit.ts";
 import {
   type Entry,
+  findUnnamed,
   isAnswer,
   isGuarded,
   type Link,
   type Post,
+  readBreaks,
   readLinks,
   readReview,
 } from "./review-policy.ts";
@@ -152,6 +154,12 @@ async function listGuarded(base: string, commit: string): Promise<Array<string>>
   const changed = await git("diff", "--name-only", "--no-renames", "-z", `${base}...${commit}`);
 
   return changed.split("\0").filter((path) => path !== "" && isGuarded(path));
+}
+
+async function listDeleted(base: string, head: string): Promise<Array<string>> {
+  const args = ["diff", "--name-only", "--diff-filter=D", "--no-renames", "-z"];
+
+  return readBreaks((await git(...args, `${base}...${head}`)).split("\0"));
 }
 
 async function mergeAgain(commit: string, main: string): Promise<Array<string>> {
@@ -330,6 +338,15 @@ function describeNeed(paths: Array<string>, problem: string, url: string, head: 
   ].join("\n");
 }
 
+function describeUnnamed(names: Array<string>): string {
+  return [
+    `This pull request deletes or renames ${names.length} deliberate breaks, and its text does not name them:`,
+    ...names.map((name) => `  ${name}`),
+    "",
+    "Without a break, nobody sees when its check stops working. Name each one in the text and say why it may go, or put it back.",
+  ].join("\n");
+}
+
 async function review(): Promise<number> {
   const wanted = process.argv[2] ?? "";
 
@@ -369,6 +386,17 @@ async function review(): Promise<number> {
     console.log("No guarded file changed, so this needs no review from another model family");
 
     return exit.ok;
+  }
+
+  const deleted = await listDeleted(base, head);
+  const unnamed = findUnnamed(deleted, pull.body);
+
+  if (deleted.length > 0) {
+    console.log(`Deleted or renamed deliberate breaks: ${deleted.join(", ")}`);
+  }
+
+  if (unnamed.length > 0) {
+    return fail(describeUnnamed(unnamed));
   }
 
   const links = readLinks(pull.body, repository, pull.number);

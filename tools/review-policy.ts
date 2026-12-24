@@ -13,6 +13,8 @@ const guarded = [
   /^\.git(?:hub\/|ignore$|attributes$)/u,
 ];
 
+const breakFile = /^lab\/guard\/(?:breaks|controls)\/(?<name>[^/]+)\.patch$/u;
+
 const families = ["claude", "gpt", "gemini", "grok", "deepseek", "qwen", "kimi", "glm", "mistral"];
 const insiders = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
@@ -30,6 +32,16 @@ function readVisible(text: string): string {
 
 export function isGuarded(path: string): boolean {
   return guarded.some((pattern) => pattern.test(path));
+}
+
+export function readBreaks(paths: Array<string>): Array<string> {
+  return paths.flatMap((path) => breakFile.exec(path)?.groups?.["name"] ?? []);
+}
+
+export function findUnnamed(names: Array<string>, text: string): Array<string> {
+  const words = new Set(readVisible(text).match(/[\w-]+/gu));
+
+  return names.filter((name) => !words.has(name));
 }
 
 function readModel(text: string): string | undefined {

@@ -22,7 +22,7 @@ import { fingerprint, requireUntouched, stampOf, withCopy } from "../copy.ts";
 import {
   checkNames,
   describePromises,
-  findListProblems,
+  findBuilt,
   findTwins,
   readContract,
   takePart,
@@ -152,30 +152,16 @@ test("only a control may say what it expects, and it proves no promise", () => {
   expect(read({ Expect: "survived" }, "controls").tag).toBe("unreadable");
 });
 
-function whyNot(readings: Array<Reading>, breaks: Array<string>): Array<string> {
-  return findListProblems(readings, [{ id: "no-edit-twice", breaks }]).map((each) =>
-    each.tag === "read" ? "" : each.why,
-  );
-}
-
-test("the folder must hold exactly the breaks that the list names", async () => {
+test("a written break is no longer planned, and its name ends with .patch", async () => {
   const folder = join(await mkdtemp(join(tmpdir(), "sanguine-breaks-")), "breaks");
 
   try {
     await mkdir(folder);
-    expect(whyNot(await readFolder(folder), [])).toEqual([]);
-    expect(whyNot(await readFolder(folder), ["twice"])).toEqual([
-      expect.stringContaining("its file is missing"),
-    ]);
-
     await writeFile(join(folder, "twice.patch"), write());
-    expect(whyNot(await readFolder(folder), ["twice"])).toEqual([]);
-    expect(whyNot(await readFolder(folder), [])).toEqual([
-      expect.stringContaining("does not name it"),
+    expect(findBuilt(await readFolder(folder), ["another"])).toEqual([]);
+    expect(findBuilt(await readFolder(folder), ["another", "twice"])).toMatchObject([
+      { name: "twice", why: expect.stringContaining('still has it under "planned"') },
     ]);
-    expect(
-      findListProblems(await readFolder(folder), [{ id: "same-canvas", breaks: ["twice"] }]),
-    ).toMatchObject([{ why: expect.stringContaining('its Promise is "no-edit-twice"') }]);
 
     await writeFile(join(folder, "again.pach"), write());
     expect(await readFolder(folder)).toMatchObject([
@@ -492,10 +478,10 @@ test("a command that never ends is stopped with everything that it started", asy
   }
 });
 
-test("every promise has one id, and every break has one name and a real rule", () => {
+test("every promise has one id, and every planned break has one name and a real rule", () => {
   const ids = promises.map(({ id }) => id);
   const planned = promises.flatMap((each) => each.planned);
-  const names = [...promises.flatMap(({ breaks }) => breaks), ...planned.map(({ name }) => name)];
+  const names = planned.map(({ name }) => name);
 
   expect(ids).toEqual([...new Set(ids)]);
   expect(names).toEqual([...new Set(names)]);

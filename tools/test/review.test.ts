@@ -252,6 +252,50 @@ test("a guarded file that only moved away needs a review", async () => {
   expect(await check()).toMatchObject({ code: 1 });
 });
 
+function patch(name: string): Record<string, string> {
+  return { [`lab/guard/${name}.patch`]: `Break: ${name}\n` };
+}
+
+async function checkDeleted(text: string): Promise<object> {
+  describePull(`${text}\n\nReview: ${page}\n${claude}`);
+
+  const { code, output } = await check();
+  const list = /^Deleted or renamed deliberate breaks: (?<gone>.*)$/mu.exec(output);
+  const unnamed = [...output.matchAll(/^ {2}(\S+)$/gmu)].map(([, name]) => name);
+
+  return { code, gone: list?.groups?.["gone"], unnamed };
+}
+
+test("the text must name each deliberate break that is deleted or renamed", async () => {
+  await changeMain({
+    ...patch("breaks/no-order"),
+    ...patch("breaks/no-order-at-all"),
+    ...patch("controls/it-throws"),
+  });
+  git("merge", "main");
+  git("mv", "lab/guard/breaks/no-order.patch", "lab/guard/breaks/a-new-name.patch");
+  git("rm", "lab/guard/controls/it-throws.patch");
+  comment(say(await commit({})));
+
+  const gone = "no-order, it-throws";
+
+  expect(await checkDeleted("Faster")).toEqual({
+    code: 1,
+    gone,
+    unnamed: ["no-order", "it-throws"],
+  });
+  expect(await checkDeleted("Not no-order-at-all <!-- no-order --> `it-throws`")).toEqual({
+    code: 1,
+    gone,
+    unnamed: ["no-order"],
+  });
+  expect(await checkDeleted("`no-order` is now a-new-name, and no test sees it-throws.")).toEqual({
+    code: 0,
+    gone,
+    unnamed: [],
+  });
+});
+
 test("a review by another model family of the last guarded change counts", async () => {
   const seen = await commit({ "docs/rules.md": "- R1. One\n" });
 

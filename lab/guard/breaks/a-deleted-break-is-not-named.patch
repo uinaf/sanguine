@@ -1,0 +1,19 @@
+Break: A pull request can delete a break without a word
+Promise: nobody-reviews-alone
+Rule: #29
+Test: tools/test/review.test.ts > the text must name each deliberate break that is deleted or renamed
+Expected: assertion 1, "code": 1, "gone": "no-order, it-throws", "unnamed": [ "no-order", "it-throws", ],
+Got: "code": 0, "gone": "no-order, it-throws", "unnamed": [],
+
+diff --git a/tools/review.ts b/tools/review.ts
+--- a/tools/review.ts
++++ b/tools/review.ts
+@@ -389,7 +389,7 @@ async function review(): Promise<number> {
+   }
+ 
+   const deleted = await listDeleted(base, head);
+-  const unnamed = findUnnamed(deleted, pull.body);
++  const unnamed = findUnnamed([], pull.body);
+ 
+   if (deleted.length > 0) {
+     console.log(`Deleted or renamed deliberate breaks: ${deleted.join(", ")}`);

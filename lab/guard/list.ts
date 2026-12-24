@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { Break, Reading } from "./break.ts";
-import { promises, type Promised, theSample } from "./promises.ts";
+import { promises, theSample } from "./promises.ts";
 
 export type Contract = { rules: Set<string>; sections: Set<string>; spec: Set<string> };
 
@@ -54,41 +54,20 @@ export function checkNames(reading: Reading, contract: Contract): Reading {
       };
 }
 
-export function findListProblems(
-  readings: Array<Reading>,
-  listed: Array<Pick<Promised, "id" | "breaks">>,
-): Array<Reading> {
-  const wanted = listed.flatMap(({ id, breaks }) => breaks.map((name) => ({ id, name })));
+export function findBuilt(readings: Array<Reading>, planned: Array<string>): Array<Reading> {
+  return readings.flatMap((each): Array<Reading> => {
+    const name = each.tag === "read" ? each.planted.name : each.name;
 
-  const found = readings.map((each) =>
-    each.tag === "read"
-      ? { name: each.planted.name, promise: each.planted.promise }
-      : { name: each.name, promise: undefined },
-  );
-
-  return [
-    ...wanted.flatMap(({ id, name }) => {
-      const mine = found.find((each) => each.name === name);
-
-      if (mine === undefined) {
-        return [{ name, why: `promises.ts names it under "${id}", but its file is missing` }];
-      }
-
-      return mine.promise === undefined || mine.promise === id
-        ? []
-        : [
-            {
-              name,
-              why: `promises.ts names it under "${id}", but its Promise is "${mine.promise}"`,
-            },
-          ];
-    }),
-    ...found.flatMap(({ name }) =>
-      wanted.some((each) => each.name === name)
-        ? []
-        : [{ name, why: "promises.ts does not name it. Add it to the breaks of its promise" }],
-    ),
-  ].map((each) => ({ tag: "unreadable", ...each }));
+    return planned.includes(name)
+      ? [
+          {
+            tag: "unreadable",
+            name,
+            why: 'it is written, but promises.ts still has it under "planned". Take it out there',
+          },
+        ]
+      : [];
+  });
 }
 
 export function findTwins(readings: Array<Reading>): Array<Reading> {
@@ -152,6 +131,8 @@ export function describePromises(breaks: Array<Break>, contract: Contract): stri
   ].join("\n\n");
 }
 
-export function countNotBuilt(): number {
-  return promises.filter(({ breaks, planned }) => breaks.length === 0 || planned.length > 0).length;
+export function countNotBuilt(breaks: Array<Break>): number {
+  return promises.filter(
+    ({ id, planned }) => planned.length > 0 || !breaks.some(({ promise }) => promise === id),
+  ).length;
 }
