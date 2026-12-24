@@ -15,6 +15,7 @@ const subtract = (before: Work, after: Work): Counts => ({
   "bytes to the server": after.traffic.bytesToServer - before.traffic.bytesToServer,
   "messages to the tabs": after.traffic.messagesToTabs - before.traffic.messagesToTabs,
   "bytes to the tabs": after.traffic.bytesToTabs - before.traffic.bytesToTabs,
+  "writes to the devices": after.traffic.deviceWrites - before.traffic.deviceWrites,
   "disk syncs": after.syncs - before.syncs,
   "database rows written": after.server.rows - before.server.rows,
   "allocations in the server's core": after.server.allocations - before.server.allocations,

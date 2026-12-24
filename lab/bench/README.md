@@ -10,7 +10,7 @@ node lab/bench/main.ts accept "why it is right"    # take the new numbers
 node lab/bench/main.ts remove "STEP" "why"         # take out a step that is gone
 ```
 
-The comparison takes about 12 seconds on a Linux machine with 4 cores. A Mac needs longer, because there each disk sync waits for the disk itself. It needs a C compiler named `cc`.
+The comparison takes about 13 seconds on a Linux machine with 4 cores. A Mac needs longer, because there each disk sync waits for the disk itself. It needs a C compiler named `cc`.
 
 ## Accept a new number
 
@@ -32,14 +32,14 @@ The seed is 27. Each step is counted alone, and what comes before the first step
 - **The start** is checked: each workload says how many tabs and objects it stands on.
 - **The idle hour** is checked: the clocks of the tabs and of the server must both move by one hour.
 
-| Name      | What happens                                                                              |
-| --------- | ----------------------------------------------------------------------------------------- |
-| `open`    | The server starts, one person comes back to 200 objects, a new person opens them          |
-| `edit`    | Two tabs, 100 objects: create 50, move 100, write 50 texts, delete 20, change 40 at once  |
-| `batch`   | Four tabs, 400 objects: 8 and then 64 edits that share a batch, 10 edits that are refused |
-| `idle`    | Two tabs, 100 objects: nobody does anything for an hour.                                  |
-| `restart` | Two tabs, 100 objects: stop, start, come back, move one object                            |
-| `largest` | 10,000 objects: create them, move 10, a new person opens them, restart, refuse 10 edits   |
+| Name      | What happens                                                                                           |
+| --------- | ------------------------------------------------------------------------------------------------------ |
+| `open`    | The server starts, one person comes back to 200 objects, a new person opens them                       |
+| `edit`    | Two tabs, 100 objects: create 50, move 100, write 50 texts, delete 20, change 40 at once               |
+| `batch`   | Four tabs, 400 objects: edits that share a batch: 8, 64, 2, and 6 around 3 refusals. 10 refusals alone |
+| `idle`    | Two tabs, 100 objects: nobody does anything for an hour.                                               |
+| `restart` | Two tabs, 100 objects: stop, start, come back, move one object                                         |
+| `largest` | 10,000 objects: create them, move 10, a new person opens them, restart, refuse 10 edits                |
 
 Two parts are smaller than the finished product will be:
 
@@ -53,12 +53,13 @@ After each step, every tab must show the canvas that [`canvas.ts`](canvas.ts) wo
 | Count                 | How it is taken, without a change to the product                                                                                                                                                                      |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Messages and bytes    | At the socket of each tab. Bytes are the content of a WebSocket message, without its header                                                                                                                           |
+| Writes to the devices | Each time that a page gives its record to its device, which is in memory here. It says how often a page writes, not how much                                                                                          |
 | Disk syncs            | [`syncs.c`](syncs.c) stands in front of `fsync` and its relatives in the server's process                                                                                                                             |
 | Database rows written | `total_changes()` of SQLite, for every database that the server opens                                                                                                                                                 |
 | Allocations in a core | [`allocations.ts`](allocations.ts) adds a counter to a copy of `core.wasm`. A list that grows in place is not a new block, so a change in one step can move a later step by a few. The size of a block does not count |
 | Peak memory of a core | The size of its WebAssembly memory, which never shrinks. There are two for each workload, the highest of the server, also over a restart, and the highest of a tab                                                    |
 
-Not counted, because the numbers differ from run to run or from machine to machine: time, processor work, and the memory and allocations of JavaScript. The bench does not count the lab page either, only its client.
+Not counted, because the numbers differ from run to run or from machine to machine: time, processor work, and the memory and allocations of JavaScript. The bench does not count the lab page either, only `openPage` below it. No tab of the bench ever closes, so the work of taking over a closed tab is not counted.
 
 ## Time two builds against each other
 

@@ -1,7 +1,8 @@
 import { once } from "node:events";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
-import { type Client, type Kept, openClient } from "@sanguine.build/client";
+import type { Kept } from "@sanguine.build/client";
+import { openPage, type Page } from "@sanguine.build/client/page";
 import { openCore } from "@sanguine.build/core";
 import { instance, parse } from "valibot";
 import { WebSocket } from "ws";
@@ -17,9 +18,10 @@ export type Traffic = {
   bytesToServer: number;
   messagesToTabs: number;
   bytesToTabs: number;
+  deviceWrites: number;
 };
 
-export type Tab = { client: Client; clientId: () => string; settle: () => Promise<void> };
+export type Tab = { client: Page; clientId: () => string; settle: () => Promise<void> };
 
 export type Tabs = {
   readonly all: ReadonlyArray<Tab>;
@@ -39,7 +41,15 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
   const pass = (ms: number) => clock.pass(ms, () => nextTurn());
   const all: Array<Tab> = [];
   const problems: Array<Error> = [];
-  const traffic = { messagesToServer: 0, bytesToServer: 0, messagesToTabs: 0, bytesToTabs: 0 };
+
+  const traffic = {
+    messagesToServer: 0,
+    bytesToServer: 0,
+    messagesToTabs: 0,
+    bytesToTabs: 0,
+    deviceWrites: 0,
+  };
+
   const waiting = new Set<() => void>();
 
   const toServer = (bytes: number) => {
@@ -90,7 +100,7 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
     let kept: Kept | undefined;
     let socket: WebSocket | undefined;
 
-    const client = await openClient(
+    const client = await openPage(
       {
         clock: {
           sleep: (ms, stopped) =>
@@ -115,9 +125,11 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
         device: {
           load: async () => kept,
           keep: async (next) => {
+            traffic.deviceWrites += 1;
             kept = next;
           },
         },
+        closedTabs: { areWaiting: async () => false, take: async () => undefined },
         connect: ({ opened, received, closed }) => {
           const now = new WebSocket(`ws://127.0.0.1:${port}/canvas`, {
             origin: `http://127.0.0.1:${port}`,
