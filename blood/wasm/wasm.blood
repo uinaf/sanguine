@@ -2,10 +2,10 @@
 /// once, and reads the encoded `CoreOutput` before the next step.
 namespace wasm
 
-struct Canvas { core: core.Core, output: Vec<u8> }
+struct Canvas { core: core.Core }
 
 @export("sanguine_open")
-pub fn open() -> u64 { std.hot.box_new<Canvas>(Canvas { core: core.Core.new(), output: [] }) }
+pub fn open() -> u64 { std.hot.box_new<Canvas>(Canvas { core: core.Core.new() }) }
 
 /// Gives the length of the output.
 @export("sanguine_step")
@@ -14,9 +14,7 @@ pub fn step(handle: u64, input: [u8]) -> u32 {
         assert false
         return 0
     }
-    let output = canvas.core.step(input)
-    let length = output.len().to_u32()
-    canvas.output = move output
+    let length = canvas.core.step(input).to_u32()
     std.hot.box_put<Canvas>(handle, move canvas)
     length
 }
@@ -28,8 +26,6 @@ pub fn output(handle: u64, mut out: [u8]) {
         assert false
         return
     }
-    let output = std.mem.replace(mut canvas.output, Vec<u8>.new())
+    canvas.core.take_output(mut out)
     std.hot.box_put<Canvas>(handle, move canvas)
-    assert out.len() == output.len()
-    for index in 0..output.len() { out[index] = output[index] }
 }

@@ -9,16 +9,23 @@ struct Group {
 }
 
 /// `layer` lies on top of the confirmed copy. While a group is open, both together are the decided
-/// copy. Otherwise they are the shown copy.
+/// copy. Otherwise they are the shown copy. `space` holds the output until the host takes it.
 pub struct Core {
     priv confirmed: core.state.State
     priv layer: core.state.State
     priv group: Option<Group>
     priv reading: Option<core.view.Reading>
+    priv space: schema.wire.Space
 }
 
 pub fn Core.new() -> Core {
-    Core { confirmed: core.state.State.new(0), layer: core.state.State.new(0), group: .None, reading: .None }
+    Core {
+        confirmed: core.state.State.new(0)
+        layer: core.state.State.new(0)
+        group: .None
+        reading: .None
+        space: schema.wire.Space.new()
+    }
 }
 
 @derive(Copy)
@@ -26,13 +33,11 @@ struct Failed { fault: schema.v1.Fault }
 
 priv fn done() -> schema.v1.CoreOutputKind { .Done(schema.v1.Done {}) }
 
-priv fn encoded(entry: schema.v1.Entry) -> Vec<u8> {
-    try { schema.v1.Entry.encode(entry)? } catch {
-        schema.wire.WriteRefused { .. } => {
-            assert false
-            []
-        }
+priv fn encoded(entry: schema.v1.Entry, mut space: schema.wire.Space) -> Vec<u8> {
+    try { schema.v1.Entry.encode_into(entry, mut space)? } catch {
+        schema.wire.WriteRefused { .. } => assert false
     }
+    space.to_bytes()
 }
 
 priv fn answer_to(asked: schema.v1.Proposal, outcome: core.state.Outcome) -> schema.v1.Answer {
@@ -89,7 +94,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
     for proposal in asked.proposals {
         let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
         answers.push(answer_to(proposal, decided.outcome))
-        if decided.entry is .Some(entry) { entries.push(encoded(entry)) }
+        if decided.entry is .Some(entry) { entries.push(encoded(entry, mut c.space)) }
     }
     if entries.len() == 0 {
         c.confirm(move layer)
@@ -184,13 +189,19 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
     }
 }
 
-/// Takes one encoded `CoreInput` and gives one encoded `CoreOutput`.
-pub fn Core.step(mut c: Core, data: [u8]) -> Vec<u8> {
+/// Takes one encoded `CoreInput` and gives the length of the encoded `CoreOutput`.
+pub fn Core.step(mut c: Core, data: [u8]) -> u64 {
     let kind = try { c.answer(data)? } catch { Failed { fault } => schema.v1.CoreOutputKind.Fault(fault) }
-    try { schema.v1.CoreOutput.encode(schema.v1.CoreOutput { kind: move kind })? } catch {
-        schema.wire.WriteRefused { .. } => {
-            assert false
-            []
-        }
+    try { schema.v1.CoreOutput.encode_into(schema.v1.CoreOutput { kind: move kind }, mut c.space)? } catch {
+        schema.wire.WriteRefused { .. } => assert false
     }
+    c.space.written().len()
+}
+
+/// Copies the output of the last step and forgets it.
+pub fn Core.take_output(mut c: Core, mut out: [u8]) {
+    let output = c.space.written()
+    assert out.len() == output.len()
+    out.copy_from(output)
+    c.space.forget()
 }

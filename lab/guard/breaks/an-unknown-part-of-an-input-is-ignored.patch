@@ -7,7 +7,7 @@ Got: view
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -163,7 +163,6 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
+@@ -168,7 +168,6 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
      let input = try { schema.v1.CoreInput.decode(data)? } catch {
          schema.wire.ReadRefused { .. } => fail Failed { fault: .Unreadable }
      }

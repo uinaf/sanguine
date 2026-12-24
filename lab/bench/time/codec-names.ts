@@ -9,7 +9,7 @@ const drops = (...types: ReadonlyArray<string>) => types.map((type) => `__blood_
 
 const always = [
   ...schema("v1.read_core_input", "v1.read_decide", "v1.read_proposal", "v1.read_author"),
-  ...schema("v1.Edit.has_unknown", "v1.Entry.encode", "v1.CoreOutput.encode"),
+  ...schema("v1.Edit.has_unknown", "wire.Writer.start"),
   ...schema("v1.write_entry", "v1.write_core_output", "v1.write_value"),
   ...schema("wire.Reader.text", "wire.Reader.bytes", "wire.Reader.length", "wire.copied"),
   ...schema("wire.Writer.text", "wire.Writer.bytes", "wire.Writer.pair", "wire.Writer.grow"),
