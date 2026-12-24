@@ -1,15 +1,31 @@
+import type { Core } from "@sanguine.build/core";
 import { expect, test } from "vite-plus/test";
 
-import { bytesOf, created, edit, entry, fieldSet, set } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  created,
+  edit,
+  entry,
+  fieldSet,
+  newCore,
+  set,
+  view,
+} from "../../core/test/words.ts";
 import { hears, joined, newTab, openWorld, type Tab, type World } from "./harness.ts";
 
 async function store(here: World, entries: Array<Uint8Array>): Promise<void> {
-  const { history, fence, head } = await here.journal.claim("canvas");
+  const { history, fence } = await here.journal.claim("canvas");
 
-  await here.journal.commit({
-    ...{ canvas: "canvas", history, fence, expectedHead: head },
-    ...{ batchId: "old", entries },
-  });
+  for (let head = 0; head < entries.length; head += 256) {
+    const some = entries.slice(head, head + 256);
+
+    expect(
+      await here.journal.commit({
+        ...{ canvas: "canvas", history, fence, expectedHead: head },
+        ...{ batchId: `after ${head}`, entries: some },
+      }),
+    ).toEqual({ tag: "stored", head: head + some.length });
+  }
 }
 
 const move = (number: number): Uint8Array =>
@@ -34,13 +50,27 @@ function arrives(here: World, position: number): Tab {
 }
 
 test("a log that needs two messages opens whole and takes the next edit", async () => {
-  const here = openWorld();
+  const cores: Array<Core> = [];
+
+  const here = openWorld({
+    openCore: async () => {
+      const core = await newCore();
+
+      cores.push(core);
+
+      return core;
+    },
+  });
 
   await store(here, moves(10_001));
 
   const ann = arrives(here, 10_000);
 
   await hears(ann, "welcome ann as A at 10001");
+  expect(
+    cores.map((core) => view(core, "confirmed").whole.head),
+    "the core has the whole log",
+  ).toEqual([10_001]);
   ann.edit(edit("A1/x", "ann", [set("card", "x", 0)]));
   await hears(ann, "A1 saved");
   expect(ann.heard).toEqual([
