@@ -93,7 +93,9 @@ export function onlyDifferent(expected: string, got: string): Values {
   return place === "" ? values : { ...values, expected: `${place}: ${values.expected}` };
 }
 
-export function findVague({ expected, got }: Values): string | undefined {
+export function findVague({ expected: wanted, got }: Values): string | undefined {
+  const expected = wanted.replace(/^assertion \d+, /u, "");
+
   if (expected === got) {
     return "the expected and the wrong value look the same";
   }

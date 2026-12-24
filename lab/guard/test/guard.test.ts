@@ -69,7 +69,13 @@ test("reads what a break says about itself", () => {
 test.each([
   ["no value", { Got: undefined }, "each once"],
   ["true and false", { Expected: "true", Got: "false" }, "do not show what went wrong"],
+  [
+    "true and false of one assertion",
+    { Expected: "assertion 1, true", Got: "false" },
+    "do not show",
+  ],
   ["the same value twice", { Got: "1 entry" }, "look the same"],
+  ["the same value of one assertion", { Expected: "assertion 1, 5", Got: "5" }, "look the same"],
   ["a shortened value", { Got: "{ Object (answers) }" }, "left out a part"],
   ["no check", { Test: undefined }, "one line Test or one line Script"],
   ["two checks", { Script: "model/src/main.ts" }, "one line Test or one line Script"],
