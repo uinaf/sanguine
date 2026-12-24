@@ -1,0 +1,7 @@
+/// What a canvas answers to each input. `model/SPEC.md` says it in words.
+Package {
+    name: "core"
+    deps: [Dep { name: "schema", source: .Path { path: "../schema" }, caps: [] }]
+    caps: []
+    test_caps: []
+}

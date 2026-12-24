@@ -1,0 +1,18 @@
+Break: `load` does not compare the replaced writer
+Promise: bad-log-is-refused
+Rule: E13, SPEC 6
+Test: packages/core/test/copies.test.ts > an entry with a writer that is wrong does not fit, and nothing before it stays
+Expected: assertion 2, fault badEntry
+Got: nothing
+
+--- a/blood/core/load.blood
++++ b/blood/core/load.blood
+@@ -19,7 +19,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
+             match set.replaced_writer {
+                 .Some(writer) => {
+                     let .Some(before) = replaced.writer else { fail BadEntry {} }
+-                    fits(before == writer.id)?
++                    let _ = before == writer.id
+                 }
+                 .None => fits(replaced.writer is .None)?
+             }
