@@ -1,0 +1,17 @@
+Break: The codec in Blood reads a message that is larger than its limit
+Promise: messages-are-checked
+Rule: #23
+Test: tools/schema/test/refused.test.ts > Blood reads or refuses an edit with a mebibyte too much
+Expected: assertion 1, message_too_large
+Got: it is read
+
+--- a/blood/schema/wire.blood
++++ b/blood/schema/wire.blood
+@@ -68,7 +68,6 @@ priv fn unwritable(reason: Reason, field: str) -> WriteRefused { WriteRefused {
+ pub struct Reader { pub at: u64, priv items: u64, priv keeps_unknown: bool }
+ 
+ pub fn Reader.start(data: [u8], max_bytes: u64, keeps_unknown: bool) -> Reader fails { ReadRefused } {
+-    if data.len() > max_bytes { fail unreadable(.MessageTooLarge, 0) }
+     Reader { at: 0, items: MAX_NUMBER, keeps_unknown }
+ }
+ 
