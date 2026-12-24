@@ -61,7 +61,7 @@ async function fitOne(root: string, file: string): Promise<Fit> {
   const listed = git(root, "apply", "--numstat", file) ?? "";
   const isPlain = parts.every((part) => /^@@ [^\n]*(?:\n[ +-][^\n]*)+\n$/u.test(part));
 
-  if (!isPlain || listed.replace(/^\d+\t\d+\t/u, "") !== `${path}\n`) {
+  if (parts.length === 0 || !isPlain || listed.replace(/^\d+\t\d+\t/u, "") !== `${path}\n`) {
     return { tag: "ask", why: "it is not a plain change of one file" };
   }
 
