@@ -1,0 +1,6 @@
+Package {
+    name: "sample"
+    entry: "sample.add"
+    caps: []
+    ffi: Ffi { symbols: ["sample_*"] }
+}
