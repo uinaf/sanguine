@@ -323,6 +323,10 @@ test("a promise without a written break is listed as not built, whatever the con
   const list = describePromises(controls, contract);
 
   expect(controls).toHaveLength(readings.length);
-  expect(list).toContain("NOT BUILT  Confirm before storing · R2 · #21");
+
+  for (const { what, rule, issue } of promises.flatMap(({ planned }) => planned)) {
+    expect(list).toContain(`NOT BUILT  ${what} · ${rule} · #${issue}`);
+  }
+
   expect(list).not.toContain("nothing-catches-it");
 });

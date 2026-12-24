@@ -73,7 +73,7 @@ Each copy has its own home and temporary folder. Only the installed packages, th
 Root can write anywhere, so as root the guard runs one job and refuses more. On a machine where you are root, run it as a normal user:
 
 ```sh
-useradd --create-home guard && chown -R guard . && su guard -c "pnpm guard"
+useradd --create-home guard && chown -R guard . && su guard -c "pnpm install --force && pnpm guard"
 ```
 
 | Result           | Meaning                                                                                                                                | Exit code |
