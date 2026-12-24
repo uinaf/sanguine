@@ -6,7 +6,7 @@ import { setImmediate } from "node:timers/promises";
 
 import type { Answer as Stored, Batch, Journal } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
-import type { Proposal } from "@sanguine.build/proto/internal/core";
+import type { Proposal } from "@sanguine.build/core";
 import {
   type ClientMessageKind,
   decodeServerMessage,

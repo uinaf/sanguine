@@ -1,4 +1,8 @@
-import { type CoreInput, maxItems as coreItems, type Proposal } from "../../../proto/gen/core.ts";
+import {
+  type CoreInput,
+  maxItems as coreItems,
+  type Proposal,
+} from "../../../packages/core/gen/core.ts";
 import {
   type Change,
   type Edit,

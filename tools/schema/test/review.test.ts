@@ -10,7 +10,7 @@ import {
   type Proposal,
   StateCopy,
   type View,
-} from "../../../proto/gen/core.ts";
+} from "../../../packages/core/gen/core.ts";
 import {
   type Change,
   decodeEdit,

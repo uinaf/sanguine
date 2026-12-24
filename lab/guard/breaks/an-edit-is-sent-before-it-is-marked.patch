@@ -7,7 +7,7 @@ Got: "sent 1", "kept 1 open and nothing unseen",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -323,8 +323,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -322,8 +322,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        return;
      }
  

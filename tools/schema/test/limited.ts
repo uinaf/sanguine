@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { CoreInput, CoreOutput } from "../../../proto/gen/core.ts";
+import type { CoreInput, CoreOutput } from "../../../packages/core/gen/core.ts";
 import type {
   ClientMessage,
   Edit,

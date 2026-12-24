@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import { isDeepStrictEqual } from "node:util";
-import { type CoreInput, maxItems } from "../../../proto/gen/core.ts";
+import { type CoreInput, maxItems } from "../../../packages/core/gen/core.ts";
 import {
   type Change,
   type Edit,

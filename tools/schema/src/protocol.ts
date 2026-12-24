@@ -1,9 +1,10 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { readSchema, type Schema } from "./model.ts";
+import { importsOf, readSchema, type Schema } from "./model.ts";
 import { SchemaError, tokensOf } from "./tokens.ts";
 
 const LIMITS = "limits.proto";
+const DESCRIPTOR = "google/protobuf/descriptor.proto";
 const INTERNAL = "internal/core.proto";
 const VERSION = /^v[1-9][0-9]*$/u;
 
@@ -67,7 +68,8 @@ export interface Protocols {
 const readInternal = async (root: string, versions: ReadonlyArray<Protocol>): Promise<Protocol> => {
   const source = `proto/${INTERNAL}`;
   const text = await readFile(join(root, source), "utf8");
-  const base = versions.find(({ version }) => text.includes(`import "${version}/sanguine.proto";`));
+  const imports = importsOf(text);
+  const base = versions.find(({ version }) => imports.includes(`${version}/sanguine.proto`));
 
   if (base === undefined) {
     throw new SchemaError(`${source}: must import one protocol that is there`);
@@ -97,6 +99,12 @@ export const readProtocols = async (root: string): Promise<Protocols> => {
         `proto/${path}: a protocol is one file, sanguine.proto in the folder of its version`,
       );
     }
+  }
+
+  const limits = await readFile(join(root, "proto", LIMITS), "utf8");
+
+  if (importsOf(limits).join() !== DESCRIPTOR) {
+    throw new SchemaError(`proto/${LIMITS}: must import ${DESCRIPTOR} and nothing else`);
   }
 
   const versions = await Promise.all(

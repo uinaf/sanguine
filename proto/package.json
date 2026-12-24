@@ -3,11 +3,17 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
+  "files": [
+    "gen",
+    "limits.proto",
+    "ts",
+    "v1"
+  ],
   "type": "module",
   "exports": {
     "./v1": "./gen/v1.ts",
     "./v1/open": "./ts/open-v1.ts",
-    "./v1/schema.json": "./gen/v1.schema.json",
-    "./internal/core": "./gen/core.ts"
+    "./v1/parts": "./ts/parts-v1.ts",
+    "./v1/schema.json": "./gen/v1.schema.json"
   }
 }

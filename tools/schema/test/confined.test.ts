@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -69,17 +68,6 @@ test("no shipped package reaches the strict reader or a tool", () => {
   assert.ok(reached.has("proto/gen/v1.ts") && reached.has("proto/ts/wire.ts"));
 });
 
-test("only the host of the core reads and writes internal messages, so none is stored or sent", () => {
-  const root = resolve(import.meta.dirname, "../../..");
-  const codec = /\b(?:en|de)codeCore(?:In|Out)put\b/u;
-
-  const users = [...followShipped(root).reached].filter(
-    (path) => !path.startsWith("proto/gen/") && codec.test(readFileSync(join(root, path), "utf8")),
-  );
-
-  assert.deepEqual(users, ["packages/core/src/core.ts"]);
-});
-
 test("a workspace that uses the reader only in tests is fine", async () => {
   const { reached, problems } = await follow(workspace);
 
@@ -94,6 +82,9 @@ test("a workspace that uses the reader only in tests is fine", async () => {
 
 const NEVER = `${A} > ${INDEX} > ${READER}: never ships`;
 const HIDDEN = `${A} > ${INDEX}: cannot be followed,`;
+
+const OTHER = "packages/b/src/index.ts";
+const OUTSIDE = "is a file of another package";
 
 const sources: ReadonlyArray<readonly [source: string, problem: string]> = [
   [USE, `${A} > ${INDEX}: imports ${TOOL}/strict/v1, which never ships`],
@@ -120,6 +111,7 @@ const sources: ReadonlyArray<readonly [source: string, problem: string]> = [
   ['import "vitest";', `${HIDDEN} vitest is no dependency of its package`],
   ["import {", `${HIDDEN} it has a syntax error`],
   [`/// <reference path="${PATH}" />`, `${HIDDEN} it has a reference in a comment`],
+  ['export * from "../../b/src/index.ts";', `${A} > ${INDEX} > ${OTHER}: ${OUTSIDE}`],
   ['import "./more";', `${A} > ${INDEX} > packages/a/src/more: is not there`],
 ];
 
@@ -166,6 +158,11 @@ const packages: ReadonlyArray<readonly [what: string, files: Files, problem: str
       }),
     },
     `${A} > ${HELPERS} > ${READER}: never ships`,
+  ],
+  [
+    "an export of another package's file",
+    { [A]: manifestOf("a", { exports: { ".": "./src/data.json", "./b": "../b/src/index.ts" } }) },
+    `${A} > ${OTHER}: ${OUTSIDE}`,
   ],
   [
     "a pattern in exports",

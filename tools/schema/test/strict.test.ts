@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { encodeCoreOutput } from "../../../proto/gen/core.ts";
+import { encodeCoreOutput } from "../../../packages/core/gen/core.ts";
 import { encodeEntry } from "../../../proto/gen/v1.ts";
 import { keyOf, slotsOf } from "../src/layout.ts";
 import type { Message } from "../src/model.ts";

@@ -9,8 +9,8 @@ import {
   type Reader,
   total,
   type Writer,
-} from "../ts/wire.ts";
-import * as v1 from "./v1.messages.ts";
+} from "@sanguine.build/proto/v1/parts";
+import * as v1 from "@sanguine.build/proto/v1/parts";
 
 const NO_BYTES = new Uint8Array(0);
 const UNKNOWN_CASE = { case: "unknown" } as const;

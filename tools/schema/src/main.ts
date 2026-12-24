@@ -5,29 +5,26 @@ import { bloodCheck } from "./blood-check.ts";
 import { effect } from "./effect.ts";
 import { checkFrozen, freeze } from "./frozen.ts";
 import { jsonSchema } from "./json-schema.ts";
-import { ABOUT_INTERNAL, checkSigns, type Protocol, readProtocols } from "./protocol.ts";
+import { ABOUT_INTERNAL, checkSigns, readProtocols } from "./protocol.ts";
 import { checkReleases } from "./releases.ts";
 import { strict } from "./strict.ts";
-import { typescript } from "./typescript.ts";
+import { typescript, typescriptOfCore } from "./typescript.ts";
 
 const [, , name = "", folder = resolve(import.meta.dirname, "../../..")] = process.argv;
 const root = resolve(folder);
+const CORE = "packages/core/gen/core.ts";
 
 const outputs = async (): Promise<ReadonlyMap<string, string>> => {
   const files = new Map<string, string>();
   const { versions, internal } = await readProtocols(root);
 
-  const codecs = (name: string, { version, source, schema }: Protocol): void => {
-    const { open, whole } = typescript(schema, source, name);
-    files.set(`proto/gen/${name}.ts`, open);
-    files.set(`proto/gen/${name}.messages.ts`, whole);
-    files.set(`tools/schema/strict/${name}.ts`, strict(schema, source));
-    files.set(`blood/schema/${name}.blood`, blood(schema, source, version));
-  };
-
   for (const protocol of versions) {
     const { version, source, schema } = protocol;
-    codecs(version, protocol);
+    const { open, whole } = typescript(schema, source, version);
+    files.set(`proto/gen/${version}.ts`, open);
+    files.set(`proto/gen/${version}.messages.ts`, whole);
+    files.set(`tools/schema/strict/${version}.ts`, strict(schema, source));
+    files.set(`blood/schema/${version}.blood`, blood(schema, source, version));
     files.set(`proto/gen/${version}.schema.json`, jsonSchema(schema, source));
     files.set(`proto/effect/gen/${version}.ts`, effect(schema, source, version));
     const checked = internal?.version === version ? internal : protocol;
@@ -38,7 +35,10 @@ const outputs = async (): Promise<ReadonlyMap<string, string>> => {
   }
 
   if (internal !== undefined) {
-    codecs("core", internal);
+    const { version, source, schema } = internal;
+    files.set(CORE, typescriptOfCore(schema, source, version));
+    files.set("tools/schema/strict/core.ts", strict(schema, source));
+    files.set("blood/schema/core.blood", blood(schema, source, version));
   }
 
   return files;
@@ -62,7 +62,7 @@ const check = async (): Promise<void> => {
 
   const files = await outputs();
 
-  if (files.has("proto/gen/core.ts")) {
+  if (files.has(CORE)) {
     console.log(ABOUT_INTERNAL);
   }
 
@@ -100,7 +100,14 @@ const check = async (): Promise<void> => {
 const commands = new Map([
   ["generate", generate],
   ["check", check],
-  ["freeze", async () => freeze(root)],
+  [
+    "freeze",
+    async () => {
+      await checkSigns(root);
+      await readProtocols(root);
+      await freeze(root);
+    },
+  ],
 ]);
 
 const command = commands.get(name);

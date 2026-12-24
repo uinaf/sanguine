@@ -12,7 +12,7 @@ export type Promised = {
 
 const shipped = [
   /^blood\/(?!schema-check\/)(?:.+\/)?(?!(?:package|workspace)\.blood$)[^/]+\.blood$/u,
-  /^packages\/[^/]+\/src\//u,
+  /^packages\/[^/]+\/(?:gen|src)\//u,
   /^proto\/(?:gen|ts)\//u,
 ];
 
@@ -338,6 +338,13 @@ export const promises: Array<Promised> = [
     planned: [
       { name: "core-needs-effect", what: "Add Effect to the core package", rule: "#56", issue: 56 },
     ],
+  },
+  {
+    id: "the-core-keeps-its-messages",
+    promise: "No release and no other package gets the messages between the core and its host",
+    alsoIn: ["tools/schema/src/protocol.ts"],
+    breaks: ["the-core-gives-out-its-codecs", "the-limits-import-anything"],
+    planned: [],
   },
   {
     id: "messages-are-checked",

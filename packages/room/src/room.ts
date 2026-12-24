@@ -1,10 +1,11 @@
-import { ask, type Core } from "@sanguine.build/core";
-import type { Claim, Journal } from "@sanguine.build/journal";
 import {
+  ask,
+  type Core,
   type CoreOutputKind,
   DropReason,
   type Released,
-} from "@sanguine.build/proto/internal/core";
+} from "@sanguine.build/core";
+import type { Claim, Journal } from "@sanguine.build/journal";
 import {
   type Answer,
   type ClientMessage,

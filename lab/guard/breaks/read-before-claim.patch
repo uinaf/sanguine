@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, A1 refused objectMissing
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -72,8 +72,9 @@ const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
+@@ -73,8 +73,9 @@ const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
  
  /** Claims first and reads second (O1). */
  export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {

@@ -7,7 +7,7 @@ Got: "reason": 1, "state": "refused",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -456,7 +456,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -455,7 +455,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      if (outcome.case === "saved") {
        edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));

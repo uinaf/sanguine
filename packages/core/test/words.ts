@@ -12,7 +12,7 @@ import {
   type Proposal,
   StateCopy,
   type View,
-} from "@sanguine.build/proto/internal/core";
+} from "../gen/core.ts";
 import {
   type Answer,
   type CanvasObject,

@@ -3,8 +3,12 @@ import {
   type CoreOutputKind,
   decodeCoreOutput,
   encodeCoreInput,
-} from "@sanguine.build/proto/internal/core";
+} from "../gen/core.ts";
 import { bigint, function_ as callable, instance, object, parse } from "valibot";
+
+export { DropReason, maxBytes, maxItems, StateCopy } from "../gen/core.ts";
+
+export type { CoreInputKind, CoreOutputKind, Proposal, Released } from "../gen/core.ts";
 
 const alignment = 16;
 

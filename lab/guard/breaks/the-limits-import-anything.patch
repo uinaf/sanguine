@@ -1,0 +1,19 @@
+Break: The file of the limits may import other files
+Promise: the-core-keeps-its-messages
+Rule: #23
+Test: tools/schema/test/frozen.test.ts > the limits cannot bring the internal file into a release
+Expected: assertion 1, x
+Got: y
+
+diff --git a/tools/schema/src/protocol.ts b/tools/schema/src/protocol.ts
+--- a/tools/schema/src/protocol.ts
++++ b/tools/schema/src/protocol.ts
+@@ -103,7 +103,7 @@
+ 
+   const limits = await readFile(join(root, "proto", LIMITS), "utf8");
+ 
+-  if (importsOf(limits).join() !== DESCRIPTOR) {
++  if (!importsOf(limits).includes(DESCRIPTOR)) {
+     throw new SchemaError(`proto/${LIMITS}: must import ${DESCRIPTOR} and nothing else`);
+   }
+ 

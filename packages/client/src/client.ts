@@ -1,5 +1,4 @@
-import { ask, type Core } from "@sanguine.build/core";
-import { StateCopy } from "@sanguine.build/proto/internal/core";
+import { ask, type Core, StateCopy } from "@sanguine.build/core";
 import {
   type Answer,
   type CanvasObject,

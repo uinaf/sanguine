@@ -535,17 +535,59 @@ const codecOf = (schema: Schema): string => {
   ].join("\n");
 };
 
+const headOf = (source: string): string =>
+  `// Generated from ${source} by tools/schema. Do not edit.`;
+
+const moduleOf = (
+  source: string,
+  wire: string,
+  more: ReadonlyArray<string>,
+  codec: string,
+): string =>
+  [
+    headOf(source),
+    "",
+    "import {",
+    "  decode,",
+    "  type Decoded,",
+    "  encode,",
+    "  type Encoded,",
+    "  type Ranges,",
+    "  type Reader,",
+    "  total,",
+    "  type Writer,",
+    `} from "${wire}";`,
+    ...more,
+    "",
+    "const NO_BYTES = new Uint8Array(0);",
+    'const UNKNOWN_CASE = { case: "unknown" } as const;',
+    "",
+    codec,
+  ].join("\n");
+
+const withParts = (codec: string): string => codec.replaceAll(/^const /gmu, "export const ");
+
+/** The messages of the core. They live in the package that uses them, and in no other. */
+export const typescriptOfCore = (schema: Schema, source: string, version: string): string => {
+  const parts = `@sanguine.build/proto/${version}/parts`;
+
+  return moduleOf(
+    source,
+    parts,
+    [`import * as ${version} from "${parts}";`],
+    withParts(codecOf(schema)),
+  );
+};
+
 export interface TypeScript {
   /** The names that others may use. */
   readonly open: string;
-  /** Also the readers and writers of parts, for the internal file that refers to them. */
+  /** Also the readers and writers of parts, for the messages of the core that hold them. */
   readonly whole: string;
 }
 
 export const typescript = (schema: Schema, source: string, name: string): TypeScript => {
   const codec = codecOf(schema);
-  const base = schema.messages.find(({ from }) => from !== undefined)?.from;
-  const head = `// Generated from ${source} by tools/schema. Do not edit.`;
 
   const names = [...codec.matchAll(/^export (?<kind>\w+) (?<name>\w+)/gmu)].map(({ groups }) => ({
     name: groups?.["name"] ?? "",
@@ -563,7 +605,7 @@ export const typescript = (schema: Schema, source: string, name: string): TypeSc
 
   return {
     open: [
-      head,
+      headOf(source),
       "",
       'export type { Decoded, Encoded, ReadRefusal, RefusalReason as CodecRefusal, WriteRefusal } from "../ts/wire.ts";',
       "",
@@ -572,25 +614,6 @@ export const typescript = (schema: Schema, source: string, name: string): TypeSc
       `} from "./${name}.messages.ts";`,
       "",
     ].join("\n"),
-    whole: [
-      head,
-      "",
-      "import {",
-      "  decode,",
-      "  type Decoded,",
-      "  encode,",
-      "  type Encoded,",
-      "  type Ranges,",
-      "  type Reader,",
-      "  total,",
-      "  type Writer,",
-      '} from "../ts/wire.ts";',
-      ...(base === undefined ? [] : [`import * as ${base} from "./${base}.messages.ts";`]),
-      "",
-      "const NO_BYTES = new Uint8Array(0);",
-      'const UNKNOWN_CASE = { case: "unknown" } as const;',
-      "",
-      codec.replaceAll(/^const /gmu, "export const "),
-    ].join("\n"),
+    whole: moduleOf(source, "../ts/wire.ts", [], withParts(codec)),
   };
 };

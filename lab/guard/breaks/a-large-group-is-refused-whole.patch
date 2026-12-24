@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, entry 1 is A1, A1 saved, A2 refused tooLarge, A3 ref
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -263,7 +263,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -264,7 +264,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
          stepDown();
          break;
        case "not stored":

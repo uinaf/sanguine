@@ -7,7 +7,7 @@ import {
   hasUnknownCoreOutput,
   hasUnknownKindCoreInput,
   hasUnknownKindCoreOutput,
-} from "../../../proto/gen/core.ts";
+} from "../../../packages/core/gen/core.ts";
 import {
   decodeClientMessage,
   type Decoded,

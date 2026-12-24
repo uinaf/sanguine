@@ -4,7 +4,7 @@ import {
   itemsInCoreInput,
   maxBytes as coreBytes,
   maxItems as coreItems,
-} from "../../../proto/gen/core.ts";
+} from "../../../packages/core/gen/core.ts";
 import {
   type Edit,
   encodeClientMessage,

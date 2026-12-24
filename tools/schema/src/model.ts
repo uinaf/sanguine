@@ -553,6 +553,16 @@ const partsOf = (base: Base | undefined): Pick<Schema, "messages" | "enums"> => 
   enums: base?.schema.enums.map((found) => ({ ...found, from: base.version })) ?? [],
 });
 
+const parse = (source: string): protobuf.IParserResult =>
+  protobuf.parse(source, new protobuf.Root(), { keepCase: true, alternateCommentMode: true });
+
+const importedBy = ({ imports, weakImports }: protobuf.IParserResult): ReadonlyArray<string> => [
+  ...(imports ?? []),
+  ...(weakImports ?? []),
+];
+
+export const importsOf = (source: string): ReadonlyArray<string> => importedBy(parse(source));
+
 export const readSchema = (source: string, base?: Base): Schema => {
   const [syntax, equals, proto3, end] = tokensOf(source).map(({ text }) => text);
 
@@ -560,10 +570,7 @@ export const readSchema = (source: string, base?: Base): Schema => {
     refuse("file", "must start with proto3 syntax");
   }
 
-  const parsed = protobuf.parse(source, new protobuf.Root(), {
-    keepCase: true,
-    alternateCommentMode: true,
-  });
+  const parsed = parse(source);
 
   const packageName = parsed.package ?? refuse("file", "needs a package");
 
@@ -626,11 +633,9 @@ export const readSchema = (source: string, base?: Base): Schema => {
     }
   }
 
-  const imports = [...(parsed.imports ?? []), ...(parsed.weakImports ?? [])];
-
   return {
     package: packageName,
-    imports,
+    imports: importedBy(parsed),
     messages,
     enums: [...imported.enums, ...enums.map(readEnum)],
   };

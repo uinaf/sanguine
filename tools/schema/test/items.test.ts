@@ -10,7 +10,7 @@ import {
   maxItems as coreItems,
   type Proposal,
   type View,
-} from "../../../proto/gen/core.ts";
+} from "../../../packages/core/gen/core.ts";
 import {
   type Change,
   decodeClientMessage,

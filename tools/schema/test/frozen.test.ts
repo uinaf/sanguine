@@ -915,6 +915,67 @@ for (const [what, from, to, why] of references) {
   });
 }
 
+const DESCRIPTOR = 'import "google/protobuf/descriptor.proto";';
+const LIMITS_WHY = `${LIMITS}: must import google/protobuf/descriptor.proto and nothing else`;
+
+const problemOf = ({ failed }: Result): string =>
+  /(?:^|: )(?<problem>proto\/.+)$/mu.exec(failed)?.groups?.["problem"] ?? "no problem";
+
+test.concurrent(
+  "the limits cannot bring the internal file into a release",
+  SLOW,
+  async ({ expect }) => {
+    await withCore(async (at) => {
+      await at.must(at.tool("generate"));
+      await at.edit(LIMITS, DESCRIPTOR, `${DESCRIPTOR}\nimport public "internal/core.proto";`);
+
+      expect(problemOf(await at.tool("freeze"))).toBe(LIMITS_WHY);
+      expect(await readdir(join(at.folder, "proto"))).not.toContain("frozen");
+
+      for (const path of ["limits.proto", "v1/sanguine.proto"]) {
+        const source = await readFile(join(at.folder, "proto", path), "utf8");
+        await at.write(`proto/frozen/v1/${path}`, source);
+      }
+
+      await at.release("v1.0.0");
+      await at.edit(CORE, "max_items: 30", "max_items: 31");
+
+      expect(problemOf(await at.tool("generate"))).toBe(LIMITS_WHY);
+      expect(problemOf(await at.tool("check"))).toBe(LIMITS_WHY);
+    });
+  },
+);
+
+for (const line of [
+  'import "internal/core.proto";',
+  'import  weak\n"internal/core.proto" ;',
+  'import "v1/sanguine.proto";',
+  'import "google/protobuf/descriptor.proto";',
+]) {
+  test.concurrent(`limits with one more line are refused: ${line}`, SLOW, async ({ expect }) => {
+    await withCore(async (at) => {
+      await at.edit(LIMITS, DESCRIPTOR, `${DESCRIPTOR}\n${line}`);
+
+      for (const command of ["generate", "check", "freeze"]) {
+        expect(problemOf(await at.tool(command))).toBe(LIMITS_WHY);
+      }
+    });
+  });
+}
+
+test.concurrent("the internal file finds its protocol by its imports", SLOW, async ({ expect }) => {
+  await withCore(async (at) => {
+    await at.write("proto/v2/sanguine.proto", V2);
+    await at.edit(
+      CORE,
+      'import "v1/sanguine.proto";',
+      '// import "v2/sanguine.proto";\nimport  "v1/sanguine.proto" ;',
+    );
+
+    expect(await at.check()).toEqual({ code: 0, said: `${ABOUT}${NO_RELEASE}`, failed: "" });
+  });
+});
+
 const internals: ReadonlyArray<readonly [string, string, string, string]> = [
   [
     "another package",

@@ -6,7 +6,7 @@ import {
   encodeCoreInput,
   hasUnknownCoreInput,
   type Proposal,
-} from "../../../proto/gen/core.ts";
+} from "../../../packages/core/gen/core.ts";
 import {
   type Author,
   type Change,
