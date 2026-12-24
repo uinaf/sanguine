@@ -112,3 +112,23 @@ test("a clone without the whole history is refused", async () => {
   expect(answer?.split(",")[0]).toBe("CouldNotRun: this clone does not have the whole history");
   expect(await readFile(patch, "utf8")).toBe(before);
 });
+
+test("a break that fits only the staged code is not moved", async () => {
+  await plant("// empty\n");
+  await plant(body("one"));
+  git("reset", "--quiet", "--soft", "HEAD~1");
+
+  expect(await fit(`// new\n${body("one")}`)).toBe("it fits no commit of code.ts");
+});
+
+test("a break that nobody can read does not hide the others", async () => {
+  await plant(body("one"));
+  await save(`// new\n${body("one")}`);
+
+  const seen = await fitAgain(root, [join(root, "gone.patch"), patch]).then(
+    (all) => all.map(({ tag }) => tag),
+    String,
+  );
+
+  expect(seen).toEqual(["ask", "moved"]);
+});
