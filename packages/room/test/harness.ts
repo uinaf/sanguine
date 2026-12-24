@@ -335,3 +335,10 @@ export async function waits({ clock }: World, { heard }: Tab, ms: number): Promi
     left -= step;
   }
 }
+
+/** For the client. A test of the room waits for an event, because a correct room may take more turns. */
+export const settle = async (): Promise<void> => {
+  for (let round = 0; round < 20; round += 1) {
+    await setImmediate();
+  }
+};
