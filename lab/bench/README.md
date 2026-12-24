@@ -90,7 +90,7 @@ Each step and each whole workload is judged by the median of its blocks. "Worse"
 
 ### What it does not see
 
-- A slowdown below "Sees from". Steps under 30 ms show only larger ones, often from 15% to 30%.
+- A slowdown below "Sees from". In ten runs of a build against itself, a whole workload showed one from 11% to 18%. Steps under 30 ms are less steady: usually 17%, at worst 40%.
 - A leak below 0.5% of the kept memory, about 170 KiB in the server. Kept memory is what is left after a forced garbage collection.
 - The page, a real network and a slow disk. Simulated time does not count, so a longer pause is not a slowdown.
 - A change of the bench itself, because both builds use the same one. A revision from before the bench cannot run.
