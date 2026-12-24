@@ -11,8 +11,8 @@ export const limitRule =
   "3 µs for an edit with up to 6 fields, and 0.2 µs more for each further field";
 
 /**
- * How far a profile can be off for one edit. An answer needs this much distance from the limit.
- * `lab/bench/README.md` says how it was measured.
+ * A margin that an answer keeps from the limit. It is a little more than the largest difference that
+ * we saw, and no upper bound. `lab/bench/README.md` says how it was measured.
  */
 export const unsureUs = 0.7;
 
@@ -33,7 +33,7 @@ export type Codec = {
   us: number;
   lowest: number;
   highest: number;
-  /** Blocks that stay within the limit at worst, and blocks that are over it at best, both with the uncertainty. */
+  /** Blocks that stay within the limit at worst, and blocks that are over it at best, both with the margin. */
   within: number;
   over: number;
   blocks: number;
@@ -45,8 +45,7 @@ const middle = (values: ReadonlyArray<number>): number =>
 
 /**
  * Two canvases of one core in one block should take the same time. What they differ by counts
- * against the answer, so a restless machine cannot tell. What the profile can be off by counts
- * against it too.
+ * against the answer, and so does the margin. A mistake that both canvases share stays unseen.
  */
 export function judgeCodec({ edit, blocks }: Measured): Codec {
   const both = blocks.map(({ core, share }) => [core[0] * share[0], core[1] * share[1]] as const);

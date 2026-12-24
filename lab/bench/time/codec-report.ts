@@ -70,8 +70,8 @@ export function writeCodecReport({
     answer === "cannot tell" ? `\n\n${advice}` : ""
   }
 
-- **Limit:** ${limitRule}. The answer is about the edits in the table only
-- **Uncertainty:** ${show(unsureUs)} µs. "Within" and "over" need this much distance from the limit
+- **Limit:** ${limitRule}. It is provisional until #23 has an answer. The answer is about the edits in the table only
+- **Margin:** ${show(unsureUs)} µs. "Within" and "over" need this much distance from the limit. It comes from the differences that we saw, and is no upper bound
 - **Core:** ${revision}, Blood ${blood}, core.wasm ${core}${plant === undefined ? "" : `\n- **Planted:** ${plant.name}, SHA-256 ${plant.digest}`}
 - **Bench:** ${bench}
 - **Attempt:** ${number} at this core in this checkout${earlier.length === 0 ? "" : `. Before it: ${earlier.join(", ")}`}

@@ -10,7 +10,9 @@ import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { type Kind, kinds, newRandom, type Random } from "../workloads.ts";
 import type { CodecBlock } from "./codec-blocks.ts";
 import { type Case, cases, pieceEdits } from "./codec-cases.ts";
-import { messageTypes, shareOfCodec } from "./codec-profile.ts";
+import { requireNames } from "./codec-names.ts";
+import { isCodec, messageTypes, shareOfCodec } from "./codec-profile.ts";
+import { namesOf } from "./wasm-code.ts";
 
 const warmPieces = 50;
 const timedPieces = 100;
@@ -238,6 +240,12 @@ await runMain(async () => {
   const messages = messageTypes(
     await readBlood("schema/v1.blood", "schema/core.blood"),
     await readBlood(...core.map((name) => `core/${name}.blood`)),
+  );
+
+  requireNames(
+    namesOf(module),
+    cases.map(({ kind }) => kind),
+    (name) => isCodec(name, messages),
   );
 
   const session = new Session();
