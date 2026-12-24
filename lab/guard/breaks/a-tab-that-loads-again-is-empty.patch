@@ -7,7 +7,7 @@ Got: {}
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -306,7 +306,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -305,7 +305,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    }
  
    function show(): void {
