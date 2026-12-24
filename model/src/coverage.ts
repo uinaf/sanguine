@@ -1,7 +1,15 @@
 import type { Watcher } from "./compare.ts";
 import { damages } from "./damage.ts";
 import { applyChanges, entrySize, objectSize } from "./document.ts";
-import { decodeEntry, DropReason, Fault, lastNumber, maxSize, RefusalReason } from "./messages.ts";
+import {
+  decodeCoreInput,
+  decodeEntry,
+  DropReason,
+  Fault,
+  lastNumber,
+  maxSize,
+  RefusalReason,
+} from "./messages.ts";
 import type { CanvasObject, Change, Proposal, StoredChange, Value } from "./messages.ts";
 import { applyFitting, clientOf, decideEdit } from "./model.ts";
 import type { Copy } from "./model.ts";
@@ -32,7 +40,16 @@ const nameIn = <T extends Readonly<Record<string, number>>>(
   return found;
 };
 
-const interrupting = ["decide", "preview", "load", "stored", "dropped", "unreadable"] as const;
+const interrupting = [
+  "decide",
+  "preview",
+  "load",
+  "stored",
+  "dropped",
+  "unreadable",
+  "undecodable",
+] as const;
+
 const longCopies = ["confirmed", "shown"] as const;
 
 const cases = [
@@ -231,8 +248,9 @@ export class Coverage implements Watcher {
     this.#saw("page asked again, and more would follow", more && turn === "page_again");
   };
 
-  readonly interrupted: Watcher["interrupted"] = ({ kind, during }, more) => {
-    const input = kind === null ? "unreadable" : interrupting.find((name) => name === kind.case);
+  readonly interrupted: Watcher["interrupted"] = ({ kind, during, bytes }, more) => {
+    const strange = decodeCoreInput(bytes).ok ? "unreadable" : "undecodable";
+    const input = kind === null ? strange : interrupting.find((name) => name === kind.case);
     const copy = longCopies.find((name) => name === during);
 
     if (input && copy) {
