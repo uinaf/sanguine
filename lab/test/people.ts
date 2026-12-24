@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   decodeClientMessage,
   decodeServerMessage,
+  type Edit,
   type Entry,
   type StoredChange,
 } from "@sanguine.build/proto/v1";
@@ -22,7 +23,13 @@ const Sight = object({ card: string(), status: string(), question: string() });
 
 type Sight = { card: string; status: string; question: string };
 
-type Claim = { file: string; server: "said saved" | "said nothing" };
+type Claim = {
+  edit: "in the file" | "not in the file" | "never sent";
+  file: string;
+  server: "said saved" | "said nothing";
+};
+
+type Sent = { client: string; number: number; name: string; isMove: boolean };
 
 export type FullDevice = "fails later" | "throws at once";
 
@@ -245,6 +252,14 @@ function storedPlace(entries: ReadonlyArray<Entry>): string {
 export const placesIn = (lab: Lab): Array<string> =>
   storedIn(lab).map((_, index, entries) => storedPlace(entries.slice(0, index + 1)));
 
+const nameOf = (client: string, number: number, digest: Uint8Array): string =>
+  `${client}/${number}/${Buffer.from(digest).toString("hex")}`;
+
+const sentAs = ({ clientId, number, digest, changes }: Edit): Sent => ({
+  ...{ client: clientId, number, name: nameOf(clientId, number, digest) },
+  isMove: changes.every(({ kind }) => kind.case !== "create"),
+});
+
 function wordsOfClient(bytes: Uint8Array): string {
   const message = decodeClientMessage(bytes);
 
@@ -300,6 +315,9 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   const sights = new Map<string, Sight>();
   const statuses = new Map<string, Array<string>>();
   const lastSent = new Map<string, string>();
+  const sent = new Map<string, Array<Sent>>();
+  const histories = new Map<string, string>();
+  const unsent = new Set<string>();
   const confirmed = new Set<string>();
   let lie: { who: string; wanted: Claim; got: Claim } | undefined;
 
@@ -307,21 +325,82 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     list.push(`${String(Math.round(performance.now() - started)).padStart(6)} ms  ${line}`);
   };
 
+  function claimedBy(who: string): Array<Sent> {
+    const own = sent.get(who) ?? [];
+
+    const left = [...sent]
+      .filter(([each]) => each !== who && !pages.has(each))
+      .flatMap(([, edits]) => edits);
+
+    return own.some(({ isMove }) => isMove) ? own : [...own, ...left];
+  }
+
+  function findClaimed(who: string, entries: ReadonlyArray<Entry>): Claim["edit"] {
+    const claimed = claimedBy(who);
+
+    if (unsent.has(who) || !claimed.some(({ isMove }) => isMove)) {
+      return "never sent";
+    }
+
+    const names = new Set(
+      entries.map(({ clientId, editNumber, digest }) => nameOf(clientId, editNumber, digest)),
+    );
+
+    return claimed.every(({ name: each }) => names.has(each)) ? "in the file" : "not in the file";
+  }
+
+  function hear(who: string, bytes: Uint8Array): void {
+    const message = decodeServerMessage(bytes);
+
+    if (!message.ok) {
+      return;
+    }
+
+    const { kind } = message.value;
+
+    if (kind.case === "welcome") {
+      if (histories.get(who) !== kind.value.historyId) {
+        sent.delete(who);
+      }
+
+      histories.set(who, kind.value.historyId);
+    } else if (kind.case === "answer" && kind.value.outcome.case !== "saved") {
+      const { clientId, editNumber } = kind.value;
+
+      for (const [each, edits] of sent) {
+        sent.set(
+          each,
+          edits.filter(({ client, number }) => client !== clientId || number !== editNumber),
+        );
+      }
+    }
+  }
+
+  function letGo(who: string): void {
+    unsent.add(who);
+    confirmed.delete(who);
+  }
+
   function look(who: string, sight: Sight): void {
     sights.set(who, sight);
     statuses.set(who, [...(statuses.get(who) ?? []), sight.status]);
     note(seen, `${who} sees the card at ${sight.card}, "${sight.status}"`);
 
     if (sight.status.startsWith("Saved")) {
-      const stored = storedPlace(storedIn(lab));
+      const entries = storedIn(lab);
+      const file = storedPlace(entries);
+      const edit = findClaimed(who, entries);
 
-      if (stored !== sight.card) {
+      if (file !== sight.card || edit !== "in the file") {
         lie ??= {
           who,
-          wanted: { file: sight.card, server: "said saved" },
-          got: { file: stored, server: confirmed.has(who) ? "said saved" : "said nothing" },
+          wanted: { edit: "in the file", file: sight.card, server: "said saved" },
+          got: { edit, file, server: confirmed.has(who) ? "said saved" : "said nothing" },
         };
-        note(seen, `TOO EARLY: ${who} sees "Saved", but the file has the card at ${stored}`);
+        note(
+          seen,
+          `TOO EARLY: ${who} sees "Saved", but the edit is ${edit} and the file has the card at ${file}`,
+        );
       }
     }
 
@@ -386,17 +465,26 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     page.on("websocket", (socket) => {
       note(wire, `${who} connects`);
       socket.on("framesent", ({ payload }) => {
-        const words = wordsOfClient(new Uint8Array(Buffer.from(payload)));
+        const bytes = new Uint8Array(Buffer.from(payload));
+        const words = wordsOfClient(bytes);
+        const message = decodeClientMessage(bytes);
 
-        if (words.startsWith("edit ")) {
-          lastSent.set(who, words.slice("edit ".length));
+        if (message.ok && message.value.kind.case === "edit") {
+          const edit = sentAs(message.value.kind.value);
+
+          lastSent.set(who, `${edit.client}${edit.number}`);
           confirmed.delete(who);
+          unsent.delete(who);
+          sent.set(who, [...(sent.get(who) ?? []), edit]);
         }
 
         note(wire, `${who} -> ${words}`);
       });
       socket.on("framereceived", ({ payload }) => {
-        const words = wordsOfServer(new Uint8Array(Buffer.from(payload)));
+        const bytes = new Uint8Array(Buffer.from(payload));
+        const words = wordsOfServer(bytes);
+
+        hear(who, bytes);
 
         if (saysSaved(words, lastSent.get(who))) {
           confirmed.add(who);
@@ -435,9 +523,14 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       await page.mouse.move(x + 20 + right, y + 20 + down, { steps: 5 });
     };
 
+    const drops = async () => {
+      letGo(who);
+      await page.mouse.up();
+    };
+
     return {
       grabs,
-      drops: () => page.mouse.up(),
+      drops,
       clicks: (button) => page.getByRole("button", { name: button }).click({ timeout: deadlineMs }),
       answersAll: async (button) => {
         const text = page.locator("#question-text");
@@ -548,7 +641,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       sees: (wanted) => sees(who, wanted),
       drags: async (right, down) => {
         await grabs(right, down);
-        await page.mouse.up();
+        await drops();
       },
     };
   }
