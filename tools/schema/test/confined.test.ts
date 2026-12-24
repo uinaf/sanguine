@@ -1,0 +1,221 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { test } from "vite-plus/test";
+import { followShipped, type Shipped } from "./shipped.ts";
+
+const TOOL = "@sanguine.build/schema-tool";
+const READER = "tools/schema/strict/v1.ts";
+const PATH = `../../../${READER}`;
+const USE = `import { findUnknown } from "${TOOL}/strict/v1";`;
+const A = "packages/a/package.json";
+const INDEX = "packages/a/src/index.ts";
+const HELPERS = "packages/a/test/helpers.ts";
+
+type Files = Readonly<Record<string, string>>;
+
+const manifestOf = (name: string, more: object = {}): string =>
+  JSON.stringify({ name, exports: { ".": "./src/index.ts" }, ...more });
+
+const workspace: Files = {
+  "package.json": manifestOf("workspace", { devDependencies: { [TOOL]: "workspace:*" } }),
+  "tools/schema/package.json": manifestOf(TOOL),
+  [READER]: "export const findUnknown = 1;",
+  "blood/package.json": JSON.stringify({ name: "@sanguine.build/blood" }),
+  "model/package.json": manifestOf("@sanguine.build/model", { dependencies: { [TOOL]: "*" } }),
+  "model/src/index.ts": USE,
+  "packages/b/package.json": manifestOf("b"),
+  "packages/b/src/index.ts": 'import { readFile } from "node:fs/promises";',
+  [A]: manifestOf("a", {
+    dependencies: { b: "workspace:*", valibot: "catalog:" },
+    devDependencies: { [TOOL]: "workspace:*" },
+  }),
+  [INDEX]:
+    'import "b"; import "valibot"; import data from "./data.json"; export * from "./more.mts";',
+  "packages/a/src/data.json": "{}",
+  "packages/a/src/more.mts": 'import type { A } from "a"; // from tools/schema',
+  "packages/a/src/a.test.ts": USE,
+  [HELPERS]: `export { findUnknown } from "${PATH}";`,
+};
+
+const follow = async (
+  files: Files,
+  link?: readonly [from: string, to: string],
+): Promise<Shipped> => {
+  const root = await mkdtemp(join(tmpdir(), "confined-"));
+
+  try {
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      await writeFile(join(root, path), text);
+    }
+
+    if (link !== undefined) {
+      await symlink(join(root, link[1]), join(root, link[0]));
+    }
+
+    return followShipped(root);
+  } finally {
+    await rm(root, { recursive: true });
+  }
+};
+
+test("no shipped package reaches the strict reader or a tool", () => {
+  const { reached, problems } = followShipped(resolve(import.meta.dirname, "../../.."));
+
+  assert.deepEqual(problems, []);
+  assert.ok(reached.has("proto/gen/v1.ts") && reached.has("proto/ts/wire.ts"));
+});
+
+test("a workspace that uses the reader only in tests is fine", async () => {
+  const { reached, problems } = await follow(workspace);
+
+  assert.deepEqual(problems, []);
+  assert.deepEqual([...reached].toSorted(), [
+    "packages/a/src/data.json",
+    INDEX,
+    "packages/a/src/more.mts",
+    "packages/b/src/index.ts",
+  ]);
+});
+
+const NEVER = `${A} > ${INDEX} > ${READER}: never ships`;
+const HIDDEN = `${A} > ${INDEX}: cannot be followed,`;
+
+const sources: ReadonlyArray<readonly [source: string, problem: string]> = [
+  [USE, `${A} > ${INDEX}: imports ${TOOL}/strict/v1, which never ships`],
+  [
+    'export { findUnknown } from "../test/helpers.ts";',
+    `${A} > ${INDEX} > ${HELPERS} > ${READER}: never ships`,
+  ],
+  [`export * from "${PATH}";`, NEVER],
+  [`export * as reader from "${PATH}";`, NEVER],
+  [`import type { Root } from "${PATH}";`, NEVER],
+  [`type Root = import("${PATH}").Root;`, NEVER],
+  [`import reader = require("${PATH}");`, NEVER],
+  [`const late = await import("${PATH}");`, NEVER],
+  [`const late = await import(\`${PATH}\`);`, NEVER],
+  [`const reader = require("${PATH}");`, NEVER],
+  [`await import("${PATH}" + "");`, `${HIDDEN} it has an import that is computed`],
+  ["await import(`./${name}.ts`);", `${HIDDEN} it has an import that is computed`],
+  ["require(name);", `${HIDDEN} it has an import that is computed`],
+  ["const load = require;", `${HIDDEN} it has a use of require that is no call`],
+  [`new URL("${PATH}", import.meta.url);`, `${HIDDEN} it has import.meta`],
+  ['import { createRequire } from "node:module";', `${HIDDEN} node:module loads code by name`],
+  ['import { fork } from "child_process";', `${HIDDEN} child_process loads code by name`],
+  ['import "#reader";', `${HIDDEN} #reader is no dependency of its package`],
+  ['import "vitest";', `${HIDDEN} vitest is no dependency of its package`],
+  ["import {", `${HIDDEN} it has a syntax error`],
+  [`/// <reference path="${PATH}" />`, `${HIDDEN} it has a reference in a comment`],
+  ['import "./more";', `${A} > ${INDEX} > packages/a/src/more: is not there`],
+];
+
+for (const [source, problem] of sources) {
+  test(`refused in a shipped file: ${source}`, async () => {
+    assert.deepEqual((await follow({ ...workspace, [INDEX]: source })).problems, [problem]);
+  });
+}
+
+const packages: ReadonlyArray<readonly [what: string, files: Files, problem: string]> = [
+  [
+    "a .cts file that requires the reader",
+    {
+      [A]: manifestOf("a", { exports: "./src/index.cts" }),
+      "packages/a/src/index.cts": `require("${PATH}");`,
+    },
+    `${A} > packages/a/src/index.cts > ${READER}: never ships`,
+  ],
+  [
+    "one condition of many exports",
+    {
+      [A]: manifestOf("a", {
+        exports: { ".": "./src/data.json", "./x": { node: [{ import: `../../${READER}` }] } },
+      }),
+    },
+    `${A} > ${READER}: never ships`,
+  ],
+  [
+    "a bin",
+    { [A]: manifestOf("a", { exports: {}, bin: { a: "test/helpers.ts" } }) },
+    `${A} > ${HELPERS} > ${READER}: never ships`,
+  ],
+  [
+    "a main",
+    { [A]: manifestOf("a", { exports: "./src/data.json", main: "test/helpers.ts" }) },
+    `${A} > ${HELPERS} > ${READER}: never ships`,
+  ],
+  [
+    "other exports for the published package",
+    {
+      [A]: manifestOf("a", {
+        exports: "./src/data.json",
+        publishConfig: { exports: "./test/helpers.ts" },
+      }),
+    },
+    `${A} > ${HELPERS} > ${READER}: never ships`,
+  ],
+  [
+    "a pattern in exports",
+    { [A]: manifestOf("a", { exports: { "./*": "./test/*.ts" } }) },
+    `${A} > packages/a/test/*.ts: is not there`,
+  ],
+  [
+    "an entry that is no module",
+    {
+      [A]: manifestOf("a", { exports: "./index.html" }),
+      "packages/a/index.html": `<script src="${PATH}">`,
+    },
+    `${A} > packages/a/index.html: cannot be followed, it is no module`,
+  ],
+  ["no entry point", { [A]: JSON.stringify({ name: "a" }) }, `${A}: names no exports and no bin`],
+  ["empty exports", { [A]: manifestOf("a", { exports: {} }) }, `${A}: names no exports and no bin`],
+  [
+    "a script at install",
+    { [A]: manifestOf("a", { exports: "./src/data.json", scripts: { postinstall: "node x" } }) },
+    `${A}: cannot be followed, it runs postinstall`,
+  ],
+  ...["dependencies", "peerDependencies", "optionalDependencies"].map(
+    (kind) =>
+      [
+        `the tool in ${kind}`,
+        { [A]: manifestOf("a", { exports: "./src/data.json", [kind]: { [TOOL]: "workspace:*" } }) },
+        `${A}: depends on ${TOOL} at workspace:*, which never ships`,
+      ] as const,
+  ),
+  ...["link:../../tools/schema", `workspace:${TOOL}@*`].map(
+    (version) =>
+      [
+        `the tool under another name at ${version}`,
+        { [A]: manifestOf("a", { exports: "./src/data.json", dependencies: { reader: version } }) },
+        `${A}: depends on reader at ${version}, which never ships`,
+      ] as const,
+  ),
+  [
+    "a package in a new folder",
+    { "sdk/x/package.json": manifestOf("x", { exports: "./x.ts" }), "sdk/x/x.ts": USE },
+    `sdk/x/package.json > sdk/x/x.ts: imports ${TOOL}/strict/v1, which never ships`,
+  ],
+  [
+    "Blood with an entry point",
+    {
+      "blood/package.json": manifestOf("@sanguine.build/blood", { exports: "./x.ts" }),
+      "blood/x.ts": `import "../${READER}";`,
+    },
+    `blood/package.json > blood/x.ts > ${READER}: never ships`,
+  ],
+];
+
+for (const [what, files, problem] of packages) {
+  test(`refused in a shipped package: ${what}`, async () => {
+    assert.deepEqual((await follow({ ...workspace, ...files })).problems, [problem]);
+  });
+}
+
+test("a link to the reader is refused", async () => {
+  const files = { ...workspace, [INDEX]: 'export * from "./link.ts";' };
+
+  assert.deepEqual((await follow(files, ["packages/a/src/link.ts", READER])).problems, [
+    `${A} > ${INDEX} > packages/a/src/link.ts: never ships`,
+  ]);
+});

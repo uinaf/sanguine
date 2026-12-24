@@ -37,6 +37,11 @@ message FieldLimits {
   bool required = 6;
   // The items have numbers that follow the number in this field, and the last one must be exact too.
   string counts_from = 7;
+  // These bytes are an encoded message of this name. It is not a limit, and no codec looks inside.
+  // The strict reader of tools/schema does.
+  string encodes = 8;
+  // The encoded message is packed with raw DEFLATE.
+  bool deflated = 9;
 }
 
 extend google.protobuf.MessageOptions {

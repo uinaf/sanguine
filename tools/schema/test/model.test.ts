@@ -48,6 +48,26 @@ const refused: ReadonlyArray<readonly [string, string, RegExp]> = [
   ["a plain int64", `message A { ${root} int64 a = 1; }`, /int64 is not supported/u],
   ["a map", `message A { ${root} map<string, string> a = 1; }`, /maps are not supported/u],
   ["a high field number", `message A { ${root} bool a = 31; }`, /end at 30/u],
+  [
+    "bytes that hold a message without a name",
+    `message A { ${root} bytes a = 1 ${limit('max_bytes: 1, encodes: "B"')}; }`,
+    /A\.a: encodes must be the name of a message/u,
+  ],
+  [
+    "bytes that hold a message that is not a root",
+    `message A { ${root} bytes a = 1 ${limit('max_bytes: 1, encodes: "B"')}; B b = 2; } message B {}`,
+    /A\.a: encodes B, which is not a root/u,
+  ],
+  [
+    "packed bytes that hold no message",
+    `message A { ${root} bytes a = 1 ${limit("max_bytes: 1, deflated: true")}; }`,
+    /A\.a: deflated needs encodes/u,
+  ],
+  [
+    "a text that holds a message",
+    `message A { ${root} string a = 1 ${limit('max_bytes: 1, encodes: "A"')}; }`,
+    /encodes does not fit/u,
+  ],
   ["an enum without zero", `message A { ${root} } enum E { E_ONE = 1; }`, /E/u],
 ];
 
