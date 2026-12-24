@@ -40,7 +40,9 @@ export default class implements Reporter {
                   expected,
                   actual,
                   code,
-                  thrownIn: stacks?.[0]?.file,
+                  thrownIn: stacks?.find(
+                    ({ file: place }) => !place.endsWith("/lab/guard/runner.ts"),
+                  )?.file,
                 })),
               },
             ];

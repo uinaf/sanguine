@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 
 import {
   array,
+  boolean,
   type InferOutput,
   number,
   object,
@@ -14,6 +15,7 @@ import {
 } from "valibot";
 
 import { exit } from "../../tools/exit.ts";
+import { onePath } from "./one-path.ts";
 import { Result } from "./result.ts";
 import { type Finished, run } from "./run.ts";
 import { onlyDifferent, type Values } from "./values.ts";
@@ -35,7 +37,7 @@ const Report = object({
       file: string(),
       name: string(),
       state: string(),
-      meta: object({ failedAssertion: optional(number()) }),
+      meta: object({ failedAssertion: optional(number()), together: optional(boolean()) }),
       errors: array(Failure),
     }),
   ),
@@ -49,12 +51,10 @@ export type Outcome =
   | { tag: "passed" }
   | { tag: "refuted"; values: Values; from: string }
   | { tag: "broke"; why: string }
+  | { tag: "could not run"; why: string; from: string }
   | { tag: "too slow"; why: string };
 
 export type Copy = { root: string; env: NodeJS.ProcessEnv };
-
-export const isCheck =
-  /(?:^|\/)tests?\/|\.test\.ts$|^lab\/guard\/(?!sample\/)|^lab\/sim\/|^model\//u;
 
 function broke(why: string): Outcome {
   return { tag: "broke", why };
@@ -63,7 +63,7 @@ function broke(why: string): Outcome {
 function readFailure(
   root: string,
   errors: Array<InferOutput<typeof Failure>>,
-  assertion: number | undefined,
+  { failedAssertion: assertion, together }: InferOutput<typeof Report>["tests"][number]["meta"],
 ): Outcome {
   const [error] = errors;
 
@@ -83,10 +83,30 @@ function readFailure(
     return broke(`nobody knows where the assertion failed: ${message}`);
   }
 
+  const from = onePath(relative(root, thrownIn));
+
   if (assertion === undefined) {
-    return broke(
-      `the test itself did not fail, but something around it, such as a hook: ${message}`,
-    );
+    return {
+      from,
+      tag: "could not run",
+      why: `the assertion is not in the test itself, or it is an expect.soft. Write a plain expect(...) in the body of the test, not in a hook: ${message}`,
+    };
+  }
+
+  if (assertion === 0) {
+    return {
+      from,
+      tag: "could not run",
+      why: `the assertion has no number, so another one could fail in its place. Write it with expect, not with assert, and compare a value instead of whether a promise fails: ${message}`,
+    };
+  }
+
+  if (together === true) {
+    return {
+      from,
+      tag: "could not run",
+      why: `several assertions of the test wait together, so nobody knows which one fails first. Await each one before the next: ${message}`,
+    };
   }
 
   if (expected === undefined || actual === undefined) {
@@ -105,7 +125,7 @@ function readFailure(
   return {
     tag: "refuted",
     values: { expected: `assertion ${assertion}, ${wanted}`, got },
-    from: relative(root, thrownIn),
+    from,
   };
 }
 
@@ -121,7 +141,7 @@ function readTest(
     return broke(`${tests.length} tests ran for the name "${name}"`);
   }
 
-  if (relative(root, test.file) !== file || test.name !== name) {
+  if (onePath(relative(root, test.file)) !== file || test.name !== name) {
     return broke(`another test ran: ${relative(root, test.file)} > ${test.name}`);
   }
 
@@ -130,7 +150,7 @@ function readTest(
   }
 
   if (test.state === "failed" && reason === "failed") {
-    return readFailure(root, test.errors, test.meta.failedAssertion);
+    return readFailure(root, test.errors, test.meta);
   }
 
   return test.state === "passed" && reason === "passed" && finished.code === exit.ok

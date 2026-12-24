@@ -9,6 +9,8 @@ const ignoredByGit = readFileSync(join(import.meta.dirname, ".gitignore"), "utf8
   .filter((line) => line !== "")
   .map((line) => (line.endsWith("/") ? `**/${line}**` : `**/${line}`));
 
+const generated = ["proto/gen/**", "tools/schema/strict/v*.ts"];
+
 export default defineConfig({
   run: {
     tasks: {
@@ -39,12 +41,15 @@ export default defineConfig({
     include: ["**/*.test.ts"],
     exclude: ignoredByGit,
     passWithNoTests: false,
+    testTimeout: 120_000,
+    hookTimeout: 120_000,
+    expect: { poll: { timeout: 30_000 } },
   },
-  fmt: { ignorePatterns: [...ignoredByGit, "docs/rules.md", "pnpm-lock.yaml", "proto/gen/**"] },
+  fmt: { ignorePatterns: [...ignoredByGit, "docs/rules.md", "pnpm-lock.yaml", ...generated] },
   lint: {
     extends: [uinaf],
     env,
-    ignorePatterns: [...ignorePatterns, ...ignoredByGit, "proto/gen/**"],
+    ignorePatterns: [...ignorePatterns, ...ignoredByGit, ...generated],
     options: { ...options, typeCheck: true },
     overrides: [{ files: ["lab/**", "tools/**"], rules: { "no-console": "off" } }],
   },

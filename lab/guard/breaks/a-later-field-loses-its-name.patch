@@ -1,0 +1,18 @@
+Break: A field that is added later counts without its name
+Promise: wrong-edits-change-nothing
+Rule: SPEC 6
+Test: packages/core/test/sizes.test.ts > a field that is added later counts with its name
+Expected: assertion 1, A1 refused objectTooLarge
+Got: 1 to store after 1
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -193,7 +193,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Document, author: str, id: s
+         let field = WrittenField { name: name.clone(), value: move value, writer: author.clone() }
+         let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
+         assert placed
+-        object.size += FIELD_BASE + name.len()
++        object.size += FIELD_BASE
+         Replaced { value: .Nothing, writer: .None }
+     }
+     let before = replaced.value.size()

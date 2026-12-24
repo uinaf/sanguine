@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import type {
+  ClientMessage,
+  CoreInput,
+  CoreOutput,
+  Edit,
+  EditContent,
+  Entry,
+  ServerMessage,
+  WriteRefusal,
+} from "../../../proto/gen/v1.ts";
+
+const PAD_HEAD = 7;
+
+/** A field that the schema does not have, of exactly this many bytes. */
+export const pad = (size: number): Uint8Array => {
+  assert.ok(size >= PAD_HEAD);
+  const out = new Uint8Array(size);
+  let rest = size - PAD_HEAD;
+  out.set([0xfa, 0x07]);
+
+  for (let index = 2; index < PAD_HEAD; index += 1) {
+    out[index] = (rest % 128) + (index < PAD_HEAD - 1 ? 128 : 0);
+    rest = Math.floor(rest / 128);
+  }
+
+  return out;
+};
+
+const digest = new Uint8Array(32);
+const author = { id: "a" };
+const edit = { clientId: "c", number: 1, digest, changes: [] };
+const entry = { format: 1, author, clientId: "c", editNumber: 1, digest, changes: [] };
+
+export type RootMessage =
+  | ClientMessage
+  | CoreInput
+  | CoreOutput
+  | Edit
+  | EditContent
+  | Entry
+  | ServerMessage;
+
+export interface Limited {
+  readonly message: string;
+  readonly within: string;
+  /** The message that is written and read. */
+  readonly root: string;
+  readonly limit: number;
+  readonly value: (unknown: Uint8Array) => RootMessage;
+  readonly tooLong: WriteRefusal;
+}
+
+const alone = (message: string, limit: number, value: Limited["value"]): Limited => ({
+  message,
+  within: "itself",
+  root: message,
+  limit,
+  value,
+  tooLong: { reason: "message_too_large", field: message },
+});
+
+const nested = (
+  message: string,
+  within: string,
+  root: string,
+  limit: number,
+  field: string,
+  value: Limited["value"],
+): Limited => ({
+  message,
+  within,
+  root,
+  limit,
+  value,
+  tooLong: { reason: "too_long", field },
+});
+
+export const limited: ReadonlyArray<Limited> = [
+  alone("Edit", 1_048_576, (unknown): Edit => ({ ...edit, unknown })),
+  alone("EditContent", 1_048_576, (unknown): EditContent => ({ changes: [], unknown })),
+  alone("Entry", 8_388_608, (unknown): Entry => ({ ...entry, unknown })),
+  alone("CoreInput", 33_555_456, (unknown): CoreInput => ({
+    kind: { case: "unknown" },
+    unknown,
+  })),
+  alone("CoreOutput", 301_989_888, (unknown): CoreOutput => ({
+    kind: { case: "unknown" },
+    unknown,
+  })),
+  alone("ClientMessage", 1_052_672, (unknown): ClientMessage => ({
+    oldestOpenEdit: 1,
+    kind: { case: "unknown" },
+    unknown,
+  })),
+  alone("ServerMessage", 16_777_216, (unknown): ServerMessage => ({
+    kind: { case: "unknown" },
+    unknown,
+  })),
+  nested("Edit", "Proposal", "CoreInput", 1_048_576, "Proposal.edit", (unknown): CoreInput => ({
+    kind: {
+      case: "decide",
+      value: { proposals: [{ author, oldestOpenEdit: 1, edit: { ...edit, unknown } }] },
+    },
+  })),
+  nested(
+    "Edit",
+    "ClientMessage",
+    "ClientMessage",
+    1_048_576,
+    "ClientMessage.edit",
+    (unknown): ClientMessage => ({
+      oldestOpenEdit: 1,
+      kind: { case: "edit", value: { ...edit, unknown } },
+    }),
+  ),
+  nested(
+    "ShowOpenEdits",
+    "CoreInput",
+    "CoreInput",
+    33_554_432,
+    "CoreInput.preview",
+    (unknown): CoreInput => ({ kind: { case: "preview", value: { proposals: [], unknown } } }),
+  ),
+  nested(
+    "View",
+    "CoreOutput",
+    "CoreOutput",
+    4_194_304,
+    "CoreOutput.view",
+    (unknown): CoreOutput => ({
+      kind: {
+        case: "view",
+        value: { head: 0, objects: [], deletedIds: [], clients: [], more: false, unknown },
+      },
+    }),
+  ),
+  nested(
+    "Shown",
+    "CoreOutput",
+    "CoreOutput",
+    4_194_304,
+    "CoreOutput.shown",
+    (unknown): CoreOutput => ({
+      kind: { case: "shown", value: { objects: [], more: false, unknown } },
+    }),
+  ),
+];
+
+const emptySizes = new Map([
+  ["Edit", 39],
+  ["Entry", 46],
+  ["ClientMessage", 2],
+]);
+
+/** Encoded size of the message without padding. */
+export const emptySize = (message: string): number => emptySizes.get(message) ?? 0;
+
+const oneMore = (data: Uint8Array): Uint8Array => {
+  const out = new Uint8Array(data.length + 1);
+  out.set(data);
+
+  return out;
+};
+
+const longer = (data: Uint8Array, limit: number): Uint8Array => {
+  const digits = Buffer.from([(limit % 128) + 128, (Math.floor(limit / 128) % 128) + 128]);
+  const at = Buffer.from(data.buffer, data.byteOffset, 64).indexOf(digits);
+  assert.ok(at > 0);
+  const out = data.slice();
+  out[at] = 129;
+
+  return out;
+};
+
+/** A message at its limit, made one byte too long. */
+export const overLimit = ({ within, limit }: Limited, full: Uint8Array): Uint8Array =>
+  within === "itself" ? oneMore(full) : longer(full, limit);
+
+export interface LargeItem {
+  readonly what: string;
+  readonly root: string;
+  readonly limit: number;
+  readonly tooLong: string;
+  readonly value: (item: Uint8Array) => RootMessage;
+}
+
+export const largeItems: ReadonlyArray<LargeItem> = [
+  {
+    what: "an entry to load",
+    root: "CoreInput",
+    limit: 8_388_608,
+    tooLong: "too_long",
+    value: (item): CoreInput => ({
+      kind: { case: "load", value: { after: 0, entries: [item] } },
+    }),
+  },
+  {
+    what: "an entry to store",
+    root: "CoreOutput",
+    limit: 8_388_608,
+    tooLong: "too_long",
+    value: (item): CoreOutput => ({
+      kind: { case: "toStore", value: { expectedHead: 0, entries: [item] } },
+    }),
+  },
+  {
+    what: "compressed bytes, with the message around them",
+    root: "ServerMessage",
+    limit: 16_777_216 - 15,
+    tooLong: "message_too_large",
+    value: (deflate): ServerMessage => ({
+      kind: { case: "compressed", value: { size: 16_777_216, deflate } },
+    }),
+  },
+];

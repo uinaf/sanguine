@@ -1,24 +1,32 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { readSchema } from "./model.ts";
+import { blood } from "./blood.ts";
+import { bloodCheck } from "./blood-check.ts";
+import { checkFrozen, freeze } from "./frozen.ts";
+import { checkSigns, readProtocols } from "./protocol.ts";
+import { checkReleases } from "./releases.ts";
+import { strict } from "./strict.ts";
 import { typescript } from "./typescript.ts";
 
-const root = resolve(import.meta.dirname, "../../..");
-const versions = ["v1"];
+const [, , name = "", folder = resolve(import.meta.dirname, "../../..")] = process.argv;
+const root = resolve(folder);
 
 const outputs = async (): Promise<ReadonlyMap<string, string>> => {
   const files = new Map<string, string>();
 
-  for (const version of versions) {
-    const source = `proto/${version}/sanguine.proto`;
-    const schema = readSchema(await readFile(join(root, source), "utf8"));
+  for (const { version, source, schema } of await readProtocols(root)) {
     files.set(`proto/gen/${version}.ts`, typescript(schema, source));
+    files.set(`tools/schema/strict/${version}.ts`, strict(schema, source));
+    files.set(`blood/schema/${version}.blood`, blood(schema, source, version));
+    files.set(`blood/schema-check/${version}.blood`, bloodCheck(schema, source, version));
   }
 
   return files;
 };
 
 const generate = async (): Promise<void> => {
+  await checkSigns(root);
+
   for (const [path, content] of await outputs()) {
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), content);
@@ -26,6 +34,31 @@ const generate = async (): Promise<void> => {
 };
 
 const check = async (): Promise<void> => {
+  await checkSigns(root);
+
+  const { compared, notes, unseen, problems: released } = await checkReleases(root);
+  const inCi = process.env["GITHUB_ACTIONS"] === "true";
+  const problems = [...(await checkFrozen(root)), ...released, ...(inCi ? unseen : [])];
+
+  for (const note of notes) {
+    console.log(note);
+  }
+
+  console.log(
+    compared === 0
+      ? "There is no release yet, so there is no released protocol to compare with."
+      : `Compared the frozen protocols with ${compared} releases.`,
+  );
+
+  if (!inCi && unseen.length > 0) {
+    console.warn(`Warning: this check may have missed a release.\n${unseen.join("\n")}`);
+  }
+
+  if (problems.length > 0) {
+    console.error(`${problems.join("\n")}\nPut the change into a new protocol version.`);
+    process.exitCode = 1;
+  }
+
   for (const [path, content] of await outputs()) {
     const found = await readFile(join(root, path), "utf8").catch(() => undefined);
 
@@ -38,11 +71,16 @@ const check = async (): Promise<void> => {
   }
 };
 
-const commands: Readonly<Record<string, (() => Promise<void>) | undefined>> = { generate, check };
-const command = commands[process.argv[2] ?? ""];
+const commands = new Map([
+  ["generate", generate],
+  ["check", check],
+  ["freeze", async () => freeze(root)],
+]);
+
+const command = commands.get(name);
 
 if (command === undefined) {
-  console.error("Usage: node tools/schema/src/main.ts generate|check");
+  console.error("Usage: node tools/schema/src/main.ts generate|check|freeze [folder]");
   process.exitCode = 2;
 } else {
   await command();

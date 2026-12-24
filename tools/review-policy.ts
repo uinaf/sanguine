@@ -6,7 +6,7 @@ const guarded = [
   /^lab\/(?:.*\/)?budgets?(?:\/|\.[^/]+$)/u,
   /(?:^|\/)access(?:\/|\.[a-z]+$)/u,
   /^tools\/(?!schema\/|lab|teardown\.ts$|test\/lab\.test\.ts$)/u,
-  /^tools\/schema\/src\/main\.ts$/u,
+  /^tools\/schema\/src\/(?:frozen|main|protocol|releases|tokens)\.ts$/u,
   /^(?:lab|tools)\/(?:.*\/)?package\.json$/u,
   /(?:^|\/)vite\.config\.ts$/u,
   /^(?:package\.json|pnpm-workspace\.yaml|tsconfig\.json|\.node-version)$/u,

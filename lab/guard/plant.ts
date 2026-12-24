@@ -2,45 +2,76 @@ import { existsSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { programs } from "../../blood/vite.config.ts";
 import { CouldNotRun } from "../../tools/exit.ts";
 import type { Break } from "./break.ts";
 import { type Check, type Copy, type Outcome, runCheck } from "./check.ts";
 import { type Base, fingerprint, withCopy } from "./copy.ts";
+import { onePath } from "./one-path.ts";
+import { findPrograms } from "./programs.ts";
 import { mayBreak } from "./promises.ts";
 import { type Finished, run } from "./run.ts";
 import { judge, type Verdict } from "./verdict.ts";
 
 const limitMs = 180_000;
 
-const builds = [
+type Build = {
+  task: string;
+  parts: Record<string, { output: string }>;
+  sources: string;
+  output: string;
+  stores: Array<string>;
+};
+
+const builds: Array<Build> = [
   {
     task: "@sanguine.build/blood#build",
+    parts: programs,
     sources: "blood/",
     output: "blood/dist",
     stores: ["blood/.blood", ".cache/blood"],
   },
   {
     task: "@sanguine.build/guard#build",
+    parts: {},
     sources: "lab/guard/sample/",
     output: "lab/guard/sample/dist",
     stores: ["lab/guard/sample/.blood", ".cache/blood"],
   },
 ];
 
-type Build = (typeof builds)[number];
-
 async function remove(root: string, paths: Array<string>): Promise<void> {
   await Promise.all(paths.map((path) => rm(join(root, path), { recursive: true, force: true })));
 }
 
-async function buildCold({ root, env }: Copy, { task, output, stores }: Build): Promise<Finished> {
-  await remove(root, [output, ...stores]);
+async function buildCold(
+  { root, env }: Copy,
+  { task, parts, sources, output, stores }: Build,
+  only: Array<string> = [],
+): Promise<Finished> {
+  const old = only.map((name) => join(sources, parts[name]?.output ?? "dist"));
+  const tasks = only.length === 0 ? [task] : only.map((name) => `${task}-${name}`);
 
-  const built = await run(
-    join(root, "node_modules/.bin/vp"),
-    ["run", "--ignore-depends-on", "--no-cache", task],
-    { cwd: root, env, limitMs },
-  );
+  await remove(root, [...(only.length === 0 ? [output] : old), ...stores]);
+
+  const deadline = performance.now() + limitMs;
+  let built: Finished | undefined;
+
+  for (const each of tasks) {
+    built = await run(
+      join(root, "node_modules/.bin/vp"),
+      ["run", "--ignore-depends-on", "--no-cache", each],
+      { cwd: root, env, limitMs: Math.max(1, deadline - performance.now()) },
+    );
+
+    if (!built.ok) {
+      break;
+    }
+  }
+
+  if (built === undefined) {
+    throw new Error("a build needs a task");
+  }
 
   await remove(root, stores);
 
@@ -87,9 +118,9 @@ async function apply(
 ): Promise<{ touched: Array<string> } | { problem: string }> {
   const patch = await readFile(file, "utf8");
   const listed = await run("git", ["apply", "--numstat", file], { cwd: root, env, limitMs });
-  const touched = listed.output.split("\n").map((line) => line.split("\t")[2] ?? "");
+  const named = listed.output.split("\n").map((line) => line.split("\t")[2] ?? "");
 
-  if (!listed.ok || touched.includes("")) {
+  if (!listed.ok || named.includes("")) {
     return { problem: `git cannot read the patch: ${listed.output}` };
   }
 
@@ -97,6 +128,7 @@ async function apply(
     return { problem: "a break must not rename a file" };
   }
 
+  const touched = named.map((path) => onePath(path));
   const forbidden = touched.find((path) => path === check.file || !mayBreak(promise, path));
 
   if (forbidden !== undefined) {
@@ -128,8 +160,17 @@ async function apply(
   return { touched };
 }
 
-async function rebuild(copied: Copy, { tree }: Base, build: Build): Promise<Verdict | undefined> {
-  const { ok, tooSlow, output } = await buildCold(copied, build);
+function findPackage(path: string): string {
+  return path.split("/")[1] ?? "";
+}
+
+async function rebuild(
+  copied: Copy,
+  { tree }: Base,
+  build: Build,
+  only: Array<string>,
+): Promise<Verdict | undefined> {
+  const { ok, tooSlow, output } = await buildCold(copied, build, only);
 
   if (tooSlow) {
     return { tag: "too slow", why: `the build ran longer than ${limitMs / 1000} s` };
@@ -190,12 +231,14 @@ function remember<Key, Value>(ask: (key: Key) => Promise<Value>): (key: Key) => 
 export type Good = {
   check: (check: Check) => Promise<Outcome>;
   types: (project: string) => Promise<Verdict | undefined>;
+  programs: (folder: string) => Promise<Array<string>>;
 };
 
 export function runGood(base: Base): Good {
   return {
     check: remember((check) => withCopy(base, (copied) => runCheck(copied, check, limitMs))),
     types: remember((project) => withCopy(base, (copied) => checkTypes(copied, project))),
+    programs: remember((folder) => withCopy(base, (copied) => findPrograms(copied, folder))),
   };
 }
 
@@ -218,11 +261,15 @@ export async function tryBreak(base: Base, good: Good, planted: Break): Promise<
     const { touched } = applied;
 
     for (const build of builds) {
-      const verdict = touched.some(
+      const changed = touched.filter(
         (path) => path.startsWith(build.sources) && path.endsWith(".blood"),
-      )
-        ? await rebuild(copied, base, build)
-        : undefined;
+      );
+
+      const folders = Object.keys(build.parts).length === 0 ? [] : changed.map(findPackage);
+      const only = new Set((await Promise.all(folders.map(good.programs))).flat());
+
+      const verdict =
+        changed.length > 0 ? await rebuild(copied, base, build, [...only]) : undefined;
 
       if (verdict !== undefined) {
         return verdict;
@@ -245,7 +292,7 @@ export async function tryBreak(base: Base, good: Good, planted: Break): Promise<
 
     const outcome = await runCheck(copied, planted.check, limitMs);
 
-    return outcome.tag === "refuted" && mayBreak(planted.promise, outcome.from)
+    return "from" in outcome && mayBreak(planted.promise, outcome.from)
       ? { tag: "another reason", why: `the assertion comes from ${outcome.from}, not from a check` }
       : judge(outcome, planted.values);
   });

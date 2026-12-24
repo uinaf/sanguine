@@ -4,8 +4,13 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./strict/v1": "./strict/v1.ts"
+  },
   "scripts": {
+    "freeze": "node src/main.ts freeze",
     "generate": "node src/main.ts generate",
+    "memory": "node bench/memory.ts",
     "verify": "node src/main.ts check"
   },
   "dependencies": {

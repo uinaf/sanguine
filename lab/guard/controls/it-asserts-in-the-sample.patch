@@ -1,0 +1,24 @@
+Break: The sample itself makes an assertion that fails
+Promise: the-sample-works
+Rule: #29
+Test: lab/guard/test/sample.test.ts > the sample multiplies two numbers in TypeScript
+Expected: assertion 1, "product": 6,
+Got: "product": 5,
+Expect: another reason
+
+diff --git a/lab/guard/sample/sample.ts b/lab/guard/sample/sample.ts
+--- a/lab/guard/sample/sample.ts
++++ b/lab/guard/sample/sample.ts
+@@ -1,8 +1,12 @@
+ import { execFileSync } from "node:child_process";
+ 
++import { expect } from "vite-plus/test";
++
+ export function multiply(left: number, right: number): number {
+   const first = left;
+ 
++  expect({ product: first + right }).toMatchObject({ product: first * right });
++
+   return first * right;
+ }
+ 

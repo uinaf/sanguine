@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { object, optional, picklist, pipe, regex, safeParse, string } from "valibot";
 
 import type { Check } from "./check.ts";
+import { onePath } from "./one-path.ts";
 import { findVague, type Values } from "./values.ts";
 import { verdicts } from "./verdict.ts";
 
@@ -59,13 +60,13 @@ function readCheck(
   if (Test !== undefined && Script === undefined) {
     const [file = "", ...titles] = Test.split(" > ");
 
-    return { tag: "test", file, name: titles.join(" > ") };
+    return { tag: "test", file: onePath(file), name: titles.join(" > ") };
   }
 
   if (Script !== undefined && Test === undefined) {
     const [file = "", ...args] = Script.split(" ");
 
-    return { tag: "script", file, args, promise };
+    return { tag: "script", file: onePath(file), args, promise };
   }
 
   return undefined;
@@ -107,6 +108,10 @@ export function parseBreak(file: string, text: string): Reading {
 
   if (check === undefined) {
     return unreadable("it needs one line Test or one line Script");
+  }
+
+  if (check.file.startsWith("../")) {
+    return unreadable(`its check must be a file of this repository, and ${check.file} is not`);
   }
 
   if (vague !== undefined) {

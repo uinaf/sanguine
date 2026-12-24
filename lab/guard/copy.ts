@@ -11,7 +11,7 @@ import {
   rm,
   symlink,
 } from "node:fs/promises";
-import { basename, dirname, join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import { CouldNotRun } from "../../tools/exit.ts";
 import { cacheFolder } from "../../tools/toolchain.ts";
@@ -19,6 +19,7 @@ import type { Copy } from "./check.ts";
 import { run } from "./run.ts";
 
 const limitMs = 180_000;
+const bloodLibrary = /\/toolchain\/blood-[^/]+\/std-store\/(?:[^/]+\/)*backing\.pack$/u;
 
 export type Base = {
   folder: string;
@@ -56,7 +57,7 @@ export async function stampOf(folders: Array<string>): Promise<Map<string, strin
         bigint: true,
       });
 
-      const changed = basename(path) === "backing.pack" ? mtimeNs : ctimeNs;
+      const changed = bloodLibrary.test(join(folder, path)) ? mtimeNs : ctimeNs;
 
       stamp.set(join(folder, path), [mode, size, mtimeNs, changed, ino].join(" "));
     }

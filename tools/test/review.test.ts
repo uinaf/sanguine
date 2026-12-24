@@ -6,11 +6,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { number, object, parse } from "valibot";
-import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
+import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
 import { isGuarded, readLinks } from "../review-policy.ts";
-
-vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const day = "2026-01-01T00:00:00Z";
 const script = join(import.meta.dirname, "../review.ts");
@@ -405,6 +403,7 @@ test.each([
   "lab/bench/budgets/messages.json",
   "proto/limits.proto",
   "proto/v1/sanguine.proto",
+  "proto/frozen/v1/limits.proto",
   "packages/access/src/pass.ts",
   "blood/core/access.blood",
   ".github/workflows/release.yml",
@@ -417,6 +416,7 @@ test.each([
   "tools/licenses.ts",
   "tools/blood-lint/src/rule.ts",
   "tools/schema/src/main.ts",
+  "tools/schema/src/releases.ts",
   "tools/test/licenses.test.ts",
 ])("%s is guarded", (path) => {
   expect(isGuarded(path)).toBe(true);

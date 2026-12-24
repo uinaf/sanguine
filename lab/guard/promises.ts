@@ -1,3 +1,5 @@
+import { onePath } from "./one-path.ts";
+
 export type Planned = { name: string; what: string; rule: string; issue: number };
 
 export type Promised = {
@@ -18,7 +20,11 @@ export const promises: Array<Promised> = [
   {
     id: "saved-stays-saved",
     promise: "A saved edit is never lost",
-    breaks: [],
+    breaks: [
+      "a-group-with-a-refusal-is-confirmed-at-once",
+      "forget-keeps-the-entries",
+      "stored-accepts-an-older-head",
+    ],
     planned: [
       { name: "confirm-before-storing", what: "Confirm before storing", rule: "R2", issue: 21 },
       { name: "no-disk-flush", what: "Turn off the disk flush", rule: "J6", issue: 36 },
@@ -27,7 +33,17 @@ export const promises: Array<Promised> = [
   {
     id: "no-edit-twice",
     promise: "No edit happens twice",
-    breaks: [],
+    breaks: [
+      "a-page-loses-a-number",
+      "a-repeat-does-not-raise-the-floor",
+      "a-reused-number-raises-the-floor",
+      "a-second-group-loses-the-floor",
+      "decided-lists-forgotten-numbers",
+      "load-accepts-a-number-below-the-floor",
+      "load-accepts-a-settled-number",
+      "only-one-number-is-forgotten",
+      "the-floor-rises-above-the-edit",
+    ],
     planned: [
       {
         name: "a-reconnect-forgets-numbers",
@@ -60,7 +76,15 @@ export const promises: Array<Promised> = [
   {
     id: "wrong-edits-change-nothing",
     promise: "An edit that breaks a rule or a limit is refused, and changes nothing",
-    breaks: [],
+    breaks: [
+      "a-field-twice-is-allowed",
+      "a-later-field-loses-its-name",
+      "an-entry-at-the-limit-is-refused",
+      "an-object-at-the-limit-is-refused",
+      "an-unknown-kind-is-not-refused",
+      "an-unknown-part-of-an-input-is-ignored",
+      "the-entry-limit-hides-a-later-refusal",
+    ],
     planned: [],
   },
   {
@@ -128,25 +152,42 @@ export const promises: Array<Promised> = [
   {
     id: "same-canvas",
     promise: "Everyone sees the same canvas",
-    breaks: [],
+    breaks: [
+      "a-new-entry-has-an-unknown-field",
+      "a-page-is-too-large",
+      "a-reading-changes-its-copy",
+      "a-set-keeps-the-old-writer",
+      "deleted-objects-are-listed",
+      "fields-are-not-sorted",
+    ],
     planned: [{ name: "a-client-skips-an-entry", what: "Skip one entry", rule: "E9", issue: 25 }],
   },
   {
     id: "bad-log-is-refused",
     promise: "A stored log that does not fit is refused, and nothing of it is loaded",
-    breaks: [],
+    breaks: [
+      "a-bad-entry-keeps-the-ones-before-it",
+      "load-accepts-an-older-position",
+      "load-accepts-any-format",
+      "load-ignores-an-absent-writer",
+      "load-ignores-another-writer",
+      "load-ignores-the-deleted-object",
+      "load-ignores-the-entry-limit",
+      "load-ignores-the-replaced-value",
+      "the-replaced-value-has-no-size",
+    ],
     planned: [],
   },
   {
     id: "a-guess-stays-a-guess",
     promise: "What a screen shows before the answer never becomes a saved fact",
-    breaks: [],
+    breaks: ["decided-has-the-preview", "load-keeps-the-preview", "shown-has-the-open-group"],
     planned: [],
   },
   {
     id: "deleted-stays-deleted",
     promise: "The id of a deleted object is never used again",
-    breaks: [],
+    breaks: ["a-deleted-id-comes-back"],
     planned: [],
   },
   {
@@ -310,15 +351,20 @@ export const theSample = "the-sample-works";
 export const controls = [
   "a-caught-break",
   "a-caught-break-in-a-script",
+  "a-caught-break-in-its-own-expect",
   "a-caught-break-in-typescript",
   "a-script-crashes-after-its-result",
   "a-script-gives-no-result",
   "a-script-gives-two-results",
   "a-tool-is-missing",
   "another-assertion",
+  "another-assertion-of-its-own-expect",
   "another-row",
   "it-also-changes-a-tool",
+  "it-asserts-in-the-sample",
+  "it-cannot-be-counted",
   "it-changes-its-own-check",
+  "it-changes-its-own-check-with-a-dot",
   "it-does-not-build",
   "it-exits-early",
   "it-fails-in-a-hook",
@@ -326,6 +372,8 @@ export const controls = [
   "it-needs-another-test",
   "it-throws",
   "it-throws-an-assertion",
+  "it-uses-assert-after-expect",
+  "it-waits-together",
   "nothing-catches-it",
   "nothing-is-left-behind",
   "other-values",
@@ -346,6 +394,6 @@ export function mayBreak(promise: string, path: string): boolean {
 
   return (
     shipped.some((pattern) => pattern.test(path)) ||
-    also.some((each) => (each.endsWith("/") ? path.startsWith(each) : path === each))
+    also.map(onePath).some((each) => path === each || path.startsWith(`${each}/`))
   );
 }
