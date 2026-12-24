@@ -1,0 +1,17 @@
+Break: The page writes the column of a card as its row
+Promise: same-canvas
+Rule: rules 1
+Test: lab/test/browser.test.ts > a move in one tab appears in the other
+Message: x
+
+--- a/lab/page/page.ts
++++ b/lab/page/page.ts
+@@ -225,7 +225,7 @@ async function dropAt(place: Place): Promise<Drop> {
+   const drop: Drop = { place, state: "keeping" };
+ 
+   drops.push(drop);
+-  await attempt(drop, [set("x", place.x), set("y", place.y)]);
++  await attempt(drop, [set("x", place.x), set("y", place.x)]);
+ 
+   return drop;
+ }

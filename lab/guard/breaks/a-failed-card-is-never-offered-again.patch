@@ -1,0 +1,17 @@
+Break: The page says nothing when the card could not be created
+Promise: every-edit-ends
+Rule: E5
+Test: lab/test/browser.test.ts > a card that could not be created can be tried again
+Message: x
+
+--- a/lab/page/page.ts
++++ b/lab/page/page.ts
+@@ -187,7 +187,7 @@ function draw(): void {
+     creation = undefined;
+   }
+ 
+-  const isFailed = isMissing && creation !== undefined && !isWaiting(creation);
++  const isFailed = isMissing && creation === undefined;
+   const [lostEdit] = picture.unresolved;
+ 
+   card.hidden = place === undefined;

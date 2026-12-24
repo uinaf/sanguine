@@ -2,17 +2,16 @@ Break: The page says "Saved" once a move is sent
 Promise: saved-stays-saved
 Rule: R2
 Test: lab/test/browser.test.ts > a tab says saved only when the file has the move
-Expected: assertion 2, "file": "280 180", "server": "said saved",
-Got: "file": "80 80", "server": "said nothing",
+Message: x
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -122,7 +122,7 @@ const client = await openClient(
- );
- 
- const stateOfMove = ({ open }: Picture): EditState | undefined =>
--  lastMove === undefined ? open.at(-1)?.state : client.edit(lastMove)?.state;
-+  lastMove === undefined ? open.at(-1)?.state : client.edit(lastMove)?.state === "sent" ? "saved" : client.edit(lastMove)?.state;
- 
- function draw(): void {
-   const picture = client.picture();
+@@ -83,7 +83,7 @@ const words: Record<Word, string> = {
+   unknown: "Nobody knows if this is saved",
+   keeping: "Not saved yet. Do not close this tab",
+   open: "Not saved yet",
+-  sent: "Saving",
++  sent: "Saved",
+   moving: "Moving",
+   saved: "Saved",
+ };

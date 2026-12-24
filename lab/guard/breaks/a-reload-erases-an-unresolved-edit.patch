@@ -1,0 +1,17 @@
+Break: The device does not keep the edits whose end nobody knows
+Promise: every-edit-ends
+Rule: E5
+Test: lab/test/browser.test.ts > a move without a known end stays until the person decides
+Message: x
+
+--- a/lab/page/device.ts
++++ b/lab/page/device.ts
+@@ -47,7 +47,7 @@ function toEdit(bytes: Uint8Array): Edit {
+ const write = ({ edits, unresolved, ...rest }: Kept): Stored => ({
+   ...rest,
+   edits: edits.map(({ edit, state }) => ({ edit: toBytes(edit), state })),
+-  unresolved: unresolved.map(toBytes),
++  unresolved: unresolved.slice(0, 0).map(toBytes),
+ });
+ 
+ const read = ({ edits, unresolved, ...rest }: Stored): Kept => ({

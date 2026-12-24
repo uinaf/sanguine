@@ -1,0 +1,17 @@
+Break: The page says nothing about a drop that the device does not have yet
+Promise: every-edit-ends
+Rule: E5
+Test: lab/test/browser.test.ts > a drop is not saved until its own edit is, also with a second drag
+Message: x
+
+--- a/lab/page/page.ts
++++ b/lab/page/page.ts
+@@ -99,7 +99,7 @@ const wordOf = ({ state }: Try): Word =>
+ const isWaiting = (each: Try): boolean => ["keeping", "open", "sent"].includes(wordOf(each));
+ 
+ function describe({ connection, open }: Picture): string {
+-  const now = new Set([...drops.map(wordOf), ...open.map(({ state }) => state)]);
++  const now = new Set([...drops.filter(({ state }) => state !== "keeping").map(wordOf), ...open.map(({ state }) => state)]);
+ 
+   if (drag !== undefined) {
+     now.add("moving");
