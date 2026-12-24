@@ -21,6 +21,8 @@ import {
   joined,
   newTab,
   newWorld,
+  passUntil,
+  pauses,
   settle,
   until,
   type World,
@@ -81,8 +83,9 @@ test("nobody hears anything before the batch is stored", async () => {
     return really(batch);
   });
   ann.edit(card);
-  await settle();
+  await eventually(() => here.batches.length === 1);
   expect(here.rooms.state("canvas")).toBe("waiting");
+  await settle();
   expect([ann, bot].flatMap(({ heard }) => heard.slice(1)).join(), "heard too early").toBe("");
 
   const late = await joined(here, "C");
@@ -115,7 +118,7 @@ test("edits that arrive while a batch is open go together into the next one", as
     return really(batch);
   });
   ann.edit(card);
-  await settle();
+  await eventually(() => here.batches.length === 1);
   bot.edit(move);
   ann.edit(edit("A2/x", "ann", [remove("none")]));
   bot.edit(edit("B2/x", "bot", [set("card", "x", 128)]));
@@ -153,16 +156,17 @@ test("a lost answer is unknown: the same batch goes again and is saved once", as
     return answer;
   });
   ann.edit(card);
-  await settle();
+  await pauses(here);
   here.clock.pass(patience.answerMs - 1);
   await settle();
   expect(here.rooms.state("canvas")).toBe("waiting");
   here.clock.pass(1);
-  await settle();
+  await eventually(() => here.rooms.state("canvas") === "unsure");
   expect(here.rooms.state("canvas")).toBe("unsure");
   expect(ann.heard).toEqual(["welcome ann as A at 0"]);
+  await pauses(here);
   here.clock.pass(patience.betweenMs);
-  await settle();
+  await eventually(() => here.batches.length === 2);
   expect(here.batches[1]?.batchId, "the id when it goes again").toBe(here.batches[0]?.batchId);
   await until(ann.heard, "A1 saved");
   expect(here.batches).toHaveLength(2);
@@ -178,9 +182,9 @@ test("an edit is never refused while the journal does not answer at all", async 
   ann.edit(card);
 
   for (let round = 0; round < 2 * patience.attempts; round += 1) {
-    await settle();
+    await pauses(here);
     here.clock.pass(patience.answerMs);
-    await settle();
+    await pauses(here);
     here.clock.pass(patience.longestBetweenMs);
   }
 
@@ -204,12 +208,7 @@ test("after one unknown, no number of failed answers refuses the edit", async ()
     return calls < 40 ? failed : really(batch);
   });
   ann.edit(card);
-
-  for (let round = 0; round < 40; round += 1) {
-    await settle();
-    here.clock.pass(patience.longestBetweenMs);
-  }
-
+  await passUntil(here, ann, "A1 saved");
   await until(ann.heard, "A1 saved");
   expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
   expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(1);
@@ -223,7 +222,7 @@ test("an edit is refused only when every attempt failed, and hears the same agai
   ann.edit(card);
 
   for (let attempt = 1; attempt < patience.attempts; attempt += 1) {
-    await settle();
+    await pauses(here);
     expect(here.batches).toHaveLength(attempt);
     expect(ann.heard).toEqual(["welcome ann as A at 0"]);
     here.clock.pass(patience.longestBetweenMs);
@@ -260,18 +259,12 @@ test("a group that is too large is decided again, one edit at a time", async () 
     return size > 1000 ? { tag: "failed", reason: "too_large" } : really(batch);
   });
   ann.edit(card);
-  await settle();
+  await eventually(() => here.batches.length === 1);
   ann.edit(edit("A2/x", "ann", [set("card", "t", "t".repeat(600))]));
   ann.edit(edit("A3/x", "ann", [set("card", "u", "u".repeat(2000))]));
   ann.edit(edit("A4/x", "ann", [set("card", "v", "v".repeat(600))]));
   first.resolve(undefined);
-
-  for (let round = 0; round < 2 * patience.attempts; round += 1) {
-    await settle();
-    here.clock.pass(patience.longestBetweenMs);
-  }
-
-  await until(ann.heard, "A4 saved");
+  await passUntil(here, ann, "A4 saved");
   expect(ann.heard.filter((line) => line.startsWith("A"))).toEqual([
     "A1 saved",
     "A2 saved",
@@ -322,18 +315,12 @@ test("a room that loses its claim halfway through a large group stops there", as
       : { tag: "fenced", fence: 9 };
   });
   ann.edit(card);
-  await settle();
+  await eventually(() => here.batches.length === 1);
   ann.edit(edit("A2/x", "ann", [set("card", "x", 1)]));
   ann.edit(edit("A3/x", "ann", [set("card", "x", 2)]));
   first.resolve(undefined);
-
-  for (let round = 0; round < patience.attempts; round += 1) {
-    await settle();
-    here.clock.pass(patience.longestBetweenMs);
-  }
-
-  await until(ann.heard, "reconnect");
-  await settle();
+  await passUntil(here, ann, "reconnect");
+  await eventually(() => here.rooms.state("canvas") === "closed");
   expect(ann.heard.slice(1)).toEqual(["entry 1 is A1", "A1 saved", "reconnect"]);
   expect(here.problems).toEqual([]);
   expect(here.rooms.state("canvas")).toBe("closed");
@@ -409,7 +396,7 @@ test("an edit that traps the core is refused alone, and the room stops at most t
     return really(batch);
   });
   ann.edit(card);
-  await settle();
+  await eventually(() => here.batches.length === 1);
   bot.edit(move);
   ann.edit(poison);
   stored.resolve(undefined);
@@ -429,10 +416,10 @@ test("an edit that traps the core is refused alone, and the room stops at most t
 
   last.edit(poison);
   other.edit(move);
-  await settle();
+  await hears(last, "A2 refused trapped");
   expect(here.problems, "the times that the room stopped").toHaveLength(2);
   last.edit(edit("A2/y", "ann", [set("card", "y", 5)]));
-  await settle();
+  await hears(last, "A2 refused numberReused");
   expect(last.heard.filter((line) => line.startsWith("A2"))).toEqual([
     "A2 refused trapped",
     "A2 refused numberReused",
@@ -440,6 +427,7 @@ test("an edit that traps the core is refused alone, and the room stops at most t
   last.edit(poison);
   last.edit(edit("A3/x", "ann", [set("card", "y", 1)]));
   await until(last.heard, "A3 saved");
+  await hears(other, "B1 saved");
   expect(last.heard.filter((line) => line.startsWith("A"))).toEqual([
     "A2 refused trapped",
     "A2 refused numberReused",
@@ -453,18 +441,26 @@ test("an edit that traps the core is refused alone, and the room stops at most t
 test("edits that trapped together are decided one at a time", async () => {
   const here = worldWithTraps((kind) => kind.case === "decide" && kind.value.proposals.length > 1);
   const ann = await joined(here, "A");
+  const stored = Promise.withResolvers<undefined>();
 
   const edits = [
     edit("A2/x", "ann", [set("card", "x", 1)]),
     edit("A3/x", "ann", [set("card", "x", 2)]),
   ];
 
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
   ann.edit(card);
+  await eventually(() => here.batches.length === 1);
 
   for (const each of edits) {
     ann.edit(each);
   }
 
+  stored.resolve(undefined);
   await until(ann.heard, "reconnect");
 
   const again = await joined(here, "A", { position: 1 });
@@ -647,7 +643,7 @@ test("saved goes only to the connection that sent the edit, never to another dig
     return really(batch);
   });
   older.edit(card);
-  await settle();
+  await eventually(() => here.batches.length === 1);
 
   const newer = await joined(here, "A");
 
@@ -690,10 +686,10 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   const hello = { protocol: 1, clientId: "", historyId: "", position: 0 };
 
   early.say({ case: "hello", value: hello });
-  await settle();
+  await eventually(() => claims === 1);
   here.rooms.close();
   opened.resolve();
-  await settle();
+  await eventually(() => early.connection() === "closed" || early.heard.length > 0);
   expect(early.heard).toEqual([]);
   expect(early.connection()).toBe("closed");
   expect(here.rooms.state("canvas")).toBe("closed");
@@ -701,7 +697,7 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   const late = newTab(here);
 
   late.say({ case: "hello", value: hello });
-  await settle();
+  await eventually(() => late.connection() === "closed" || late.heard.length > 0);
   expect(late.connection()).toBe("closed");
   expect(claims).toBe(1);
 });
@@ -736,7 +732,9 @@ test("a message that a client may not send closes its connection and changes not
     value: { protocol: 1, clientId: "A", historyId: "history", position: 9 },
   });
   newer.say({ case: "hello", value: { protocol: 2, clientId: "", historyId: "", position: 0 } });
-  await settle();
+  await eventually(() =>
+    [impostor, garbage, early, ahead, newer].every(({ connection }) => connection() === "closed"),
+  );
 
   expect({
     ...{ impostor: impostor.connection(), garbage: garbage.connection() },

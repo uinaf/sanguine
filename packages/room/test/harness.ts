@@ -18,6 +18,7 @@ import { expect, onTestFinished } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { newCore, readEntries } from "../../core/test/words.ts";
+import { patience } from "../src/commit.ts";
 import { type Clock, type Host, openRooms, type Rooms } from "../src/rooms.ts";
 
 /** Time passes only when a test says so. */
@@ -299,7 +300,24 @@ export async function until(heard: ReadonlyArray<string>, line: string): Promise
   expect(heard.join(", ")).toContain(line);
 }
 
-/** Long enough for everything that can happen without the clock. */
+/** Waits until the room sleeps between two tries. The journal of a test answers at once. */
+export const pauses = ({ clock }: World): Promise<void> =>
+  eventually(async () => {
+    await setImmediate();
+
+    return clock.sleeping().length > 0;
+  });
+
+/** Lets time pass until the tab hears the line or loses its connection. */
+export const passUntil = ({ clock }: World, tab: Tab, line: string): Promise<void> =>
+  eventually(async () => {
+    await setImmediate();
+    clock.pass(patience.longestBetweenMs);
+
+    return tab.heard.includes(line) || tab.connection() === "closed";
+  });
+
+/** Gives the room time for something wrong. Never wait with it for what must happen. */
 export const settle = async (): Promise<void> => {
   for (let round = 0; round < 20; round += 1) {
     await setImmediate();

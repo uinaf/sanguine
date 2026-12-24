@@ -1,9 +1,18 @@
+import { setImmediate } from "node:timers/promises";
+
 import type { Answer } from "@sanguine.build/journal";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, readEntries, set } from "../../core/test/words.ts";
-import { patience } from "../src/commit.ts";
-import { eventually, hears, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
+import {
+  eventually,
+  hears,
+  joined,
+  openWorld,
+  passUntil,
+  type Tab,
+  type World,
+} from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 const failed: Answer = { tag: "failed", reason: "unavailable" };
@@ -12,21 +21,15 @@ const tooLarge: Answer = { tag: "failed", reason: "too_large" };
 const hasSentGroup = (here: World): boolean =>
   here.batches.some(({ entries }) => entries.length > 1);
 
-const passUntil = (here: World, tab: Tab, line: string): Promise<void> =>
-  eventually(async () => {
-    await settle();
-    here.clock.pass(patience.longestBetweenMs);
+async function wait(here: World, tab: Tab, ms: number, stepMs: number): Promise<void> {
+  for (let passed = 0; passed < ms && tab.heard.length === 1; passed += stepMs) {
+    await eventually(async () => {
+      await setImmediate();
 
-    return tab.heard.includes(line) || tab.connection() === "closed";
-  });
-
-async function wait(here: World, ms: number, stepMs: number): Promise<void> {
-  for (let passed = 0; passed < ms; passed += stepMs) {
-    await settle();
+      return here.clock.sleeping().length > 0 || tab.heard.length > 1;
+    });
     here.clock.pass(stepMs);
   }
-
-  await settle();
 }
 
 async function storedIn(here: World): Promise<Array<string>> {
@@ -143,9 +146,9 @@ test("a journal that fails for one second costs nobody an edit", async () => {
 
   here.answer(async (batch, really) => (isFailing ? failed : really(batch)));
   ann.edit(card);
-  await wait(here, 1000, 50);
+  await wait(here, ann, 1000, 50);
   isFailing = false;
-  await wait(here, 5000, 50);
+  await wait(here, ann, 5000, 50);
   await hears(ann, "A1 saved");
   expect(answersIn(ann.heard)).toEqual(["A1 saved"]);
 });
@@ -163,9 +166,9 @@ test("ten seconds after an outage of 18 seconds, the edit is saved", async () =>
     return really(batch);
   });
   ann.edit(card);
-  await wait(here, 18_000, 1000);
+  await wait(here, ann, 18_000, 1000);
   isDown = false;
-  await wait(here, 10_000, 1000);
+  await wait(here, ann, 10_000, 1000);
   expect(answersIn(ann.heard)).toEqual(["A1 saved"]);
 });
 
