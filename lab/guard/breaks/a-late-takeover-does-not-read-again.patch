@@ -6,10 +6,10 @@ Expected: assertion 2, [1]: "hello at 0",
 Got: (nothing)
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index 811c6ae..8f18045 100644
+index 01eda7f..49a1a40 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -817,7 +817,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -818,7 +818,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        }),
      adopt: (more, closed) =>
        inTurn(() => {

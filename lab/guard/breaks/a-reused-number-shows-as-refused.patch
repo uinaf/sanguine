@@ -5,9 +5,11 @@ Test: packages/client/test/client.test.ts > a refused edit leaves the picture at
 Expected: assertion 3, "state": "unknown",
 Got: "reason": 1, "state": "refused",
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01eda7f..7401fb7 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -487,7 +487,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -500,7 +500,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      if (outcome.case === "saved") {
        edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));

@@ -6,9 +6,10 @@ Expected: the log holds the edit that the person made
 Got: stored something else: edit 2 of Ann is stored with the digest e3b0c442, and its own is c7558d24
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01eda7f..36a2756 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -729,7 +729,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -747,7 +747,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      }
  
      const number = nextNumber;

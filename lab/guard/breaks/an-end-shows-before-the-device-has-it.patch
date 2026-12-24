@@ -5,9 +5,11 @@ Test: packages/client/test/client.test.ts > nobody hears how an edit ended befor
 Expected: assertion 1, "state": "sent",
 Got: "position": 2, "state": "saved",
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01eda7f..81bbaaf 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -708,7 +708,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -726,7 +726,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
          .map(({ edit, how }): Item => ({ key: keyOf(edit), changes: edit.changes, ...how }))
          .filter(({ key }) => !hidden.has(key)),
        ...notKept.filter(({ key }) => keeping.every(({ replaces }) => replaces !== key)),
