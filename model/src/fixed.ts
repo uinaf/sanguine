@@ -36,7 +36,7 @@ const stored: InputOp = { tag: "stored", headOff: 0 };
 const reloaded: Op = { tag: "restart", landed: false, chunk: 0 };
 
 const wholeObject = (objectId: string, size: number): Change => {
-  const names = ["a", "b", "c", "d"];
+  const names = ["a", "b", "c", "名"];
   const empty = names.map((name) => ({ name, value: nothing }));
   const left = size - objectSize({ id: objectId, type: "t", fields: empty });
   const share = Math.floor(left / names.length);
@@ -213,7 +213,14 @@ const digests = (): ReadonlyArray<Op> => {
   return [group([first]), stored, group([...again, first])];
 };
 
+const refusedOf = (clientId: string): Proposal => ({
+  author: { id: "ann" },
+  oldestOpenEdit: 1,
+  edit: { clientId, number: 1, digest: new Uint8Array(32).fill(1), changes: [] },
+});
+
 const manyNumbers: ReadonlyArray<Op> = [
+  group([refusedOf("B")]),
   ...numbers(0, 9).map((at) =>
     group(numbers(1 + at * groupLimit, groupLimit).map((number) => proposal(number, []))),
   ),
@@ -284,6 +291,21 @@ const manyFields = (): ReadonlyArray<Op> => {
   ];
 };
 
+const manyObjects = (): ReadonlyArray<Op> => {
+  const ids = numbers(1, 1200).map((at) => `o${at}`);
+
+  const creates = ids.map((objectId): Change => ({
+    kind: { case: "create", value: { objectId, type: "t", fields: [] } },
+  }));
+
+  return [
+    group([proposal(1, creates)]),
+    stored,
+    reloaded,
+    { tag: "preview", proposals: ids.map((each, at) => proposal(at + 2, [remove(each)])) },
+  ];
+};
+
 const shortNames = numbers(0, 128).map((code) => String.fromCodePoint(code));
 
 const manyItems = (value: Value): ReadonlyArray<Op> => {
@@ -348,6 +370,7 @@ const largeIds = [1, 2, 3, 4, 5].map((at) => [1, 2, 3, 4].map((part) => `${at}${
 const readingsInterrupted: ReadonlyArray<Op> = [
   ...eachInputDuring("confirmed", 6),
   ...eachInputDuring("shown", 10),
+  ...eachInputDuring("decided", 14),
   previewOf(
     ...largeIds.map((ids, at) =>
       proposal(
@@ -362,28 +385,25 @@ const readingsInterrupted: ReadonlyArray<Op> = [
 ];
 
 const newField = "a name that counts";
+const newWideField = "名 counts in bytes";
 
 const fillObject = (): ReadonlyArray<Op> => {
   const text = 100;
-  const field = { name: newField, value: valueOf({ case: "text", value: "x".repeat(text) }) };
-  const without = objectSize({ id, type: "t", fields: [] });
-  const size = objectSize({ id, type: "t", fields: [field] }) - without;
+  const sizeWith = (fields: ReadonlyArray<Field>): number => objectSize({ id, type: "t", fields });
+  const sizeOf = (name: string): number => sizeWith([{ name, value: nothing }]) - sizeWith([]);
+  const size = sizeOf(newField) + text;
+  const wideText = size - sizeOf(newWideField);
 
   return [
     decide(1, [wholeObject(id, canvasObject - size)]),
     stored,
     decide(2, [set(id, newField, text + 1)]),
-    decide(3, [set(id, newField, text)]),
+    decide(3, [set(id, newWideField, wideText + 1)]),
+    decide(4, [set(id, newWideField, wideText)]),
     stored,
     reloaded,
   ];
 };
-
-const refusedOf = (clientId: string): Proposal => ({
-  author: { id: "ann" },
-  oldestOpenEdit: 1,
-  edit: { clientId, number: 1, digest: new Uint8Array(32).fill(1), changes: [] },
-});
 
 const groupsOf = (proposals: ReadonlyArray<Proposal>): ReadonlyArray<Op> =>
   Array.from({ length: Math.ceil(proposals.length / groupLimit) }, (_, at) =>
@@ -403,8 +423,16 @@ const nearlyFullPage: ReadonlyArray<Op> = [
 ];
 
 const pageSizes: ReadonlyArray<Op> = [
-  ...groupsOf(numbers(1, 2048).map((at) => refusedOf(longText(`c${at}`)))),
-  ...nearlyFullPage,
+  ...groupsOf(numbers(1, 7168).map((at) => refusedOf(longText(`c${at}`)))),
+  group(
+    [3, 3, 3, 3, 1].map((count, at) =>
+      proposal(
+        at + 1,
+        numbers(1, count).map((each) => wholeObject(`${at}${each}`, canvasObject)),
+      ),
+    ),
+  ),
+  stored,
 ];
 
 const deletedOverPages: ReadonlyArray<Op> = [
@@ -459,6 +487,7 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "one client with more settled numbers than a group has edits": manyNumbers,
   "as many changes as an edit can have": manyChanges(),
   "as many fields as an object can have": manyFields(),
+  "more than 1,000 objects, and a preview of more than 1,000 edits": manyObjects(),
   "as many items as an entry can have": [...manyItems(nothing), stored, reloaded],
   "as many items as an edit can have, too large": manyItems(valueOf({ case: "text", value: "a" })),
   "as many items as an input can have": manyTogether(),
@@ -472,7 +501,7 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     ...readingsInterrupted,
   ],
   "deleted ids on two pages": deletedOverPages,
-  "many clients on a page that is nearly full": pageSizes,
+  "clients that do not fit on the page of the last object": pageSizes,
   "a new field that fills an object, and one that is 1 above": fillObject(),
   "a number below one already settled, for an object that is missing": [
     decide(2, [create]),
