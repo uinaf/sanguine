@@ -1,0 +1,12 @@
+// right: 8
+namespace example
+
+struct Card { x: u64 }
+
+pub fn case() -> u64 {
+    let cards: Vec<Card> = [Card { x: 1 }]
+    let card = cards[0].clone()
+    let moved = move card
+    moved.x = 8
+    cards[0].x
+}
