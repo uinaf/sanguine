@@ -8,7 +8,7 @@ type Fit = { tag: "fits" } | { tag: "moved" } | { tag: "ask"; why: string };
 
 type Hunk = { at: number; before: Array<string>; removed: Array<string> };
 
-const plainHead = /^--- a\/(\S+)\n\+\+\+ b\/\1$/gmu;
+const plainHead = /^--- a\/(\S+)\n\+\+\+ b\/\1$/mu;
 const numbers = /^@@ -(\d+)((?:,\d+)?) \+(\d+)/u;
 
 function git(root: string, ...args: Array<string>): string | undefined {
@@ -57,10 +57,11 @@ function shift(hunk: string, by: number): string {
 async function fitOne(root: string, file: string): Promise<Fit> {
   const text = await readFile(file, "utf8");
   const [head = "", ...parts] = text.split(/^(?=@@ )/mu);
-  const [path, another] = [...text.matchAll(plainHead)].map(([, each = ""]) => each);
-  const isPlain = parts.every((part) => /^@@ .*(?:\n[ +-].*)+\n$/u.test(part));
+  const path = plainHead.exec(head)?.[1] ?? "";
+  const listed = git(root, "apply", "--numstat", file) ?? "";
+  const isPlain = parts.every((part) => /^@@ [^\n]*(?:\n[ +-][^\n]*)+\n$/u.test(part));
 
-  if (path === undefined || another !== undefined || parts.length === 0 || !isPlain) {
+  if (!isPlain || listed.replace(/^\d+\t\d+\t/u, "") !== `${path}\n`) {
     return { tag: "ask", why: "it is not a plain change of one file" };
   }
 
@@ -123,7 +124,7 @@ async function fitOne(root: string, file: string): Promise<Fit> {
 async function fitAll(root: string, files: Array<string>): Promise<Array<Fit & { file: string }>> {
   if (git(root, "rev-parse", "--is-shallow-repository")?.trim() !== "false") {
     throw new CouldNotRun(
-      "this clone does not have the whole history, so nobody can tell where a break fitted. Get it with: git fetch --unshallow",
+      "the whole history is not here, so nobody can tell where a break fitted. A shallow clone gets it with: git fetch --unshallow",
     );
   }
 

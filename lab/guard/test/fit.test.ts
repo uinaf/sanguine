@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
@@ -84,7 +84,15 @@ test("a break whose lines moved gets new line numbers, and nothing else changes"
 
   expect(await fit(code)).toBe("0 fit, 1 moved, 0 need a person");
   expect(await readFile(patch, "utf8")).toBe(before.replace("@@ -2,7 +2,7 @@", "@@ -4,7 +4,7 @@"));
-  expect(await move()).toBe("1 fit, 0 moved, 0 need a person");
+  expect(await move(relative(process.cwd(), patch))).toBe("1 fit, 0 moved, 0 need a person");
+});
+
+test("a break of a file with Windows line ends moves too", async () => {
+  await plant(body("one").replaceAll("\n", "\r\n"));
+
+  expect(await fit(`// new\r\n${body("one").replaceAll("\n", "\r\n")}`)).toBe(
+    "0 fit, 1 moved, 0 need a person",
+  );
 });
 
 test("each part of a break moves by its own distance", async () => {
@@ -123,6 +131,10 @@ test("a break stays as it is when a person must decide", async () => {
   expect(await fit(`// new\n${body("one").replace("c()", "g()")}`)).toBe(
     "the lines around it in code.ts are others now",
   );
+
+  await rm(join(root, "code.ts"));
+
+  expect(await move()).toBe("code.ts is gone");
   expect(await readFile(patch, "utf8")).toBe(before);
 });
 
@@ -157,13 +169,19 @@ test("a patch that is not a plain change of one file is left to a person", async
   const [head = ""] = text.split(/^@@/mu);
   const [, change = ""] = text.split("\n\n");
 
+  const lastLine = "\\ No newline at end of file\n";
+  const empty = "diff --git a/empty.ts b/empty.ts\nnew file mode 100644\nindex 0000000..e69de29\n";
+
   const others = {
     "no part": head,
     "two files": text + change.slice(change.indexOf("--- a/")),
     "a new name": text.replace("+++ b/code.ts", "+++ b/new.ts"),
     "a deleted file": text.replace("+++ b/code.ts", "+++ /dev/null"),
     "a space": text.replaceAll("code.ts", "my code.ts"),
-    "no last line end": `${text}\\ No newline at end of file\n`,
+    "no last line end": text + lastLine,
+    "no last line end in the second part": `${text}@@ -20 +20 @@\n-x\n+y\n${lastLine}`,
+    "a wrong count of lines": text.replace("@@ -2,7 +2,7 @@", "@@ -2,9 +2,9 @@"),
+    "a new empty file before it": text.replace("diff --git", `${empty}diff --git`),
   };
 
   const said: Record<string, string> = {};
@@ -206,6 +224,12 @@ test("a clone without the whole history is refused", async () => {
 
   const answer = await move(patch, join(root, "shallow")).catch(String);
 
-  expect(answer.split(",")[0]).toBe("CouldNotRun: this clone does not have the whole history");
+  expect(answer.split(",")[0]).toBe("CouldNotRun: the whole history is not here");
+
+  await rm(join(root, ".git"), { recursive: true });
+
+  const without = await move().catch(String);
+
+  expect(without.split(",")[0]).toBe("CouldNotRun: the whole history is not here");
   expect(await readFile(patch, "utf8")).toBe(before);
 });
