@@ -43,7 +43,7 @@ export const Attempt = object({
     ]),
   ),
   readings: record(string(), array(object({ old: Pair, new: Pair }))),
-  codec: optional(record(string(), array(object({ once: Two, twice: Two })))),
+  codec: optional(record(string(), array(object({ core: Two, share: Two })))),
 });
 
 export type Attempt = InferOutput<typeof Attempt>;

@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { Session } from "node:inspector/promises";
+import { join } from "node:path";
 
 import { ask, type Core } from "@sanguine.build/core";
 import type { Change } from "@sanguine.build/proto/v1";
@@ -9,9 +10,13 @@ import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { type Kind, kinds, newRandom, type Random } from "../workloads.ts";
 import type { CodecBlock } from "./codec-blocks.ts";
 import { type Case, cases, pieceEdits } from "./codec-cases.ts";
+import { messageTypes, shareOfCodec } from "./codec-profile.ts";
 
 const warmPieces = 50;
-const measuredPieces = 100;
+const timedPieces = 100;
+const profiledPieces = 400;
+const sampleEveryUs = 50;
+const seats = 2;
 const clients = 8;
 const alignment = 16;
 
@@ -68,10 +73,7 @@ async function openTimedCore(module: WebAssembly.Module, clock: Clock): Promise<
   };
 }
 
-type Player = {
-  readonly play: () => number;
-  readonly said: () => string;
-};
+type Play = () => number;
 
 function newSaver(core: Core, random: Random): (group: ReadonlyArray<Array<Change>>) => void {
   const numbers = Array<number>(clients).fill(0);
@@ -119,25 +121,13 @@ const usual =
 
 const [usualCreate, usualDelete] = [usual("create"), usual("delete")];
 
-async function newPlayer(module: WebAssembly.Module, each: Case): Promise<Player> {
+async function newPlayer(module: WebAssembly.Module, each: Case): Promise<Play> {
   const { kind, changes, objects, group } = each;
   const random = newRandom();
   const clock = { us: 0 };
-  const said = createHash("sha256");
   const core = await openTimedCore(module, clock);
 
-  const save = newSaver(
-    {
-      step: (input) => {
-        const output = core.step(input);
-
-        said.update(output);
-
-        return output;
-      },
-    },
-    random,
-  );
+  const save = newSaver(core, random);
 
   let oldest = 0;
   let next = 0;
@@ -154,7 +144,7 @@ async function newPlayer(module: WebAssembly.Module, each: Case): Promise<Player
     saveMany(count, () => usualDelete(random, oldest++));
   };
 
-  const turn = (): void => {
+  const timedEdits = (): void => {
     if (kind === "create") {
       create(group, changes);
     } else if (kind === "delete") {
@@ -170,79 +160,93 @@ async function newPlayer(module: WebAssembly.Module, each: Case): Promise<Player
     create(100);
   }
 
-  return {
-    play: () => {
-      let us = 0;
+  return () => {
+    let us = 0;
 
-      for (let edits = 0; edits < pieceEdits; edits += group) {
-        const before = clock.us;
+    for (let edits = 0; edits < pieceEdits; edits += group) {
+      const before = clock.us;
 
-        turn();
-        us += clock.us - before;
-        undo[kind]?.(group);
-      }
+      timedEdits();
+      us += clock.us - before;
+      undo[kind]?.(group);
+    }
 
-      return us / pieceEdits;
-    },
-    said: () => said.copy().digest("hex"),
+    return us / pieceEdits;
   };
 }
 
-async function playBlock(
-  {
-    once,
-    twice,
-    onceFirst,
-  }: { once: WebAssembly.Module; twice: WebAssembly.Module; onceFirst: boolean },
-  each: Case,
-): Promise<CodecBlock> {
-  const [outer, inner] = onceFirst ? [once, twice] : [twice, once];
+const playMany = (play: Play, pieces: number): number =>
+  Array.from({ length: pieces }, play).reduce((sum, us) => sum + us, 0) / pieces;
 
-  const seats = await Promise.all(
-    [outer, inner, inner, outer].map(async (module) => ({
-      player: await newPlayer(module, each),
-      us: 0,
+async function playBlock(
+  module: WebAssembly.Module,
+  each: Case,
+  { session, messages }: { session: Session; messages: ReadonlySet<string> },
+): Promise<CodecBlock> {
+  const players = await Promise.all(
+    Array.from({ length: seats }, async () => ({
+      ...{ play: await newPlayer(module, each), core: 0, share: 0 },
     })),
   );
 
-  for (let piece = 0; piece < warmPieces + measuredPieces; piece += 1) {
-    for (const seat of piece % 2 === 0 ? seats : seats.toReversed()) {
-      const us = seat.player.play();
+  for (const { play } of players) {
+    playMany(play, warmPieces);
+  }
 
-      seat.us += piece < warmPieces ? 0 : us / measuredPieces;
+  for (let piece = 0; piece < timedPieces; piece += 1) {
+    for (const player of piece % 2 === 0 ? players : players.toReversed()) {
+      player.core += player.play() / timedPieces;
     }
   }
 
-  if (new Set(seats.map(({ player }) => player.said())).size !== 1) {
-    throw new CouldNotRun("the core that does each codec call twice gives other answers");
+  for (const player of players) {
+    await session.post("Profiler.start");
+    playMany(player.play, profiledPieces);
+
+    const { profile } = await session.post("Profiler.stop");
+
+    player.share = shareOfCodec(profile, { timed: "timedEdits", messages }).share;
   }
 
-  const [first = Number.NaN, second = Number.NaN, third = Number.NaN, fourth = Number.NaN] =
-    seats.map(({ us }) => us);
+  const [first, second] = players;
 
-  return onceFirst
-    ? { once: [first, fourth], twice: [second, third] }
-    : { once: [second, third], twice: [first, fourth] };
+  if (first === undefined || second === undefined) {
+    throw new CouldNotRun("a block needs two canvases");
+  }
+
+  return { core: [first.core, second.core], share: [first.share, second.share] };
 }
 
-await runMain(async () => {
-  const [first, second, order] = process.argv.slice(2);
+const readBlood = async (...names: ReadonlyArray<string>): Promise<string> =>
+  (await Promise.all(names.map((name) => readFile(join("blood", name), "utf8")))).join("\n");
 
-  if (first === undefined || second === undefined || order === undefined) {
-    throw new CouldNotRun("use: codec-round.ts ONCE.wasm TWICE.wasm once-first|twice-first");
+await runMain(async () => {
+  const [file] = process.argv.slice(2);
+
+  if (file === undefined) {
+    throw new CouldNotRun("use: codec-round.ts NAMED_CORE.wasm");
   }
 
-  const [once, twice] = await Promise.all([
-    WebAssembly.compile(await readFile(first)),
-    WebAssembly.compile(await readFile(second)),
-  ]);
+  const module = await WebAssembly.compile(await readFile(file));
+  const core = ["core", "decide", "document", "load", "state", "view"];
 
+  const messages = messageTypes(
+    await readBlood("schema/v1.blood", "schema/core.blood"),
+    await readBlood(...core.map((name) => `core/${name}.blood`)),
+  );
+
+  const session = new Session();
   const played: Record<string, CodecBlock> = {};
 
+  session.connect();
+  await session.post("Profiler.enable");
+  await session.post("Profiler.setSamplingInterval", { interval: sampleEveryUs });
+
   for (const each of cases) {
-    played[each.name] = await playBlock({ once, twice, onceFirst: order === "once-first" }, each);
+    played[each.name] = await playBlock(module, each, { session, messages });
   }
 
+  session.disconnect();
   process.stdout.write(`${JSON.stringify(played)}\n`);
 
   return exit.ok;

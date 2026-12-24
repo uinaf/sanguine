@@ -24,14 +24,14 @@ const titles: Record<CodecAnswer, string> = {
 };
 
 const heads = {
-  counts: `| Edit | Limit | Middle block | Range | Can miss | Within at worst | Over at best | Answer |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |`,
-  other: `| Edit | Limit | Middle block | Range | Can miss |
-| --- | ---: | ---: | ---: | ---: |`,
+  counts: `| Edit | Limit | Middle block | Range | Within at worst | Over at best | Answer |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |`,
+  other: `| Edit | Limit | Middle block | Range |
+| --- | ---: | ---: | ---: |`,
 };
 
-const timeOf = ({ name, limit, us, lowest, highest, missed }: Codec): string =>
-  `| ${name} | ${show(limit)} µs | ${show(us)} µs | ${show(lowest)} to ${show(highest)} µs | ${show(missed)} µs |`;
+const timeOf = ({ name, limit, us, lowest, highest }: Codec): string =>
+  `| ${name} | ${show(limit)} µs | ${show(us)} µs | ${show(lowest)} to ${show(highest)} µs |`;
 
 const row = (codec: Codec): string =>
   `${timeOf(codec)} ${codec.within} of ${codec.blocks} | ${codec.over} of ${codec.blocks} | ${titles[codec.answer]} |`;

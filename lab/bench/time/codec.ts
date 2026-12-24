@@ -8,7 +8,7 @@ import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
 import { stopEverything } from "../../guard/run.ts";
 import { keepAttempt } from "./attempts.ts";
-import { type Measured, readRounds, requireTwoCores } from "./codec-blocks.ts";
+import { type Measured, readRounds } from "./codec-blocks.ts";
 import { doesCount, judgeAll, judgeCodec } from "./codec-judge.ts";
 import { writeCodecReport } from "./codec-report.ts";
 import { usualBlocks } from "./judge.ts";
@@ -28,15 +28,15 @@ const usage = `use: node lab/bench/time/codec.ts [REVISION] [--plant PATCH] [--b
   --plant    changes the core first, to see that the check finds it
   --blocks   an even number, ${usualBlocks} or more. More blocks can answer what ${usualBlocks} cannot`;
 
-const twicePatch = join(import.meta.dirname, "codec-twice.patch");
-
-async function measure(once: Side, twice: Side, blocks: number): Promise<ReadonlyArray<Measured>> {
+async function measure(
+  side: Side,
+  named: string,
+  blocks: number,
+): Promise<ReadonlyArray<Measured>> {
   const said: Array<string> = [];
 
   for (let index = 0; index < blocks; index += 1) {
-    const order = index % 2 === 0 ? "once-first" : "twice-first";
-
-    said.push(await once.run("time/codec-round.ts", once.coreFile, twice.coreFile, order));
+    said.push(await side.run("time/codec-round.ts", named));
     console.error(`Block ${index + 1} of ${blocks} is done`);
   }
 
@@ -82,13 +82,10 @@ await runMain(async () => {
 
   try {
     const folders = { parent, benchFolder: await takeBench(bench, parent) };
-    const second = await readPlant(twicePatch);
-    const both = { ...second, content: `${plant?.content ?? ""}${second.content}` };
+    const side = await makeSide({ name: "new", revision, plant }, folders);
+    const named = join(parent, "named-core.wasm");
 
-    const once = await makeSide({ name: "old", revision, plant }, folders);
-    const twice = await makeSide({ name: "new", revision, plant: both }, folders);
-
-    requireTwoCores(once.core, twice.core);
+    await side.run("time/named-core.ts", named);
 
     const start = performance.now();
 
@@ -100,9 +97,9 @@ await runMain(async () => {
       ...{ blocks, machine: machineKind(), started: new Date().toISOString() },
     });
 
-    console.error(`Both cores are ready. This is attempt ${attempt.number}`);
+    console.error(`The core is ready. This is attempt ${attempt.number}`);
 
-    const measured = await measure(once, twice, blocks);
+    const measured = await measure(side, named, blocks);
     const codecs = measured.map(judgeCodec);
     const answer = doesCount(cpus()) ? judgeAll(codecs) : undefined;
     const ended = answer ?? "does not count";
@@ -115,7 +112,7 @@ await runMain(async () => {
 
     console.log(
       writeCodecReport({
-        ...{ codecs, answer, core: once, bench, attempt, raw },
+        ...{ codecs, answer, core: side, bench, attempt, raw },
         tookMs: performance.now() - start,
       }),
     );

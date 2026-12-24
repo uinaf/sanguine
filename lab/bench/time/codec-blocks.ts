@@ -1,5 +1,6 @@
 import {
   finite,
+  maxValue,
   minValue,
   number,
   object,
@@ -15,11 +16,12 @@ import { type Case, cases } from "./codec-cases.ts";
 
 const Us = pipe(number(), finite(), minValue(Number.MIN_VALUE));
 const Pair = tuple([Us, Us]);
-const Block = object({ once: Pair, twice: Pair });
+const Part = pipe(Us, maxValue(1));
+const Block = object({ core: Pair, share: tuple([Part, Part]) });
 const Round = strictObject(Object.fromEntries(cases.map(({ name }) => [name, Block])));
 
-/** Microseconds in the core for one edit. `twice` is a core that does each codec call twice. */
-export type CodecBlock = { once: [number, number]; twice: [number, number] };
+/** For two canvases: microseconds in the core for one edit, and the part of the messages in them. */
+export type CodecBlock = { core: [number, number]; share: [number, number] };
 
 export type Measured = { edit: Case; blocks: ReadonlyArray<CodecBlock> };
 
@@ -43,12 +45,6 @@ export function readRounds(said: ReadonlyArray<string>, blocks: number): Readonl
     edit,
     blocks: rounds.map((round) => parse(Block, round[edit.name])),
   }));
-}
-
-export function requireTwoCores(once: string, twice: string): void {
-  if (once === twice) {
-    throw new CouldNotRun("both cores are the same file, so there is nothing to compare");
-  }
 }
 
 function parseLine(line: string, index: number): ReturnType<typeof JSON.parse> {

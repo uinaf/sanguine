@@ -23,13 +23,11 @@ export type CodecAnswer = "under" | "over" | "cannot tell";
 export type Codec = {
   name: string;
   limit: number;
-  /** What the method can miss. It counts against "under" and never for "over". */
-  missed: number;
   /** The codec in the middle block, and the least and the most that a block allows. */
   us: number;
   lowest: number;
   highest: number;
-  /** Blocks that stay within the limit at worst, with `missed` added, and blocks that are over it at best. */
+  /** Blocks that stay within the limit at worst, and blocks that are over it at best. */
   within: number;
   over: number;
   blocks: number;
@@ -44,18 +42,17 @@ const middle = (values: ReadonlyArray<number>): number =>
  * against the answer, so a restless machine cannot tell.
  */
 export function judgeCodec({ edit, blocks }: Measured): Codec {
-  const least = blocks.map(({ once, twice }) => Math.min(...twice) - Math.max(...once));
-  const most = blocks.map(({ once, twice }) => Math.max(...twice) - Math.min(...once));
-  const [limit, missed] = [limitUs(edit.fields), edit.missedUs];
-  const within = most.filter((us) => us + missed <= limit).length;
-  const over = least.filter((us) => us > limit).length;
+  const both = blocks.map(({ core, share }) => [core[0] * share[0], core[1] * share[1]] as const);
+  const limit = limitUs(edit.fields);
+  const within = both.filter((pair) => Math.max(...pair) <= limit).length;
+  const over = both.filter((pair) => Math.min(...pair) > limit).length;
   const enough = mostBlocks(blocks.length);
 
   return {
-    ...{ name: edit.name, limit, missed, within, over, blocks: blocks.length },
-    us: middle(least.map((us, index) => (us + (most[index] ?? Number.NaN)) / 2)),
-    lowest: Math.min(...least),
-    highest: Math.max(...most),
+    ...{ name: edit.name, limit, within, over, blocks: blocks.length },
+    us: middle(both.map(([one, other]) => (one + other) / 2)),
+    lowest: Math.min(...both.flat()),
+    highest: Math.max(...both.flat()),
     answer: within >= enough ? "under" : over >= enough ? "over" : "cannot tell",
   };
 }
