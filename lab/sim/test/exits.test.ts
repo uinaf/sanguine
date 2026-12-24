@@ -18,7 +18,7 @@ test.each([
   },
   {
     name: "a promise is broken",
-    code: 1,
+    code: 20,
     args: planted(join(breaks, "an-unknown-answer-counts-as-saved.patch")),
     says: "Broken promise saved-stays-saved: left before it was stored",
   },
@@ -104,7 +104,7 @@ test("a planted lost edit is caught, made small and played again from its token"
   const { code, output } = sim(...plant, "--stories", "500", "--json");
   const { token, trouble, replay } = parse(Found, JSON.parse(output.split("\n")[0] ?? ""));
 
-  expect(code).toBe(1);
+  expect(code).toBe(20);
   expect(trouble).toMatchObject({ tag: "broken", promise: "saved-stays-saved" });
   expect(replay).toBe(
     `node lab/sim/main.ts --break lab/sim/breaks/an-unknown-answer-counts-as-saved.patch --replay ${token}`,
@@ -112,7 +112,7 @@ test("a planted lost edit is caught, made small and played again from its token"
 
   const again = sim(...plant, "--replay", token);
 
-  expect(again.code).toBe(1);
+  expect(again.code).toBe(20);
   expect(again.output).toContain(trouble.seen);
 
   const steps = again.output.split("\n").filter((line) => /^ {2}\d+\.\d{3} s {2}/u.test(line));
@@ -124,7 +124,7 @@ test("a planted lost edit is caught, made small and played again from its token"
 test.each([
   {
     name: "the judge names the promise",
-    ...{ patch: join(breaks, "an-unknown-answer-counts-as-saved.patch"), code: 1 },
+    ...{ patch: join(breaks, "an-unknown-answer-counts-as-saved.patch"), code: 20 },
     result: {
       ...{ passed: false, promise: "saved-stays-saved" },
       expected: "a server sends only what the log holds",
@@ -138,7 +138,7 @@ test.each([
   },
   {
     name: "the judge names another promise",
-    ...{ patch: join(guardBreaks, "a-deleted-id-comes-back.patch"), code: 1 },
+    ...{ patch: join(guardBreaks, "a-deleted-id-comes-back.patch"), code: 20 },
     result: undefined,
   },
   {

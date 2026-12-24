@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { appendFile } from "node:fs/promises";
 
 import type { PromiseId, Trouble } from "./verdict.ts";
 
@@ -30,5 +30,5 @@ export async function reportVerdict(
         }
       : { passed: true, promise };
 
-  await writeFile(file, JSON.stringify(result));
+  await appendFile(file, `${JSON.stringify(result)}\n`);
 }

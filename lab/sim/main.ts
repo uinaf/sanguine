@@ -31,12 +31,12 @@ const usage = `node lab/sim/main.ts [options]
 
 Exit codes:
   0  every promise was kept
-  1  the judge says that a promise is broken
   2  it could not run
   3  the product or the simulator crashed
   4  a story timed out
   5  a loop called the journal or a socket in a way that the rules do not allow
-  6  the stories are good, but a case never occurred or a list is out of date`;
+  6  the stories are good, but a case never occurred or a list is out of date
+ 20  the judge says that a promise is broken`;
 
 const options = {
   stories: { type: "string", default: "1000" },

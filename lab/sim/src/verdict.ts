@@ -51,7 +51,8 @@ export type Trouble =
 
 export const exitCodes = {
   kept: 0,
-  broken: 1,
+  /** Not 1, because Node ends with 1 when a script crashes. */
+  broken: 20,
   "could not run": 2,
   crashed: 3,
   "timed out": 4,

@@ -16,7 +16,7 @@ It needs the built core. `pnpm verify` builds it and runs the short run.
 
 It makes the story as small as it can, and prints the promise, what it saw and a command that plays it again. The token holds the whole story, so it stays good when the generator changes.
 
-Only exit code 1 says that a promise is broken. A crash, a timeout and a run that could not start have their own codes.
+Only exit code 20 says that a promise is broken. A crash, a timeout and a run that could not start have their own codes.
 
 Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 
