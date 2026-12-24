@@ -26,9 +26,9 @@ const words = ["canvas", "agent", "person", "card", "saved", "hold", "undo", "é
 const whole = (value: number): Value => ({ kind: { case: "whole", value } });
 const text = (value: string): Value => ({ kind: { case: "text", value } });
 
-type Random = (below: number) => number;
+export type Random = (below: number) => number;
 
-function newRandom(): Random {
+export function newRandom(): Random {
   let state = seed;
 
   return (below) => {
@@ -73,6 +73,23 @@ const move = (random: Random, index: number): Array<Change> => [
 const remove = (index: number): Change => ({
   kind: { case: "delete", value: { objectId: idOf(index) } },
 });
+
+export type Kind = {
+  name: "create" | "move" | "set" | "text" | "delete";
+  /** One edit. All kinds but "create" change an object that is there. */
+  changes: (random: Random, index: number) => Array<Change>;
+};
+
+export const kinds: ReadonlyArray<Kind> = [
+  { name: "create", changes: (random, index) => [create(random, index)] },
+  { name: "move", changes: move },
+  {
+    name: "set",
+    changes: (random, index) => [set(index, "x", whole(random(20_000 * unit)))],
+  },
+  { name: "text", changes: (random, index) => [set(index, "title", text(write(random, 40)))] },
+  { name: "delete", changes: (_, index) => [remove(index)] },
+];
 
 const count = (length: number): Array<number> => Array.from({ length }, (_, index) => index);
 
