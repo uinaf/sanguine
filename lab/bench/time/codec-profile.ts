@@ -17,6 +17,13 @@ const steps = /^sanguine_(?:step|output)$/u;
 
 const added = /(?:\$|_)[0-9a-f]{24,}|\.llvm\.\d+/gu;
 
+/** The name of a function without what the compiler adds to it. */
+export const plainName = (name: string): string => name.replaceAll(added, "");
+
+/** Whether a function reads, writes or frees messages. */
+export const isCodec = (name: string, messages: ReadonlySet<string>): boolean =>
+  codecName.test(name) || name === entries || messages.has(freeing.exec(name)?.[1] ?? "");
+
 const typesIn = (code: string): Array<string> =>
   [...code.matchAll(/^(?:pub |priv )?(?:struct|enum) (\w+)/gmu)].flatMap(([, name]) => name ?? []);
 
@@ -44,9 +51,6 @@ export function shareOfCodec(
     spent.set(id, (spent.get(id) ?? 0) + (timeDeltas[index] ?? 0));
   }
 
-  const isCodec = (name: string): boolean =>
-    codecName.test(name) || name === entries || messages.has(freeing.exec(name)?.[1] ?? "");
-
   const hits = new Map<number, number>();
 
   for (const id of samples) {
@@ -59,11 +63,11 @@ export function shareOfCodec(
 
   for (let next = open.pop(); next !== undefined; next = open.pop()) {
     const { functionName, url } = next.node.callFrame;
-    const name = functionName.replaceAll(added, "");
+    const name = plainName(functionName);
     const isWasm = url.startsWith("wasm:");
     const isTimed = next.isTimed || name === timed;
     const isCore = next.isCore || (isTimed && isWasm && steps.test(name));
-    const inCodec = next.inCodec || (isCore && isWasm && isCodec(name));
+    const inCodec = next.inCodec || (isCore && isWasm && isCodec(name, messages));
 
     if (isCore) {
       const us = spent.get(next.node.id) ?? 0;

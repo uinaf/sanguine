@@ -2,8 +2,9 @@ import type { Profiler } from "node:inspector";
 
 import { expect, test } from "vite-plus/test";
 
-import { messageTypes, shareOfCodec } from "../time/codec-profile.ts";
-import { codeOf } from "../time/wasm-code.ts";
+import { isCodec, messageTypes, shareOfCodec } from "../time/codec-profile.ts";
+import { requireNames } from "../time/codec-names.ts";
+import { codeOf, namesOf } from "../time/wasm-code.ts";
 
 type Call = { name: string; samples?: number; calls?: ReadonlyArray<Call>; isScript?: boolean };
 
@@ -76,6 +77,64 @@ test("a profile without the codec, or with few samples, gives no share", () => {
   expect(() => shareOf(deciding(reading))).toThrow("does not show the functions");
   expect(() => shareOf(deciding(), deciding())).toThrow("does not show the functions");
   expect(() => shareOf(reading, writing)).toThrow("500 samples");
+});
+
+const required = [
+  ...["read_core_input", "read_decide", "read_proposal", "read_author", "Edit.has_unknown"],
+  ...["Entry.encode", "CoreOutput.encode", "write_entry", "write_core_output", "write_value"],
+  ...["read_create", "read_field", "read_value", "write_create", "write_field", "write_field_set"],
+  ...["read_delete", "write_deleted", "write_canvas_object", "write_stored_field"],
+].map((name) => `blood$schema_schema.v1.${name}`);
+
+const helpers = [
+  ...["Reader.text", "Reader.bytes", "Reader.length", "copied"],
+  ...["Writer.text", "Writer.bytes", "Writer.pair", "Writer.grow"],
+].map((name) => `blood$schema_schema.wire.${name}`);
+
+const freed = ["Edit", "Entry", "Field", "Create", "CanvasObject", "StoredField"];
+const drops = [...freed, "Buf_Vec_u8"].map((type) => `__blood_drop_t_${type}`);
+const build = [...required, ...helpers].map((name) => `${name}${hash}`).concat(drops);
+const freedTypes = messageTypes(freed.map((type) => `struct ${type} {`).join("\n"), "");
+
+const check = (names: ReadonlyArray<string>) =>
+  requireNames(names, ["create", "move", "set", "text", "delete"], (name) =>
+    isCodec(name, freedTypes),
+  );
+
+test("a build that lost some of its names gives no answer, and says which", () => {
+  const renamed = build.map((name) =>
+    name.replace(/^b(?=lood\$schema_schema\.(?:v1\.|wire\.Reader\.text))/u, "x"),
+  );
+
+  expect(() => check(build)).not.toThrow();
+  expect(() => check(renamed)).toThrow(
+    /messages of a create: .*v1\.read_proposal.*wire\.Reader\.text/u,
+  );
+
+  for (const lost of build) {
+    expect(() => check(build.filter((name) => name !== lost))).toThrow(lost.replace(hash, ""));
+  }
+});
+
+test("a function that frees a type of the core too does not count as found", () => {
+  expect(() =>
+    requireNames(build, ["create"], (name) => isCodec(name, new Set(["Edit", "Entry"]))),
+  ).toThrow("__blood_drop_t_Create, __blood_drop_t_Field");
+});
+
+test("the names of a build come from its section for names", async () => {
+  const name = [...Buffer.from("name")];
+  const list = [2, 0, 1, 97, 1, 2, 98, 99];
+
+  const module = await WebAssembly.compile(
+    Uint8Array.from([
+      ...[0, 97, 115, 109, 1, 0, 0, 0],
+      ...[0, name.length + 1 + 3 + 2 + list.length, name.length, ...name],
+      ...[0, 1, 0, 1, list.length, ...list],
+    ]),
+  );
+
+  expect(namesOf(module)).toEqual(["a", "bc"]);
 });
 
 test("names do not count as code, and everything else does", () => {

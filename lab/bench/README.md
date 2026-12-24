@@ -144,7 +144,7 @@ Put the report into the pull request, and link the file with the readings. The r
 
 ## Time the messages of one edit
 
-Reading and writing the messages of one edit has a limit in WebAssembly ([#23](https://github.com/uinaf/sanguine/issues/23)): **3 µs for an edit with up to 6 fields, and 0.2 µs more for each further field.** The rule stands in one place, `limitUs` in [`codec-judge.ts`](time/codec-judge.ts). The check takes about 12 minutes. It does not run in `pnpm verify`, because a shared machine has no steady time.
+Reading and writing the messages of one edit has a limit in WebAssembly ([#23](https://github.com/uinaf/sanguine/issues/23)): **3 µs for an edit with up to 6 fields, and 0.2 µs more for each further field.** This rule is provisional until that issue has an answer. It stands in one place, `limitUs` in [`codec-judge.ts`](time/codec-judge.ts). The check takes about 12 minutes. It does not run in `pnpm verify`, because a shared machine has no steady time.
 
 ```sh
 node lab/bench/time/codec.ts                                              # HEAD
@@ -156,22 +156,25 @@ Run it when a change touches a `.proto` file, the generator in `tools/schema`, `
 
 **Only 4 cores of an AMD EPYC 9684X count.** That is the slower kind of the machines that we rent. On any other machine the report gives the times and no answer. An AMD EPYC 9965 takes about a fifth less.
 
-- **What it measures:** six edits, each with 400 and with 10,000 objects, alone and in a group of 64: a create with 6 and with 16 fields, a move of 2 fields, a set of 1 field, a text of 40 words and a delete. For each edit the core decides and then hears that it is stored. The clock runs only inside the core.
-- **How:** a CPU profile gives the part of the messages in the core's time: every function of the namespace `schema` with all that it calls, and what frees a message. The clock gives the time of the core, on other edits without a profile. The product of both is the time of the messages.
-- **Same code:** a profile needs the names of the functions. The check builds the core once more with names, and stops when anything else differs from the core that we ship.
+- **What it measures:** six edits, each with 400 and with 10,000 objects, alone and in a group of 64: a create with 6 and with 16 fields, a move of 2 fields, a set of 1 field, a text of 40 words and a delete. For each edit the core decides and then hears that it is stored.
+- **What the clock counts:** the two calls into the core, `sanguine_step` and `sanguine_output`. The room that the host takes and gives back for the bytes is not in it.
+- **How:** a CPU profile gives the part of the messages in the core's time: every function of the namespace `schema` with all that it calls, and every function that frees a type of the messages with all that it calls. Other work counts as core only, for example when `sanguine_output` frees the bytes of an answer. The clock gives the time of the core, on other edits without a profile. The product of both is the time of the messages.
+- **Same code:** a profile needs the names of the functions. The check builds the core once more with names, and stops when anything else differs from the core that we ship. It also stops, and says which one, when a function from the list in [`codec-names.ts`](time/codec-names.ts) has no name in the build. Without that, its time would be missing in the answer.
 - **Blocks:** each of the 16 blocks is a new process with two canvases. A block with a missing reading, a profile with few samples, or one without the functions that read and write ends the check without an answer.
 
 | Answer           | What it needs                                                                      | Exit code |
 | ---------------- | ---------------------------------------------------------------------------------- | --------- |
 | Within the limit | For every edit, the slower canvas **plus 0.7 µs** is within it, in 13 of 16 blocks | 0         |
 | Over the limit   | For one edit, the faster canvas **minus 0.7 µs** is over it, in 13 of 16 blocks    | 20        |
-| Cannot tell      | Everything else. Closer to the limit than 0.7 µs, more blocks do not help          | 2         |
+| Cannot tell      | Everything else. Closer to the limit than 0.7 µs, more blocks hardly help          | 2         |
 
-Both canvases of a block should take the same time. So a restless machine gives "Cannot tell" and not a wrong answer.
+Both canvases of a block should take the same time, so a restless machine mostly gives "Cannot tell". What slows both of them, or both of their profiles, is not seen.
+
+**Machines of this kind differ.** Two of them gave 5.8 and 6.8 µs for the same create with 16 fields in the same core. So compare times from one machine only.
 
 ### How far it can be off
 
-**0.7 µs, in both directions.** `unsureUs` in [`codec-judge.ts`](time/codec-judge.ts) holds it. A profile that says too little could turn "over" into "within", and one that says too much the other way round. So both answers need this distance from the limit.
+A profile that says too little could turn "over" into "within", and one that says too much the other way round. So both answers keep **a margin of 0.7 µs** from the limit, `unsureUs` in [`codec-judge.ts`](time/codec-judge.ts). It is a little more than the largest difference that we saw on one machine. It is no upper bound.
 
 We changed the core and compared the change in this check with what it should be, in turns on one machine, for 16 edits each:
 
@@ -183,12 +186,12 @@ We changed the core and compared the change in this check with what it should be
 | A faster writer                             | As on the clock |       −0.04 µs |           0.32 µs |
 
 - **These four fit the noise** of comparing two cores in 10 rounds.
-- **An open cause:** a first test of the faster writer, with 6 rounds, was off by 0.60 µs for the create with 16 fields and 10,000 objects. That is more than noise. The second test found 0.32 µs for the same edit. We do not know why, so the uncertainty is above the largest value that we saw.
+- **An open cause:** a first test of the faster writer, with 6 rounds, was off by 0.60 µs for the create with 16 fields and 10,000 objects. That is more than noise. The second test found 0.32 µs for the same edit. We do not know why, so the margin is above this value.
 - **Not seen:** a function of the schema that the compiler moves into the core whole. Read a sudden gain with care.
 
 ### What it catches
 
-It says "over" for sure only when the messages of an edit take 0.7 µs more than their limit, plus a little for the noise.
+These are estimates from 10 rounds on one machine: it said "over" in 99 of 100 drawn runs when an edit took about 1.1 µs more than its limit, or 1.8 µs with 16 fields. Another machine can move this by about 1 µs.
 
 - **A slower codec below that** does not fail this check. It says "cannot tell" at most.
 - **The comparison of two builds above does not catch it either.** One create alone takes almost 4 ms there, so a microsecond more is far below its margin.
