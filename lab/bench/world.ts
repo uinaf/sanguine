@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { ask, openCore } from "@sanguine.build/core";
-import { type CanvasObject, type Change, decodeEntry, StateCopy } from "@sanguine.build/proto/v1";
+import { ask, openCore, StateCopy } from "@sanguine.build/core";
+import { type CanvasObject, type Change, decodeEntry } from "@sanguine.build/proto/v1";
 import { array, instance, object, parse } from "valibot";
 
 import { type CoreWork, watchCores } from "./allocations.ts";
