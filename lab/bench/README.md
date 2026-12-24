@@ -63,4 +63,4 @@ Not counted, because the numbers differ from run to run or from machine to machi
 
 ## Breaks
 
-[The guard](../guard/README.md) plants eight deliberate mistakes that the bench must catch. They are under `work-is-counted` in [`promises.ts`](../guard/promises.ts). When you accept a new number that such a break names, take the new values that the guard prints.
+[The guard](../guard/README.md) plants deliberate mistakes that the bench must catch. They are under `work-is-counted` in [`promises.ts`](../guard/promises.ts). When you accept a new number that such a break names, take the new values that the guard prints.

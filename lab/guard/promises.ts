@@ -431,6 +431,7 @@ export const promises: Array<Promised> = [
       "a-tab-comes-back-too-early",
       "a-view-misses-an-object",
       "an-idle-room-writes",
+      "no-disk-sync-after-a-commit",
       "one-more-allocation",
       "one-more-disk-sync",
       "one-more-message",
