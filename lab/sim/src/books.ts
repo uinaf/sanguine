@@ -45,8 +45,6 @@ export type Edit = {
   isKnownSaved: boolean;
   /** Reasons that a server gave this person for it. */
   readonly refusals: Set<number>;
-  /** How many entries the log had when it first reached a server. */
-  arrivedAt: number | undefined;
 };
 
 export type Books = {
@@ -171,7 +169,7 @@ export function openBooks({ fail }: Stage, disk: Disk): Books {
         drops: 0,
         ...{ isForgotten: false, isKnownSaved: false },
         ...{ askedAt: entries.length, replaces, choice: undefined, said: undefined },
-        ...{ refusals: new Set(), arrivedAt: undefined },
+        ...{ refusals: new Set() },
       });
     },
     placeOf: ({ id }) => places.get(id),

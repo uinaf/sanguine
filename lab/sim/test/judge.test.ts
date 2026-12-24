@@ -187,11 +187,14 @@ function court() {
     picture = { ...picture, ...change };
   };
 
+  let server = "server";
+  let line = "line";
+
   const hears = (kind: ServerMessageKind, isLost = false) => {
-    judge.left(mailOf(kind));
+    judge.left({ ...mailOf(kind), server, line });
 
     if (!isLost) {
-      judge.hears(mailOf(kind));
+      judge.hears({ ...mailOf(kind), server, line });
     }
   };
 
@@ -199,8 +202,8 @@ function court() {
     const value = { protocol: 1, clientId: "id", historyId: "history", position: 0, ...hello };
     const bytes = must(encodeClientMessage({ oldestOpenEdit, kind: { case: "hello", value } }));
 
-    judge.leavesPage({ tab: 1, client: 1, line: "line", bytes });
-    judge.arrives({ tab: 1, client: 1, line: "line", server: "server", bytes });
+    judge.leavesPage({ tab: 1, client: 1, line, bytes });
+    judge.arrives({ tab: 1, client: 1, line, server, bytes });
   };
 
   const welcomes = (position: number) => {
@@ -259,13 +262,13 @@ function court() {
         }),
       );
 
-      judge.leavesPage({ tab: 1, client: 1, line: "line", bytes });
-      judge.arrives({ tab: 1, client: 1, line: "line", server: "server", bytes });
+      judge.leavesPage({ tab: 1, client: 1, line, bytes });
+      judge.arrives({ tab: 1, client: 1, line, server, bytes });
     },
     stores: (entry: Uint8Array) => {
       log.push(entry);
       judge.look();
-      judge.hasRead("server", log.length);
+      judge.hasRead(server, log.length);
     },
     getsFromBo: (number: number, act: Act, before?: CanvasObject) => {
       judge.asks(2, number, changesOf(act, 1, number));
@@ -301,6 +304,12 @@ function court() {
     },
     losesItsCore: () => {
       isWithoutCore = true;
+    },
+    goesTo: (next: string) => {
+      server = next;
+      line = `line to ${next}`;
+      greets();
+      welcomes(log.length);
     },
     works: (now: boolean) => {
       isBusy = now;
@@ -906,6 +915,144 @@ test.for([
   now.changesEnd(1, saved(1));
 
   expect(whats(now)).toEqual(found);
+});
+
+const failed = { tag: "failed", reason: "unavailable" } as const;
+const unknown = { tag: "unknown" } as const;
+
+const batchOf = (fence: number, id: string, bytes: Uint8Array, expectedHead = 0) => ({
+  ...{ canvas: "canvas", history: "history", expectedHead },
+  ...{ fence, batchId: id, entries: [bytes] },
+});
+
+const bosCreate = (on = 1) => entryOf(2, "create", { author: Bo, clientId: "other" }, on);
+
+const fails = ({ judge }: Court, server: string, batch: ReturnType<typeof batchOf>): void => {
+  for (const _ of [1, 2]) {
+    judge.sends(server, batch).hears(failed);
+  }
+};
+
+const nextServer: Record<string, { act: Act; does: (now: Court) => void; found: Array<What> }> = {
+  "unavailable is right when its batch failed beside the edit": {
+    act: "create",
+    does: (now) => {
+      now.leaves(1);
+      now.judge.asks(2, 2, changesOf("create", 1, 2));
+      fails(now, "next", batchOf(2, "new", bosCreate()));
+      now.answers(1, refusedFor(RefusalReason.unavailable));
+    },
+    found: [],
+  },
+  "unavailable is right again when the edit comes a second time": {
+    act: "create",
+    does: (now) => {
+      now.leaves(1);
+      fails(now, "next", batchOf(2, "new", entryOf(1, "create")));
+      now.answers(1, refusedFor(RefusalReason.unavailable));
+      now.leaves(1);
+      now.answers(1, refusedFor(RefusalReason.unavailable));
+    },
+    found: [],
+  },
+  "unavailable is wrong when the batch failed before the edit came": {
+    act: "create",
+    does: (now) => {
+      now.judge.asks(2, 2, changesOf("create", 1, 2));
+      fails(now, "next", batchOf(2, "new", bosCreate()));
+      now.leaves(1);
+      now.answers(1, refusedFor(RefusalReason.unavailable));
+    },
+    found: ["refused a good edit"],
+  },
+  "unavailable is wrong when the batch can still be stored": {
+    act: "create",
+    does: (now) => {
+      now.leaves(1);
+      now.judge.sends("next", batchOf(2, "new", entryOf(1, "create"))).hears(unknown);
+      now.answers(1, refusedFor(RefusalReason.unavailable));
+    },
+    found: ["refused a good edit"],
+  },
+  "unavailable is wrong when the batch had nothing against the edit": {
+    act: "create",
+    does: (now) => {
+      now.leaves(1);
+      now.judge.asks(2, 2, changesOf("create", 2, 2));
+      fails(now, "next", batchOf(2, "new", bosCreate(2)));
+      now.answers(1, refusedFor(RefusalReason.unavailable));
+    },
+    found: ["refused a good edit"],
+  },
+  "unavailable is wrong without a batch": {
+    act: "create",
+    does: (now) => {
+      now.leaves(1);
+      now.answers(1, refusedFor(RefusalReason.unavailable));
+    },
+    found: ["refused a good edit"],
+  },
+  "a missing card is no reason when it was there before the edit came": {
+    act: "move",
+    does: (now) => {
+      now.getsFromBo(2, "create");
+      now.leaves(1);
+      now.answers(1, refusedFor(RefusalReason.objectMissing));
+    },
+    found: ["refused a good edit"],
+  },
+  "a core of the dead server that stopped is no reason": {
+    act: "create",
+    does: (now) => {
+      now.judge.coreStops("server", [digestOf(changesOf("create", 1, 1))]);
+      now.leaves(1);
+      now.answers(1, refusedFor(RefusalReason.trapped));
+    },
+    found: ["refused a good edit"],
+  },
+  "a number that only the dead server saw twice is no reason": {
+    act: "create",
+    does: (now) => {
+      const changes = changesOf("move", 1, 1);
+      const value = { clientId: "id", number: 1, digest: digestOf(changes), changes };
+      const bytes = must(encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value } }));
+
+      now.judge.arrives({ tab: 1, client: 1, line: "line", server: "server", bytes });
+      now.leaves(1);
+      now.answers(1, refusedFor(RefusalReason.numberReused));
+    },
+    found: ["refused a good edit"],
+  },
+};
+
+test.each(Object.entries(nextServer))("at the next server, %s", (_, { act, does, found }) => {
+  const now = court();
+
+  now.asks(1, act);
+  now.sends(1);
+  now.judge.sends("server", batchOf(1, "old", entryOf(1, "create")));
+  now.judge.claims("next", { ...claim, fence: 2 });
+  now.judge.hasRead("next", 0);
+  now.goesTo("next");
+  does(now);
+
+  expect(whats(now)).toEqual(found);
+});
+
+test("a second refusal needs its own reason when it comes from the next server", () => {
+  const now = court();
+
+  now.asks(1, "move");
+  now.sends(1);
+  now.answers(1, refusedFor(RefusalReason.objectMissing));
+  now.judge.claims("next", { ...claim, fence: 2 });
+  now.judge.hasRead("next", 0);
+  now.goesTo("next");
+  now.getsFromBo(2, "create");
+  now.leaves(1);
+  now.answers(1, refusedFor(RefusalReason.objectMissing));
+
+  expect(whats(now)).toEqual(["refused a good edit"]);
 });
 
 test("a refusal waits for the device, also when the device is full", () => {
