@@ -16,14 +16,16 @@ function show({ kind }: Value): string {
   }
 }
 
-export function apply(canvas: Canvas, { kind }: Change): void {
+const by = (value: Value, author: string): string => `${show(value)} by ${author}`;
+
+export function apply(canvas: Canvas, { kind }: Change, author: string): void {
   switch (kind.case) {
     case "create": {
       const { objectId, type, fields } = kind.value;
 
       canvas.set(objectId, {
         type,
-        fields: Object.fromEntries(fields.map(({ name, value }) => [name, show(value)])),
+        fields: Object.fromEntries(fields.map(({ name, value }) => [name, by(value, author)])),
       });
       break;
     }
@@ -36,7 +38,7 @@ export function apply(canvas: Canvas, { kind }: Change): void {
         throw new Error(`the workload changes ${objectId}, which is not there`);
       }
 
-      object.fields[field.name] = show(field.value);
+      object.fields[field.name] = by(field.value, author);
       break;
     }
 
@@ -82,7 +84,7 @@ export function compare(
     line(
       id,
       type,
-      fields.map(({ name, value }) => [name, show(value)] as const),
+      fields.map(({ name, value, writer }) => [name, by(value, writer.id)] as const),
     ),
   );
 

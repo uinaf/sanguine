@@ -46,7 +46,9 @@ Two parts are smaller than the finished product will be:
 - 10,000 objects is the target for the largest canvas. Each one is a small card. When a limit for a canvas exists, use the limit.
 - There are no snapshots yet. After a restart, the server reads its whole log.
 
-After each step, every tab must show the canvas that [`canvas.ts`](canvas.ts) works out without the core: each object and each field once, in the order that [section 8 of `SPEC.md`](../../model/SPEC.md) promises. At the end, the stored entries must give it too, each edit once and in order. If not, the bench gives no numbers.
+After each step, every tab must show the canvas that [`canvas.ts`](canvas.ts) works out without the core: each object and each field once, with its writer, in the order that [section 8 of `SPEC.md`](../../model/SPEC.md) promises. Each page must say the position at which its edit is saved. At the end, the bench reads the log through the journal, as the next server would. It must hold each edit once, at its position and with its author, and give the same canvas. If not, the bench gives no numbers.
+
+Two mistakes stay unseen here. The lab server gives every tab the same author, so nobody sees that one tab got the author of another. And a journal that stores a wrong position and reads it back as the right one looks right.
 
 ## Counts
 
@@ -78,7 +80,7 @@ Run it on a quiet Linux machine with 4 cores, with nothing else beside it. A sma
 ### How it measures
 
 1. It takes the bench from the commit that is checked out, and builds each revision in a new folder, with its own install and without a cache. Both use the same bench, so only the product differs.
-2. Each round runs one workload in a new process. A round with a wrong canvas has no numbers, and a wrong canvas in the new build ends the run with 20. After each step it waits only 30 simulated seconds, not ten minutes as the counts do: a page looks for closed tabs every second, and ten minutes of that would hide a slow step. Work that starts later is only counted.
+2. Each round runs one workload in a new process. A round with a wrong canvas has no numbers, and a wrong canvas in the new build ends the run with 20. After each step it waits only 30 simulated seconds, not ten minutes as the counts do: a page looks for closed tabs every second, and ten minutes of that would hide a slow step. Work that starts later can run in a later step and count there, or miss the timed run.
 3. The builds take turns in 16 blocks: old, new, new, old, and then new, old, old, new. So a machine that gets slower and slower favours neither.
 4. It compares the workloads, steps, blocks and readings with [`budget.json`](budget.json) of the same commit. When something is missing, there is no answer.
 
@@ -211,4 +213,4 @@ These are estimates from 10 rounds on one machine: it said "over" in 99 of 100 d
 
 [The guard](../guard/README.md) plants deliberate mistakes that the counts must catch. Their promise is `work-is-counted`. When you accept a new number that such a break names, take the new values that the guard prints.
 
-[`plants`](plants) has three more, a slow core, a slow codec and a room that leaks. Only the timed checks can see them, so no check in CI plants them. A test checks that they still fit the code.
+[`plants`](plants) has four more: a slow core, a slow codec, a slow opening of the canvas and a room that leaks. Only the timed checks can see them, so no check in CI plants them. A test checks that they still fit the code.
