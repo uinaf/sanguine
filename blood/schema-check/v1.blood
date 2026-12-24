@@ -1462,7 +1462,7 @@ priv fn recode_entry(mode: u32, data: [u8], mut out: std.bytes.Bytes) fails { sc
     let encoded = message.encode()?
     schemacheck.put_value(mut out, encoded)
     if mode == 1 { return }
-    out.push_str(if message.has_unknown() { "u" } else { "-" })
+    out.push_str("-")
     out.push_str(if message.has_unknown_kind() { "k" } else { "-" })
     describe_entry(message, mut out)
 }
@@ -1558,6 +1558,57 @@ priv fn encode_server_message(data: [u8], mut out: std.bytes.Bytes) fails { sche
     let message = take_server_message(data, mut at)
     let encoded = message.encode()?
     schemacheck.put_value(mut out, encoded)
+}
+
+/// The bytes that one message takes in a list, without what it points to.
+pub fn size_of(message: u32) -> u64 {
+    match message {
+        0 => std.mem.size_of<schema.v1.Nothing>(),
+        1 => std.mem.size_of<schema.v1.Value>(),
+        2 => std.mem.size_of<schema.v1.Author>(),
+        3 => std.mem.size_of<schema.v1.Field>(),
+        4 => std.mem.size_of<schema.v1.StoredField>(),
+        5 => std.mem.size_of<schema.v1.CanvasObject>(),
+        6 => std.mem.size_of<schema.v1.Create>(),
+        7 => std.mem.size_of<schema.v1.SetField>(),
+        8 => std.mem.size_of<schema.v1.Delete>(),
+        9 => std.mem.size_of<schema.v1.Change>(),
+        10 => std.mem.size_of<schema.v1.Edit>(),
+        11 => std.mem.size_of<schema.v1.EditContent>(),
+        12 => std.mem.size_of<schema.v1.FieldSet>(),
+        13 => std.mem.size_of<schema.v1.Deleted>(),
+        14 => std.mem.size_of<schema.v1.StoredChange>(),
+        15 => std.mem.size_of<schema.v1.Entry>(),
+        16 => std.mem.size_of<schema.v1.Entries>(),
+        17 => std.mem.size_of<schema.v1.Saved>(),
+        18 => std.mem.size_of<schema.v1.Forgotten>(),
+        19 => std.mem.size_of<schema.v1.Refused>(),
+        20 => std.mem.size_of<schema.v1.Answer>(),
+        21 => std.mem.size_of<schema.v1.Proposal>(),
+        22 => std.mem.size_of<schema.v1.Decide>(),
+        23 => std.mem.size_of<schema.v1.Stored>(),
+        24 => std.mem.size_of<schema.v1.Dropped>(),
+        25 => std.mem.size_of<schema.v1.ShowOpenEdits>(),
+        26 => std.mem.size_of<schema.v1.Read>(),
+        27 => std.mem.size_of<schema.v1.CoreInput>(),
+        28 => std.mem.size_of<schema.v1.Done>(),
+        29 => std.mem.size_of<schema.v1.Batch>(),
+        30 => std.mem.size_of<schema.v1.Released>(),
+        31 => std.mem.size_of<schema.v1.SettledNumber>(),
+        32 => std.mem.size_of<schema.v1.ClientRecord>(),
+        33 => std.mem.size_of<schema.v1.View>(),
+        34 => std.mem.size_of<schema.v1.Shown>(),
+        35 => std.mem.size_of<schema.v1.CoreOutput>(),
+        36 => std.mem.size_of<schema.v1.Hello>(),
+        37 => std.mem.size_of<schema.v1.DragPreview>(),
+        38 => std.mem.size_of<schema.v1.ClientMessage>(),
+        39 => std.mem.size_of<schema.v1.Welcome>(),
+        40 => std.mem.size_of<schema.v1.PeerDrag>(),
+        41 => std.mem.size_of<schema.v1.Reconnect>(),
+        42 => std.mem.size_of<schema.v1.Compressed>(),
+        43 => std.mem.size_of<schema.v1.ServerMessage>(),
+        _ => 0,
+    }
 }
 
 /// Roots have the numbers of their order in the schema.

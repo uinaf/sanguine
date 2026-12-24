@@ -2,7 +2,7 @@ Break: The server does not store the client ids that it gives out
 Promise: no-edit-twice
 Rule: E1
 Test: packages/room/test/room.test.ts > a new client gets an id that is stored first, and everyone hears a saved edit
-Expected: Set { "id-1", }
+Expected: assertion 2, Set { "id-1", }
 Got: Set {}
 
 --- a/packages/room/src/room.ts

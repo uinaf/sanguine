@@ -2,7 +2,7 @@ Break: An edit that the device has is turned down, and is sent later
 Promise: every-edit-ends
 Rule: E5
 Test: packages/client/test/client.test.ts > an edit that the device has keeps its number, also when the core stops right after
-Expected: 1
+Expected: assertion 9, 1
 Got: "CoreTrapped: planted"
 
 --- a/packages/client/src/client.ts

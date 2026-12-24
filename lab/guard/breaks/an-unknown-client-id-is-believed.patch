@@ -2,7 +2,7 @@ Break: The server takes a client id that it never gave out
 Promise: no-edit-twice
 Rule: E1, E12
 Test: packages/room/test/room.test.ts > a client id that the server never gave out is not used
-Expected: welcome ann as id-1 at 0
+Expected: assertion 1, welcome ann as id-1 at 0
 Got: welcome ann as Z at 0
 
 --- a/packages/room/src/room.ts

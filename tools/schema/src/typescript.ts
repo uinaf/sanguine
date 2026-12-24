@@ -492,14 +492,14 @@ const itemsOf = (schema: Schema, message: Message): string => {
   ].join("\n");
 };
 
-const rootOf = ({ name, root }: Message): string =>
+const rootOf = ({ name, root, dropsUnknown }: Message): string =>
   root === undefined
     ? ""
     : [
         `export const encode${name} = (value: ${name}): Encoded =>`,
         `  encode(value, ${root.maxBytes}, "${name}", write${name});\n`,
         `export const decode${name} = (data: Uint8Array): Decoded<${name}> =>`,
-        `  decode(data, ${root.maxBytes}, read${name});\n`,
+        `  decode(data, ${root.maxBytes}, read${name}${dropsUnknown ? ", false" : ""});\n`,
       ].join("\n");
 
 const limitsOf = (schema: Schema): string => {
@@ -547,7 +547,7 @@ export const typescript = (schema: Schema, source: string): string =>
     ...schema.messages.map(interfaceOf),
     ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
     ...schema.messages.flatMap((message) => [
-      unknownOf(schema, message, false),
+      ...(message.dropsUnknown ? [] : [unknownOf(schema, message, false)]),
       ...(hidesUnknownKind(schema, message) ? [unknownOf(schema, message, true)] : []),
     ]),
     ...countedIn(schema).map((message) => itemsOf(schema, message)),

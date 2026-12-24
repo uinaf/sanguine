@@ -2,7 +2,7 @@ Break: The floor can rise above the number of the edit
 Promise: no-edit-twice
 Rule: E4, SPEC 4
 Test: packages/core/test/refusals.test.ts > the floor forgets every number below it, never above the edit's own number
-Expected: 6,
+Expected: assertion 13, [0]: 6,
 Got: 900,
 
 --- a/blood/core/decide.blood

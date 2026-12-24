@@ -2,7 +2,7 @@ Break: The decided copy lists numbers below its floor
 Promise: no-edit-twice
 Rule: E4, SPEC 8
 Test: packages/core/test/refusals.test.ts > an open group already shows its new floor in the decided copy only
-Expected: (nothing)
+Expected: assertion 7, [0][2][0]: (nothing)
 Got: 1, 2,
 
 --- a/blood/core/state.blood
