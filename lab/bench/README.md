@@ -103,7 +103,7 @@ A coin gives 13 of 16 or more in 1.1% of cases. So a reading whose middle block 
 
 ### How often it is right
 
-We once put known slowdowns into the real noise of five rented machines, 4,000 times for each. Nothing planted was never called worse and could not tell in 1 run of 13, a slowdown at the margin passed in 0.7% of the runs at most, and 30% on a whole workload was always found.
+We once put known slowdowns into the real noise of five rented machines, 4,000 times for each. Without a slowdown the judge never said "worse", and in 1 run of 13 it could not tell; a slowdown at the margin passed in 0.7% of the runs at most, and 30% on a whole workload was always "worse".
 
 ### Attempts
 
