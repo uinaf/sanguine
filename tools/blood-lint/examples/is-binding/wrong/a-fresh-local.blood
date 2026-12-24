@@ -1,0 +1,22 @@
+// right: 35
+namespace example
+
+// Right, and refused on purpose: the rule does not look where `maybe` comes from or who reads it.
+struct Cursor { at: u64, data: Vec<u64> }
+
+fn open() -> Option<Cursor> { .Some(Cursor { at: 0, data: [3, 5] }) }
+
+fn Cursor.next(mut c: Cursor) -> u64 {
+    let n = c.data[c.at]
+    c.at += 1
+    n
+}
+
+pub fn case() -> u64 {
+    let maybe = open()
+    if maybe is .Some(c) {
+        let a = c.next()
+        let b = c.next()
+        a * 10 + b
+    } else { 0 }
+}
