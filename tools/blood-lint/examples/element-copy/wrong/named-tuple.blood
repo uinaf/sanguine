@@ -1,0 +1,13 @@
+// right: 8
+namespace example
+
+struct Cell { n: u64 }
+
+pub fn case() -> u64 {
+    let cells: Vec<Cell> = [Cell { n: 3 }, Cell { n: 4 }]
+    let k: u64 = 1
+    let p = cells[k]
+    let pair = (move p, k)
+    match move pair { (c, _) => { c.n = 8 } }
+    cells[k].n
+}

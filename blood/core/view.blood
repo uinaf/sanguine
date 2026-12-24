@@ -85,7 +85,7 @@ priv fn Reading.client(mut r: Reading, base: core.state.State, top: core.state.S
     left -= CLIENT_SIZE
     let id = r.clients[r.next_client].clone()
     let known = std.mem.replace(mut r.numbers, Option<Vec<u64>>.None)
-    let numbers = match known {
+    let numbers = match move known {
         .Some(numbers) => move numbers
         .None => core.state.numbers_of(base, top, id)
     }

@@ -287,6 +287,16 @@ importers:
 
   proto: {}
 
+  tools/blood-lint:
+    dependencies:
+      valibot:
+        specifier: 'catalog:'
+        version: 1.6.0(typescript@7.1.2)
+    devDependencies:
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.11.1(@types/node@26.6.12)(@vitest/ui@5.1.2)(playwright@1.66.1)(typescript@7.1.2)
+
   tools/schema:
     dependencies:
       protobufjs:

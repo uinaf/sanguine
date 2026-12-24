@@ -1,0 +1,22 @@
+// right: 11
+namespace example
+
+struct Cell { n: u64 }
+
+struct Named { cells: Vec<Cell>, at: u64 }
+
+fn first(move named: Named) -> Vec<Cell> { move named.cells }
+
+pub fn case() -> u64 {
+    let cells: Vec<Cell> = [Cell { n: 3 }, Cell { n: 4 }]
+    let k: u64 = 1
+    let named = Named { cells: move cells, at: k }
+    let taken = first(move named)
+    taken[0].n = 8
+    let last: Option<Vec<Cell>> = .Some(move taken)
+    let all = match move last {
+        .Some(found) => move found
+        .None => []
+    }
+    all[0].n + 3
+}

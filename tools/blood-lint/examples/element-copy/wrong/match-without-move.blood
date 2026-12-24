@@ -1,0 +1,16 @@
+// right: 8
+namespace example
+
+struct Cell { n: u64 }
+
+pub fn case() -> u64 {
+    let cells: Vec<Cell> = [Cell { n: 3 }, Cell { n: 4 }]
+    let k: u64 = 1
+    let first: Option<Cell> = .Some(Cell { n: 3 })
+    let c = match first {
+        .Some(found) => move found
+        .None => Cell { n: 9 }
+    }
+    c.n = 8
+    if first is .Some(found) { found.n } else { cells[k].n }
+}
