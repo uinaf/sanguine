@@ -7,7 +7,7 @@ Got: "card": "280 280",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -249,7 +249,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -270,7 +270,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
    }
  
    const moveTo = ({ x, y }: Place) => {

@@ -7,7 +7,7 @@ Got: "file": "80 80", "server": "said nothing",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -127,7 +127,7 @@ function describe({ connection, isStuck, list, hasMore }: PagePicture, isDragged
+@@ -126,7 +126,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
    }
  
    if (has("sent")) {

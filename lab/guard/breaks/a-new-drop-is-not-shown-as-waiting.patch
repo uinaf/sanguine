@@ -7,12 +7,12 @@ Got: "status": "Not saved yet",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -119,7 +119,7 @@ function describe({ connection, isStuck, list, hasMore }: PagePicture, isDragged
+@@ -116,7 +116,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
    }
  
-   if (has("keeping")) {
--    return "Not saved yet. Do not close this tab";
-+    return "Not saved yet";
-   }
+   if (isAsked || has("keeping")) {
+-    const warning = has("keeping") ? ". Do not close this tab" : "";
++    const warning = "";
  
-   if (has("kept") || (has("sent") && connection !== "live")) {
+     return `${isAsked ? "Needs your answer" : "Not saved yet"}${warning}`;
+   }

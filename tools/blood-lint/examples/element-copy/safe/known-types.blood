@@ -1,0 +1,36 @@
+// right: 21
+namespace example
+
+@derive(Copy)
+enum Reason { TooLong, TooShort }
+
+struct Refused { reason: Reason, at: u64 }
+
+struct Answer { reason: Reason, at: u64 }
+
+enum Shape { Dot(Reason, u64), Empty }
+
+struct Bag { items: Vec<u64> }
+
+fn check(size: u64) fails { Refused } { if size > 3 { fail Refused { reason: .TooLong, at: size } } }
+
+fn answer(size: u64) -> Answer {
+    try { check(size)? } catch { Refused { reason, at } => return Answer { reason, at } }
+    Answer { reason: .TooShort, at: 0 }
+}
+
+fn first(shape: Shape) -> Answer {
+    let made = Shape.Dot(.TooLong, 4)
+    match made {
+        .Dot(reason, at) => Answer { reason, at }
+        .Empty => answer(if shape is .Empty { 1 } else { 0 })
+    }
+}
+
+pub fn case() -> u64 {
+    let bag = Bag { items: [7, 9] }
+    let taken = std.mem.replace(mut bag.items, Vec<u64>.new())
+    bag.items.push(1)
+    bag.items[0] = taken[1]
+    bag.items[0] + answer(8).at + first(.Empty).at
+}

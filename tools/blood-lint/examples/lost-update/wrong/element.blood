@@ -1,0 +1,13 @@
+// right: 11
+namespace example
+
+fn bump(mut v: Vec<u64>) -> u64 {
+    v[0] += 1
+    10
+}
+
+pub fn case() -> u64 {
+    let v: Vec<u64> = [0]
+    v[0] += bump(mut v)
+    v[0]
+}

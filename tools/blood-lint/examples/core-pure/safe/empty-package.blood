@@ -1,0 +1,6 @@
+Package {
+    name: "core"
+    caps: []
+    test_caps: []
+    deps: [Dep { name: "wire", caps: [] }]
+}

@@ -7,12 +7,12 @@ Got: "question": "Nobody sent a move to 280 180",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -242,7 +242,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
-     asked = picture.list.find((item) => isQuestion(item) && !(isCreation(item) && place));
+@@ -261,7 +261,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+     status.textContent = isLive || picture.isStuck ? text : `${text}. No connection`;
+     restart.hidden = !picture.isStuck;
      question.hidden = asked === undefined;
+-    questionText.textContent = asked === undefined ? "" : ask(asked, place);
++    questionText.textContent = asked === undefined ? "" : ask(asked, placeIn(asked.changes));
  
--    const words = asked && ask(asked, place);
-+    const words = asked && ask(asked, placeIn(asked.changes));
- 
-     questionText.textContent = words?.text ?? "";
-     again.textContent = words?.button ?? "";
+     if (asked?.key !== askedKey) {
+       askedKey = asked?.key;

@@ -1,7 +1,7 @@
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import { afterEach, expect, test } from "vite-plus/test";
+import { afterEach, expect, test, vi } from "vite-plus/test";
 
 import { cleanUp, clientsIn, lockFile, loseFile, storedIn } from "./lab.ts";
 import { blockStorage, evidence, placesIn, withPeople } from "./people.ts";
@@ -38,7 +38,7 @@ test("a tab says saved only when the file has the move", { timeout: limitMs }, (
 
     await ann.drags(200, 100);
     await ann.sees({
-      ...{ card: "80 80", status: "Not saved" },
+      ...{ card: "80 80", status: "Needs your answer" },
       question: "The server refused a move to 280 180. The card is at 80 80",
     });
     unlock();
@@ -122,7 +122,7 @@ test("a drop that the device cannot keep goes back", { timeout: limitMs }, ({ ta
     await ann.fillsDevice();
     await ann.drags(50, 0);
     await ann.sees({
-      ...{ card: "280 180", status: "Not saved" },
+      ...{ card: "280 180", status: "Needs your answer" },
       question: "This tab could not keep a move to 330 180. The card is at 280 180",
     });
     await ann.reloads();
@@ -154,9 +154,9 @@ test("old moves of closed tabs wait for the person", { timeout: limitMs }, ({ ta
 
     const dan = await opensTab("dan");
 
-    await dan.sees({ card: "80 80", status: "Not saved" });
+    await dan.sees({ card: "80 80", status: "Needs your answer" });
     await dan.drags(200, 100);
-    await dan.sees({ card: "280 180", status: "Not saved" });
+    await dan.sees({ card: "280 180", status: "Needs your answer" });
     expect((await dan.answersAll("Drop it")).toSorted()).toEqual(
       ["90 80", "100 80", "110 80"]
         .map(
@@ -190,14 +190,107 @@ test("a move that a closed tab sent keeps its end", { timeout: limitMs }, ({ tas
     await ann.drags(200, 100);
     await ann.sees({ card: "280 180", status: "Saving" });
     await ann.closes();
-    await bob.sees({ card: "80 80", status: "Not saved", question });
+    await bob.sees({ card: "80 80", status: "Needs your answer", question });
     unlock();
     await bob.reloads();
-    await bob.sees({ card: "80 80", status: "Not saved", question });
+    await bob.sees({ card: "80 80", status: "Needs your answer", question });
     await bob.clicks("Move it to 280 180");
     await bob.sees({ card: "280 180", status: "Saved", question: "" });
     await bob.reloads();
     await bob.sees({ card: "280 180", status: "Nothing to save", question: "" });
+  }),
+);
+
+test.for(["mouse", "keyboard"] as const)(
+  "a press answers only the question that it began on, with the %s",
+  { timeout: limitMs },
+  (how, { task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const own = "This tab could not keep a move to 110 80. The card is at 80 80";
+
+      const left = "A closed tab has a move to 230 80 that was not saved. The card is at 80 80";
+
+      const ann = await opensTab("ann");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+
+      const bob = await opensTab("bob");
+
+      await bob.sees({ card: "80 80", status: "Nothing to save" });
+      await lab.kill();
+      await ann.sees({ status: "Nothing to save. No connection" });
+      await ann.drags(150, 0);
+      await ann.sees({ card: "230 80", status: "Not saved yet. No connection" });
+      await bob.sees({ status: "Nothing to save. No connection" });
+      await bob.fillsDevice();
+      await bob.drags(30, 0);
+      await bob.sees({ card: "80 80", question: own });
+      await bob.freesDevice();
+      await bob.presses("Move it to 110 80", how);
+      await ann.closes();
+      await bob.sees({ card: "80 80", question: left });
+
+      const focus = await bob.focus();
+
+      await bob.releases("Move it to 230 80", how);
+      expect(await bob.answersAll("Drop it"), "the open questions").toEqual([left, own]);
+      expect(focus, "the focus while the press goes on").toBe("nothing");
+      await lab.start();
+      await bob.sees({ card: "80 80", status: "Nothing to save", question: "" });
+      expect(placesIn(lab), "the places in the file").toEqual(["80 80"]);
+    }),
+);
+
+test(
+  "a move of a closed tab that is in the file is never called unsaved",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+
+      const bob = await opensTab("bob");
+
+      await bob.sees({ card: "80 80", status: "Nothing to save" });
+      await ann.stopsHearing();
+      await ann.drags(200, 100);
+      await bob.sees({ card: "280 180", status: "Nothing to save" });
+      await ann.sees({ card: "280 180", status: "Saving" });
+      expect(placesIn(lab)).toEqual(["80 80", "280 180"]);
+      bob.statuses().length = 0;
+      await ann.closes();
+      await bob.sees({ card: "280 180", status: "Saved" });
+      expect(bob.statuses()[0], "what bob sees first").toBe("Checking the work of a closed tab");
+      expect(bob.statuses().filter((status) => status.includes("ot saved"))).toEqual([]);
+      expect(placesIn(lab)).toEqual(["80 80", "280 180"]);
+    }),
+);
+
+test("a sent move without an answer is not called unsaved", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.stopsHearing();
+    await ann.drags(200, 100);
+    await ann.sees({ card: "280 180", status: "Saving" });
+    await vi.waitFor(() => {
+      if (placesIn(lab).at(-1) !== "280 180") {
+        throw new Error("the file does not have the move yet");
+      }
+    });
+    await lab.kill();
+    await ann.sees({ card: "280 180", status: "Saving. No connection" });
+    await loseFile(lab);
+    await lab.start();
+    await ann.reloads();
+    await ann.sees({
+      ...{ card: "80 80", status: "Needs your answer" },
+      question: "Nobody knows if a move to 280 180 was saved. The card is at 80 80",
+    });
+    await ann.clicks("Move it to 280 180");
+    await ann.sees({ card: "280 180", status: "Saved", question: "" });
   }),
 );
 
@@ -250,7 +343,7 @@ test("a move that nobody saved stays until it is saved", { timeout: limitMs }, (
     await loseFile(lab);
     await lab.start();
     await ann.sees({
-      ...{ card: "80 80", status: "Not saved" },
+      ...{ card: "80 80", status: "Needs your answer" },
       question: "Nobody sent a move to 280 180. The card is at 80 80",
     });
 
@@ -260,7 +353,7 @@ test("a move that nobody saved stays until it is saved", { timeout: limitMs }, (
     await bob.drags(20, 40);
     await bob.sees({ card: "100 120", status: "Saved" });
     await ann.sees({
-      ...{ card: "100 120", status: "Not saved" },
+      ...{ card: "100 120", status: "Needs your answer" },
       question: "Nobody sent a move to 280 180. The card is at 100 120",
     });
     await ann.digestsWait();
@@ -288,16 +381,16 @@ test("a question stays when its answer cannot be kept", { timeout: limitMs }, ({
     await ann.sees({ status: "Not saved yet. No connection" });
     await loseFile(lab);
     await lab.start();
-    await ann.sees({ card: "80 80", status: "Not saved" });
+    await ann.sees({ card: "80 80", status: "Needs your answer" });
     await ann.fillsDevice();
     await ann.clicks("Move it to 280 180");
     await ann.sees({
-      ...{ card: "80 80", status: "Not saved" },
+      ...{ card: "80 80", status: "Needs your answer" },
       question: "This tab could not keep a move to 280 180. The card is at 80 80",
     });
     await ann.reloads();
     await ann.sees({
-      ...{ card: "80 80", status: "Not saved" },
+      ...{ card: "80 80", status: "Needs your answer" },
       question: "Nobody sent a move to 280 180. The card is at 80 80",
     });
     expect(placesIn(lab)).toEqual(["80 80"]);
@@ -341,7 +434,7 @@ test("a card that could not be created can be tried again", { timeout: limitMs }
 
     await ann.digestsGoOn(Infinity);
     await ann.sees({
-      ...{ card: "nowhere", status: "Not saved" },
+      ...{ card: "nowhere", status: "Needs your answer" },
       question: "The server refused the card",
     });
     unlock();

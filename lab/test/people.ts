@@ -41,11 +41,24 @@ export type Person = {
   /** From now on, the digest of a move waits until the test lets it go. */
   digestsWait: () => Promise<void>;
   digestsGoOn: (howMany: number) => Promise<void>;
-  /** Each write to the device ends as it does on a full disk, until the tab loads again. */
+  /** Each write to the device ends as it does on a full disk, until the test frees it. */
   fillsDevice: () => Promise<void>;
+  freesDevice: () => Promise<void>;
+  /** Nothing from the server reaches the tab any more, until it loads again. */
+  stopsHearing: () => Promise<void>;
+  /** Presses a button and keeps it down. */
+  presses: (button: string, how: Press) => Promise<void>;
+  /** Lets go. A mouse is over this button by then. */
+  releases: (button: string, how: Press) => Promise<void>;
+  /** The button that would get the next key, or nothing. */
+  focus: () => Promise<string>;
+  /** Every status that the person saw since the tab opened. */
+  statuses: () => Array<string>;
   /** No new core opens, until the tab loads again. */
   losesCores: () => Promise<void>;
 };
+
+export type Press = "mouse" | "keyboard";
 
 export type EmptyTab = { opensLab: () => Promise<Person> };
 
@@ -111,10 +124,33 @@ function holdDigests(): void {
 
 function fillDevice(): void {
   const full = new DOMException("the disk is full", "QuotaExceededError");
+  const put = Object.getOwnPropertyDescriptor(IDBObjectStore.prototype, "put") ?? {};
 
   IDBObjectStore.prototype.put = function endWrite() {
     this.transaction.abort();
     throw full;
+  };
+
+  addEventListener("the device is free", () => {
+    Object.defineProperty(IDBObjectStore.prototype, "put", put);
+  });
+}
+
+function dropMessages(): void {
+  let isDeaf = false;
+
+  addEventListener("hear nothing", () => {
+    isDeaf = true;
+  });
+  globalThis.WebSocket = class extends WebSocket {
+    constructor(url: string | URL) {
+      super(url);
+      this.addEventListener("message", (event) => {
+        if (isDeaf) {
+          event.stopImmediatePropagation();
+        }
+      });
+    }
   };
 }
 
@@ -204,6 +240,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   const wire: Array<string> = [];
   const lookers = new Set<() => void>();
   const sights = new Map<string, Sight>();
+  const statuses = new Map<string, Array<string>>();
   const confirmed = new Set<string>();
   let lie: { who: string; wanted: Claim; got: Claim } | undefined;
 
@@ -213,6 +250,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
 
   function look(who: string, sight: Sight): void {
     sights.set(who, sight);
+    statuses.set(who, [...(statuses.get(who) ?? []), sight.status]);
     note(seen, `${who} sees the card at ${sight.card}, "${sight.status}"`);
 
     if (sight.status.startsWith("Saved")) {
@@ -312,6 +350,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     });
     await page.addInitScript(watch);
     await page.addInitScript(holdDigests);
+    await page.addInitScript(dropMessages);
   }
 
   const origin = `http://127.0.0.1:${lab.port}`;
@@ -386,6 +425,36 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
         }
       },
       fillsDevice: () => page.evaluate(fillDevice),
+      freesDevice: () => tell("the device is free"),
+      stopsHearing: () => tell("hear nothing"),
+      presses: async (button, how) => {
+        const pressed = page.getByRole("button", { name: button });
+
+        if (how === "mouse") {
+          await pressed.hover({ timeout: deadlineMs });
+          await page.mouse.down();
+        } else {
+          await pressed.focus({ timeout: deadlineMs });
+          await page.keyboard.down("Space");
+        }
+      },
+      releases: async (button, how) => {
+        if (how === "mouse") {
+          await page.getByRole("button", { name: button }).hover({ timeout: deadlineMs });
+          await page.mouse.up();
+        } else {
+          await page.keyboard.up("Space");
+        }
+      },
+      focus: () =>
+        page.evaluate(() => {
+          const { activeElement } = document;
+
+          return activeElement?.tagName === "BUTTON"
+            ? (activeElement.textContent ?? "")
+            : "nothing";
+        }),
+      statuses: () => statuses.get(who) ?? [],
       losesCores: () => page.evaluate(loseCores),
       sees: (wanted) => sees(who, wanted),
       drags: async (right, down) => {

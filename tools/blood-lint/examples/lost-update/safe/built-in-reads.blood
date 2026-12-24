@@ -1,0 +1,10 @@
+// right: 3
+namespace example
+
+struct Line { text: str, at: u64 }
+
+pub fn case() -> u64 {
+    let line = Line { text: "abc", at: 0 }
+    line.at += if line.text.clone().starts_with("a") { line.text.len() } else { 0 }
+    line.at
+}

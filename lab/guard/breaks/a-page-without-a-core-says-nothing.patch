@@ -7,8 +7,8 @@ Got: "status": "Nothing to save",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -114,7 +114,7 @@ const isQuestion = ({ state }: Item): boolean => ["left", "unknown", "refused"].
- function describe({ connection, isStuck, list, hasMore }: PagePicture, isDragged: boolean): string {
+@@ -111,7 +111,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
+   const { isStuck, list, hasMore } = picture;
    const has = (step: string) => list.some((item) => item.state === "waiting" && item.step === step);
  
 -  if (isStuck) {
