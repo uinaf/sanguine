@@ -1,17 +1,13 @@
-import { rmSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { cpus, tmpdir } from "node:os";
+import { cpus } from "node:os";
 import { join, resolve } from "node:path";
-import { parseArgs } from "node:util";
 
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
-import { stopEverything } from "../../guard/run.ts";
 import { keepAttempt } from "./attempts.ts";
 import { type Measured, readRounds } from "./codec-blocks.ts";
 import { doesCount, judgeAll, judgeCodec } from "./codec-judge.ts";
 import { writeCodecReport } from "./codec-report.ts";
-import { usualBlocks } from "./judge.ts";
+import { blocksUsage, readCommand, workInFolder } from "./command.ts";
 import { machineKind } from "./report.ts";
 import {
   findRevision,
@@ -26,7 +22,7 @@ import {
 const usage = `use: node lab/bench/time/codec.ts [REVISION] [--plant PATCH] [--blocks NUMBER]
   REVISION   HEAD when it is missing
   --plant    changes the core first, to see that the check finds it
-  --blocks   an even number, ${usualBlocks} or more. More blocks can answer what ${usualBlocks} cannot`;
+  ${blocksUsage}`;
 
 async function measure(
   side: Side,
@@ -43,24 +39,9 @@ async function measure(
   return readRounds(said, blocks);
 }
 
-function readBlocks(given: string | undefined): number {
-  const blocks = given === undefined ? usualBlocks : Number(given);
-
-  if (!Number.isSafeInteger(blocks) || blocks < usualBlocks || blocks % 2 !== 0) {
-    throw new CouldNotRun(usage);
-  }
-
-  return blocks;
-}
-
 await runMain(async () => {
-  const { positionals, values } = parseArgs({
-    allowPositionals: true,
-    options: { plant: { type: "string" }, blocks: { type: "string" } },
-  });
-
-  const [name = "HEAD", ...rest] = positionals;
-  const blocks = readBlocks(values.blocks);
+  const command = readCommand(usage);
+  const [name = "HEAD", ...rest] = command.revisions;
 
   if (rest.length > 0) {
     throw new CouldNotRun(usage);
@@ -68,19 +49,10 @@ await runMain(async () => {
 
   await requireReady();
 
-  const plant = values.plant === undefined ? undefined : await readPlant(resolve(values.plant));
+  const plant = command.plant === undefined ? undefined : await readPlant(resolve(command.plant));
   const [revision, bench] = [await findRevision(name), await findRevision("HEAD")];
-  const parent = await mkdtemp(join(tmpdir(), "sanguine-codec-"));
 
-  const stop = () => {
-    stopEverything();
-    rmSync(parent, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    process.exit(exit.couldNotRun);
-  };
-
-  process.once("SIGINT", stop).once("SIGTERM", stop);
-
-  try {
+  return workInFolder("sanguine-codec", async (parent) => {
     const folders = { parent, benchFolder: await takeBench(bench, parent) };
     const side = await makeSide({ name: "new", revision, plant }, folders);
     const named = join(parent, "named-core.wasm");
@@ -94,12 +66,12 @@ await runMain(async () => {
         ...{ old: revision, new: revision, bench },
         ...(plant === undefined ? null : { plant: plant.digest }),
       },
-      ...{ blocks, machine: machineKind(), started: new Date().toISOString() },
+      ...{ blocks: command.blocks, machine: machineKind(), started: new Date().toISOString() },
     });
 
     console.error(`The core is ready. This is attempt ${attempt.number}`);
 
-    const measured = await measure(side, named, blocks);
+    const measured = await measure(side, named, command.blocks);
     const codecs = measured.map(judgeCodec);
     const answer = doesCount(cpus()) ? judgeAll(codecs) : undefined;
     const ended = answer ?? "does not count";
@@ -121,7 +93,5 @@ await runMain(async () => {
       ...{ under: exit.ok, over: exit.promiseBroken },
       ...{ "cannot tell": exit.couldNotRun, "does not count": exit.couldNotRun },
     }[ended];
-  } finally {
-    await rm(parent, { recursive: true, force: true });
-  }
+  });
 });
