@@ -58,7 +58,7 @@ When a change touches one of these, time it against `main` before it merges, and
 - The version of Blood, of its WASI toolchain or of `ws`.
 - Any number in [`budget.json`](lab/bench/budget.json) that gets larger.
 
-Docs, tests, the page and the rest of `tools/` need none. Both commits must be `659ee5d` or newer. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
+Docs, tests, the page and the rest of `tools/` need none. Compare with today's `main`. An older commit may not run with the present bench, and then the run says so instead of giving an answer. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
 
 ### What the lab covers
 
