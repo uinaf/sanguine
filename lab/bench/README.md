@@ -10,7 +10,7 @@ node lab/bench/main.ts accept "why it is right"    # take the new numbers
 node lab/bench/main.ts remove "STEP" "why"         # take out a step that is gone
 ```
 
-The comparison takes 8 seconds on a Linux machine with 4 cores. On a Mac it took 28, because there each disk sync waits for the disk itself. It needs a C compiler named `cc`.
+The comparison takes about 12 seconds on a Linux machine with 4 cores. A Mac needs longer, because there each disk sync waits for the disk itself. It needs a C compiler named `cc`.
 
 ## Accept a new number
 
@@ -25,18 +25,21 @@ The seed is 27. Each step is counted alone, and what comes before the first step
 
 - **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on until no timer waits. A timer that repeats never ends, so there it stops after ten minutes, and the step holds that work too.
 - **People who come back** stay offline until the step in which they come back. The clock of the tabs stands still until then. The start of the server is in the same step, because the room loads when the first person joins, so a start alone costs nothing.
+- **Edits that share a batch** wait in front of the server until all of them are there. Then it gets them in one go: the first one is a batch, and the others wait for it and are the next batch. The bench counts them and knows no pause, so no timing decides this.
+- **The ids of the server** count up from 1. The order of random ids changed the allocations of a large batch.
 - **A step that costs nothing** fails, unless the workload says `isQuiet`. A quiet step must name the time that passes in it, and that time must be above zero.
 - **The end of the server** is the last step of each workload, because work can wait for it.
 - **The start** is checked: each workload says how many tabs and objects it stands on.
 - **The idle hour** is checked: the clocks of the tabs and of the server must both move by one hour.
 
-| Name      | What happens                                                                             |
-| --------- | ---------------------------------------------------------------------------------------- |
-| `open`    | The server starts, one person comes back to 200 objects, a new person opens them         |
-| `edit`    | Two tabs, 100 objects: create 50, move 100, write 50 texts, delete 20, change 40 at once |
-| `idle`    | Two tabs, 100 objects: nobody does anything for an hour.                                 |
-| `restart` | Two tabs, 100 objects: stop, start, come back, move one object                           |
-| `largest` | 10,000 objects: create them, move 10, a new person opens them, restart                   |
+| Name      | What happens                                                                              |
+| --------- | ----------------------------------------------------------------------------------------- |
+| `open`    | The server starts, one person comes back to 200 objects, a new person opens them          |
+| `edit`    | Two tabs, 100 objects: create 50, move 100, write 50 texts, delete 20, change 40 at once  |
+| `batch`   | Four tabs, 400 objects: 8 and then 64 edits that share a batch, 10 edits that are refused |
+| `idle`    | Two tabs, 100 objects: nobody does anything for an hour.                                  |
+| `restart` | Two tabs, 100 objects: stop, start, come back, move one object                            |
+| `largest` | 10,000 objects: create them, move 10, a new person opens them, restart, refuse 10 edits   |
 
 Two parts are smaller than the finished product will be:
 
@@ -47,13 +50,13 @@ After each step, every tab must show the canvas that [`canvas.ts`](canvas.ts) wo
 
 ## Counts
 
-| Count                 | How it is taken, without a change to the product                                                                                                                                  |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Messages and bytes    | At the socket of each tab. Bytes are the content of a WebSocket message, without its header                                                                                       |
-| Disk syncs            | [`syncs.c`](syncs.c) stands in front of `fsync` and its relatives in the server's process                                                                                         |
-| Database rows written | `total_changes()` of SQLite, for every database that the server opens                                                                                                             |
-| Allocations in a core | [`allocations.ts`](allocations.ts) adds a counter to a copy of `core.wasm`. A list that grows in place is not a new block, so a change in one step can move a later step by a few |
-| Peak memory of a core | The size of its WebAssembly memory, which never shrinks. There are two for each workload, the highest of the server, also over a restart, and the highest of a tab                |
+| Count                 | How it is taken, without a change to the product                                                                                                                                                                      |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Messages and bytes    | At the socket of each tab. Bytes are the content of a WebSocket message, without its header                                                                                                                           |
+| Disk syncs            | [`syncs.c`](syncs.c) stands in front of `fsync` and its relatives in the server's process                                                                                                                             |
+| Database rows written | `total_changes()` of SQLite, for every database that the server opens                                                                                                                                                 |
+| Allocations in a core | [`allocations.ts`](allocations.ts) adds a counter to a copy of `core.wasm`. A list that grows in place is not a new block, so a change in one step can move a later step by a few. The size of a block does not count |
+| Peak memory of a core | The size of its WebAssembly memory, which never shrinks. There are two for each workload, the highest of the server, also over a restart, and the highest of a tab                                                    |
 
 Not counted, because the numbers differ from run to run or from machine to machine: time, processor work, and the memory and allocations of JavaScript. The bench does not count the lab page either, only its client.
 
@@ -111,7 +114,7 @@ Put the report into the pull request, and link the file with the readings. The r
 ### What it does not see
 
 - A slowdown below the margin. The report shows it under "Change", but nothing fails.
-- What stays of a page that left, because every tab stays open. [A test of the room](../../packages/room/test/memory.test.ts) counts that.
+- What stays of a page that left, because every tab stays open. [A test of the room](../../packages/room/test/memory.test.ts) counts its objects. A map that grows by a text or a number for each page stays unseen, here and there.
 - A leak below 1% of the kept memory, about 330 KiB in the server. Kept memory is what is left after a forced garbage collection.
 - The page, a real network and a slow disk. Simulated time does not count, so a longer pause is not a slowdown.
 - A change of the bench itself, because both builds use the same one. A revision from before the bench cannot run.

@@ -7,11 +7,12 @@ import { pathToFileURL } from "node:url";
 
 import { looseTuple, parse } from "valibot";
 
-import { Inside } from "./orders.ts";
+import { Inside, type Order } from "./orders.ts";
 import { reservePort } from "./port.ts";
 import type { SyncCounter } from "./syncs.ts";
 
 const startLimitMs = 30_000;
+const holdLimitMs = 30_000;
 
 export type Server = {
   readonly port: number;
@@ -21,6 +22,12 @@ export type Server = {
   readonly pass: (ms: number) => Promise<Inside>;
   /** Gives garbage back, starts a new peak, and then looks. */
   readonly settle: () => Promise<Inside>;
+  /** From now on, messages of the tabs wait in front of the server. */
+  readonly hold: () => Promise<void>;
+  /** Resolves when exactly this many messages wait. */
+  readonly holds: (messages: number) => Promise<void>;
+  /** Gives the server all of them, in the order in which they came and without a pause between them. */
+  readonly release: () => Promise<void>;
   /** What all its processes did until now. */
   readonly look: () => Promise<Inside>;
   readonly isRunning: () => boolean;
@@ -47,10 +54,11 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
   let child: ChildProcess | undefined;
 
   let before: Inside = {
-    ...{ allocations: 0, peakKiB: 0, rows: 0, clockMs: 0 },
+    ...{ allocations: 0, peakKiB: 0, rows: 0, clockMs: 0, held: 0 },
     load: { cpuMs: 0, keptKiB: 0, peakKiB: 0 },
   };
 
+  let starts = 0;
   let problems = "";
   let ended = new AbortController();
 
@@ -65,7 +73,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
     ended.signal.throwIfAborted();
   }
 
-  async function pass(passMs: number, collect = false): Promise<Inside> {
+  async function pass(passMs: number, more: Partial<Order> = {}): Promise<Inside> {
     if (child === undefined) {
       return before;
     }
@@ -74,7 +82,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
 
     const answer = once(child, "message", { signal: ended.signal });
 
-    child.send({ passMs, collect });
+    child.send({ passMs, collect: false, ...more } satisfies Order);
 
     const [now] = parse(looseTuple([Inside]), await answer);
 
@@ -87,11 +95,28 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
     settle: () => {
       before = { ...before, load: { ...before.load, peakKiB: 0 } };
 
-      return pass(0, true);
+      return pass(0, { collect: true });
+    },
+    hold: async () => {
+      await pass(0, { hold: true });
+    },
+    holds: async (messages) => {
+      const late = AbortSignal.timeout(holdLimitMs);
+
+      for (let { held } = await pass(0); held !== messages; { held } = await pass(0)) {
+        if (held > messages || late.aborted) {
+          throw new Error(`${held} messages wait in front of the server, not ${messages}`);
+        }
+      }
+    },
+    release: async () => {
+      await pass(0, { hold: false });
     },
     look: () => pass(0),
     isRunning: () => child !== undefined,
     start: async () => {
+      starts += 1;
+
       const next = spawn(
         process.execPath,
         [
@@ -104,6 +129,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
             ...process.env,
             ...syncs.env,
             BENCH_LAST: last,
+            BENCH_START: String(starts),
             SANGUINE_CHECKOUT: "bench",
             SANGUINE_PORT: String(port),
             SANGUINE_STORAGE: folder,

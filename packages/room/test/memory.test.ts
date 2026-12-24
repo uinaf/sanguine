@@ -4,7 +4,18 @@ import { queryObjects } from "node:v8";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
-import { becomes, joined, newTab, openWorld, reacts, type Tab, type World } from "./harness.ts";
+import {
+  becomes,
+  hears,
+  joined,
+  joinedUnproven,
+  newTab,
+  openWorld,
+  reacts,
+  type World,
+} from "./harness.ts";
+
+const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 
 type Step = (here: World, time: number) => Promise<void>;
 
@@ -32,26 +43,33 @@ async function staysEachTime(here: World, step: Step): Promise<number> {
   return Math.max(0, Math.round(((await countObjects()) - before) / times));
 }
 
-async function welcomed(here: World, clientId: string, canvas?: string): Promise<Tab> {
-  const tab = newTab(here, "ann", canvas);
-
-  here.clients.add(clientId);
-  tab.say({ case: "hello", value: { protocol: 1, clientId, historyId: "", position: 0 } });
-  await reacts(tab);
-
-  if (tab.heard[0] !== `welcome ann as ${clientId} at 0`) {
-    throw new Error(`the page is not welcome: ${tab.heard.join(", ")}`);
-  }
-
-  return tab;
-}
-
 test.each<[string, Step]>([
   [
     "was welcomed",
     async (here, time) => {
-      const tab = await welcomed(here, `P${time}`);
+      const tab = await joinedUnproven(here, `P${time}`, { position: 1 });
 
+      tab.leaves();
+    },
+  ],
+  [
+    "had old entries to catch up",
+    async (here, time) => {
+      const tab = await joinedUnproven(here, `P${time}`);
+
+      tab.leaves();
+    },
+  ],
+  [
+    "left while its client id was looked up",
+    async (here) => {
+      const tab = newTab(here);
+
+      await setImmediate();
+      tab.say({
+        case: "hello",
+        value: { protocol: 1, clientId: "A", historyId: "", position: 0 },
+      });
       tab.leaves();
     },
   ],
@@ -82,7 +100,7 @@ test.each<[string, Step]>([
   [
     "came back on a new connection",
     async (here) => {
-      await welcomed(here, "P");
+      await joinedUnproven(here, "P");
     },
   ],
   [
@@ -101,9 +119,26 @@ test.each<[string, Step]>([
 ])("an open room keeps nothing of a page that %s", async (_, visit) => {
   const here = openWorld();
 
-  await joined(here, "A");
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await hears(ann, "A1 saved");
   expect(await staysEachTime(here, visit), "objects for each page").toBe(0);
   expect(here.rooms.state("canvas")).toBe("serving");
+});
+
+const bytesAndBuffer = 2;
+
+test("an open room keeps only the edit of a page that left while it was stored", async () => {
+  const stays = await staysEachTime(openWorld(), async (here, time) => {
+    const tab = await joinedUnproven(here, "P", { position: time });
+
+    tab.edit(edit(`P${time + 1}/x`, "ann", [create(`card ${time}`)]));
+    tab.leaves();
+    await setImmediate();
+  });
+
+  expect(stays, "objects for each page").toBe(bytesAndBuffer);
 });
 
 test.each<[string, Step]>([
@@ -114,9 +149,9 @@ test.each<[string, Step]>([
 
       here.answer(async () => ({ tag: "fenced", fence: 2 }));
 
-      const tab = await welcomed(here, "A", canvas);
+      const tab = await joinedUnproven(here, "A", { canvas });
 
-      tab.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+      tab.edit(card);
       await becomes(tab.connection, "closed");
       await becomes(() => here.rooms.state(canvas), "closed");
     },
