@@ -1,0 +1,18 @@
+Break: The client waits only for the answer to its last edit
+Promise: every-edit-ends
+Rule: E8
+Test: packages/client/test/server.test.ts > an edit without an answer is not forgotten when the one after it has one
+Expected: assertion 4, closed
+Got: open
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -369,7 +369,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+     const last = toSend.at(-1)?.edit.number ?? 0;
+ 
+     void waitFor(now, () =>
+-      edits.some(({ edit, state }) => edit.number <= last && state === "sent"),
++      edits.some(({ edit, state }) => edit.number === last && state === "sent"),
+     );
+   }
+ 

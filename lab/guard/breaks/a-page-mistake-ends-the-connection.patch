@@ -1,0 +1,18 @@
+Break: A mistake in the code of the page ends the connection
+Promise: same-canvas
+Rule: #29
+Test: packages/client/test/notices.test.ts > a mistake of the page does not end the connection
+Expected: assertion 1, live
+Got: offline
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -207,7 +207,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   }
+ 
+   const announce = () => {
+-    queueMicrotask(onChange);
++    onChange();
+   };
+ 
+   async function openNextCore(): Promise<Core> {
