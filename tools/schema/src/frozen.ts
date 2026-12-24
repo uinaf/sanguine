@@ -50,15 +50,9 @@ export const checkFrozen = async (root: string): Promise<ReadonlyArray<string>> 
 };
 
 export const freeze = async (root: string): Promise<void> => {
-  const frozen = new Set((await frozenIn(root)).map(({ name }) => name));
-
   for (const version of await versionsIn(root)) {
-    if (frozen.has(version)) {
-      continue;
-    }
-
     for (const file of filesOf(version)) {
-      await cp(join(root, "proto", file), join(root, FROZEN, version, file));
+      await cp(join(root, "proto", file), join(root, FROZEN, version, file), { force: false });
     }
   }
 };

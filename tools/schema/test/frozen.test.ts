@@ -526,3 +526,14 @@ test.concurrent("every release is compared, not only the first one", SLOW, async
     );
   });
 });
+
+test.concurrent("a freeze that stopped halfway can be finished", SLOW, async () => {
+  await inWorkspace(async (at) => {
+    await at.freeze();
+    await rm(join(at.folder, COPY));
+    assert.equal((await at.check()).failed, `${COPY} is gone\n${HINT}`);
+
+    await at.freeze();
+    assert.equal((await at.check()).failed, "");
+  });
+});
