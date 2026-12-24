@@ -2,7 +2,8 @@ Break: A drop that the device could not keep stays on the screen as if it waits
 Promise: every-edit-ends
 Rule: E5
 Test: lab/test/browser.test.ts > a drop that the device cannot keep goes back
-Message: x
+Expected: assertion 1, a-lost-drop-stays-on-the-screen
+Got: not a-lost-drop-stays-on-the-screen
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts

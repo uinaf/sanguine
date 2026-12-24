@@ -18,7 +18,7 @@ export default defineConfig({
       test: {
         command: "vp test run",
         cache: false,
-        dependsOn: ["@sanguine.build/blood#build"],
+        dependsOn: ["@sanguine.build/blood#build", "@sanguine.build/guard#build"],
       },
       licenses: { command: "node tools/licenses.ts", cache: false },
       workflows: {
@@ -37,6 +37,7 @@ export default defineConfig({
     },
   },
   test: {
+    ...(process.env["GUARD_REPORT"] === undefined ? null : { runner: "./lab/guard/runner.ts" }),
     include: ["**/*.test.ts"],
     exclude: ignoredByGit,
     passWithNoTests: false,
