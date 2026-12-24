@@ -65,11 +65,11 @@ priv fn unwritable(reason: Reason, field: str) -> WriteRefused { WriteRefused { 
 /// A place in one message, and how many items its lists may still have. Every call takes the bytes
 /// of that message and the end of the part that it may read.
 @derive(Copy)
-pub struct Reader { pub at: u64, priv items: u64 }
+pub struct Reader { pub at: u64, priv items: u64, priv keeps_unknown: bool }
 
-pub fn Reader.start(data: [u8], max_bytes: u64) -> Reader fails { ReadRefused } {
+pub fn Reader.start(data: [u8], max_bytes: u64, keeps_unknown: bool) -> Reader fails { ReadRefused } {
     if data.len() > max_bytes { fail unreadable(.MessageTooLarge, 0) }
-    Reader { at: 0, items: MAX_NUMBER }
+    Reader { at: 0, items: MAX_NUMBER, keeps_unknown }
 }
 
 @inline
@@ -202,10 +202,7 @@ pub fn counted(from: u64, count: u64, end: u64) fails { ReadRefused } {
 @cold
 pub fn missing(end: u64) -> ReadRefused { unreadable(.Missing, end) }
 
-/// Steps over a field that the schema does not have. `known` has a bit for each field that it has.
-pub fn Reader.skip(mut r: Reader, data: [u8], key: u32, known: u32, start: u64, end: u64) fails { ReadRefused } {
-    let number = key >> 3
-    if number < 32 && ((known >> number) & 1) == 1 { fail unreadable(.WrongType, start) }
+priv fn Reader.step(mut r: Reader, data: [u8], key: u32, start: u64, end: u64) fails { ReadRefused } {
     let wire = key & 7
     if wire == LENGTH {
         let length = r.length(data, end, 0, MAX_NUMBER)?
@@ -221,26 +218,37 @@ pub fn Reader.skip(mut r: Reader, data: [u8], key: u32, known: u32, start: u64, 
     }
 }
 
-/// Notes a field that the schema does not have. Neighbours share one range, so there are never more
-/// ranges than known fields and one.
-pub fn keep(mut ranges: Vec<u64>, start: u64, end: u64) {
-    let last = ranges.len()
-    if last > 0 && ranges[last - 1] == start {
-        ranges[last - 1] = end
-    } else {
-        ranges.push(start)
-        ranges.push(end)
-    }
+priv fn is_known(key: u32, known: u32) -> bool {
+    let number = key >> 3
+    number < 32 && ((known >> number) & 1) == 1
 }
 
-/// Copies the ranges into one buffer of exactly their size.
-pub fn joined(data: [u8], ranges: [u64]) -> Vec<u8> {
-    let count = ranges.len() / 2
-    let size: u64 = 0
-    for index in 0..count { size += ranges[2 * index + 1] - ranges[2 * index] }
-    let all: Vec<u8> = Vec.with_capacity<u8>(size)
-    for index in 0..count { all.push_bytes(data[ranges[2 * index]..ranges[2 * index + 1]]) }
-    all
+/// Steps over a field that the schema does not have and returns its size. `known` has a bit for
+/// each field that the schema has.
+pub fn Reader.skip(mut r: Reader, data: [u8], key: u32, known: u32, start: u64, end: u64) -> u64 fails { ReadRefused } {
+    if is_known(key, known) { fail unreadable(.WrongType, start) }
+    r.step(data, key, start, end)?
+    r.at - start
+}
+
+/// The fields between `from` and `end` that the schema does not have, together `size` bytes. They
+/// have been read once without a refusal. Walking over them again needs no list of their places,
+/// which a message with many items could make long.
+pub fn Reader.unknown(r: Reader, data: [u8], from: u64, end: u64, known: u32, size: u64) -> Vec<u8> {
+    if size == 0 || !r.keeps_unknown { return [] }
+    let found: Vec<u8> = Vec.with_capacity<u8>(size)
+    try { copy_unknown(data, from, end, known, mut found)? } catch { ReadRefused { .. } => assert false }
+    found
+}
+
+priv fn copy_unknown(data: [u8], from: u64, end: u64, known: u32, mut found: Vec<u8>) fails { ReadRefused } {
+    let r = Reader { at: from, items: 0, keeps_unknown: false }
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        r.step(data, key, start, end)?
+        if !is_known(key, known) { found.push_bytes(data[start..r.at]) }
+    }
 }
 
 /// How far a writer may go, and what it says when it would go further.
@@ -410,12 +418,12 @@ pub fn followed(from: u64, count: u64, field: str) fails { WriteRefused } {
 }
 
 priv fn check_unknown(value: [u8], known: u32) fails { ReadRefused } {
-    let r = Reader { at: 0, items: 0 }
+    let r = Reader { at: 0, items: 0, keeps_unknown: false }
     let end = value.len()
     while r.at < end {
         let start = r.at
         let key = r.key(value, end)?
-        r.skip(value, key, known, start, end)?
+        let _ = r.skip(value, key, known, start, end)?
     }
 }
 

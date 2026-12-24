@@ -1,9 +1,0 @@
-// right: 1
-namespace example
-
-pub fn case() -> u64 {
-    let v: Vec<u64> = [1, 2]
-    let n = v[0]
-    n += 5
-    v[0]
-}

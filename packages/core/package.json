@@ -12,6 +12,7 @@
     "valibot": "catalog:"
   },
   "devDependencies": {
+    "@sanguine.build/schema-tool": "workspace:*",
     "vite-plus": "catalog:"
   }
 }

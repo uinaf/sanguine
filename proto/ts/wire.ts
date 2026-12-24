@@ -50,9 +50,11 @@ export class Reader {
   items = Number.MAX_SAFE_INTEGER;
   refusal: ReadRefusal | undefined;
   readonly data: Uint8Array;
+  readonly keepsUnknown: boolean;
 
-  constructor(data: Uint8Array) {
+  constructor(data: Uint8Array, keepsUnknown: boolean) {
     this.data = data;
+    this.keepsUnknown = keepsUnknown;
   }
 
   stop(reason: RefusalReason, at: number): never {
@@ -294,7 +296,11 @@ export class Reader {
     this.stop("bad_varint", start);
   }
 
-  keep(ranges: Ranges | undefined, start: number): Ranges {
+  keep(ranges: Ranges | undefined, start: number): Ranges | undefined {
+    if (!this.keepsUnknown) {
+      return undefined;
+    }
+
     if (ranges === undefined) {
       return [start, this.at];
     }
@@ -581,7 +587,7 @@ export class Writer {
       return;
     }
 
-    const reader = new Reader(value);
+    const reader = new Reader(value, false);
 
     try {
       while (reader.at < value.length) {
@@ -606,12 +612,16 @@ export const decode = <T>(
   data: Uint8Array,
   maxBytes: number,
   read: (reader: Reader, end: number) => T,
+  keepsUnknown = true,
 ): Decoded<T> => {
   if (data.length > maxBytes) {
     return { ok: false, refusal: { reason: "message_too_large", at: 0 } };
   }
 
-  const reader = new Reader(new Uint8Array(data.buffer, data.byteOffset, data.length));
+  const reader = new Reader(
+    new Uint8Array(data.buffer, data.byteOffset, data.length),
+    keepsUnknown,
+  );
 
   try {
     return { ok: true, value: read(reader, data.length) };

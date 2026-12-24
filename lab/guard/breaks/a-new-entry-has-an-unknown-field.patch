@@ -1,0 +1,27 @@
+Break: The core puts a field into a new entry that the schema does not have
+Promise: same-canvas
+Rule: SPEC 6
+Test: packages/core/test/copies.test.ts > an unknown field in a stored entry is ignored and not stored again
+Expected: []
+Got: [ { "number": 127, "path": "CoreOutput.toStore.entries[0]", "what": "field", }, ]
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -27,12 +27,16 @@ struct Failed { fault: schema.v1.Fault }
+ priv fn done() -> schema.v1.CoreOutputKind { .Done(schema.v1.Done {}) }
+ 
+ priv fn encoded(entry: schema.v1.Entry) -> Vec<u8> {
+-    try { schema.v1.Entry.encode(entry)? } catch {
++    let bytes = try { schema.v1.Entry.encode(entry)? } catch {
+         schema.wire.WriteRefused { .. } => {
+             assert false
+             []
+         }
+     }
++    bytes.push(248)
++    bytes.push(7)
++    bytes.push(1)
++    bytes
+ }
+ 
+ priv fn answer_to(asked: schema.v1.Proposal, outcome: core.state.Outcome) -> schema.v1.Answer {
