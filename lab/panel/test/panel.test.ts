@@ -352,10 +352,16 @@ test("the link opens the lab in a new tab", { timeout: limitMs }, () =>
   }),
 );
 
-test("shows the canvas of each person at the end", { timeout: limitMs }, () =>
+test("shows the canvas of each person, also while they differ", { timeout: limitMs }, () =>
   withPanel(async ({ page, types }) => {
     await types("replay", toToken(busy));
     await page.locator("#film").waitFor({ timeout: 60_000 });
+    await page.getByLabel("Moment").fill("6");
+    expect(await page.locator("#clock").textContent()).toMatch(/^1\.005 s, /u);
+    expect(await page.locator(".person").allTextContents()).toEqual([
+      "AnnLivecard 1 (mark: edit 1, place: edit 1)edit id-1/1: on the device, not sent",
+      "BoLive",
+    ]);
     await page.getByLabel("Moment").press("End");
 
     const cards = "card 1 (mark: edit 2, place: edit 2)card 2 (mark: edit 3, place: edit 3)";

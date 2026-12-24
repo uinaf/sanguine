@@ -794,6 +794,7 @@ test.each([
   "lab/bench/budgets/messages.json",
   "lab/bench/budget",
   "lab/bench/main.ts",
+  "lab/bench/README.md",
   "packages/canvas/src/budget.ts",
   "packages/room/test/budget.test.ts",
   "packages/core/test/limits.test.ts",
@@ -822,6 +823,8 @@ test.each([
   "tools/schema/src/main.ts",
   "tools/schema/src/blood.ts",
   "tools/schema/src/a-new-file.ts",
+  "tools/schema/strict/read.ts",
+  "tools/schema/test/codec.test.ts",
   "tools/schema/src/releases.ts",
   "tools/schema/src/model.ts",
   "tools/schema/test/heavy.ts",
@@ -835,7 +838,6 @@ test.each([
 
 test.each([
   "README.md",
-  "lab/bench/README.md",
   "blood/wasm/README.md",
   "pnpm-lock.yaml",
   "packages/core/package.json",
@@ -851,7 +853,7 @@ test.each([
   "lab/server.ts",
   "lab/storage.ts",
   "lab/test/browser.test.ts",
-  "tools/schema/test/codec.test.ts",
+  "lab/panel/src/film.ts",
   "tools/lab.ts",
 ])("%s is not guarded", (path) => {
   expect([path].filter(isGuarded)).toEqual([]);

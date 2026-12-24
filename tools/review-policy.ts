@@ -9,15 +9,12 @@ const sayWhatMustHold = [
 const decideWhatPasses = [
   /^model\//u,
   /^lab\/(?:bench|guard|sim)\//u,
-  /^tools\/(?!schema\/|lab\.ts$|teardown\.ts$|test\/lab\.test\.ts$)/u,
-  /^tools\/schema\/(?:src\/|test\/(?:cost|heavy|limited)\.ts$)/u,
-  /^(?:lab|tools)\/(?:.*\/)?package\.json$/u,
+  /^tools\/(?!lab\.ts$|teardown\.ts$|test\/lab\.test\.ts$)/u,
+  /^lab\/(?:.*\/)?package\.json$/u,
   /(?:^|\/)(?:tsconfig\.json|vite\.config\.ts)$/u,
   /^(?:package\.json|pnpm-workspace\.yaml|\.node-version)$/u,
   /^\.git(?:hub\/|ignore$|attributes$)/u,
 ];
-
-const onlyExplains = /(?:^|\/)README\.md$/u;
 
 const families = ["claude", "gpt", "gemini", "grok", "deepseek", "qwen", "kimi", "glm", "mistral"];
 const insiders = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
@@ -35,10 +32,7 @@ function readVisible(text: string): string {
 }
 
 export function isGuarded(path: string): boolean {
-  return (
-    !onlyExplains.test(path) &&
-    [...sayWhatMustHold, ...decideWhatPasses].some((pattern) => pattern.test(path))
-  );
+  return [...sayWhatMustHold, ...decideWhatPasses].some((pattern) => pattern.test(path));
 }
 
 export type Break = { path: string; name: string; promise: string };
