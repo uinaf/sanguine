@@ -75,8 +75,12 @@ export function readLinks(text: string, repository: string, pull: number): Array
   }));
 }
 
-export function isInsider({ association }: Post): boolean {
-  return insiders.has(association);
+export function isAnswer({ association, text }: Post, review: string): boolean {
+  return (
+    insiders.has(association) &&
+    readOnly(text, "Settles") === review &&
+    !/^(?:Reviewed|Verdict):/mu.test(readVisible(text))
+  );
 }
 
 export function readReview(post: Post, description: string): { problem: string } | Review {
@@ -86,7 +90,7 @@ export function readReview(post: Post, description: string): { problem: string }
   const commit = readOnly(post.text, "Reviewed");
   const verdict = readOnly(post.text, "Verdict");
 
-  if (!isInsider(post)) {
+  if (!insiders.has(post.association)) {
     return { problem: `${post.login} is not a member of this repository` };
   }
 

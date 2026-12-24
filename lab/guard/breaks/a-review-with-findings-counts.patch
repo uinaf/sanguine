@@ -8,12 +8,12 @@ Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at 18b
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -177,7 +177,7 @@ async function checkReview(
+@@ -174,7 +174,7 @@ async function checkReview(
      };
    }
  
--  if (!isReady && !(await isSettled(pull, settled, post.date))) {
-+  if (!isReady && post.date === "" && !(await isSettled(pull, settled, post.date))) {
+-  if (!isReady && !(await isSettled(pull, entry, post.date))) {
++  if (!isReady && post.date === "" && !(await isSettled(pull, entry, post.date))) {
      return {
-       verdict: "stops",
-       why: 'it says "changes needed". Link a newer review that says ready, or put "Settled: LINK" under its line, with a newer comment that answers the findings',
+       problem: `it says "changes needed". Link a newer review that says ready. Or put "Settled: LINK" under its line, with the link to a newer comment of a member that answers the findings. That comment has the line "Settles: ${entry.review.url}", and no line "Reviewed:" or "Verdict:"`,
+     };

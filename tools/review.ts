@@ -21,8 +21,8 @@ import { thisCheckout } from "./checkout.ts";
 import { CouldNotRun, exit, runMain } from "./exit.ts";
 import {
   type Entry,
+  isAnswer,
   isGuarded,
-  isInsider,
   type Link,
   type Post,
   readLinks,
@@ -142,29 +142,27 @@ async function readPost(pull: number, { kind, id }: Link): Promise<Post | undefi
     : undefined;
 }
 
-async function isSettled(pull: number, link: Link | undefined, since: string): Promise<boolean> {
-  const answer = link === undefined ? undefined : await readPost(pull, link);
+async function isSettled(
+  pull: number,
+  { review, settled }: Entry,
+  since: string,
+): Promise<boolean> {
+  const answer = settled === undefined ? undefined : await readPost(pull, settled);
 
-  return answer !== undefined && isInsider(answer) && answer.date > since;
+  return answer !== undefined && answer.date > since && isAnswer(answer, review.url);
 }
 
-type Verdict = "counts" | "does not count" | "stops";
-
 async function checkReview(
-  { review: link, settled }: Entry,
-  post: Post | undefined,
+  entry: Entry,
+  post: Post,
   { number: pull, body }: { number: number; body: string },
   base: string,
   head: string,
-): Promise<{ verdict: Verdict; why: string }> {
-  if (post === undefined) {
-    return { verdict: "does not count", why: "this pull request has no such comment" };
-  }
-
+): Promise<{ problem: string } | { model: string; commit: string }> {
   const review = readReview(post, body);
 
   if ("problem" in review) {
-    return { verdict: "does not count", why: review.problem };
+    return review;
   }
 
   const { model, commit, isReady } = review;
@@ -172,29 +170,70 @@ async function checkReview(
 
   if (!own.includes(commit)) {
     return {
-      verdict: "does not count",
-      why: `it read ${commit}, and that is no commit of this pull request. After a rebase, ask for a new review`,
+      problem: `it read ${commit}, and that is no commit of this pull request. After a rebase, ask for a new review`,
     };
   }
 
-  if (!isReady && !(await isSettled(pull, settled, post.date))) {
+  if (!isReady && !(await isSettled(pull, entry, post.date))) {
     return {
-      verdict: "stops",
-      why: 'it says "changes needed". Link a newer review that says ready, or put "Settled: LINK" under its line, with a newer comment that answers the findings',
+      problem: `it says "changes needed". Link a newer review that says ready. Or put "Settled: LINK" under its line, with the link to a newer comment of a member that answers the findings. That comment has the line "Settles: ${entry.review.url}", and no line "Reviewed:" or "Verdict:"`,
     };
   }
 
   const unreviewed = await listUnreviewed(base, commit, head);
 
-  return unreviewed.length > 0
-    ? {
-        verdict: "does not count",
-        why: `it read ${commit}, and guarded files changed after that. Ask for a new review of ${JSON.stringify(unreviewed)}`,
-      }
-    : {
-        verdict: "counts",
-        why: `Reviewed by ${post.login} with ${model} at ${commit}: ${link.url}`,
-      };
+  if (unreviewed.length > 0) {
+    return {
+      problem: `it read ${commit}, and guarded files changed after that. Ask for a new review of ${JSON.stringify(unreviewed)}`,
+    };
+  }
+
+  return { model, commit };
+}
+
+async function checkNewest(
+  entries: Array<Entry>,
+  pull: { number: number; body: string },
+  base: string,
+  head: string,
+): Promise<string | undefined> {
+  const found: Array<{ entry: Entry; post: Post }> = [];
+
+  for (const entry of entries) {
+    const post = await readPost(pull.number, entry.review);
+
+    if (post === undefined) {
+      return `${entry.review.url} does not count: this pull request has no such comment`;
+    }
+
+    found.push({ entry, post });
+  }
+
+  const [newest, second] = found.toSorted((left, right) =>
+    right.post.date.localeCompare(left.post.date),
+  );
+
+  if (newest === undefined) {
+    return "The text of the pull request links no review";
+  }
+
+  const { entry, post } = newest;
+
+  if (second?.post.date === post.date) {
+    return `${entry.review.url} and ${second.entry.review.url} have the same time, so nobody knows which one is the newest. Link only one of them`;
+  }
+
+  const result = await checkReview(entry, post, pull, base, head);
+
+  if ("problem" in result) {
+    return `${entry.review.url} does not count: ${result.problem}`;
+  }
+
+  console.log(
+    `Reviewed by ${post.login} with ${result.model} at ${result.commit}: ${entry.review.url}`,
+  );
+
+  return undefined;
 }
 
 async function explain(text: string): Promise<void> {
@@ -205,14 +244,9 @@ async function explain(text: string): Promise<void> {
   }
 }
 
-function describeNeed(
-  paths: Array<string>,
-  problems: Array<string>,
-  url: string,
-  head: string,
-): string {
+function describeNeed(paths: Array<string>, problem: string, url: string, head: string): string {
   return [
-    ...problems,
+    problem,
     `${paths.length} guarded files changed, and they need a review from an agent of another model family:`,
     ...paths.map((path) => `  ${JSON.stringify(path)}`),
     "",
@@ -222,6 +256,8 @@ function describeNeed(
     "Verdict: ready",
     "",
     "<sub>Written by an AI agent (OpenCode, gpt-6.3-astra-medium)</sub>",
+    "",
+    'Copy the link of that comment. Put in the real agents and models, or "Written by a person" if a person wrote the pull request.',
     "",
     "The text of the pull request has a line with the link, and ends with the signature of its author:",
     "",
@@ -264,36 +300,16 @@ async function review(): Promise<number> {
     return exit.ok;
   }
 
-  const posts = await Promise.all(
-    readLinks(pull.body, repository, pull.number).map(async (entry) => ({
-      entry,
-      post: await readPost(pull.number, entry.review),
-    })),
-  );
+  const links = readLinks(pull.body, repository, pull.number);
+  const problem = await checkNewest(links, pull, base, head);
 
-  const problems: Array<string> = [];
-
-  for (const { entry, post } of posts.toSorted((left, right) =>
-    (right.post?.date ?? "").localeCompare(left.post?.date ?? ""),
-  )) {
-    const { verdict, why } = await checkReview(entry, post, pull, base, head);
-
-    if (verdict === "counts") {
-      console.log(why);
-
-      return exit.ok;
-    }
-
-    problems.push(`${entry.review.url} does not count: ${why}`);
-
-    if (verdict === "stops") {
-      break;
-    }
+  if (problem === undefined) {
+    return exit.ok;
   }
 
   const need = describeNeed(
     paths,
-    problems,
+    problem,
     `https://github.com/${repository}/pull/${pull.number}`,
     head,
   );

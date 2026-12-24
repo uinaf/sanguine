@@ -379,22 +379,75 @@ test("a review that needs changes does not count until a newer one is ready", as
   expect(await check()).toMatchObject({ code: 1 });
 });
 
-test("a review that needs changes counts after a newer answer of a member", async () => {
+test.each<[string, (seen: string) => string, string]>([
+  ["has words after its signature", (seen) => `${say(seen)}\nNot mine`, "is not the signature"],
+  ["has two verdicts", (seen) => `Verdict: ready\n${say(seen)}`, 'one line "Verdict'],
+  ["is of the author's family", (seen) => say(seen, "ready", claude), "same model family"],
+  ["read another commit", () => say("0".repeat(40)), "is no commit of this pull request"],
+])("an older ready review does not count when the newest one %s", async (_, write, problem) => {
   const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(say(seen));
+  comment(write(seen), {}, 2);
+
+  for (const links of [
+    [page, laterPage],
+    [laterPage, page],
+  ]) {
+    describePull(`${links.map((each) => `Review: ${each}`).join("\n")}\n${claude}`);
+    expect(await check()).toMatchObject({ code: 1, output: expect.stringContaining(problem) });
+  }
+});
+
+test("an older ready review does not count when a linked one is gone or has the same time", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(say(seen));
+  describePull(`Review: ${page}\nReview: ${laterPage}\n${claude}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("no such comment"),
+  });
+  comment(say(seen, "changes needed"), { created_at: day }, 2);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("have the same time"),
+  });
+});
+
+test("a review that needs changes counts after a newer answer that names it", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+  const answer = `Settles: ${page}\n\nBoth findings are accepted as they are`;
 
   comment(say(seen, "changes needed"));
   describePull(`Review: ${page}\r\nSettled: ${laterPage}\r\n\r\n${claude}`);
-  expect(await check()).toMatchObject({ code: 1 });
-  comment("Both findings are accepted as they are", {}, 2);
-  expect(await check()).toMatchObject({ code: 0 });
-  comment("Fine", { author_association: "NONE" }, 2);
-  expect(await check()).toMatchObject({ code: 1 });
-  comment("Fine", { created_at: "2025-12-31T00:00:00Z" }, 2);
-  expect(await check()).toMatchObject({ code: 1 });
-  comment("Both findings are accepted as they are", {}, 2);
+  comment(answer, {}, 2);
+  expect(await check()).toMatchObject(keptReview);
   await commit({ "docs/rules.md": "- R1. Zero\n" });
   describePull(`Review: ${page}\nSettled: ${laterPage}\n${claude}`);
   expect(await check()).toMatchObject(staleReview);
+});
+
+test.each<[string, (seen: string) => string, { author_association?: string; created_at?: string }]>(
+  [
+    ["that names no review", () => "Drafting a response now.", {}],
+    ["to another review", () => `Settles: ${laterPage}`, {}],
+    ["with two reviews", () => `Settles: ${page}\nSettles: ${laterPage}`, {}],
+    ["that is a review", (seen) => `Settles: ${page}\n${say(seen, "changes needed")}`, {}],
+    ["with a verdict", () => `Settles: ${page}\nVerdict: ready`, {}],
+    ["of an outsider", () => `Settles: ${page}`, { author_association: "NONE" }],
+    ["that is older", () => `Settles: ${page}`, { created_at: "2025-12-31T00:00:00Z" }],
+  ],
+)("an answer %s settles nothing", async (_, write, changes) => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(say(seen, "changes needed"));
+  comment(write(seen), changes, 2);
+  describePull(`Review: ${page}\nSettled: ${laterPage}\n${claude}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining('it says "changes needed"'),
+  });
 });
 
 test("it could not run when GitHub still names an older head", async () => {
@@ -422,7 +475,7 @@ test("the summary of the job has the reason, and an example that counts as it is
   expect(text).toContain('"docs/rules.md"');
 
   const [, ofReviewer = "", ofAuthor = ""] =
-    /its last line:\n\n(.*?)\n\nThe text .*? of its author:\n\n(.*?)\n~~~~/su.exec(text) ?? [];
+    /its last line:\n\n(.*?)\n\nCopy .*? of its author:\n\n(.*?)\n~~~~/su.exec(text) ?? [];
 
   comment(ofReviewer);
   describePull(ofAuthor.replace("NUMBER", "1"));

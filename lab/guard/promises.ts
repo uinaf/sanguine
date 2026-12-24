@@ -394,6 +394,8 @@ export const promises: Array<Promised> = [
       "an-author-reviews-alone",
       "an-old-review-counts",
       "an-older-head-is-checked",
+      "an-older-review-decides",
+      "any-comment-settles-a-review",
     ],
     planned: [],
   },
