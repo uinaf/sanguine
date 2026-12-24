@@ -25,7 +25,7 @@ Expected: assertion 2, [0]: 4,
 Got: 1,
 ```
 
-4. Add NAME to the `breaks` of its promise in [`promises.ts`](promises.ts). If the name was under `planned`, take it out there.
+4. If the name was under `planned` in [`promises.ts`](promises.ts), take it out there. If its promise says `isPlanned`, take that out too. No other list needs the name.
 5. Run `pnpm guard` with the file. If the values differ, it prints the right two lines. Copy them only if they show your mistake.
 
 | Line       | What it holds                                                                                                                                                                                       |
@@ -46,6 +46,20 @@ Got: 1,
 - A crash, a thrown error and a timeout never count. If a mistake shows only as one of them, let the test turn it into a value and compare that.
 - A patch must fit its lines exactly. When your change moves them, make the patch again in the same pull request.
 
+## Take protection away
+
+The guard cannot miss a file that is gone. So `pnpm run review`, which CI runs for each pull request, compares the breaks with those that the branch started from. It fails until the text of the pull request has one line for each loss, with a reason:
+
+```
+Removed break: NAME, because REASON
+Moved break: NAME, because REASON
+```
+
+- A deleted or renamed break or control is removed. A break with another `Promise` than before is moved.
+- The lines must stand before any HTML or code block. After that, they do not count.
+
+The guard also refuses a promise without a break, unless [`promises.ts`](promises.ts) says `isPlanned: true` for it. A promise that has a break must not say so. When a pull request deletes a whole promise, only the `Removed break:` lines and the diff of `promises.ts` show it, so a reviewer must look there.
+
 ## A check that is not a test
 
 A script calls `reportResult` from [`result.ts`](result.ts) exactly once, and ends with the exit code that it returns:
@@ -64,7 +78,7 @@ For the core, `Script: model/src/guard.ts PROMISE SEED` compares it with [the mo
 
 ## What it does
 
-1. It checks that `breaks` holds exactly the files that `promises.ts` names. Then it takes its part of them.
+1. It reads every file in `breaks` and `controls`, and refuses one with an unknown promise or rule, or one that is still planned. Then it takes its part of them.
 2. It copies the checkout, builds it twice without a cache, and compares the two builds.
 3. For each break it runs only the named check on the unbroken code, in a new copy. It must pass.
 4. It applies the patch in another new copy. If Blood code changed, it asks the compiler which programs hold that package, and builds only those again, without a cache. If that is unclear, it builds all. The new build must differ from the good one. It checks the types only of the packages that the break touches.

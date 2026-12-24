@@ -18,7 +18,7 @@ jobs:
       matrix:
         task: [wide-compare, wide-test]
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 100
     permissions:
       contents: read
 
@@ -43,4 +43,5 @@ jobs:
         env:
           TASK: ${{ matrix.task }}
         run: pnpm exec vp run "@sanguine.build/model#$TASK"
-        timeout-minutes: 50
+        # wide-compare took 44 minutes on one thread, and a machine can be 1.5 times slower
+        timeout-minutes: 90
