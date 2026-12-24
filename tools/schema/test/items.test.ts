@@ -4,6 +4,7 @@ import {
   type CoreInput,
   type CoreOutput,
   decodeCoreInput,
+  decodeCoreOutput,
   encodeCoreInput,
   encodeCoreOutput,
   itemsInCoreInput,
@@ -159,6 +160,15 @@ for (const [page, message, name, outputOf] of pages) {
 
     const most = Math.floor(pageBytes / size);
     assert.ok(list.maxCount >= most, `${list.maxCount} is less than ${most}`);
+
+    const dense = encodeCoreOutput(outputOf(Math.floor((pageBytes - 64) / size)));
+    assert.ok(dense.ok, dense.ok ? "" : `${dense.refusal.reason} ${dense.refusal.field}`);
+
+    const read = decodeCoreOutput(dense.bytes);
+    assert.ok(read.ok);
+
+    const again = encodeCoreOutput(read.value);
+    assert.ok(again.ok && Buffer.compare(again.bytes, dense.bytes) === 0);
   });
 }
 

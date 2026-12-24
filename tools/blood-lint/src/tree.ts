@@ -71,10 +71,6 @@ export function kidsOf(node: Node, role: string): Array<Node> {
   return node.kids.filter((child) => child.role === role);
 }
 
-export function lastName(dotted: string): string {
-  return dotted.slice(dotted.lastIndexOf(".") + 1);
-}
-
 export function dottedName(node: Node): string | undefined {
   switch (node.kind) {
     case "Path":

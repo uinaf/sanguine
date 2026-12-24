@@ -91,26 +91,15 @@ const expectCaught = (wrong: WrongAnswer): void => {
   const text = `${printOps(ops)}\n${printFailure(failure)}`;
   expect(isWanted(ops, failure, mismatches[wrong]), text).toBeTruthy();
   expect(ops.length, text).toBeLessThanOrEqual(longest);
-};
 
-const takenFor = (wrong: WrongAnswer): ReadonlyArray<string> => {
-  const taken = new Set<string>();
-
-  const own = mismatches[wrong].fixed === undefined ? [] : [...sequencesFor(mismatches[wrong])];
-
-  for (const ops of [...plantedSeeds.map((seed) => generate(seed, 60)), ...own]) {
-    const failure = compare((attempt) => openCore(wrong, attempt), ops);
-
-    for (const other of failure ? plantedNames : []) {
-      if (failure && isWanted(ops, failure, mismatches[other])) {
-        taken.add(other);
-      }
-    }
-  }
-
-  return [...taken].filter(
-    (other) => other !== wrong && !alsoBreaks[wrong]?.some((name) => name === other),
+  const others = plantedNames.filter(
+    (other) =>
+      other !== wrong &&
+      !alsoBreaks[wrong]?.some((name) => name === other) &&
+      isWanted(ops, failure, mismatches[other]),
   );
+
+  expect(others, `breaks that ${wrong} is taken for`).toEqual([]);
 };
 
 /** Two files share the wrong answers, because files run at the same time. */
@@ -118,8 +107,4 @@ export const testHalf = (half: 0 | 1): void => {
   const names = plantedNames.filter((_, at) => at % 2 === half);
 
   test.for(names)("%s gives its own mismatch", expectCaught);
-
-  test.for(names)("%s is not taken for another break", (wrong) => {
-    expect(takenFor(wrong)).toEqual([]);
-  });
 };

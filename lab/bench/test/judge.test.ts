@@ -84,6 +84,32 @@ const others = ({ compared }: Judged): Array<string> =>
     answer === "not worse" ? [] : [`${step}: ${reading}: ${answer}`],
   );
 
+test("a slowdown only in the second workload is worse", () => {
+  const calm = measure({}).get("edit") ?? [];
+  const slow = measure({ change: { timeMs: 1.3 } }).get("edit") ?? [];
+  const steps = new Set(["move a card"]);
+
+  const { answer, compared } = judge(
+    new Map([
+      ["calm", calm],
+      ["slow", slow],
+    ]),
+    {
+      blocks: usualBlocks,
+      steps: new Map([
+        ["calm", steps],
+        ["slow", steps],
+      ]),
+    },
+  );
+
+  expect(answer).toBe("worse");
+  expect(compared.flatMap((one) => (one.answer === "worse" ? [one.workload] : []))).toEqual([
+    "slow",
+    "slow",
+  ]);
+});
+
 test("luck alone gives enough blocks in 2 of 100 runs at most", () => {
   expect([10, 16, 32].map(mostBlocks)).toEqual([9, 13, 23]);
 });

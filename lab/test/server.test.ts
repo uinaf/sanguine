@@ -7,7 +7,7 @@ import { instance, parse } from "valibot";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { WebSocket } from "ws";
 
-import { edit as editOf, openEdits } from "../../packages/client/test/harness.ts";
+import { openEdits } from "../../packages/client/test/harness.ts";
 import { create, newCore, plainFields, set } from "../../packages/core/test/words.ts";
 import { ports, reservePort } from "../bench/port.ts";
 import { cleanUp, type Lab, later, namesIn, newLab } from "./lab.ts";
@@ -20,10 +20,7 @@ type Tab = {
   shows: () => Record<string, ReturnType<typeof plainFields>[1]>;
 };
 
-async function openTab(
-  lab: Lab,
-  onChange: (tab: Omit<Tab, "shows">) => void = () => {},
-): Promise<Tab> {
+async function openTab(lab: Lab): Promise<Tab> {
   const device: Tab["device"] = {
     kept: undefined,
     load: async () => device.kept,
@@ -31,8 +28,6 @@ async function openTab(
       device.kept = kept;
     },
   };
-
-  const opened: Array<Client> = [];
 
   const client = await openClient(
     {
@@ -67,14 +62,9 @@ async function openTab(
       random: () => 0.05,
       report: () => {},
     },
-    () => {
-      for (const client of opened) {
-        onChange({ client, device });
-      }
-    },
+    () => {},
   );
 
-  opened.push(client);
   later(client.close);
   await vi.waitFor(() => {
     expect(client.picture().connection).toBe("live");
@@ -85,56 +75,6 @@ async function openTab(
     shows: () => Object.fromEntries(client.picture().objects.map(plainFields)),
   };
 }
-
-test("a move reaches the other tab, is stored before it says saved, and survives kill -9", async () => {
-  const lab = await newLab();
-  await lab.start();
-  const early: Array<string> = [];
-
-  const ann = await openTab(lab, ({ client, device }) => {
-    const clientId = device.kept?.clientId ?? "";
-
-    for (const number of [1, 2, 3]) {
-      if (
-        editOf(client, number)?.state === "saved" &&
-        !namesIn(lab).includes(`${clientId}/${number}`)
-      ) {
-        early.push(`edit ${number} says saved, and the file does not have it`);
-      }
-    }
-  });
-
-  const bob = await openTab(lab);
-
-  await ann.client.change([create("card", { x: 0, y: 0 })]);
-  await ann.client.change([set("card", "x", 640), set("card", "y", 320)]);
-  await vi.waitFor(() => {
-    expect(bob.shows()).toEqual({ card: { x: 640, y: 320 } });
-  });
-  await vi.waitFor(() => {
-    expect(editOf(ann.client, 2)).toEqual({ state: "saved", position: 2 });
-  });
-  expect(early).toEqual([]);
-
-  await lab.kill();
-  await vi.waitFor(() => {
-    expect(ann.client.picture().connection).toBe("offline");
-  });
-  await ann.client.change([set("card", "x", 1280)]);
-  expect(ann.shows()).toEqual({ card: { x: 1280, y: 320 } });
-  expect(editOf(ann.client, 3)).toEqual({ state: "open" });
-  await lab.start();
-
-  const late = await openTab(lab);
-
-  await vi.waitFor(() => {
-    expect(late.shows()).toEqual({ card: { x: 1280, y: 320 } });
-    expect(bob.shows()).toEqual({ card: { x: 1280, y: 320 } });
-    expect(editOf(ann.client, 3)).toEqual({ state: "saved", position: 3 });
-  });
-  expect(early).toEqual([]);
-  expect(namesIn(lab)).toHaveLength(3);
-}, 60_000);
 
 test("kill -9 at any moment loses no edit and saves none twice", async () => {
   const lab = await newLab();

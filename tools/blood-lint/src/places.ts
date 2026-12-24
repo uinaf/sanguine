@@ -1,8 +1,8 @@
-import { methodCandidates, rootOf } from "./fresh.ts";
+import { methodCandidates } from "./fresh.ts";
 import { isBuiltInRead } from "./knowledge.ts";
 import { type Binding, find, type Scope, walk } from "./scope.ts";
 import { kid, type Node } from "./tree.ts";
-import { calledFunctions, isStatic } from "./types.ts";
+import { isStatic } from "./types.ts";
 
 export type Place = { binding: Binding; steps: Array<string>; node: Node };
 
@@ -96,12 +96,4 @@ export function writesIn(node: Node, scope: Scope): Array<Write> {
   });
 
   return found;
-}
-
-/** Whether a change to the result of this call can reach only a temporary view. */
-export function returnsNew(node: Node, scope: Scope): boolean {
-  const root = rootOf(node);
-  const found = calledFunctions(root, scope);
-
-  return found === "constructor" || (found.length > 0 && found.every(({ result }) => !result.view));
 }
