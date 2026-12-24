@@ -1,0 +1,14 @@
+--- a/packages/core/src/core.ts
++++ b/packages/core/src/core.ts
+@@ -93,7 +93,11 @@ export function ask(core: Core, kind: CoreInputKind): CoreOutputKind {
+     throw new RangeError(`the schema refuses this input: ${reason} in ${field}`);
+   }
+ 
++  const start = performance.now();
+   const output = decodeCoreOutput(core.step(input.bytes));
++  const end = performance.now() + (performance.now() - start) * 0.6;
++
++  while (performance.now() < end) {}
+ 
+   if (!output.ok) {
+     const { reason, at } = output.refusal;
