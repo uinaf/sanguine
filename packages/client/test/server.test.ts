@@ -284,6 +284,7 @@ test("a server that asks for a new connection gets one", async () => {
 
   const again = await reconnected(tab);
 
+  expect(wordsOf(again)).toEqual(["hello"]);
   again.tell(welcome(2));
   again.tell(entries(1, second));
   await taken(tab);
