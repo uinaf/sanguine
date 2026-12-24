@@ -1,0 +1,7 @@
+namespace example
+
+fn send(
+    mut to: std.sync.Channel<u64>,
+) {
+    to.send(1)
+}

@@ -1,0 +1,14 @@
+// right: 3
+namespace example
+
+fn next(n: u64) -> u64 { n + 1 }
+
+pub fn case() -> u64 {
+    let n: u64 = 0
+    loop {
+        if n == 3 { return n }
+        n += 1
+        let _ = next(n)
+    }
+    n + 100
+}
