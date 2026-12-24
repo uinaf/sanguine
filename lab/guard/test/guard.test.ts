@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
@@ -17,6 +17,7 @@ import {
   takePart,
 } from "../list.ts";
 import { chooseJobs } from "../jobs.ts";
+import { onePath } from "../one-path.ts";
 import { mayBreak, promises } from "../promises.ts";
 import { run } from "../run.ts";
 import { onlyDifferent } from "../values.ts";
@@ -88,6 +89,46 @@ test.each([
   ["a result that it chooses itself", { Expect: "survived" }, "nothing else may have it"],
 ])("does not read a break with %s", (_, changes, why) => {
   expect(read(changes)).toMatchObject({ tag: "unreadable", why: expect.stringContaining(why) });
+});
+
+const root = join(import.meta.dirname, "../../..");
+const ownCheck = "lab/guard/sample/own-check.ts";
+
+test.each([
+  ["a dot", "./lab/guard/sample/own-check.ts"],
+  ["a detour", "lab/guard/test/../sample/own-check.ts"],
+  ["a detour through a folder that is not there", "lab/none/../guard/sample/own-check.ts"],
+  ["two slashes", "lab//guard/sample//own-check.ts"],
+  ["the whole path", join(root, ownCheck)],
+])("a script and a test have one path, also when written with %s", (_, path) => {
+  expect(read({ Test: undefined, Script: path })).toMatchObject({
+    planted: { check: { file: ownCheck } },
+  });
+  expect(read({ Test: `${path.replace("own-check", "x.test")} > x` })).toMatchObject({
+    planted: { check: { file: "lab/guard/sample/x.test.ts" } },
+  });
+});
+
+test("a link and another case give the path of the real file", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-links-"));
+
+  try {
+    await symlink(join(root, "lab/guard"), join(folder, "guard"));
+    expect(onePath(relative(root, join(folder, "guard/sample/own-check.ts")))).toBe(ownCheck);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+
+  const shouted = "lab/guard/sample/OWN-CHECK.ts";
+
+  expect(onePath(shouted)).toBe(existsSync(join(root, shouted)) ? ownCheck : shouted);
+});
+
+test("a check outside the repository is refused", () => {
+  expect(read({ Test: undefined, Script: "../elsewhere/check.ts" })).toMatchObject({
+    tag: "unreadable",
+    why: expect.stringContaining("a file of this repository"),
+  });
 });
 
 test("only a control may say what it expects, and it proves no promise", () => {
@@ -272,6 +313,29 @@ test("a shared file that a check changes is noticed", async () => {
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test("only the pack of Blood's own library may get a new link", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-pack-"));
+  const packs = ["toolchain/blood-1/std-store/k2-std/1/backing.pack", "node_modules/backing.pack"];
+
+  const wasChanged = await Promise.all(
+    packs.map(async (path) => {
+      const file = join(folder, path);
+
+      await mkdir(join(file, ".."), { recursive: true });
+      await writeFile(file, "one");
+
+      const before = await stampOf([join(file, "..")]);
+
+      await link(file, join(folder, path.replaceAll("/", "-")));
+
+      return (await stampOf([join(file, "..")])).get(file) !== before.get(file);
+    }),
+  );
+
+  await rm(folder, { recursive: true, force: true });
+  expect(wasChanged).toEqual([false, true]);
 });
 
 test("a command that never ends is stopped with everything that it started", async () => {

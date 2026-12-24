@@ -14,6 +14,7 @@ import {
 } from "valibot";
 
 import { exit } from "../../tools/exit.ts";
+import { onePath } from "./one-path.ts";
 import { Result } from "./result.ts";
 import { type Finished, run } from "./run.ts";
 import { onlyDifferent, type Values } from "./values.ts";
@@ -49,6 +50,7 @@ export type Outcome =
   | { tag: "passed" }
   | { tag: "refuted"; values: Values; from: string }
   | { tag: "broke"; why: string }
+  | { tag: "could not run"; why: string }
   | { tag: "too slow"; why: string };
 
 export type Copy = { root: string; env: NodeJS.ProcessEnv };
@@ -84,9 +86,17 @@ function readFailure(
   }
 
   if (assertion === undefined) {
-    return broke(
-      `the test itself did not fail, but something around it, such as a hook: ${message}`,
-    );
+    return {
+      tag: "could not run",
+      why: `the assertion is not in the test itself, or it is an expect.soft. Write a plain expect(...) in the body of the test, not in a hook: ${message}`,
+    };
+  }
+
+  if (assertion === 0) {
+    return {
+      tag: "could not run",
+      why: `nobody can count this assertion, so another one could fail in its place. Write it with the expect of vite-plus/test: ${message}`,
+    };
   }
 
   if (expected === undefined || actual === undefined) {
@@ -105,7 +115,7 @@ function readFailure(
   return {
     tag: "refuted",
     values: { expected: `assertion ${assertion}, ${wanted}`, got },
-    from: relative(root, thrownIn),
+    from: onePath(relative(root, thrownIn)),
   };
 }
 
@@ -121,7 +131,7 @@ function readTest(
     return broke(`${tests.length} tests ran for the name "${name}"`);
   }
 
-  if (relative(root, test.file) !== file || test.name !== name) {
+  if (onePath(relative(root, test.file)) !== file || test.name !== name) {
     return broke(`another test ran: ${relative(root, test.file)} > ${test.name}`);
   }
 

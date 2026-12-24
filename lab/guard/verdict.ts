@@ -37,6 +37,7 @@ export function judge(outcome: Outcome, wanted: Values): Verdict {
       return { tag: "another reason", why: outcome.why };
     }
 
+    case "could not run":
     case "too slow": {
       return outcome;
     }

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { bigint, function_ as callable, parse } from "valibot";
-import { beforeEach, describe, expect, test } from "vite-plus/test";
+import { assert, beforeEach, describe, expect, test } from "vite-plus/test";
 
 import { askAnotherProgram, multiply, multiplyAgain, multiplyLater } from "../sample/sample.ts";
 
@@ -64,6 +64,16 @@ test("the sample multiplies in a loop", () => {
   for (const product of [multiply(2, 3), multiplyAgain(2, 3)]) {
     expect(product).toBe(6);
   }
+});
+
+test("the sample multiplies with its own expect", ({ expect: own }) => {
+  own(multiply(2, 3)).toBe(6);
+  own(multiplyAgain(2, 3)).toBe(6);
+});
+
+test("the sample multiplies without expect", () => {
+  assert.equal(multiply(2, 3), 6);
+  assert.equal(multiplyAgain(2, 3), 6);
 });
 
 describe("after a hook", () => {

@@ -5,7 +5,11 @@ export default class extends TestRunner {
     try {
       await TestRunner.getTestFn(test)();
     } catch (error) {
-      Object.assign(test.meta, { failedAssertion: expect.getState().assertionCalls });
+      const [imported, local] = [expect, test.context.expect].map(
+        (each) => each.getState().assertionCalls,
+      );
+
+      Object.assign(test.meta, { failedAssertion: (imported ?? 0) + (local ?? 0) });
 
       throw error;
     }

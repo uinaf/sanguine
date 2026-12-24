@@ -1,3 +1,5 @@
+import { onePath } from "./one-path.ts";
+
 export type Planned = { name: string; what: string; rule: string; issue: number };
 
 export type Promised = {
@@ -298,15 +300,19 @@ export const theSample = "the-sample-works";
 export const controls = [
   "a-caught-break",
   "a-caught-break-in-a-script",
+  "a-caught-break-in-its-own-expect",
   "a-caught-break-in-typescript",
   "a-script-crashes-after-its-result",
   "a-script-gives-no-result",
   "a-script-gives-two-results",
   "a-tool-is-missing",
   "another-assertion",
+  "another-assertion-of-its-own-expect",
   "another-row",
   "it-also-changes-a-tool",
+  "it-cannot-be-counted",
   "it-changes-its-own-check",
+  "it-changes-its-own-check-with-a-dot",
   "it-does-not-build",
   "it-exits-early",
   "it-fails-in-a-hook",
@@ -334,6 +340,6 @@ export function mayBreak(promise: string, path: string): boolean {
 
   return (
     shipped.some((pattern) => pattern.test(path)) ||
-    also.some((each) => (each.endsWith("/") ? path.startsWith(each) : path === each))
+    also.map(onePath).some((each) => path === each || path.startsWith(`${each}/`))
   );
 }

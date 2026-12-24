@@ -6,6 +6,7 @@ import { CouldNotRun } from "../../tools/exit.ts";
 import type { Break } from "./break.ts";
 import { type Check, type Copy, type Outcome, runCheck } from "./check.ts";
 import { type Base, fingerprint, withCopy } from "./copy.ts";
+import { onePath } from "./one-path.ts";
 import { mayBreak } from "./promises.ts";
 import { type Finished, run } from "./run.ts";
 import { judge, type Verdict } from "./verdict.ts";
@@ -87,9 +88,9 @@ async function apply(
 ): Promise<{ touched: Array<string> } | { problem: string }> {
   const patch = await readFile(file, "utf8");
   const listed = await run("git", ["apply", "--numstat", file], { cwd: root, env, limitMs });
-  const touched = listed.output.split("\n").map((line) => line.split("\t")[2] ?? "");
+  const named = listed.output.split("\n").map((line) => line.split("\t")[2] ?? "");
 
-  if (!listed.ok || touched.includes("")) {
+  if (!listed.ok || named.includes("")) {
     return { problem: `git cannot read the patch: ${listed.output}` };
   }
 
@@ -97,6 +98,7 @@ async function apply(
     return { problem: "a break must not rename a file" };
   }
 
+  const touched = named.map((path) => onePath(path));
   const forbidden = touched.find((path) => path === check.file || !mayBreak(promise, path));
 
   if (forbidden !== undefined) {
