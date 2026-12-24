@@ -12,7 +12,7 @@ import {
   set,
   view,
 } from "../../core/test/words.ts";
-import { hears, joined, newTab, openWorld, type Tab, type World } from "./harness.ts";
+import { eventually, hears, joined, newTab, openWorld, type Tab, type World } from "./harness.ts";
 
 async function store(here: World, entries: Array<Uint8Array>): Promise<void> {
   const { history, fence } = await here.journal.claim("canvas");
@@ -146,7 +146,7 @@ test("nobody waits when the server cannot look up the client ids", async () => {
 
   const ann = arrives(here, 0);
 
-  await hears(ann, "nothing");
+  await eventually("the end of the connection", () => ann.connection() === "closed");
   expect(ann.connection()).toBe("closed");
   expect(here.problems, "the operator hears of it").not.toEqual([]);
 });
@@ -210,7 +210,7 @@ test("someone who left during the look-up does not close their next connection",
   expect(next.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
 });
 
-test("the room never reads the hello of someone who left while it opened", async () => {
+test("of two connections that came while the room opened, only the hello of the newest is read", async () => {
   const lookups: Array<string> = [];
 
   const here = openWorld({
@@ -228,12 +228,17 @@ test("the room never reads the hello of someone who left while it opened", async
 
   old.leaves();
 
+  const next = arrives(here, 0);
   const later = arrives(here, 0, "B");
 
   await hears(later, "welcome ann as B at 0");
   expect(later.heard, "someone who came later is in").toEqual(["welcome ann as B at 0"]);
-  expect(lookups).toEqual(["B"]);
+  expect(next.connection()).toBe("open");
+  expect(lookups).toEqual(["A", "B"]);
   expect(old.heard).toEqual([]);
+  next.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(next, "A1 saved");
+  expect(next.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
 });
 
 test("closing the server ends the room of every canvas", async () => {

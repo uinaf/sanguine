@@ -2,6 +2,7 @@ import type { Answer } from "@sanguine.build/journal";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, readEntries, set } from "../../core/test/words.ts";
+import { patience } from "../src/commit.ts";
 import { eventually, hears, joined, openWorld, passUntil, waits, type World } from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
@@ -48,7 +49,7 @@ test("a group that is too large keeps its place before the edits that came later
   ann.edit(edit("A2/x", "ann", [create("note")]));
   ann.edit(edit("A3/x", "ann", [set("card", "x", 1)]));
   first.resolve(undefined);
-  await eventually(() => hasSentGroup(here));
+  await eventually("a batch with two entries", () => hasSentGroup(here));
   ann.edit(edit("A4/x", "ann", [set("note", "x", 2)]));
   await passUntil(here, ann, "A4 saved");
   expect(answersIn(ann.heard)).toEqual(["A1 saved", "A2 saved", "A3 saved", "A4 saved"]);
@@ -148,10 +149,11 @@ test("ten seconds after an outage of 13 seconds, the edit is saved", async () =>
   await waits(here, ann, 13_000);
   isDown = false;
   await waits(here, ann, 10_000);
+  await hears(ann, "A1 saved");
   expect(answersIn(ann.heard)).toEqual(["A1 saved"]);
 });
 
-test.each([75, 4000])(
+test.each([75, 4000, patience.answerMs - 1])(
   "the room waits for a journal that needs %i ms for each answer",
   async (ms) => {
     const here = openWorld();
@@ -167,6 +169,7 @@ test.each([75, 4000])(
     });
     ann.edit(card);
     await waits(here, ann, 10_000);
+    await hears(ann, "A1 saved");
     expect(answersIn(ann.heard)).toEqual(["A1 saved"]);
     expect(here.batches).toHaveLength(1);
   },
@@ -186,7 +189,7 @@ test("an edit that arrived is stored, also when its sender left before its turn"
   ann.edit(edit("A2/x", "ann", [set("card", "x", 1)]));
   ann.leaves();
   first.resolve(undefined);
-  await eventually(async () => (await storedIn(here)).length === 2);
+  await eventually("two stored edits", async () => (await storedIn(here)).length === 2);
   expect(await storedIn(here)).toEqual(["A1", "A2"]);
 });
 

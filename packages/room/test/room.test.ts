@@ -23,6 +23,7 @@ import {
   newWorld,
   passUntil,
   pauses,
+  sends,
   until,
   type World,
 } from "./harness.ts";
@@ -82,7 +83,7 @@ test("nobody hears anything before the batch is stored", async () => {
     return really(batch);
   });
   ann.edit(card);
-  await eventually(() => here.batches.length === 1);
+  await sends(here, 1);
   expect(here.rooms.state("canvas")).toBe("waiting");
 
   const late = await joined(here, "C");
@@ -116,7 +117,7 @@ test("edits that arrive while a batch is open go together into the next one", as
     return really(batch);
   });
   ann.edit(card);
-  await eventually(() => here.batches.length === 1);
+  await sends(here, 1);
   bot.edit(move);
   ann.edit(edit("A2/x", "ann", [remove("none")]));
   bot.edit(edit("B2/x", "bot", [set("card", "x", 128)]));
@@ -159,12 +160,12 @@ test("a lost answer is unknown: the same batch goes again and is saved once", as
   await pauses(here);
   expect(here.rooms.state("canvas")).toBe("waiting");
   here.clock.pass(patience.answerMs);
-  await eventually(() => here.rooms.state("canvas") === "unsure");
+  await eventually("the state unsure", () => here.rooms.state("canvas") === "unsure");
   expect(here.rooms.state("canvas")).toBe("unsure");
   expect(ann.heard).toEqual(["welcome ann as A at 0"]);
   await pauses(here);
   here.clock.pass(patience.betweenMs);
-  await eventually(() => here.batches.length === 2);
+  await sends(here, 2);
   expect(here.batches[1]?.batchId, "the id when it goes again").toBe(here.batches[0]?.batchId);
   await until(ann.heard, "A1 saved");
   expect(here.batches).toHaveLength(2);
@@ -257,7 +258,7 @@ test("a group that is too large is decided again, one edit at a time", async () 
     return size > 1000 ? { tag: "failed", reason: "too_large" } : really(batch);
   });
   ann.edit(card);
-  await eventually(() => here.batches.length === 1);
+  await sends(here, 1);
   ann.edit(edit("A2/x", "ann", [set("card", "t", "t".repeat(600))]));
   ann.edit(edit("A3/x", "ann", [set("card", "u", "u".repeat(2000))]));
   ann.edit(edit("A4/x", "ann", [set("card", "v", "v".repeat(600))]));
@@ -313,12 +314,12 @@ test("a room that loses its claim halfway through a large group stops there", as
       : { tag: "fenced", fence: 9 };
   });
   ann.edit(card);
-  await eventually(() => here.batches.length === 1);
+  await sends(here, 1);
   ann.edit(edit("A2/x", "ann", [set("card", "x", 1)]));
   ann.edit(edit("A3/x", "ann", [set("card", "x", 2)]));
   first.resolve(undefined);
   await passUntil(here, ann, "reconnect");
-  await eventually(() => here.rooms.state("canvas") === "closed");
+  await eventually("the end of the room", () => here.rooms.state("canvas") === "closed");
   expect(ann.heard.slice(1)).toEqual(["entry 1 is A1", "A1 saved", "reconnect"]);
   expect(here.problems).toEqual([]);
   expect(here.rooms.state("canvas")).toBe("closed");
@@ -394,7 +395,7 @@ test("an edit that traps the core is refused alone, and the room stops at most t
     return really(batch);
   });
   ann.edit(card);
-  await eventually(() => here.batches.length === 1);
+  await sends(here, 1);
   bot.edit(move);
   ann.edit(poison);
   stored.resolve(undefined);
@@ -452,7 +453,7 @@ test("edits that trapped together are decided one at a time", async () => {
     return really(batch);
   });
   ann.edit(card);
-  await eventually(() => here.batches.length === 1);
+  await sends(here, 1);
 
   for (const each of edits) {
     ann.edit(each);
@@ -530,6 +531,7 @@ test("an edit that traps with others stops the room at most once more, and only 
 
     stored.resolve(undefined);
     await eventually(
+      "an answer to each edit, or the end of the connection",
       () => ann.connection() === "closed" || asked.every((each) => isAnswered(each)),
     );
     answers.push(...ann.heard.filter((line) => /^A[1-4] /u.test(line)));
@@ -625,7 +627,7 @@ test("a saved edit that comes again hears its first position, also beside a refu
   ann.edit(card);
   ann.edit(edit("A3/x", "ann", [remove("none")]));
   stored.resolve(undefined);
-  await eventually(() => ann.savedAt.length === 3);
+  await eventually("three saved edits", () => ann.savedAt.length === 3);
   expect(ann.savedAt).toEqual(["A1 at 1", "A2 at 2", "A1 at 1"]);
   expect(ann.heard).toContain("A3 refused objectMissing");
 });
@@ -641,7 +643,7 @@ test("saved goes only to the connection that sent the edit, never to another dig
     return really(batch);
   });
   older.edit(card);
-  await eventually(() => here.batches.length === 1);
+  await sends(here, 1);
 
   const newer = await joined(here, "A");
 
@@ -684,10 +686,13 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   const hello = { protocol: 1, clientId: "", historyId: "", position: 0 };
 
   early.say({ case: "hello", value: hello });
-  await eventually(() => claims === 1);
+  await eventually("a claim", () => claims === 1);
   here.rooms.close();
   opened.resolve();
-  await eventually(() => early.connection() === "closed" || early.heard.length > 0);
+  await eventually(
+    "an end or a welcome",
+    () => early.connection() === "closed" || early.heard.length > 0,
+  );
   expect(early.heard).toEqual([]);
   expect(early.connection()).toBe("closed");
   expect(here.rooms.state("canvas")).toBe("closed");
@@ -695,7 +700,10 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   const late = newTab(here);
 
   late.say({ case: "hello", value: hello });
-  await eventually(() => late.connection() === "closed" || late.heard.length > 0);
+  await eventually(
+    "an end or a welcome",
+    () => late.connection() === "closed" || late.heard.length > 0,
+  );
   expect(late.connection()).toBe("closed");
   expect(claims).toBe(1);
 });
@@ -729,7 +737,7 @@ test("a message that a client may not send closes its connection and changes not
     value: { protocol: 1, clientId: "A", historyId: "history", position: 9 },
   });
   newer.say({ case: "hello", value: { protocol: 2, clientId: "", historyId: "", position: 0 } });
-  await eventually(() =>
+  await eventually("the end of five connections", () =>
     [impostor, garbage, early, ahead, newer].every(({ connection }) => connection() === "closed"),
   );
 
