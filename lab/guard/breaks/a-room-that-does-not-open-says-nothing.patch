@@ -1,0 +1,18 @@
+Break: Someone waits for ever for a room that does not open
+Promise: same-canvas
+Rule: E8
+Test: packages/room/test/opening.test.ts > a log without its beginning does not open as an empty canvas
+Expected: assertion 2, a line or the end of the connection
+Got: nothing happened
+
+diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
+--- a/packages/room/src/rooms.ts
++++ b/packages/room/src/rooms.ts
+@@ -83,7 +83,6 @@ export function openRooms(host: Host): Rooms {
+ 
+       enter().catch((error: unknown) => {
+         host.report(new Error(`the room "${canvas}" does not open`, { cause: error }));
+-        peer.close();
+       });
+ 
+       return {

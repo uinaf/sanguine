@@ -13,13 +13,14 @@ import {
   checkNames,
   countNotBuilt,
   describePromises,
-  findListProblems,
+  findBare,
+  findBuilt,
   findTwins,
   readContract,
   takePart,
 } from "./list.ts";
 import { buildGood, runGood, tryBreak } from "./plant.ts";
-import { controls, promises, theSample } from "./promises.ts";
+import { promises } from "./promises.ts";
 import { stopEverything } from "./run.ts";
 import { exitCode, type Verdict } from "./verdict.ts";
 
@@ -52,9 +53,15 @@ async function readAll(files: Array<string>): Promise<Array<Reading>> {
 
   return [
     ...[...breaks, ...samples].map((each) => checkNames(each, contract)),
-    ...findListProblems(breaks, promises),
+    ...findBuilt(
+      breaks,
+      promises.flatMap(({ planned }) => planned.map(({ name }) => name)),
+    ),
+    ...findBare(
+      breaks.flatMap((each) => (each.tag === "read" ? [each.planted] : [])),
+      promises,
+    ),
     ...findTwins(breaks),
-    ...findListProblems(samples, [{ id: theSample, breaks: controls }]),
   ];
 }
 
@@ -154,7 +161,7 @@ await runMain(async () => {
 
   if (positionals.length === 0) {
     console.log(
-      `${countNotBuilt()} of ${promises.length} promises still miss a break. See them with: pnpm guard --list`,
+      `${countNotBuilt(breaks)} of ${promises.length} promises still miss a break. See them with: pnpm guard --list`,
     );
   }
 

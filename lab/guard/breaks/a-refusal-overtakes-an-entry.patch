@@ -2,7 +2,7 @@ Break: A refusal leaves before the entries that were decided before it
 Promise: same-canvas
 Rule: E9
 Test: packages/room/test/room.test.ts > edits that arrive while a batch is open go together into the next one
-Expected: assertion 8, [0]: "entry 2 is B1", "A2 refused objectMissing",
+Expected: assertion 6, [0]: "entry 2 is B1", "A2 refused objectMissing",
 Got: "A2 refused objectMissing", "entry 2 is B1",
 
 --- a/packages/room/src/room.ts

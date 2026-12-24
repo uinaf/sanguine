@@ -1,13 +1,14 @@
 import { array, is, number, object, string } from "valibot";
 
 import type { Damage } from "../src/damage.ts";
-import { entrySize, viewObjects } from "../src/document.ts";
+import { entrySize, objectSize, viewObjects } from "../src/document.ts";
+import type { Document } from "../src/document.ts";
 import type { Failure } from "../src/failure.ts";
 import { Fault, maxSize, RefusalReason } from "../src/messages.ts";
-import type { Answer, CanvasObject, Proposal, StoredChange } from "../src/messages.ts";
+import type { Answer, CanvasObject, Change, Proposal, StoredChange } from "../src/messages.ts";
 import type { BadTurn, InputOp, Op } from "../src/run.ts";
 import { hasUnknownKind, hasUnknownPart } from "../src/unknown.ts";
-import { byBytes, same } from "../src/values.ts";
+import { byBytes, same, textSize } from "../src/values.ts";
 import type { Part } from "../src/values.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
 import {
@@ -113,9 +114,20 @@ const allReplacements = [
   "deleted_type",
   "deleted_value",
   "deleted_content",
-  "deleted_order",
   "deleted_field_missing",
 ] as const;
+
+const isOnlyRenamed = (moment: Moment): boolean => {
+  const turned = loadedEntries(moment)
+    .at(-1)
+    ?.changes.flatMap(({ kind }) =>
+      kind.case === "deleted" && kind.value.object.fields.length > 1 ? [kind.value.object] : [],
+    )
+    .at(-1)
+    ?.fields.map(({ value, writer }) => ({ value, writer }));
+
+  return turned !== undefined && same(turned, turned.toReversed());
+};
 
 const allWriters = [
   "replaced_writer_added",
@@ -144,6 +156,24 @@ const strangePart = { what: "field", number: 100 };
 const betweenPages = "each input between two pages";
 const eachDamage = "each damage of an entry, loaded into a new core";
 const lateDamage = "a damaged field at the end of a long object that is deleted";
+
+const fitsWithoutName = ({ kind }: Change, { objects }: Document): boolean => {
+  if (kind.case !== "setField") {
+    return false;
+  }
+
+  const { objectId, field } = kind.value;
+  const object = objects.get(objectId);
+
+  if (!object || object.fields.has(field.name)) {
+    return false;
+  }
+
+  const old = [...object.fields].map(([name, { value }]) => ({ name, value }));
+  const size = objectSize({ id: objectId, type: object.type, fields: [...old, field] });
+
+  return size > maxSize.canvasObject && size - textSize(field.name) <= maxSize.canvasObject;
+};
 
 const comesBack = someEntry("got", (edit) => isNew(edit) && reasonOf(edit) === objectDeleted);
 
@@ -391,7 +421,9 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: "output.fault",
     expected: badEntry,
     got: null,
-    when: damagedBy(...allReplacements),
+    when: (moment, failure) =>
+      damagedBy(...allReplacements)(moment, failure) ||
+      (damagedBy("deleted_order")(moment, failure) && !isOnlyRenamed(moment)),
   },
   entry_writer_not_checked: {
     op: "load",
@@ -636,13 +668,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
       "got",
       (edit) =>
         reasonOf(edit) === objectTooLarge &&
-        changesOf(edit).some(
-          ({ kind }) =>
-            kind.case === "setField" &&
-            !edit.before.document.objects
-              .get(kind.value.objectId)
-              ?.fields.has(kind.value.field.name),
-        ),
+        changesOf(edit).some((change) => fitsWithoutName(change, edit.before.document)),
     ),
   },
   unknown_before_no_changes: {

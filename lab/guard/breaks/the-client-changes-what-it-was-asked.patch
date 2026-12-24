@@ -1,0 +1,24 @@
+Break: The client changes the type of a new card before it stores the edit
+Promise: every-edit-ends
+Rule: E1
+Script: lab/sim/main.ts --promise every-edit-ends --replay sim1_PY07CsMwEETvMrUKOUWKvUpwsZamMCjY7K7TCN89SIF0j_l2OFkhS0LR9oaEXUwI3XyKTvvQftzU4w8OeeY8EsHTIa-OekDAugcSNKaf59Qs7RXySNASEBSjBjFObbzf6_0F
+Expected: the list has each edit of the person once
+Got: two answers for one edit: the list of Ann has "create note card 1: place = edit 2, mark = edit 2" as keeping, and nobody made it
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -722,6 +722,13 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+     }
+ 
+     const { changes } = item;
++
++    for (const { kind } of changes) {
++      if (kind.case === "create") {
++        Object.assign(kind.value, { type: "note" });
++      }
++    }
++
+     const content = encodeEditContent({ changes });
+ 
+     if (!content.ok) {

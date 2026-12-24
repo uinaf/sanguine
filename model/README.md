@@ -20,7 +20,7 @@ pnpm exec vp run @sanguine.build/model#wide
 
 The last lines say how many sequences and fixed cases passed. Name the commit of this folder and the commit of the core when you report a run.
 
-A core that never ends an input also never ends the run. Give the run a time limit from outside.
+A core that never opens or never ends an input also never ends the run. Give the run a time limit from outside.
 
 The tests of this folder use another core, the fixture in [`test/fixture-core.ts`](./test/fixture-core.ts). It can give wrong answers on purpose, and each one must be caught.
 
