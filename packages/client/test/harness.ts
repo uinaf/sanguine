@@ -1,0 +1,300 @@
+import { afterEach, expect, vi } from "vite-plus/test";
+import {
+  type Answer,
+  type ClientMessage,
+  decodeClientMessage,
+  encodeServerMessage,
+  RefusalReason,
+  type ServerMessageKind,
+} from "@sanguine.build/proto/v1";
+
+import { bytesOf, created, entry, newCore, plainFields } from "../../core/test/words.ts";
+import { newClock } from "../../room/test/harness.ts";
+import { type ClosedTabs, openPage } from "../src/page.ts";
+import {
+  type Client,
+  type Device,
+  type Item,
+  type Kept,
+  type Listener,
+  openClient,
+  type Tab,
+} from "../src/client.ts";
+
+export type Line = {
+  said: Array<ClientMessage>;
+  tell: (kind: ServerMessageKind) => void;
+  tellBytes: (bytes: Uint8Array) => void;
+  cut: () => void;
+  state: "open" | "closed";
+};
+
+type Shown = Pick<Client, "picture" | "close">;
+
+const clients: Array<Shown> = [];
+
+afterEach(() => {
+  for (const client of clients.splice(0)) {
+    void client.close();
+  }
+});
+
+export type TestDevice = Device & {
+  readonly kept: Kept | undefined;
+  isFull: boolean;
+  slow: Promise<void> | undefined;
+  asked: number;
+  events: Array<string>;
+};
+
+/** What several tabs share: their records, and the locks of the tabs that are open. */
+export type Store = { records: Map<string, Kept>; locks: Set<string> };
+
+export function newDevice(
+  kept?: Kept,
+  store: Store = { records: new Map(), locks: new Set() },
+  name = "own",
+): TestDevice {
+  const { records, locks } = store;
+  const events: Array<string> = [];
+
+  locks.add(name);
+
+  if (kept !== undefined) {
+    records.set(name, kept);
+  }
+
+  const device: TestDevice = {
+    get kept() {
+      return records.get(name);
+    },
+    isFull: false,
+    slow: undefined,
+    asked: 0,
+    events,
+    load: async () => device.kept,
+    keep: async (next, closed) => {
+      device.asked += 1;
+
+      if (device.isFull) {
+        throw new Error("the device is full");
+      }
+
+      await device.slow;
+      records.set(name, next);
+
+      if (closed?.kept !== undefined) {
+        records.set(closed.name, closed.kept);
+      } else if (closed !== undefined) {
+        records.delete(closed.name);
+      }
+
+      const open =
+        next.edits.map((each) => `${each.edit.number} ${each.state}`).join() || "nothing";
+
+      const ended = next.unseen.map((each) => each.edit.number).join() || "nothing";
+
+      events.push(`kept ${open} and ${ended} unseen`);
+    },
+  };
+
+  return device;
+}
+
+const closedIn = ({ records, locks }: Store): Array<string> =>
+  [...records.keys()].filter((name) => !locks.has(name));
+
+export const closedTabsOf = (store: Store): ClosedTabs => ({
+  areWaiting: async () => closedIn(store).length > 0,
+  take: async () => {
+    const [name] = closedIn(store);
+
+    return name === undefined ? undefined : { name, device: newDevice(undefined, store, name) };
+  },
+});
+
+async function newShown<S extends Shown>(
+  open: (tab: Tab, onChange: () => void) => Promise<S>,
+  device: TestDevice,
+  openCore: Tab["openCore"],
+) {
+  const clock = newClock();
+  const lines: Array<Line> = [];
+  const problems: Array<string> = [];
+  const network = { isBroken: false };
+
+  const connect = (listener: Listener) => {
+    if (network.isBroken) {
+      throw new Error("no network");
+    }
+
+    const line: Line = {
+      said: [],
+      state: "open",
+      tell: (kind) => {
+        const message = encodeServerMessage({ kind });
+
+        if (!message.ok) {
+          throw new Error(`the test made a wrong message: ${message.refusal.field}`);
+        }
+
+        listener.received(message.bytes);
+      },
+      tellBytes: listener.received,
+      cut: listener.closed,
+    };
+
+    lines.push(line);
+    queueMicrotask(listener.opened);
+
+    return {
+      send: (bytes: Uint8Array) => {
+        const message = decodeClientMessage(bytes);
+
+        if (!message.ok) {
+          throw new Error("the client sent a message that the schema refuses");
+        }
+
+        line.said.push(message.value);
+        device.events.push(
+          message.value.kind.case === "edit"
+            ? `sent ${message.value.kind.value.number}`
+            : `said ${message.value.kind.case}`,
+        );
+      },
+      close: () => {
+        line.state = "closed";
+      },
+    };
+  };
+
+  const tab: Tab = {
+    ...{ openCore, device, clock, connect },
+    digest: async (content) =>
+      new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
+    random: () => 0.5,
+    report: ({ message, cause }) => {
+      problems.push(`${message}: ${Error.isError(cause) ? cause.message : ""}`);
+    },
+  };
+
+  const watchers: Array<() => void> = [];
+
+  const client = await open(tab, () => {
+    for (const watcher of watchers) {
+      watcher();
+    }
+  });
+
+  clients.push(client);
+
+  const line = async (index: number): Promise<Line> => {
+    await vi.waitFor(() => {
+      if ((lines[index]?.said.length ?? 0) === 0) {
+        throw new Error(`the client did not say hello on connection ${index}`);
+      }
+    });
+
+    const found = lines[index];
+
+    if (found === undefined) {
+      throw new Error(`there is no connection ${index}`);
+    }
+
+    return found;
+  };
+
+  return {
+    ...{ client, clock, device, lines, line, network, problems, watchers },
+    shows: () => Object.fromEntries(client.picture().objects.map(plainFields)),
+  };
+}
+
+export const newTab = (device = newDevice(), openCore: Tab["openCore"] = newCore) =>
+  newShown(openClient, device, openCore);
+
+export const newPage = (
+  store: Store,
+  device = newDevice(undefined, store),
+  openCore: Tab["openCore"] = newCore,
+) =>
+  newShown(
+    (tab, onChange) => openPage({ ...tab, closedTabs: closedTabsOf(store) }, onChange),
+    device,
+    openCore,
+  );
+
+export const welcome = (
+  position = 0,
+  clientId = "A",
+  historyId = "history",
+): ServerMessageKind => ({
+  case: "welcome",
+  value: { you: { id: "ann" }, clientId, historyId, position },
+});
+
+export const answer = (editNumber: number, outcome: Answer["outcome"]): ServerMessageKind => ({
+  case: "answer",
+  value: { clientId: "A", editNumber, outcome },
+});
+
+export const refused = (number: number, reason: keyof typeof RefusalReason) =>
+  answer(number, { case: "refused", value: { reason: RefusalReason[reason] } });
+
+export const card = bytesOf(entry("S1/s", "ann", [created("card", { x: 0 })]));
+
+export const entries = (after: number, ...list: ReadonlyArray<Uint8Array>): ServerMessageKind => ({
+  case: "entries",
+  value: { after, entries: list },
+});
+
+export async function liveTab(device = newDevice(), openCore = newCore) {
+  const tab = await newTab(device, openCore);
+  const line = await tab.line(0);
+
+  line.tell(welcome(1));
+  line.tell(entries(0, card));
+  await vi.waitFor(() => {
+    expect(tab.shows()).toEqual({ card: { x: 0 } });
+  });
+
+  return { ...tab, server: line };
+}
+
+export const wordsOf = ({ said }: Line): Array<string> =>
+  said.map(({ kind }) => (kind.case === "edit" ? `edit ${kind.value.number}` : kind.case));
+
+export function digestIn({ said }: Line): Uint8Array {
+  const sent = said.find(({ kind }) => kind.case === "edit")?.kind;
+
+  if (sent?.case !== "edit") {
+    throw new Error("the client sent no edit");
+  }
+
+  return sent.value.digest;
+}
+
+const numberOf = ({ key }: Item): number => Number(key.split("/")[1]);
+
+/** What the list says of one edit, without its content. */
+export function edit({ picture }: Shown, number: number) {
+  const item = picture().list.find((each) => numberOf(each) === number);
+
+  if (item === undefined) {
+    return undefined;
+  }
+
+  const { key: _, changes: __, ...how } = item;
+
+  return how.state === "waiting" ? { state: how.step === "kept" ? "open" : how.step } : how;
+}
+
+/** The edits of the list that nothing more happens to without the person. */
+export const unseen = ({ picture }: Shown): Array<Item> =>
+  picture().list.filter(({ state }) => state !== "waiting" && state !== "saved");
+
+/** The edits of the list that are not settled. */
+export const openEdits = ({ picture }: Shown): Array<number> =>
+  picture()
+    .list.filter((item) => item.state === "waiting" || (item.state === "saved" && !item.position))
+    .map(numberOf);

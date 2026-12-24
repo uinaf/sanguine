@@ -1,0 +1,19 @@
+Break: A log with a missing entry opens when it has as many rows as the head
+Promise: bad-log-is-refused
+Rule: J4
+Test: packages/journal/test/sqlite.test.ts > a read says when the log starts later, has a gap or has another history
+Expected: assertion 3, has a gap
+Got: entries at 1,3
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -178,8 +178,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+     }
+ 
+     const isWhole =
+-      entries.length === Math.max(0, canvas.head - after) &&
+-      entries.every(({ position }, index) => position === after + index + 1);
++      entries.length === Math.max(0, canvas.head - after);
+ 
+     if (!isWhole) {
+       throw new Error(`the log of "${id}" has a gap after position ${after}`);

@@ -240,7 +240,7 @@ function sayAnswer({ clientId, editNumber, outcome }: Answer): string {
   }
 }
 
-function readEntries(entries: ReadonlyArray<Uint8Array>): Array<Entry> {
+export function readEntries(entries: ReadonlyArray<Uint8Array>): Array<Entry> {
   return entries.map((bytes) => {
     const decoded = decodeEntry(bytes);
 
@@ -282,6 +282,12 @@ export function say(output: CoreOutputKind): Said {
 }
 
 export const tell = (core: Core, input: CoreInputKind): Said => say(ask(core, input));
+
+/** An object as an id and its values. */
+export const plainFields = ({ id, fields }: CanvasObject): [string, Record<string, Plain>] => [
+  id,
+  Object.fromEntries(fields.map((field) => [field.name, plain(field.value)])),
+];
 
 /** The same in one line, so that a failed test shows at once what the core did in its place. */
 export function brief(core: Core, input: CoreInputKind): string {
@@ -349,12 +355,7 @@ export function shown(core: Core): Record<string, Record<string, Plain>> {
     objects.push(...output.value.objects);
 
     if (!output.value.more) {
-      return Object.fromEntries(
-        objects.map(({ id, fields }) => [
-          id,
-          Object.fromEntries(fields.map((field) => [field.name, plain(field.value)])),
-        ]),
-      );
+      return Object.fromEntries(objects.map(plainFields));
     }
   }
 }
