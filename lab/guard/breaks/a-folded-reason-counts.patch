@@ -1,0 +1,19 @@
+Break: A reason in a folded part of the text counts
+Promise: nobody-reviews-alone
+Rule: #29
+Test: tools/test/review.test.ts > a folded part does not explain a removed break
+Expected: 1
+Got: 2
+
+diff --git a/tools/review-policy.ts b/tools/review-policy.ts
+--- a/tools/review-policy.ts
++++ b/tools/review-policy.ts
+@@ -61,7 +61,7 @@ export function findLosses(before: Array<Break>, after: Array<Break>): Array<str
+ 
+ /** Reads only what stands before any HTML or code block, because nothing can fold that away. */
+ export function findUnexplained(losses: Array<string>, text: string): Array<string> {
+-  const [open = ""] = text.split(/<|`{3}|~{3}/u);
++  const [open = ""] = [text];
+   const lines = open.split(/\r?\n/u);
+ 
+   return losses.filter((loss) => {

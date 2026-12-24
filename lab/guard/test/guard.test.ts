@@ -22,6 +22,7 @@ import { fingerprint, requireUntouched, stampOf, withCopy } from "../copy.ts";
 import {
   checkNames,
   describePromises,
+  findBare,
   findBuilt,
   findTwins,
   readContract,
@@ -171,6 +172,23 @@ test("a written break is no longer planned, and its name ends with .patch", asyn
   } finally {
     await rm(join(folder, ".."), { recursive: true, force: true });
   }
+});
+
+test("a promise has a break, or says that it is planned, and never both", () => {
+  const planted = [read()].flatMap((each) => (each.tag === "read" ? [each.planted] : []));
+
+  const names = findBare(planted, [
+    { id: "no-edit-twice" },
+    { id: "same-canvas", isPlanned: true },
+    { id: "saved-stays-saved" },
+  ]).map((each) => (each.tag === "read" ? "" : `${each.name}: ${each.why}`));
+
+  expect(names).toEqual([
+    "saved-stays-saved: no break proves this promise. Write one, or say isPlanned in promises.ts",
+  ]);
+  expect(findBare(planted, [{ id: "no-edit-twice", isPlanned: true }])).toMatchObject([
+    { name: "no-edit-twice", why: expect.stringContaining("still says isPlanned") },
+  ]);
 });
 
 test("two breaks that fail in the same way are refused", () => {

@@ -13,6 +13,7 @@ import {
   checkNames,
   countNotBuilt,
   describePromises,
+  findBare,
   findBuilt,
   findTwins,
   readContract,
@@ -55,6 +56,10 @@ async function readAll(files: Array<string>): Promise<Array<Reading>> {
     ...findBuilt(
       breaks,
       promises.flatMap(({ planned }) => planned.map(({ name }) => name)),
+    ),
+    ...findBare(
+      breaks.flatMap((each) => (each.tag === "read" ? [each.planted] : [])),
+      promises,
     ),
     ...findTwins(breaks),
   ];

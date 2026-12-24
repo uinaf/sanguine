@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { Break, Reading } from "./break.ts";
-import { promises, theSample } from "./promises.ts";
+import { promises, type Promised, theSample } from "./promises.ts";
 
 export type Contract = { rules: Set<string>; sections: Set<string>; spec: Set<string> };
 
@@ -67,6 +67,27 @@ export function findBuilt(readings: Array<Reading>, planned: Array<string>): Arr
           },
         ]
       : [];
+  });
+}
+
+export function findBare(
+  breaks: Array<Break>,
+  all: Array<Pick<Promised, "id" | "isPlanned">>,
+): Array<Reading> {
+  return all.flatMap(({ id, isPlanned = false }): Array<Reading> => {
+    if (breaks.some(({ promise }) => promise === id) !== isPlanned) {
+      return [];
+    }
+
+    return [
+      {
+        tag: "unreadable",
+        name: id,
+        why: isPlanned
+          ? "this promise has a break, but promises.ts still says isPlanned. Take that out"
+          : "no break proves this promise. Write one, or say isPlanned in promises.ts",
+      },
+    ];
   });
 }
 

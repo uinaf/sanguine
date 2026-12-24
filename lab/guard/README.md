@@ -25,7 +25,7 @@ Expected: assertion 2, [0]: 4,
 Got: 1,
 ```
 
-4. If the name was under `planned` in [`promises.ts`](promises.ts), take it out there. No other list needs the name.
+4. If the name was under `planned` in [`promises.ts`](promises.ts), take it out there. If its promise says `isPlanned`, take that out too. No other list needs the name.
 5. Run `pnpm guard` with the file. If the values differ, it prints the right two lines. Copy them only if they show your mistake.
 
 | Line       | What it holds                                                                                                                                                                                       |
@@ -53,12 +53,12 @@ The guard cannot miss a file that is gone. So `pnpm run review`, which CI runs f
 ```
 Removed break: NAME, because REASON
 Moved break: NAME, because REASON
-Uncovered promise: ID, because REASON
 ```
 
-- A deleted or renamed break or control is removed.
-- A break with another `Promise` than before is moved.
-- A promise is uncovered when its last break went away.
+- A deleted or renamed break or control is removed. A break with another `Promise` than before is moved.
+- The lines must stand before any HTML or code block. After that, they do not count.
+
+The guard also refuses a promise without a break, unless [`promises.ts`](promises.ts) says `isPlanned: true` for it. A promise that has a break must not say so. When a pull request deletes a whole promise, only the `Removed break:` lines and the diff of `promises.ts` show it, so a reviewer must look there.
 
 ## A check that is not a test
 

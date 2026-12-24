@@ -277,20 +277,15 @@ async function checkLosses(text: string): Promise<{ code: number; missing: Array
 
   return {
     code,
-    missing: [...output.matchAll(/^ {2}(.*), because \.\.\.$/gmu)].map(([, loss = ""]) => loss),
+    missing: [...output.matchAll(/^(.*), because \.\.\.$/gmu)].map(([, loss = ""]) => loss),
   };
 }
 
-const losses = [
-  "Moved break: no-license",
-  "Removed break: no-order",
-  "Removed break: it-throws",
-  "Uncovered promise: licenses-fit",
-];
+const losses = ["Moved break: no-license", "Removed break: no-order", "Removed break: it-throws"];
 
 const reasons = losses.map((loss) => `${loss}, because no test can see it`);
 
-test("the text must say why a break or the last break of a promise went away", async () => {
+test("the text must say why a break went away or moved to another promise", async () => {
   await loseBreaks();
   expect(await checkLosses("Faster")).toEqual({ code: 1, missing: losses });
 
@@ -318,6 +313,13 @@ test("a break that main deleted, and a new one, need no reason", async () => {
 test.each([
   ["a sentence", "Removed break: no-order was not needed"],
   ["words before it", "I Removed break: no-order, because it is old"],
+  ["a folded part", "<details>\n\nRemoved break: no-order, because it is old\n\n</details>"],
+  [
+    "a part folded twice",
+    "<details open>\n<details>\n</details>\nRemoved break: no-order, because it is old\n</DETAILS>",
+  ],
+  ["a code block", "```text\nRemoved break: no-order, because it is old\n```"],
+  ["a longer code block", "~~~~\n~~~\nRemoved break: no-order, because it is old\n~~~~ no\n~~~~"],
   ["a list", "- Removed break: no-order, because it is old"],
   ["a comment", "<!--\nRemoved break: no-order, because it is old\n-->"],
   ["the target of a link", "[notes](https://example.com/no-order)"],
@@ -331,7 +333,23 @@ test.each([
   const loss = ["Removed break: no-order"];
 
   expect(findUnexplained(loss, text)).toEqual(loss);
-  expect(findUnexplained(loss, `${text}\n${loss[0]}, because it is old`)).toEqual([]);
+  expect(findUnexplained(loss, `${loss[0]}, because it is old\n${text}`)).toEqual([]);
+});
+
+test.each([
+  "<details>",
+  "<details>\n</details>",
+  "`<!--` <details> `-->`",
+  "<details></pre>",
+  '<a title="',
+  "```",
+  "~~~ text",
+  "<!--",
+])("a reason after %s does not count, and one before it does", (start) => {
+  const [loss = "", line] = ["Removed break: no-order", "Removed break: no-order, because old"];
+
+  expect(findUnexplained([loss], `${line}\n${start}\n`)).toEqual([]);
+  expect(findUnexplained([loss], `${start}\n${line}`)).toEqual([loss]);
 });
 
 test("hostile text is only data, and changes no verdict but its own", async () => {

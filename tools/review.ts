@@ -173,10 +173,10 @@ async function listGuarded(base: string, commit: string): Promise<Array<string>>
 }
 
 async function listBreaks(commit: string): Promise<Array<Break>> {
-  const options = ["-z", "--text", "--no-color", "--no-line-number", "--no-column"];
+  const options = ["-G", "-z", "--text", "--no-color", "--no-line-number", "--no-column"];
   const folders = ["lab/guard/breaks", "lab/guard/controls"];
 
-  return readBreaks(await gitOr1("grep", ...options, "^Promise: ", commit, "--", ...folders));
+  return readBreaks(await gitOr1("grep", ...options, "-e", "^Promise: ", commit, "--", ...folders));
 }
 
 async function mergeAgain(commit: string, main: string): Promise<Array<string>> {
@@ -347,11 +347,11 @@ function describeNeed(paths: Array<string>, problem: string, url: string, head: 
 
 function describeUnexplained(losses: Array<string>): string {
   return [
-    "This pull request takes away what the guard proved. Its text needs these lines, each with a reason:",
+    "This pull request takes away what the guard proved. Its text needs these lines, each with a reason, before any HTML or code block:",
     "",
-    ...losses.map((loss) => `  ${loss}, because ...`),
+    ...losses.map((loss) => `${loss}, because ...`),
     "",
-    "A renamed break counts as removed. A moved one now belongs to another promise. An uncovered promise has no break any more.",
+    "A renamed break counts as removed. A moved one now belongs to another promise.",
   ].join("\n");
 }
 

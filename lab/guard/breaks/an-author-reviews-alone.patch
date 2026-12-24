@@ -8,7 +8,7 @@ Got: "code": 0, "output": "Reviewed by reviewer with claude-sonnet-5-6 at 18bf87
 diff --git a/tools/review-policy.ts b/tools/review-policy.ts
 --- a/tools/review-policy.ts
 +++ b/tools/review-policy.ts
-@@ -165,7 +165,7 @@ export function readReview(post: Post, description: string): { problem: string }
+@@ -161,7 +161,7 @@ export function readReview(post: Post, description: string): { problem: string }
      };
    }
  

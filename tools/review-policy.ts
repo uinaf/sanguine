@@ -46,34 +46,30 @@ export function readBreaks(found: string): Array<Break> {
   }));
 }
 
-/** What the guard proved before and does not prove now, as the beginning of the line that must say why. */
+/** What the guard proved before in another way, as the beginning of the line that must say why. */
 export function findLosses(before: Array<Break>, after: Array<Break>): Array<string> {
-  const covered = (breaks: Array<Break>): Set<string> =>
-    new Set(breaks.flatMap(({ path, promise }) => (path.includes("/breaks/") ? [promise] : [])));
+  return before.flatMap(({ path, name, promise }) => {
+    const now = after.find((each) => each.path === path);
 
-  return [
-    ...before.flatMap(({ path, name, promise }) => {
-      const now = after.find((each) => each.path === path);
+    if (now === undefined) {
+      return [`Removed break: ${name}`];
+    }
 
-      if (now === undefined) {
-        return [`Removed break: ${name}`];
-      }
-
-      return now.promise === promise ? [] : [`Moved break: ${name}`];
-    }),
-    ...[...covered(before).difference(covered(after))].map((id) => `Uncovered promise: ${id}`),
-  ];
+    return now.promise === promise ? [] : [`Moved break: ${name}`];
+  });
 }
 
+/** Reads only what stands before any HTML or code block, because nothing can fold that away. */
 export function findUnexplained(losses: Array<string>, text: string): Array<string> {
-  const visible = readVisible(text);
+  const [open = ""] = text.split(/<|`{3}|~{3}/u);
+  const lines = open.split(/\r?\n/u);
 
   return losses.filter((loss) => {
-    const lines = visible.matchAll(
-      new RegExp(`^${RegExp.escape(loss)}, because (?<reason>.*)$`, "gmu"),
-    );
+    const start = `${loss}, because `;
 
-    return ![...lines].some(({ groups }) => /[\p{L}\p{N}]/u.test(groups?.["reason"] ?? ""));
+    return !lines.some(
+      (line) => line.startsWith(start) && /[\p{L}\p{N}]/u.test(line.slice(start.length)),
+    );
   });
 }
 

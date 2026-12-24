@@ -5,6 +5,8 @@ export type Planned = { name: string; what: string; rule: string; issue: number 
 export type Promised = {
   id: string;
   promise: string;
+  /** It has no break yet. The guard refuses a promise that has none and does not say so. */
+  isPlanned?: true;
   alsoIn?: Array<string>;
   planned: Array<Planned>;
 };
@@ -73,6 +75,7 @@ export const promises: Array<Promised> = [
   {
     id: "a-damaged-snapshot-is-not-empty",
     promise: "A damaged snapshot opens as the older one or not at all, never as an empty canvas",
+    isPlanned: true,
     planned: [
       {
         name: "a-damaged-snapshot-opens-empty",
@@ -85,6 +88,7 @@ export const promises: Array<Promised> = [
   {
     id: "stop-is-final",
     promise: "After Stop, nothing more from the run is saved",
+    isPlanned: true,
     planned: [
       { name: "stop-returns-early", what: "Return before Stop is stored", rule: "S1", issue: 44 },
       { name: "stop-only-in-memory", what: "Keep Stop only in memory", rule: "S8", issue: 44 },
@@ -133,6 +137,7 @@ export const promises: Array<Promised> = [
   {
     id: "holds-win",
     promise: "An agent never overwrites a hold",
+    isPlanned: true,
     planned: [
       {
         name: "agents-start-at-once",
@@ -146,6 +151,7 @@ export const promises: Array<Promised> = [
   {
     id: "undo-keeps-later-work",
     promise: "Undo keeps later work and lists it",
+    isPlanned: true,
     planned: [
       {
         name: "undo-goes-back-too-far",
@@ -159,6 +165,7 @@ export const promises: Array<Promised> = [
   {
     id: "no-orphans",
     promise: "No child exists without its parent",
+    isPlanned: true,
     planned: [
       {
         name: "undo-removes-a-used-parent",
@@ -178,6 +185,7 @@ export const promises: Array<Promised> = [
   {
     id: "typing-survives",
     promise: "Typing is never lost or mixed",
+    isPlanned: true,
     planned: [
       { name: "text-in-arrival-order", what: "Use the order of arrival", rule: "T1", issue: 60 },
       {
@@ -191,6 +199,7 @@ export const promises: Array<Promised> = [
   {
     id: "access-is-one-table",
     promise: "The button and the server agree about access, and both are right",
+    isPlanned: true,
     planned: [
       { name: "no-server-check", what: "Skip the server's check", rule: "S6", issue: 47 },
       { name: "both-sides-wrong", what: "Change one line on both sides", rule: "S6", issue: 47 },
@@ -199,6 +208,7 @@ export const promises: Array<Promised> = [
   {
     id: "artifacts-stay-inside",
     promise: "An artifact cannot reach the app, or the network without permission",
+    isPlanned: true,
     planned: [
       { name: "an-artifact-escapes", what: "Each break that #79 lists", rule: "#79", issue: 79 },
     ],
@@ -206,6 +216,7 @@ export const promises: Array<Promised> = [
   {
     id: "frames-do-not-drift",
     promise: "Live frames never drift from the canvas",
+    isPlanned: true,
     planned: [
       { name: "the-canvas-is-late", what: "Delay the canvas by one frame", rule: "#88", issue: 88 },
     ],
@@ -213,11 +224,13 @@ export const promises: Array<Promised> = [
   {
     id: "same-layout",
     promise: "Text has the same layout everywhere",
+    isPlanned: true,
     planned: [{ name: "another-font", what: "Use Noto Sans 2.010", rule: "#91", issue: 91 }],
   },
   {
     id: "effect-is-optional",
     promise: "Nobody gets Effect without asking for it",
+    isPlanned: true,
     planned: [
       { name: "core-needs-effect", what: "Add Effect to the core package", rule: "#56", issue: 56 },
     ],
@@ -290,6 +303,12 @@ export const promises: Array<Promised> = [
     id: "every-commit-is-signed",
     promise: "A commit that GitHub will not merge is named before the review",
     alsoIn: ["tools/review.ts"],
+    planned: [],
+  },
+  {
+    id: "every-promise-has-a-break",
+    promise: "A promise never loses its last break without a word",
+    alsoIn: ["lab/guard/list.ts"],
     planned: [],
   },
   {
