@@ -2,7 +2,7 @@ Break: The room confirms before it stores
 Promise: saved-stays-saved
 Rule: R2
 Test: packages/room/test/room.test.ts > nobody hears anything before the batch is stored
-Expected: assertion 4, (nothing)
+Expected: assertion 5, (nothing)
 Got: entry 1 is A1,A1 saved,entry 1 is A1
 
 --- a/packages/room/src/room.ts
