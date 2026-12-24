@@ -130,6 +130,11 @@ const brokenIn = ({ troubles }: Run) =>
 
 const stopIn = ({ troubles }: Run) => troubles.find((trouble) => "seen" in trouble);
 
+const wholeCodes = new Set<number>([exitCodes.kept, exitCodes.broken, exitCodes.incomplete]);
+
+const hasEnded = (look: Run): boolean =>
+  !isCut(look) && wholeCodes.has(look.code) && stopIn(look) === undefined;
+
 /** `look` is the lenient run after a stop. When it did not end, it only proves what it caught. */
 export function nameSeen(promise: string, usual: Run, whole: Run, look?: Run): Tried {
   const isSame = whole.digest === usual.digest;
@@ -141,12 +146,14 @@ export function nameSeen(promise: string, usual: Run, whole: Run, look?: Run): T
     return { tag: "caught", says: `${mine.promise} (${mine.what})`, isSame };
   }
 
-  const cut = look ?? whole;
+  const isWhole = look === undefined ? !isCut(whole) : hasEnded(look);
 
-  if (isCut(cut)) {
+  if (!isWhole) {
+    const cut = look ?? whole;
     const [last] = cut.troubles.flatMap((each) => ("seen" in each ? [each.seen] : [])).slice(-1);
+    const why = last ?? (cut.problem || `it ended with ${cut.code}`);
 
-    return { tag: "could not run", says: `a run did not end: ${last ?? cut.problem}`, isSame };
+    return { tag: "could not run", says: `a run did not end: ${why}`, isSame };
   }
 
   if (broken.length > 0) {
@@ -156,7 +163,9 @@ export function nameSeen(promise: string, usual: Run, whole: Run, look?: Run): T
   }
 
   if (stop !== undefined && "seen" in stop) {
-    return { tag: "stopped", says: `${stop.tag}: ${stop.seen}`, isSame };
+    const tag = stop.tag === "timed out" ? "could not run" : "stopped";
+
+    return { tag, says: `${stop.tag}: ${stop.seen}`, isSame };
   }
 
   const gaps = whole.gaps.filter((gap) => !usual.gaps.includes(gap));

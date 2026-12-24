@@ -21,6 +21,23 @@ test("a stop counts only when the look after it ended", () => {
   ).toMatchObject({ tag: "could not run", says: "a run did not end: killed" });
 });
 
+test("a look whose stories timed out confirms nothing, also when it has a digest", () => {
+  const look: Run = { ...cut, digest: "look" };
+  const seen = (more: Partial<Run>) => nameSeen(promise, usual, whole, { ...look, ...more }).tag;
+
+  expect(seen({})).toBe("could not run");
+  expect(seen({ code: 20, troubles: [broken("same-canvas"), late] })).toBe("could not run");
+  expect(seen({ troubles: [] })).toBe("could not run");
+  expect(seen({ code: 6, troubles: [] })).toBe("stopped");
+  expect(seen({ code: 20, troubles: [broken("same-canvas")] })).toBe("another promise");
+});
+
+test("a story that timed out is no forbidden step", () => {
+  const slow: Run = { ...whole, code: 4, troubles: [late] };
+
+  expect(nameSeen(promise, usual, slow, { ...usual, digest: "look" }).tag).toBe("could not run");
+});
+
 test("a look that did not end proves only what it caught", () => {
   const seen = (id: string) =>
     nameSeen(promise, usual, whole, { ...cut, troubles: [broken(id), late] }).tag;

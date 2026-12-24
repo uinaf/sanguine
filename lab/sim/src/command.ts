@@ -122,7 +122,9 @@ async function explain(
   const tryStory = async (next: Story) => (await runStory(next, options)).troubles;
 
   if (words(await tryStory(story)) !== words(troubles)) {
-    throw new CouldNotRun(`${name} broke once and not again, so a run is not repeatable`);
+    throw new CouldNotRun(
+      `${name} broke once and not again, so a run is not repeatable. ${words(troubles).replaceAll(/\s*\n\s*/gu, ". ")}`,
+    );
   }
 
   const small = quick ? { story, trouble } : await shrink(story, trouble, tryStory);
