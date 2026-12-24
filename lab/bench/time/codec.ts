@@ -4,13 +4,12 @@ import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { number, object, parse, record, string, tuple } from "valibot";
-
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
 import { stopEverything } from "../../guard/run.ts";
 import { keepAttempt } from "./attempts.ts";
-import { type CodecBlock, doesCount, judgeAll, judgeCodec } from "./codec-judge.ts";
+import { type Measured, readRounds, requireTwoCores } from "./codec-blocks.ts";
+import { doesCount, judgeAll, judgeCodec } from "./codec-judge.ts";
 import { writeCodecReport } from "./codec-report.ts";
 import { usualBlocks } from "./judge.ts";
 import { machineKind } from "./report.ts";
@@ -29,29 +28,19 @@ const usage = `use: node lab/bench/time/codec.ts [REVISION] [--plant PATCH] [--b
   --plant    changes the core first, to see that the check finds it
   --blocks   an even number, ${usualBlocks} or more. More blocks can answer what ${usualBlocks} cannot`;
 
-const Pair = tuple([number(), number()]);
-const Round = record(string(), object({ once: Pair, twice: Pair }));
 const twicePatch = join(import.meta.dirname, "codec-twice.patch");
 
-async function measure(
-  once: Side,
-  twice: Side,
-  blocks: number,
-): Promise<Map<string, Array<CodecBlock>>> {
-  const measured = new Map<string, Array<CodecBlock>>();
+async function measure(once: Side, twice: Side, blocks: number): Promise<ReadonlyArray<Measured>> {
+  const said: Array<string> = [];
 
   for (let index = 0; index < blocks; index += 1) {
     const order = index % 2 === 0 ? "once-first" : "twice-first";
-    const said = await once.run("time/codec-round.ts", once.coreFile, twice.coreFile, order);
 
-    for (const [name, block] of Object.entries(parse(Round, JSON.parse(said)))) {
-      measured.set(name, [...(measured.get(name) ?? []), block]);
-    }
-
+    said.push(await once.run("time/codec-round.ts", once.coreFile, twice.coreFile, order));
     console.error(`Block ${index + 1} of ${blocks} is done`);
   }
 
-  return measured;
+  return readRounds(said, blocks);
 }
 
 function readBlocks(given: string | undefined): number {
@@ -98,6 +87,9 @@ await runMain(async () => {
 
     const once = await makeSide({ name: "old", revision, plant }, folders);
     const twice = await makeSide({ name: "new", revision, plant: both }, folders);
+
+    requireTwoCores(once.core, twice.core);
+
     const start = performance.now();
 
     const attempt = await keepAttempt(root, join(cacheFolder(root), "codec"), {
@@ -111,10 +103,15 @@ await runMain(async () => {
     console.error(`Both cores are ready. This is attempt ${attempt.number}`);
 
     const measured = await measure(once, twice, blocks);
-    const codecs = [...measured].map(([each, given]) => judgeCodec(each, given));
+    const codecs = measured.map(judgeCodec);
     const answer = doesCount(cpus()) ? judgeAll(codecs) : undefined;
     const ended = answer ?? "does not count";
-    const raw = await attempt.end({ ended, readings: {}, codec: Object.fromEntries(measured) });
+
+    const raw = await attempt.end({
+      ended,
+      readings: {},
+      codec: Object.fromEntries(measured.map((one) => [one.edit.name, [...one.blocks]])),
+    });
 
     console.log(
       writeCodecReport({

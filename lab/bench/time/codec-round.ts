@@ -7,9 +7,9 @@ import { bigint, function_ as callable, instance, object, parse } from "valibot"
 
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { type Kind, kinds, newRandom, type Random } from "../workloads.ts";
-import type { CodecBlock } from "./codec-judge.ts";
+import type { CodecBlock } from "./codec-blocks.ts";
+import { type Case, cases, pieceEdits } from "./codec-cases.ts";
 
-const pieceEdits = 64;
 const warmPieces = 50;
 const measuredPieces = 100;
 const clients = 8;
@@ -24,15 +24,6 @@ const Exports = object({
   sanguine_step: callable(),
   sanguine_output: callable(),
 });
-
-type Case = { kind: Kind; objects: number; group: number };
-
-const cases = [400, 10_000].flatMap((objects) =>
-  [1, pieceEdits].flatMap((group) => kinds.map((kind): Case => ({ kind, objects, group }))),
-);
-
-const nameOf = ({ kind, objects, group }: Case): string =>
-  `${kind.name}, ${objects} objects, ${group === 1 ? "alone" : `group of ${group}`}`;
 
 type Clock = { us: number };
 
@@ -66,7 +57,10 @@ async function openTimedCore(module: WebAssembly.Module, clock: Clock): Promise<
       });
 
       return withBuffer(size, (at) => {
+        const start = performance.now();
+
         core.sanguine_output(canvas, at, size);
+        clock.us += (performance.now() - start) * 1000;
 
         return new Uint8Array(core.memory.buffer).slice(at, at + size);
       });
@@ -118,11 +112,15 @@ function newSaver(core: Core, random: Random): (group: ReadonlyArray<Array<Chang
   };
 }
 
-const change = (name: Kind["name"], random: Random, index: number): Array<Change> =>
-  kinds.find((kind) => kind.name === name)?.changes(random, index) ?? [];
+const usual =
+  (name: Kind["name"]): Kind["changes"] =>
+  (random, index) =>
+    kinds.find((kind) => kind.name === name)?.changes(random, index) ?? [];
+
+const [usualCreate, usualDelete] = [usual("create"), usual("delete")];
 
 async function newPlayer(module: WebAssembly.Module, each: Case): Promise<Player> {
-  const { kind, objects, group } = each;
+  const { kind, changes, objects, group } = each;
   const random = newRandom();
   const clock = { us: 0 };
   const said = createHash("sha256");
@@ -148,21 +146,21 @@ async function newPlayer(module: WebAssembly.Module, each: Case): Promise<Player
     save(Array.from({ length: count }, make));
   };
 
-  const create = (count: number): void => {
-    saveMany(count, () => change("create", random, next++));
+  const create = (count: number, make = usualCreate): void => {
+    saveMany(count, () => make(random, next++));
   };
 
   const remove = (count: number): void => {
-    saveMany(count, () => change("delete", random, oldest++));
+    saveMany(count, () => usualDelete(random, oldest++));
   };
 
   const turn = (): void => {
-    if (kind.name === "create") {
-      create(group);
-    } else if (kind.name === "delete") {
+    if (kind === "create") {
+      create(group, changes);
+    } else if (kind === "delete") {
       remove(group);
     } else {
-      saveMany(group, () => kind.changes(random, oldest + random(objects)));
+      saveMany(group, () => changes(random, oldest + random(objects)));
     }
   };
 
@@ -181,7 +179,7 @@ async function newPlayer(module: WebAssembly.Module, each: Case): Promise<Player
 
         turn();
         us += clock.us - before;
-        undo[kind.name]?.(group);
+        undo[kind]?.(group);
       }
 
       return us / pieceEdits;
@@ -242,10 +240,7 @@ await runMain(async () => {
   const played: Record<string, CodecBlock> = {};
 
   for (const each of cases) {
-    played[nameOf(each)] = await playBlock(
-      { once, twice, onceFirst: order === "once-first" },
-      each,
-    );
+    played[each.name] = await playBlock({ once, twice, onceFirst: order === "once-first" }, each);
   }
 
   process.stdout.write(`${JSON.stringify(played)}\n`);

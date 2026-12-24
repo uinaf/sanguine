@@ -1,41 +1,90 @@
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -27,6 +27,10 @@ struct Failed { fault: schema.v1.Fault }
- priv fn done() -> schema.v1.CoreOutputKind { .Done(schema.v1.Done {}) }
+@@ -8,9 +8,13 @@ struct Group {
+     entries: Vec<Vec<u8>>
+ }
  
- priv fn encoded(entry: schema.v1.Entry) -> Vec<u8> {
-+    let again: Vec<u8> = try { schema.v1.Entry.encode(entry)? } catch {
-+        schema.wire.WriteRefused { .. } => []
-+    }
-+    assert again.len() > 0
-     try { schema.v1.Entry.encode(entry)? } catch {
-         schema.wire.WriteRefused { .. } => {
-             assert false
-@@ -160,6 +164,10 @@ priv fn Core.read(mut c: Core, move before: Option<core.view.Reading>, asked: sc
++/// The messages of `decide`, which are read and written again at the end of the next step.
++struct Older { input: Vec<u8>, entries: Vec<schema.v1.Entry>, output: Option<schema.v1.CoreOutput> }
++
+ /// `layer` lies on top of the confirmed copy. While a group is open, both together are the decided
+ /// copy. Otherwise they are the shown copy.
+ pub struct Core {
++    priv older: Option<Older>
+     priv confirmed: core.state.State
+     priv layer: core.state.State
+     priv group: Option<Group>
+@@ -18,7 +22,7 @@ pub struct Core {
+ }
  
- priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails { Failed } {
-     let reading = std.mem.replace(mut c.reading, Option<core.view.Reading>.None)
-+    let again = try { schema.v1.CoreInput.decode(data)? } catch {
-+        schema.wire.ReadRefused { .. } => fail Failed { fault: .Unreadable }
-+    }
-+    if again.has_unknown() { fail Failed { fault: .Unreadable } }
-     let input = try { schema.v1.CoreInput.decode(data)? } catch {
-         schema.wire.ReadRefused { .. } => fail Failed { fault: .Unreadable }
+ pub fn Core.new() -> Core {
+-    Core { confirmed: core.state.State.new(0), layer: core.state.State.new(0), group: .None, reading: .None }
++    Core { older: .None, confirmed: core.state.State.new(0), layer: core.state.State.new(0), group: .None, reading: .None }
+ }
+ 
+ @derive(Copy)
+@@ -86,11 +90,16 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
+     let layer = core.state.State.new(c.confirmed.head)
+     let answers: Vec<schema.v1.Answer> = []
+     let entries: Vec<Vec<u8>> = []
++    let kept: Vec<schema.v1.Entry> = []
+     for proposal in asked.proposals {
+-        let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+-        answers.push(answer_to(proposal, decided.outcome))
+-        if decided.entry is .Some(entry) { entries.push(encoded(entry)) }
++        let core.decide.Decided { outcome, entry: made } = core.decide.decide(c.confirmed, mut layer, proposal, .None)
++        answers.push(answer_to(proposal, outcome))
++        if move made is .Some(entry) {
++            entries.push(encoded(entry))
++            kept.push(move entry)
++        }
      }
-@@ -187,7 +195,12 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
++    c.older = .Some(Older { input: [], entries: move kept, output: .None })
+     if entries.len() == 0 {
+         c.confirm(move layer)
+         return released(move answers)
+@@ -187,10 +196,40 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
  /// Takes one encoded `CoreInput` and gives one encoded `CoreOutput`.
  pub fn Core.step(mut c: Core, data: [u8]) -> Vec<u8> {
      let kind = try { c.answer(data)? } catch { Failed { fault } => schema.v1.CoreOutputKind.Fault(fault) }
 -    try { schema.v1.CoreOutput.encode(schema.v1.CoreOutput { kind: move kind })? } catch {
 +    let output = schema.v1.CoreOutput { kind: move kind }
-+    let again: Vec<u8> = try { schema.v1.CoreOutput.encode(output)? } catch {
-+        schema.wire.WriteRefused { .. } => []
++    let bytes: Vec<u8> = written(output)
++    match std.mem.replace(mut c.older, Option<Older>.None) {
++        .Some(older) if older.output is .None => {
++            let Older { entries, .. } = move older
++            c.older = .Some(Older { input: data.to_vec(), entries: move entries, output: .Some(move output) })
++        }
++        .Some(older) => {
++            read_again(older.input)
++            for entry in older.entries { assert encoded(entry).len() > 0 }
++            if older.output is .Some(last) { assert written(last).len() > 0 }
++            read_again(data)
++            assert written(output).len() > 0
++        }
++        .None => {}
 +    }
-+    assert again.len() > 0
++    bytes
++}
++
++priv fn written(output: schema.v1.CoreOutput) -> Vec<u8> {
 +    try { schema.v1.CoreOutput.encode(output)? } catch {
          schema.wire.WriteRefused { .. } => {
              assert false
              []
+         }
+     }
+ }
++
++priv fn read_again(data: [u8]) {
++    let input = try { schema.v1.CoreInput.decode(data)? } catch {
++        schema.wire.ReadRefused { .. } => {
++            assert false
++            return
++        }
++    }
++    assert !input.has_unknown()
++}
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
 @@ -43,6 +43,7 @@ priv fn save(base: core.state.State, mut top: core.state.State, asked: schema.v1

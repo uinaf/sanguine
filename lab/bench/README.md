@@ -144,31 +144,42 @@ Put the report into the pull request, and link the file with the readings. The r
 
 ## Time the messages of one edit
 
-Reading and writing the messages of one edit may take 3 µs in WebAssembly ([#23](https://github.com/uinaf/sanguine/issues/23)). This measures it in about 7 minutes. It does not run in `pnpm verify`, because a shared machine has no steady time.
+Reading and writing the messages of one edit has a limit in WebAssembly ([#23](https://github.com/uinaf/sanguine/issues/23)): **3 µs for an edit with up to 6 fields, and 0.2 µs more for each further field.** The rule stands in one place, `limitUs` in [`codec-judge.ts`](time/codec-judge.ts). The check takes about 9 minutes. It does not run in `pnpm verify`, because a shared machine has no steady time.
 
 ```sh
 node lab/bench/time/codec.ts                                              # HEAD
 node lab/bench/time/codec.ts --blocks 32                                  # when it cannot tell
-node lab/bench/time/codec.ts --plant lab/bench/plants/slow-codec.patch    # must say "Over 3 µs"
+node lab/bench/time/codec.ts --plant lab/bench/plants/slow-codec.patch    # must say "Over the limit"
 ```
 
 Run it when a change touches a `.proto` file, the generator in `tools/schema`, `blood/schema`, what `blood/core` reads or writes, or the version of Blood. Put the report into the pull request.
 
 **Only 4 cores of an AMD EPYC 9684X count.** That is the slower kind of the machines that we rent. On any other machine the report gives the times and no answer. An AMD EPYC 9965 takes about a fifth less.
 
-- **What it measures:** one edit that creates, moves, sets, deletes or writes a text of one object, with 400 and with 10,000 objects, alone and in a group of 64. For each edit the core decides and then hears that it is stored. The clock runs only inside the core.
-- **How:** it builds the core twice. In the second one, [`codec-twice.patch`](time/codec-twice.patch) does each reading and writing of a message twice. The difference is the time of the messages. Both must give the same answers.
-- **Blocks:** each of the 16 blocks is a new process, in which two canvases of each core take turns after every 64 edits.
+- **What it measures:** six edits, each with 400 and with 10,000 objects, alone and in a group of 64: a create with 6 and with 16 fields, a move of 2 fields, a set of 1 field, a text of 40 words and a delete. For each edit the core decides and then hears that it is stored. The clock runs only inside the core.
+- **How:** it builds the core twice. The second one, with [`codec-twice.patch`](time/codec-twice.patch), reads and writes every message of an edit once more. It does that at the end of the edit, so the messages are no longer the last thing that it touched. The difference is the time of the messages. Both must give the same answers.
+- **Blocks:** each of the 16 blocks is a new process, in which two canvases of each core take turns after every 64 edits. A block with a missing reading, or two equal cores, end the check without an answer.
 
-| Answer      | What it needs                                                                  | Exit code |
-| ----------- | ------------------------------------------------------------------------------ | --------- |
-| Under 3 µs  | For every kind of edit, 13 of 16 blocks are within 3 µs in their worst reading | 0         |
-| Over 3 µs   | For one kind of edit, 13 of 16 blocks are over 3 µs in their best reading      | 20        |
-| Cannot tell | Everything else                                                                | 2         |
+| Answer           | What it needs                                                                                             | Exit code |
+| ---------------- | --------------------------------------------------------------------------------------------------------- | --------- |
+| Within the limit | For every edit, 13 of 16 blocks are within it in their worst reading, with what the method can miss added | 0         |
+| Over the limit   | For one edit, 13 of 16 blocks are over it in their best reading, with nothing added                       | 20        |
+| Cannot tell      | Everything else                                                                                           | 2         |
 
 The worst reading of a block is its slowest doubled canvas less its fastest plain one. So a restless machine gives "Cannot tell" and not a wrong answer.
 
-**How far it can be off:** the second call finds everything in the cache, so it can cost less than the first. We compared it with a CPU profile, which sees each call once, for all kinds of edits with 400 objects. For creating an object, the slowest edit, the two differed by 0.14 µs at most. For the other kinds this check gave up to 0.5 µs less than the profile, and they stay under 3 µs with that too. The profile leaves out the time to free a message. So read an answer close to 3 µs with care.
+**What the method can miss:** the second reading and writing finds more in the cache, and room that was just freed. We compared the check with a CPU profile of the same edits, which sees each call once and also names the functions that free a message. This is how much less the check gave, the larger of alone and in a group:
+
+| Edit                  | 400 objects | 10,000 objects |
+| --------------------- | ----------: | -------------: |
+| Create with 6 fields  |     0.19 µs |        0.73 µs |
+| Create with 16 fields |     0.19 µs |        1.35 µs |
+| Move of 2 fields      |     0.22 µs |        0.66 µs |
+| Set of 1 field        |     0.22 µs |        0.64 µs |
+| Text of 40 words      |     0.20 µs |        0.96 µs |
+| Delete with 6 fields  |     0.08 µs |        0.05 µs |
+
+These numbers stand in [`codec-cases.ts`](time/codec-cases.ts), and the report shows them beside the raw times. They belong to one core and one version of Blood. Compare again when either changes how it uses memory.
 
 ## Use the workloads for something else
 
