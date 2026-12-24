@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "doctor": "node tools/doctor.ts",
+    "preguard": "node tools/setup.ts",
+    "guard": "node lab/guard/main.ts",
     "prelab": "vp run @sanguine.build/blood#build",
     "lab": "node tools/lab.ts",
     "setup": "node tools/setup.ts",
