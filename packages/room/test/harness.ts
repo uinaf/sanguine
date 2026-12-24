@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 
 import type { Answer as Stored, Batch, Journal } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
@@ -14,19 +15,29 @@ import {
   RefusalReason,
   type ServerMessage,
 } from "@sanguine.build/proto/v1";
-import { expect } from "vite-plus/test";
+import { expect, onTestFinished } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { newCore, readEntries } from "../../core/test/words.ts";
+import { patience } from "../src/commit.ts";
 import { type Clock, type Host, openRooms, type Rooms } from "../src/rooms.ts";
 
+export type TestClock = Clock & {
+  pass: (ms: number) => void;
+  sleeping: () => Array<number>;
+  /** Something began to sleep after the last wake. */
+  hasNewWake: () => boolean;
+};
+
 /** Time passes only when a test says so. */
-export function newClock(): Clock & { pass: (ms: number) => void; sleeping: () => Array<number> } {
+export function newClock(): TestClock {
   let now = 0;
+  let isNew = false;
   let sleepers: Array<{ until: number; wake: () => void }> = [];
 
   return {
     sleeping: () => sleepers.map(({ until }) => until - now),
+    hasNewWake: () => isNew && sleepers.length > 0,
     sleep: (ms, stopped) =>
       new Promise((resolve) => {
         const sleeper = { until: now + ms, wake: resolve };
@@ -40,6 +51,7 @@ export function newClock(): Clock & { pass: (ms: number) => void; sleeping: () =
           resolve();
         } else {
           sleepers.push(sleeper);
+          isNew = true;
           stopped.addEventListener("abort", wake, { once: true });
         }
       }),
@@ -49,6 +61,7 @@ export function newClock(): Clock & { pass: (ms: number) => void; sleeping: () =
       const awake = sleepers.filter(({ until }) => until <= now);
 
       sleepers = sleepers.filter(({ until }) => until > now);
+      isNew &&= awake.length === 0;
 
       for (const { wake } of awake) {
         wake();
@@ -63,6 +76,8 @@ export type World = {
   rooms: Rooms;
   clock: ReturnType<typeof newClock>;
   journal: Journal;
+  /** The file under the journal. */
+  database: DatabaseSync;
   /** Every batch that the room sent, in order. */
   batches: Array<Batch>;
   problems: Array<Error>;
@@ -121,7 +136,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
   });
 
   return {
-    ...{ rooms, clock, journal, batches, problems, clients },
+    ...{ rooms, clock, journal, database, batches, problems, clients },
     answer: (next) => {
       commit = next;
     },
@@ -136,12 +151,26 @@ export function newWorld(changed: Partial<Host> = {}): World {
   };
 }
 
+/** The same, and it closes when the test ends. */
+export function openWorld(changed?: Partial<Host>): World {
+  const world = newWorld(changed);
+
+  onTestFinished(world.close);
+
+  return world;
+}
+
 export type Tab = {
   /** What the tab heard, in the words of the specification. */
   heard: Array<string>;
+  /** Where each saved edit is in the log, such as `A1 at 1`, as often as the tab heard it. */
+  savedAt: Array<string>;
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
   sayBytes: (bytes: Uint8Array) => void;
   edit: (proposal: Proposal) => void;
+  leaves: () => void;
+  /** Its connection throws at the next message. */
+  breaks: () => void;
   connection: () => "open" | "closed";
 };
 
@@ -175,20 +204,35 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
   }
 }
 
-export function newTab({ rooms }: World, author = "ann"): Tab {
+export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab {
+  let isBroken = false;
   const heard: Array<string> = [];
+  const savedAt: Array<string> = [];
   let connection: "open" | "closed" = "open";
 
-  const seat = rooms.join("canvas", {
+  const seat = rooms.join(canvas, {
     author,
     send: (bytes) => {
+      if (isBroken) {
+        isBroken = false;
+        throw new Error("the connection is broken");
+      }
+
       const message = decodeServerMessage(bytes);
 
       if (!message.ok) {
         throw new Error("the room sent a message that the schema refuses");
       }
 
+      const { kind } = message.value;
+
       heard.push(...wordsOf(message.value));
+
+      if (kind.case === "answer" && kind.value.outcome.case === "saved") {
+        const { clientId, editNumber, outcome } = kind.value;
+
+        savedAt.push(`${clientId}${editNumber} at ${outcome.value.position}`);
+      }
     },
     close: () => {
       connection = "closed";
@@ -207,10 +251,15 @@ export function newTab({ rooms }: World, author = "ann"): Tab {
 
   return {
     heard,
+    savedAt,
     say,
     sayBytes: seat.receive,
     edit: ({ edit, oldestOpenEdit }) => {
       say({ case: "edit", value: edit }, oldestOpenEdit);
+    },
+    leaves: seat.leave,
+    breaks: () => {
+      isBroken = true;
     },
     connection: () => connection,
   };
@@ -220,37 +269,176 @@ export function newTab({ rooms }: World, author = "ann"): Tab {
 export async function joined(
   world: World,
   clientId: string,
-  { author = "ann", position = 0 } = {},
+  { author = "ann", position = 0, canvas = "canvas" } = {},
 ): Promise<Tab> {
-  const tab = newTab(world, author);
+  const tab = newTab(world, author, canvas);
 
   world.clients.add(clientId);
   tab.say({
     case: "hello",
     value: { protocol: 1, clientId, historyId: position === 0 ? "" : "history", position },
   });
-  const deadline = performance.now() + 2000;
-
-  while (tab.heard.length === 0 && performance.now() < deadline) {
-    await setImmediate();
-  }
-
+  await happens(() => tab.heard.length > 0);
   expect(tab.heard.join(", ")).toContain(`as ${clientId} at`);
+
+  if (tab.heard[0]?.startsWith(`welcome ${author} as ${clientId} at `) !== true) {
+    throw new Error(`the first line does not welcome ${author} as ${clientId}`);
+  }
 
   return tab;
 }
 
-export async function until(heard: ReadonlyArray<string>, line: string): Promise<void> {
-  const deadline = performance.now() + 2000;
+const longestWaitMs = 5000;
+const uselessWakeMs = 2000;
 
-  while (!heard.includes(line) && performance.now() < deadline) {
+async function happens(
+  isDone: () => boolean | Promise<boolean>,
+  limitMs = longestWaitMs,
+): Promise<boolean> {
+  const deadline = performance.now() + limitMs;
+
+  do {
     await setImmediate();
-  }
 
-  expect(heard.join(", ")).toContain(line);
+    if (await isDone()) {
+      return true;
+    }
+  } while (performance.now() < deadline);
+
+  return false;
 }
 
-/** Long enough for everything that can happen without the clock. */
+/** Waits for what must happen, and fails with its name when it does not. */
+export async function eventually(
+  what: string,
+  isDone: () => boolean | Promise<boolean>,
+  seen = (): string => "nothing happened",
+): Promise<void> {
+  if (!(await happens(isDone))) {
+    expect(seen(), `waited for: ${what}`).toBe(what);
+  }
+}
+
+/** Waits until a value is the wanted one, and fails with the value that is there. */
+export async function becomes<Value>(
+  read: () => Value | Promise<Value>,
+  wanted: Value,
+): Promise<void> {
+  if (!(await happens(async () => isDeepStrictEqual(await read(), wanted)))) {
+    expect(await read(), "waited for this value").toEqual(wanted);
+  }
+}
+
+const wordsHeard = ({ heard }: Tab): string => `only heard: ${heard.join(", ")}`;
+
+/** Waits for any line, or for the end of the connection. The test must check which one it was. */
+export const reacts = (tab: Tab): Promise<void> =>
+  eventually(
+    "a line or the end of the connection",
+    () => tab.heard.length > 0 || tab.connection() === "closed",
+  );
+
+function newPlan({ clock }: World): () => boolean {
+  const start = performance.now();
+
+  return () =>
+    clock.hasNewWake() ||
+    (clock.sleeping().length > 0 && performance.now() - start > uselessWakeMs);
+}
+
+async function hearsWhile(
+  tab: Tab,
+  line: string,
+  step: () => void,
+  limitMs?: number,
+): Promise<void> {
+  const isOver = await happens(() => {
+    if (tab.heard.includes(line) || tab.connection() === "closed") {
+      return true;
+    }
+
+    step();
+
+    return false;
+  }, limitMs);
+
+  if (!isOver) {
+    expect(tab.heard.join(", "), `waited for: ${line}`).toContain(line);
+    throw new Error(`nobody heard exactly "${line}"`);
+  }
+}
+
+/** Waits for a line, or for the end of the connection. The test must check which one it was. */
+export const hears = (tab: Tab, line: string, limitMs?: number): Promise<void> =>
+  hearsWhile(tab, line, () => {}, limitMs);
+
+/** The same, and lets time pass meanwhile. */
+export function passUntil(world: World, tab: Tab, line: string, limitMs?: number): Promise<void> {
+  let hasPlan = newPlan(world);
+
+  return hearsWhile(
+    tab,
+    line,
+    () => {
+      if (hasPlan()) {
+        world.clock.pass(patience.longestBetweenMs);
+        hasPlan = newPlan(world);
+      }
+    },
+    limitMs,
+  );
+}
+
+export async function until(
+  heard: ReadonlyArray<string>,
+  line: string,
+  limitMs?: number,
+): Promise<void> {
+  const isHeard = await happens(() => heard.includes(line), limitMs);
+
+  expect(heard.join(", ")).toContain(line);
+
+  if (!isHeard) {
+    throw new Error(`nobody heard exactly "${line}"`);
+  }
+}
+
+/**
+ * Waits until the room is through with the last wake, so until it plans a new one. A wake that nobody
+ * needed plans nothing. So after 2 seconds an older plan counts too, but without any plan this fails.
+ */
+export const pauses = (world: World, tab: Tab): Promise<void> =>
+  eventually("a new planned wake", newPlan(world), () => wordsHeard(tab));
+
+/** Goes from one planned wake to the next, until the time is over or the tab hears something new. */
+export async function waits(world: World, tab: Tab, ms: number): Promise<void> {
+  const before = tab.heard.length;
+  const isNew = (): boolean => tab.heard.length > before;
+
+  const wakeEnds = (): Promise<void> => {
+    const hasPlan = newPlan(world);
+
+    return eventually(
+      "a new line or a new planned wake",
+      () => isNew() || hasPlan(),
+      () => wordsHeard(tab),
+    );
+  };
+
+  let left = ms;
+
+  await wakeEnds();
+
+  while (left > 0 && !isNew()) {
+    const step = Math.min(left, ...world.clock.sleeping());
+
+    world.clock.pass(step);
+    left -= step;
+    await wakeEnds();
+  }
+}
+
+/** For the client. A test of the room waits for an event, because a correct room may take more turns. */
 export const settle = async (): Promise<void> => {
   for (let round = 0; round < 20; round += 1) {
     await setImmediate();
