@@ -171,13 +171,18 @@ export function watchOwners(
         entry?.clientId === client && entry.editNumber === number && hex(entry.digest) !== digest,
     );
 
-  function isWaiting({ answered, tries }: Owner, { edit, entries: first }: Arrival): boolean {
+  function isWaiting(
+    server: string,
+    { answered, tries }: Owner,
+    { edit, entries: first }: Arrival,
+  ): boolean {
     const last = edit && tries.findLast((open) => holds(open, edit));
 
     return (
       edit !== undefined &&
       !answered.has(edit.digest) &&
       placeOf(edit) === undefined &&
+      !isReused(server, edit) &&
       (last === undefined ||
         !isFailed(last) ||
         (last.isTooLarge && last.batch.entries.length > 1)) &&
@@ -185,15 +190,25 @@ export function watchOwners(
     );
   }
 
-  function lieAboutCanvas(owner: Owner, arrival: Arrival, edit: Edit, reason: string) {
+  function lieAboutCanvas(
+    server: string,
+    owner: Owner,
+    arrival: Arrival,
+    edit: Edit,
+    reason: string,
+  ) {
     const came = [...owner.arrivals.values()];
     const earlier = came.slice(0, came.indexOf(arrival));
 
     const waiting = earlier
-      .filter((each) => isWaiting(owner, each))
+      .filter((each) => isWaiting(server, owner, each))
       .flatMap((each) => each.edit ?? []);
 
-    const places = earlier.map((each) => (each.edit && placeOf(each.edit)) ?? 0);
+    const places = earlier.map(({ edit: each }) =>
+      each !== undefined && owner.tries.some((open) => holds(open, each))
+        ? (placeOf(each) ?? 0)
+        : 0,
+    );
 
     const isRight = canvases.slice(Math.max(arrival.entries, ...places)).some((each) => {
       const now = waiting.reduce((before, next) => {
@@ -227,7 +242,7 @@ export function watchOwners(
     }
 
     if (canvasReasons.has(reason)) {
-      return lieAboutCanvas(owner, arrival, edit, reason);
+      return lieAboutCanvas(server, owner, arrival, edit, reason);
     }
 
     switch (reason) {
