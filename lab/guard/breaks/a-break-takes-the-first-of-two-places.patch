@@ -2,8 +2,8 @@ Break: A break moves to the first of two places that look the same
 Promise: a-break-keeps-its-place
 Rule: #29
 Test: lab/guard/test/fit.test.ts > a second place that is new is not taken either
-Expected: x
-Got: y
+Expected: assertion 1, more than one place in code.ts looks like its own
+Got: moved
 
 diff --git a/lab/guard/fit.ts b/lab/guard/fit.ts
 index c8852f4..302fccd 100644
