@@ -489,7 +489,7 @@ test("a merge of main that also edits a guarded file needs a new review", async 
 test("a commit after the review that changes only another file keeps the review", async () => {
   const seen = await commit({ "docs/rules.md": "- R1. One\n" });
 
-  await commit({ "README.md": "Hello you\n", "packages/core/src/core.ts": "export {};\n" });
+  await commit({ "README.md": "Hello you\n", "lab/server.ts": "export {};\n" });
   link(seen);
   expect(await check()).toMatchObject(keptReview);
 });
@@ -514,6 +514,115 @@ test("a review of a commit that is no longer in the branch does not count", asyn
   expect(await check()).toMatchObject({
     code: 1,
     output: expect.stringContaining("After a rebase, ask for a new review"),
+  });
+});
+
+const reportOf = (old: string, now: string, answer = "Not worse"): string =>
+  `**${answer}.** Each step.\n\n- **old:** ${old}, core.wasm c0de\n- **new:** ${now}, core.wasm c0de\n`;
+
+const room = "packages/room/src/room.ts";
+
+async function checkTimed(line: string): Promise<{ code: number; output: string }> {
+  describePull(`Faster\n\n${line}\n\n${claude}`);
+
+  return check();
+}
+
+test("a change that can cost time needs a report or a reason", async () => {
+  const main = git("rev-parse", "main");
+  const seen = await commit({ [room]: "one\n" });
+
+  expect(await checkTimed("It is not slower")).toMatchObject({
+    code: 1,
+    output: expect.stringContaining(
+      `"${room}"\n\nCompare the two builds on a quiet machine: node lab/bench/time/main.ts ${main}\n`,
+    ),
+  });
+  expect(await checkTimed("Not timed, because it only renames a type")).toMatchObject({ code: 0 });
+  expect(await checkTimed("Not timed, because ...")).toMatchObject({ code: 1 });
+  expect(await checkTimed(`Timed: ${page}`)).toMatchObject({ code: 1 });
+  comment(reportOf(main, seen, "Worse"));
+
+  const answer = `**Worse.** Timed ${seen} against ${main}: ${page}\n`;
+
+  expect(await checkTimed(`Timed: ${page}`)).toMatchObject({
+    code: 0,
+    output: expect.stringContaining(answer),
+  });
+  expect(await readFile(summary, "utf8")).toMatch(new RegExp(`${RegExp.escape(answer)}$`, "u"));
+  expect(await checkTimed(`Timed: ${page}\nTimed: ${laterPage}`)).toMatchObject({ code: 1 });
+  expect(await checkTimed(`Not timed, because I am late\nTimed: ${page}`)).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("It needs exactly one of the two"),
+  });
+  comment(reportOf(main, seen), { author_association: "NONE" });
+  expect(await checkTimed(`Timed: ${page}`)).toMatchObject({ code: 1 });
+
+  for (const [old, now, problem] of [
+    [seen, main, "is no commit of this pull request"],
+    ["1".repeat(40), seen, "nobody has its old build"],
+  ] as const) {
+    comment(reportOf(old, now));
+    expect(await checkTimed(`Timed: ${page}`)).toMatchObject({
+      code: 1,
+      output: expect.stringContaining(problem),
+    });
+  }
+});
+
+test("the old build has the measured files of the place where the branch left main", async () => {
+  const slow = git("rev-parse", "main");
+
+  await changeMain({ [room]: "faster\n" });
+
+  const fast = git("rev-parse", "main");
+
+  await changeMain({ "README.md": "Hello you\n" });
+  git("merge", "main");
+
+  const seen = await commit({ [room]: "slower again\n" });
+
+  comment(reportOf(slow, seen));
+  expect(await checkTimed(`Timed: ${page}`)).toMatchObject({
+    code: 1,
+    output: expect.stringContaining(`where the timed commit left main: ["${room}"]`),
+  });
+  comment(reportOf(fast, seen));
+  expect(await checkTimed(`Timed: ${page}`)).toMatchObject({ code: 0 });
+});
+
+test("a report counts until a file changes that can cost time", async () => {
+  const main = git("rev-parse", "main");
+  const seen = await commit({ [room]: "one\n" });
+
+  comment(reportOf(main, seen));
+  await commit({ "README.md": "Hello you\n", "packages/room/test/room.test.ts": "one\n" });
+  await changeMain({ "packages/client/src/client.ts": "new on main\n" });
+  git("merge", "--no-edit", "main");
+  expect(await checkTimed(`Timed: ${page}`)).toMatchObject({ code: 0 });
+  await commit({ [room]: "two\n" });
+  expect(await checkTimed(`Timed: ${page}`)).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("and these files changed after that"),
+  });
+});
+
+const budget = (syncs: number) => ({
+  "lab/bench/budget.json": JSON.stringify({
+    workloads: { edit: { "move a card": { why: "new", counts: { syncs } } } },
+  }),
+});
+
+test("a number of the budget costs time only when it gets larger", async () => {
+  await changeMain(budget(3));
+  git("merge", "main");
+
+  comment(say(await commit(budget(2))));
+  expect(await checkTimed(`Review: ${page}`)).toMatchObject({ code: 0 });
+  comment(say(await commit(budget(4))));
+  expect(await checkTimed(`Review: ${page}`)).toMatchObject({
+    code: 1,
+    output: expect.stringContaining('"lab/bench/budget.json"\n\nCompare the two builds'),
   });
 });
 

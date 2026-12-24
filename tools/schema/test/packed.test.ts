@@ -30,6 +30,7 @@ const packages = [
       "gen/v1.ts",
       "limits.proto",
       "package.json",
+      "ts/budget.ts",
       "ts/inflate.ts",
       "ts/open-v1.ts",
       "ts/wire.ts",

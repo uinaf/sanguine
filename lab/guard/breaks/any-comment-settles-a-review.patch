@@ -8,7 +8,7 @@ Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at 18b
 diff --git a/tools/review-policy.ts b/tools/review-policy.ts
 --- a/tools/review-policy.ts
 +++ b/tools/review-policy.ts
-@@ -122,7 +122,7 @@ export function readLinks(text: string, repository: string, pull: number): Array
+@@ -136,7 +136,7 @@ export const isInsider = ({ association }: Post): boolean => insiders.has(associ
  export function isAnswer({ association, text }: Post, review: string): boolean {
    return (
      insiders.has(association) &&

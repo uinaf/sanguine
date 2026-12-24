@@ -1,0 +1,18 @@
+Break: Nobody asks for a timed run of the code in packages/
+Promise: nothing-gets-slower-unseen
+Rule: #28
+Test: tools/test/timed.test.ts > packages/client/src/client.ts can cost time
+Expected: assertion 1, [ "packages/client/src/client.ts", ]
+Got: []
+
+diff --git a/tools/timed-policy.ts b/tools/timed-policy.ts
+--- a/tools/timed-policy.ts
++++ b/tools/timed-policy.ts
+@@ -4,7 +4,6 @@ import { readVisible } from "./review-policy.ts";
+ 
+ const costly = [
+   /^blood\/(?:core|schema|wasm)\/.*\.blood$/u,
+-  /^packages\/[^/]+\/(?!test\/|README\.md$|tsconfig\.json$|vite\.config\.ts$)/u,
+   /^proto\/(?:(?:gen|ts)\/.*\.ts|package\.json)$/u,
+   /^tools\/(?:blood|build|built)\.ts$/u,
+ ];
