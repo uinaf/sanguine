@@ -348,6 +348,7 @@ test("hostile text is only data, and changes no verdict but its own", async () =
   const quoted = losses.map(
     (loss) => `${loss}, because "$(touch ${marker})" and \`touch ${marker}\``,
   );
+
   const long = `${"because no-order, ".repeat(60_000)}\n`;
 
   await loseBreaks();
