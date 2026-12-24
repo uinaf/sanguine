@@ -28,11 +28,11 @@ Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 
 Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
 
-| File | Compares |
-| --- | --- |
-| [`books.ts`](src/books.ts) | the log with what the people asked for |
-| [`owners.ts`](src/owners.ts) | what a server stores and says with its claim, the log and the answers of the journal |
-| [`talks.ts`](src/talks.ts) | what a client says with its device and with what it was told |
+| File                         | Compares                                                                                  |
+| ---------------------------- | ----------------------------------------------------------------------------------------- |
+| [`books.ts`](src/books.ts)   | the log with what the people asked for                                                    |
+| [`owners.ts`](src/owners.ts) | what a server stores and says with its claim, the log and the answers of the journal      |
+| [`talks.ts`](src/talks.ts)   | what a client says with its device and with what it was told                              |
 | [`people.ts`](src/people.ts) | the device, the list and the picture of a page with the log and the choices of the person |
 
 [`test/judge.test.ts`](test/judge.test.ts) plays each finding once, without the product.
@@ -73,7 +73,8 @@ These are limits of the method. Another check must cover them.
 These promises have another check:
 
 - `messages-are-checked` and `bad-log-is-refused`: the tests of the messages and of the core, with wrong and damaged bytes.
-- `removed-means-out`, a canvas that opens read-only (R4), an early claim (O5) and a sender that is blocked for a minute (R3): not built yet. Each needs its stories here when it is.
+- `removed-means-out`: the tests of the lab server, which refuse a page of another site. The rest of it is not built yet.
+- A canvas that opens read-only (R4), an early claim (O5), a sender that is blocked for a minute (R3) and each promise that only has `planned` breaks in [`promises.ts`](../guard/promises.ts) are not built yet. Each needs its stories here when it is.
 
 ## Known failures
 
