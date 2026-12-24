@@ -55,10 +55,65 @@ After each step, every tab must show the canvas that [`canvas.ts`](canvas.ts) wo
 
 Not counted, because the numbers differ from run to run or from machine to machine: time, processor work, and the memory and allocations of JavaScript. The bench does not count the page either, only its client.
 
+## Time two builds against each other
+
+Counts cannot see slow code or a leak in JavaScript. This runs the same workloads on two builds and compares time, processor work and memory. It takes 10 minutes, and it does not run on shared CI, because there it would measure the runner.
+
+```sh
+node lab/bench/time/main.ts main                                          # main against HEAD
+node lab/bench/time/main.ts HEAD HEAD                                     # must say "not worse"
+node lab/bench/time/main.ts HEAD HEAD --plant lab/bench/plants/slow-core.patch
+```
+
+It takes committed code only. Run it on a quiet Linux machine with 4 cores, with nothing else beside it. A Crabbox lease is quiet enough. Put the printed report into the pull request. It names the machine by its kind.
+
+### How it measures
+
+1. It builds each revision in a new folder, with its own install and without a cache. Both use the bench of this checkout, so only the product differs. The report has the SHA-256 of both `core.wasm` files.
+2. Each round runs one workload in a new process. A round with a wrong canvas has no numbers, and a wrong canvas in the new build ends the run with 20.
+3. The builds take turns in 10 blocks: old, new, new, old, and then new, old, old, new. So a machine that gets slower and slower favours neither.
+
+### How it decides
+
+Each step and each whole workload is judged by the median of its blocks. "Worse" needs both:
+
+- The new build loses at least 8 of the 10 blocks.
+- The median is worse by the margin: 10% for time and processor work, 5% for peak memory, 0.5% for kept memory. If five standard errors of the median are more than that, they are the margin.
+
+"Sees from" is the smallest slowdown that a run with this noise finds in about 19 of 20 cases: the margin and two more standard errors. The lowest and the highest block count as their neighbours in the standard error, so one hiccup of the machine does not spoil a run.
+
+| Exit code | Meaning                                                                                                     |
+| --------- | ----------------------------------------------------------------------------------------------------------- |
+| 0         | Not worse                                                                                                   |
+| 20        | Worse, or a wrong canvas. The report names each step                                                        |
+| 2         | It could not run, or the machine is too restless: a whole workload could not show a slowdown of 25% or less |
+
+### What it does not see
+
+- A slowdown below "Sees from". Steps under 30 ms show only larger ones, often from 15% to 30%.
+- A leak below 0.5% of the kept memory, about 170 KiB in the server. Kept memory is what is left after a forced garbage collection.
+- The page, a real network and a slow disk. Simulated time does not count, so a longer pause is not a slowdown.
+- A change of the bench itself, because both builds use the same one. A revision from before the bench cannot run.
+
+### When a change needs a run
+
+Link a run of `main` against the change before it merges, when it touches one of these:
+
+| Change                                                            | Why the counts are not enough                    |
+| ----------------------------------------------------------------- | ------------------------------------------------ |
+| Code in `blood/core`, `blood/schema` or `blood/wasm`              | The same allocations can take longer             |
+| `packages/`, except tests, and the generated codec in `proto/gen` | Nothing counts the work and memory of JavaScript |
+| The version of Node, Blood or `ws`                                | They run every step                              |
+| Any change that makes a number in `budget.json` larger            | The run says what the extra work costs           |
+
+Docs, tests, tools and the page need none.
+
 ## Use the workloads for something else
 
 [`play`](play.ts) runs one workload and hands each step to a function that measures it. It checks the canvas for every caller.
 
 ## Breaks
 
-[The guard](../guard/README.md) plants eight deliberate mistakes that the bench must catch. They are under `work-is-counted` in [`promises.ts`](../guard/promises.ts). When you accept a new number that such a break names, take the new values that the guard prints.
+[The guard](../guard/README.md) plants eight deliberate mistakes that the counts must catch. They are under `work-is-counted` in [`promises.ts`](../guard/promises.ts). When you accept a new number that such a break names, take the new values that the guard prints.
+
+[`plants`](plants) has two more, a slow core and a room that leaks. Only the timed comparison can see them, so no check in CI plants them. A test checks that they still fit the code.

@@ -23,8 +23,11 @@ export function machineKind(): string {
   return `${platform()} ${arch()}, ${all.length} × ${all[0]?.model.trim() ?? "unknown"}, ${memory} GiB, Node ${process.versions.node}`;
 }
 
-const signed = (part: number, digits = 1): string =>
-  `${part < 0 ? "−" : "+"}${Math.abs(part * 100).toFixed(digits)}%`;
+function signed(part: number): string {
+  const size = Math.abs(part * 100).toFixed(1);
+
+  return size === "0.0" ? "0.0%" : `${part < 0 ? "−" : "+"}${size}%`;
+}
 
 const amount = (reading: Name, value: number): string =>
   reading.endsWith("Ms") ? `${value.toFixed(1)} ms` : `${(value / kibPerMib).toFixed(1)} MiB`;
@@ -37,7 +40,7 @@ const row = (one: Compared): string =>
     one.verdict === "same" ? signed(one.change) : `**${signed(one.change)}, ${one.verdict}**`,
     `${signed(one.lowest)} to ${signed(one.highest)}`,
     `${one.lost} of ${one.blocks}`,
-    signed(one.visible, 0),
+    signed(one.visible),
     "",
   ]
     .join(" | ")
@@ -61,7 +64,7 @@ export function verdictOf(judged: Judged): string {
       "No verdict: this machine is too restless. It could only see",
       ...judged.restless.map(
         ({ workload, reading, visible }) =>
-          `- a slowdown from ${signed(visible, 0)} in "${workload}", ${titles[reading]}`,
+          `- a slowdown from ${signed(visible)} in "${workload}", ${titles[reading]}`,
       ),
     ].join("\n");
   }

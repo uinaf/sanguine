@@ -6,15 +6,15 @@ export const wholeWorkload = "the whole workload";
 const standardErrors = 5;
 const errorsToSeeIt = 2;
 const share = 0.8;
-const mostRestless = 0.2;
+const mostRestless = 0.25;
 
 const margins: Record<Name, number> = {
   timeMs: 0.1,
   cpuMs: 0.1,
   serverPeakKiB: 0.05,
   tabsPeakKiB: 0.05,
-  serverKeptKiB: 0.01,
-  tabsKeptKiB: 0.01,
+  serverKeptKiB: 0.005,
+  tabsKeptKiB: 0.005,
 };
 
 const added: ReadonlyArray<Name> = ["timeMs", "cpuMs"];
@@ -43,7 +43,7 @@ export type Compared = {
   highest: number;
   lost: number;
   blocks: number;
-  /** The smallest slowdown that this run finds almost always. */
+  /** The smallest slowdown that a run like this one finds in about 19 of 20 cases. */
   visible: number;
   verdict: "same" | "worse" | "better";
 };
@@ -61,11 +61,17 @@ export function median(values: ReadonlyArray<number>): number {
   );
 }
 
-function errorOfMedian(values: ReadonlyArray<number>): number {
-  const middle = median(values);
-  const squares = values.reduce((sum, value) => sum + (value - middle) ** 2, 0);
+const forTheMedian = 1.2533;
+const forTheMovedEnds = 0.8;
 
-  return 1.2533 * Math.sqrt(squares / (values.length - 1) / values.length);
+function errorOfMedian(values: ReadonlyArray<number>): number {
+  const sorted = values.toSorted((one, other) => one - other);
+  const [lowest = 0, highest = 0] = [sorted[1], sorted.at(-2)];
+  const kept = sorted.map((value) => Math.min(highest, Math.max(lowest, value)));
+  const mean = kept.reduce((sum, value) => sum + value, 0) / kept.length;
+  const squares = kept.reduce((sum, value) => sum + (value - mean) ** 2, 0);
+
+  return (forTheMedian / forTheMovedEnds) * Math.sqrt(squares / (kept.length - 1) / kept.length);
 }
 
 const toChange = (log: number): number => Math.exp(log) - 1;

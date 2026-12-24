@@ -102,8 +102,8 @@ test("a step that takes 30% less is better, and that is no failure", () => {
   ]);
 });
 
-test("a build that keeps 2% more memory is worse", () => {
-  expect(notSame(judge(measure({ change: { serverKeptKiB: 1.02 } })).compared)).toEqual([
+test("a build that keeps 1% more memory is worse", () => {
+  expect(notSame(judge(measure({ change: { serverKeptKiB: 1.01 } })).compared)).toEqual([
     "move a card: serverKeptKiB worse",
   ]);
 });
@@ -115,13 +115,26 @@ test("a machine that gets slower all the time favours nobody", () => {
   expect(Math.abs(compared[0]?.change ?? 1)).toBeLessThan(0.001);
 });
 
+test("one hiccup of the machine does not spoil a run", () => {
+  const measured = measure({});
+  const [reading] = Object.values(measured.get("edit")?.[4]?.old[0] ?? {});
+
+  Object.assign(reading ?? {}, { timeMs: 10 * usual.timeMs });
+
+  const { tag, compared } = judge(measured);
+
+  expect(tag).toBe("same");
+  expect(compared[0]?.lowest).toBeLessThan(-0.5);
+  expect(compared[0]?.visible).toBeLessThan(0.2);
+});
+
 test("a restless machine gives no verdict, also when the new build is slower", () => {
   for (const change of [{}, { timeMs: 1.3 }]) {
     const judged = judge(measure({ noise: 0.6, change }));
 
     expect(judged.tag).toBe("restless");
     expect(judged.compared.find(({ step }) => step === wholeWorkload)?.visible).toBeGreaterThan(
-      0.2,
+      0.25,
     );
   }
 });
