@@ -35,6 +35,7 @@ export default defineConfig({
     },
   },
   test: {
+    ...(process.env["GUARD_REPORT"] === undefined ? null : { runner: "./lab/guard/runner.ts" }),
     include: ["**/*.test.ts"],
     exclude: ignoredByGit,
     passWithNoTests: false,

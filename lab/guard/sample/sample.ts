@@ -19,3 +19,9 @@ export async function multiplyLater(left: number, right: number): Promise<number
 export function askAnotherProgram(): string {
   return execFileSync(process.execPath, ["--print", "2 * 3"], { encoding: "utf8" }).trim();
 }
+
+export function rounds(): number {
+  return 1;
+}
+
+export function cleanUp(): void {}

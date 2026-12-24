@@ -11,7 +11,7 @@ import {
   rm,
   symlink,
 } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 
 import { CouldNotRun } from "../../tools/exit.ts";
 import { cacheFolder } from "../../tools/toolchain.ts";
@@ -52,9 +52,13 @@ export async function stampOf(folders: Array<string>): Promise<Map<string, strin
 
   for (const folder of folders) {
     for (const path of ["", ...(await readdir(folder, { recursive: true }))]) {
-      const { mode, size, mtimeMs, ino } = await lstat(join(folder, path));
+      const { mode, size, mtimeNs, ctimeNs, ino } = await lstat(join(folder, path), {
+        bigint: true,
+      });
 
-      stamp.set(join(folder, path), [mode, size, mtimeMs, ino].join(" "));
+      const changed = basename(path) === "backing.pack" ? mtimeNs : ctimeNs;
+
+      stamp.set(join(folder, path), [mode, size, mtimeNs, changed, ino].join(" "));
     }
   }
 

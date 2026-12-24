@@ -3,9 +3,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { bigint, function_ as callable, parse } from "valibot";
-import { expect, test } from "vite-plus/test";
+import { beforeEach, describe, expect, test } from "vite-plus/test";
 
-import { askAnotherProgram, multiply, multiplyLater } from "../sample/sample.ts";
+import { askAnotherProgram, multiply, multiplyAgain, multiplyLater } from "../sample/sample.ts";
 
 const mark = join(import.meta.dirname, "../../../.cache/guard-mark");
 let runs = 0;
@@ -48,4 +48,30 @@ test("the sample answers in time", async () => {
 
 test("the sample asks another program", () => {
   expect(askAnotherProgram()).toBe("6");
+});
+
+test("the sample multiplies in two rows", () => {
+  expect([
+    { row: "first", product: multiply(2, 3) },
+    { row: "second", product: multiplyAgain(2, 3) },
+  ]).toEqual([
+    { row: "first", product: 6 },
+    { row: "second", product: 6 },
+  ]);
+});
+
+test("the sample multiplies in a loop", () => {
+  for (const product of [multiply(2, 3), multiplyAgain(2, 3)]) {
+    expect(product).toBe(6);
+  }
+});
+
+describe("after a hook", () => {
+  beforeEach(() => {
+    expect(multiply(2, 3)).toBe(6);
+  });
+
+  test("nothing is left to check", () => {
+    expect(multiplyAgain(2, 3)).toBe(6);
+  });
 });

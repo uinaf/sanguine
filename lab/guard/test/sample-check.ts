@@ -1,18 +1,23 @@
-import { exit, runMain } from "../../../tools/exit.ts";
+import { runMain } from "../../../tools/exit.ts";
 import { reportResult } from "../result.ts";
-import { multiply } from "../sample/sample.ts";
+import { cleanUp, multiply, rounds } from "../sample/sample.ts";
+
+const promise = "the-sample-works";
 
 await runMain(async () => {
-  const promise = "the-sample-works";
-  const got = multiply(2, 3);
+  let code = 0;
 
-  if (got === 6) {
-    await reportResult({ passed: true, promise });
+  for (let round = 0; round < rounds(); round += 1) {
+    const got = multiply(2, 3);
 
-    return exit.ok;
+    code = await reportResult(
+      got === 6
+        ? { passed: true, promise }
+        : { passed: false, promise, expected: "6", got: String(got) },
+    );
   }
 
-  await reportResult({ passed: false, promise, expected: "6", got: String(got) });
-
-  return exit.failed;
+  return code;
 });
+
+cleanUp();

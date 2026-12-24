@@ -2,7 +2,7 @@ Break: The sample throws an error with the text of the assertion
 Promise: the-sample-works
 Rule: #29
 Test: lab/guard/test/sample.test.ts > the sample multiplies two numbers in TypeScript
-Expected: 6
+Expected: assertion 1, 6
 Got: 5
 Expect: another reason
 

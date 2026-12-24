@@ -3,8 +3,8 @@ import { join, relative } from "node:path";
 
 import {
   array,
-  type GenericSchema,
   type InferOutput,
+  number,
   object,
   optional,
   parse,
@@ -30,7 +30,15 @@ const Failure = object({
 const Report = object({
   reason: picklist(["passed", "failed", "interrupted"]),
   beside: array(string()),
-  tests: array(object({ file: string(), name: string(), state: string(), errors: array(Failure) })),
+  tests: array(
+    object({
+      file: string(),
+      name: string(),
+      state: string(),
+      meta: object({ failedAssertion: optional(number()) }),
+      errors: array(Failure),
+    }),
+  ),
 });
 
 export type Check =
@@ -39,7 +47,7 @@ export type Check =
 
 export type Outcome =
   | { tag: "passed" }
-  | { tag: "refuted"; values: Values }
+  | { tag: "refuted"; values: Values; from: string }
   | { tag: "broke"; why: string }
   | { tag: "too slow"; why: string };
 
@@ -52,7 +60,11 @@ function broke(why: string): Outcome {
   return { tag: "broke", why };
 }
 
-function readFailure(root: string, errors: Array<InferOutput<typeof Failure>>): Outcome {
+function readFailure(
+  root: string,
+  errors: Array<InferOutput<typeof Failure>>,
+  assertion: number | undefined,
+): Outcome {
   const [error] = errors;
 
   if (error === undefined || errors.length > 1) {
@@ -67,8 +79,14 @@ function readFailure(root: string, errors: Array<InferOutput<typeof Failure>>): 
     return broke(`no assertion failed, but the code threw ${name}: ${message}`);
   }
 
-  if (thrownIn === undefined || !isCheck.test(relative(root, thrownIn))) {
-    return broke(`the assertion comes from ${thrownIn ?? "nowhere"}, which is not a check`);
+  if (thrownIn === undefined) {
+    return broke(`nobody knows where the assertion failed: ${message}`);
+  }
+
+  if (assertion === undefined) {
+    return broke(
+      `the test itself did not fail, but something around it, such as a hook: ${message}`,
+    );
   }
 
   if (expected === undefined || actual === undefined) {
@@ -79,12 +97,15 @@ function readFailure(root: string, errors: Array<InferOutput<typeof Failure>>): 
     return broke(`the test runner left out a part of the value. Compare a smaller one: ${message}`);
   }
 
+  const { expected: wanted, got } =
+    expected === actual && message.includes(" not ")
+      ? { expected: `not ${expected}`, got: actual }
+      : onlyDifferent(expected, actual);
+
   return {
     tag: "refuted",
-    values:
-      expected === actual && message.includes(" not ")
-        ? { expected: `not ${expected}`, got: actual }
-        : onlyDifferent(expected, actual),
+    values: { expected: `assertion ${assertion}, ${wanted}`, got },
+    from: relative(root, thrownIn),
   };
 }
 
@@ -109,7 +130,7 @@ function readTest(
   }
 
   if (test.state === "failed" && reason === "failed") {
-    return readFailure(root, test.errors);
+    return readFailure(root, test.errors, test.meta.failedAssertion);
   }
 
   return test.state === "passed" && reason === "passed" && finished.code === exit.ok
@@ -118,30 +139,30 @@ function readTest(
 }
 
 function readScript(
-  promise: string,
+  { file, promise }: { file: string; promise: string },
   { code, output }: Finished,
-  result: InferOutput<typeof Result>,
+  written: string,
 ): Outcome {
+  const lines = written.split("\n").filter((line) => line !== "");
+  const [line] = lines;
+
+  if (line === undefined || lines.length > 1) {
+    return broke(`the script gave ${lines.length} results, and it must give one: ${output}`);
+  }
+
+  const result = parse(Result, JSON.parse(line));
+
   if (result.promise !== promise) {
     return broke(`the script gave a result for the promise "${result.promise}"`);
   }
 
-  if (code !== (result.passed ? exit.ok : exit.failed)) {
+  if (code !== (result.passed ? exit.ok : exit.promiseBroken)) {
     return broke(`the script ended with ${code}, which does not fit its result: ${output}`);
   }
 
   return result.passed
     ? { tag: "passed" }
-    : { tag: "refuted", values: onlyDifferent(result.expected, result.got) };
-}
-
-async function readReport<Schema extends GenericSchema>(
-  file: string,
-  schema: Schema,
-): Promise<InferOutput<Schema> | undefined> {
-  const written = await readFile(file, "utf8").catch(() => undefined);
-
-  return written === undefined ? undefined : parse(schema, JSON.parse(written));
+    : { tag: "refuted", values: onlyDifferent(result.expected, result.got), from: file };
 }
 
 export async function runCheck(
@@ -179,19 +200,15 @@ export async function runCheck(
       return { tag: "too slow", why: `the check ran longer than ${limitMs / 1000} s` };
     }
 
-    if (check.tag === "script") {
-      const result = await readReport(file, Result);
+    const written = await readFile(file, "utf8").catch(() => "");
 
-      return result === undefined
-        ? broke(`the script gave no result: ${finished.output}`)
-        : readScript(check.promise, finished, result);
+    if (check.tag === "script") {
+      return readScript(check, finished, written);
     }
 
-    const report = await readReport(file, Report);
-
-    return report === undefined
+    return written === ""
       ? broke(`the tests gave no report: ${finished.output}`)
-      : readTest(root, check, finished, report);
+      : readTest(root, check, finished, parse(Report, JSON.parse(written)));
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

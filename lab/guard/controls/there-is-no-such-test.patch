@@ -2,7 +2,7 @@ Break: The test that must catch it has another name
 Promise: the-sample-works
 Rule: #29
 Test: lab/guard/test/sample.test.ts > the sample adds three numbers
-Expected: 5n
+Expected: assertion 1, 5n
 Got: -1n
 Expect: could not run
 
