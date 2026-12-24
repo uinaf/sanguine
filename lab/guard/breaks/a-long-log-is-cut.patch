@@ -2,8 +2,8 @@ Break: The log is read up to 1,000 entries
 Promise: saved-stays-saved
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > a long log is read whole, from any position
-Expected: assertion 1, 10001 entries, the last is 10001: 16,39
-Got: 1 entries, the last is Error: the log of "canvas" has a gap after position 0
+Expected: assertion 41, 10001 entries, wrong: none
+Got: 1 entries, wrong: Error: the log of "canvas" has a gap after position 0
 
 diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
