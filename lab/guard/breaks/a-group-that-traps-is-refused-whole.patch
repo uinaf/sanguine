@@ -2,17 +2,16 @@ Break: Every edit of a group that trapped is refused
 Promise: every-edit-ends
 Rule: R3
 Test: packages/room/test/room.test.ts > edits that trapped together are decided one at a time
-Expected: assertion 4, A3 saved
-Got: welcome ann as A at 1, A2 refused trapped, A3 refused trapped
+Message: x
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -32,7 +32,7 @@ export function blame(
+@@ -25,7 +25,7 @@ export function blame({ alone, taken }: Traps, edits: ReadonlyArray<Edit>): void
  
    if (edits.length > 1) {
      for (const edit of edits) {
 -      alone.add(nameOf(edit));
-+      refused.add(nameOf(edit));
++      taken.set(numberOf(edit), edit.digest.join());
      }
-   } else if (only !== undefined && !isStored(log, only)) {
-     refused.add(nameOf(only));
+   } else if (only !== undefined) {
+     taken.set(numberOf(only), only.digest.join());
