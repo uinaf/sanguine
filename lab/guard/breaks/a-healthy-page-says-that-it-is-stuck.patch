@@ -1,0 +1,20 @@
+Break: A page says that it gets no core while it has one
+Promise: same-canvas
+Rule: E9
+Script: lab/sim/main.ts --promise same-canvas --replay sim1_PY2xDoNADEP_xXOGK2N-pWIIdx6QQFRJ2gXx7-gOqZv1_CyfCLJBX4Jq2w5N_1KQtgR0EgT9R48hbBb5Dx1NpRRBJD8BfZ9oBxRsa0JgXR192jJW63NjNaGoTkuiv3rn13zd
+Expected: a page says that it gets no core after five failures in a row, and never before
+Got: wrong about its core: Ann's page says that it gets no core, and a new one failed 0 times in a row
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 43b2035..aef4aa8 100644
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -755,7 +755,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   return {
+     picture: () => ({
+       connection: connectionState(),
+-      isStuck: failedCores >= patience.coreTries,
++      isStuck: true,
+       objects,
+       list: listAll(),
+     }),

@@ -1,0 +1,23 @@
+Break: The device lets go of a sent edit when the next one comes
+Promise: every-edit-ends
+Rule: E5
+Script: lab/sim/main.ts --promise every-edit-ends --replay sim1_dc6xCgIxEATQf5k6RS5i4f6KWOwlWxzkOMmuWhz5d0kMIqLdMjsPZoeKJNDkEDmvICs3cTCeFRQcVMpdivZCZrX30aLgvXdQk6uCzjvSBoLm7QEHNtCpvY3njlYFHToYvOnqhpK02FCT_2TLaxxHAyEWYRO0raXlP_nxm4c_PNRLfQI
+Expected: the device keeps an edit until its answer
+Got: the device lost an edit: edit 1 of Ann is waiting, and the device dropped it before the page heard that it is saved
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 43b2035..c2c2c30 100644
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -225,7 +225,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   }
+ 
+   async function keep(closed?: ClosedRecord): Promise<void> {
+-    await device.keep({ clientId, historyId, nextNumber, edits, unseen }, closed);
++    const last = edits.at(-1);
++    const mine = edits.filter((each) => each === last || each.state !== "sent");
++
++    await device.keep({ clientId, historyId, nextNumber, edits: mine, unseen }, closed);
+     onDevice = { clientId, historyId, nextNumber, edits, unseen };
+     recorded = { edits, unseen, saved };
+   }

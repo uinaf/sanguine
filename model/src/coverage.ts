@@ -1,14 +1,23 @@
 import type { Watcher } from "./compare.ts";
 import { damages } from "./damage.ts";
 import { applyChanges, entrySize, objectSize } from "./document.ts";
-import { decodeEntry, DropReason, Fault, lastNumber, maxSize, RefusalReason } from "./messages.ts";
-import type { CanvasObject, Proposal, StoredChange, Value } from "./messages.ts";
+import {
+  decodeCoreInput,
+  decodeEntry,
+  DropReason,
+  Fault,
+  lastNumber,
+  maxSize,
+  RefusalReason,
+  valueLimit,
+} from "./messages.ts";
+import type { CanvasObject, Change, Proposal, StoredChange, Value } from "./messages.ts";
 import { applyFitting, clientOf, decideEdit } from "./model.ts";
 import type { Copy } from "./model.ts";
 import { badTurns, strangeInputs } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
 import { hasUnknownKind } from "./unknown.ts";
-import { byBytes, same } from "./values.ts";
+import { byBytes, same, textSize } from "./values.ts";
 
 type Name<T> = Exclude<Extract<keyof T, string>, "unspecified">;
 
@@ -31,6 +40,18 @@ const nameIn = <T extends Readonly<Record<string, number>>>(
 
   return found;
 };
+
+const interrupting = [
+  "decide",
+  "preview",
+  "load",
+  "stored",
+  "dropped",
+  "unreadable",
+  "undecodable",
+] as const;
+
+const longCopies = ["confirmed", "decided", "shown"] as const;
 
 const cases = [
   "answer saved",
@@ -57,6 +78,12 @@ const cases = [
   "page of another copy, and more would follow",
   "reading started again, and more would follow",
   "reading of another copy started, and more would follow",
+  "wrong page asked first, and more would follow",
+  "page asked again, and more would follow",
+  ...interrupting.flatMap((input) =>
+    longCopies.map((copy) => `${input} between two pages of ${copy}` as const),
+  ),
+  "page that ends with a deleted id",
   "client on two pages",
   "client above floor 1 on two pages",
 
@@ -77,6 +104,8 @@ const cases = [
   "reused number with a digest that ends the same",
   "same number and digest from two clients",
   "client with more than 256 settled numbers",
+  "client with more than 1,000 settled numbers in front of another",
+  "more than 1,000 objects",
   "20 clients or more",
 
   "unknown kind of change",
@@ -102,8 +131,11 @@ const cases = [
   "set to nothing",
   "set to the same value",
   "set one field twice in an edit",
+  "set a field after the first 64",
   "delete",
   "create and delete in one edit",
+  "create of an id that an earlier group deleted",
+  "create of an id that was loaded as deleted",
   "refused after a good change",
   "refusal of a change wins over the entry size",
   "value flag",
@@ -112,6 +144,8 @@ const cases = [
   "value data",
   "empty text",
   "empty data",
+  "text at the limit",
+  "data at the limit",
   "ids that JavaScript sorts in another order",
 
   "object at the limit",
@@ -136,6 +170,7 @@ const cases = [
 
   "preview",
   "preview after a preview",
+  "preview of more than 1,000 edits",
   "preview with an edit that is already saved",
   "preview with an edit that has no effect",
   "load that ends a preview",
@@ -166,8 +201,10 @@ export class Coverage implements Watcher {
   changes = 0;
   #isPreviewed = false;
   #lastHead = 0;
+  readonly #loadedDeleted = new Set<string>();
 
   startSequence(): void {
+    this.#loadedDeleted.clear();
     this.#isPreviewed = false;
     this.#lastHead = 0;
   }
@@ -211,6 +248,28 @@ export class Coverage implements Watcher {
       "reading of another copy started, and more would follow",
       more && turn === "other_started",
     );
+    this.#saw(
+      "wrong page asked first, and more would follow",
+      more && turn === "after_a_wrong_page",
+    );
+    this.#saw("page asked again, and more would follow", more && turn === "page_again");
+  };
+
+  readonly interrupted: Watcher["interrupted"] = ({ kind, during, bytes }, more) => {
+    const strange = decodeCoreInput(bytes).ok ? "unreadable" : "undecodable";
+    const input = kind === null ? strange : interrupting.find((name) => name === kind.case);
+    const copy = longCopies.find((name) => name === during);
+
+    if (input && copy) {
+      this.#saw(`${input} between two pages of ${copy}`, more);
+    }
+  };
+
+  readonly paged: Watcher["paged"] = ({ deletedIds, clients, more }) => {
+    this.#saw(
+      "page that ends with a deleted id",
+      more && deletedIds.length > 0 && clients.length === 0,
+    );
   };
 
   readonly wentOn: Watcher["wentOn"] = ({ floor }) => {
@@ -218,7 +277,8 @@ export class Coverage implements Watcher {
     this.#saw("client above floor 1 on two pages", floor > 1);
   };
 
-  readonly stepped: Watcher["stepped"] = (op, sent, before, seen) => {
+  readonly stepped: Watcher["stepped"] = (whole, sent, before, seen) => {
+    const op = whole.tag === "interrupt" ? whole.by : whole;
     const { output } = seen;
     this.inputs += 1;
 
@@ -327,6 +387,9 @@ export class Coverage implements Watcher {
         this.#saw("ids that JavaScript sorts in another order", sortsDifferently(decided.objects));
         const isMany = decided.clients.some(({ settled }) => settled.length > 256);
         this.#saw("client with more than 256 settled numbers", isMany);
+        const isInFront = decided.clients.slice(0, -1).some(({ settled }) => settled.length > 1000);
+        this.#saw("client with more than 1,000 settled numbers in front of another", isInFront);
+        this.#saw("more than 1,000 objects", decided.objects.length > 1000);
         this.#sawEdits(copy, proposals, saved > 0);
         break;
       }
@@ -359,6 +422,10 @@ export class Coverage implements Watcher {
         this.#saw("load that ends a preview", this.#isPreviewed);
         this.#saw("empty load that ends a preview", this.#isPreviewed && length === 0);
 
+        for (const id of decided.deletedIds.filter((one) => !copy.document.deleted.has(one))) {
+          this.#loadedDeleted.add(id);
+        }
+
         if (op.tag === "load" && isDamaged) {
           this.#saw(`load damaged: ${op.damage}`);
         } else {
@@ -371,6 +438,7 @@ export class Coverage implements Watcher {
       case "preview":
         this.#saw("preview");
         this.#saw("preview after a preview", this.#isPreviewed);
+        this.#saw("preview of more than 1,000 edits", kind.value.proposals.length > 1000);
         this.#sawPreview(copy, kind.value.proposals);
         break;
       default:
@@ -393,6 +461,16 @@ export class Coverage implements Watcher {
     }
   }
 
+  #sawDeletedAgain({ document }: Copy, changes: ReadonlyArray<Change>): void {
+    for (const { kind } of changes) {
+      if (kind.case === "create" && document.deleted.has(kind.value.objectId)) {
+        const isLoaded = this.#loadedDeleted.has(kind.value.objectId);
+        this.#saw("create of an id that was loaded as deleted", isLoaded);
+        this.#saw("create of an id that an earlier group deleted", !isLoaded);
+      }
+    }
+  }
+
   #sawEdits(start: Copy, proposals: ReadonlyArray<Proposal>, isHeld: boolean): void {
     let copy = start;
     const inGroup = new Map<string, Proposal>();
@@ -407,7 +485,12 @@ export class Coverage implements Watcher {
       const isRaised = clientOf(decided.copy, clientId).floor > floor;
       const key = JSON.stringify([clientId, number]);
       const twin = inGroup.get(key);
-      const isRefused = decided.answer.outcome.case === "refused";
+      const { outcome } = decided.answer;
+      const isRefused = outcome.case === "refused";
+
+      if (isRefused && outcome.value.reason === RefusalReason.objectDeleted) {
+        this.#sawDeletedAgain(start, edit.changes);
+      }
 
       this.changes += edit.changes.length;
       this.#saw("refusal held back with an entry", isHeld && isRefused);
@@ -452,6 +535,19 @@ export class Coverage implements Watcher {
     const { outcome } = decided.answer;
 
     if (decided.entry) {
+      for (const { kind } of decided.entry.changes) {
+        if (kind.case === "fieldSet") {
+          const { objectId, field } = kind.value;
+          const { fields } = copy.document.objects.get(objectId) ?? {};
+          const isBefore = (name: string): boolean => byBytes(name, field.name) < 0;
+
+          const isLate =
+            fields?.has(field.name) && [...fields.keys()].filter(isBefore).length >= 64;
+
+          this.#saw("set a field after the first 64", isLate);
+        }
+      }
+
       return this.#sawEntry(decided.entry.changes);
     }
 
@@ -550,6 +646,8 @@ export class Coverage implements Watcher {
     this.#saw(`value ${kind.case}`);
     this.#saw("empty text", kind.case === "text" && kind.value === "");
     this.#saw("empty data", kind.case === "data" && kind.value.length === 0);
+    this.#saw("text at the limit", kind.case === "text" && textSize(kind.value) === valueLimit);
+    this.#saw("data at the limit", kind.case === "data" && kind.value.length === valueLimit);
   }
 }
 

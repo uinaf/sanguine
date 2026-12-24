@@ -4,6 +4,7 @@ import { Coverage } from "./coverage.ts";
 import { exactSignatureOf } from "./failure.ts";
 import type { Failure } from "./failure.ts";
 import { fixedCases } from "./fixed.ts";
+import { wideCases } from "./fixed-wide.ts";
 import { generate } from "./generate.ts";
 import { lastSeed } from "./random.ts";
 import { checkInvariants } from "./invariants.ts";
@@ -17,11 +18,13 @@ export interface Plan {
   readonly steps: number;
   /** Also runs the fixed cases, which are large. */
   readonly fixed: boolean;
+  /** Also runs the cases that take minutes. It only compares them, and does not make them shorter. */
+  readonly wide?: boolean;
 }
 
 export type Source =
   | { readonly tag: "seed"; readonly seed: number }
-  | { readonly tag: "fixed"; readonly name: string };
+  | { readonly tag: "fixed" | "wide"; readonly name: string };
 
 /** The shortest sequence that still gives the first failure, with the same values. */
 export interface Found extends Shrunk {
@@ -54,7 +57,7 @@ export interface Result {
   readonly found: Found | null;
 }
 
-export const check = (open: OpenCore, { seed, sequences, steps, fixed }: Plan): Result => {
+export const check = (open: OpenCore, { seed, sequences, steps, fixed, wide }: Plan): Result => {
   const coverage = new Coverage();
 
   if (sequences === 0 && !fixed) {
@@ -72,6 +75,23 @@ export const check = (open: OpenCore, { seed, sequences, steps, fixed }: Plan): 
 
     try {
       const ops = makeOps();
+
+      if (source.tag === "wide") {
+        const first = compare(open, ops, coverage);
+        const upTo = first && ops.slice(0, first.step + 1);
+
+        return (
+          upTo && {
+            by: "model",
+            source,
+            first,
+            ops: upTo,
+            failure: first,
+            trouble: null,
+            shorter: null,
+          }
+        );
+      }
 
       return (
         find("model", source, ops, (some) => compare(open, some), compare(open, ops, coverage)) ??
@@ -92,8 +112,11 @@ export const check = (open: OpenCore, { seed, sequences, steps, fixed }: Plan): 
     passed.seeds += 1;
   }
 
-  for (const [name, ops] of Object.entries(fixed ? fixedCases : {})) {
-    const found = run({ tag: "fixed", name }, () => ops);
+  for (const [name, ops] of Object.entries({
+    ...(fixed && fixedCases),
+    ...(wide && wideCases),
+  })) {
+    const found = run({ tag: name in wideCases ? "wide" : "fixed", name }, () => ops);
 
     if (found) {
       return { coverage, passed, found };

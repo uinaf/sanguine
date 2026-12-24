@@ -985,3 +985,32 @@ test("a tab says that it is stuck when no new core opens, and goes on when one d
   await line(1);
   expect(says()).toBe("goes on");
 });
+
+test("two tabs that lose one server do not come back at the same moment", async () => {
+  const [early, late] = await Promise.all([
+    newTab(newDevice(), newCore, () => 0.1),
+    newTab(newDevice(), newCore, () => 0.9),
+  ]);
+
+  const calls = () => [early.lines.length, late.lines.length];
+
+  for (const tab of [early, late]) {
+    const line = await tab.line(0);
+
+    line.cut();
+  }
+
+  for (const tab of [early, late]) {
+    tab.clock.pass(patience.longestPauseMs / 2);
+  }
+
+  await settle();
+  expect(calls(), "after half of the longest pause").toEqual([2, 1]);
+
+  for (const tab of [early, late]) {
+    tab.clock.pass(patience.longestPauseMs / 2);
+  }
+
+  await settle();
+  expect(calls(), "after the longest pause").toEqual([2, 2]);
+});

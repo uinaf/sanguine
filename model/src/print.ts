@@ -40,18 +40,30 @@ export const printOp = (op: Op): string => {
       return `new core loads the log${op.landed ? ", with the last group" : ""}${parts}`;
     }
 
+    case "log":
+      return `load ${op.count} entries of A that write the same value, from number ${op.first}`;
     case "strange":
       return `an input that cannot be read: ${op.what}`;
     case "read":
       return `read a page of the ${op.copy} copy out of turn: ${op.turn}`;
+    case "interrupt":
+      return `between two pages of the ${op.copy} copy, ${printOp(op.by)}`;
   }
 };
 
 const printOff = (what: string, off: number): string =>
   `${what} ${Math.abs(off)} too ${off > 0 ? "high" : "low"}`;
 
-const printProposals = (proposals: ReadonlyArray<Proposal>): string =>
-  proposals.length === 0 ? "no edits" : proposals.map(printProposal).join(" | ");
+const mostPrinted = 50;
+
+const printProposals = (proposals: ReadonlyArray<Proposal>): string => {
+  const left = proposals.length - mostPrinted;
+  const printed = proposals.slice(0, mostPrinted).map(printProposal);
+
+  return proposals.length === 0
+    ? "no edits"
+    : [...printed, ...(left > 0 ? [`${left} more edits`] : [])].join(" | ");
+};
 
 const printProposal = ({ author, oldestOpenEdit, edit }: Proposal): string => {
   const digest = Buffer.from(edit.digest)
