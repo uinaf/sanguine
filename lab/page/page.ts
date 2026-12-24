@@ -142,7 +142,7 @@ function describe({ connection, isStuck, list, hasMore }: PagePicture, isDragged
     return "A closed tab has work that is not saved";
   }
 
-  return list.length > 0 ? "Saved" : "Nothing to save";
+  return list.every(isCreation) ? "Nothing to save" : "Saved";
 }
 
 const { protocol, host } = globalThis.location;
