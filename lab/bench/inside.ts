@@ -5,6 +5,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { number, object, parse } from "valibot";
 
 import { watchCores } from "./allocations.ts";
+import { readLoad, settleMemory } from "./load.ts";
 import { type Inside, Order } from "./orders.ts";
 import { takeTimers } from "./timers.ts";
 
@@ -46,12 +47,17 @@ prototype.close = function watched() {
 
 const clock = takeTimers(Date.UTC(2026, 0, 1));
 
-const look = (): Inside => ({
-  ...cores.look(),
-  rows: [...open].reduce((sum, database) => sum + rowsIn(database), rowsOfClosed),
-  clockMs: Date.now(),
-  nextMs: clock.next(),
-});
+const look = (): Inside => {
+  const load = readLoad(cores.memoryKiB());
+
+  return {
+    ...cores.look(),
+    rows: [...open].reduce((sum, database) => sum + rowsIn(database), rowsOfClosed),
+    clockMs: Date.now(),
+    nextMs: clock.next(),
+    load,
+  };
+};
 
 async function rest(): Promise<void> {
   do {
@@ -61,12 +67,17 @@ async function rest(): Promise<void> {
 }
 
 process.on("message", (message) => {
-  const { passMs } = parse(Order, message);
+  const { passMs, collect } = parse(Order, message);
 
   const work = async () => {
     await rest();
     await clock.pass(passMs, rest);
     await rest();
+
+    if (collect) {
+      settleMemory();
+    }
+
     process.send?.(look());
   };
 

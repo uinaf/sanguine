@@ -57,10 +57,106 @@ After each step, every tab must show the canvas that [`canvas.ts`](canvas.ts) wo
 
 Not counted, because the numbers differ from run to run or from machine to machine: time, processor work, and the memory and allocations of JavaScript. The bench does not count the page either, only its client.
 
+## Time two builds against each other
+
+Counts cannot see slow code or a leak in JavaScript. This runs the same workloads on two builds and compares time, processor work and memory. It takes about 12 minutes, and it does not run on shared CI, because there it would measure the runner.
+
+```sh
+node lab/bench/time/main.ts main                                          # main against HEAD
+node lab/bench/time/main.ts main --blocks 32                              # when it cannot tell
+node lab/bench/time/main.ts HEAD HEAD                                     # a self-check
+node lab/bench/time/main.ts HEAD HEAD --plant lab/bench/plants/slow-core.patch
+```
+
+Run it on a quiet Linux machine with 4 cores, with nothing else beside it. A small rented cloud machine was steady enough. It refuses to start while the working copy has a change that is not committed.
+
+### How it measures
+
+1. It takes the bench from the commit that is checked out, and builds each revision in a new folder, with its own install and without a cache. Both use the same bench, so only the product differs.
+2. Each round runs one workload in a new process. A round with a wrong canvas has no numbers, and a wrong canvas in the new build ends the run with 20.
+3. The builds take turns in 16 blocks: old, new, new, old, and then new, old, old, new. So a machine that gets slower and slower favours neither.
+4. It compares the workloads, steps, blocks and readings with [`budget.json`](budget.json) of the same commit. When something is missing, there is no answer.
+
+### How it answers
+
+Each reading of each step and of each whole workload gets one of three answers. A block compares the two builds inside itself. A whole workload adds up the time and CPU of its steps, and takes the highest memory of them. So a restart can hide a leak in a whole workload, and then only the steps before it show the leak.
+
+| Answer      | What it needs                                                            | Exit code |
+| ----------- | ------------------------------------------------------------------------ | --------- |
+| Not worse   | 13 of 16 blocks are below the margin                                     | 0         |
+| Worse       | 13 of 16 blocks are lost, and the middle block is at the margin or above | 20        |
+| Cannot tell | Everything else. The report names the readings and proposes more blocks  | 2         |
+
+The run is as bad as its worst reading. The code 2 also means that it could not run.
+
+| Margin           | Time and CPU | Peak memory | Kept memory |
+| ---------------- | -----------: | ----------: | ----------: |
+| A whole workload |          10% |         10% |          1% |
+| A step           |          25% |         25% |          1% |
+
+The margin itself is too much: exactly 10% more in every block is "worse". The judge compares whole nanoseconds and bytes without rounding, so one of them more or less decides.
+
+A coin gives 13 of 16 or more in 1.1% of cases. So a reading whose middle block is really worse by its margin passes in 1.1% of cases at most, whatever the noise looks like, as long as the blocks do not depend on each other. With another number of blocks the limit is 2%. This is about the middle block. It says nothing about the average cost or a single round.
+
+### How often it is right
+
+`node lab/bench/time/trial.ts` puts known slowdowns into real noise and asks the judge 4,000 times for each row. `take` accepts only complete self-checks: their steps and blocks must match the budget of the commit that measured them. The noise is [`time/noise.json`](time/noise.json): one self-check from each of five rented machines. Each block also counts with its two sides changed, so the true difference is zero.
+
+| Planted                              |    By | Not worse | Cannot tell | Worse |
+| ------------------------------------ | ----: | --------: | ----------: | ----: |
+| Nothing                              |    0% |     92.3% |        7.8% |    0% |
+| Time and CPU of a whole workload     |    5% |     82.3% |       17.6% |  0.1% |
+| Time and CPU of a whole workload     |   10% |      0.3% |       36.4% | 63.2% |
+| Time and CPU of a whole workload     |   30% |        0% |          0% |  100% |
+| Time and CPU of one step under 30 ms | 12.5% |     81.7% |       18.2% |  0.1% |
+| Time and CPU of one step under 30 ms |   25% |      0.3% |       29.2% | 70.5% |
+| Time and CPU of one step under 30 ms |   30% |        0% |        1.3% | 98.7% |
+| Peak memory of a whole workload      |    5% |     91.7% |        8.3% |    0% |
+| Peak memory of a whole workload      |   10% |      0.7% |       46.3% | 53.1% |
+| Peak memory of a whole workload      |   30% |        0% |          0% |  100% |
+| Kept memory of a whole workload      |  0.5% |     92.3% |        7.8% |    0% |
+| Kept memory of a whole workload      |    1% |      0.1% |       22.4% | 77.5% |
+| Kept memory of a whole workload      |   30% |        0% |          0% |  100% |
+
+- **Nothing planted:** 1 run in 13 cannot tell, most often because of the time of the idle hour. More blocks help.
+- **Ten real self-checks** after these rules were fixed, two on each of five machines, were all "not worse".
+- **At the margin:** it passes in 0.7% of the trials at most. It is called worse or it cannot tell.
+- **At half the margin:** it is allowed, and it can still end with "cannot tell".
+
+A test asks the same with fewer trials, so a change of the rules or the margins that breaks this fails.
+
+### Attempts
+
+`.cache/time` keeps every attempt with its revisions, the SHA-256 of a planted patch, and all readings. The report says which attempt it is and how the ones before it ended. It counts only this checkout, so when you run on more than one machine, link all of the reports. A later "not worse" does not take back a "worse": say in the pull request why they differ.
+
+Put the report into the pull request, and link the file with the readings. The report names the machine by its kind.
+
+### What it does not see
+
+- A slowdown below the margin. The report shows it under "Change", but nothing fails.
+- A leak below 1% of the kept memory, about 330 KiB in the server. Kept memory is what is left after a forced garbage collection.
+- The page, a real network and a slow disk. Simulated time does not count, so a longer pause is not a slowdown.
+- A change of the bench itself, because both builds use the same one. A revision from before the bench cannot run.
+
+### When a change needs a run
+
+Link a run of `main` against the change before it merges, when it touches one of these:
+
+| Change                                                            | Why the counts are not enough                    |
+| ----------------------------------------------------------------- | ------------------------------------------------ |
+| Code in `blood/core`, `blood/schema` or `blood/wasm`              | The same allocations can take longer             |
+| `packages/`, except tests, and the generated codec in `proto/gen` | Nothing counts the work and memory of JavaScript |
+| The version of Node, Blood or `ws`                                | They run every step                              |
+| Any change that makes a number in `budget.json` larger            | The run says what the extra work costs           |
+
+Docs, tests, tools and the page need none.
+
 ## Use the workloads for something else
 
 [`play`](play.ts) runs one workload and hands each step to a function that measures it. It checks the canvas for every caller.
 
 ## Breaks
 
-[The guard](../guard/README.md) plants eight deliberate mistakes that the bench must catch. They are under `work-is-counted` in [`promises.ts`](../guard/promises.ts). When you accept a new number that such a break names, take the new values that the guard prints.
+[The guard](../guard/README.md) plants eight deliberate mistakes that the counts must catch. They are under `work-is-counted` in [`promises.ts`](../guard/promises.ts). When you accept a new number that such a break names, take the new values that the guard prints.
+
+[`plants`](plants) has two more, a slow core and a room that leaks. Only the timed comparison can see them, so no check in CI plants them. A test checks that they still fit the code.
