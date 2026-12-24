@@ -15,7 +15,7 @@ export default defineConfig({
         dependsOn: ["@sanguine.build/blood#build"],
       },
       "wide-compare": {
-        command: `node model/src/main.ts --core model/src/blood.ts --seed ${today * wideRun} --sequences ${wideRun}`,
+        command: `node model/src/main.ts --core model/src/blood.ts --seed ${today * wideRun} --sequences ${wideRun} --wide`,
         cwd: "..",
         cache: false,
         dependsOn: ["@sanguine.build/blood#build"],
