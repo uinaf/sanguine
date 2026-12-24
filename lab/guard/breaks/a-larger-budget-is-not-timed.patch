@@ -12,8 +12,8 @@ diff --git a/tools/timed-policy.ts b/tools/timed-policy.ts
      const same = old.get(key);
  
      return (same === undefined ? gone : [same]).some(
--      (each) => each.name === name && each.count < count,
-+      (each) => each.name === name && each.count < count / 1000,
+-      (each) => (each.name === name || each.at === at) && each.count < count,
++      (each) => (each.name === name || each.at === at) && each.count < count / 1000,
      );
    });
  }

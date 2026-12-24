@@ -60,8 +60,8 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 When a change touches one of these, time it against `main` before it merges. [The bench](lab/bench/README.md#time-two-builds-against-each-other) says how to run it and what each answer means.
 
 - The `.blood` files in `blood/core`, `blood/schema` or `blood/wasm`, and the recipe that builds them: `built.ts`, `build.ts` and `blood.ts` in `tools/`.
-- `packages/` without its tests, the generated codec in `proto/gen`, and the runtime code in `proto/ts`.
-- The version of Blood, of its WASI toolchain, of `ws`, or of what a package in `packages/` depends on.
+- `packages/` without its tests, the generated codec in `proto/gen`, the runtime code in `proto/ts`, and `proto/package.json`.
+- The version or an archive of Blood or of its WASI toolchain, the version of `ws`, or of what a package in `packages/` depends on.
 - Any number in [`budget.json`](lab/bench/budget.json) that gets larger.
 
 Post the report as a comment, and put a line `Timed: LINK` into the text of the pull request. If the change needs no run, write `Not timed, because REASON` instead. `pnpm run review` asks for one of the two, with [the same list](tools/timed-policy.ts). The old build of the report must have the code of the place where your branch left `main`. A later change of such a file makes the report old. A clean merge of `main` keeps it, also when `main` changed such a file, so nobody has timed the two together. The check shows the answer in the summary of the job and does not judge it: whoever merges reads the report or the reason.

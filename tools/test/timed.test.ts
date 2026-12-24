@@ -1,9 +1,13 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import { expect, test } from "vite-plus/test";
 
 import type { Compared } from "../../lab/bench/time/judge.ts";
 import { type Report, writeReport } from "../../lab/bench/time/report.ts";
 import type { Side } from "../../lab/bench/time/sides.ts";
 import { isCostly, readReport } from "../timed-policy.ts";
+import { tools } from "../toolchain.ts";
 
 const costs = (path: string, before = "", after = ""): Promise<boolean> =>
   isCostly(path, async () => [before, after]);
@@ -17,9 +21,11 @@ test.each([
   "blood/wasm/wasm.blood",
   "packages/client/src/client.ts",
   "packages/core/gen/core.ts",
+  "packages/core/package.json",
   "packages/a-new-one/src/deep/file.ts",
   "packages/a-new-one/index.ts",
   "proto/gen/v1.messages.ts",
+  "proto/package.json",
   "proto/ts/wire.ts",
   "tools/built.ts",
 ])("%s can cost time", async (path) => {
@@ -33,7 +39,6 @@ test.each([
   "lab/page/page.ts",
   "lab/server.ts",
   "packages/client/test/client.test.ts",
-  "packages/core/package.json",
   "proto/gen/v1.schema.json",
   "proto/v1/sanguine.proto",
   "tools/schema/src/blood.ts",
@@ -52,6 +57,16 @@ test("only another version of Blood or of its WASI toolchain can cost time", asy
   expect(await grows(toolchain("0.0.1", "36", "1.0.0"))).toBe(true);
   expect(await grows(toolchain("0.0.1", "35", "2.0.0"))).toBe(false);
   expect(await grows(old.replace('"0.0.1";', '"0.0.1"; // the newest'))).toBe(false);
+});
+
+test("another archive of Blood or of its WASI toolchain can cost time", async () => {
+  const old = await readFile(join(import.meta.dirname, "../toolchain.ts"), "utf8");
+  const swap = ({ sha256 }: { sha256: string }): Promise<boolean> =>
+    costs("tools/toolchain.ts", old, old.replace(sha256, "0".repeat(64)));
+
+  expect(await swap(tools.blood.archives["linux-x64"])).toBe(true);
+  expect(await swap(tools.wasi.archives["darwin-arm64"])).toBe(true);
+  expect(await swap(tools.zizmor.archives["linux-x64"])).toBe(false);
 });
 
 const needs = (kind: string, name: string, version: string): string =>
@@ -84,6 +99,8 @@ test("only a number of the budget that gets larger can cost time", async () => {
   expect(await grows(budget({ syncs: 1, rows: 3 }))).toBe(true);
   expect(await grows(budget({ syncs: 99, rows: 2 }, "a new name"))).toBe(true);
   expect(await grows(budget({ syncs: 3, rows: 2 }, "a new name"))).toBe(false);
+  expect(await grows(budget({ saves: 99, rows: 2 }))).toBe(true);
+  expect(await grows(budget({ saves: 3, rows: 2 }))).toBe(false);
   expect(await grows(budget({ syncs: 3, rows: 2, messages: 9 }))).toBe(false);
   expect(await grows(budget({ syncs: 3 }))).toBe(false);
 });

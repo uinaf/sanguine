@@ -4,13 +4,17 @@ import { readVisible } from "./review-policy.ts";
 
 const costly = [
   /^blood\/(?:core|schema|wasm)\/.*\.blood$/u,
-  /^packages\/[^/]+\/(?!test\/|README\.md$|package\.json$|tsconfig\.json$|vite\.config\.ts$)/u,
-  /^proto\/(?:gen|ts)\/.*\.ts$/u,
+  /^packages\/[^/]+\/(?!test\/|README\.md$|tsconfig\.json$|vite\.config\.ts$)/u,
+  /^proto\/(?:(?:gen|ts)\/.*\.ts|package\.json)$/u,
   /^tools\/(?:blood|build|built)\.ts$/u,
 ];
 
 const readTools = (text: string): Array<string> =>
-  [...text.matchAll(/^const (?:blood|wasi)Version = "[^"]*"/gmu)].map(([line]) => line);
+  [
+    ...text.matchAll(
+      /^const (?:blood|wasi)Version = "[^"]*"|\$\{(?:blood|wasi)Release\}.*\n +sha256: "[^"]*"/gmu,
+    ),
+  ].map(([found]) => found);
 
 const readLocked = (text: string): Array<string> =>
   [
@@ -33,7 +37,7 @@ const Budget = pipe(
   }),
 );
 
-function readCounts(text: string): Map<string, { name: string; count: number }> {
+function readCounts(text: string): Map<string, { at: string; name: string; count: number }> {
   const { success, output } = safeParse(Budget, text);
 
   return new Map(
@@ -41,7 +45,7 @@ function readCounts(text: string): Map<string, { name: string; count: number }> 
       Object.entries(steps).flatMap(([step, { counts }]) =>
         Object.entries(counts).map(([name, count]) => [
           JSON.stringify([workload, step, name]),
-          { name, count },
+          { at: JSON.stringify([workload, step]), name, count },
         ]),
       ),
     ),
@@ -52,11 +56,11 @@ function hasLargerCount(before: string, after: string): boolean {
   const [old, now] = [readCounts(before), readCounts(after)];
   const gone = [...old].flatMap(([key, count]) => (now.has(key) ? [] : [count]));
 
-  return [...now].some(([key, { name, count }]) => {
+  return [...now].some(([key, { at, name, count }]) => {
     const same = old.get(key);
 
     return (same === undefined ? gone : [same]).some(
-      (each) => each.name === name && each.count < count,
+      (each) => (each.name === name || each.at === at) && each.count < count,
     );
   });
 }
