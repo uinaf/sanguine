@@ -1,0 +1,19 @@
+Break: Only the last answer says that the batch was too large
+Promise: every-edit-ends
+Rule: rules 1
+Test: packages/room/test/trouble.test.ts > a group that was too large once is split, also when the journal then fails
+Expected: assertion 2, A3 saved
+Got: welcome ann as A at 0, entry 1 is A1, A1 saved, A2 refused unavailable, A3 refused unavailable
+
+diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
+--- a/packages/room/src/commit.ts
++++ b/packages/room/src/commit.ts
+@@ -64,7 +64,7 @@ export async function store(
+         onState("unsure");
+         break;
+       case "failed":
+-        tooLarge ||= answer.reason === "too_large";
++        tooLarge = answer.reason === "too_large";
+ 
+         if (!isUnsure && attempt >= patience.attempts) {
+           return { tag: "not stored", reason: answer.reason, tooLarge };

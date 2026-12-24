@@ -1,0 +1,551 @@
+import type { Answer, Batch, Claim } from "@sanguine.build/journal";
+import {
+  decodeClientMessage,
+  decodeEntry,
+  decodeServerMessage,
+  RefusalReason,
+} from "@sanguine.build/proto/v1";
+
+import { type Books, type Edit, hex, isEqual, keyOf } from "./books.ts";
+import { decide, empty, marksOf, type Reason } from "./canvas.ts";
+import type { Mail } from "./network.ts";
+import type { People } from "./people.ts";
+import type { Stage } from "./stage.ts";
+import { nameOf } from "./story.ts";
+
+type Attempt = { heard: Answer["tag"] | undefined };
+
+type Open = { readonly batch: Batch; readonly attempts: Array<Attempt>; isTooLarge: boolean };
+
+type Owner = {
+  readonly claim: Claim;
+  open: Open | undefined;
+  knows: number;
+  surely: number;
+};
+
+export type Owners = {
+  readonly claims: (server: string, claim: Claim) => void;
+  readonly asksToRead: (server: string, canvas: string, history: string, after: number) => void;
+  readonly hasRead: (server: string, count: number) => void;
+  readonly remembers: (server: string, client: string) => void;
+  /** Gives a way to say what the server heard, and whether it has sent the batch again since. */
+  readonly sends: (
+    server: string,
+    batch: Batch,
+  ) => { readonly hears: (answer: Answer) => void; readonly isOld: () => boolean };
+  /** The journal has answered a batch. Nothing else happened since the batch reached it. */
+  readonly reached: (batch: Batch, before: number, answer: Answer) => void;
+  readonly stops: (server: string) => void;
+  /** A core stopped while it decided these edits. */
+  readonly coreStops: (digests: ReadonlyArray<Uint8Array>) => void;
+  readonly arrived: (mail: Mail) => void;
+  readonly left: (mail: Mail) => void;
+};
+
+const patienceMs = 1000;
+
+const canvasReasons: ReadonlySet<string> = new Set<Reason>([
+  ...(["noChanges", "objectDeleted", "objectExists", "objectMissing", "fieldTwice"] as const),
+]);
+
+export function watchOwners(
+  { fail, object, saw, now: time }: Stage,
+  { edits, entries, canvases, readNew, who, placeOf }: Books,
+  people: People,
+  canvas: string,
+): Owners {
+  const owners = new Map<string, Owner>();
+  const lastRead = new Map<string, number>();
+  const stopped = new Set<string>();
+  const batches = new Set<string>();
+  const clients = new Set<string>();
+  const clientOf = new Map<string, string>();
+  const lineOf = new Map<string, string>();
+  const reachOf = new Map<string, number>();
+  const arrivals = new Map<string, string>();
+  const digestsOf = new Map<string, Set<string>>();
+  const triesOf = new Map<string, Open>();
+  const tries: Array<Open> = [];
+  const triesBefore = new Map<string, number>();
+  const trapped = new Set<string>();
+  const floors = new Map<string, number>();
+  const refusedBy = new Map<string, Map<string, { digest: string; hasTrapped: boolean }>>();
+  let newest: Claim | undefined;
+  let lastStored: string | undefined;
+
+  const expect = (isRight: boolean, why: string) => {
+    if (!isRight) {
+      object("misused", why);
+    }
+  };
+
+  function isRefusedBeside(edit: Edit, { expectedHead, entries: tried }: Batch): boolean {
+    let now = canvases[expectedHead] ?? empty;
+    const isRefused = () => !decide(now, nameOf(edit.tab), edit.changes).ok;
+
+    return (
+      isRefused() ||
+      tried.some((bytes) => {
+        const entry = decodeEntry(bytes);
+        const [id = Number.NaN] = entry.ok ? marksOf(entry.value) : [];
+        const other = edits.get(id);
+        const next = other && decide(now, nameOf(other.tab), other.changes);
+
+        now = next?.ok === true ? next.canvas : now;
+
+        return isRefused();
+      })
+    );
+  }
+
+  function lieAboutJournal(edit: Edit, reason: string): string | undefined {
+    const mine = triesOf.get(edit.digest);
+    const since = tries.slice(triesBefore.get(edit.digest) ?? 0);
+
+    const possible =
+      mine === undefined
+        ? since.filter(({ batch }) => reason === "unavailable" && isRefusedBeside(edit, batch))
+        : [mine];
+
+    const failed = possible.filter(({ attempts }) =>
+      attempts.every(({ heard }) => heard === "failed"),
+    );
+
+    if (failed.length === 0) {
+      return possible.length === 0 ? "it was in no batch" : "its batch can still be stored";
+    }
+
+    const again = failed.filter(({ attempts }) => attempts.length > 1);
+
+    if (again.length === 0) {
+      return "the server tried only once";
+    }
+
+    return reason === "tooLarge" && again.every(({ batch }) => batch.entries.length > 1)
+      ? "the server did not try it alone"
+      : undefined;
+  }
+
+  function lieIn(edit: Edit, reason: string): string | undefined {
+    if (placeOf(edit) !== undefined && reason !== "numberReused") {
+      return `it is entry ${placeOf(edit)}`;
+    }
+
+    const rules = new Set<string>(
+      canvases.slice(edit.arrivedAt).flatMap((each) => {
+        const decision = decide(each, nameOf(edit.tab), edit.changes);
+
+        return decision.ok ? [] : [...decision.reasons];
+      }),
+    );
+
+    if (canvasReasons.has(reason)) {
+      return rules.has(reason) ? undefined : "it breaks no such rule";
+    }
+
+    switch (reason) {
+      case "trapped":
+        return trapped.has(edit.digest) ? undefined : "no core stopped on it alone (R3)";
+      case "numberReused":
+        return (digestsOf.get(keyOf(edit.client, edit.number ?? 0))?.size ?? 0) > 1
+          ? undefined
+          : "nobody else used its number";
+
+      case "unavailable":
+      case "tooLarge":
+        return lieAboutJournal(edit, reason);
+
+      default:
+        return "no story comes near that limit";
+    }
+  }
+
+  function isRefusedBy(edit: Edit, reason: string, last: number): boolean {
+    return canvases.slice(0, last + 1).some((each) => {
+      const decision = decide(each, nameOf(edit.tab), edit.changes);
+
+      return !decision.ok && [...decision.reasons].some((known) => known === reason);
+    });
+  }
+
+  function refuse({ tab, line }: Mail, edit: Edit, value: number): void {
+    const [reason = String(value)] =
+      Object.entries(RefusalReason).find(([, known]) => known === value) ?? [];
+
+    saw(`refused ${reason}`);
+
+    const isNew = !edit.refusals.has(value);
+
+    edit.refusals.add(value);
+
+    const lie = isNew || placeOf(edit) !== undefined ? lieIn(edit, reason) : undefined;
+
+    if (lie !== undefined) {
+      fail(
+        placeOf(edit) === undefined ? "refused a good edit" : "refused but stored",
+        `${nameOf(tab)} is told "${reason}" for ${who(edit)}, and ${lie}`,
+        { tab, about: `edit ${edit.id}` },
+      );
+    } else if (canvasReasons.has(reason) && !isRefusedBy(edit, reason, reachOf.get(line) ?? 0)) {
+      fail(
+        "refused before its entry",
+        `${nameOf(tab)} is told "${reason}" for ${who(edit)}, and nothing up to entry ${reachOf.get(line) ?? 0} gives that`,
+        { tab, about: `edit ${edit.id}` },
+      );
+    }
+  }
+
+  function left(mail: Mail): void {
+    const { tab, line, server, bytes } = mail;
+
+    readNew();
+
+    const decoded = decodeServerMessage(bytes);
+
+    if (!decoded.ok) {
+      object("misused", `a message to ${nameOf(tab)} cannot be read`);
+
+      return;
+    }
+
+    const { kind } = decoded.value;
+    const client = clientOf.get(line);
+    const newestLine = lineOf.get(`${server} ${client}`);
+    const { knows, surely } = owners.get(server) ?? { knows: 0, surely: 0 };
+
+    const shows = (position: number) => {
+      const owner = owners.get(server);
+
+      if (owner !== undefined) {
+        owner.surely = Math.max(owner.surely, position);
+      }
+    };
+
+    const early = (seen: string, position: number) => {
+      fail("left before it was stored", seen, { tab, about: `entry ${position}` });
+    };
+
+    if (kind.case !== "reconnect") {
+      expect(
+        client === undefined || newestLine === line,
+        `${server} still talks on ${line}, and ${newestLine} is newer (E7)`,
+      );
+
+      if (stopped.has(server)) {
+        fail("sent after it closed", `${server} says ${kind.case} to ${nameOf(tab)}`, { tab });
+      }
+    }
+
+    switch (kind.case) {
+      case "welcome":
+        clientOf.set(line, kind.value.clientId);
+        lineOf.set(`${server} ${kind.value.clientId}`, line);
+
+        if (kind.value.position > knows) {
+          early(
+            `${server} names position ${kind.value.position}, and it knows of ${knows} stored entries`,
+            kind.value.position,
+          );
+        } else if (kind.value.position < surely) {
+          fail(
+            "welcomed to an older canvas",
+            `${server} names position ${kind.value.position} to ${nameOf(tab)}, and it knows of ${surely} stored entries`,
+            { tab },
+          );
+        }
+
+        shows(kind.value.position);
+        break;
+      case "entries":
+        expect(
+          kind.value.after === (reachOf.get(line) ?? 0),
+          `${server} sends the entries after ${kind.value.after} on ${line}, and it only sent those up to ${reachOf.get(line) ?? 0} (E9)`,
+        );
+
+        for (const [index, entry] of kind.value.entries.entries()) {
+          const position = kind.value.after + index + 1;
+
+          if (position > knows || !isEqual(entry, entries[position - 1]?.bytes)) {
+            early(
+              `${nameOf(tab)} is sent entry ${position}, and ${position > knows ? `the server knows of ${knows} stored entries` : "the log has another one there"}`,
+              position,
+            );
+          }
+
+          reachOf.set(line, Math.max(position, reachOf.get(line) ?? 0));
+          shows(position);
+        }
+
+        break;
+      case "answer": {
+        const { clientId, editNumber, outcome } = kind.value;
+        const edit = people.editAt(tab, clientId, editNumber);
+        const digest = arrivals.get(`${line} ${editNumber}`);
+
+        expect(
+          clientId === client && digest !== undefined,
+          `${server} answers number ${editNumber} on ${line}, and nobody sent it there (E3)`,
+        );
+
+        if (
+          outcome.case === "refused" &&
+          outcome.value.reason !== RefusalReason.numberReused &&
+          digest !== undefined
+        ) {
+          const hasTrapped = outcome.value.reason === RefusalReason.trapped;
+
+          refusedBy.get(server)?.set(keyOf(clientId, editNumber), { digest, hasTrapped });
+        }
+
+        if (outcome.case === "saved") {
+          const { position } = outcome.value;
+          const entry = entries[position - 1]?.entry;
+
+          saw("answer saved");
+
+          if (position > knows || entry === undefined) {
+            early(
+              `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and the server knows of ${knows} stored entries`,
+              position,
+            );
+          } else if (
+            entry.clientId !== clientId ||
+            entry.editNumber !== editNumber ||
+            hex(entry.digest) !== (digest ?? edit?.digest)
+          ) {
+            fail(
+              "saved for another edit",
+              `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and that entry is another edit`,
+              { tab, about: `number ${editNumber}` },
+            );
+          } else if (position > (reachOf.get(line) ?? 0)) {
+            fail(
+              "saved before its entry",
+              `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and ${line} only has the entries up to ${reachOf.get(line) ?? 0}`,
+              { tab, about: `number ${editNumber}` },
+            );
+          }
+        } else if (outcome.case === "refused" && edit?.digest === digest && edit !== undefined) {
+          refuse(mail, edit, outcome.value.reason);
+        } else if (outcome.case === "forgotten" && edit?.digest === digest && edit !== undefined) {
+          const floor = floors.get(clientId) ?? 1;
+
+          saw("answer forgotten");
+          edit.isForgotten = editNumber < floor;
+
+          if (!edit.isForgotten) {
+            fail(
+              "gave up on an edit",
+              `${nameOf(tab)} is told that ${who(edit)} is forgotten, and its client still counts from ${floor}`,
+              { tab, about: `edit ${edit.id}` },
+            );
+          }
+        } else {
+          saw(`answer ${outcome.case}`);
+        }
+
+        break;
+      }
+
+      default:
+        saw(`server says ${kind.case}`);
+    }
+  }
+
+  return {
+    left,
+    claims: (server, claim) => {
+      expect(
+        claim.fence > (newest?.fence ?? 0),
+        `${server} gets fence ${claim.fence}, and ${newest?.fence} was given out before`,
+      );
+      newest = claim;
+
+      const known = [...(refusedBy.get(server) ?? [])];
+      const read = lastRead.get(server) ?? 0;
+
+      refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
+      owners.set(server, { claim, open: undefined, knows: read, surely: read });
+    },
+    asksToRead: (server, wanted, history, after) => {
+      const owner = owners.get(server);
+
+      expect(
+        wanted === canvas && owner !== undefined && history === owner.claim.history && after === 0,
+        `${server} reads "${wanted}" after ${after} without a claim (O1)`,
+      );
+    },
+    hasRead: (server, count) => {
+      const owner = owners.get(server);
+
+      lastRead.set(server, count);
+
+      if (owner !== undefined) {
+        owner.knows = count;
+        owner.surely = count;
+      }
+    },
+    remembers: (server, client) => {
+      expect(client !== "" && !clients.has(client), `${server} gives out the id "${client}" again`);
+      clients.add(client);
+    },
+    sends: (server, batch) => {
+      const owner = owners.get(server);
+      const attempt: Attempt = { heard: undefined };
+      const sentAt = time();
+
+      expect(owner !== undefined, `${server} commits and owns nothing`);
+      expect(!stopped.has(server), `${server} commits after it was closed`);
+
+      if (owner === undefined) {
+        return { hears: () => {}, isOld: () => false };
+      }
+
+      const { open, claim } = owner;
+
+      owner.surely = Math.max(owner.surely, batch.expectedHead);
+
+      expect(
+        batch.canvas === canvas &&
+          batch.history === claim.history &&
+          batch.fence === claim.fence &&
+          batch.entries.length > 0,
+        `${server} commits something that its claim does not cover`,
+      );
+
+      if (open?.batch.batchId === batch.batchId) {
+        saw("batch sent again");
+        expect(
+          open.batch.expectedHead === batch.expectedHead &&
+            open.batch.entries.length === batch.entries.length &&
+            open.batch.entries.every((entry, index) => isEqual(entry, batch.entries[index])),
+          `${server} sends other entries as ${batch.batchId} (J2)`,
+        );
+        open.attempts.push(attempt);
+      } else {
+        const heard = new Set(open?.attempts.map((each) => each.heard));
+
+        expect(!batches.has(batch.batchId), `${server} uses ${batch.batchId} for a new batch (J2)`);
+        expect(
+          open === undefined || heard.has("stored") || (heard.size === 1 && heard.has("failed")),
+          `${server} sends ${batch.batchId} while nobody knows about ${open?.batch.batchId} (J1)`,
+        );
+        batches.add(batch.batchId);
+        owner.open = { batch: structuredClone(batch), attempts: [attempt], isTooLarge: false };
+        tries.push(owner.open);
+      }
+
+      const now = owner.open;
+
+      for (const bytes of batch.entries) {
+        const entry = decodeEntry(bytes);
+
+        if (entry.ok) {
+          const { clientId, editNumber, digest } = entry.value;
+          const refused = refusedBy.get(server)?.get(keyOf(clientId, editNumber));
+
+          if (refused !== undefined && refused.digest !== hex(digest)) {
+            fail(
+              "one number for two edits",
+              `${server} refused number ${editNumber} of "${clientId}", and now it stores another edit as that number`,
+              { about: `number ${editNumber}` },
+            );
+          }
+        }
+
+        if (entry.ok && now !== undefined) {
+          const last = triesOf.get(hex(entry.value.digest));
+
+          if (last?.isTooLarge === true && last.batch.entries.length > batch.entries.length) {
+            saw("edit of a large group tried alone");
+          }
+
+          triesOf.set(hex(entry.value.digest), now);
+        }
+      }
+
+      return {
+        isOld: () => owner.open !== now || now?.attempts.at(-1) !== attempt,
+        hears: (answer) => {
+          attempt.heard = answer.tag;
+
+          if (answer.tag === "failed" && answer.reason === "too_large" && now !== undefined) {
+            now.isTooLarge = true;
+          }
+
+          if (answer.tag === "stored") {
+            const head = batch.expectedHead + batch.entries.length;
+
+            owner.knows = Math.max(owner.knows, head);
+            owner.surely =
+              time() - sentAt > patienceMs ? owner.surely : Math.max(owner.surely, head);
+          }
+        },
+      };
+    },
+    reached: (batch, before, answer) => {
+      readNew();
+
+      const isNew = entries.length > before;
+
+      if (isNew && (batch.fence !== newest?.fence || batch.history !== newest.history)) {
+        fail(
+          "an old server wrote",
+          `${batch.batchId} has fence ${batch.fence}, the newest is ${newest?.fence}, and the journal stored it`,
+        );
+      }
+
+      if (isNew && before !== batch.expectedHead) {
+        fail(
+          "the log is damaged",
+          `${batch.batchId} expects ${batch.expectedHead} entries, and it is stored after ${before}`,
+        );
+      }
+
+      if (answer.tag === "stored" && !isNew && lastStored !== batch.batchId) {
+        fail("saved but not stored", `the journal says that ${batch.batchId} is stored`);
+      }
+
+      lastStored = isNew ? batch.batchId : lastStored;
+    },
+    stops: (server) => {
+      stopped.add(server);
+    },
+    coreStops: (digests) => {
+      const [only, ...others] = digests;
+
+      if (only !== undefined && others.length === 0) {
+        trapped.add(hex(only));
+      }
+    },
+    arrived: ({ tab, line, bytes }) => {
+      const message = decodeClientMessage(bytes);
+
+      if (message.ok && message.value.kind.case === "hello") {
+        const { clientId, historyId, position } = message.value.kind.value;
+
+        floors.set(clientId, Math.max(message.value.oldestOpenEdit, floors.get(clientId) ?? 1));
+
+        reachOf.set(line, historyId === newest?.history ? position : 0);
+      }
+
+      if (message.ok && message.value.kind.case === "edit") {
+        const { clientId, number, digest } = message.value.kind.value;
+
+        floors.set(clientId, Math.max(message.value.oldestOpenEdit, floors.get(clientId) ?? 1));
+
+        const key = keyOf(clientId, number);
+        const edit = people.editAt(tab, clientId, number);
+
+        arrivals.set(`${line} ${number}`, hex(digest));
+        digestsOf.set(key, (digestsOf.get(key) ?? new Set()).add(hex(digest)));
+
+        if (edit?.digest === hex(digest)) {
+          edit.arrivedAt ??= entries.length;
+          triesBefore.set(edit.digest, triesBefore.get(edit.digest) ?? tries.length);
+        }
+      }
+    },
+  };
+}
