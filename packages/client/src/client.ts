@@ -511,7 +511,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   async function add(newest: OpenEdit, item: Item, replaces: string | undefined): Promise<void> {
-    const before = { edits, unseen };
+    const before = { edits, unseen, saved };
 
     try {
       preview(shown.core, [...edits, newest]);
@@ -525,12 +525,13 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     edits = [...edits, newest];
     unseen = unseen.filter(({ edit }) => keyOf(edit) !== replaces);
+    saved = saved.filter(({ edit }) => keyOf(edit) !== replaces);
     nextNumber = newest.edit.number + 1;
 
     try {
       await keep();
     } catch (error) {
-      ({ edits, unseen } = before);
+      ({ edits, unseen, saved } = before);
       showKept();
       throw new Broken("the device did not keep the edit", { cause: error });
     }

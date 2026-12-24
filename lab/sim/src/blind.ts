@@ -226,10 +226,6 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no check", "the page gives up on a silent server by itself, and comes back"],
   ),
   ...all(
-    ["a-split-group-loses-its-place"],
-    ["not seen", "no check", "the judge has no rule for the order in which edits wait"],
-  ),
-  ...all(
     ["edits-of-someone-who-left-are-lost"],
     ["not seen", "no check", "the page sends the edit again on its next connection"],
   ),
