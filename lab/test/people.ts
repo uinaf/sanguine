@@ -58,6 +58,8 @@ export type Person = {
   question: () => Promise<string>;
   /** The button that would get the next key, or nothing. */
   focus: () => Promise<string>;
+  /** Whether the page takes an answer to its question now. */
+  answering: () => Promise<"waits" | "can answer">;
   /** Every status that the person saw since the tab opened. */
   statuses: () => Array<string>;
   /** No new core opens, until the tab loads again. */
@@ -190,6 +192,11 @@ function dropMessages(): void {
       });
     }
   };
+}
+
+/** A script for a tab that never hears its server. */
+export function hearNothing(): void {
+  dispatchEvent(new Event("hear nothing"));
 }
 
 /** A script for a tab whose browser does not keep anything. */
@@ -532,6 +539,10 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
             ? (activeElement.textContent ?? "")
             : "nothing";
         }),
+      answering: () =>
+        page.evaluate(() =>
+          document.querySelector("#answers:not([inert])") === null ? "waits" : "can answer",
+        ),
       statuses: () => statuses.get(who) ?? [],
       losesCores: () => page.evaluate(loseCores),
       sees: (wanted) => sees(who, wanted),

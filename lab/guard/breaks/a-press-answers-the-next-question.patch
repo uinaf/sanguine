@@ -5,9 +5,11 @@ Test: lab/test/browser.test.ts > a press answers only the question that it began
 Expected: assertion 8, A closed tab has a move to 230 80 that was not saved. The card is at 80 80
 Got: This tab could not keep a move to 110 80. The card is at 230 80
 
+diff --git a/lab/page/page.ts b/lab/page/page.ts
+index f31e5a2..e404bbc 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -231,14 +231,15 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -232,14 +232,15 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
      return button;
    }
  
@@ -27,7 +29,7 @@ Got: This tab could not keep a move to 110 80. The card is at 230 80
      ];
    }
  
-@@ -263,7 +264,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -266,7 +267,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
      question.hidden = asked === undefined;
      questionText.textContent = asked === undefined ? "" : ask(asked, place);
  

@@ -5,9 +5,11 @@ Test: packages/client/test/client.test.ts > an edit is saved only when the serve
 Expected: assertion 3, [0]: "kept 1 saved and nothing unseen",
 Got: "kept nothing and nothing unseen",
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01eda7f..bd9bbf9 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -486,7 +486,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -499,7 +499,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      }
  
      if (outcome.case === "saved") {

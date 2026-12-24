@@ -6,10 +6,10 @@ Expected: assertion 1, [0]: 2,
 Got: 1,
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index 43b2035..1768cf1 100644
+index 01eda7f..22827cc 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -609,7 +609,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -627,7 +627,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    }
  
    async function dialLater(): Promise<void> {

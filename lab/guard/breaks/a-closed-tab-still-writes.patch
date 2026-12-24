@@ -5,9 +5,11 @@ Test: packages/client/test/notices.test.ts > a tab is closed only when nothing w
 Expected: assertion 2, it closes
 Got: it is closed, and the device has 0 edits
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01eda7f..3a9b4be 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -808,7 +808,9 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -835,7 +835,9 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        last?.over.abort();
        last?.socket?.close();
  

@@ -5,9 +5,11 @@ Test: lab/test/browser.test.ts > a move that nobody saved stays until it is save
 Expected: assertion 4, "question": "Nobody sent a move to 280 180. The card is at 80 80",
 Got: "question": "Nobody sent a move to 280 180",
 
+diff --git a/lab/page/page.ts b/lab/page/page.ts
+index f31e5a2..08085a2 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -261,7 +261,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -264,7 +264,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
      status.textContent = isLive || picture.isStuck ? text : `${text}. No connection`;
      restart.hidden = !picture.isStuck;
      question.hidden = asked === undefined;

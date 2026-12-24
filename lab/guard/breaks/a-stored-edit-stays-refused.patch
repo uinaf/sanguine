@@ -1,0 +1,20 @@
+Break: A page believes the refusal on its device more than the entry in the log
+Promise: every-edit-ends
+Rule: E4
+Script: lab/sim/main.ts --promise every-edit-ends --replay sim1_dY_LbsMgEEV_pbrrWWAaVxW_UnVBzCSxSiBipraiyP9emVD3oXYHw5x7uDcIc4DrCIOPZzgt70xQvxc4SxAuExepC9GLbod1ZI0xBFG-CNzLDSHDgcOoIPh1tb6r31dqvGv8oHA454mxOss6XajBOYaHIV-uW0BnvwKadtcbswHfbd1vm_20DYW9_uV7G2Ns-GPF731rwnziBIeUZxBCnhOc3fXPhMmnUU4scAcfhQlHThqv7fpfl_7H91qX_smY5XX5AA
+Expected: an edit that is refused is never in the log
+Got: refused but stored: the page has read entry 2, and still says that edit 1 of Ann is refused (objectMissing)
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 811c6ae..05b4d4b 100644
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -467,7 +467,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+             edit.clientId === writer && edit.number === number && isSame(edit.digest, stored),
+         );
+ 
+-        if (ended !== undefined) {
++        if (ended !== undefined && writer === "") {
+           unseen = unseen.filter((other) => other !== ended);
+           saved = [...saved, { edit: ended.edit, position }];
+         }

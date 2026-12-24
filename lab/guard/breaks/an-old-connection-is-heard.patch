@@ -5,9 +5,11 @@ Test: packages/client/test/client.test.ts > a lost connection sends the same edi
 Expected: assertion 7, "state": "sent",
 Got: "reason": 10, "state": "refused",
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01eda7f..7d5d4ae 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -571,10 +571,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -585,10 +585,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      try {
        const message = await openServerMessage(bytes);
  
