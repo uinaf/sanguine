@@ -1,4 +1,4 @@
-Break: The file gets an edit with another digest than the one that the tab sent
+Break: The file gets a move with another digest than the one that the tab sent
 Promise: saved-stays-saved
 Rule: E4
 Test: lab/test/browser.test.ts > a move to the same place is saved only when the file has that edit
@@ -6,7 +6,7 @@ Expected: assertion 4, "edit": "in the file",
 Got: "edit": "not in the file",
 
 diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
-index e8aea14..92e37e5 100644
+index e8aea14..bbf92b4 100644
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
 @@ -1,6 +1,6 @@
@@ -17,15 +17,16 @@ index e8aea14..92e37e5 100644
  import {
    array,
    instance,
-@@ -124,7 +124,10 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -124,7 +124,11 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
      const head = batch.expectedHead + batch.entries.length;
  
      for (const [index, entry] of batch.entries.entries()) {
 -      insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
 +      const read = decodeEntry(entry);
-+      const other = read.ok ? encodeEntry({ ...read.value, digest: new Uint8Array(32) }) : read;
++      const isMove = read.ok && read.value.changes.every(({ kind }) => kind.case === "fieldSet");
++      const other = isMove ? encodeEntry({ ...read.value, digest: new Uint8Array(32) }) : read;
 +
-+      insert.run(batch.canvas, batch.expectedHead + index + 1, other.ok ? other.bytes : entry);
++      insert.run(batch.canvas, batch.expectedHead + index + 1, "bytes" in other ? other.bytes : entry);
      }
  
      move.run(head, batch.batchId, batch.canvas);

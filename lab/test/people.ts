@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   decodeClientMessage,
   decodeServerMessage,
+  type Change,
   type Edit,
   type Entry,
   type StoredChange,
@@ -29,7 +30,7 @@ type Claim = {
   server: "said saved" | "said nothing";
 };
 
-type Sent = { client: string; number: number; name: string; isMove: boolean };
+type Move = { who: string; place: string; client?: string; name?: string };
 
 export type FullDevice = "fails later" | "throws at once";
 
@@ -223,6 +224,17 @@ export function stallStorage(): void {
   Object.defineProperty(IDBFactory.prototype, "open", { value: () => new EventTarget() });
 }
 
+/** A script for a page that says "Saved" at the moment of a drop. */
+export function saySavedAtDrop(): void {
+  addEventListener("pointerup", () => {
+    const status = document.querySelector("#status");
+
+    if (status !== null) {
+      status.textContent = "Saved";
+    }
+  });
+}
+
 function loseCores(): void {
   WebAssembly.instantiate = async () => {
     throw new RangeError("no memory for a core");
@@ -255,14 +267,28 @@ export const placesIn = (lab: Lab): Array<string> =>
 const nameOf = (client: string, number: number, digest: Uint8Array): string =>
   `${client}/${number}/${Buffer.from(digest).toString("hex")}`;
 
-const sentAs = ({ clientId, number, digest, changes }: Edit): Sent => ({
-  ...{ client: clientId, number, name: nameOf(clientId, number, digest) },
-  isMove: changes.every(({ kind }) => kind.case !== "create"),
-});
+const namesIn = (entries: ReadonlyArray<Entry>): ReadonlySet<string> =>
+  new Set(entries.map(({ clientId, editNumber, digest }) => nameOf(clientId, editNumber, digest)));
 
-function wordsOfClient(bytes: Uint8Array): string {
-  const message = decodeClientMessage(bytes);
+const isIn = (names: ReadonlySet<string>, { name }: Move): boolean =>
+  name !== undefined && names.has(name);
 
+const placeOf = (changes: ReadonlyArray<Change>): string | undefined => {
+  const { x, y } = Object.fromEntries(
+    changes.flatMap(({ kind }) =>
+      kind.case === "setField" && kind.value.field?.value.kind.case === "whole"
+        ? [[kind.value.field.name, kind.value.field.value.kind.value / unit]]
+        : [],
+    ),
+  );
+
+  return x === undefined || y === undefined ? undefined : `${x} ${y}`;
+};
+
+const placeAsked = (question: string): string | undefined =>
+  /a move to (-?\d+ -?\d+)/u.exec(question)?.[1];
+
+function wordsOfClient(message: ReturnType<typeof decodeClientMessage>): string {
   if (!message.ok) {
     return `unreadable: ${message.refusal.reason}`;
   }
@@ -315,9 +341,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   const sights = new Map<string, Sight>();
   const statuses = new Map<string, Array<string>>();
   const lastSent = new Map<string, string>();
-  const sent = new Map<string, Array<Sent>>();
-  const histories = new Map<string, string>();
-  const unsent = new Set<string>();
+  const moves: Array<Move> = [];
   const confirmed = new Set<string>();
   let lie: { who: string; wanted: Claim; got: Claim } | undefined;
 
@@ -325,60 +349,102 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     list.push(`${String(Math.round(performance.now() - started)).padStart(6)} ms  ${line}`);
   };
 
-  function claimedBy(who: string): Array<Sent> {
-    const own = sent.get(who) ?? [];
-
-    const left = [...sent]
-      .filter(([each]) => each !== who && !pages.has(each))
-      .flatMap(([, edits]) => edits);
-
-    return own.some(({ isMove }) => isMove) ? own : [...own, ...left];
-  }
-
   function findClaimed(who: string, entries: ReadonlyArray<Entry>): Claim["edit"] {
-    const claimed = claimedBy(who);
+    const claimed = moves.filter((move) => move.who === who);
+    const names = namesIn(entries);
 
-    if (unsent.has(who) || !claimed.some(({ isMove }) => isMove)) {
+    if (claimed.length === 0 || claimed.some(({ name: each }) => each === undefined)) {
       return "never sent";
     }
 
-    const names = new Set(
-      entries.map(({ clientId, editNumber, digest }) => nameOf(clientId, editNumber, digest)),
-    );
-
-    return claimed.every(({ name: each }) => names.has(each)) ? "in the file" : "not in the file";
+    return claimed.every((move) => isIn(names, move)) ? "in the file" : "not in the file";
   }
 
-  function hear(who: string, bytes: Uint8Array): void {
-    const message = decodeServerMessage(bytes);
+  function takeOver(who: string, isMeant: (move: Move) => boolean): void {
+    for (const move of moves) {
+      if (!pages.has(move.who) && isMeant(move)) {
+        move.who = who;
+      }
+    }
+  }
 
-    if (!message.ok) {
+  function letGo(who: string, place: string): void {
+    moves.push({ who, place });
+    confirmed.delete(who);
+  }
+
+  function send(who: string, { clientId, number, digest, changes }: Edit): void {
+    const place = placeOf(changes);
+    const sentName = nameOf(clientId, number, digest);
+
+    lastSent.set(who, `${clientId}${number}`);
+    confirmed.delete(who);
+
+    if (place === undefined || moves.some((move) => move.name === sentName)) {
       return;
     }
 
-    const { kind } = message.value;
+    const open = moves.filter((move) => move.name === undefined && move.place === place);
+    const own = open.find((move) => move.who === who);
+    const move = own ?? open.find((each) => !pages.has(each.who));
+    const edit = { who, place, client: clientId, name: sentName };
 
-    if (kind.case === "welcome") {
-      if (histories.get(who) !== kind.value.historyId) {
-        sent.delete(who);
-      }
-
-      histories.set(who, kind.value.historyId);
-    } else if (kind.case === "answer" && kind.value.outcome.case !== "saved") {
-      const { clientId, editNumber } = kind.value;
-
-      for (const [each, edits] of sent) {
-        sent.set(
-          each,
-          edits.filter(({ client, number }) => client !== clientId || number !== editNumber),
-        );
-      }
+    if (move === undefined) {
+      moves.push(edit);
+    } else {
+      Object.assign(move, edit);
     }
   }
 
-  function letGo(who: string): void {
-    unsent.add(who);
-    confirmed.delete(who);
+  function endAsked(who: string, question: string): void {
+    const names = namesIn(storedIn(lab));
+
+    const open = moves.filter((move) => move.place === placeAsked(question) && !isIn(names, move));
+
+    const asked =
+      open.find((move) => move.who === who) ?? open.find((move) => !pages.has(move.who));
+
+    if (asked !== undefined) {
+      moves.splice(moves.indexOf(asked), 1);
+    }
+  }
+
+  function answer(who: string, question: string, button: string): void {
+    const again = "Move it to ";
+
+    endAsked(who, question);
+
+    if (button.startsWith(again)) {
+      letGo(who, button.slice(again.length));
+    }
+  }
+
+  function judge(who: string, sight: Sight): void {
+    if (!sight.status.startsWith("Saved")) {
+      return;
+    }
+
+    const entries = storedIn(lab);
+    const file = storedPlace(entries);
+    const edit = findClaimed(who, entries);
+
+    if (file !== sight.card || edit !== "in the file") {
+      lie ??= {
+        who,
+        wanted: { edit: "in the file", file: sight.card, server: "said saved" },
+        got: { edit, file, server: confirmed.has(who) ? "said saved" : "said nothing" },
+      };
+      note(
+        seen,
+        `TOO EARLY: ${who} sees "Saved", but the edit is ${edit} and the file has the card at ${file}`,
+      );
+    }
+  }
+
+  function tellLie(): void {
+    if (lie !== undefined) {
+      expect(lie.got, `why ${lie.who} sees "Saved"`).toEqual(lie.wanted);
+    }
   }
 
   function look(who: string, sight: Sight): void {
@@ -386,23 +452,17 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     statuses.set(who, [...(statuses.get(who) ?? []), sight.status]);
     note(seen, `${who} sees the card at ${sight.card}, "${sight.status}"`);
 
-    if (sight.status.startsWith("Saved")) {
-      const entries = storedIn(lab);
-      const file = storedPlace(entries);
-      const edit = findClaimed(who, entries);
+    const asked = placeAsked(sight.question);
 
-      if (file !== sight.card || edit !== "in the file") {
-        lie ??= {
-          who,
-          wanted: { edit: "in the file", file: sight.card, server: "said saved" },
-          got: { edit, file, server: confirmed.has(who) ? "said saved" : "said nothing" },
-        };
-        note(
-          seen,
-          `TOO EARLY: ${who} sees "Saved", but the edit is ${edit} and the file has the card at ${file}`,
-        );
-      }
+    if (!moves.some((move) => move.who === who && move.place === asked)) {
+      takeOver(who, ({ place }) => place === asked);
     }
+
+    if (sight.status.startsWith("Checking the work of a closed tab") && pages.size === 1) {
+      takeOver(who, () => true);
+    }
+
+    judge(who, sight);
 
     for (const looker of lookers) {
       looker();
@@ -443,10 +503,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   async function sees(who: string, wanted: Partial<Sight>): Promise<void> {
     await until(() => lie !== undefined || isSeen(who, wanted));
 
-    if (lie !== undefined) {
-      expect(lie.got, `why ${lie.who} sees "Saved"`).toEqual(lie.wanted);
-    }
-
+    tellLie();
     expect(seenBy(who), `what ${who} sees`).toEqual({ ...seenBy(who), ...wanted });
   }
 
@@ -465,26 +522,21 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     page.on("websocket", (socket) => {
       note(wire, `${who} connects`);
       socket.on("framesent", ({ payload }) => {
-        const bytes = new Uint8Array(Buffer.from(payload));
-        const words = wordsOfClient(bytes);
-        const message = decodeClientMessage(bytes);
+        const message = decodeClientMessage(new Uint8Array(Buffer.from(payload)));
 
         if (message.ok && message.value.kind.case === "edit") {
-          const edit = sentAs(message.value.kind.value);
+          send(who, message.value.kind.value);
+        } else if (message.ok && message.value.kind.case === "hello") {
+          const { clientId } = message.value.kind.value;
 
-          lastSent.set(who, `${edit.client}${edit.number}`);
-          confirmed.delete(who);
-          unsent.delete(who);
-          sent.set(who, [...(sent.get(who) ?? []), edit]);
+          takeOver(who, ({ client }) => client === clientId);
+          judge(who, seenBy(who));
         }
 
-        note(wire, `${who} -> ${words}`);
+        note(wire, `${who} -> ${wordsOfClient(message)}`);
       });
       socket.on("framereceived", ({ payload }) => {
-        const bytes = new Uint8Array(Buffer.from(payload));
-        const words = wordsOfServer(bytes);
-
-        hear(who, bytes);
+        const words = wordsOfServer(new Uint8Array(Buffer.from(payload)));
 
         if (saysSaved(words, lastSent.get(who))) {
           confirmed.add(who);
@@ -524,14 +576,27 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     };
 
     const drops = async () => {
-      letGo(who);
+      const place = await page.locator("#card").evaluate(({ style }) => style.translate);
+
+      letGo(who, place.replaceAll("px", ""));
       await page.mouse.up();
+    };
+
+    const leaves = async () => {
+      const question = (await page.locator("#question-text").textContent()) ?? "";
+
+      if (question.startsWith("This tab could not keep")) {
+        endAsked(who, question);
+      }
     };
 
     return {
       grabs,
       drops,
-      clicks: (button) => page.getByRole("button", { name: button }).click({ timeout: deadlineMs }),
+      clicks: async (button) => {
+        answer(who, (await page.locator("#question-text").textContent()) ?? "", button);
+        await page.getByRole("button", { name: button }).click({ timeout: deadlineMs });
+      },
       answersAll: async (button) => {
         const text = page.locator("#question-text");
         const questions: Array<string> = [];
@@ -544,6 +609,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
           }
 
           questions.push(question);
+          answer(who, question, button);
           await page.getByRole("button", { name: button }).click({ timeout: deadlineMs });
           await page.waitForFunction(
             (last) => document.querySelector("#question-text")?.textContent !== last,
@@ -553,10 +619,12 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
         }
       },
       reloads: async () => {
+        await leaves();
         sights.delete(who);
         await page.reload();
       },
       closes: async () => {
+        await leaves();
         pages.delete(who);
         await page.close();
       },
@@ -695,6 +763,12 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   try {
     await lab.start();
     await play({ lab, opensTab, opensWaitingTab });
+
+    for (const page of pages.values()) {
+      await page.locator("#status").textContent();
+    }
+
+    tellLie();
   } catch (error) {
     const kept = await keepEvidence().catch((failure: unknown) => `nowhere: ${String(failure)}`);
     const failure = Error.isError(error) ? error : new Error(String(error));
