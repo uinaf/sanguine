@@ -15,8 +15,9 @@ import { inWords, toToken } from "../../sim/src/story.ts";
 import { thisCheckout } from "../../../tools/checkout.ts";
 import { commands } from "../src/commands.ts";
 import { openPanel } from "../src/panel.ts";
-import { Sight } from "../src/schemas.ts";
+import { Film, Sight } from "../src/schemas.ts";
 import { eventually, type Scene, withPanel } from "./scene.ts";
+import { busy, refused } from "./stories.ts";
 
 const limitMs = 120_000;
 
@@ -159,14 +160,21 @@ test("waits while another process repairs the file", { timeout: limitMs }, () =>
   }),
 );
 
-test.concurrent.each(known)("replays: $name", { timeout: limitMs }, ({ story, seen }) =>
+const kept = "Every promise was kept";
+
+const replayed = [
+  { name: "a busy day", story: busy, seen: [], title: kept },
+  ...known.map((each) => ({ ...each, title: expect.stringMatching(/^Broken promise: /u) })),
+];
+
+test.concurrent.each(replayed)("replays: $name", { timeout: limitMs }, ({ story, seen, title }) =>
   withPanel(async (scene) => {
     const { page } = scene;
 
     await page.getByLabel("Token from the simulator").fill(toToken(story));
     await page.getByRole("button", { name: "Replay", exact: true }).click();
     await page.locator("#film").waitFor({ timeout: 60_000 });
-    expect(await page.locator("#verdict").textContent()).toMatch(/^Broken promise: /u);
+    expect(await page.locator("#verdict").textContent()).toEqual(title);
     expect(await page.locator('#reason dt:text-is("Seen") + dd').allTextContents()).toEqual(seen);
     expect(await page.locator('#reason dt:text-is("Expected")').count()).toBe(seen.length);
 
@@ -190,14 +198,8 @@ test.concurrent.each(known)("replays: $name", { timeout: limitMs }, ({ story, se
   }),
 );
 
-const [anyStory, otherStory] = known;
-
 test("the page recovers when the panel answers again", { timeout: limitMs }, () =>
   withPanel(async (scene) => {
-    if (anyStory === undefined || otherStory === undefined) {
-      throw new Error("the simulator lists too few stories");
-    }
-
     const { page } = scene;
 
     await page.route("**/panel/sight", (route) => route.abort());
@@ -209,7 +211,7 @@ test("the page recovers when the panel answers again", { timeout: limitMs }, () 
     expect(await page.locator("#problem").textContent()).toBe("");
 
     await page.route("**/panel/film", (route) => route.abort(), { times: 1 });
-    await scene.types("replay", toToken(anyStory.story));
+    await scene.types("replay", toToken(busy));
     await page.locator("#film").waitFor({ timeout: 60_000 });
 
     let asked = 0;
@@ -234,7 +236,7 @@ test("the page recovers when the panel answers again", { timeout: limitMs }, () 
     const { panel, port, file, types } = scene;
     const token = page.getByLabel("Token from the simulator");
 
-    expect(await token.inputValue()).toBe(toToken(anyStory.story));
+    expect(await token.inputValue()).toBe(toToken(busy));
     await panel.close();
 
     const next = await openPanel({
@@ -243,11 +245,9 @@ test("the page recovers when the panel answers again", { timeout: limitMs }, () 
     });
 
     try {
-      await types("replay", toToken(otherStory.story));
+      await types("replay", toToken(refused));
       await eventually(async () => {
-        expect(await token.inputValue(), "the session that the page shows").toBe(
-          toToken(otherStory.story),
-        );
+        expect(await token.inputValue(), "the session that the page shows").toBe(toToken(refused));
       });
     } finally {
       await next.close();
@@ -257,10 +257,6 @@ test("the page recovers when the panel answers again", { timeout: limitMs }, () 
 
 test("the replay moves only while it plays", { timeout: limitMs }, () =>
   withPanel(async ({ page, types }) => {
-    if (anyStory === undefined || otherStory === undefined) {
-      throw new Error("the simulator lists too few stories");
-    }
-
     const press = (name: string) => page.getByRole("button", { name, exact: true }).click();
     const clock = async (): Promise<string> => (await page.locator("#clock").textContent()) ?? "";
 
@@ -286,7 +282,7 @@ test("the replay moves only while it plays", { timeout: limitMs }, () =>
       expect(await clock(), "the moment while it pauses").toBe(from);
     };
 
-    await types("replay", toToken(anyStory.story));
+    await types("replay", toToken(busy));
     await page.locator("#film").waitFor({ timeout: 60_000 });
     await page.clock.install();
     await page.clock.pauseAt(Date.now() + 60_000);
@@ -333,7 +329,7 @@ test("the replay moves only while it plays", { timeout: limitMs }, () =>
     expect(ten, "seconds at 10×").toBeLessThan(all);
     expect(hundred, "seconds at 100×").toBe(all);
 
-    const token = toToken(otherStory.story);
+    const token = toToken(refused);
 
     await page.getByLabel("Speed").selectOption("1");
     await press("Play");
@@ -356,31 +352,52 @@ test("the link opens the lab in a new tab", { timeout: limitMs }, () =>
   }),
 );
 
-test("shows what each person saw at the end", { timeout: limitMs }, () =>
-  withPanel(async (scene) => {
-    const stale = known.find(
-      ({ name }) => name === "a server that lost its canvas shows an old one as live",
-    );
+test("shows a broken promise and what each person saw", { timeout: limitMs }, () =>
+  withPanel(async ({ page, types }) => {
+    const seen = "canvases differ, missing: Ann sees nothing";
+    const expected = "each page shows what the log gives";
 
-    if (stale === undefined) {
-      throw new Error("the simulator lists no story in which two pages differ");
-    }
+    await page.route("**/panel/film", async (route) => {
+      const response = await route.fetch();
+      const film = parse(Film, await response.json());
+      const [first] = film.frames;
 
-    const { page } = scene;
+      if (first === undefined) {
+        throw new Error("the film has no moment");
+      }
 
-    await scene.types("replay", toToken(stale.story));
+      const cards = [{ id: "card 2", fields: ["mark: edit 1", "place: edit 1"] }];
+
+      await route.fulfill({
+        response,
+        json: {
+          ...film,
+          frames: [
+            first,
+            {
+              ...{ at: 20_000, happened: [], stored: 1 },
+              people: [
+                { name: "Ann", connection: "live", cards: [], edits: [] },
+                { name: "Bo", connection: "hello", cards, edits: ["edit 1: saved as entry 1"] },
+              ],
+            },
+          ],
+          verdict: { title: "Broken promise: same-canvas", reasons: [{ expected, seen }] },
+        },
+      });
+    });
+    await types("replay", toToken(refused));
     await page.locator("#film").waitFor({ timeout: 60_000 });
     await page.getByLabel("Moment").press("End");
-
-    const [ann, bo] = await page.locator(".person").allTextContents();
-
     expect(await page.locator("#verdict").textContent()).toBe("Broken promise: same-canvas");
-    expect(await page.locator('#reason dt:text-is("Expected") + dd').allTextContents()).toEqual([
-      "each page shows what the log gives",
-      "a page is live soon after its server and its network are well",
+    expect(await page.locator("#reason > *").allTextContents()).toEqual([
+      ...["Expected", expected],
+      ...["Seen", seen],
     ]);
-    expect(ann).toBe("AnnLive");
-    expect(bo).toContain("card 2 (mark: edit 1, place: edit 1)");
+    expect(await page.locator(".person").allTextContents()).toEqual([
+      "AnnLive",
+      "BoConnectingcard 2 (mark: edit 1, place: edit 1)edit 1: saved as entry 1",
+    ]);
   }),
 );
 
@@ -388,15 +405,7 @@ test("shows what happened to each edit of the list", { timeout: limitMs }, () =>
   withPanel(async (scene) => {
     const { page } = scene;
 
-    const refused = known.find(
-      ({ name }) => name === "nobody hears that an item left the list when the device is full",
-    );
-
-    if (refused === undefined) {
-      throw new Error("the simulator lists no story in which an edit is refused");
-    }
-
-    await scene.types("replay", toToken(refused.story));
+    await scene.types("replay", toToken(refused));
     await page.locator("#film").waitFor({ timeout: 60_000 });
 
     const lines = new Set<string>();
@@ -427,7 +436,7 @@ test("a story that keeps every promise says so", { timeout: limitMs }, () =>
       steps: [],
     };
 
-    expect(await scene.types("replay", toToken(story))).toContain("Every promise was kept");
+    expect(await scene.types("replay", toToken(story))).toContain(kept);
     await expect(scene.types("replay", "sim1_broken")).rejects.toThrow(
       "this token does not hold a story",
     );
