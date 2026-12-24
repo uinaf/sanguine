@@ -2,7 +2,7 @@ Break: A clean merge of main cancels a review, because two whole trees are compa
 Promise: nobody-reviews-alone
 Rule: #29
 Test: tools/test/review.test.ts > a clean merge of main with other guarded changes keeps the review
-Expected: "code": 0, "output": StringContaining "Reviewed by reviewer",
+Expected: assertion 1, "code": 0, "output": StringContaining "Reviewed by reviewer",
 Got: "code": 1, "output": "https://github.com/uinaf/sanguine/pull/7#issuecomment-1 does not count: it read 3be5f68aa6d3245c01c40fba83e575b58590e57c, and guarded files changed after that. Ask for a new revi … sha256:bb1766c6ba786e4e
 
 diff --git a/tools/review.ts b/tools/review.ts

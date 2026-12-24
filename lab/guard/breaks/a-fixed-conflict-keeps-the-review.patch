@@ -2,7 +2,7 @@ Break: A conflict that was fixed in a guarded file keeps the review
 Promise: nobody-reviews-alone
 Rule: #29
 Test: tools/test/review.test.ts > a guarded file that main deleted and we kept needs a new review
-Expected: "code": 1, "output": StringContaining "guarded files changed after that",
+Expected: assertion 2, "code": 1, "output": StringContaining "guarded files changed after that",
 Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at ad36d09fb9d2d67b734d0bb6d116eafb2461226c: https://github.com/uinaf/sanguine/pull/7#issuecomment-1 ",
 
 diff --git a/tools/review.ts b/tools/review.ts

@@ -294,6 +294,7 @@ export const promises: Array<Promised> = [
   {
     id: "nobody-reviews-alone",
     promise: "A change to a guarded file has a review by another model family",
+    alsoIn: ["tools/review.ts", "tools/review-policy.ts"],
     breaks: [
       "a-fixed-conflict-keeps-the-review",
       "a-merge-of-main-cancels-the-review",
