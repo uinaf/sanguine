@@ -399,8 +399,9 @@ export class Writer {
     this.budget = outer;
   }
 
+  /** A `from` that is itself too large is refused where it is written, under its own name. */
   counted(from: number, count: number, field: string): void {
-    if (count > Number.MAX_SAFE_INTEGER - from) {
+    if (from <= Number.MAX_SAFE_INTEGER && count > Number.MAX_SAFE_INTEGER - from) {
       this.stop("out_of_range", field);
     }
   }

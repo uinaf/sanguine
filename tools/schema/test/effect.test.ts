@@ -11,7 +11,10 @@ const types = dirname(fileURLToPath(import.meta.resolve("effect")));
 
 const tagsOf = (declarations: string, name: string): ReadonlyArray<string> => {
   const found = declarations.matchAll(
-    new RegExp(`^export (?:declare )?(?:const|function) ${name}\\b`, "gmu"),
+    new RegExp(
+      `^(?:export (?:declare )?(?:const|function|interface|type) ${name}|\\w+ as ${name})\\b`,
+      "gmu",
+    ),
   );
 
   return [...found].flatMap(({ index }) => {
@@ -46,10 +49,6 @@ const unstable = async (
 
   for (const [module, name] of new Map(uses.map((use) => [use.join("."), use])).values()) {
     const tags = tagsOf(await readFile(join(types, `${module}.d.ts`), "utf8"), name);
-
-    if (/^(?:Struct|Codec)$/u.test(name) && tags.length === 0) {
-      continue;
-    }
 
     if (tags.length === 0 || tags.some((tag) => tag !== "stable")) {
       found.push(`${module}.${name}: ${tags.join()}`);
@@ -96,12 +95,11 @@ test("only the packages for Effect bring Effect along", async () => {
     exclude: (name) => /(?:^|\/)(?:node_modules|dist|\.[^/]+)$/u.test(name),
   })) {
     const text = await readFile(join(root, path), "utf8");
-    const { dependencies, peerDependencies, optionalDependencies } = parse(
-      manifest,
-      JSON.parse(text),
-    );
+    const read = parse(manifest, JSON.parse(text));
 
-    if ("effect" in { ...dependencies, ...peerDependencies, ...optionalDependencies }) {
+    if (
+      "effect" in { ...read.dependencies, ...read.peerDependencies, ...read.optionalDependencies }
+    ) {
       found.push(path);
     }
   }
@@ -113,6 +111,7 @@ test("only the packages for Effect bring Effect along", async () => {
 });
 
 const value = '{"kind":{"case":"flag","value":true}}';
+
 const editWith = (field: string): string =>
   `{"changes":[{"kind":{"case":"setField","value":{"objectId":"o","field":${field}}}}]}`;
 
@@ -120,7 +119,7 @@ const refused: ReadonlyArray<readonly [what: string, field: string, why: string]
   [
     "a key that the protocol does not have",
     `{"name":"n","value":${value},"nmae":"m"}`,
-    'Expected no such key\n  at ["changes"][0]["kind"]["value"]["field"]["nmae"]',
+    'The protocol has no such key\n  at ["changes"][0]["kind"]["value"]["field"]["nmae"]',
   ],
   [
     "a name that is too long",
@@ -130,7 +129,7 @@ const refused: ReadonlyArray<readonly [what: string, field: string, why: string]
   [
     "a null",
     `{"name":"n","value":null}`,
-    'Expected object\n  at ["changes"][0]["kind"]["value"]["field"]["value"]',
+    'Expected Value\n  at ["changes"][0]["kind"]["value"]["field"]["value"]',
   ],
 ];
 
@@ -146,9 +145,8 @@ test("what the codec alone can count is refused with its reason", () => {
   const change = '{"kind":{"case":"unknown"}}';
   const field = `{"name":"n","value":{"kind":{"case":"unknown"}}}`;
   const create = `{"kind":{"case":"create","value":{"objectId":"o","type":"t","fields":[${Array(1015).fill(field).join()}]}}}`;
-  const json = readJson(
-    `{"changes":[${[...Array(4).fill(create), ...Array(12).fill(change)].join()}]}`,
-  );
+  const changes = [...Array(4).fill(create), ...Array(12).fill(change)].join();
+  const json = readJson(`{"changes":[${changes}]}`);
 
   assert.deepEqual(effectOf("EditContent").fromJson(json), {
     ok: false,

@@ -10,11 +10,15 @@ import { camel } from "../src/names.ts";
 import {
   effectOf,
   effects,
+  type Fault,
+  fieldAt,
   isList,
   isObject,
   type Json,
   jsonOf,
   jsonSchemaTakes,
+  type Path,
+  pathsInJsonSchema,
   plainOfJson,
   readJson,
   sent,
@@ -43,28 +47,37 @@ const scale = Number(process.env["SCHEMA_FUZZ_SCALE"] ?? 1);
 const seed = Number(process.env["SCHEMA_FUZZ_SEED"] ?? 23);
 const SLOW = { timeout: 60_000 * scale };
 
-const isGap = ({ reason, field }: WriteRefusal, json: Json): boolean => {
-  const [holder = "", name = ""] = field.split(".");
+const named = (refused: string) => {
+  const [holder = "", name = ""] = refused.split(".");
   const message = schema.messages.find((found) => found.name === holder);
-  const found = message?.fields.find((item) => camel(item.name) === name);
+
+  return { message, field: message?.fields.find((item) => camel(item.name) === name) };
+};
+
+const isForCodec = ({ reason, field: refused }: WriteRefusal): boolean => {
+  const { message, field } = named(refused);
 
   switch (reason) {
     case "message_too_large":
-    case "bad_text":
     case "bad_unknown":
       return true;
     case "too_long":
-      return found?.type.kind === "text"
-        ? /\P{ASCII}/u.test(JSON.stringify(json))
-        : found?.type.kind === "message";
+      return field?.type.kind === "message";
     case "too_many":
-      return name === "" && message?.maxItems !== undefined;
+      return field === undefined && message?.maxItems !== undefined;
     case "out_of_range":
-      return found?.countsFrom !== undefined;
+      return field?.countsFrom !== undefined;
     default:
       return false;
   }
 };
+
+const isGap = (refusal: WriteRefusal, json: Json): boolean =>
+  isForCodec(refusal) ||
+  refusal.reason === "bad_text" ||
+  (refusal.reason === "too_long" &&
+    named(refusal.field).field?.type.kind === "text" &&
+    /\P{ASCII}/u.test(JSON.stringify(json)));
 
 const compare = (name: string, value: Plain, what: string): Encoded => {
   const written = rootOf(name).encode(value);
@@ -129,6 +142,70 @@ for (const name of roots.keys()) {
     }
 
     assert.ok((seen.get("taken") ?? 0) > 20 && seen.size >= 4, JSON.stringify([...seen]));
+  });
+}
+
+const saidByCodec = /^the codec refuses it: (?<reason>\w+) in (?<field>[\w.]+)$/u;
+
+const placesOf = (name: string, json: Json, faults: ReadonlyArray<Fault>): ReadonlyArray<string> =>
+  faults.map(
+    ({ message, path }) =>
+      saidByCodec.exec(message)?.groups?.["field"] ?? fieldAt(schema, name, json, path),
+  );
+
+const isWithin = (path: Path, outer: Path): boolean => outer.every((key, at) => key === path[at]);
+
+const isFromOtherOption = (path: Path, place: Path, paths: ReadonlyArray<Path>): boolean =>
+  paths.some((other) => {
+    const union = other.slice(0, -1);
+
+    return other.at(-1) === "case" && isWithin(place, union) && isWithin(path, union);
+  });
+
+for (const name of roots.keys()) {
+  test(`${name}: both schemas refuse one fault where the codec does`, SLOW, () => {
+    const random = seeded(seed + 3);
+    const seen = new Map<string, number>();
+    const message = messageOf(schema, name);
+
+    for (let round = 0; round < 1500 * scale; round += 1) {
+      const value = spoiledMessage(schema, message, random, 1);
+      const written = rootOf(name).encode(value);
+
+      if (written.ok) {
+        continue;
+      }
+
+      const { reason, field } = written.refusal;
+      const json = sent(jsonOf(schema, message, value));
+      const what = `round ${round}: ${reason} in ${field}`;
+      const { faultsInJson, faultsInValue } = effectOf(name);
+      const faults = faultsInJson(json);
+      assert.deepEqual(placesOf(name, json, faults), [field], `${what}: Effect, on the JSON`);
+      const byCodec = faults.some(({ message: said }) => saidByCodec.test(said));
+      assert.ok(!byCodec || isForCodec(written.refusal), `${what}: only the codec saw it`);
+      const inValue = placesOf(name, json, faultsInValue(value));
+      assert.deepEqual(inValue, [field], `${what}: Effect, on the value`);
+      const paths = pathsInJsonSchema(name, json);
+
+      if (paths.length === 0) {
+        assert.ok(isGap(written.refusal, json), `${what}: JSON Schema`);
+      } else {
+        const place = faults[0]?.path ?? [];
+        const listed = paths.map((path) => path.join("/"));
+        assert.ok(listed.includes(place.join("/")), `${what}: JSON Schema`);
+
+        const elsewhere = paths.filter(
+          (path) => !isWithin(place, path) && !isFromOtherOption(path, place, paths),
+        );
+
+        assert.deepEqual(elsewhere, [], `${what}: JSON Schema`);
+      }
+
+      seen.set(field, (seen.get(field) ?? 0) + 1);
+    }
+
+    assert.ok(seen.size >= 4, JSON.stringify([...seen]));
   });
 }
 

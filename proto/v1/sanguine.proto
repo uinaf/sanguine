@@ -145,7 +145,7 @@ message Entry {
 message Entries {
   uint64 after = 1;
   // Each item is an encoded Entry, so that a host can store and send it without reading it.
-  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 10000, counts_from: "after"}];
+  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 10000, counts_from: "after", encodes: "Entry"}];
 }
 
 // ---- Answers ----
@@ -297,7 +297,7 @@ message Done {}
 message Batch {
   uint64 expected_head = 1;
   // Each item is an encoded Entry.
-  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 256, counts_from: "expected_head"}];
+  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 256, counts_from: "expected_head", encodes: "Entry"}];
 }
 
 // Always has at least one answer.
@@ -412,11 +412,14 @@ message Reconnect {
 // Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a
 // broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the
 // stream in small parts: Chromium unpacks a whole part before anyone can stop it.
+// Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected
+// before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that,
+// what comes out, that joined, and the texts, which can take two bytes for each byte here.
 message Compressed {
   // Exact size after decompression.
   uint32 size = 1 [(sanguine.limits.field) = {min: 1, max: 16777216}];
   // Raw DEFLATE of an encoded ServerMessage that is not compressed itself.
-  bytes deflate = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 16777216}];
+  bytes deflate = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 16777216, encodes: "ServerMessage", deflated: true}];
 }
 
 message ServerMessage {

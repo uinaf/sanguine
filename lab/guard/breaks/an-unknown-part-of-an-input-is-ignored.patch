@@ -1,0 +1,17 @@
+Break: An unknown part of an input is not `unreadable`
+Promise: wrong-edits-change-nothing
+Rule: SPEC 3
+Test: packages/core/test/examples.test.ts > reading and faults
+Expected: assertion 4, fault unreadable
+Got: view
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -163,7 +163,6 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
+     let input = try { schema.v1.CoreInput.decode(data)? } catch {
+         schema.wire.ReadRefused { .. } => fail Failed { fault: .Unreadable }
+     }
+-    if input.has_unknown() { fail Failed { fault: .Unreadable } }
+     let schema.v1.CoreInput { kind, .. } = move input
+     match move kind {
+         .Load(asked) => c.load(asked)?

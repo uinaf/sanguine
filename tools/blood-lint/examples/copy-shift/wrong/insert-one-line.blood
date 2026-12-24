@@ -1,0 +1,7 @@
+namespace example
+
+pub fn case() -> u64 {
+    let v: Vec<u64> = [2]
+    try { v.insert(0, 1)? } catch { _ => return 9 }
+    v[0]
+}

@@ -1,0 +1,16 @@
+// right: 1
+namespace example
+
+struct Name { text: str }
+
+pub fn case() -> u64 {
+    let v: Vec<Name> = [Name { text: "b" }]
+    try {
+        v.insert(
+            0,
+            Name { text: "a" },
+        )?
+        let _ = v.remove(1)?
+    } catch { _ => return 9 }
+    v.len()
+}

@@ -1,0 +1,13 @@
+namespace example
+
+fn both() {
+    scope {
+        fork {
+            work()
+        }
+    }
+    let _ = race {
+        1,
+        2,
+    }
+}

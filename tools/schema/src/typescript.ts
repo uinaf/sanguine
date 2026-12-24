@@ -4,6 +4,7 @@ import {
   hidesUnknownKind,
   isOptional,
   keyOf,
+  lookedInto,
   maskOf,
   maxBytesOf,
   mustAppear,
@@ -517,8 +518,10 @@ const limitsOf = (schema: Schema): string => {
   ].join("\n");
 };
 
-export const typescript = (schema: Schema, source: string): string =>
-  [
+export const typescript = (schema: Schema, source: string): string => {
+  const looked = lookedInto(schema);
+
+  return [
     `// Generated from ${source} by tools/schema. Do not edit.`,
     "",
     "import {",
@@ -542,9 +545,10 @@ export const typescript = (schema: Schema, source: string): string =>
     ...schema.messages.map(interfaceOf),
     ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
     ...schema.messages.flatMap((message) => [
-      ...(message.dropsUnknown ? [] : [unknownOf(schema, message, false)]),
+      ...(looked.has(message.name) ? [unknownOf(schema, message, false)] : []),
       ...(hidesUnknownKind(schema, message) ? [unknownOf(schema, message, true)] : []),
     ]),
     ...countedIn(schema).map((message) => itemsOf(schema, message)),
     ...schema.messages.map(rootOf).filter((text) => text !== ""),
   ].join("\n");
+};

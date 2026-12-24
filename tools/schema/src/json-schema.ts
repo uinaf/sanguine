@@ -8,9 +8,9 @@ import {
   MAX_NUMBER,
   type Message,
   type Schema,
-  SchemaError,
 } from "./model.ts";
 import { camel } from "./names.ts";
+import { SchemaError } from "./tokens.ts";
 
 type Json = string | number | boolean | ReadonlyArray<Json> | { readonly [key: string]: Json };
 

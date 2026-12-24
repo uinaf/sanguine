@@ -7,11 +7,15 @@
   "exports": {
     "./v1": "./gen/v1.ts"
   },
+  "scripts": {
+    "verify": "tsc --noEmit -p ."
+  },
   "dependencies": {
     "@sanguine.build/proto": "workspace:*"
   },
   "devDependencies": {
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "typescript": "catalog:"
   },
   "peerDependencies": {
     "effect": "^4.2.0"

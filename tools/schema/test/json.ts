@@ -2,7 +2,20 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { Result, Schema as EffectSchema } from "effect";
-import { boolean, custom, instance, nan, number, parse, string, union } from "valibot";
+import {
+  array,
+  boolean,
+  custom,
+  instance,
+  is as isA,
+  looseObject,
+  nan,
+  number,
+  optional,
+  parse,
+  string,
+  union,
+} from "valibot";
 import {
   ClientMessage,
   CoreInput,
@@ -33,7 +46,7 @@ export type Json = null | boolean | number | string | JsonObject | ReadonlyArray
 
 export const isList = (json: Json): json is ReadonlyArray<Json> => Array.isArray(json);
 
-export const isObject = (json: Json): json is JsonObject => isPlain(json);
+export const isObject = (json: Json | undefined): json is JsonObject => isPlain(json);
 
 const anyJson = custom<Json>(() => true);
 
@@ -43,6 +56,10 @@ export const readJson = (text: string): Json => parse(anyJson, JSON.parse(text))
 export const sent = (value: object | Json): Json => readJson(JSON.stringify(value));
 
 const scalar = union([boolean(), number(), nan(), string()]);
+
+const faults = array(
+  looseObject({ message: string(), path: optional(array(union([string(), number()])), []) }),
+);
 
 const base64Of = (value: PlainValue): string => {
   const { buffer, byteOffset, length } = parse(instance(Uint8Array), value);
@@ -167,6 +184,50 @@ export const plainOfJson = (schema: Schema, message: Message, json: Json): Plain
   return value;
 };
 
+export type Path = ReadonlyArray<string | number>;
+
+/** The name that the codec has for what lies at a path. */
+export const fieldAt = (schema: Schema, root: string, json: Json, path: Path): string => {
+  let message = messageOf(schema, root);
+  let here: Json | undefined = json;
+  let named = root;
+  let inOption = false;
+
+  for (const key of path) {
+    here = isObject(here) ? here[key] : listIn(here)[Number(key)];
+
+    if (isA(number(), key) || inOption) {
+      inOption = false;
+      continue;
+    }
+
+    const slot = slotsOf(message).find((found) =>
+      found.kind === "oneof" ? camel(found.oneof.name) === key : camel(found.field.name) === key,
+    );
+
+    inOption = slot?.kind === "oneof";
+    const chosen = slot?.kind === "oneof" ? objectIn(here)["case"] : undefined;
+
+    const field =
+      slot?.kind === "oneof"
+        ? slot.members.find(({ name }) => camel(name) === chosen)
+        : slot?.field;
+
+    named = `${message.name}.${field === undefined ? key : camel(field.name)}`;
+
+    if (field?.type.kind === "message") {
+      message = messageOf(schema, field.type.name);
+    }
+  }
+
+  return named;
+};
+
+export interface Fault {
+  readonly path: Path;
+  readonly message: string;
+}
+
 export type Verdict =
   | { readonly ok: true; readonly value: Plain }
   | { readonly ok: false; readonly why: string };
@@ -175,7 +236,21 @@ export interface InEffect {
   readonly is: (value: Plain) => boolean;
   readonly fromJson: (json: Json) => Verdict;
   readonly toJson: (value: Plain) => Json;
+  readonly faultsInJson: (json: Json) => ReadonlyArray<Fault>;
+  readonly faultsInValue: (value: Plain) => ReadonlyArray<Fault>;
 }
+
+const faultsOf = <T, E>(schema: EffectSchema.Codec<T, E>) => {
+  const { validate } = EffectSchema.toStandardSchemaV1(schema, {
+    parseOptions: { errors: "all" },
+  })["~standard"];
+
+  return (input: Json | Plain): ReadonlyArray<Fault> => {
+    const { issues = [] } = parse(looseObject({ issues: optional(faults) }), validate(input));
+
+    return issues;
+  };
+};
 
 const inEffect = <T extends object, E>(schema: EffectSchema.Codec<T, E>): InEffect => {
   const is = EffectSchema.is(schema);
@@ -190,6 +265,8 @@ const inEffect = <T extends object, E>(schema: EffectSchema.Codec<T, E>): InEffe
         onFailure: ({ message }): Verdict => ({ ok: false, why: message }),
       }),
     toJson: (value) => sent(parse(custom<object>(isPlain), encode(value))),
+    faultsInJson: faultsOf(schema),
+    faultsInValue: faultsOf(EffectSchema.toType(schema)),
   };
 };
 
@@ -218,16 +295,34 @@ const document = objectIn(
 );
 
 const ajv = new Ajv2020({ strict: true, allowMatchingProperties: true });
+const thorough = new Ajv2020({ strict: true, allowMatchingProperties: true, allErrors: true });
 
 ajv.addSchema(document, "v1");
 
-/** What a validator says that knows nothing about us. */
-export const jsonSchemaTakes = (name: string, json: Json): boolean => {
-  const validate = ajv.getSchema(`v1#/$defs/${name}`);
+thorough.addSchema(document, "v1");
+
+const validatorOf = (from: Ajv2020, name: string) => {
+  const validate = from.getSchema(`v1#/$defs/${name}`);
 
   if (validate === undefined) {
     throw new Error(`no JSON Schema ${name}`);
   }
 
-  return validate(json) === true;
+  return validate;
+};
+
+/** What a validator says that knows nothing about us. */
+export const jsonSchemaTakes = (name: string, json: Json): boolean =>
+  validatorOf(ajv, name)(json) === true;
+
+export const pathsInJsonSchema = (name: string, json: Json): ReadonlyArray<Path> => {
+  const validate = validatorOf(thorough, name);
+  void validate(json);
+
+  return (validate.errors ?? []).map(({ instancePath }) =>
+    instancePath
+      .split("/")
+      .slice(1)
+      .map((key) => (/^\d+$/u.test(key) ? Number(key) : key)),
+  );
 };

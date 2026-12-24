@@ -1,0 +1,55 @@
+/// Applies one stored entry, if it fits: section 6 of the specification.
+namespace core.load
+
+@derive(Copy)
+pub struct BadEntry {}
+
+priv fn fits(ok: bool) fails { BadEntry } {
+    if !ok { fail BadEntry {} }
+}
+
+/// Makes a stored change again and compares what it replaced with what the log says.
+priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.state.State, author: str, stored: schema.v1.StoredChange) fails { core.document.Refusal, BadEntry } {
+    match stored.kind {
+        .Created(create) => d.create(base.document, top.document, author, create)?
+        .FieldSet(set) => {
+            let value = core.document.value_from(set.field.value)
+            let replaced = d.set(base.document, top.document, author, set.object_id, set.field.name, move value)?
+            fits(replaced.value == core.document.value_from(set.replaced))?
+            match set.replaced_writer {
+                .Some(writer) => {
+                    let .Some(before) = replaced.writer else { fail BadEntry {} }
+                    fits(before == writer.id)?
+                }
+                .None => fits(replaced.writer is .None)?
+            }
+        }
+        .Deleted(delete) => {
+            let object = d.delete(base.document, top.document, delete.object.id)?
+            fits(object.is_equal(delete.object))?
+        }
+        .Unknown => fail BadEntry {}
+    }
+}
+
+pub fn apply(base: core.state.State, mut top: core.state.State, bytes: Vec<u8>) fails { BadEntry } {
+    let entry = try { schema.v1.Entry.decode(bytes)? } catch {
+        schema.wire.ReadRefused { .. } => fail BadEntry {}
+    }
+    fits(entry.format == 1 && entry.changes.len() > 0 && !entry.has_unknown_kind())?
+    fits(entry.edit_number >= core.state.floor_of(base, top, entry.client_id))?
+    fits(core.state.settled_of(base, top, entry.client_id, entry.edit_number) is .None)?
+    let d = core.document.Draft.new()
+    for each in entry.changes {
+        try { change(mut d, base, top, entry.author.id, each)? } catch {
+            core.document.Refusal { .. } => fail BadEntry {}
+            BadEntry {} => fail BadEntry {}
+        }
+    }
+    fits(!d.is_too_large())?
+    top.document.absorb(move d.document)
+    top.head += 1
+    let digest = core.state.digest_from(entry.digest)
+    let saved = core.state.Settled { digest, outcome: .Saved(top.head) }
+    top.settle(base, entry.client_id, entry.edit_number, saved)
+}

@@ -475,7 +475,7 @@ export interface Reconnect {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. */
+/** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here. */
 export interface Compressed {
   /** Exact size after decompression. */
   readonly size: number;
@@ -2842,29 +2842,12 @@ export const hasUnknownEditContent = (value: EditContent): boolean =>
 export const hasUnknownKindEditContent = (value: EditContent): boolean =>
   value.changes.some(hasUnknownKindChange);
 
-const hasUnknownFieldSet = (value: FieldSet): boolean =>
-  (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownField(value.field) ||
-  hasUnknownValue(value.replaced) ||
-  (value.replacedWriter !== undefined && hasUnknownAuthor(value.replacedWriter));
-
 const hasUnknownKindFieldSet = (value: FieldSet): boolean =>
   hasUnknownKindField(value.field) ||
   hasUnknownKindValue(value.replaced);
 
-const hasUnknownDeleted = (value: Deleted): boolean =>
-  (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownCanvasObject(value.object);
-
 const hasUnknownKindDeleted = (value: Deleted): boolean =>
   hasUnknownKindCanvasObject(value.object);
-
-const hasUnknownStoredChange = (value: StoredChange): boolean =>
-  (value.unknown !== undefined && value.unknown.length > 0) ||
-  value.kind.case === "unknown" ||
-  (value.kind.case === "created" && hasUnknownCreate(value.kind.value)) ||
-  (value.kind.case === "fieldSet" && hasUnknownFieldSet(value.kind.value)) ||
-  (value.kind.case === "deleted" && hasUnknownDeleted(value.kind.value));
 
 const hasUnknownKindStoredChange = (value: StoredChange): boolean =>
   value.kind.case === "unknown" ||

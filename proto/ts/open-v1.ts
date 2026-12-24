@@ -14,6 +14,14 @@ export type Opened =
   | { readonly ok: true; readonly value: OpenServerMessage }
   | { readonly ok: false; readonly refusal: OpenRefusal };
 
+/**
+ * Opens a server message, compressed or not.
+ *
+ * A compressed one needs `DecompressionStream` with `deflate-raw`: Chrome 103, Firefox 113,
+ * Safari 16.4 or Node 20.12. Without it the promise rejects with the error of the runtime. Today's
+ * browsers and Node 24.15, 25.8.1 and 26 refuse bytes after the end of the stream. Older Node
+ * ignores them.
+ */
 export const openServerMessage = async (data: Uint8Array): Promise<Opened> => {
   const outer = decodeServerMessage(data);
 

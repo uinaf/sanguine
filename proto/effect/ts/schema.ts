@@ -74,7 +74,7 @@ const closed = <const Fields extends Schema.Struct.Fields>(fields: Fields) => {
   return Schema.StructWithRest(Schema.Struct(fields), [
     Schema.Record(
       Schema.String.check(Schema.makeFilter((key: string) => !known.has(key))),
-      Schema.Never.annotate({ expected: "no such key" }),
+      Schema.Never.annotate({ message: "The protocol has no such key" }),
     ),
   ]);
 };

@@ -1,0 +1,28 @@
+Break: The script crashes after it gave its result
+Promise: the-sample-works
+Rule: #29
+Script: lab/guard/test/sample-check.ts
+Expected: 6
+Got: 5
+Expect: another reason
+
+diff --git a/lab/guard/sample/sample.ts b/lab/guard/sample/sample.ts
+--- a/lab/guard/sample/sample.ts
++++ b/lab/guard/sample/sample.ts
+@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
+ export function multiply(left: number, right: number): number {
+   const first = left;
+ 
+-  return first * right;
++  return first + right;
+ }
+ 
+ export function multiplyAgain(left: number, right: number): number {
+@@ -24,4 +24,6 @@ export function rounds(): number {
+   return 1;
+ }
+ 
+-export function cleanUp(): void {}
++export function cleanUp(): void {
++  throw new Error("the cleanup failed");
++}
