@@ -27,7 +27,7 @@ export type Entry = { review: Link; settled: Link | undefined };
 
 export type Review = { model: string; commit: string; isReady: boolean };
 
-function readVisible(text: string): string {
+export function readVisible(text: string): string {
   return text.replaceAll(/<!--[\s\S]*?(?:-->|$)/gu, "").trimEnd();
 }
 

@@ -339,7 +339,7 @@ async function checkReport(link: Link, change: Change): Promise<string | undefin
   const report = post === undefined || !isInsider(post) ? undefined : readReport(post.text);
 
   if (report === undefined) {
-    return "a member must write it here, with exactly one report of two different builds, and the head of the report before any HTML or code block";
+    return "a member must write it here, with exactly one report of two different builds, and not in an HTML comment";
   }
 
   const { old, new: timed, answer } = report;

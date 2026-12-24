@@ -115,6 +115,7 @@ test("one report of the bench is read, and a self-check or a planted build is no
 
   expect(readReport(report)).toEqual({ old: one, new: two, answer: "Worse" });
   expect(readReport(report.replaceAll("\n", "\r\n"))?.new).toBe(two);
+  expect(readReport(`Slow!\n\n<details>\n\n${report}\n</details>`)?.answer).toBe("Worse");
   expect(readReport(write(side("new", one)))).toBeUndefined();
   expect(readReport(write(side("new", two, plant)))).toBeUndefined();
   expect(readReport(`It was not slower. ${one} ${two}`)).toBeUndefined();
@@ -124,7 +125,6 @@ test.each<[string, (report: string) => string]>([
   ["a second answer above it", (report) => `**Not worse.** The first attempt\n\n${report}`],
   ["a second report below it", (report) => `${report}\n${report}`],
   ["a comment around it", (report) => `<!--\n${report}\n-->`],
-  ["a code block around it", (report) => `~~~\n${report}\n~~~`],
 ])("a report with %s is not read", (_, change) => {
   expect(readReport(change(write(side("new", two), "worse")))).toBeUndefined();
 });

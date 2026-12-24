@@ -1,5 +1,7 @@
 import { number, object, parseJson, pipe, record, safeParse, string } from "valibot";
 
+import { readVisible } from "./review-policy.ts";
+
 const costly = [
   /^blood\/(?:core|schema|wasm)\/.*\.blood$/u,
   /^packages\/[^/]+\/(?!test\/|README\.md$|package\.json$|tsconfig\.json$|vite\.config\.ts$)/u,
@@ -83,22 +85,20 @@ export async function isCostly(
 
 export type Report = { old: string; new: string; answer: string };
 
-/** Reads the one report of a comment. Its head stands before any HTML or code block. */
+/** Reads the one report that a comment shows, also when it is folded. */
 export function readReport(text: string): Report | undefined {
-  const open = text.search(/<|`{3}|~{3}|$/u);
+  const visible = readVisible(text);
 
   const readOnly = (line: RegExp): string | undefined => {
-    const [found, ...others] = text.matchAll(line);
+    const [found, ...others] = visible.matchAll(line);
 
-    return found !== undefined && found.index < open && others.length === 0
-      ? found.groups?.["value"]
-      : undefined;
+    return others.length === 0 ? found?.groups?.["value"] : undefined;
   };
 
   const old = readOnly(/^- \*\*old:\*\* (?<value>[0-9a-f]{40}), /gmu);
   const now = readOnly(/^- \*\*new:\*\* (?<value>[0-9a-f]{40}), /gmu);
   const answer = readOnly(/^\*\*(?<value>Not worse|Worse|Cannot tell)\.\*\*/gmu);
-  const isPlanted = /^- \*\*Planted in new:\*\*/mu.test(text);
+  const isPlanted = /^- \*\*Planted in new:\*\*/mu.test(visible);
 
   return old === undefined || now === undefined || answer === undefined || old === now || isPlanted
     ? undefined
