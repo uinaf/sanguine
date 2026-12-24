@@ -5,7 +5,7 @@ import {
   RefusalReason,
 } from "@sanguine.build/proto/v1";
 
-/** What the host remembers of the edits that stopped a core, for the next room of the canvas (R3). */
+/** The edits that stopped a core, for the next rooms of the canvas (R3), until the server ends. */
 export type Traps = {
   /** They were together in a group that trapped. The next room decides each one alone. */
   readonly alone: Set<string>;
