@@ -44,6 +44,10 @@ await runMain(async () => {
       env: { ...process.env, ...toolEnvironment(root), ...more },
     });
 
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      process.on(signal, () => child.kill(signal));
+    }
+
     await once(child, "exit");
 
     return child.exitCode ?? exit.failed;

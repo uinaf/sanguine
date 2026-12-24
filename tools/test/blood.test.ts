@@ -1,5 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -130,3 +132,31 @@ test("a build gives the same file in another folder and after another history", 
 
   expect(await build(used)).toBe(await build(fresh));
 }, 120_000);
+
+test("a build that is stopped takes its store away", async () => {
+  await cp(join(pinned, ".."), join(root, "tools"), { recursive: true });
+
+  const folder = toolFolder(root, tools.blood);
+
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, "blood"), '#!/bin/sh\necho "$BLOOD_DB"\nexec sleep 60\n', {
+    mode: 0o755,
+  });
+
+  const child = spawn(
+    process.execPath,
+    [join(root, "tools/pinned.ts"), "blood", "build", "swap.run"],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+
+  const store = await new Promise<string>((resolve) => {
+    child.stdout.once("data", (text) => {
+      resolve(String(text).trim());
+    });
+  });
+
+  expect(existsSync(store)).toBe(true);
+  child.kill("SIGINT");
+  await once(child, "exit");
+  expect(existsSync(store)).toBe(false);
+}, 20_000);
