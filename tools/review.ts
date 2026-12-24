@@ -269,6 +269,7 @@ async function checkReview(
 
   const { model, commit, isReady } = review;
   const own = (await git("rev-list", `${base}..${head}`)).split("\n");
+  const landed = (await git("rev-list", base)).split("\n");
 
   if (!own.includes(commit)) {
     return {
@@ -362,8 +363,9 @@ async function checkReport(
   }
 
   const own = (await git("rev-list", `${base}..${head}`)).split("\n");
+  const landed = (await git("rev-list", base)).split("\n");
 
-  if (!own.includes(report.new) || own.includes(report.old)) {
+  if (!own.includes(report.new) || !landed.includes(report.old)) {
     return `${link.url} does not count: it must compare a commit of this pull request with one of ${base}`;
   }
 

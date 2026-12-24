@@ -547,11 +547,17 @@ test("a change that can cost time needs a report or a reason", async () => {
   expect(await checkTimed(`Timed: ${page}\nTimed: ${laterPage}`)).toMatchObject({ code: 1 });
   comment(reportOf(main, seen), { author_association: "NONE" });
   expect(await checkTimed(`Timed: ${page}`)).toMatchObject({ code: 1 });
-  comment(reportOf(seen, main));
-  expect(await checkTimed(`Timed: ${page}`)).toMatchObject({
-    code: 1,
-    output: expect.stringContaining("it must compare a commit of this pull request"),
-  });
+
+  for (const [old, now] of [
+    [seen, main],
+    ["1".repeat(40), seen],
+  ] as const) {
+    comment(reportOf(old, now));
+    expect(await checkTimed(`Timed: ${page}`)).toMatchObject({
+      code: 1,
+      output: expect.stringContaining("it must compare a commit of this pull request"),
+    });
+  }
 });
 
 test("a report counts until a file changes that can cost time", async () => {
