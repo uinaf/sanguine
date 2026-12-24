@@ -59,7 +59,7 @@ Not counted, because the numbers differ from run to run or from machine to machi
 
 ## Time two builds against each other
 
-Counts cannot see slow code or a leak in JavaScript. This runs the same workloads on two builds and compares time, processor work and memory. It takes about 20 minutes, and it does not run on shared CI, because there it would measure the runner.
+Counts cannot see slow code or a leak in JavaScript. This runs the same workloads on two builds and compares time, processor work and memory. It takes about 12 minutes, and it does not run on shared CI, because there it would measure the runner.
 
 ```sh
 node lab/bench/time/main.ts main                                          # main against HEAD
@@ -79,7 +79,7 @@ Run it on a quiet Linux machine with 4 cores, with nothing else beside it. A sma
 
 ### How it answers
 
-Each reading of each step and of each whole workload gets one of three answers. A block compares the two builds inside itself. A whole workload adds up the time and CPU of its steps, and takes the highest memory of them.
+Each reading of each step and of each whole workload gets one of three answers. A block compares the two builds inside itself. A whole workload adds up the time and CPU of its steps, and takes the highest memory of them. So a restart can hide a leak in a whole workload, and then only the steps before it show the leak.
 
 | Answer      | What it needs                                                            | Exit code |
 | ----------- | ------------------------------------------------------------------------ | --------- |
@@ -94,7 +94,7 @@ The run is as bad as its worst reading. The code 2 also means that it could not 
 | A whole workload |          10% |         10% |          1% |
 | A step           |          25% |         25% |          1% |
 
-A coin gives 13 of 16 in 1.1% of cases. So a reading that is really worse by its margin passes about that often, whatever the noise looks like, as long as the blocks do not depend on each other. With another number of blocks the limit is 2%.
+A coin gives 13 of 16 or more in 1.1% of cases. So a reading that is really worse by its margin passes in 1.1% of cases at most, whatever the noise looks like, as long as the blocks do not depend on each other. With another number of blocks the limit is 2%.
 
 ### How often it is right
 
@@ -117,6 +117,7 @@ A coin gives 13 of 16 in 1.1% of cases. So a reading that is really worse by its
 | Kept memory of a whole workload      |   30% |        0% |          0% |  100% |
 
 - **Nothing planted:** 1 run in 13 cannot tell, most often because of the time of the idle hour. More blocks help.
+- **Ten real self-checks** after these rules were fixed, two on each of five machines, were all "not worse".
 - **At the margin:** it passes in 0.7% of the trials at most. It is called worse or it cannot tell.
 - **At half the margin:** it is allowed, and it can still end with "cannot tell".
 
