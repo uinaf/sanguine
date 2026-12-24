@@ -94,6 +94,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "neither loop asks the core for this"],
   ),
+  "a-new-entry-has-an-unknown-field": [
+    "not seen",
+    "a page and the judge skip a field that they do not know, so nobody sees another canvas",
+  ],
   "load-keeps-the-preview": ["not seen", "the page sets a new preview after each load"],
   "stored-accepts-an-older-head": ["not seen", "the room always names the right head"],
 };
