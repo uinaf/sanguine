@@ -89,3 +89,24 @@ pub fn decide(base: core.state.State, mut top: core.state.State, asked: schema.v
     top.settle(base, id, number, core.state.Settled { digest, outcome: decided.outcome })
     decided
 }
+
+/// Asks a canvas with this head to create one object.
+priv fn create_at(head: u64) -> Decided {
+    let base = core.state.State.new(head)
+    let top = core.state.State.new(head)
+    let kind: schema.v1.ChangeKind = .Create(schema.v1.Create { object_id: "card", type: "card", fields: [] })
+    let changes: Vec<schema.v1.Change> = [schema.v1.Change { kind: move kind }]
+    let digest: [u8; 32] = [0; 32]
+    let edit = schema.v1.Edit { client_id: "A", number: 1, digest: digest[0..32].to_vec(), changes: move changes }
+    let asked = schema.v1.Proposal { author: schema.v1.Author { id: "ann" }, oldest_open_edit: 1, edit: move edit }
+    decide(base, mut top, asked, .None)
+}
+
+test "the last position is used, and no edit comes after it" {
+    let last = create_at(schema.wire.MAX_NUMBER - 1)
+    assert last.outcome == .Saved(schema.wire.MAX_NUMBER)
+    assert last.entry is .Some(_)
+    let full = create_at(schema.wire.MAX_NUMBER)
+    assert full.outcome == .Refused(.CanvasFull)
+    assert full.entry is .None
+}
