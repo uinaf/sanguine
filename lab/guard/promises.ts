@@ -270,6 +270,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "the-comparison-is-whole",
+    promise: "A comparison is clean only when each thread answers everything and ends well",
+    alsoIn: ["model/src/check-parallel.ts", "model/src/check-thread.ts"],
+    planned: [],
+  },
+  {
     id: "checkouts-stay-apart",
     promise: "Two checkouts of the lab never touch each other",
     alsoIn: ["tools/checkout.ts"],
