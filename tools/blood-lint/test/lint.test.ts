@@ -141,6 +141,12 @@ test("the message for a picked copy names the original in each branch", () => {
   ]);
 });
 
+test("the message for a name from an `is` test gives both ways to keep the change", () => {
+  expect(messagesFor("is-binding/wrong/a-fresh-local.blood")[0]).toBe(
+    `\`c\` comes from an \`is\` test and can hold a copy, so \`c.next()\` can change only the copy. Test the call itself, as in \`if open() is .Some(c)\`, or hand a local value over, as in \`if move maybe is .Some(c)\`. To change what a place holds, take the value out with \`move\`, change it and store it back. ${see}/940`,
+  );
+});
+
 test("the message for a moved copy names the element, and does not say to move again", () => {
   const advice = "Change `all[0]` itself. If you want a copy, write `.clone()` on the original.";
 
