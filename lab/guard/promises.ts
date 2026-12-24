@@ -374,7 +374,7 @@ export const promises: Array<Promised> = [
     id: "no-unsafe-blood",
     promise: "Blood code that compiles to a wrong answer does not get in",
     alsoIn: ["tools/blood-lint/src/"],
-    breaks: [],
+    breaks: ["a-package-in-dist-is-skipped", "a-silent-copy-is-allowed"],
     planned: [],
   },
   {
