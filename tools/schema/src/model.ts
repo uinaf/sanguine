@@ -33,8 +33,18 @@ export type FieldType =
     }
   | { readonly kind: "signed" }
   | { readonly kind: "text" | "bytes"; readonly minBytes: number; readonly maxBytes: number }
-  | { readonly kind: "enum"; readonly name: string; readonly min: number }
-  | { readonly kind: "message"; readonly name: string; readonly required: boolean };
+  | {
+      readonly kind: "enum";
+      readonly name: string;
+      readonly from?: string | undefined;
+      readonly min: number;
+    }
+  | {
+      readonly kind: "message";
+      readonly name: string;
+      readonly from?: string | undefined;
+      readonly required: boolean;
+    };
 
 export interface Field {
   readonly name: string;
@@ -55,6 +65,8 @@ export interface Oneof {
 
 export interface Message {
   readonly name: string;
+  /** The version of the protocol that has it, if it is not in the file itself. */
+  readonly from: string | undefined;
   readonly comment: string | undefined;
   readonly fields: ReadonlyArray<Field>;
   readonly oneofs: ReadonlyArray<Oneof>;
@@ -74,6 +86,7 @@ export interface EnumValue {
 
 export interface Enum {
   readonly name: string;
+  readonly from: string | undefined;
   readonly comment: string | undefined;
   readonly values: ReadonlyArray<EnumValue>;
 }
@@ -81,6 +94,7 @@ export interface Enum {
 export interface Schema {
   readonly package: string;
   readonly imports: ReadonlyArray<string>;
+  /** Those of the protocol that an internal file imports come first. */
   readonly messages: ReadonlyArray<Message>;
   readonly enums: ReadonlyArray<Enum>;
 }
@@ -91,6 +105,8 @@ const refuse = (where: string, why: string): never => {
 
 const FIELD_OPTION = "(sanguine.limits.field)";
 const MESSAGE_OPTION = "(sanguine.limits.message)";
+
+const INTERNAL = /^\.?(?:sanguine\.)?core\./u;
 
 const RESERVED_NAMES = new Set([
   "unknown",
@@ -191,11 +207,21 @@ const scalarLimits = (type: string, repeated: boolean): ReadonlyArray<string> =>
   return count;
 };
 
+interface Named {
+  readonly name: string;
+  readonly from: string | undefined;
+}
+
+interface Names {
+  readonly messages: ReadonlyMap<string, Named>;
+  readonly enums: ReadonlyMap<string, Named>;
+}
+
 const readType = (
   where: string,
   field: protobuf.Field,
   limits: Limits,
-  names: { readonly messages: ReadonlySet<string>; readonly enums: ReadonlySet<string> },
+  names: Names,
 ): FieldType => {
   const { type } = field;
 
@@ -239,14 +265,20 @@ const readType = (
     return { kind: type === "string" ? "text" : "bytes", minBytes, maxBytes };
   }
 
-  if (names.enums.has(type)) {
+  const enumeration = names.enums.get(type);
+
+  if (enumeration !== undefined) {
     const min = numberLimit(where, limits, "min") ?? 0;
 
-    return min > 1 ? refuse(where, "min of an enum is 0 or 1") : { kind: "enum", name: type, min };
+    return min > 1
+      ? refuse(where, "min of an enum is 0 or 1")
+      : { kind: "enum", ...enumeration, min };
   }
 
-  if (names.messages.has(type)) {
-    return { kind: "message", name: type, required: flagLimit(where, limits, "required") };
+  const message = names.messages.get(type);
+
+  if (message !== undefined) {
+    return { kind: "message", ...message, required: flagLimit(where, limits, "required") };
   }
 
   return refuse(where, `the type ${type} is not supported`);
@@ -255,12 +287,15 @@ const readType = (
 const comment = (text: string | null | undefined): string | undefined =>
   text === null || text === undefined || text === "" ? undefined : text;
 
-const readField = (
-  message: string,
-  field: protobuf.Field,
-  names: { readonly messages: ReadonlySet<string>; readonly enums: ReadonlySet<string> },
-): Field => {
+const refuseInternal = (where: string, name: string): void => {
+  if (INTERNAL.test(name)) {
+    refuse(where, `${name} is internal, so no protocol may refer to it`);
+  }
+};
+
+const readField = (message: string, field: protobuf.Field, names: Names): Field => {
   const where = `${message}.${field.name}`;
+  refuseInternal(where, field.type);
 
   if (is(instance(protobuf.MapField), field)) {
     return refuse(where, "maps are not supported");
@@ -303,7 +338,10 @@ const readField = (
     return refuse(where, "counts_from must be the name of a field");
   }
 
-  if (encodes !== undefined && !(is(string(), encodes) && names.messages.has(encodes))) {
+  refuseInternal(where, String(encodes));
+  const encoded = names.messages.get(String(encodes));
+
+  if (encodes !== undefined && encoded === undefined) {
     return refuse(where, "encodes must be the name of a message");
   }
 
@@ -331,17 +369,14 @@ const readField = (
     type,
     maxCount,
     countsFrom,
-    encodes,
+    encodes: encoded?.name,
     deflated,
     oneof,
     comment: comment(field.comment),
   };
 };
 
-const readMessage = (
-  type: protobuf.Type,
-  names: { readonly messages: ReadonlySet<string>; readonly enums: ReadonlySet<string> },
-): Message => {
+const readMessage = (type: protobuf.Type, names: Names): Message => {
   if (type.nestedArray.length > 0) {
     return refuse(type.name, "nested types are not supported");
   }
@@ -392,6 +427,7 @@ const readMessage = (
 
   return {
     name: type.name,
+    from: undefined,
     comment: comment(type.comment),
     fields,
     oneofs: type.oneofsArray.map(({ name, comment: text }) => ({ name, comment: comment(text) })),
@@ -437,7 +473,7 @@ const readEnum = (type: protobuf.Enum): Enum => {
     return refuse(type.name, `needs ${prefix}UNSPECIFIED = 0`);
   }
 
-  return { name: type.name, comment: comment(type.comment), values };
+  return { name: type.name, from: undefined, comment: comment(type.comment), values };
 };
 
 const checkDepth = (messages: ReadonlyArray<Message>): void => {
@@ -496,17 +532,45 @@ export const holdsItems = (messages: ReadonlyArray<Message>, message: Message): 
     return child !== undefined && holdsItems(messages, child);
   });
 
-export const readSchema = (source: string): Schema => {
+const namesFor = (
+  own: ReadonlyArray<{ readonly name: string }>,
+  prefix: string,
+  imported: ReadonlyArray<Named>,
+): ReadonlyMap<string, Named> =>
+  new Map<string, Named>([
+    ...own.map(({ name }) => [name, { name, from: undefined }] as const),
+    ...imported.map(({ name, from }) => [`${prefix}.${name}`, { name, from }] as const),
+  ]);
+
+/** The protocol that an internal file imports. */
+export interface Base {
+  readonly version: string;
+  readonly schema: Schema;
+}
+
+const partsOf = (base: Base | undefined): Pick<Schema, "messages" | "enums"> => ({
+  messages: base?.schema.messages.map((message) => ({ ...message, from: base.version })) ?? [],
+  enums: base?.schema.enums.map((found) => ({ ...found, from: base.version })) ?? [],
+});
+
+const parse = (source: string): protobuf.IParserResult =>
+  protobuf.parse(source, new protobuf.Root(), { keepCase: true, alternateCommentMode: true });
+
+const importedBy = ({ imports, weakImports }: protobuf.IParserResult): ReadonlyArray<string> => [
+  ...(imports ?? []),
+  ...(weakImports ?? []),
+];
+
+export const importsOf = (source: string): ReadonlyArray<string> => importedBy(parse(source));
+
+export const readSchema = (source: string, base?: Base): Schema => {
   const [syntax, equals, proto3, end] = tokensOf(source).map(({ text }) => text);
 
   if (`${syntax}${equals}${proto3}${end}` !== 'syntax="proto3";') {
     refuse("file", "must start with proto3 syntax");
   }
 
-  const parsed = protobuf.parse(source, new protobuf.Root(), {
-    keepCase: true,
-    alternateCommentMode: true,
-  });
+  const parsed = parse(source);
 
   const packageName = parsed.package ?? refuse("file", "needs a package");
 
@@ -529,21 +593,38 @@ export const readSchema = (source: string): Schema => {
     }
   }
 
+  const imported = partsOf(base);
+
+  for (const { name } of [...types, ...enums]) {
+    if ([...imported.messages, ...imported.enums].some((found) => found.name === name)) {
+      refuse(name, `is already a name in ${base?.version}`);
+    }
+  }
+
+  const prefix = base?.schema.package ?? "";
+
   const names = {
-    messages: new Set(types.map(({ name }) => name)),
-    enums: new Set(enums.map(({ name }) => name)),
+    messages: namesFor(types, prefix, imported.messages),
+    enums: namesFor(enums, prefix, imported.enums),
   };
 
-  const messages = types.map((type) => readMessage(type, names));
+  const messages = [...imported.messages, ...types.map((type) => readMessage(type, names))];
   checkDepth(messages);
 
   for (const message of messages) {
-    for (const { name, encodes } of message.fields) {
-      if (
-        encodes !== undefined &&
-        messages.find((found) => found.name === encodes)?.root === undefined
-      ) {
-        refuse(`${message.name}.${name}`, `encodes ${encodes}, which is not a root`);
+    for (const { name, type, encodes, deflated } of message.fields) {
+      if (encodes === undefined) {
+        continue;
+      }
+
+      const root = messages.find((found) => found.name === encodes)?.root;
+
+      if (root === undefined) {
+        return refuse(`${message.name}.${name}`, `encodes ${encodes}, which is not a root`);
+      }
+
+      if (!deflated && type.kind === "bytes" && type.maxBytes !== root.maxBytes) {
+        refuse(`${message.name}.${name}`, `max_bytes must be ${root.maxBytes}, as in ${encodes}`);
       }
     }
 
@@ -552,7 +633,10 @@ export const readSchema = (source: string): Schema => {
     }
   }
 
-  const imports = [...(parsed.imports ?? []), ...(parsed.weakImports ?? [])];
-
-  return { package: packageName, imports, messages, enums: enums.map(readEnum) };
+  return {
+    package: packageName,
+    imports: importedBy(parsed),
+    messages,
+    enums: [...imported.enums, ...enums.map(readEnum)],
+  };
 };

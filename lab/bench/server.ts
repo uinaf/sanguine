@@ -19,6 +19,8 @@ export type Server = {
   /** Asks it to stop, as a deploy does, and waits for its end. */
   readonly stop: () => Promise<void>;
   readonly pass: (ms: number) => Promise<Inside>;
+  /** Gives garbage back, starts a new peak, and then looks. */
+  readonly settle: () => Promise<Inside>;
   /** What all its processes did until now. */
   readonly look: () => Promise<Inside>;
   readonly isRunning: () => boolean;
@@ -38,21 +40,32 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+/** What an ended process did, and what the one after it did until now. */
+export const addUp = (before: Inside, now: Inside): Inside => ({
+  ...now,
+  allocations: before.allocations + now.allocations,
+  peakKiB: Math.max(before.peakKiB, now.peakKiB),
+  rows: before.rows + now.rows,
+  load: {
+    ...now.load,
+    cpuMs: before.load.cpuMs + now.load.cpuMs,
+    peakKiB: Math.max(before.load.peakKiB, now.load.peakKiB),
+  },
+});
+
 /** The lab's own server in its own process, with `inside.ts` loaded before it. */
 export async function newServer(folder: string, syncs: SyncCounter): Promise<Server> {
   const port = await freePort();
   const last = join(folder, "last.json");
   let child: ChildProcess | undefined;
-  let before: Inside = { allocations: 0, peakKiB: 0, rows: 0, clockMs: 0 };
+
+  let before: Inside = {
+    ...{ allocations: 0, peakKiB: 0, rows: 0, clockMs: 0 },
+    load: { cpuMs: 0, keptKiB: 0, peakKiB: 0 },
+  };
+
   let problems = "";
   let ended = new AbortController();
-
-  const add = (now: Inside): Inside => ({
-    ...now,
-    allocations: before.allocations + now.allocations,
-    peakKiB: Math.max(before.peakKiB, now.peakKiB),
-    rows: before.rows + now.rows,
-  });
 
   function requireQuiet(): void {
     if (problems !== "") {
@@ -65,7 +78,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
     ended.signal.throwIfAborted();
   }
 
-  async function pass(ms: number): Promise<Inside> {
+  async function pass(passMs: number, collect = false): Promise<Inside> {
     if (child === undefined) {
       return before;
     }
@@ -74,15 +87,21 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
 
     const answer = once(child, "message", { signal: ended.signal });
 
-    child.send({ passMs: ms });
+    child.send({ passMs, collect });
 
     const [now] = parse(looseTuple([Inside]), await answer);
 
-    return add(now);
+    return addUp(before, now);
   }
 
   return {
-    ...{ port, pass },
+    port,
+    pass: (ms) => pass(ms),
+    settle: () => {
+      before = { ...before, load: { ...before.load, peakKiB: 0 } };
+
+      return pass(0, true);
+    },
     look: () => pass(0),
     isRunning: () => child !== undefined,
     start: async () => {
@@ -139,10 +158,10 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
       await exited;
       child = undefined;
       requireQuiet();
-      before = {
-        ...add(parse(Inside, JSON.parse(await readFile(last, "utf8")))),
-        nextMs: undefined,
-      };
+
+      const total = addUp(before, parse(Inside, JSON.parse(await readFile(last, "utf8"))));
+
+      before = { ...total, nextMs: undefined, load: { ...total.load, keptKiB: 0 } };
     },
     kill: () => {
       child?.kill("SIGKILL");

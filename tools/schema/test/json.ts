@@ -18,8 +18,6 @@ import {
 } from "valibot";
 import {
   ClientMessage,
-  CoreInput,
-  CoreOutput,
   Edit,
   EditContent,
   Entry,
@@ -274,8 +272,6 @@ export const effects: ReadonlyMap<string, InEffect> = new Map([
   ["Edit", inEffect(Edit)],
   ["EditContent", inEffect(EditContent)],
   ["Entry", inEffect(Entry)],
-  ["CoreInput", inEffect(CoreInput)],
-  ["CoreOutput", inEffect(CoreOutput)],
   ["ClientMessage", inEffect(ClientMessage)],
   ["ServerMessage", inEffect(ServerMessage)],
 ]);

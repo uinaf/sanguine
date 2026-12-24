@@ -480,8 +480,8 @@ pub fn ${name}.decode(data: [u8]) -> ${name} fails { schema.wire.ReadRefused } {
 }
 `;
 
-const sizesOf = (schema: Schema): string =>
-  schema.messages
+const sizesOf = (messages: ReadonlyArray<Message>): string =>
+  messages
     .flatMap(({ name, maxSize }) =>
       maxSize === undefined
         ? []
@@ -491,18 +491,23 @@ const sizesOf = (schema: Schema): string =>
     )
     .join("\n");
 
-export const blood = (schema: Schema, source: string, version: string): string =>
-  [
+/** An internal file gets the namespace of its protocol, so that readers and writers stay private. */
+export const blood = (schema: Schema, source: string, version: string): string => {
+  const messages = schema.messages.filter(({ from }) => from === undefined);
+  const enums = schema.enums.filter(({ from }) => from === undefined);
+
+  return [
     `// Generated from ${source} by tools/schema. Do not edit.`,
     `namespace schema.${version}`,
     "",
-    sizesOf(schema),
-    ...schema.enums.map(enumOf),
-    ...schema.messages.map(structOf),
-    ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
-    ...schema.messages.flatMap((message) => [
+    sizesOf(messages),
+    ...enums.map(enumOf),
+    ...messages.map(structOf),
+    ...messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
+    ...messages.flatMap((message) => [
       ...(message.dropsUnknown ? [] : [unknownOf(schema, message, false)]),
       ...(hidesUnknownKind(schema, message) ? [unknownOf(schema, message, true)] : []),
     ]),
-    ...schema.messages.map(rootOf).filter((text) => text !== ""),
+    ...messages.map(rootOf).filter((text) => text !== ""),
   ].join("\n");
+};

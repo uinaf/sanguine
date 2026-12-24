@@ -2,24 +2,18 @@ import { defineConfig } from "vite-plus";
 
 const blood = "node ../tools/pinned.ts blood";
 const setup = ["sanguine-workspace#setup"];
-const wasm = "--emit cdylib --target wasm32-unknown-unknown";
 
 const input = [
   "**/*.blood",
   "vite.config.ts",
-  { pattern: "tools/{pinned,toolchain}.ts", base: "workspace" as const },
+  { pattern: "tools/{blood,build,built,pinned,toolchain}.ts", base: "workspace" as const },
 ];
 
 /** The guard builds only the programs that hold a changed package, by the name of their package. */
-export const programs: Record<string, { output: string; command: string }> = Object.fromEntries(
-  [
-    ["wasm.open", "dist/core.wasm"],
-    ["schemacheck.root", "dist/schemacheck.wasm"],
-  ].map(([entry = "", output = ""]) => [
-    entry.replace(/\..*/u, ""),
-    { output, command: `${blood} build ${entry} ${wasm} -o ${output}` },
-  ]),
-);
+export const programs: Record<string, { output: string; command: string }> = {
+  wasm: { output: "dist/core.wasm", command: "node ../tools/build.ts core" },
+  schemacheck: { output: "dist/schemacheck.wasm", command: "node ../tools/build.ts codec" },
+};
 
 export default defineConfig({
   run: {
