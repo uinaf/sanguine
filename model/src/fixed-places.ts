@@ -1,4 +1,5 @@
 import { damages, lateDamages, strangeField } from "./damage.ts";
+import { valueLimit } from "./messages.ts";
 import type { Change, Field, Proposal } from "./messages.ts";
 import { badTurns } from "./run.ts";
 import type { InputOp, Op, StrangeInput } from "./run.ts";
@@ -157,6 +158,13 @@ const longObject: ReadonlyArray<Proposal> = [
   proposal(2, [remove("o")]),
 ];
 
+const lateFields: ReadonlyArray<Op> = [
+  decide(longObject.slice(0, 1)),
+  stored,
+  decide([proposal(2, [set("o", textField("x064", "w")), set("o", textField("x149", "w"))])]),
+  ...kept,
+];
+
 const again = (number: number, id = "gone"): ReadonlyArray<Proposal> => [
   proposal(number, [create(id, "t", [])]),
 ];
@@ -184,6 +192,22 @@ const comesBack: ReadonlyArray<Op> = [
   decide(again(23, "other")),
 ];
 
+const longText = "x".repeat(valueLimit);
+const longData = new Uint8Array(valueLimit).fill(1);
+
+const longValues: ReadonlyArray<Op> = [
+  decide([
+    proposal(1, [
+      create("o", "t", [
+        textField("text", longText),
+        { name: "data", value: valueOf({ case: "data", value: longData }) },
+      ]),
+      set("o", { name: "data", value: valueOf({ case: "data", value: longData.with(-1, 2) }) }),
+    ]),
+  ]),
+  ...kept,
+];
+
 export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "a text that other rules would change, in every place": texts,
   "an unknown part in each place of an edit": unknownParts,
@@ -194,6 +218,8 @@ export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     load({}),
   ],
   "a deleted id that is created again": comesBack,
+  "changes of fields after the first 64": lateFields,
+  "text and bytes as long as a value can be": longValues,
   "each input between two pages": [
     decide([
       proposal(
@@ -205,6 +231,7 @@ export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     ...badTurns.map((turn): Op => ({ tag: "read", copy: "confirmed", turn })),
     ...eachInputDuring("confirmed", 2),
     ...eachInputDuring("shown", 5),
+    ...eachInputDuring("decided", 8),
   ],
   "a damaged field at the end of a long object that is deleted": [
     ...lateDamages.map((damage) => load({ proposals: longObject, damage })),

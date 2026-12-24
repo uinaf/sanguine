@@ -28,7 +28,7 @@ const SMALLEST_UNKNOWN = 2;
 /**
  * The most that a message can take above twice its bytes and `perItem` for each item in it, if no
  * block that a growing list gave back were ever used again. The sizes of blocks are those of
- * `std/rt/buf.blood` and `compiler/llvm/runtime/wasm.blood` in Blood 0.0.20.
+ * `std/rt/buf.blood` and `compiler/llvm/runtime/freestanding.blood` in Blood 0.0.22.
  */
 export const spareOf = (
   schema: Schema,

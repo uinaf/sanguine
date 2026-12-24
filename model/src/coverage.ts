@@ -9,6 +9,7 @@ import {
   lastNumber,
   maxSize,
   RefusalReason,
+  valueLimit,
 } from "./messages.ts";
 import type { CanvasObject, Change, Proposal, StoredChange, Value } from "./messages.ts";
 import { applyFitting, clientOf, decideEdit } from "./model.ts";
@@ -50,7 +51,7 @@ const interrupting = [
   "undecodable",
 ] as const;
 
-const longCopies = ["confirmed", "shown"] as const;
+const longCopies = ["confirmed", "decided", "shown"] as const;
 
 const cases = [
   "answer saved",
@@ -103,6 +104,8 @@ const cases = [
   "reused number with a digest that ends the same",
   "same number and digest from two clients",
   "client with more than 256 settled numbers",
+  "client with more than 1,000 settled numbers in front of another",
+  "more than 1,000 objects",
   "20 clients or more",
 
   "unknown kind of change",
@@ -128,6 +131,7 @@ const cases = [
   "set to nothing",
   "set to the same value",
   "set one field twice in an edit",
+  "set a field after the first 64",
   "delete",
   "create and delete in one edit",
   "create of an id that an earlier group deleted",
@@ -140,6 +144,8 @@ const cases = [
   "value data",
   "empty text",
   "empty data",
+  "text at the limit",
+  "data at the limit",
   "ids that JavaScript sorts in another order",
 
   "object at the limit",
@@ -164,6 +170,7 @@ const cases = [
 
   "preview",
   "preview after a preview",
+  "preview of more than 1,000 edits",
   "preview with an edit that is already saved",
   "preview with an edit that has no effect",
   "load that ends a preview",
@@ -404,6 +411,9 @@ export class Coverage implements Watcher {
         this.#saw("ids that JavaScript sorts in another order", sortsDifferently(decided.objects));
         const isMany = decided.clients.some(({ settled }) => settled.length > 256);
         this.#saw("client with more than 256 settled numbers", isMany);
+        const isInFront = decided.clients.slice(0, -1).some(({ settled }) => settled.length > 1000);
+        this.#saw("client with more than 1,000 settled numbers in front of another", isInFront);
+        this.#saw("more than 1,000 objects", decided.objects.length > 1000);
         this.#sawEdits(copy, proposals, saved > 0);
         break;
       }
@@ -452,6 +462,7 @@ export class Coverage implements Watcher {
       case "preview":
         this.#saw("preview");
         this.#saw("preview after a preview", this.#isPreviewed);
+        this.#saw("preview of more than 1,000 edits", kind.value.proposals.length > 1000);
         this.#sawPreview(copy, kind.value.proposals);
         break;
       default:
@@ -548,6 +559,14 @@ export class Coverage implements Watcher {
     const { outcome } = decided.answer;
 
     if (decided.entry) {
+      for (const { kind } of decided.entry.changes) {
+        if (kind.case === "fieldSet") {
+          const { objectId, field } = kind.value;
+          const names = [...(copy.document.objects.get(objectId)?.fields.keys() ?? [])];
+          this.#saw("set a field after the first 64", names.indexOf(field.name) >= 64);
+        }
+      }
+
       return this.#sawEntry(decided.entry.changes);
     }
 
@@ -646,6 +665,8 @@ export class Coverage implements Watcher {
     this.#saw(`value ${kind.case}`);
     this.#saw("empty text", kind.case === "text" && kind.value === "");
     this.#saw("empty data", kind.case === "data" && kind.value.length === 0);
+    this.#saw("text at the limit", kind.case === "text" && kind.value.length === valueLimit);
+    this.#saw("data at the limit", kind.case === "data" && kind.value.length === valueLimit);
   }
 }
 
