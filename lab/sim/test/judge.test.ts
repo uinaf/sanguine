@@ -908,6 +908,57 @@ test.for([
   expect(whats(now)).toEqual(found);
 });
 
+const failed = { tag: "failed", reason: "unavailable" } as const;
+const unknown = { tag: "unknown" } as const;
+
+const batchOf = (fence: number, id: string, bytes: Uint8Array) => ({
+  ...{ canvas: "canvas", history: "history", expectedHead: 0 },
+  ...{ fence, batchId: id, entries: [bytes] },
+});
+
+test.for([
+  {
+    name: "is right when its own batch failed and only a dead server sent the edit",
+    ...{ stores: "Bo's edit of the same card", card: 1, hears: failed, found: [] },
+  },
+  {
+    name: "is wrong when its own batch can still be stored",
+    ...{ stores: "the edit", card: 1, hears: unknown, found: ["refused a good edit"] },
+  },
+  {
+    name: "is wrong when its own batch had nothing against the edit",
+    ...{ stores: "another card", card: 2, hears: failed, found: ["refused a good edit"] },
+  },
+  {
+    name: "is wrong when only the dead server sent a batch",
+    ...{ stores: "nothing", card: 1, hears: failed, found: ["refused a good edit"] },
+  },
+] as const)("unavailable from a new server $name", ({ stores, card: on, hears, found }) => {
+  const now = court();
+  const { judge } = now;
+
+  const entry =
+    stores === "the edit"
+      ? entryOf(1, "create")
+      : entryOf(2, "create", { author: Bo, clientId: "other" }, on);
+
+  now.asks(1, "create");
+  now.sends(1);
+  judge.sends("server", batchOf(1, "old", entryOf(1, "create")));
+  judge.claims("server", { ...claim, fence: 2 });
+  judge.hasRead("server", 0);
+  now.leaves(1);
+  judge.asks(2, 2, changesOf("create", on, 2));
+
+  for (const _ of stores === "nothing" ? [] : [1, 2]) {
+    judge.sends("server", batchOf(2, "new", entry)).hears(hears);
+  }
+
+  now.answers(1, refusedFor(RefusalReason.unavailable));
+
+  expect(whats(now)).toEqual(found);
+});
+
 test("a refusal waits for the device, also when the device is full", () => {
   const now = court();
 

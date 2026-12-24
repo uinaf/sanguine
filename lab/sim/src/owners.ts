@@ -99,9 +99,12 @@ export function watchOwners(
     );
   }
 
-  function lieAboutJournal(edit: Edit, reason: string): string | undefined {
-    const mine = triesOf.get(edit.digest);
-    const since = tries.slice(triesBefore.get(edit.digest) ?? 0);
+  function lieAboutJournal(server: string, edit: Edit, reason: string): string | undefined {
+    const fence = owners.get(server)?.claim.fence ?? 0;
+    const canLand = ({ batch }: Open) => batch.fence >= fence;
+    const last = triesOf.get(edit.digest);
+    const mine = last !== undefined && canLand(last) ? last : undefined;
+    const since = tries.slice(triesBefore.get(edit.digest) ?? 0).filter(canLand);
 
     const possible =
       mine === undefined
@@ -127,7 +130,7 @@ export function watchOwners(
       : undefined;
   }
 
-  function lieIn(edit: Edit, reason: string): string | undefined {
+  function lieIn(server: string, edit: Edit, reason: string): string | undefined {
     if (placeOf(edit) !== undefined && reason !== "numberReused") {
       return `it is entry ${placeOf(edit)}`;
     }
@@ -154,7 +157,7 @@ export function watchOwners(
 
       case "unavailable":
       case "tooLarge":
-        return lieAboutJournal(edit, reason);
+        return lieAboutJournal(server, edit, reason);
 
       default:
         return "no story comes near that limit";
@@ -169,7 +172,7 @@ export function watchOwners(
     });
   }
 
-  function refuse({ tab, line }: Mail, edit: Edit, value: number): void {
+  function refuse({ tab, line, server }: Mail, edit: Edit, value: number): void {
     const [reason = String(value)] =
       Object.entries(RefusalReason).find(([, known]) => known === value) ?? [];
 
@@ -179,7 +182,7 @@ export function watchOwners(
 
     edit.refusals.add(value);
 
-    const lie = isNew || placeOf(edit) !== undefined ? lieIn(edit, reason) : undefined;
+    const lie = isNew || placeOf(edit) !== undefined ? lieIn(server, edit, reason) : undefined;
 
     if (lie !== undefined) {
       fail(
