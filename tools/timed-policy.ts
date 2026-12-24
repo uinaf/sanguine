@@ -2,16 +2,27 @@ import { number, object, parseJson, pipe, record, safeParse, string } from "vali
 
 const costly = [
   /^blood\/(?:core|schema|wasm)\/.*\.blood$/u,
-  /^packages\/[^/]+\/(?:gen|src)\//u,
+  /^packages\/[^/]+\/(?!test\/|README\.md$|package\.json$|tsconfig\.json$|vite\.config\.ts$)/u,
   /^proto\/(?:gen|ts)\/.*\.ts$/u,
+  /^tools\/(?:blood|build|built)\.ts$/u,
 ];
 
-const versions = new Map([
-  ["tools/toolchain.ts", /^const (?:blood|wasi)Version = .*$/gmu],
-  ["pnpm-lock.yaml", /^ {2}ws@.*$/gmu],
-]);
+const readTools = (text: string): Array<string> =>
+  [...text.matchAll(/^const (?:blood|wasi)Version = "[^"]*"/gmu)].map(([line]) => line);
 
-const budget = "lab/bench/budget.json";
+/** What `ws`, and all that a package in `packages/` needs, resolve to in `pnpm-lock.yaml`. */
+const readLocked = (text: string): Array<string> =>
+  [
+    ...text.matchAll(/^ {2}(?<importer>\S+):\n {4}dependencies:\n(?<entries>(?: {6}.*\n)+)/gmu),
+  ].flatMap(({ groups: { importer = "", entries = "" } = {} }) =>
+    [
+      ...entries.matchAll(
+        /^ {6}(?<name>\S+):\n {8}specifier: .*\n {8}version: (?<version>[^(\n]+)/gmu,
+      ),
+    ]
+      .filter(({ groups }) => groups?.["name"] === "ws" || importer.startsWith("packages/"))
+      .map(({ groups }) => `${importer} ${groups?.["name"]} ${groups?.["version"]}`),
+  );
 
 const Budget = pipe(
   string(),
@@ -21,71 +32,77 @@ const Budget = pipe(
   }),
 );
 
-function readCounts(text: string): Map<string, number> | undefined {
+function readCounts(text: string): Map<string, { name: string; count: number }> {
   const { success, output } = safeParse(Budget, text);
 
-  return success
-    ? new Map(
-        Object.entries(output.workloads).flatMap(([workload, steps]) =>
-          Object.entries(steps).flatMap(([step, { counts }]) =>
-            Object.entries(counts).map(([name, count]) => [
-              JSON.stringify([workload, step, name]),
-              count,
-            ]),
-          ),
-        ),
-      )
-    : undefined;
-}
-
-function hasLargerNumber(before: string, after: string): boolean {
-  const [old, now] = [readCounts(before), readCounts(after)];
-
-  return (
-    old === undefined ||
-    now === undefined ||
-    [...old].some(([name, count]) => (now.get(name) ?? 0) > count)
+  return new Map(
+    Object.entries(success ? output.workloads : {}).flatMap(([workload, steps]) =>
+      Object.entries(steps).flatMap(([step, { counts }]) =>
+        Object.entries(counts).map(([name, count]) => [
+          JSON.stringify([workload, step, name]),
+          { name, count },
+        ]),
+      ),
+    ),
   );
 }
 
+/** A count of a new step is compared with each count of its name that went away. */
+function hasLargerCount(before: string, after: string): boolean {
+  const [old, now] = [readCounts(before), readCounts(after)];
+  const gone = [...old].filter(([key]) => !now.has(key)).map(([, count]) => count);
+
+  return [...now].some(([key, { name, count }]) => {
+    const same = old.get(key);
+
+    return (same === undefined ? gone : [same]).some(
+      (each) => each.name === name && each.count < count,
+    );
+  });
+}
+
+const differs =
+  (read: (text: string) => Array<string>) =>
+  (before: string, after: string): boolean =>
+    String(read(before)) !== String(read(after));
+
+const compared = new Map([
+  ["tools/toolchain.ts", differs(readTools)],
+  ["pnpm-lock.yaml", differs(readLocked)],
+  ["lab/bench/budget.json", hasLargerCount],
+]);
+
 export async function isCostly(
   path: string,
-  read: () => Promise<{ before: string; after: string }>,
+  read: () => Promise<[before: string, after: string]>,
 ): Promise<boolean> {
-  const version = versions.get(path);
+  const compare = compared.get(path);
 
-  if (version !== undefined) {
-    const { before, after } = await read();
-
-    return String(before.match(version)) !== String(after.match(version));
-  }
-
-  if (path === budget) {
-    const { before, after } = await read();
-
-    return hasLargerNumber(before, after);
-  }
-
-  return costly.some((pattern) => pattern.test(path));
+  return compare === undefined
+    ? costly.some((pattern) => pattern.test(path))
+    : compare(...(await read()));
 }
 
 export type Report = { old: string; new: string; answer: string };
 
+/** Reads the one report of a comment. Its head stands before any HTML or code block. */
 export function readReport(text: string): Report | undefined {
-  const side = (name: string): string | undefined =>
-    new RegExp(`^- \\*\\*${name}:\\*\\* (?<commit>[0-9a-f]{40}), `, "mu").exec(text)?.groups?.[
-      "commit"
-    ];
+  const open = text.search(/<|`{3}|~{3}|$/u);
 
-  const [old, now] = [side("old"), side("new")];
+  const readOnly = (line: RegExp): string | undefined => {
+    const [found, ...others] = text.matchAll(line);
 
-  const answer = /^\*\*(?<answer>Not worse|Worse|Cannot tell)\.\*\*/mu.exec(text)?.groups?.[
-    "answer"
-  ];
+    return found !== undefined && found.index < open && others.length === 0
+      ? found.groups?.["value"]
+      : undefined;
+  };
 
-  const saysNothing = old === now || /^- \*\*Planted in new:\*\*/mu.test(text);
+  const old = readOnly(/^- \*\*old:\*\* (?<value>[0-9a-f]{40}), /gmu);
+  const now = readOnly(/^- \*\*new:\*\* (?<value>[0-9a-f]{40}), /gmu);
+  const answer = readOnly(/^\*\*(?<value>Not worse|Worse|Cannot tell)\.\*\*/gmu);
+  const isPlanted = /^- \*\*Planted in new:\*\*/mu.test(text);
 
-  return old === undefined || now === undefined || answer === undefined || saysNothing
+  return old === undefined || now === undefined || answer === undefined || old === now || isPlanted
     ? undefined
     : { old, new: now, answer };
 }

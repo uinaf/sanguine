@@ -540,24 +540,53 @@ test("a change that can cost time needs a report or a reason", async () => {
   expect(await checkTimed("Not timed, because ...")).toMatchObject({ code: 1 });
   expect(await checkTimed(`Timed: ${page}`)).toMatchObject({ code: 1 });
   comment(reportOf(main, seen, "Worse"));
+
+  const answer = `**Worse.** Timed ${seen} against ${main}: ${page}\n`;
+
   expect(await checkTimed(`Timed: ${page}`)).toMatchObject({
     code: 0,
-    output: expect.stringContaining(`Timed ${seen} against ${main}. The answer: Worse. ${page}`),
+    output: expect.stringContaining(answer),
   });
+  expect(await readFile(summary, "utf8")).toMatch(new RegExp(`${RegExp.escape(answer)}$`, "u"));
   expect(await checkTimed(`Timed: ${page}\nTimed: ${laterPage}`)).toMatchObject({ code: 1 });
+  expect(await checkTimed(`Not timed, because I am late\nTimed: ${page}`)).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("It needs exactly one of the two"),
+  });
   comment(reportOf(main, seen), { author_association: "NONE" });
   expect(await checkTimed(`Timed: ${page}`)).toMatchObject({ code: 1 });
 
-  for (const [old, now] of [
-    [seen, main],
-    ["1".repeat(40), seen],
+  for (const [old, now, problem] of [
+    [seen, main, "is no commit of this pull request"],
+    ["1".repeat(40), seen, "nobody has its old build"],
   ] as const) {
     comment(reportOf(old, now));
     expect(await checkTimed(`Timed: ${page}`)).toMatchObject({
       code: 1,
-      output: expect.stringContaining("it must compare a commit of this pull request"),
+      output: expect.stringContaining(problem),
     });
   }
+});
+
+test("the old build has the measured files of the place where the branch left main", async () => {
+  const slow = git("rev-parse", "main");
+
+  await changeMain({ [room]: "faster\n" });
+
+  const fast = git("rev-parse", "main");
+
+  await changeMain({ "README.md": "Hello you\n" });
+  git("merge", "main");
+
+  const seen = await commit({ [room]: "slower again\n" });
+
+  comment(reportOf(slow, seen));
+  expect(await checkTimed(`Timed: ${page}`)).toMatchObject({
+    code: 1,
+    output: expect.stringContaining(`where the timed commit left main: ["${room}"]`),
+  });
+  comment(reportOf(fast, seen));
+  expect(await checkTimed(`Timed: ${page}`)).toMatchObject({ code: 0 });
 });
 
 test("a report counts until a file changes that can cost time", async () => {

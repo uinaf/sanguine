@@ -8,12 +8,12 @@ Got: "code": 0, "output": "Timed a4674e847950f16e8e83ec69376277e2fdf365d7 agains
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -371,7 +371,7 @@ async function checkReport(
-   const { tree, paths } = await listLater(base, report.new, head);
+@@ -366,7 +366,7 @@ async function checkReport(link: Link, change: Change): Promise<string | undefin
+   const { tree, paths } = await listLater(timed, change);
    const later = await listCostly(tree, head, paths);
  
 -  if (later.length > 0) {
 +  if (later.length > 1000) {
-     return `${link.url} does not count: it timed ${report.new}, and these files changed after that: ${JSON.stringify(later)}`;
+     return `it timed ${timed}, and these files changed after that: ${JSON.stringify(later)}`;
    }
  

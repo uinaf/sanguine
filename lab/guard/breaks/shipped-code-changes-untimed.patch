@@ -12,7 +12,7 @@ diff --git a/tools/timed-policy.ts b/tools/timed-policy.ts
  
  const costly = [
    /^blood\/(?:core|schema|wasm)\/.*\.blood$/u,
--  /^packages\/[^/]+\/(?:gen|src)\//u,
+-  /^packages\/[^/]+\/(?!test\/|README\.md$|package\.json$|tsconfig\.json$|vite\.config\.ts$)/u,
    /^proto\/(?:gen|ts)\/.*\.ts$/u,
+   /^tools\/(?:blood|build|built)\.ts$/u,
  ];
- 

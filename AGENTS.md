@@ -59,12 +59,12 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 
 When a change touches one of these, time it against `main` before it merges. [The bench](lab/bench/README.md#time-two-builds-against-each-other) says how to run it and what each answer means.
 
-- The `.blood` files in `blood/core`, `blood/schema` or `blood/wasm`.
-- `src` and `gen` of a folder in `packages/`, the generated codec in `proto/gen`, and the runtime code in `proto/ts`.
-- The version of Blood, of its WASI toolchain or of `ws`.
+- The `.blood` files in `blood/core`, `blood/schema` or `blood/wasm`, and the recipe that builds them: `built.ts`, `build.ts` and `blood.ts` in `tools/`.
+- `packages/` without its tests, the generated codec in `proto/gen`, and the runtime code in `proto/ts`.
+- The version of Blood, of its WASI toolchain, of `ws`, or of what a package in `packages/` depends on.
 - Any number in [`budget.json`](lab/bench/budget.json) that gets larger.
 
-Post the report as a comment, and put a line `Timed: LINK` into the text of the pull request. If the change needs no run, write `Not timed, because REASON` instead. `pnpm run review` asks for one of the two, with [the same list](tools/timed-policy.ts). A later change of such a file makes the report old. The check does not judge the answer, so whoever merges reads the report or the reason.
+Post the report as a comment, and put a line `Timed: LINK` into the text of the pull request. If the change needs no run, write `Not timed, because REASON` instead. `pnpm run review` asks for one of the two, with [the same list](tools/timed-policy.ts). The old build of the report must have the code of the place where your branch left `main`. A later change of such a file makes the report old. A clean merge of `main` keeps it, also when `main` changed such a file, so nobody has timed the two together. The check shows the answer in the summary of the job and does not judge it: whoever merges reads the report or the reason.
 
 Docs, tests, the lab page and the rest of `tools/` need none. Compare with today's `main`. An older commit may not run with the present bench, and then the run says so instead of giving an answer. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
 

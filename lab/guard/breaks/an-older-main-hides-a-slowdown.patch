@@ -1,0 +1,19 @@
+Break: A report may compare with an older main, and a gain that landed since hides a slowdown
+Promise: nothing-gets-slower-unseen
+Rule: #28
+Test: tools/test/review.test.ts > the old build has the measured files of the place where the branch left main
+Expected: assertion 1, x
+Got: y
+
+diff --git a/tools/review.ts b/tools/review.ts
+--- a/tools/review.ts
++++ b/tools/review.ts
+@@ -359,7 +359,7 @@ async function checkReport(link: Link, change: Change): Promise<string | undefin
+ 
+   const other = await listCostly(old, fork, await listChanged(old, fork));
+ 
+-  if (other.length > 0) {
++  if (other.length > 1000) {
+     return `its old build ${old} has other code than ${fork}, where the timed commit left main: ${JSON.stringify(other)}`;
+   }
+ 
