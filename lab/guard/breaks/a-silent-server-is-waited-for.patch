@@ -2,12 +2,12 @@ Break: The client waits forever for an answer
 Promise: every-edit-ends
 Rule: E8
 Test: packages/client/test/client.test.ts > a server that does not answer is left, and the edit is never called refused
-Expected: assertion 3, [0]: "closed", "offline",
+Expected: assertion 2, [0]: "closed", "offline",
 Got: "open", "live",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -345,7 +345,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -378,7 +378,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    async function waitFor(now: Connection, isWaiting: () => boolean): Promise<void> {
      await clock.sleep(patience.answerMs, now.over.signal);
  
