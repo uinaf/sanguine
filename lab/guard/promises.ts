@@ -324,6 +324,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "a-break-keeps-its-place",
+    promise: "The guard moves a break only to the one place that is its own",
+    alsoIn: ["lab/guard/fit.ts"],
+    planned: [],
+  },
+  {
     id: "nobody-reviews-alone",
     promise: "A change to a guarded file has a review by another model family",
     alsoIn: ["tools/review.ts", "tools/review-policy.ts"],

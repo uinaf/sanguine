@@ -1,13 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
-import { mkdtemp, realpath } from "node:fs/promises";
+import { mkdtemp, readdir, realpath } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { CouldNotRun, exit, runMain } from "../../tools/exit.ts";
 import { type Break, type Reading, readBreak, readFolder } from "./break.ts";
 import { makeBase, requireUntouched } from "./copy.ts";
+import { fitAgain } from "./fit.ts";
 import { chooseJobs } from "./jobs.ts";
 import {
   checkNames,
@@ -114,15 +115,45 @@ async function tryAll(
   return seen;
 }
 
+async function moveAll(given: Array<string>): Promise<number> {
+  const folder = join(import.meta.dirname, "breaks");
+  const all = (await readdir(folder)).map((name) => join(folder, name));
+  const files = given.length > 0 ? given.map((file) => resolve(file)) : all;
+  const seen = await fitAgain(source, files);
+  const moved = seen.flatMap(({ tag, file }) => (tag === "moved" ? [relative(source, file)] : []));
+  const asked = seen.filter(({ tag }) => tag === "ask");
+
+  for (const each of seen) {
+    if (each.tag === "ask") {
+      console.log(`A PERSON DECIDES  ${relative(source, each.file)}: ${each.why}`);
+    }
+  }
+
+  console.log(
+    `${seen.length - moved.length - asked.length} fit, ${moved.length} moved, ${asked.length} need a person`,
+  );
+
+  if (moved.length > 0) {
+    console.log(`A moved break proves nothing until it ran again:\npnpm guard ${moved.join(" ")}`);
+  }
+
+  return asked.length > 0 ? exit.failed : exit.ok;
+}
+
 await runMain(async () => {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
       list: { type: "boolean", default: false },
+      move: { type: "boolean", default: false },
       part: { type: "string", default: "0/1" },
       jobs: { type: "string" },
     },
   });
+
+  if (values.move) {
+    return moveAll(positionals);
+  }
 
   const jobs = chooseJobs(values.jobs, availableParallelism(), process.getuid?.() === 0);
 

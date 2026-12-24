@@ -1,0 +1,126 @@
+import { spawnSync } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { CouldNotRun } from "../../tools/exit.ts";
+
+export type Fit = { tag: "fits" } | { tag: "moved" } | { tag: "ask"; why: string };
+
+type Hunk = { at: number; before: Array<string>; removed: Array<string> };
+
+const numbers = /^@@ -(\d+)((?:,\d+)?) \+(\d+)/u;
+
+function git(root: string, ...args: Array<string>): string | undefined {
+  const { status, stdout } = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+
+  return status === 0 ? stdout : undefined;
+}
+
+function* readHistory(root: string, path: string): Generator<string> {
+  const heads = ["--ignore-missing", "HEAD", "MERGE_HEAD"];
+
+  for (const commit of git(root, "rev-list", ...heads, "--", path)?.split("\n") ?? []) {
+    yield git(root, "show", `${commit}:${path}`) ?? "";
+  }
+}
+
+function readHunk(text: string): Hunk {
+  const [first = "", ...lines] = text.replace(/\n$/u, "").split("\n");
+  const old = lines.filter((line) => !line.startsWith("+"));
+
+  return {
+    at: Number(numbers.exec(first)?.[1]) - 1,
+    before: old.map((line) => line.slice(1)),
+    removed: old.filter((line) => line.startsWith("-")).map((line) => line.slice(1)),
+  };
+}
+
+function findPlaces({ before }: Hunk, file: string): Array<number> {
+  const lines = file.split("\n");
+
+  return lines.flatMap((_, at) =>
+    before.every((line, next) => lines[at + next] === line) ? [at] : [],
+  );
+}
+
+function shift(hunk: string, by: number): string {
+  return hunk.replace(
+    numbers,
+    (_, from: string, size: string, to: string) =>
+      `@@ -${Number(from) + by}${size} +${Number(to) + by}`,
+  );
+}
+
+async function fitOne(root: string, file: string): Promise<Fit> {
+  const text = await readFile(file, "utf8");
+  const [head = "", ...parts] = text.split(/^(?=@@ )/mu);
+  const [path, another] = [...text.matchAll(/^\+\+\+ b\/(.+)$/gmu)].map(([, each = ""]) => each);
+
+  if (path === undefined || another !== undefined) {
+    return { tag: "ask", why: "it does not change exactly one file" };
+  }
+
+  const now = await readFile(join(root, path), "utf8").catch(() => undefined);
+
+  if (now === undefined) {
+    return { tag: "ask", why: `${path} is gone` };
+  }
+
+  const hunks = parts.map(readHunk);
+  const fits = (each: string) => hunks.every((hunk) => findPlaces(hunk, each).includes(hunk.at));
+
+  if (fits(now)) {
+    return { tag: "fits" };
+  }
+
+  const gone = hunks
+    .flatMap(({ removed }) => removed)
+    .find((line) => !now.split("\n").includes(line));
+
+  if (gone !== undefined) {
+    return { tag: "ask", why: `${path} has no such line any more: ${gone.trim()}` };
+  }
+
+  const places = hunks.map((hunk) => findPlaces(hunk, now));
+
+  if (places.some((each) => each.length === 0)) {
+    return { tag: "ask", why: `the lines around it in ${path} are others now` };
+  }
+
+  const old = readHistory(root, path).find(fits);
+
+  if (old === undefined) {
+    return { tag: "ask", why: `it fits no commit of ${path}` };
+  }
+
+  const isUnique = [...places, ...hunks.map((hunk) => findPlaces(hunk, old))].every(
+    (each) => each.length === 1,
+  );
+
+  const found = places.flat();
+
+  if (!isUnique || found.some((at, index) => at < (found[index - 1] ?? 0))) {
+    return { tag: "ask", why: `more than one place in ${path} looks like its own` };
+  }
+
+  const moved = parts.map((part, index) =>
+    shift(part, (found[index] ?? 0) - (hunks[index]?.at ?? 0)),
+  );
+
+  await writeFile(file, head + moved.join(""));
+
+  return { tag: "moved" };
+}
+
+export async function fitAgain(
+  root: string,
+  files: Array<string>,
+): Promise<Array<Fit & { file: string }>> {
+  if (git(root, "rev-parse", "--is-shallow-repository")?.trim() !== "false") {
+    throw new CouldNotRun(
+      "this clone does not have the whole history, so nobody can tell where a break fitted. Get it with: git fetch --unshallow",
+    );
+  }
+
+  return Promise.all(files.map(async (file) => ({ file, ...(await fitOne(root, file)) })));
+}
