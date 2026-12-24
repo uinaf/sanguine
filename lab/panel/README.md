@@ -15,12 +15,12 @@ Open the lab in one tab for each person. The buttons and the commands run the sa
 
 The browser talks to the panel. The panel passes everything on to the shipped lab server, which runs in its own process on a hidden port. So the panel can lose, slow and cut without a switch in the product.
 
-| The page says        | It reads that from                                                            |
-| -------------------- | ----------------------------------------------------------------------------- |
-| Server               | An answer of the server process                                               |
-| Told "saved"         | The messages that reached a browser                                           |
+| The page says        | It reads that from                                                             |
+| -------------------- | ------------------------------------------------------------------------------ |
+| Server               | An answer of the server process                                                |
+| Told "saved"         | The messages that reached a browser                                            |
 | Sent, no answer yet  | The edits that left a browser. An edit that the page never sent is not counted |
-| In the database file | The file, also while no server runs                                           |
+| In the database file | The file, also while no server runs                                            |
 
 If a browser was told "saved" and the file does not have that edit, the page says which promise is broken.
 

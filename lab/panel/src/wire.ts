@@ -7,15 +7,11 @@ import { instance, parse } from "valibot";
 import { WebSocket, WebSocketServer } from "ws";
 
 import { clientIn, editIn, kindOf, newsIn } from "./messages.ts";
+import type { Sight } from "./schemas.ts";
 
-export type Kind = "edit" | "answer";
+export type Weather = Sight["weather"];
 
-export type Weather = {
-  readonly delayMs: number;
-  readonly isOffline: boolean;
-  /** How many of the next ones get lost. */
-  readonly losses: Readonly<Record<Kind, number>>;
-};
+type Kind = keyof Weather["losses"];
 
 export type Ear = {
   /** A message left a browser. It may still get lost. */
@@ -67,7 +63,6 @@ export function openWire(serverPort: number, ear: Ear): Wire {
     return true;
   }
 
-  /** The entry goes too, because it tells the same browser that its edit is saved. */
   function isAnswerLost(message: Uint8Array, client: string | undefined): boolean {
     if (weather.losses.answer === 0 || !newsIn(message).some((news) => news.clientId === client)) {
       return false;
@@ -80,8 +75,12 @@ export function openWire(serverPort: number, ear: Ear): Wire {
     return true;
   }
 
-  /** Passes messages on in order, each after the delay that holds when it comes. */
-  function pass(from: WebSocket, to: WebSocket, take: (message: Uint8Array) => boolean, given: (message: Uint8Array) => void = () => {}): void {
+  function pass(
+    from: WebSocket,
+    to: WebSocket,
+    take: (message: Uint8Array) => boolean,
+    given: (message: Uint8Array) => void = () => {},
+  ): void {
     let last: Promise<void> = Promise.resolve();
 
     const inOrder = (act: () => void): void => {
@@ -96,7 +95,15 @@ export function openWire(serverPort: number, ear: Ear): Wire {
     };
 
     from.binaryType = "arraybuffer";
-    from.on("message", (data) => {
+    from.on("message", (data, isBinary) => {
+      if (!isBinary) {
+        inOrder(() => {
+          to.send(String(data));
+        });
+
+        return;
+      }
+
       const message = new Uint8Array(parse(instance(ArrayBuffer), data));
 
       if (take(message)) {

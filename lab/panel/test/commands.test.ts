@@ -30,7 +30,6 @@ async function opensLive(scene: Scene): Promise<App> {
   return app;
 }
 
-/** What each command must do, measured at the browser's socket, the server or the file. */
 const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<void>>> = {
   kill: async (scene, act) => {
     const app = await opensLive(scene);

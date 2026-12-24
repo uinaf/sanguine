@@ -1,27 +1,16 @@
 import { createServer, type IncomingMessage, request, type ServerResponse } from "node:http";
-import { readFile } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
-import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { once } from "node:events";
 
+import { bundlePanel } from "./bundle.ts";
 import type { Command, Lab } from "./commands.ts";
-import { type Facts, openWitness } from "./facts.ts";
-import { type Film, shoot } from "./film.ts";
+import { openWitness } from "./facts.ts";
+import { shoot } from "./film.ts";
 import { openLabServer } from "./server.ts";
-import { openWire, type Weather } from "./wire.ts";
+import type { Film, Sight } from "./schemas.ts";
+import { openWire } from "./wire.ts";
 
 const host = "127.0.0.1";
-
-export type Sight = {
-  readonly checkout: string;
-  readonly server: "up" | "down";
-  readonly connections: number;
-  readonly weather: Weather;
-  readonly facts: Facts;
-  /** The last saved session that was asked for. */
-  readonly film: string | null;
-};
 
 export type Panel = {
   readonly address: string;
@@ -36,31 +25,13 @@ export type PanelOptions = {
   readonly commands: ReadonlyArray<Command>;
 };
 
-const pageFile = (name: string): Promise<string> =>
-  readFile(join(import.meta.dirname, "../page", name), "utf8");
-
-async function readPage(): Promise<ReadonlyMap<string, { type: string; body: string }>> {
-  const [html, css, script] = await Promise.all(
-    ["index.html", "page.css", "page.ts"].map(pageFile),
-  );
-
-  return new Map([
-    ["/panel", { type: "text/html; charset=utf-8", body: html ?? "" }],
-    ["/panel/page.css", { type: "text/css; charset=utf-8", body: css ?? "" }],
-    [
-      "/panel/page.js",
-      { type: "text/javascript; charset=utf-8", body: stripTypeScriptTypes(script ?? "") },
-    ],
-  ]);
-}
-
 /**
  * The panel, the wire and the sample app on one port of this machine. It listens on the loopback
  * address only, and no setting changes that.
  */
 export async function openPanel(options: PanelOptions): Promise<Panel> {
   const { checkout, port, storage, commands } = options;
-  const files = await readPage();
+  const files = await bundlePanel();
   const server = await openLabServer(checkout, storage);
   const witness = openWitness(server.file);
   const lab: Lab = { server, wire: openWire(server.port, witness) };
@@ -69,7 +40,6 @@ export async function openPanel(options: PanelOptions): Promise<Panel> {
   let films = 0;
   let last: Promise<unknown> = Promise.resolve();
 
-  /** One at a time, so a kill during a start has one meaning. */
   function inTurn<T>(act: () => Promise<T> | T): Promise<T> {
     const next = last.then(act);
 
@@ -87,7 +57,6 @@ export async function openPanel(options: PanelOptions): Promise<Panel> {
     film: film?.id ?? null,
   });
 
-  /** Another site can reach a local port through the browser, so it must not give commands. */
   const isOwn = ({ headers }: IncomingMessage): boolean =>
     hosts.has(headers.host ?? "") &&
     (headers.origin === undefined || hosts.has(headers.origin.replace("http://", "")));
@@ -100,6 +69,7 @@ export async function openPanel(options: PanelOptions): Promise<Panel> {
     }
 
     const { method, url } = asked;
+
     const next = request({ host, port: server.port, method, path: url }, (answer) => {
       response.writeHead(answer.statusCode ?? 502, answer.headers);
       answer.pipe(response);
@@ -114,8 +84,11 @@ export async function openPanel(options: PanelOptions): Promise<Panel> {
   async function answer(asked: IncomingMessage, response: ServerResponse): Promise<void> {
     const { method, url = "" } = asked;
 
-    const reply = (status: number, body: unknown): void => {
-      response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+    const reply = (status: number, body: object): void => {
+      response.writeHead(status, {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+      });
       response.end(JSON.stringify(body));
     };
 
@@ -133,7 +106,10 @@ export async function openPanel(options: PanelOptions): Promise<Panel> {
     } else if (url === "/panel/sight") {
       reply(200, await sight());
     } else if (url === "/panel/commands") {
-      reply(200, commands.map(({ name, label, says }) => ({ name, label, says })));
+      reply(
+        200,
+        commands.map(({ name, label, says }) => ({ name, label, says })),
+      );
     } else if (url === "/panel/film") {
       reply(film === undefined ? 404 : 200, film?.film ?? { problem: "no session was replayed" });
     } else if (url === "/panel/replay" && method === "POST") {

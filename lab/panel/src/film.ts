@@ -2,54 +2,16 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import {
-  array,
-  type InferOutput,
-  number,
-  object,
-  optional,
-  parse,
-  picklist,
-  string,
-} from "valibot";
+import { is, object, parse, string } from "valibot";
 
 import { CouldNotRun } from "../../../tools/exit.ts";
+import { Film } from "./schemas.ts";
 
 const run = promisify(execFile);
 const patienceMs = 60_000;
 const mostBytes = 256 * 1024 * 1024;
 
-const Person = object({
-  name: string(),
-  connection: picklist(["offline", "hello", "live", "closed"]),
-  cards: array(object({ id: string(), fields: array(string()) })),
-  /** Its own edits without an end. */
-  open: array(string()),
-});
-
-const Frame = object({
-  at: number(),
-  /** What the story did to get here. */
-  happened: array(string()),
-  people: array(Person),
-  stored: number(),
-});
-
-export const Film = object({
-  token: string(),
-  frames: array(Frame),
-  digest: string(),
-  verdict: object({
-    title: string(),
-    promise: optional(string()),
-    expected: optional(string()),
-    seen: optional(string()),
-  }),
-});
-
-export type Film = InferOutput<typeof Film>;
-
-export type Frame = InferOutput<typeof Frame>;
+const Said = object({ stderr: string() });
 
 /** In its own process, so a story that never ends cannot stop the panel. */
 export async function shoot(token: string): Promise<Film> {
@@ -62,7 +24,7 @@ export async function shoot(token: string): Promise<Film> {
 
     return parse(Film, JSON.parse(stdout));
   } catch (cause) {
-    const said = cause instanceof Error && "stderr" in cause ? String(cause.stderr).trim() : "";
+    const said = is(Said, cause) ? cause.stderr.trim() : "";
 
     throw new CouldNotRun(said === "" ? "the story did not play to its end" : said, { cause });
   }

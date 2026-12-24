@@ -1,18 +1,11 @@
-import type { Command } from "../src/commands.ts";
-import type { Film, Frame } from "../src/film.ts";
-import type { Sight } from "../src/panel.ts";
+import { type GenericSchema, type InferOutput, instance, parse } from "valibot";
+
+import { Commands, Film, type Frame, Problem, Replayed, Sight } from "../src/schemas.ts";
 
 const pollMs = 400;
 
-function find<T extends HTMLElement>(id: string, type: abstract new () => T): T {
-  const found = document.getElementById(id);
-
-  if (!(found instanceof type)) {
-    throw new Error(`the page has no ${id}`);
-  }
-
-  return found;
-}
+const find = <T extends HTMLElement>(id: string, type: new () => T): T =>
+  parse(instance(type), document.querySelector(`#${id}`));
 
 const facts = find("facts", HTMLElement);
 const alarm = find("alarm", HTMLElement);
@@ -45,24 +38,23 @@ function fill(target: HTMLElement, rows: ReadonlyArray<readonly [string, string]
     return;
   }
 
-  target.replaceChildren(
-    ...rows.flatMap(([name, value]) => [make("dt", name), make("dd", value)]),
-  );
+  target.replaceChildren(...rows.flatMap(([name, value]) => [make("dt", name), make("dd", value)]));
 }
 
-async function ask<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function ask<T extends GenericSchema>(
+  schema: T,
+  path: string,
+  init: RequestInit = {},
+): Promise<InferOutput<T>> {
   const response = await fetch(`/panel/${path}`, init);
-  const said = await response.json();
+  const said: unknown = await response.json();
 
   if (!response.ok) {
-    throw new Error(said.problem);
+    throw new Error(parse(Problem, said).problem);
   }
 
-  return said;
+  return parse(schema, said);
 }
-
-const sayError = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 function networkOf({ weather }: Sight): string {
   const { losses, delayMs, isOffline } = weather;
@@ -87,7 +79,10 @@ function showSight(sight: Sight): void {
     ["Connected tabs", String(sight.connections)],
     ["Told “saved”", String(confirmed)],
     ["Told “refused”", String(refused)],
-    ["Sent, no answer yet", waiting === 0 ? "0" : `${waiting}, of them in the file: ${waitingInFile}`],
+    [
+      "Sent, no answer yet",
+      waiting === 0 ? "0" : `${waiting}, of them in the file: ${waitingInFile}`,
+    ],
     ["In the database file", String(inFile)],
   ]);
   setText(
@@ -123,7 +118,7 @@ function showFrame(): void {
     `${(frame.at / 1000).toFixed(3)} s, moment ${at + 1} of ${film.frames.length}. Entries in the log: ${frame.stored}`,
   );
   find("people", HTMLElement).replaceChildren(
-    ...frame.people.map(({ name, connection, cards, open }) => {
+    ...frame.people.map(({ name, connection, cards, edits }) => {
       const person = make("section", "", make("h3", name), make("div", connections[connection]));
 
       person.className = "person";
@@ -132,7 +127,7 @@ function showFrame(): void {
           "ul",
           "",
           ...cards.map(({ id, fields }) => make("li", `${id} (${fields.join(", ")})`)),
-          ...open.map((edit) => make("li", edit)),
+          ...edits.map((edit) => make("li", edit)),
         ),
       );
 
@@ -204,40 +199,40 @@ function showFilm(next: Film): void {
 
 async function look(): Promise<void> {
   try {
-    const sight = await ask<Sight>("sight");
+    const sight = await ask(Sight, "sight");
 
     showSight(sight);
 
     if (sight.film !== filmId) {
       filmId = sight.film;
-      showFilm(await ask<Film>("film"));
+      showFilm(await ask(Film, "film"));
     }
   } catch (error) {
     fill(facts, [["Panel", "it does not answer"]]);
-    setText(problem, sayError(error));
+    setText(problem, String(error));
   }
 }
 
-async function tell(button: HTMLButtonElement, path: string, body = ""): Promise<void> {
-  button.disabled = true;
+async function tell(pressed: HTMLButtonElement, act: () => Promise<object>): Promise<void> {
+  pressed.disabled = true;
   setText(problem, "");
 
   try {
-    await ask(path, { method: "POST", body });
+    await act();
   } catch (error) {
-    setText(problem, sayError(error));
+    setText(problem, String(error));
   }
 
-  button.disabled = false;
+  pressed.disabled = false;
   await look();
 }
 
-for (const { name, label, says } of await ask<ReadonlyArray<Command>>("commands")) {
+for (const { name, label, says } of await ask(Commands, "commands")) {
   const button = document.createElement("button");
 
   button.textContent = label;
   button.addEventListener("click", () => {
-    void tell(button, `do/${name}`);
+    void tell(button, () => ask(Sight, `do/${name}`, { method: "POST" }));
   });
   list.append(make("li", "", button, make("span", says)));
 }
@@ -245,24 +240,26 @@ for (const { name, label, says } of await ask<ReadonlyArray<Command>>("commands"
 find("load", HTMLFormElement).addEventListener("submit", (event) => {
   event.preventDefault();
 
-  const { submitter } = event;
-
-  if (submitter instanceof HTMLButtonElement) {
-    void tell(submitter, "replay", token.value);
-  }
+  void tell(find("start", HTMLButtonElement), () =>
+    ask(Replayed, "replay", { method: "POST", body: token.value }),
+  );
 });
+
 find("back", HTMLButtonElement).addEventListener("click", () => {
   pause();
   goTo(at - 1);
 });
+
 find("next", HTMLButtonElement).addEventListener("click", () => {
   pause();
   goTo(at + 1);
 });
+
 moment.addEventListener("input", () => {
   pause();
   goTo(Number(moment.value));
 });
+
 play.addEventListener("click", () => {
   if (timer !== undefined) {
     pause();

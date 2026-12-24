@@ -8,7 +8,7 @@ import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { fromToken, inWords, type Story } from "../../sim/src/story.ts";
 import type { Trouble } from "../../sim/src/verdict.ts";
 import { runStory } from "../../sim/src/world.ts";
-import type { Film, Frame } from "./film.ts";
+import type { Film, Frame } from "./schemas.ts";
 
 const wordsOf = ({ kind }: Value): string =>
   kind.case === "text" || kind.case === "whole" ? String(kind.value) : (kind.case ?? "nothing");
@@ -33,7 +33,6 @@ function verdictOf(trouble: Trouble | undefined): Film["verdict"] {
     : { title: `No verdict: ${trouble.tag}`, seen: trouble.seen };
 }
 
-/** Plays a story in the simulator and keeps each moment in which a person saw something new. */
 async function film(token: string): Promise<Film> {
   const story: Story = fromToken(token);
   const frames: Array<Frame> = [];
@@ -56,10 +55,15 @@ async function film(token: string): Promise<Film> {
         const picture = tab.client()?.picture();
 
         return picture === undefined
-          ? { name: tab.name, connection: "closed" as const, cards: [], open: [] }
+          ? { name: tab.name, connection: "closed" as const, cards: [], edits: [] }
           : {
               ...{ name: tab.name, connection: picture.connection, cards: cardsOf(picture) },
-              open: picture.open.map(({ number, state }) => `edit number ${number}: ${state}`),
+              edits: [
+                ...picture.open.map(({ number, state }) => `edit number ${number}: ${state}`),
+                ...picture.unresolved.map(
+                  ({ edit, state }) => `edit number ${edit.number}: ${state}. The person decides`,
+                ),
+              ],
             };
       });
 

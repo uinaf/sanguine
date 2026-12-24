@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Sanguine lab panel</title>
-    <link rel="stylesheet" href="/panel/page.css" />
-    <script type="module" src="/panel/page.js"></script>
+    <link rel="stylesheet" href="./page.css" />
+    <script type="module" src="./page.ts"></script>
   </head>
   <body>
     <main>
@@ -32,7 +32,7 @@
         <form id="load">
           <label for="token">Token from the simulator</label>
           <input id="token" name="token" required autocomplete="off" spellcheck="false" />
-          <button>Replay</button>
+          <button id="start">Replay</button>
         </form>
         <div id="film" hidden>
           <p id="verdict"></p>

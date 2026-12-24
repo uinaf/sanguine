@@ -1,4 +1,5 @@
 import { networkInterfaces } from "node:os";
+import { once } from "node:events";
 import { request } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 
@@ -123,12 +124,28 @@ test("shows what each person saw at the end", { timeout: limitMs }, () =>
 
 test("a story that keeps every promise says so", { timeout: limitMs }, () =>
   withPanel(async (scene) => {
-    const story = { ...{ seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 1000 }, steps: [] };
+    const story = {
+      ...{ seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 1000 },
+      steps: [],
+    };
 
     expect(await scene.types("replay", toToken(story))).toContain("Every promise was kept");
     await expect(scene.types("replay", "sim1_broken")).rejects.toThrow(
       "this token does not hold a story",
     );
+  }),
+);
+
+test("a text message reaches the server, which hangs up", { timeout: limitMs }, () =>
+  withPanel(async ({ panel, port }) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/canvas`, {
+      origin: `http://127.0.0.1:${port}`,
+    });
+
+    await once(socket, "open");
+    socket.send("hello");
+    await once(socket, "close");
+    expect((await panel.sight()).server).toBe("up");
   }),
 );
 

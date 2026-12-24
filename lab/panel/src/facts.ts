@@ -4,27 +4,13 @@ import { DatabaseSync } from "node:sqlite";
 import { array, instance, number, object, parse } from "valibot";
 
 import { editIn, newsIn, readEntry } from "./messages.ts";
+import type { Sight } from "./schemas.ts";
 import type { Ear } from "./wire.ts";
 
-export type Facts = {
-  /** Edits that a browser was told are saved. */
-  readonly confirmed: number;
-  /** Edits that left a browser and got no answer yet. */
-  readonly waiting: number;
-  /** Those of them that are in the file already. */
-  readonly waitingInFile: number;
-  readonly refused: number;
-  /** Entries in the database file. */
-  readonly inFile: number;
-  /** Edits that a browser was told are saved, and that are not at that place in the file. */
-  readonly missing: ReadonlyArray<string>;
-};
-
-export type Witness = Ear & { readonly facts: () => Facts };
+export type Witness = Ear & { readonly facts: () => Sight["facts"] };
 
 const Rows = array(object({ position: number(), entry: instance(Uint8Array) }));
 
-/** The file itself, read by position. It works while no server runs. */
 function readFile(file: string): ReadonlyMap<number, string> {
   if (!existsSync(file)) {
     return new Map();
@@ -85,9 +71,9 @@ export function openWitness(file: string): Witness {
         ...{ confirmed: saved.size, waiting: waiting.size, refused: refused.size },
         waitingInFile: [...waiting].filter((edit) => inFile.has(edit)).length,
         inFile: entries.size,
-        missing: [...saved]
-          .filter(([edit, position]) => entries.get(position) !== edit)
-          .map(([edit]) => edit),
+        missing: [...saved].flatMap(([edit, position]) =>
+          entries.get(position) === edit ? [] : [edit],
+        ),
       };
     },
   };

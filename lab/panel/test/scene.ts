@@ -44,15 +44,18 @@ export type Scene = {
 };
 
 export const eventually = (check: () => Promise<void> | void, timeout = deadlineMs) =>
-  expect.poll(async () => {
-    try {
-      await check();
+  expect.poll(
+    async () => {
+      try {
+        await check();
 
-      return "good";
-    } catch (error) {
-      return error instanceof Error ? error.message : String(error);
-    }
-  }, { timeout, interval: 50 });
+        return "good";
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    },
+    { timeout, interval: 50 },
+  );
 
 async function freePort(): Promise<number> {
   const probe = createServer().listen(0, "127.0.0.1");
@@ -67,8 +70,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-const bytesOf = (payload: string | Buffer): Uint8Array =>
-  new Uint8Array(typeof payload === "string" ? Buffer.from(payload) : payload);
+const bytesOf = (payload: string | Buffer): Uint8Array => new Uint8Array(Buffer.from(payload));
 
 async function openApp(browser: Browser, address: string): Promise<App> {
   const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
