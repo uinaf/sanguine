@@ -2,8 +2,8 @@ Break: The page says nothing when the card could not be created
 Promise: every-edit-ends
 Rule: E5
 Test: lab/test/browser.test.ts > a card that could not be created can be tried again
-Expected: assertion 1, a-failed-card-is-never-offered-again
-Got: not a-failed-card-is-never-offered-again
+Expected: assertion 2, "status": "The card could not be created",
+Got: "status": "Nothing to save",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts

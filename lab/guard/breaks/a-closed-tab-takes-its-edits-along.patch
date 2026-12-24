@@ -2,8 +2,8 @@ Break: No other tab goes on with the unsent edits of a closed one
 Promise: every-edit-ends
 Rule: E1
 Test: lab/test/browser.test.ts > a closed tab leaves its unsent move to the next one
-Expected: assertion 1, a-closed-tab-takes-its-edits-along
-Got: not a-closed-tab-takes-its-edits-along
+Expected: assertion 4, "card": "280 180",
+Got: "card": "80 80",
 
 --- a/lab/page/device.ts
 +++ b/lab/page/device.ts

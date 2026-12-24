@@ -2,8 +2,8 @@ Break: The page says nothing about a drop that the device does not have yet
 Promise: every-edit-ends
 Rule: E5
 Test: lab/test/browser.test.ts > a drop is not saved until its own edit is, also with a second drag
-Expected: assertion 1, a-new-drop-is-not-shown-as-waiting
-Got: not a-new-drop-is-not-shown-as-waiting
+Expected: assertion 3, "status": "Not saved yet. Do not close this tab",
+Got: "status": "Nothing to save",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
