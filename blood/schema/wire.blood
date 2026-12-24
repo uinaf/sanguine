@@ -444,9 +444,10 @@ pub fn Writer.release(mut w: Writer, move outer: Option<Items>) {
     }
 }
 
+/// A `from` that is itself too large is refused where it is written, under its own name.
 @inline
 pub fn followed(from: u64, count: u64, field: str) fails { WriteRefused } {
-    if from > MAX_NUMBER || count > MAX_NUMBER - from { fail unwritable(.OutOfRange, field) }
+    if from <= MAX_NUMBER && count > MAX_NUMBER - from { fail unwritable(.OutOfRange, field) }
 }
 
 priv fn check_unknown(value: [u8], known: u32) fails { ReadRefused } {
