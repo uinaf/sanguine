@@ -140,16 +140,7 @@ Put the report into the pull request, and link the file with the readings. The r
 
 ### When a change needs a run
 
-Link a run of `main` against the change before it merges, when it touches one of these:
-
-| Change                                                            | Why the counts are not enough                    |
-| ----------------------------------------------------------------- | ------------------------------------------------ |
-| Code in `blood/core`, `blood/schema` or `blood/wasm`              | The same allocations can take longer             |
-| `packages/`, except tests, and the generated codec in `proto/gen` | Nothing counts the work and memory of JavaScript |
-| The version of Node, Blood or `ws`                                | They run every step                              |
-| Any change that makes a number in `budget.json` larger            | The run says what the extra work costs           |
-
-Docs, tests, tools and the page need none.
+[`AGENTS.md`](../../AGENTS.md#which-change-needs-a-timed-run) has the only list.
 
 ## Use the workloads for something else
 

@@ -350,7 +350,7 @@ export function measure(core: Core, copy: "confirmed" | "decided"): Array<string
   }
 }
 
-export function shown(core: Core): Record<string, Record<string, Plain>> {
+export function shownObjects(core: Core): Array<CanvasObject> {
   const objects: Array<CanvasObject> = [];
 
   for (let page = 0; ; page += 1) {
@@ -363,10 +363,13 @@ export function shown(core: Core): Record<string, Record<string, Plain>> {
     objects.push(...output.value.objects);
 
     if (!output.value.more) {
-      return Object.fromEntries(objects.map(plainFields));
+      return objects;
     }
   }
 }
+
+export const shown = (core: Core): Record<string, Record<string, Plain>> =>
+  Object.fromEntries(shownObjects(core).map(plainFields));
 
 export function pagesOf(core: Core, copy: "confirmed" | "decided"): Array<View> {
   const pages: Array<View> = [];
