@@ -1,5 +1,5 @@
 import { type Edit, RefusalReason, type ServerMessageKind } from "@sanguine.build/proto/v1";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import { bytesOf, entry, fieldSet, set } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
@@ -55,7 +55,11 @@ async function livePage(store: Store, device = newDevice(undefined, store)) {
   const server = await page.line(0);
 
   greet(server, "N");
-  await sees(() => page.client.picture().connection, "live");
+  await vi.waitFor(() => {
+    if (page.client.picture().connection !== "live") {
+      throw new Error("the page is not live");
+    }
+  });
 
   return { ...page, server };
 }

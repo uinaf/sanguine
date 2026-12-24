@@ -113,28 +113,28 @@ test(
     }),
 );
 
-test.for(["fails later", "throws at once"] as const)(
-  "a drop that the device cannot keep goes back, when the write %s",
-  { timeout: limitMs },
-  (how, { task }) =>
-    withPeople(task.name, async ({ lab, opensTab }) => {
-      const ann = await opensTab("ann");
+test.for([
+  ["a drop that the device cannot keep goes back", "fails later"],
+  ["a drop goes back also when the device throws at once", "throws at once"],
+] as const)("%s", { timeout: limitMs }, ([, how], { task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
 
-      await ann.sees({ card: "80 80", status: "Nothing to save" });
-      await ann.drags(200, 100);
-      await ann.sees({ card: "280 180", status: "Saved" });
-      await ann.fillsDevice(how);
-      await ann.drags(50, 0);
-      await ann.sees({
-        ...{ card: "280 180", status: "Needs your answer" },
-        question: "This tab could not keep a move to 330 180. The card is at 280 180",
-      });
-      await ann.reloads();
-      await ann.sees({ card: "280 180", status: "Nothing to save" });
-      await ann.drags(10, 20);
-      await ann.sees({ card: "290 200", status: "Saved" });
-      expect(clientsIn(lab).length, "client ids after a reload").toBe(1);
-    }),
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.drags(200, 100);
+    await ann.sees({ card: "280 180", status: "Saved" });
+    await ann.fillsDevice(how);
+    await ann.drags(50, 0);
+    await ann.sees({
+      ...{ card: "280 180", status: "Needs your answer" },
+      question: "This tab could not keep a move to 330 180. The card is at 280 180",
+    });
+    await ann.reloads();
+    await ann.sees({ card: "280 180", status: "Nothing to save" });
+    await ann.drags(10, 20);
+    await ann.sees({ card: "290 200", status: "Saved" });
+    expect(clientsIn(lab).length, "client ids after a reload").toBe(1);
+  }),
 );
 
 test("old moves of closed tabs wait for the person", { timeout: limitMs }, ({ task }) =>
