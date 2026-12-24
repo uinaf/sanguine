@@ -1,8 +1,21 @@
-import { appendFile, readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
-import { function_ as callable, parse } from "valibot";
+import { openCore } from "@sanguine.build/core";
+import { maxBytes } from "@sanguine.build/proto/v1";
+import { openRooms } from "@sanguine.build/room";
+import { instance, parse } from "valibot";
+import { WebSocketServer } from "ws";
+
+import { bundlePage } from "./bundle.ts";
+import { openStorage } from "./storage.ts";
+
+const host = "127.0.0.1";
+const canvas = "lab";
+const author = "visitor";
 
 function setting(name: string): string {
   const value = process.env[name];
@@ -14,37 +27,86 @@ function setting(name: string): string {
   return value;
 }
 
-async function askBlood(left: number, right: number): Promise<string> {
-  const file = join(import.meta.dirname, "../blood/dist/placeholder.wasm");
-  const { instance } = await WebAssembly.instantiate(await readFile(file), {});
-  const add = parse(callable(), instance.exports["placeholder_add"]);
-
-  return String(add(left, right));
-}
-
 const checkout = setting("SANGUINE_CHECKOUT");
-const starts = join(setting("SANGUINE_STORAGE"), "starts.log");
-const sum = await askBlood(2, 3);
+const port = Number(setting("SANGUINE_PORT"));
+const newId = () => randomUUID();
+const storage = openStorage(join(setting("SANGUINE_STORAGE"), "lab.db"), newId);
+const core = await readFile(join(import.meta.dirname, "../blood/dist/core.wasm"));
+const module = await WebAssembly.compile(core);
+const files = (await bundlePage()).set("/core.wasm", { type: "application/wasm", body: core });
+const origins = new Set([`http://${host}:${port}`, `http://localhost:${port}`]);
 
-await appendFile(starts, `${new Date().toISOString()}\n`);
+const rooms = openRooms({
+  ...{ journal: storage.journal, clients: storage.clients, newId },
+  openCore: () => openCore(module),
+  clock: {
+    sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
+  },
+  report: (problem) => {
+    console.error(problem);
+  },
+});
 
-const count = (await readFile(starts, "utf8")).trim().split("\n").length;
-const page = `<!doctype html><title>Sanguine lab</title><p>Checkout ${checkout} started ${count} times. Blood says 2 + 3 = ${sum}.</p>`;
+const server = createServer(({ url = "" }, response) => {
+  const file = files.get(url);
 
-const server = createServer((request, response) => {
-  if (request.url === "/health") {
+  if (url === "/health") {
     response.end(checkout);
+  } else if (file === undefined) {
+    response.writeHead(404).end();
   } else {
-    response.setHeader("content-type", "text/html; charset=utf-8");
-    response.end(page);
+    response.writeHead(200, { "content-type": file.type, "cache-control": "no-store" });
+    response.end(file.body);
   }
 });
 
-server.listen(Number(setting("SANGUINE_PORT")), "127.0.0.1");
+const sockets = new WebSocketServer({ noServer: true, maxPayload: maxBytes.clientMessage });
+
+server.on("upgrade", (request, socket, head) => {
+  if (request.url !== "/canvas" || !origins.has(request.headers.origin ?? "")) {
+    socket.destroy();
+
+    return;
+  }
+
+  sockets.handleUpgrade(request, socket, head, (connection) => {
+    const seat = rooms.join(canvas, {
+      author,
+      send: (message) => {
+        connection.send(message);
+      },
+      close: () => {
+        connection.close();
+      },
+    });
+
+    connection.binaryType = "arraybuffer";
+    connection.on("message", (message, isBinary) => {
+      if (!isBinary) {
+        connection.close();
+
+        return;
+      }
+
+      seat.receive(new Uint8Array(parse(instance(ArrayBuffer), message)));
+    });
+    connection.on("close", seat.leave);
+    connection.on("error", seat.leave);
+  });
+});
+
+server.listen(port, host);
 
 function stop(): void {
+  rooms.close();
   server.close();
   server.closeAllConnections();
+
+  for (const connection of sockets.clients) {
+    connection.terminate();
+  }
+
+  storage.close();
   process.stdin.destroy();
 }
 

@@ -1,0 +1,18 @@
+Break: The journal takes a batch from before a restore
+Promise: old-server-writes-nothing
+Rule: E11, rules 1
+Test: packages/journal/test/sqlite.test.ts > an old owner, another history and another head store nothing
+Expected: assertion 5, "fence": 2, "tag": "fenced",
+Got: "head": 3, "tag": "stored",
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -103,7 +103,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+   function refusal(batch: Batch): Answer | undefined {
+     const canvas = canvasOf(batch.canvas);
+ 
+-    if (canvas?.history !== batch.history || canvas.fence !== batch.fence) {
++    if (canvas?.fence !== batch.fence) {
+       return { tag: "fenced", fence: canvas?.fence ?? 0 };
+     }
+ 

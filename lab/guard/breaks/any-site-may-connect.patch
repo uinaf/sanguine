@@ -1,0 +1,18 @@
+Break: A page of another site can open the canvas
+Promise: removed-means-out
+Rule: #21
+Test: lab/test/server.test.ts > another site cannot open the canvas
+Expected: assertion 1, socket hang up
+Got: another site is connected
+
+--- a/lab/server.ts
++++ b/lab/server.ts
+@@ -63,7 +63,7 @@ const server = createServer(({ url = "" }, response) => {
+ const sockets = new WebSocketServer({ noServer: true, maxPayload: maxBytes.clientMessage });
+ 
+ server.on("upgrade", (request, socket, head) => {
+-  if (request.url !== "/canvas" || !origins.has(request.headers.origin ?? "")) {
++  if (request.url !== "/canvas") {
+     socket.destroy();
+ 
+     return;

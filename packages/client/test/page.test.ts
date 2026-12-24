@@ -1,0 +1,173 @@
+import type { Edit } from "@sanguine.build/proto/v1";
+import { expect, test } from "vite-plus/test";
+
+import { bytesOf, entry, fieldSet, set } from "../../core/test/words.ts";
+import { settle } from "../../room/test/harness.ts";
+import { type Kept, patience } from "../src/client.ts";
+import { lookMs } from "../src/page.ts";
+import {
+  card,
+  entries,
+  type Line,
+  newDevice,
+  newPage,
+  refused,
+  type Store,
+  unseen,
+  welcome,
+  wordsOf,
+} from "./harness.ts";
+
+const move = (clientId: string, number: number, x: number): Edit => ({
+  ...{ clientId, number, digest: new Uint8Array(32).fill(x) },
+  changes: [set("card", "x", x)],
+});
+
+const recordOf = (clientId: string, rest: Partial<Kept>): Kept => ({
+  ...{ clientId, historyId: "history", nextNumber: 9, edits: [], unseen: [] },
+  ...rest,
+});
+
+const storeOf = (records: Record<string, Kept>): Store => ({
+  records: new Map(Object.entries(records)),
+  locks: new Set(),
+});
+
+const isKept = (kept: Kept): string =>
+  [
+    ...kept.edits.map(({ edit, state }) => `${edit.clientId}/${edit.number} ${state}`),
+    ...kept.unseen.map(({ edit, how }) => `${edit.clientId}/${edit.number} ${how.state}`),
+  ].join();
+
+const recordsIn = ({ records }: Store) =>
+  Object.fromEntries([...records].map(([name, kept]) => [name, isKept(kept)]));
+
+function greet(line: Line, clientId: string, ...more: ReadonlyArray<Uint8Array>): void {
+  line.tell(welcome(1 + more.length, clientId));
+  line.tell(entries(0, card, ...more));
+}
+
+async function livePage(store: Store, device = newDevice(undefined, store)) {
+  const page = await newPage(store, device);
+  const server = await page.line(0);
+
+  greet(server, "N");
+  await settle();
+
+  return { ...page, server };
+}
+
+const listOf = ({ client }: Pick<Awaited<ReturnType<typeof livePage>>, "client">) =>
+  client.picture().list.map(({ key, state }) => `${key} ${state}`);
+
+test("moves that closed tabs never sent wait for the person, from all tabs at once", async () => {
+  const store = storeOf({
+    one: recordOf("A", { edits: [{ edit: move("A", 1, 1), state: "open" }] }),
+    two: recordOf("B", { edits: [{ edit: move("B", 1, 2), state: "open" }] }),
+    three: recordOf("C", {
+      edits: [{ edit: move("C", 2, 3), state: "open" }],
+      unseen: [{ edit: move("C", 1, 4), how: { state: "unknown" } }],
+    }),
+  });
+
+  const page = await livePage(store);
+
+  page.clock.pass(patience.longestPauseMs);
+  await settle();
+
+  for (const line of page.lines.slice(1)) {
+    line.tell(
+      welcome(1, line.said[0]?.kind.case === "hello" ? line.said[0].kind.value.clientId : ""),
+    );
+  }
+
+  await settle();
+  expect(page.lines.map(wordsOf), "what goes out by itself").toEqual([["hello"]]);
+  expect(listOf(page)).toEqual(["A/1 left", "B/1 left", "C/1 unknown", "C/2 left"]);
+  expect(recordsIn(store)).toEqual({ own: "A/1 left,B/1 left,C/1 unknown,C/2 left" });
+  expect(page.shows()).toEqual({ card: { x: 0 } });
+
+  await page.client.change([set("card", "x", 2)], "B/1");
+  await page.client.seen("A/1");
+  expect(listOf(page)).toEqual(["C/1 unknown", "C/2 left", "N/1 waiting"]);
+  expect(recordsIn(store)).toEqual({ own: "N/1 sent,C/1 unknown,C/2 left" });
+});
+
+test("a move that a closed tab sent goes on with its number, and its refusal stays", async () => {
+  const store = storeOf({
+    one: recordOf("A", {
+      edits: [
+        { edit: move("A", 1, 1), state: "sent" },
+        { edit: move("A", 2, 2), state: "open" },
+      ],
+    }),
+  });
+
+  const page = await livePage(store);
+  const other = await page.line(1);
+
+  expect(other.said[0]?.kind).toMatchObject({ value: { clientId: "A" } });
+  expect(recordsIn(store)).toEqual({ one: "A/1 sent", own: "A/2 left" });
+  greet(other, "A");
+  await settle();
+  expect(wordsOf(other)).toEqual(["hello", "edit 1"]);
+  expect(listOf(page)).toEqual(["A/2 left", "A/1 waiting"]);
+  other.tell(refused(1, "unavailable"));
+  await settle();
+  expect(listOf(page)).toEqual(["A/2 left", "A/1 refused"]);
+  expect(other.state).toBe("closed");
+  expect(recordsIn(store)).toEqual({ own: "A/2 left,A/1 refused" });
+
+  await page.client.close();
+  store.locks.clear();
+
+  const next = await newPage(store, newDevice(undefined, store, "next"));
+
+  expect(unseen(next.client).map(({ key }) => key)).toEqual(["A/2", "A/1"]);
+});
+
+test("a move that a closed tab sent says saved only when its entry is there", async () => {
+  const edit = move("A", 1, 1);
+  const store = storeOf({ one: recordOf("A", { edits: [{ edit, state: "sent" }] }) });
+  const page = await livePage(store);
+  const other = await page.line(1);
+
+  const mine = bytesOf({
+    ...entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]),
+    digest: edit.digest,
+  });
+
+  expect(listOf(page)).toEqual(["A/1 waiting"]);
+  greet(other, "A", mine);
+  await settle();
+  expect(listOf(page)).toEqual(["A/1 saved"]);
+  expect(recordsIn(store)).toEqual({ own: "" });
+  await page.client.seen("A/1");
+  expect(listOf(page)).toEqual([]);
+});
+
+test("a page says that a closed tab left work until the device took it over", async () => {
+  const store = storeOf({});
+  const device = newDevice(undefined, store);
+  const page = await livePage(store, device);
+
+  const says = () => (page.client.picture().hasMore ? "a closed tab left work" : "nothing");
+
+  expect(says()).toBe("nothing");
+  store.records.set("one", recordOf("A", { edits: [{ edit: move("A", 1, 1), state: "open" }] }));
+  device.isFull = true;
+
+  for (const round of [1, 2, 3]) {
+    page.clock.pass(lookMs);
+    await settle();
+    expect(says(), `look ${round}`).toBe("a closed tab left work");
+  }
+
+  expect(recordsIn(store)).toEqual({ own: "", one: "A/1 open" });
+  device.isFull = false;
+  page.clock.pass(lookMs);
+  await settle();
+  expect(says()).toBe("nothing");
+  expect(listOf(page)).toEqual(["A/1 left"]);
+  expect(recordsIn(store)).toEqual({ own: "A/1 left" });
+});
