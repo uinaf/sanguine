@@ -1,7 +1,18 @@
 import { existsSync } from "node:fs";
-import { chmod, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  link,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import { expect, test, vi } from "vite-plus/test";
 
@@ -401,6 +412,34 @@ test("only the packs of Blood's own library may get a new link", async () => {
 
   await rm(folder, { recursive: true, force: true });
   expect(wasChanged).toEqual([false, false, false, true, true]);
+});
+
+test("a changed pack of Blood's own library is noticed, also with its old time", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-pack-"));
+  const library = "toolchain/blood-1/std-store/k2-std/1";
+  const packs = ["backing", "proofs/1/intern", "proofs/1/memo", "std"];
+
+  const results = await Promise.all(
+    packs.map(async (name) => {
+      const file = join(folder, name, library, `${name}.pack`);
+
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, "one");
+
+      const { atime, mtime } = await stat(file);
+      const before = await stampOf([join(folder, name)]);
+
+      await writeFile(file, "two");
+      await utimes(file, atime, mtime);
+
+      const after = await stampOf([join(folder, name)]);
+
+      return `${name}: ${before.get(file) === after.get(file) ? "missed" : "noticed"}`;
+    }),
+  );
+
+  await rm(folder, { recursive: true, force: true });
+  expect(results).toEqual(packs.map((name) => `${name}: noticed`));
 });
 
 test("a copy gets none of our own variables, so it cannot check another core", async () => {

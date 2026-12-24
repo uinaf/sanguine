@@ -102,7 +102,7 @@ test("a single test right after an edit in Blood refuses the files from before i
 
 async function load(): Promise<string> {
   const script = `import { readBuilt } from ${JSON.stringify(join(root, "tools/built.ts"))};
-await readBuilt("core.wasm").then(() => console.log("loaded"), (error) => console.log(error.message));`;
+await readBuilt("blood/dist/core.wasm").then(() => console.log("loaded"), (error) => console.log(error.message));`;
 
   const { output } = await start(process.execPath, ["--input-type=module", "--eval", script]);
 
@@ -110,6 +110,7 @@ await readBuilt("core.wasm").then(() => console.log("loaded"), (error) => consol
 }
 
 const core = "blood/dist/core.wasm";
+const missing = `${core} or its stamp is missing. Run: pnpm run prelab`;
 const otherSources = `${core} comes from other sources than this checkout has. Run: pnpm run prelab`;
 
 test.each([
@@ -141,12 +142,12 @@ test.each([
   {
     what: "a file from before there were stamps",
     edit: () => rm(join(root, `${core}.stamp`)),
-    says: `${core}.stamp is not built. Run: pnpm run prelab`,
+    says: missing,
   },
   {
     what: "no file",
     edit: () => rm(join(root, core)),
-    says: `${core} is not built. Run: pnpm run prelab`,
+    says: missing,
   },
 ])("refuses $what", async ({ edit, says }) => {
   expect(await load()).toBe("loaded");
@@ -172,7 +173,7 @@ test("a build makes the file loadable again, and a failed one does not", async (
   await change("blood/core/core.blood", "namespace ", "// edited\nnamespace ");
   expect(await load()).toBe(otherSources);
   expect((await buildWith("exit 1")).code).toBe(1);
-  expect(await load()).toBe(`${core}.stamp is not built. Run: pnpm run prelab`);
+  expect(await load()).toBe(missing);
   expect((await buildWith("printf new > dist/core.wasm")).code).toBe(0);
   expect(await load()).toBe("loaded");
 });

@@ -24,7 +24,10 @@ afterEach(async () => {
 });
 
 test("a tab that loses the server says so and does not wait for ever", async () => {
-  const tabs = newTabs(server.port, await WebAssembly.compile(await readBuilt("core.wasm")));
+  const tabs = newTabs(
+    server.port,
+    await WebAssembly.compile(await readBuilt("blood/dist/core.wasm")),
+  );
 
   try {
     await tabs.open();

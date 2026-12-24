@@ -7,7 +7,7 @@ const wasm = "--emit cdylib --target wasm32-unknown-unknown";
 const input = [
   "**/*.blood",
   "vite.config.ts",
-  { pattern: "tools/{build,built,pinned,toolchain}.ts", base: "workspace" as const },
+  { pattern: "tools/{blood,build,built,pinned,toolchain}.ts", base: "workspace" as const },
 ];
 
 /** The guard builds only the programs that hold a changed package, by the name of their package. */

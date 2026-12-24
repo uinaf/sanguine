@@ -8,12 +8,12 @@ Got: "2 passed",
 diff --git a/tools/built.ts b/tools/built.ts
 --- a/tools/built.ts
 +++ b/tools/built.ts
-@@ -72,7 +72,7 @@
-   const stamp = parse(Stamp, JSON.parse(text.toString()));
-   const now = await readSources();
+@@ -95,7 +95,7 @@
+   const stamp = parse(Stamp, JSON.parse(text));
+   const now = await readSources(file);
  
 -  if (stamp.blood !== now.blood) {
 +  if (stamp.blood === "") {
-     throw new CouldNotRun(
-       `${path} comes from Blood ${stamp.blood}, but this checkout uses ${now.blood}. ${repair}`,
-     );
+     refuse(`comes from Blood ${stamp.blood}, but this checkout uses ${now.blood}`);
+   }
+ 

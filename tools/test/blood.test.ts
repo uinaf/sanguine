@@ -1,10 +1,10 @@
-import { type ChildProcessByStdio, execFileSync, spawn } from "node:child_process";
+import { type ChildProcessByStdio, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
 
 import { bigint, function_ as callable, parse } from "valibot";
@@ -142,9 +142,11 @@ async function buildWith(script: string): Promise<ChildProcessByStdio<null, Read
   const folder = toolFolder(root, tools.blood);
 
   await mkdir(folder, { recursive: true });
-  await writeFile(join(folder, "blood"), `#!/bin/sh\necho "$BLOOD_DB"\n${script}\n`, {
-    mode: 0o755,
-  });
+  await writeFile(
+    join(folder, "blood"),
+    `#!/bin/sh\nmkdir "$BLOOD_DB" "$BLOOD_OBJ_CACHE"\necho left > "$TMPDIR/left"\necho "$BLOOD_DB"\n${script}\n`,
+    { mode: 0o755 },
+  );
 
   return spawn(process.execPath, [join(root, "tools/pinned.ts"), "blood", "build", "swap.run"], {
     stdio: ["ignore", "pipe", "ignore"],
@@ -158,18 +160,21 @@ test.each([
   ["SIGINT", waits],
   ["SIGTERM", waits],
   ["SIGINT", endsItself],
+  ["SIGHUP", waits],
 ] as const)(
-  "%s stops a build, and its store goes away: %j",
+  "%s stops a build, and all that it wrote goes away: %j",
   async (signal, script) => {
     const child = await buildWith(script);
     const ended = once(child, "exit");
     const [text] = await once(child.stdout, "data");
-    const store = String(text).trim();
+    const place = dirname(String(text).trim());
 
-    expect(existsSync(store)).toBe(true);
+    expect((await readdir(place, { recursive: true })).toSorted()).toEqual([
+      ...["objects", "scratch", "scratch/left", "store"],
+    ]);
     child.kill(signal);
     expect(await ended).toEqual([null, signal]);
-    expect(existsSync(store)).toBe(false);
+    expect(existsSync(place)).toBe(false);
   },
   20_000,
 );
@@ -178,4 +183,53 @@ test("a build that something else kills could not run", async () => {
   const child = await buildWith("kill -KILL $$");
 
   expect(await once(child, "exit")).toEqual([2, null]);
+});
+
+test.each([
+  ["exit 0", 0],
+  ["exit 1", 1],
+] as const)("a build that ends takes its place away: %s", async (script, code) => {
+  const child = await buildWith(script);
+  const ended = once(child, "exit");
+  const [text] = await once(child.stdout, "data");
+
+  expect(await ended).toEqual([code, null]);
+  expect(existsSync(dirname(String(text).trim()))).toBe(false);
+});
+
+test.each([
+  [["build", "swap.run", "--db", "store"]],
+  [["build", "--db=store", "swap.run"]],
+  [["--db", "store", "build", "swap.run"]],
+  [["--json", "--db=store", "check"]],
+])("refuses a store by hand: blood %j", (args) => {
+  const { status, stderr } = spawnSync(process.execPath, [pinned, "blood", ...args], {
+    cwd: root,
+    encoding: "utf8",
+  });
+
+  expect([status, stderr.trim()]).toEqual([
+    2,
+    "could not run: this command chooses the store of Blood itself. Leave out --db",
+  ]);
+  expect(existsSync(join(root, "store"))).toBe(false);
+});
+
+test("a store from the shell is used by no command", async () => {
+  const env = { ...process.env, BLOOD_DB: join(root, "from the shell") };
+
+  await writeFile(
+    join(root, "swap.blood"),
+    'namespace swap\n\n@export("swap_run")\npub fn run() -> u64 { 1 }\n',
+  );
+  execFileSync(process.execPath, [pinned, "blood", "check"], { cwd: root, env });
+  execFileSync(
+    process.execPath,
+    [
+      ...[pinned, "blood", "build", "swap.run"],
+      ...["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "-o", "swap.wasm"],
+    ],
+    { cwd: root, env },
+  );
+  expect(existsSync(env.BLOOD_DB)).toBe(false);
 });

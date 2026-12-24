@@ -455,8 +455,8 @@ export const promises: Array<Promised> = [
   {
     id: "builds-are-new",
     promise: "A build holds the code as it is now, and nothing from before an edit",
-    alsoIn: ["tools/pinned.ts"],
-    breaks: ["a-build-is-warm", "a-build-uses-the-old-store"],
+    alsoIn: ["tools/blood.ts", "tools/blood-lint/search/compile.ts"],
+    breaks: ["a-build-is-warm", "a-build-uses-the-old-store", "a-search-runs-old-code"],
     planned: [],
   },
   {

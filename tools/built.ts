@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { globSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { type InferOutput, object, parse, string } from "valibot";
 
@@ -9,8 +9,16 @@ import { CouldNotRun } from "./exit.ts";
 import { tools } from "./toolchain.ts";
 
 const root = join(import.meta.dirname, "..");
-const repair = "Run: pnpm run prelab";
 const written = new Set([".blood", "dist", "node_modules"]);
+
+const homes = [
+  { folder: "blood", config: "blood/vite.config.ts", repair: "pnpm run prelab" },
+  {
+    folder: "lab/guard/sample",
+    config: "lab/guard/vite.config.ts",
+    repair: "pnpm exec vp run @sanguine.build/guard#build",
+  },
+];
 
 const Sources = object({ blood: string(), sources: string() });
 const Stamp = object({ ...Sources.entries, file: string() });
@@ -21,20 +29,31 @@ const digest = (bytes: Uint8Array): string => createHash("sha256").update(bytes)
 
 const stampOf = (file: string): string => `${file}.stamp`;
 
-/** The compiler and every file that a build reads. It must name no file that the build task does not. */
-export async function readSources(): Promise<Sources> {
+function homeOf(file: string): (typeof homes)[number] {
+  const home = homes.find(({ folder }) => dirname(file) === join(root, folder, "dist"));
+
+  if (home === undefined) {
+    throw new CouldNotRun(`no build task writes ${file}`);
+  }
+
+  return home;
+}
+
+/** The compilers and every file that a build reads. The input of the build task must hold them all. */
+export async function readSources(file: string): Promise<Sources> {
+  const { folder, config } = homeOf(file);
+
   const blood = globSync("**/*.blood", {
-    cwd: join(root, "blood"),
+    cwd: join(root, folder),
     exclude: (path) => written.has(basename(path)),
   });
 
   const files = [
-    ...blood.map((name) => `blood/${name}`),
-    "blood/vite.config.ts",
-    "tools/pinned.ts",
+    ...blood.map((name) => `${folder}/${name}`),
+    ...[config, "tools/blood.ts", "tools/build.ts"],
   ];
 
-  const hash = createHash("sha256");
+  const hash = createHash("sha256").update(`${tools.wasi.version}\n`);
 
   for (const name of files.toSorted()) {
     hash.update(`${name}\0${digest(await readFile(join(root, name)))}\n`);
@@ -55,35 +74,37 @@ export async function writeStamp(file: string, sources: Sources): Promise<void> 
   await writeFile(stampOf(file), `${JSON.stringify(stamp)}\n`);
 }
 
-function readOrRefuse(file: string, name: string): Promise<Buffer<ArrayBuffer>> {
-  return readFile(file).catch((error: unknown) => {
-    throw new CouldNotRun(`${name} is not built. ${repair}`, { cause: error });
-  });
-}
-
-/** Reads a file from `blood/dist` for a test, and refuses one that this checkout would not build. */
+/** Reads a built file for a test, and refuses one that this checkout would not build. */
 export async function readBuilt(
-  name: "core.wasm" | "schemacheck.wasm",
+  path:
+    | "blood/dist/core.wasm"
+    | "blood/dist/schemacheck.wasm"
+    | "lab/guard/sample/dist/sample.wasm",
 ): Promise<Buffer<ArrayBuffer>> {
-  const path = `blood/dist/${name}`;
   const file = join(root, path);
-  const bytes = await readOrRefuse(file, path);
-  const text = await readOrRefuse(stampOf(file), `${path}.stamp`);
-  const stamp = parse(Stamp, JSON.parse(text.toString()));
-  const now = await readSources();
+  const { repair } = homeOf(file);
+
+  const refuse = (why: string, cause?: unknown): never => {
+    throw new CouldNotRun(`${path} ${why}. Run: ${repair}`, { cause });
+  };
+
+  const [bytes, text] = await Promise.all([readFile(file), readFile(stampOf(file), "utf8")]).catch(
+    (error: unknown) => refuse("or its stamp is missing", error),
+  );
+
+  const stamp = parse(Stamp, JSON.parse(text));
+  const now = await readSources(file);
 
   if (stamp.blood !== now.blood) {
-    throw new CouldNotRun(
-      `${path} comes from Blood ${stamp.blood}, but this checkout uses ${now.blood}. ${repair}`,
-    );
+    refuse(`comes from Blood ${stamp.blood}, but this checkout uses ${now.blood}`);
   }
 
   if (stamp.sources !== now.sources) {
-    throw new CouldNotRun(`${path} comes from other sources than this checkout has. ${repair}`);
+    refuse("comes from other sources than this checkout has");
   }
 
   if (stamp.file !== digest(bytes)) {
-    throw new CouldNotRun(`${path} is not the file that the last build wrote. ${repair}`);
+    refuse("is not the file that the last build wrote");
   }
 
   return bytes;

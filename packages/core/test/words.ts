@@ -39,7 +39,7 @@ type Fields = Readonly<Record<string, Plain>>;
 const chosen = process.env["SANGUINE_CORE"];
 
 const module = await WebAssembly.compile(
-  await (chosen === undefined ? readBuilt("core.wasm") : readFile(chosen)),
+  await (chosen === undefined ? readBuilt("blood/dist/core.wasm") : readFile(chosen)),
 );
 
 /**

@@ -1,7 +1,6 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { join } from "node:path";
+import { resolve } from "node:path";
 
+import { endLike, runBlood } from "./blood.ts";
 import { readSources, removeStamp, writeStamp } from "./built.ts";
 import { CouldNotRun, exit, runMain } from "./exit.ts";
 
@@ -13,23 +12,16 @@ await runMain(async () => {
     throw new CouldNotRun("use: node tools/build.ts ENTRY [options] -o FILE");
   }
 
-  const sources = await readSources();
+  const file = resolve(output);
+  const sources = await readSources(file);
 
-  await removeStamp(output);
+  await removeStamp(file);
 
-  const child = spawn(
-    process.execPath,
-    [join(import.meta.dirname, "pinned.ts"), "blood", "build", ...args],
-    { stdio: "inherit" },
-  );
+  const ended = await runBlood(["build", ...args]);
 
-  await once(child, "exit");
-
-  if (child.exitCode !== exit.ok) {
-    return child.exitCode ?? exit.couldNotRun;
+  if ("code" in ended && ended.code === exit.ok) {
+    await writeStamp(file, sources);
   }
 
-  await writeStamp(output, sources);
-
-  return exit.ok;
+  return endLike(ended);
 });

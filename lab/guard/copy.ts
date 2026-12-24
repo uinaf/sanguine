@@ -59,13 +59,16 @@ export async function stampOf(folders: Array<string>): Promise<Map<string, strin
 
   for (const folder of folders) {
     for (const path of ["", ...(await readdir(folder, { recursive: true }))]) {
-      const { mode, size, mtimeNs, ctimeNs, ino } = await lstat(join(folder, path), {
-        bigint: true,
-      });
+      const file = join(folder, path);
+      const { mode, size, mtimeNs, ctimeNs, ino } = await lstat(file, { bigint: true });
 
-      const changed = bloodLibrary.test(join(folder, path)) ? mtimeNs : ctimeNs;
+      const changed = bloodLibrary.test(file)
+        ? createHash("sha256")
+            .update(await readFile(file))
+            .digest("hex")
+        : ctimeNs;
 
-      stamp.set(join(folder, path), [mode, size, mtimeNs, changed, ino].join(" "));
+      stamp.set(file, [mode, size, mtimeNs, changed, ino].join(" "));
     }
   }
 

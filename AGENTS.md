@@ -18,8 +18,9 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | `pnpm exec vp ...`  | Vite+: `vp check --fix`, `vp test <file>`, `vp run <task>`                                      |
 
 - Every checkout gets its own port and its own `.sanguine/` folder. `SANGUINE_PORT` sets another port.
-- Run one Blood command at a time in a checkout, and none beside `pnpm verify`. They share a store, and two at once can refuse each other with "superseded". Chain new Blood tasks with `dependsOn` in [`blood/vite.config.ts`](blood/vite.config.ts).
-- Always use `pnpm blood`. Plain Blood 0.0.20 can [link old code after an edit](https://github.com/anomalyco/blood/issues/2519). Our command builds cold for everything except `check`, `lint` and `test --engine vm`. It also gives each build a store of its own, because [an old store changes the file](https://github.com/anomalyco/blood/issues/3240).
+- Run one Blood command at a time in a checkout, and none beside `pnpm verify`. `check`, `lint` and `test --engine vm` share a store, where two at once can refuse each other with "superseded", and two builds can write the same file. Chain new Blood tasks with `dependsOn` in [`blood/vite.config.ts`](blood/vite.config.ts).
+- Always use `pnpm blood`. Plain Blood can [link old code after an edit](https://github.com/anomalyco/blood/issues/2519), and [an old store changes the file](https://github.com/anomalyco/blood/issues/3240). So every other command gets a new store and takes it away at the end. `--db` is refused.
+- Tests refuse a Blood file from another compiler or from other sources, and name the command that builds it again.
 - Our tools exit with 0 for good, 1 for a problem that they found, and 2 when they could not run. A 2 proves nothing.
 
 ## Prove
