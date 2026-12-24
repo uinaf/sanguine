@@ -1,0 +1,19 @@
+Break: A clean merge of main cancels a review, because two whole trees are compared
+Promise: nobody-reviews-alone
+Rule: #29
+Test: tools/test/review.test.ts > a clean merge of main with other guarded changes keeps the review
+Expected: assertion 1, "code": 0, "output": StringContaining "Reviewed by reviewer",
+Got: "code": 1, "output": "https://github.com/uinaf/sanguine/pull/7#issuecomment-1 does not count: it read 3be5f68aa6d3245c01c40fba83e575b58590e57c, and guarded files changed after that. Ask for a new revi … sha256:5192b10f42d91f5b
+
+diff --git a/tools/review.ts b/tools/review.ts
+--- a/tools/review.ts
++++ b/tools/review.ts
+@@ -120,7 +120,7 @@ async function mergeAgain(commit: string, main: string): Promise<Array<string>>
+ 
+ async function listUnreviewed(base: string, commit: string, head: string): Promise<Array<string>> {
+   const main = (await git("merge-base", base, head)).trim();
+-  const [tree = "", ...conflicts] = await mergeAgain(commit, main);
++  const [tree = "", ...conflicts] = await mergeAgain(commit, main === "" ? main : commit);
+   const changed = await git("diff", "--name-only", "--no-renames", "-z", tree, head);
+ 
+   return [...new Set([...conflicts, ...changed.split("\0")])].filter((path) => isGuarded(path));
