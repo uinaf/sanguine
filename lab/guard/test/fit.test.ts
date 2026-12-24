@@ -159,7 +159,7 @@ test("a patch that is not a plain change of one file is left to a person", async
 
   const others = {
     "no part": head,
-    "two files": text + change,
+    "two files": text + change.slice(change.indexOf("--- a/")),
     "a new name": text.replace("+++ b/code.ts", "+++ b/new.ts"),
     "a deleted file": text.replace("+++ b/code.ts", "+++ /dev/null"),
     "a space": text.replaceAll("code.ts", "my code.ts"),
