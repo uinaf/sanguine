@@ -1,4 +1,5 @@
 import protobuf from "protobufjs";
+import { SchemaError, tokensOf } from "./tokens.ts";
 import {
   array,
   boolean,
@@ -79,11 +80,10 @@ export interface Enum {
 
 export interface Schema {
   readonly package: string;
+  readonly imports: ReadonlyArray<string>;
   readonly messages: ReadonlyArray<Message>;
   readonly enums: ReadonlyArray<Enum>;
 }
-
-export class SchemaError extends Error {}
 
 const refuse = (where: string, why: string): never => {
   throw new SchemaError(`${where}: ${why}`);
@@ -504,7 +504,9 @@ export const readSchema = (source: string): Schema => {
 
   const packageName = parsed.package ?? refuse("file", "needs a package");
 
-  if (!/^\s*syntax\s*=\s*"proto3"\s*;/u.test(source)) {
+  const [syntax, equals, proto3, end] = tokensOf(source).map(({ text }) => text);
+
+  if (`${syntax}${equals}${proto3}${end}` !== 'syntax="proto3";') {
     refuse("file", "must start with proto3 syntax");
   }
 
@@ -550,5 +552,7 @@ export const readSchema = (source: string): Schema => {
     }
   }
 
-  return { package: packageName, messages, enums: enums.map(readEnum) };
+  const imports = [...(parsed.imports ?? []), ...(parsed.weakImports ?? [])];
+
+  return { package: packageName, imports, messages, enums: enums.map(readEnum) };
 };

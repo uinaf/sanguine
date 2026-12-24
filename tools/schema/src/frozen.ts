@@ -1,79 +1,64 @@
-import { readdir, readFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
-import { type Enum, type Field, type Message, readSchema, type Schema } from "./model.ts";
-import { snake } from "./names.ts";
+import { cp, readdir, readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
+import { filesOf, isVersion, versionsIn } from "./protocol.ts";
+import { firstChange } from "./tokens.ts";
 
-type Fact = string | number | boolean | undefined;
+export const FROZEN = "proto/frozen";
 
-type Facts = Readonly<Record<string, Fact>>;
+export const readIfThere = async (path: string): Promise<string | undefined> =>
+  readFile(path, "utf8").catch(() => undefined);
 
-const factsOfMessage = ({ name, comment, fields, oneofs, root, ...limits }: Message): Facts => ({
-  ...limits,
-  root: root !== undefined,
-  maxDepth: root?.maxDepth,
-});
-
-const factsOfField = ({ name, comment, type, ...rest }: Field): Facts => ({ ...type, ...rest });
-
-const factsOfEnum = ({ name, values }: Enum): ReadonlyArray<readonly [string, Facts]> => [
-  [name, {}],
-  ...values.map((value) => [`${name}.${value.name}`, { number: value.number }] as const),
-];
-
-const factsOf = (schema: Schema): ReadonlyMap<string, Facts> =>
-  new Map([
-    ["file", { package: schema.package }],
-    ...schema.messages.flatMap((message) => [
-      [message.name, factsOfMessage(message)] as const,
-      ...message.fields.map(
-        (field) => [`${message.name}.${field.name}`, factsOfField(field)] as const,
-      ),
-    ]),
-    ...schema.enums.flatMap(factsOfEnum),
-  ]);
-
-const say = (fact: Fact): string => (fact === undefined ? "not set" : String(fact));
-
-export const changesSince = (frozen: Schema, current: Schema): ReadonlyArray<string> => {
-  const before = factsOf(frozen);
-  const after = factsOf(current);
-
-  return [...new Set([...before.keys(), ...after.keys()])].flatMap((where) => {
-    const old = before.get(where);
-    const now = after.get(where);
-
-    if (old === undefined) {
-      return [`${where} is new`];
-    }
-
-    if (now === undefined) {
-      return [`${where} is gone`];
-    }
-
-    return [...new Set([...Object.keys(old), ...Object.keys(now)])].flatMap((name) =>
-      old[name] === now[name]
-        ? []
-        : [`${where}: ${snake(name)} was ${say(old[name])} and is ${say(now[name])}`],
-    );
-  });
-};
+const frozenIn = async (root: string) =>
+  readdir(join(root, FROZEN), { withFileTypes: true }).catch(() => []);
 
 export const checkFrozen = async (root: string): Promise<ReadonlyArray<string>> => {
-  const all = await readdir(join(root, "proto"), { recursive: true });
-  const files = all.flatMap((path) => (dirname(path) === "frozen" ? [basename(path)] : []));
   const problems: Array<string> = [];
 
-  for (const file of files) {
-    const version = file.replace(/\.proto$/u, "");
-    const path = `proto/${version}/sanguine.proto`;
-    const frozen = readSchema(await readFile(join(root, "proto/frozen", file), "utf8"));
-    const source = await readFile(join(root, path), "utf8").catch(() => undefined);
+  for (const { name: version } of await frozenIn(root)) {
+    const copy = join(root, FROZEN, version);
+    const files = isVersion(version) ? filesOf(version) : [];
+    const inside = await readdir(copy, { recursive: true, withFileTypes: true }).catch(() => []);
+    const found = inside.flatMap((entry) => (entry.isDirectory() ? [] : [entry]));
 
-    const changes =
-      source === undefined ? ["the file is gone"] : changesSince(frozen, readSchema(source));
+    const strange = found.filter(
+      (entry) =>
+        !entry.isFile() || !files.includes(relative(copy, join(entry.parentPath, entry.name))),
+    );
 
-    problems.push(...changes.map((change) => `${path} is frozen. ${change}`));
+    if (files.length === 0 || strange.length > 0) {
+      problems.push(`${FROZEN}/${version} holds more than the files of one protocol`);
+    }
+
+    for (const file of files) {
+      const frozen = await readIfThere(join(copy, file));
+      const current = await readIfThere(join(root, "proto", file));
+
+      if (frozen === undefined) {
+        problems.push(`${FROZEN}/${version}/${file} is gone`);
+        continue;
+      }
+
+      const change = current === undefined ? "it is gone" : firstChange(frozen, current);
+
+      if (change !== undefined) {
+        problems.push(`proto/${file} is frozen with ${version}: ${change}`);
+      }
+    }
   }
 
   return problems;
+};
+
+export const freeze = async (root: string): Promise<void> => {
+  const frozen = new Set((await frozenIn(root)).map(({ name }) => name));
+
+  for (const version of await versionsIn(root)) {
+    if (frozen.has(version)) {
+      continue;
+    }
+
+    for (const file of filesOf(version)) {
+      await cp(join(root, "proto", file), join(root, FROZEN, version, file));
+    }
+  }
 };
