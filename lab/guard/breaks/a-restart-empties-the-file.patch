@@ -2,8 +2,8 @@ Break: The server starts with an empty file
 Promise: saved-stays-saved
 Rule: E11
 Test: lab/test/browser.test.ts > the card survives kill -9 and a restart
-Expected: assertion 7, "edit": "in the file", "file": "280 180",
-Got: "edit": "not in the file", "file": "80 80",
+Expected: assertion 7, "card": "280 180",
+Got: "card": "80 80",
 
 diff --git a/lab/storage.ts b/lab/storage.ts
 --- a/lab/storage.ts

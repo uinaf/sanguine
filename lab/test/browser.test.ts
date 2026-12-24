@@ -176,6 +176,46 @@ test(
     }),
 );
 
+test("a dropped move does not take an equal move along", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+
+    const unlock = lockFile(lab);
+
+    await ann.drags(0, 0);
+    await ann.sees({ card: "80 80", status: "Saving" });
+    await ann.fillsDevice();
+    await ann.drags(0, 0);
+    await ann.sees({ question: "This tab could not keep a move to 80 80" });
+    await ann.freesDevice();
+    await ann.clicks("Drop it");
+    await ann.sees({ status: "Saving", question: "" });
+    unlock();
+    await ann.sees({ card: "80 80", status: "Saved" });
+    expect(placesIn(lab), "the places in the file").toEqual(["80 80", "80 80"]);
+  }),
+);
+
+test("a move is saved also after the file was lost", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.drags(200, 100);
+    await ann.sees({ card: "280 180", status: "Saved" });
+    await lab.kill();
+    await ann.sees({ status: "Saved. No connection" });
+    await loseFile(lab);
+    await lab.start();
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.drags(10, 20);
+    await ann.sees({ card: "90 100", status: "Saved" });
+    expect(placesIn(lab), "the places in the file").toEqual(["80 80", "90 100"]);
+  }),
+);
+
 test("the card survives kill -9 and a restart", { timeout: limitMs }, ({ task }) =>
   withPeople(task.name, async ({ lab, opensTab }) => {
     const ann = await opensTab("ann");
@@ -705,6 +745,31 @@ test("a false saved after the last look is not missed", { timeout: limitMs }, as
   ).rejects.toThrow('why ann sees "Saved"');
   await rm(join(evidence, "planted-lie"), { recursive: true });
 });
+
+test("a device with an open edit is waited for", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await lab.kill();
+    await ann.sees({ status: "Nothing to save. No connection" });
+    await ann.drags(200, 100);
+    await ann.sees({ status: "Not saved yet. No connection" });
+
+    let hasEnded = false;
+
+    const ending = ann.endsAll().then(() => {
+      hasEnded = true;
+    });
+
+    await ann.question();
+    await ann.question();
+    expect(hasEnded, "the end while the move waits").toBe(false);
+    await lab.start();
+    await ending;
+    await ann.sees({ card: "280 180", status: "Saved" });
+  }),
+);
 
 test("a failure keeps what the tabs saw, sent and stored", { timeout: limitMs }, async () => {
   const folder = join(evidence, "planted-failure");

@@ -11,7 +11,7 @@ import {
 } from "@sanguine.build/proto/v1";
 import { chromium, type Page } from "playwright";
 import { object, parse, string } from "valibot";
-import { expect } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 
 import { wordsOf } from "../../packages/room/test/harness.ts";
 import { type Lab, later, newLab, storedIn } from "./lab.ts";
@@ -30,7 +30,12 @@ type Claim = {
   server: "said saved" | "said nothing";
 };
 
-type Move = { who: string; place: string; client?: string; name?: string };
+type Move = {
+  who: string;
+  place: string;
+  sent?: { client: string; number: number; name: string };
+  isConfirmed?: boolean;
+};
 
 export type FullDevice = "fails later" | "throws at once";
 
@@ -270,8 +275,8 @@ const nameOf = (client: string, number: number, digest: Uint8Array): string =>
 const namesIn = (entries: ReadonlyArray<Entry>): ReadonlySet<string> =>
   new Set(entries.map(({ clientId, editNumber, digest }) => nameOf(clientId, editNumber, digest)));
 
-const isIn = (names: ReadonlySet<string>, { name }: Move): boolean =>
-  name !== undefined && names.has(name);
+const isIn = (names: ReadonlySet<string>, { sent }: Move): boolean =>
+  sent !== undefined && names.has(sent.name);
 
 const placeOf = (changes: ReadonlyArray<Change>): string | undefined => {
   const { x, y } = Object.fromEntries(
@@ -305,9 +310,7 @@ function wordsOfClient(message: ReturnType<typeof decodeClientMessage>): string 
   }
 }
 
-function wordsOfServer(bytes: Uint8Array): string {
-  const message = decodeServerMessage(bytes);
-
+function wordsOfServer(message: ReturnType<typeof decodeServerMessage>): string {
   return message.ok ? wordsOf(message.value).join(", ") : `unreadable: ${message.refusal.reason}`;
 }
 
@@ -342,6 +345,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   const statuses = new Map<string, Array<string>>();
   const lastSent = new Map<string, string>();
   const moves: Array<Move> = [];
+  let history = "";
   const confirmed = new Set<string>();
   let lie: { who: string; wanted: Claim; got: Claim } | undefined;
 
@@ -353,7 +357,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     const claimed = moves.filter((move) => move.who === who);
     const names = namesIn(entries);
 
-    if (claimed.length === 0 || claimed.some(({ name: each }) => each === undefined)) {
+    if (claimed.length === 0 || claimed.some(({ sent }) => sent === undefined)) {
       return "never sent";
     }
 
@@ -380,14 +384,14 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     lastSent.set(who, `${clientId}${number}`);
     confirmed.delete(who);
 
-    if (place === undefined || moves.some((move) => move.name === sentName)) {
+    if (place === undefined || moves.some(({ sent }) => sent?.name === sentName)) {
       return;
     }
 
-    const open = moves.filter((move) => move.name === undefined && move.place === place);
+    const open = moves.filter((move) => move.sent === undefined && move.place === place);
     const own = open.find((move) => move.who === who);
     const move = own ?? open.find((each) => !pages.has(each.who));
-    const edit = { who, place, client: clientId, name: sentName };
+    const edit = { who, place, sent: { client: clientId, number, name: sentName } };
 
     if (move === undefined) {
       moves.push(edit);
@@ -399,7 +403,15 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   function endAsked(who: string, question: string): void {
     const names = namesIn(storedIn(lab));
 
-    const open = moves.filter((move) => move.place === placeAsked(question) && !isIn(names, move));
+    const wasSent = /^(The server refused|Nobody knows)/u.test(question);
+
+    const open = moves
+      .filter((move) => move.place === placeAsked(question) && !isIn(names, move))
+      .toSorted(
+        (one, other) =>
+          Number((other.sent !== undefined) === wasSent) -
+          Number((one.sent !== undefined) === wasSent),
+      );
 
     const asked =
       open.find((move) => move.who === who) ?? open.find((move) => !pages.has(move.who));
@@ -407,6 +419,28 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     if (asked !== undefined) {
       moves.splice(moves.indexOf(asked), 1);
     }
+  }
+
+  function hear(bytes: Uint8Array): string {
+    const message = decodeServerMessage(bytes);
+    const words = wordsOfServer(message);
+
+    for (const move of moves) {
+      if (move.sent && saysSaved(words, `${move.sent.client}${move.sent.number}`)) {
+        move.isConfirmed = true;
+      }
+    }
+
+    if (message.ok && message.value.kind.case === "welcome") {
+      const { historyId } = message.value.kind.value;
+
+      if (historyId !== history) {
+        moves.splice(0, Infinity, ...moves.filter(({ isConfirmed }) => isConfirmed !== true));
+        history = historyId;
+      }
+    }
+
+    return words;
   }
 
   function answer(who: string, question: string, button: string): void {
@@ -529,14 +563,13 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
         } else if (message.ok && message.value.kind.case === "hello") {
           const { clientId } = message.value.kind.value;
 
-          takeOver(who, ({ client }) => client === clientId);
-          judge(who, seenBy(who));
+          takeOver(who, ({ sent }) => sent?.client === clientId);
         }
 
         note(wire, `${who} -> ${wordsOfClient(message)}`);
       });
       socket.on("framereceived", ({ payload }) => {
-        const words = wordsOfServer(new Uint8Array(Buffer.from(payload)));
+        const words = hear(new Uint8Array(Buffer.from(payload)));
 
         if (saysSaved(words, lastSent.get(who))) {
           confirmed.add(who);
@@ -658,9 +691,15 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       },
       fillsDevice: (how = "fails later") => page.evaluate(fillDevice, how),
       freesDevice: () => tell("the device is free"),
-      endsAll: async () => {
-        await page.waitForFunction(hasNoOpenEdit, undefined, { timeout: deadlineMs, polling: 50 });
-      },
+      endsAll: () =>
+        vi.waitFor(
+          async () => {
+            if (!(await page.evaluate(hasNoOpenEdit))) {
+              throw new Error(`the device of ${who} still has an open edit`);
+            }
+          },
+          { timeout: deadlineMs, interval: 50 },
+        ),
       stopsHearing: () => tell("hear nothing"),
       presses: async (button, how) => {
         const pressed = page.getByRole("button", { name: button });
