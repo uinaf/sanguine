@@ -170,7 +170,7 @@ Run it when a change touches a `.proto` file, the generator in `tools/schema`, `
 
 Both canvases of a block should take the same time, so a restless machine mostly gives "Cannot tell". What slows both of them, or both of their profiles, is not seen.
 
-**Machines of this kind differ.** Two of them gave 5.8 and 6.8 µs for the same create with 16 fields in the same core. So compare times from one machine only.
+**The machine and the hour change a time.** 16 runs of one core on eight of these machines gave 6.4 to 7.1 µs for the same create with 16 fields. One of the eight had given 5.8 µs earlier that day. So near the limit one run is no proof: repeat it on another machine and at another hour. Compare two cores only in turns on one machine.
 
 ### How far it can be off
 
@@ -191,7 +191,7 @@ We changed the core and compared the change in this check with what it should be
 
 ### What it catches
 
-These are estimates from 10 rounds on one machine: it said "over" in 99 of 100 drawn runs when an edit took about 1.1 µs more than its limit, or 1.8 µs with 16 fields. Another machine can move this by about 1 µs.
+These are estimates from 10 rounds on one machine: it said "over" in 99 of 100 drawn runs when an edit took about 1.1 µs more than its limit, or 1.8 µs with 16 fields. Another machine or another hour moves this too.
 
 - **A slower codec below that** does not fail this check. It says "cannot tell" at most.
 - **The comparison of two builds above does not catch it either.** One create alone takes almost 4 ms there, so a microsecond more is far below its margin.
