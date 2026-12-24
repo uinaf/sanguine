@@ -1,5 +1,4 @@
 import { setImmediate } from "node:timers/promises";
-import { queryObjects } from "node:v8";
 
 import { expect, test } from "vite-plus/test";
 
@@ -14,34 +13,18 @@ import {
   reacts,
   type World,
 } from "./harness.ts";
+import { keptEachTime } from "./kept.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 
 type Step = (here: World, time: number) => Promise<void>;
 
-const times = 200;
-
-async function countObjects(): Promise<number> {
-  await setImmediate();
-
-  return queryObjects(Object, { format: "count" });
-}
-
-async function staysEachTime(here: World, step: Step): Promise<number> {
-  let before = 0;
-
-  for (let time = 0; time < 2 * times; time += 1) {
-    if (time === times) {
-      before = await countObjects();
-    }
-
+const staysEachTime = (here: World, step: Step): Promise<number> =>
+  keptEachTime(async (time) => {
     await step(here, time);
     here.batches.length = 0;
     here.problems.length = 0;
-  }
-
-  return Math.max(0, Math.round(((await countObjects()) - before) / times));
-}
+  });
 
 test.each<[string, Step]>([
   [

@@ -17,10 +17,7 @@ const names: ReadonlyArray<Name> = [
 
 const added: ReadonlySet<Name> = new Set(["timeMs", "cpuMs"]);
 
-/**
- * How much more a build may use, in percent. The margin itself is too much. `trial.ts` shows what
- * these numbers find and what they miss.
- */
+/** How much more a build may use, in percent. The margin itself is too much. */
 export const margins = {
   whole: {
     ...{ timeMs: 10, cpuMs: 10 },
@@ -35,9 +32,7 @@ export const margins = {
 const nanosecondsPerMs = 1_000_000;
 const bytesPerKiB = 1024;
 
-/** The judge counts in whole nanoseconds and whole bytes. */
-export const unitsIn = (reading: Name): number =>
-  added.has(reading) ? nanosecondsPerMs : bytesPerKiB;
+const unitsIn = (reading: Name): number => (added.has(reading) ? nanosecondsPerMs : bytesPerKiB);
 
 /** Two rounds of each build, taken as old, new, new, old or the other way round. */
 export type Block = { old: [Steps, Steps]; new: [Steps, Steps] };

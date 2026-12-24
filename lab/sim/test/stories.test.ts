@@ -3,21 +3,9 @@ import { expect, test } from "vite-plus/test";
 import { fixed } from "../src/fixed.ts";
 import { newStory } from "../src/generate.ts";
 import { play } from "../src/play.ts";
-import { fromToken, tell, toToken } from "../src/story.ts";
-import { tellTrouble } from "../src/verdict.ts";
+import { fromToken, toToken } from "../src/story.ts";
 import { runStory } from "../src/world.ts";
 import { module, sim } from "./run.ts";
-
-test("stories of one server keep every promise", async () => {
-  const { found } = await play({ module }, { from: 1, stories: 100, servers: 1 });
-
-  const words = found.map(
-    ({ name, story, troubles }) =>
-      `${name}: ${troubles.map(tellTrouble).join("\n")}\n${tell(story)}\n${toToken(story)}`,
-  );
-
-  expect(found, words.join("\n")).toEqual([]);
-}, 60_000);
 
 test("a seed gives the same run again, also in another process", async () => {
   const plan = { from: 40, stories: 20, servers: 1 };

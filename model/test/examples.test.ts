@@ -13,7 +13,6 @@ import type {
   Value,
 } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
-import { openCore } from "./fixture-core.ts";
 
 const whole = (value: number): Value => ({ kind: { case: "whole", value } });
 const digest = (letter: string): Uint8Array => new Uint8Array(32).fill(letter.charCodeAt(0));
@@ -132,11 +131,8 @@ const card = (...fields: ReadonlyArray<readonly [string, number, string]>) => ({
   fields: fields.map(([name, value, id]) => ({ name, value: whole(value), writer: { id } })),
 });
 
-test.for([
-  ["model", openModel],
-  ["fixture", () => openCore()],
-] as const)("a group with a refusal and a repeat: %s", ([, open]) => {
-  const core = open();
+test("a group with a refusal and a repeat", () => {
+  const core = openModel();
   const first = edit("A1/x", "ann", [create("card", { x: 64 })]);
   const third = edit("A2/z", "ann", [create("card")]);
 
@@ -174,12 +170,10 @@ test.for([
 });
 
 test.for([
-  ["model, forget", openModel, DropReason.forget],
-  ["model, unavailable", openModel, DropReason.unavailable],
-  ["fixture, forget", () => openCore(), DropReason.forget],
-  ["fixture, unavailable", () => openCore(), DropReason.unavailable],
-] as const)("a refusal that depended on a dropped entry: %s", ([, open, reason]) => {
-  const core = open();
+  ["forget", DropReason.forget],
+  ["unavailable", DropReason.unavailable],
+] as const)("a refusal that depended on a dropped entry: %s", ([, reason]) => {
+  const core = openModel();
   decide(core, edit("C1/c", "ann", [create("card", { x: 1 })]));
   stored(core, 1);
 
@@ -212,11 +206,8 @@ test.for([
   }
 });
 
-test.for([
-  ["model", openModel],
-  ["fixture", () => openCore()],
-] as const)("a late copy: %s", ([, open]) => {
-  const core = open();
+test("a late copy", () => {
+  const core = openModel();
   const first = edit("A1/x", "ann", [create("card")]);
   const one = decide(core, first);
   expect(stored(core, 1).output.answers).toEqual([saved("A1", 1)]);
@@ -228,16 +219,13 @@ test.for([
     }),
   );
 
-  const fresh = open();
+  const fresh = openModel();
   expect(load(fresh, 0, [...one.entries, ...two.entries]).output).toEqual(output({}));
   expect(decide(fresh, first).output).toEqual(output({ answers: [saved("A1", 1)] }));
 });
 
-test.for([
-  ["model", openModel],
-  ["fixture", () => openCore()],
-] as const)("a guess that turns out wrong: %s", ([, open]) => {
-  const core = open();
+test("a guess that turns out wrong", () => {
+  const core = openModel();
   const guess = edit("A1/x", "ann", [set("x", 64)]);
   expect(preview(core, guess).output).toEqual(output({}));
   expect(readShown(core)).toEqual([]);
@@ -258,11 +246,8 @@ test.for([
   expect(readShown(core)).toEqual([card(["x", 9, "bot"])]);
 });
 
-test.for([
-  ["model", openModel],
-  ["fixture", () => openCore()],
-] as const)("reading and faults: %s", ([, open]) => {
-  const core = open();
+test("reading and faults", () => {
+  const core = openModel();
   const first = bytesOf(entry("A1/a", "ann", [created()]));
   load(core, 0, [first]);
   const cutShort = first.slice(0, -1);
@@ -289,11 +274,8 @@ test.for([
   expect(readShown(core)).toEqual(shown);
 });
 
-test.for([
-  ["model", openModel],
-  ["fixture", () => openCore()],
-] as const)("an input between two pages ends the reading: %s", ([, open]) => {
-  const core = open();
+test("an input between two pages ends the reading", () => {
+  const core = openModel();
   const large = "x".repeat(4000);
 
   const change = (id: string): Change => ({

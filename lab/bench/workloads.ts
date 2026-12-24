@@ -212,13 +212,19 @@ type Crowd = { random: Random; ann: Tab; tabs: ReadonlyArray<Tab> };
 function moveTogether(
   world: World,
   { random, ann, tabs }: Crowd,
-  { perTab }: { perTab: number },
+  next: number,
+  isRefused: (index: number) => boolean = () => false,
 ): Promise<void> {
-  const next = count(perTab).flatMap((round) =>
-    tabs.map((tab, seat) => ({ tab, changes: move(random, 1 + round * tabs.length + seat) })),
-  );
+  const others = count(Math.ceil(next / tabs.length))
+    .flatMap(() => tabs)
+    .slice(0, next)
+    .map((tab, index) =>
+      isRefused(index)
+        ? { tab, changes: move(random, missing), refused: RefusalReason.objectMissing }
+        : { tab, changes: move(random, 1 + index) },
+    );
 
-  return world.together([{ tab: ann, changes: move(random, 0) }, ...next]);
+  return world.together([{ tab: ann, changes: move(random, 0) }, ...others]);
 }
 
 const batch = define({
@@ -232,15 +238,23 @@ const batch = define({
   steps: [
     {
       name: "move 1 object, and 8 in the batch after it",
-      run: (world, crowd) => moveTogether(world, crowd, { perTab: 2 }),
+      run: (world, crowd) => moveTogether(world, crowd, 8),
     },
     {
       name: "move 1 object, and 64 in the batch after it",
-      run: (world, crowd) => moveTogether(world, crowd, { perTab: 16 }),
+      run: (world, crowd) => moveTogether(world, crowd, 64),
     },
     {
       name: "refuse 10 edits on 400 objects",
       run: (world, { ann, random }) => refuse(world, ann, random, 10),
+    },
+    {
+      name: "move 1 object, and 2 in the batch after it",
+      run: (world, crowd) => moveTogether(world, crowd, 2),
+    },
+    {
+      name: "move 1 object, and 6 around 3 refusals in the batch after it",
+      run: (world, crowd) => moveTogether(world, crowd, 9, (index) => index % 3 === 1),
     },
   ],
 });

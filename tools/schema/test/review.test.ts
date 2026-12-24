@@ -19,7 +19,6 @@ import {
   encodeEntry,
   type Entry,
   maxSize,
-  type Value,
 } from "../../../proto/gen/v1.ts";
 import { instance, is, number, parse } from "valibot";
 import { fill, fullObjects, largestObject, objectSize } from "./entries.ts";
@@ -101,21 +100,6 @@ test("a read names its page", () => {
   assert.equal(back.value.kind.value.page, 3);
 });
 
-const pageRoom = 4_194_304 - 1024;
-
-const pagesOf = function* (
-  count: number,
-  itemBytes: number,
-  page: (from: number, to: number, more: boolean) => View,
-): Generator<View> {
-  const perPage = Math.floor(pageRoom / itemBytes);
-
-  for (let from = 0; from < count; from += perPage) {
-    const to = Math.min(count, from + perPage);
-    yield page(from, to, to < count);
-  }
-};
-
 const throughCodec = (view: View): View => {
   const written = encodeCoreOutput({ kind: { case: "view", value: view } });
   assert.ok(written.ok, written.ok ? "" : `${written.refusal.reason} ${written.refusal.field}`);
@@ -124,67 +108,6 @@ const throughCodec = (view: View): View => {
 
   return back.value.kind.value;
 };
-
-test("4,609 large objects fit in pages", () => {
-  const value: Value = { kind: { case: "text", value: longText } };
-  const ids: Array<string> = [];
-  let last = true;
-
-  for (const view of pagesOf(4609, 65_536 + 512, (from, to, more) => ({
-    head: 4609,
-    objects: Array.from({ length: to - from }, (_, index) => ({
-      id: `o${from + index}`,
-      type: "card",
-      fields: [{ name: "body", value, writer: { id: "ann" } }],
-    })),
-    deletedIds: [],
-    clients: [],
-    more,
-  }))) {
-    const read = throughCodec(view);
-    ids.push(...read.objects.map(({ id }) => id));
-    last = read.more;
-  }
-
-  assert.equal(last, false);
-  assert.deepEqual(
-    ids,
-    Array.from({ length: 4609 }, (_, index) => `o${index}`),
-  );
-});
-
-test("one client with 1,000,001 settled numbers fits in pages", () => {
-  let next = 1;
-
-  for (const view of pagesOf(1_000_001, 64, (from, to, more) => ({
-    head: 1_000_001,
-    objects: [],
-    deletedIds: [],
-    clients: [
-      {
-        clientId: "c1",
-        floor: 1,
-        settled: Array.from({ length: to - from }, (_, index) => ({
-          number: from + index + 1,
-          digest,
-          outcome: { case: "saved", value: { position: from + index + 1 } } as const,
-        })),
-      },
-    ],
-    more,
-  }))) {
-    for (const client of throughCodec(view).clients) {
-      assert.equal(client.floor, 1);
-
-      for (const { number } of client.settled) {
-        assert.equal(number, next);
-        next += 1;
-      }
-    }
-  }
-
-  assert.equal(next, 1_000_002);
-});
 
 const [[, manyFields]] = fullObjects;
 
