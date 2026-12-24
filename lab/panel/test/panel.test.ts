@@ -352,6 +352,21 @@ test("the link opens the lab in a new tab", { timeout: limitMs }, () =>
   }),
 );
 
+test("shows the canvas of each person at the end", { timeout: limitMs }, () =>
+  withPanel(async ({ page, types }) => {
+    await types("replay", toToken(busy));
+    await page.locator("#film").waitFor({ timeout: 60_000 });
+    await page.getByLabel("Moment").press("End");
+
+    const cards = "card 1 (mark: edit 1, place: edit 2)card 2 (mark: edit 3, place: edit 3)";
+
+    expect(await page.locator(".person").allTextContents()).toEqual([
+      `AnnLive${cards}`,
+      `BoLive${cards}`,
+    ]);
+  }),
+);
+
 test("shows a broken promise and what each person saw", { timeout: limitMs }, () =>
   withPanel(async ({ page, types }) => {
     const seen = "canvases differ, missing: Ann sees nothing";
