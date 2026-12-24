@@ -3,7 +3,16 @@ import { expect, test } from "vite-plus/test";
 
 import { create, edit, readEntries, set } from "../../core/test/words.ts";
 import { patience } from "../src/commit.ts";
-import { eventually, hears, joined, openWorld, passUntil, waits, type World } from "./harness.ts";
+import {
+  becomes,
+  eventually,
+  hears,
+  joined,
+  openWorld,
+  passUntil,
+  waits,
+  type World,
+} from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 const failed: Answer = { tag: "failed", reason: "unavailable" };
@@ -189,8 +198,7 @@ test("an edit that arrived is stored, also when its sender left before its turn"
   ann.edit(edit("A2/x", "ann", [set("card", "x", 1)]));
   ann.leaves();
   first.resolve(undefined);
-  await eventually("two stored edits", async () => (await storedIn(here)).length === 2);
-  expect(await storedIn(here)).toEqual(["A1", "A2"]);
+  await becomes(() => storedIn(here), ["A1", "A2"]);
 });
 
 test("many large edits at once do not stop the room", async () => {

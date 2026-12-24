@@ -12,7 +12,7 @@ import {
   set,
   view,
 } from "../../core/test/words.ts";
-import { eventually, hears, joined, newTab, openWorld, type Tab, type World } from "./harness.ts";
+import { hears, joined, newTab, openWorld, reacts, type Tab, type World } from "./harness.ts";
 
 async function store(here: World, entries: Array<Uint8Array>): Promise<void> {
   const { history, fence } = await here.journal.claim("canvas");
@@ -90,7 +90,7 @@ test("a log without its beginning does not open as an empty canvas", async () =>
 
   const ann = arrives(here, 0);
 
-  await hears(ann, "welcome ann as A at 0");
+  await reacts(ann);
   expect(ann.heard).toEqual([]);
   expect(ann.connection(), "nobody waits for a canvas that does not open").toBe("closed");
   expect(here.problems, "the operator hears of it").not.toEqual([]);
@@ -103,7 +103,7 @@ test("a log that the core refuses does not open", async () => {
 
   const ann = arrives(here, 0);
 
-  await hears(ann, "welcome ann as A at 2");
+  await reacts(ann);
   expect(ann.heard).toEqual([]);
   expect(ann.connection()).toBe("closed");
 });
@@ -131,7 +131,7 @@ test("a client that is 1 ahead of the log does not come in", async () => {
 
   const ann = arrives(here, 3);
 
-  await hears(ann, "welcome ann as A at 2");
+  await reacts(ann);
   expect(ann.heard).toEqual([]);
   expect(ann.connection()).toBe("closed");
 });
@@ -146,7 +146,7 @@ test("nobody waits when the server cannot look up the client ids", async () => {
 
   const ann = arrives(here, 0);
 
-  await eventually("the end of the connection", () => ann.connection() === "closed");
+  await reacts(ann);
   expect(ann.connection()).toBe("closed");
   expect(here.problems, "the operator hears of it").not.toEqual([]);
 });

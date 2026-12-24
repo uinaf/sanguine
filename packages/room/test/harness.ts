@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 
 import type { Answer as Stored, Batch, Journal } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
@@ -24,7 +25,7 @@ import { type Clock, type Host, openRooms, type Rooms } from "../src/rooms.ts";
 export type TestClock = Clock & {
   pass: (ms: number) => void;
   sleeping: () => Array<number>;
-  /** Something began to sleep after the last wake, so what woke then has done its work. */
+  /** Something began to sleep after the last wake. */
   hasNewWake: () => boolean;
 };
 
@@ -284,6 +285,7 @@ export async function joined(
 }
 
 const longestWaitMs = 5000;
+const momentForNothingMs = 50;
 
 async function happens(isDone: () => boolean | Promise<boolean>): Promise<boolean> {
   const deadline = performance.now() + longestWaitMs;
@@ -303,10 +305,42 @@ async function happens(isDone: () => boolean | Promise<boolean>): Promise<boolea
 export async function eventually(
   what: string,
   isDone: () => boolean | Promise<boolean>,
+  seen = (): string => "nothing happened",
 ): Promise<void> {
   if (!(await happens(isDone))) {
-    expect("nothing happened", `waited for: ${what}`).toBe(what);
+    expect(seen(), `waited for: ${what}`).toBe(what);
   }
+}
+
+/** Waits until a value is the wanted one, and fails with the value that is there. */
+export async function becomes<Value>(
+  read: () => Value | Promise<Value>,
+  wanted: Value,
+): Promise<void> {
+  if (!(await happens(async () => isDeepStrictEqual(await read(), wanted)))) {
+    expect(await read(), "waited for this value").toEqual(wanted);
+  }
+}
+
+const wordsHeard = ({ heard }: Tab): string => `only heard: ${heard.join(", ")}`;
+
+/** Waits for any line, or for the end of the connection. The test must check which one it was. */
+export const reacts = (tab: Tab): Promise<void> =>
+  eventually(
+    "a line or the end of the connection",
+    () => tab.heard.length > 0 || tab.connection() === "closed",
+  );
+
+/**
+ * The room is through with the last wake when it plans a new one. A wake that nobody needed plans
+ * nothing, so after a moment an older plan counts too. Without any plan the room is stuck.
+ */
+function newPlan({ clock }: World): () => boolean {
+  const start = performance.now();
+
+  return () =>
+    clock.hasNewWake() ||
+    (clock.sleeping().length > 0 && performance.now() - start > momentForNothingMs);
 }
 
 async function hearsWhile(tab: Tab, line: string, step: () => void): Promise<void> {
@@ -329,44 +363,49 @@ async function hearsWhile(tab: Tab, line: string, step: () => void): Promise<voi
 export const hears = (tab: Tab, line: string): Promise<void> => hearsWhile(tab, line, () => {});
 
 /** The same, and lets time pass meanwhile. */
-export const passUntil = ({ clock }: World, tab: Tab, line: string): Promise<void> =>
-  hearsWhile(tab, line, () => {
-    if (clock.hasNewWake()) {
-      clock.pass(patience.longestBetweenMs);
+export function passUntil(world: World, tab: Tab, line: string): Promise<void> {
+  let hasPlan = newPlan(world);
+
+  return hearsWhile(tab, line, () => {
+    if (hasPlan()) {
+      world.clock.pass(patience.longestBetweenMs);
+      hasPlan = newPlan(world);
     }
   });
+}
 
 export async function until(heard: ReadonlyArray<string>, line: string): Promise<void> {
   await happens(() => heard.includes(line));
   expect(heard.join(", ")).toContain(line);
 }
 
-/** Waits until the room sent this many batches. */
-export const sends = ({ batches }: World, count: number): Promise<void> =>
-  eventually(`batch ${count}`, () => batches.length >= count);
-
 /** Waits until the room sleeps between two tries. The journal of a test answers at once. */
-export const pauses = ({ clock }: World): Promise<void> =>
-  eventually("a new planned wake", clock.hasNewWake);
+export const pauses = (world: World, tab: Tab): Promise<void> =>
+  eventually("a new planned wake", newPlan(world), () => wordsHeard(tab));
 
 /** Goes from one planned wake to the next, until the time is over or the tab hears something new. */
-export async function waits({ clock }: World, { heard }: Tab, ms: number): Promise<void> {
-  const before = heard.length;
+export async function waits(world: World, tab: Tab, ms: number): Promise<void> {
+  const before = tab.heard.length;
+  const isNew = (): boolean => tab.heard.length > before;
 
-  const wakeEnds = (): Promise<void> =>
-    eventually(
+  const wakeEnds = (): Promise<void> => {
+    const hasPlan = newPlan(world);
+
+    return eventually(
       "a new line or a new planned wake",
-      () => heard.length > before || clock.hasNewWake(),
+      () => isNew() || hasPlan(),
+      () => wordsHeard(tab),
     );
+  };
 
   let left = ms;
 
   await wakeEnds();
 
-  while (left > 0 && heard.length === before) {
-    const step = Math.min(left, ...clock.sleeping());
+  while (left > 0 && !isNew()) {
+    const step = Math.min(left, ...world.clock.sleeping());
 
-    clock.pass(step);
+    world.clock.pass(step);
     left -= step;
     await wakeEnds();
   }
