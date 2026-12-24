@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
 import { cleanUp, clientsIn, lockFile, loseFile, storedIn } from "./lab.ts";
-import { blockStorage, evidence, placesIn, withPeople } from "./people.ts";
+import { blockStorage, evidence, placesIn, stallStorage, withPeople } from "./people.ts";
 
 afterEach(cleanUp);
 
@@ -113,14 +113,17 @@ test(
     }),
 );
 
-test("a drop that the device cannot keep goes back", { timeout: limitMs }, ({ task }) =>
+test.for([
+  ["a drop that the device cannot keep goes back", "fails later"],
+  ["a drop goes back also when the device throws at once", "throws at once"],
+] as const)("%s", { timeout: limitMs }, ([, how], { task }) =>
   withPeople(task.name, async ({ lab, opensTab }) => {
     const ann = await opensTab("ann");
 
     await ann.sees({ card: "80 80", status: "Nothing to save" });
     await ann.drags(200, 100);
     await ann.sees({ card: "280 180", status: "Saved" });
-    await ann.fillsDevice();
+    await ann.fillsDevice(how);
     await ann.drags(50, 0);
     await ann.sees({
       ...{ card: "280 180", status: "Needs your answer" },
@@ -481,6 +484,19 @@ test("a tab without storage says so", { timeout: limitMs }, ({ task }) =>
       question: "",
     });
     await ann.clicks("Load the page again");
+  }),
+);
+
+test("a tab whose storage never answers says so", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ opensTab }) => {
+    const ann = await opensTab("ann", stallStorage);
+
+    await ann.sees({
+      ...{ card: "nowhere", status: "The browser does not let this page keep your work" },
+      question: "",
+    });
+    await ann.clicks("Load the page again");
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
   }),
 );
 
