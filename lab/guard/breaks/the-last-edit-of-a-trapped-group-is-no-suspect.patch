@@ -2,8 +2,8 @@ Break: The last edit of a trapped group is no suspect
 Promise: every-edit-ends
 Rule: R3
 Test: packages/room/test/room.test.ts > an edit that traps with others stops the room at most once more, and only it is refused
-Expected: assertion 5, 2
-Got: 3
+Expected: assertion 5, at most twice
+Got: 3 times
 
 diff --git a/packages/room/src/traps.ts b/packages/room/src/traps.ts
 --- a/packages/room/src/traps.ts
