@@ -2,6 +2,7 @@ import { expect, test } from "vite-plus/test";
 
 import { generate } from "../src/generate.ts";
 import { checkInvariants, invariants } from "../src/invariants.ts";
+import { chunks } from "../src/run.ts";
 import { openCore } from "./fixture-core.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
 import { isWide, range } from "./seeds.ts";
@@ -58,4 +59,26 @@ test.for(names)("%s is checked without the model", (name) => {
   }
 
   throw new Error(`${breaks[name]} broke only: ${[...broken].join(", ") || "nothing"}`);
+});
+
+test("a log without entries is loaded too", () => {
+  const [empty] = chunks([], 0);
+  const ops = [{ tag: "preview", proposals: [] }] as const;
+
+  const stopsAtIt = () => {
+    const core = openCore();
+
+    return {
+      step: (input: Uint8Array) => {
+        if (empty && Buffer.compare(input, empty.bytes) === 0) {
+          throw new Error("a load without entries");
+        }
+
+        return core.step(input);
+      },
+    };
+  };
+
+  expect(checkInvariants(() => openCore(), ops)).toBeNull();
+  expect(checkInvariants(stopsAtIt, ops)).toMatchObject({ how: "stops" });
 });

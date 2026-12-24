@@ -1,0 +1,36 @@
+Break: A small answer of the core holds a part of the larger one before it
+Promise: messages-are-checked
+Rule: #23
+Test: packages/core/test/leftovers.test.ts > an answer after a refused edit holds nothing of the one before it
+Expected: assertion 1, [3]: "toStore",
+Got: "toStore with other bytes in it",
+
+--- a/blood/schema/wire.blood
++++ b/blood/schema/wire.blood
+@@ -307,7 +307,6 @@ pub fn Space.to_bytes(space: Space) -> Vec<u8> { copied(space.written()) }
+ /// Gives the room of a large message back.
+ pub fn Space.forget(mut space: Space) {
+     if space.data.len() > KEPT_SIZE { space.data = std.bytes.Bytes.new() }
+-    space.from = space.data.len()
+ }
+ 
+ /// Writes a message from its end to its start, so that every length is known when it is written.
+@@ -322,7 +321,8 @@ pub struct Writer {
+ /// Takes the room out of `space`, so a writer that is refused leaves nothing behind.
+ pub fn Writer.start(mut space: Space, max_bytes: u64, name: str) -> Writer {
+     space.forget()
+-    let Space { data: old, .. } = std.mem.replace(mut space, Space.new())
++    let Space { data: old, from } = std.mem.replace(mut space, Space.new())
++    space.from = from
+     let data = if old.len() == 0 { std.bytes.Bytes.zeroed(FIRST_SIZE) } else { move old }
+     let at = data.len()
+     Writer {
+@@ -340,7 +340,7 @@ pub fn Writer.used(w: Writer) -> u64 { w.data.len() - w.at }
+ pub fn Writer.finish(move w: Writer, mut space: Space) {
+     let Writer { data, at, .. } = move w
+     space.data = move data
+-    space.from = at
++    if space.from == 0 || at < space.from { space.from = at }
+ }
+ 
+ /// Gives the next part a smaller budget. Hand the answer to `widen` afterwards.

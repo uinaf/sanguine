@@ -19,7 +19,7 @@ import { expect, onTestFinished } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { newCore, readEntries } from "../../core/test/words.ts";
-import { patience } from "../src/commit.ts";
+import { patience } from "../src/budget.ts";
 import { type Clock, type Host, openRooms, type Rooms } from "../src/rooms.ts";
 
 export type TestClock = Clock & {

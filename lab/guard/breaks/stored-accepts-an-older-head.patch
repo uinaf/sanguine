@@ -7,7 +7,7 @@ Got: A1 saved at 1, B1 saved at 2, A2 refused objectExists, A1 saved at 1
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -63,7 +63,7 @@ priv fn Core.no_group(c: Core) fails { Failed } {
+@@ -68,7 +68,7 @@ priv fn Core.no_group(c: Core) fails { Failed } {
  /// Closes the group, if it is the one that the host means.
  priv fn Core.close(mut c: Core, head: u64) -> Group fails { Failed } {
      if c.group is .None { fail Failed { fault: .NoBatch } }

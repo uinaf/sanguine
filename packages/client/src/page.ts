@@ -9,7 +9,7 @@ import {
   type Tab,
 } from "./client.ts";
 
-export const lookMs = 1000;
+import { lookMs } from "./budget.ts";
 
 /** A tab that is gone, and the record that it left. Only the page with its lock has this. */
 export type ClosedTab = { name: string; device: Device };
