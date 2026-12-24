@@ -4,7 +4,14 @@ import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
 import { cleanUp, clientsIn, lockFile, loseFile, storedIn } from "./lab.ts";
-import { blockStorage, evidence, hearNothing, placesIn, stallStorage, withPeople } from "./people.ts";
+import {
+  blockStorage,
+  evidence,
+  hearNothing,
+  placesIn,
+  stallStorage,
+  withPeople,
+} from "./people.ts";
 
 afterEach(cleanUp);
 

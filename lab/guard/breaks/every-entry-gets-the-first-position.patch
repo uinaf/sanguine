@@ -6,14 +6,15 @@ Expected: the answer names the position in the log
 Got: wrong position: edit 5 of Ann is entry 2, and the page says 1
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 811c6ae..8c1d085 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -463,7 +463,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-         const mine = edits.find(({ edit }) => edit.number === editNumber);
+@@ -457,7 +457,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
-         if (mine !== undefined && isSame(mine.edit.digest, stored)) {
--          const position = after + index + 1;
-+          const position = after + 1;
+     for (const [index, bytes] of entries.entries()) {
+       const entry = decodeEntry(bytes);
+-      const position = after + index + 1;
++      const position = after + 1;
  
-           end(mine, { state: "saved", position });
-           landed = [...landed, { edit: mine.edit, position }];
+       if (entry.ok) {
+         const { clientId: writer, editNumber: number, digest: stored } = entry.value;

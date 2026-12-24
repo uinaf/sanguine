@@ -6,6 +6,7 @@ Expected: a page shows stored work with its own open edits on top
 Got: shows a wrong canvas: Ann sees that place of card 1 is missing. No entry from 0 on gives that
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 811c6ae..3585bc6 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
 @@ -189,6 +189,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
@@ -29,11 +30,11 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
      } catch (error) {
        showStates();
  
-@@ -588,6 +593,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-   function startOver(cause: unknown): void {
-     const last = connection;
+@@ -599,6 +604,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   }
  
+   function startOver(cause: unknown): void {
 +    hasStartedOver = true;
      report(new Broken("the tab starts again from the first entry", { cause }));
-     next = { core: undefined, position: 0, goal: next?.goal ?? shown.position };
- 
+     readAgain();
+   }
