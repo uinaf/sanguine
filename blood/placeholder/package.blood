@@ -1,6 +1,0 @@
-Package {
-    name: "placeholder"
-    entry: "placeholder.add"
-    caps: []
-    ffi: Ffi { symbols: ["placeholder_*"] }
-}
