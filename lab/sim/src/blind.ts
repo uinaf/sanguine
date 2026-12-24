@@ -26,10 +26,6 @@ export const blind: Readonly<Record<string, Blind>> = {
     "another promise",
     "the room refuses a good edit. Nothing is lost, because its next commit hears a conflict",
   ],
-  "an-answer-goes-to-another-connection": [
-    "another promise",
-    "a device that went back hears the answer to an older edit with the same number",
-  ],
   "each-batch-starts-at-1": [
     "another promise",
     "the key of the table refuses the second batch, so good edits are refused and none is lost",
@@ -67,11 +63,6 @@ export const blind: Readonly<Record<string, Blind>> = {
     "a reader skips a field that it does not know, so nobody sees another canvas",
   ],
 
-  "a-second-group-loses-the-floor": [
-    "not seen",
-    "no check",
-    "the server decides a refused edit again, as it may do after a crash (E4)",
-  ],
   "every-client-waits-the-same-time": [
     "not seen",
     "no check",
@@ -116,7 +107,7 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     [
       ...["a-repeat-does-not-raise-the-floor", "a-reused-number-raises-the-floor"],
-      "only-one-number-is-forgotten",
+      ...["only-one-number-is-forgotten", "a-second-group-loses-the-floor"],
     ],
     [
       ...(["not seen", "no input"] as const),
@@ -212,10 +203,6 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["only-the-newest-entry-is-asked"],
     ["not seen", "no input", "it needs a stored edit that traps after others were stored"],
   ),
-  ...all(
-    ["a-trapping-digest-owns-the-number"],
-    ["not seen", "no input", "it needs an edit that traps under the number of a stored one"],
-  ),
 
   ...all(
     ["a-new-connection-looks-like-its-old-one"],
@@ -224,6 +211,10 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["a-room-that-does-not-open-says-nothing", "a-client-that-cannot-join-waits"],
     ["not seen", "no check", "the page gives up on a silent server by itself, and comes back"],
+  ),
+  ...all(
+    ["a-late-takeover-does-not-read-again"],
+    ["not seen", "no check", "only the wrong refusal of a closed tab needs it, and none had one"],
   ),
   ...all(
     ["edits-of-someone-who-left-are-lost"],
