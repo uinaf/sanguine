@@ -7,7 +7,7 @@ Got: "got": "2 of 2 tabs came back before it", }, "tag": "wrong", "where": "away
 
 --- a/lab/bench/world.ts
 +++ b/lab/bench/world.ts
-@@ -103,7 +103,7 @@
+@@ -107,7 +107,7 @@
    const world: World = {
      startServer: server.start,
      stopServer: async () => {

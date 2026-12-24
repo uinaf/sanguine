@@ -92,3 +92,10 @@ test("a build that takes too long is never called refused", async () => {
     "the build of birds took longer than 1 ms",
   );
 });
+
+test("a native build without a compiler says what Blood misses", async () => {
+  vi.stubEnv("BLOOD_CC", join(folder, "clang"));
+  await expect(runCases([{ id: "birds", text: birds(42) }], true)).rejects.toThrow(
+    "the native build failed: error: [lower] rejected emit: could not start",
+  );
+});

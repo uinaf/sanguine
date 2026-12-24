@@ -10,7 +10,8 @@ export default defineConfig({
   run: {
     tasks: {
       verify: {
-        command: `node src/main.ts --core src/blood.ts --seed ${seed} --sequences ${sequences}`,
+        command: `node model/src/main.ts --core model/src/blood.ts --seed ${seed} --sequences ${sequences}`,
+        cwd: "..",
         cache: false,
         dependsOn: ["@sanguine.build/blood#build"],
       },
