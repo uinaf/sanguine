@@ -3,6 +3,8 @@ import { appendFile } from "node:fs/promises";
 import { promisify } from "node:util";
 
 import {
+  array,
+  boolean,
   type GenericSchema,
   type InferOutput,
   literal,
@@ -31,6 +33,8 @@ import {
 
 const run = promisify(execFile);
 const requestLimitMs = 30_000;
+const listLimit = 250;
+const pageSize = 100;
 
 const Commit = pipe(string(), regex(/^[0-9a-f]{40}$/u));
 
@@ -39,7 +43,15 @@ const Pull = object({
   body: nullable(string(), ""),
   base: object({ ref: string() }),
   head: object({ sha: Commit }),
+  commits: number(),
 });
+
+const Commits = array(
+  object({
+    sha: Commit,
+    commit: object({ verification: object({ verified: boolean(), reason: string() }) }),
+  }),
+);
 
 const Conflict = object({ code: literal(1), stdout: string() });
 
@@ -79,6 +91,40 @@ async function ask<Schema extends GenericSchema>(
   }
 
   return parse(schema, await response.json());
+}
+
+async function listCommits(pull: number, count: number): Promise<InferOutput<typeof Commits>> {
+  if (count > listLimit) {
+    throw new CouldNotRun(
+      `this pull request has ${count} commits, and GitHub lists only the first ${listLimit}, so nobody can see if all are signed. Put the change on a new branch with fewer commits, and open a new pull request`,
+    );
+  }
+
+  const commits: InferOutput<typeof Commits> = [];
+
+  for (let page = 1; commits.length < count; page += 1) {
+    const path = `pulls/${pull}/commits?per_page=${pageSize}&page=${page}`;
+    const more = await ask(path, Commits);
+
+    if (more === undefined || more.length === 0) {
+      throw new CouldNotRun(
+        `GitHub listed ${commits.length} of the ${count} commits of this pull request. Start this run again`,
+      );
+    }
+
+    commits.push(...more);
+  }
+
+  return commits;
+}
+
+function describeUnsigned(unsigned: InferOutput<typeof Commits>): string {
+  return [
+    `GitHub does not accept the signature of ${unsigned.length} commits, so it will refuse to merge this pull request:`,
+    ...unsigned.map(({ sha, commit }) => `  ${sha.slice(0, 8)} ${commit.verification.reason}`),
+    "",
+    "Put the same content into a signed commit on a new branch from main, and open a new pull request. Do not force-push this branch. A review of the old commits does not count for the new one.",
+  ].join("\n");
 }
 
 async function git(...args: Array<string>): Promise<string> {
@@ -219,6 +265,10 @@ async function checkNewest(
 
   const { entry, post } = newest;
 
+  if (second?.entry.review.url === entry.review.url) {
+    return `${entry.review.url} is linked twice. Keep one line "Review:" for it`;
+  }
+
   if (second?.post.date === post.date) {
     return `${entry.review.url} and ${second.entry.review.url} have the same time, so nobody knows which one is the newest. Link only one of them`;
   }
@@ -242,6 +292,13 @@ async function explain(text: string): Promise<void> {
   if (summary !== undefined) {
     await appendFile(summary, `~~~~text\n${text}\n~~~~\n`);
   }
+}
+
+async function fail(text: string): Promise<number> {
+  console.error(text);
+  await explain(text);
+
+  return exit.failed;
 }
 
 function describeNeed(paths: Array<string>, problem: string, url: string, head: string): string {
@@ -291,6 +348,13 @@ async function review(): Promise<number> {
     );
   }
 
+  const commits = await listCommits(pull.number, pull.commits);
+  const unsigned = commits.filter(({ commit }) => !commit.verification.verified);
+
+  if (unsigned.length > 0) {
+    return fail(describeUnsigned(unsigned));
+  }
+
   const base = `refs/remotes/origin/${pull.base.ref}`;
   const paths = await listGuarded(base, head);
 
@@ -307,17 +371,9 @@ async function review(): Promise<number> {
     return exit.ok;
   }
 
-  const need = describeNeed(
-    paths,
-    problem,
-    `https://github.com/${repository}/pull/${pull.number}`,
-    head,
-  );
+  const url = `https://github.com/${repository}/pull/${pull.number}`;
 
-  console.error(need);
-  await explain(need);
-
-  return exit.failed;
+  return fail(describeNeed(paths, problem, url, head));
 }
 
 await runMain(async () => {

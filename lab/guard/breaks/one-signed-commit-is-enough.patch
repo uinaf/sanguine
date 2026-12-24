@@ -1,0 +1,19 @@
+Break: Unsigned commits pass when another commit is signed
+Promise: every-commit-is-signed
+Rule: #29
+Test: tools/test/review.test.ts > a commit without a good signature is named on every page, also without guarded files
+Expected: assertion 2, "code": 1, "output": StringContaining "  00000003 unsigned 000000a9 unknown_key
+Got: "code": 0, "output": "No guarded file changed, so this needs no review from another model family
+
+diff --git a/tools/review.ts b/tools/review.ts
+--- a/tools/review.ts
++++ b/tools/review.ts
+@@ -351,7 +351,7 @@ async function review(): Promise<number> {
+   const commits = await listCommits(pull.number, pull.commits);
+   const unsigned = commits.filter(({ commit }) => !commit.verification.verified);
+ 
+-  if (unsigned.length > 0) {
++  if (unsigned.length === commits.length) {
+     return fail(describeUnsigned(unsigned));
+   }
+ 

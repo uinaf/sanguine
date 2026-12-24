@@ -24,6 +24,7 @@ function say(seen: string, verdict = "ready", signature = gpt): string {
 let root = "";
 let server: Server;
 let summary = "";
+let commitCount = 0;
 let answers: Map<string, { status: number; body: unknown }>;
 
 function git(...args: Array<string>): string {
@@ -61,6 +62,23 @@ async function commit(files: Record<string, string>): Promise<string> {
   return git("rev-parse", "HEAD");
 }
 
+function listCommits(
+  commits: Array<{ sha: string; reason?: string }>,
+  count = commits.length,
+): void {
+  for (let at = 0; at <= commits.length; at += 100) {
+    answers.set(`/repos/uinaf/sanguine/pulls/7/commits?per_page=100&page=${at / 100 + 1}`, {
+      status: 200,
+      body: commits.slice(at, at + 100).map(({ sha, reason = "valid" }) => ({
+        sha,
+        commit: { verification: { verified: reason === "valid", reason } },
+      })),
+    });
+  }
+
+  commitCount = count;
+}
+
 function describePull(text: string): void {
   answers.set("/repos/uinaf/sanguine/pulls/7", {
     status: 200,
@@ -69,6 +87,7 @@ function describePull(text: string): void {
       body: text,
       base: { ref: "main" },
       head: { sha: git("rev-parse", "HEAD") },
+      commits: commitCount,
     },
   });
 }
@@ -122,6 +141,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "sanguine-review-"));
   summary = join(root, ".git-summary");
   answers = new Map();
+  listCommits([{ sha: "a".repeat(40) }]);
   server = createServer((request, response) => {
     const answer = answers.get(request.url ?? "") ?? { status: 404, body: {} };
 
@@ -145,6 +165,41 @@ test("a change without guarded files needs no review", async () => {
   await commit({ "README.md": "Hello you\n" });
   describePull(claude);
   expect(await check()).toMatchObject({ code: 0 });
+});
+
+test("a commit without a good signature is named on every page, also without guarded files", async () => {
+  const commits = Array.from({ length: 170 }, (_, at) => ({
+    sha: at.toString(16).padStart(8, "0").padEnd(40, "0"),
+  }));
+
+  await commit({ "README.md": "Hello you\n" });
+  listCommits(commits);
+  describePull(claude);
+  expect(await check()).toMatchObject({ code: 0 });
+  listCommits(
+    commits.map((each, at) => ({
+      ...each,
+      ...(at === 3 ? { reason: "unsigned" } : null),
+      ...(at === 169 ? { reason: "unknown_key" } : null),
+    })),
+  );
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("  00000003 unsigned\n  000000a9 unknown_key\n"),
+  });
+});
+
+test.each([
+  ["more commits than GitHub lists", 251, "has 251 commits, and GitHub lists only the first 250"],
+  ["fewer listed commits than it has", 250, "listed 100 of the 250 commits"],
+])("it could not run with %s", async (_, count, problem) => {
+  await commit({ "README.md": "Hello you\n" });
+  listCommits(
+    Array.from({ length: 100 }, () => ({ sha: "a".repeat(40) })),
+    count,
+  );
+  describePull(claude);
+  expect(await check()).toMatchObject({ code: 2, output: expect.stringContaining(problem) });
 });
 
 test("a guarded change without a link is refused, and the file is named", async () => {
@@ -412,6 +467,15 @@ test("an older ready review does not count when a linked one is gone or has the 
   expect(await check()).toMatchObject({
     code: 1,
     output: expect.stringContaining("have the same time"),
+  });
+});
+
+test("a link that is there twice is named as that", async () => {
+  comment(say(await commit({ "docs/rules.md": "- R1. One\n" })));
+  describePull(`Review: ${page}\nReview: ${page}\n${claude}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining(`${page} is linked twice`),
   });
 });
 

@@ -1,0 +1,19 @@
+Break: A guarded change without a linked review passes
+Promise: nobody-reviews-alone
+Rule: #29
+Test: tools/test/review.test.ts > a guarded change without a link is refused, and the file is named
+Expected: assertion 1, "code": 1, "output": StringContaining "\"docs/rules.md\"",
+Got: "code": 0, "output": "",
+
+diff --git a/tools/review.ts b/tools/review.ts
+--- a/tools/review.ts
++++ b/tools/review.ts
+@@ -260,7 +260,7 @@ async function checkNewest(
+   );
+ 
+   if (newest === undefined) {
+-    return "The text of the pull request links no review";
++    return undefined;
+   }
+ 
+   const { entry, post } = newest;

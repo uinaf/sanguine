@@ -415,11 +415,19 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "every-commit-is-signed",
+    promise: "A commit that GitHub will not merge is named before the review",
+    alsoIn: ["tools/review.ts"],
+    breaks: ["one-signed-commit-is-enough"],
+    planned: [],
+  },
+  {
     id: "nobody-reviews-alone",
     promise: "A change to a guarded file has a review by another model family",
     alsoIn: ["tools/review.ts", "tools/review-policy.ts"],
     breaks: [
       "a-budget-grows-alone",
+      "a-change-needs-no-link",
       "a-fixed-conflict-keeps-the-review",
       "a-merge-of-main-cancels-the-review",
       "a-quoted-signature-counts",
