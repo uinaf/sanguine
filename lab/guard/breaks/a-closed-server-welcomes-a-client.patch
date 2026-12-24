@@ -2,8 +2,8 @@ Break: A room that opens after the server closed welcomes its clients
 Promise: no-claim-no-sending
 Rule: O3
 Test: packages/room/test/room.test.ts > a room that opens after the server closed welcomes nobody
-Expected: assertion 1, a-closed-server-welcomes-a-client
-Got: not a-closed-server-welcomes-a-client
+Expected: assertion 1, []
+Got: [ "welcome ann as id-1 at 0", ]
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
