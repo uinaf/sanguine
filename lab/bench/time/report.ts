@@ -30,8 +30,6 @@ function signed(part: number): string {
   return size === "0.0" ? "0.0%" : `${part < 0 ? "−" : "+"}${size}%`;
 }
 
-const percent = (part: number): string => `${Math.round(part * 100)}%`;
-
 const amount = (reading: Name, value: number): string =>
   reading.endsWith("Ms") ? `${value.toFixed(1)} ms` : `${(value / kibPerMib).toFixed(1)} MiB`;
 
@@ -57,10 +55,10 @@ const table = (rows: ReadonlyArray<Compared>): string =>
   ].join("\n");
 
 const say = (one: Compared): string =>
-  `- ${one.workload}, ${one.step}: ${titles[one.reading]} ${signed(one.change)}, lost ${one.lost} of ${one.blocks} blocks, below the margin of ${percent(one.margin)} in ${one.below}`;
+  `- ${one.workload}, ${one.step}: ${titles[one.reading]} ${signed(one.change)}, lost ${one.lost} of ${one.blocks} blocks, below the margin of ${one.margin}% in ${one.below}`;
 
 const marginsOf = (where: keyof typeof margins): string =>
-  `${percent(margins[where].timeMs)} time and CPU, ${percent(margins[where].serverPeakKiB)} peak memory, ${percent(margins[where].serverKeptKiB)} kept memory`;
+  `${margins[where].timeMs}% time and CPU, ${margins[where].serverPeakKiB}% peak memory, ${margins[where].serverKeptKiB}% kept memory`;
 
 export function writeAnswer({ answer, compared }: Judged, blocks: number): string {
   const list = (wanted: Compared["answer"], title: string): Array<string> => {

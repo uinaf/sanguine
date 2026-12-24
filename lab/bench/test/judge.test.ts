@@ -205,3 +205,72 @@ test("readings that are not complete give no answer", () => {
 
   expect(() => judge(new Map(), { blocks: usualBlocks, steps: new Map() })).toThrow("all of them");
 });
+
+const oneEdit = (old: Partial<Reading>, now: Partial<Reading>): Map<string, Array<Block>> => {
+  const [before, after] = [old, now].map((part) => ({ "move a card": { ...usual, ...part } }));
+
+  if (before === undefined || after === undefined) {
+    throw new Error("there is no round");
+  }
+
+  return new Map([
+    [
+      "edit",
+      Array.from({ length: usualBlocks }, () => ({ old: [before, before], new: [after, after] })),
+    ],
+  ]);
+};
+
+const answersFor = (old: Partial<Reading>, now: Partial<Reading>, reading: keyof Reading) =>
+  judge(oneEdit(old, now), expected)
+    .compared.filter((one) => one.reading === reading)
+    .map(({ answer, below }) => [answer, below]);
+
+const [passes, fails] = [
+  ["not worse", usualBlocks],
+  ["worse", 0],
+];
+
+const nanosecond = 0.000001;
+const byte = 1 / 1024;
+
+test.each([
+  { reading: "timeMs", old: 100, whole: 110, step: 125, least: nanosecond },
+  { reading: "cpuMs", old: 0.3, whole: 0.33, step: 0.375, least: nanosecond },
+  { reading: "serverPeakKiB", old: 160_000, whole: 176_000, step: 200_000, least: byte },
+  { reading: "tabsPeakKiB", old: 120_000, whole: 132_000, step: 150_000, least: byte },
+  { reading: "serverKeptKiB", old: 33_000, whole: 33_330, step: 33_330, least: byte },
+  { reading: "tabsKeptKiB", old: 27_000, whole: 27_270, step: 27_270, least: byte },
+] as const)("the margin itself is worse, for $reading", ({ reading, old, whole, step, least }) => {
+  const ask = (now: number) => answersFor({ [reading]: old }, { [reading]: now }, reading);
+  const [atWhole, atStep] = [ask(whole), ask(step)];
+
+  expect(atWhole[1]).toEqual(fails);
+  expect(ask(whole - least)[1]).toEqual(passes);
+  expect(ask(whole + least)[1]).toEqual(fails);
+  expect(atStep[0]).toEqual(fails);
+  expect(ask(step - least)[0]).toEqual(passes);
+  expect(ask(step + least)[0]).toEqual(fails);
+});
+
+const oneStep = (timeMs: number): Steps => ({ "move a card": { ...usual, timeMs } });
+
+const withMiddle = (middle: number) =>
+  judge(
+    new Map([
+      [
+        "edit",
+        Array.from({ length: usualBlocks }, (_, index): Block => {
+          const now = oneStep(index < 7 ? 101 : index < 9 ? middle : 130);
+
+          return { old: [oneStep(100), oneStep(100)], new: [now, now] };
+        }),
+      ],
+    ]),
+    expected,
+  ).compared.find(({ step, reading }) => step === wholeWorkload && reading === "timeMs")?.answer;
+
+test("the middle blocks decide exactly at the margin too", () => {
+  expect(withMiddle(110)).toBe("worse");
+  expect(withMiddle(110 - nanosecond)).toBe("cannot tell");
+});

@@ -1,4 +1,4 @@
-import { type Answer, type Block, judge, margins } from "./judge.ts";
+import { type Answer, type Block, judge, margins, unitsIn } from "./judge.ts";
 import { type Blocks, expectedOf, type Noise, unpack } from "./noise.ts";
 import type { Name, Reading } from "./reading.ts";
 
@@ -44,22 +44,22 @@ const inWhole =
 export const plants: ReadonlyArray<Plant> = [
   {
     what: "Time and CPU of a whole workload",
-    margin: margins.whole.timeMs,
+    margin: margins.whole.timeMs / 100,
     choose: inWhole([["timeMs", "cpuMs"]]),
   },
   {
     what: "Time and CPU of one step under 30 ms",
-    margin: margins.step.timeMs,
+    margin: margins.step.timeMs / 100,
     choose: (run, pick) => ({ ...pick(shortSteps(run)), readings: ["timeMs", "cpuMs"] }),
   },
   {
     what: "Peak memory of a whole workload",
-    margin: margins.whole.serverPeakKiB,
+    margin: margins.whole.serverPeakKiB / 100,
     choose: inWhole([["serverPeakKiB"], ["tabsPeakKiB"]]),
   },
   {
     what: "Kept memory of a whole workload",
-    margin: margins.whole.serverKeptKiB,
+    margin: margins.whole.serverKeptKiB / 100,
     choose: inWhole([["serverKeptKiB"], ["tabsKeptKiB"]]),
   },
 ];
@@ -88,7 +88,7 @@ function plant(block: Block, { step, readings }: Slower, slowdown: number): Bloc
 
         if (step === undefined || step === name) {
           for (const each of readings) {
-            next[each] *= 1 + slowdown;
+            next[each] = Math.ceil(next[each] * unitsIn(each) * (1 + slowdown)) / unitsIn(each);
           }
         }
 

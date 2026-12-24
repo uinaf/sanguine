@@ -17,17 +17,27 @@ const names: ReadonlyArray<Name> = [
 
 const added: ReadonlySet<Name> = new Set(["timeMs", "cpuMs"]);
 
-/** How much more a build may use. `trial.ts` shows what these numbers find and what they miss. */
+/**
+ * How much more a build may use, in percent. The margin itself is too much. `trial.ts` shows what
+ * these numbers find and what they miss.
+ */
 export const margins = {
   whole: {
-    ...{ timeMs: 0.1, cpuMs: 0.1 },
-    ...{ serverPeakKiB: 0.1, tabsPeakKiB: 0.1, serverKeptKiB: 0.01, tabsKeptKiB: 0.01 },
+    ...{ timeMs: 10, cpuMs: 10 },
+    ...{ serverPeakKiB: 10, tabsPeakKiB: 10, serverKeptKiB: 1, tabsKeptKiB: 1 },
   },
   step: {
-    ...{ timeMs: 0.25, cpuMs: 0.25 },
-    ...{ serverPeakKiB: 0.25, tabsPeakKiB: 0.25, serverKeptKiB: 0.01, tabsKeptKiB: 0.01 },
+    ...{ timeMs: 25, cpuMs: 25 },
+    ...{ serverPeakKiB: 25, tabsPeakKiB: 25, serverKeptKiB: 1, tabsKeptKiB: 1 },
   },
 } as const satisfies Record<string, Record<Name, number>>;
+
+const nanosecondsPerMs = 1_000_000;
+const bytesPerKiB = 1024;
+
+/** The judge counts in whole nanoseconds and whole bytes. */
+export const unitsIn = (reading: Name): number =>
+  added.has(reading) ? nanosecondsPerMs : bytesPerKiB;
 
 /** Two rounds of each build, taken as old, new, new, old or the other way round. */
 export type Block = { old: [Steps, Steps]; new: [Steps, Steps] };
@@ -50,6 +60,7 @@ export type Compared = {
   change: number;
   lowest: number;
   highest: number;
+  /** In percent. */
   margin: number;
   /** Blocks in which the new build used more, and blocks in which it stayed below the margin. */
   lost: number;
@@ -85,16 +96,36 @@ function median(values: ReadonlyArray<number>): number {
   );
 }
 
-function answerOf(logs: ReadonlyArray<number>, limit: number): Answer {
-  const most = mostBlocks(logs.length);
+type Pair = { old: bigint; new: bigint };
 
-  if (logs.filter((log) => log < limit).length >= most) {
-    return "not worse";
-  }
+const same: Pair = { old: 1n, new: 1n };
 
-  return median(logs) >= limit && logs.filter((log) => log > 0).length >= most
-    ? "worse"
-    : "cannot tell";
+function pairOf(old: ReadonlyArray<number>, now: ReadonlyArray<number>): Pair {
+  const [before, after] = [old, now].map((rounds) =>
+    rounds.reduce((product, value) => product * BigInt(value), 1n),
+  );
+
+  return before === after ? same : { old: before ?? 0n, new: after ?? 0n };
+}
+
+const multiply = (one: Pair, other: Pair): Pair => ({
+  old: one.old * other.old,
+  new: one.new * other.new,
+});
+
+const reaches = (pair: Pair, percent: number, rounds: number): boolean =>
+  pair.new * 100n ** BigInt(rounds) >= pair.old * BigInt(100 + percent) ** BigInt(rounds);
+
+function middleOf(pairs: ReadonlyArray<Pair>): Pair {
+  const sorted = pairs.toSorted((one, other) => {
+    const [left, right] = [one.new * other.old, other.new * one.old];
+
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
+
+  const middle = sorted.length / 2;
+
+  return multiply(sorted[Math.ceil(middle) - 1] ?? same, sorted[Math.floor(middle)] ?? same);
 }
 
 const toChange = (log: number): number => Math.exp(log) - 1;
@@ -103,27 +134,30 @@ function compare(
   where: Pick<Compared, "workload" | "step" | "reading">,
   blocks: ReadonlyArray<Block>,
 ): Compared {
-  const read = (steps: Steps): number => steps[where.step]?.[where.reading] ?? Number.NaN;
-  const margin = margins[where.step === wholeWorkload ? "whole" : "step"][where.reading];
-  const old = blocks.flatMap((block) => block.old.map(read));
-  const now = blocks.flatMap((block) => block.new.map(read));
-
-  const logs = blocks.map((block) => {
-    const [before, after] = [block.old, block.new].map(([one, other]) => read(one) * read(other));
-
-    return before === after ? 0 : Math.log((after ?? 0) / (before ?? 0)) / 2;
-  });
-
-  const limit = Math.log1p(margin);
+  const { reading, step } = where;
+  const scale = unitsIn(reading);
+  const read = (steps: Steps): number => Math.round((steps[step]?.[reading] ?? 0) * scale);
+  const margin = margins[step === wholeWorkload ? "whole" : "step"][reading];
+  const old = blocks.map((block) => block.old.map(read));
+  const now = blocks.map((block) => block.new.map(read));
+  const pairs = old.map((rounds, index) => pairOf(rounds, now[index] ?? []));
+  const logs = pairs.map((pair) => Math.log(Number(pair.new) / Number(pair.old)) / 2);
+  const most = mostBlocks(blocks.length);
+  const lost = pairs.filter((pair) => pair.new > pair.old).length;
+  const below = pairs.filter((pair) => !reaches(pair, margin, 2)).length;
 
   return {
     ...where,
-    ...{ old: median(old), new: median(now), change: toChange(median(logs)) },
-    ...{ lowest: toChange(Math.min(...logs)), highest: toChange(Math.max(...logs)), margin },
-    lost: logs.filter((log) => log > 0).length,
-    below: logs.filter((log) => log < limit).length,
-    blocks: logs.length,
-    answer: answerOf(logs, limit),
+    ...{ old: median(old.flat()) / scale, new: median(now.flat()) / scale },
+    ...{ change: toChange(median(logs)), margin },
+    ...{ lowest: toChange(Math.min(...logs)), highest: toChange(Math.max(...logs)) },
+    ...{ lost, below, blocks: blocks.length },
+    answer:
+      below >= most
+        ? "not worse"
+        : lost >= most && reaches(middleOf(pairs), margin, 4)
+          ? "worse"
+          : "cannot tell",
   };
 }
 
@@ -159,7 +193,8 @@ function refuse(what: string): never {
   throw new CouldNotRun(`no answer, because the readings are not complete: ${what}`);
 }
 
-function requireComplete(measured: Measured, { blocks, steps }: Expected): void {
+/** Refuses readings that miss anything of what a complete run holds. */
+export function requireComplete(measured: Measured, { blocks, steps }: Expected): void {
   const workloads = differs(new Set(measured.keys()), new Set(steps.keys()));
 
   if (steps.size === 0 || workloads.length > 0) {

@@ -4,17 +4,17 @@ import { join } from "node:path";
 import { parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 
-import { usualBlocks } from "../time/judge.ts";
-import { Noise } from "../time/noise.ts";
+import { type Block, usualBlocks } from "../time/judge.ts";
+import { Noise, pack, unpack } from "../time/noise.ts";
 import { newRandom, planted, plants, type Tally, tryOut } from "../time/trials.ts";
 
 const file = join(import.meta.dirname, "../time/noise.json");
 const noise = parse(Noise, JSON.parse(await readFile(file, "utf8")));
 
-function ask(plant: (typeof plants)[number], slowdown: number): Tally {
+function ask(plant: (typeof plants)[number], slowdown: number, from = noise): Tally {
   const trials = 200;
 
-  const tally = tryOut(noise, { plant, slowdown, trials, blocks: usualBlocks }, newRandom());
+  const tally = tryOut(from, { plant, slowdown, trials, blocks: usualBlocks }, newRandom());
 
   return {
     worse: tally.worse / trials,
@@ -44,3 +44,17 @@ test.each(plants)(
     expect(ask(plant, planted).worse).toBeGreaterThan(0.95);
   },
 );
+
+const still = ({ old: [first] }: Block): Block => ({ old: [first, first], new: [first, first] });
+
+const withoutNoise = noise.map((run) => {
+  return pack(
+    new Map([...unpack(run)].map(([workload, blocks]) => [workload, blocks.map(still)])),
+    { machine: run.machine, revision: run.revision },
+  );
+});
+
+test.each(plants)("$what: without noise, the margin is always worse", (plant) => {
+  expect(ask(plant, plant.margin, withoutNoise).worse).toBe(1);
+  expect(ask(plant, plant.margin / 2, withoutNoise)["not worse"]).toBe(1);
+});

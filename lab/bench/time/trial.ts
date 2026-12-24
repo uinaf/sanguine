@@ -6,8 +6,9 @@ import { parse } from "valibot";
 
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { Attempt } from "./attempts.ts";
-import { usualBlocks } from "./judge.ts";
+import { requireComplete, usualBlocks } from "./judge.ts";
 import { Noise, pack } from "./noise.ts";
+import { readExpectedSteps } from "./sides.ts";
 import { writeTable } from "./trials.ts";
 
 const file = join(import.meta.dirname, "noise.json");
@@ -20,7 +21,7 @@ const usage = `use one of these:
 async function take(files: ReadonlyArray<string>): Promise<number> {
   const noise = await Promise.all(
     files.map(async (name) => {
-      const { comparison, machine, readings, ended } = parse(
+      const { comparison, machine, blocks, readings, ended } = parse(
         Attempt,
         JSON.parse(await readFile(name, "utf8")),
       );
@@ -33,7 +34,11 @@ async function take(files: ReadonlyArray<string>): Promise<number> {
         throw new CouldNotRun(`${name} has no complete readings, because it did not end`);
       }
 
-      return pack(new Map(Object.entries(readings)), { machine, revision: comparison.new });
+      const measured = new Map(Object.entries(readings));
+
+      requireComplete(measured, { blocks, steps: await readExpectedSteps(comparison.bench) });
+
+      return pack(measured, { machine, revision: comparison.new });
     }),
   );
 
