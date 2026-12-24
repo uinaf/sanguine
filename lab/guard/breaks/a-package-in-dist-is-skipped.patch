@@ -1,0 +1,21 @@
+Break: The lint skips a package because its folder is called `dist`
+Promise: no-unsafe-blood
+Rule: #24
+Test: tools/blood-lint/test/main.test.ts > checks every member of the workspace, whatever its folder is called
+Expected: assertion 2, all/dist/made/dist/a.blood:2:25: nested-alias
+Got: all/deep/er/dist/a.blood:2:25: nested-alias: This call names `v` twice, once inside `h(mut v)`. The outer call can see the value after the inner one changed it. Write `let inner = h(mut v)` on its own … sha256:a2aafbbd071d9f0c
+
+diff --git a/tools/blood-lint/src/files.ts b/tools/blood-lint/src/files.ts
+--- a/tools/blood-lint/src/files.ts
++++ b/tools/blood-lint/src/files.ts
+@@ -74,7 +74,9 @@ async function foldersOf(root: string, member: string): Promise<Array<string>> {
+ 
+ async function readMembers(manifest: string, parser: Parser): Promise<Array<string>> {
+   const root = dirname(manifest);
+-  const members = membersIn(manifest, await readFile(manifest), parser);
++  const members = membersIn(manifest, await readFile(manifest), parser).filter(
++    (member) => !member.split("/").some((part) => built.has(part)),
++  );
+   const folders = await Promise.all(members.map((member) => foldersOf(root, member)));
+ 
+   const files = await Promise.all(
