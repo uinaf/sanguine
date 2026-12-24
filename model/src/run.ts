@@ -12,10 +12,10 @@ import type { Core, CopyName, CopyView, Output, Page } from "./core.ts";
 import { damage, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { RuleBroken } from "./failure.ts";
-import { decodeEntry, DropReason, Fault, StateCopy } from "./messages.ts";
+import { decodeEntry, DropReason, encodeEntry, Fault, StateCopy } from "./messages.ts";
 import type { CanvasObject, ClientRecord, CoreInputKind, Entry, Proposal } from "./messages.ts";
 import { aboveCounts, inputAbove } from "./raw.ts";
-import { findDifference, same } from "./values.ts";
+import { findDifference, same, valueOf } from "./values.ts";
 
 export const strangeInputs = [
   "cut_short",
@@ -80,6 +80,7 @@ export type InputOp =
       readonly damage: Damage;
       readonly afterOff: number;
     }
+  | { readonly tag: "log"; readonly first: number; readonly count: number }
   | { readonly tag: "strange"; readonly what: StrangeInput };
 
 /** An input on its way to a core. A strange one has bytes that no message describes. */
@@ -154,6 +155,16 @@ export class Run<C extends Core> {
         const after = Math.max(0, this.log.length + op.afterOff);
 
         return { fresh: false, inputs: [{ ...load(after, entries), isDamaged }] };
+      }
+
+      case "log": {
+        const after = this.log.length;
+
+        const entries = Array.from({ length: op.count }, (_, at) =>
+          sameAgain(op.first + at, after + at === 0),
+        );
+
+        return { fresh: false, inputs: [load(after, entries)] };
       }
 
       case "restart": {
@@ -433,7 +444,32 @@ const load = (after: number, entries: ReadonlyArray<Uint8Array>): Sent => {
   return { bytes: encodeInput(kind), kind, isDamaged: false };
 };
 
-const chunks = (log: ReadonlyArray<Uint8Array>, size: number): ReadonlyArray<Sent> => {
+const sameAgain = (editNumber: number, isFirst: boolean): Uint8Array => {
+  const value = valueOf({ case: "whole", value: 1 });
+  const field = { name: "x", value };
+  const set = { objectId: "o", field, replaced: value, replacedWriter: { id: "ann" } };
+
+  const entry = encodeEntry({
+    format: 1,
+    author: { id: "ann" },
+    clientId: "A",
+    editNumber,
+    digest: new Uint8Array(32).fill(1),
+    changes: [
+      isFirst
+        ? { kind: { case: "created", value: { objectId: "o", type: "t", fields: [field] } } }
+        : { kind: { case: "fieldSet", value: set } },
+    ],
+  });
+
+  if (entry.ok) {
+    return entry.bytes;
+  }
+
+  throw new Error(`the schema refuses this entry: ${entry.refusal.reason}`);
+};
+
+export const chunks = (log: ReadonlyArray<Uint8Array>, size: number): ReadonlyArray<Sent> => {
   if (size === 0) {
     return [load(0, log)];
   }
