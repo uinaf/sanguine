@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,6 +24,25 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   await rm(folder, { recursive: true, force: true });
 });
+
+async function contentsOf(place: string): Promise<string> {
+  const entries = await readdir(place, { recursive: true, withFileTypes: true });
+
+  const files = entries
+    .filter((entry) => entry.isFile())
+    .map(({ parentPath, name }) => join(parentPath, name))
+    .toSorted();
+
+  const lines = await Promise.all(
+    files.map(async (file) => {
+      const bytes = await readFile(file);
+
+      return `${file} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`;
+    }),
+  );
+
+  return lines.join("\n");
+}
 
 test("the search runs the program that it was given, whatever an older store holds", async () => {
   const store = join(folder, "store");
@@ -53,9 +73,22 @@ pub fn pick(index: u64) -> u64 {
     cwd: folder,
     env: { ...process.env, ...toolEnvironment(root) },
   });
+
+  const before = await contentsOf(store);
+
   vi.stubEnv("BLOOD_DB", store);
 
-  const found = await runCases([{ id: "birds", text: birds(42) }], false);
+  const found = await runCases([{ id: "birds", text: birds(42) }], false).catch(String);
+  const isSame = (await contentsOf(store)) === before;
 
-  expect(found.get("birds")).toEqual({ tag: "ran", wasm: "42", native: undefined });
+  expect(isSame ? "the older store is as it was" : "the search wrote to the older store").toBe(
+    "the older store is as it was",
+  );
+  expect(found).toEqual(new Map([["birds", { tag: "ran", wasm: "42", native: undefined }]]));
+});
+
+test("a build that takes too long is never called refused", async () => {
+  await expect(runCases([{ id: "birds", text: birds(42) }], false, 1)).rejects.toThrow(
+    "the build of birds took longer than 1 ms",
+  );
 });
