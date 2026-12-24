@@ -120,6 +120,7 @@ export const promises: Array<Promised> = [
       "failed-after-unknown-is-refused",
       "one-failed-answer-is-refused",
       "the-floor-passes-the-device",
+      "the-floor-passes-the-next-number",
       "the-tab-keeps-a-lost-core",
       "work-of-a-closed-tab-is-hidden",
     ],
