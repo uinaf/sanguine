@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { type Client, type Device, type Kept, openClient } from "@sanguine.build/client";
@@ -7,6 +9,7 @@ import { WebSocket } from "ws";
 
 import { edit as editOf, openEdits } from "../../packages/client/test/harness.ts";
 import { create, newCore, plainFields, set } from "../../packages/core/test/words.ts";
+import { reservePort } from "../port.ts";
 import { cleanUp, type Lab, later, namesIn, newLab } from "./lab.ts";
 
 afterEach(cleanUp);
@@ -165,6 +168,29 @@ test("kill -9 at any moment loses no edit and saves none twice", async () => {
   );
   expect(ann.shows()).toEqual({ card: { x: count } });
 }, 90_000);
+
+test("nobody else gets the port of a lab while its server is down", async () => {
+  const lab = await newLab();
+  const ports = [lab.port, lab.port + 1, lab.port + 2, lab.port + 3];
+
+  await lab.start();
+  await lab.kill();
+  expect(await reservePort(() => ports.shift() ?? 0)).not.toBe(lab.port);
+}, 30_000);
+
+test("a lab does not take the server of another one for its own", async () => {
+  const lab = await newLab();
+
+  const other = createServer((_, response) => {
+    response.end("another lab");
+  }).listen(lab.port, "127.0.0.1");
+
+  later(() => {
+    other.close();
+  });
+  await once(other, "listening");
+  await expect(lab.start()).rejects.toThrow(`the lab did not start on port ${lab.port}`);
+}, 30_000);
 
 test("a text message closes its connection, and the server goes on", async () => {
   const lab = await newLab();

@@ -1,16 +1,18 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Entry } from "@sanguine.build/proto/v1";
-import { array, instance, number, object, parse, string } from "valibot";
-import { vi } from "vite-plus/test";
+import { array, instance, object, parse, string } from "valibot";
 
 import { readEntries } from "../../packages/core/test/words.ts";
+import { reservePort } from "../port.ts";
+
+const startLimitMs = 15_000;
 
 type Step = () => Promise<void> | void;
 
@@ -26,19 +28,6 @@ export async function cleanUp(): Promise<void> {
   }
 }
 
-async function freePort(): Promise<number> {
-  const probe = createServer().listen(0, "127.0.0.1");
-
-  await once(probe, "listening");
-
-  const { port } = parse(object({ port: number() }), probe.address());
-
-  probe.close();
-  await once(probe, "close");
-
-  return port;
-}
-
 export type Lab = {
   port: number;
   storage: string;
@@ -50,7 +39,8 @@ export type Lab = {
 /** The real server in its own process, with its own empty storage. */
 export async function newLab(): Promise<Lab> {
   const storage = await mkdtemp(join(tmpdir(), "sanguine-server-"));
-  const port = await freePort();
+  const port = await reservePort();
+  const checkout = basename(storage);
   let server: ChildProcess | undefined;
 
   const kill = async (): Promise<void> => {
@@ -72,19 +62,28 @@ export async function newLab(): Promise<Lab> {
   return {
     ...{ port, storage, kill },
     start: async () => {
-      server = spawn(process.execPath, [join(import.meta.dirname, "../server.ts")], {
+      const child = spawn(process.execPath, [join(import.meta.dirname, "../server.ts")], {
         stdio: ["pipe", "inherit", "inherit"],
         env: {
           ...process.env,
-          SANGUINE_CHECKOUT: "test",
+          SANGUINE_CHECKOUT: checkout,
           SANGUINE_PORT: String(port),
           SANGUINE_STORAGE: storage,
         },
       });
-      await vi.waitFor(() => fetch(`http://127.0.0.1:${port}/health`), {
-        timeout: 15_000,
-        interval: 50,
-      });
+
+      const asked = () => fetch(`http://127.0.0.1:${port}/health`).then((answer) => answer.text());
+      const deadline = Date.now() + startLimitMs;
+
+      server = child;
+
+      while ((await asked().catch(() => undefined)) !== checkout) {
+        if (child.exitCode !== null || Date.now() > deadline) {
+          throw new Error(`the lab did not start on port ${port}`);
+        }
+
+        await sleep(50);
+      }
     },
   };
 }
