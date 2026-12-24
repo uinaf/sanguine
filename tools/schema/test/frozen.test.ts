@@ -527,13 +527,30 @@ test.concurrent("every release is compared, not only the first one", SLOW, async
   });
 });
 
-test.concurrent("a freeze that stopped halfway can be finished", SLOW, async () => {
+test.concurrent(
+  "a freeze that stopped halfway fails the check and can run again",
+  SLOW,
+  async () => {
+    await inWorkspace(async (at) => {
+      await at.write("proto/frozen/v1.part/limits.proto", "old");
+      await at.write("proto/frozen/v1.part/more.proto", "old");
+
+      assert.equal(
+        (await at.check()).failed,
+        `proto/frozen/v1.part holds more than the files of one protocol\n${HINT}`,
+      );
+
+      await at.freeze();
+      assert.equal((await at.check()).failed, "");
+    });
+  },
+);
+
+test.concurrent("a freeze does not fill a gap in a frozen copy", SLOW, async () => {
   await inWorkspace(async (at) => {
     await at.freeze();
     await rm(join(at.folder, COPY));
-    assert.equal((await at.check()).failed, `${COPY} is gone\n${HINT}`);
-
     await at.freeze();
-    assert.equal((await at.check()).failed, "");
+    assert.equal((await at.check()).failed, `${COPY} is gone\n${HINT}`);
   });
 });

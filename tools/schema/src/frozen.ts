@@ -1,4 +1,4 @@
-import { cp, readdir, readFile } from "node:fs/promises";
+import { cp, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { filesOf, isVersion, versionsIn } from "./protocol.ts";
 import { firstChange } from "./tokens.ts";
@@ -50,9 +50,20 @@ export const checkFrozen = async (root: string): Promise<ReadonlyArray<string>> 
 };
 
 export const freeze = async (root: string): Promise<void> => {
+  const frozen = new Set((await frozenIn(root)).map(({ name }) => name));
+
   for (const version of await versionsIn(root)) {
-    for (const file of filesOf(version)) {
-      await cp(join(root, "proto", file), join(root, FROZEN, version, file), { force: false });
+    if (frozen.has(version)) {
+      continue;
     }
+
+    const part = join(root, FROZEN, `${version}.part`);
+    await rm(part, { recursive: true, force: true });
+
+    for (const file of filesOf(version)) {
+      await cp(join(root, "proto", file), join(part, file));
+    }
+
+    await rename(part, join(root, FROZEN, version));
   }
 };
