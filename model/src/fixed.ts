@@ -12,7 +12,7 @@ import { nothing, valueOf } from "./values.ts";
 const id = "o";
 const field: Field = { name: "x", value: valueOf({ case: "text", value: "v".repeat(2000) }) };
 
-const decide = (number: number, changes: ReadonlyArray<Change>): InputOp => ({
+export const decide = (number: number, changes: ReadonlyArray<Change>): InputOp => ({
   tag: "decide",
   proposals: [
     {
@@ -31,11 +31,11 @@ const missing: Change = {
   kind: { case: "setField", value: { objectId: "missing", field: { name: "x", value: nothing } } },
 };
 
-const stored: InputOp = { tag: "stored", headOff: 0 };
+export const stored: InputOp = { tag: "stored", headOff: 0 };
 
 const reloaded: Op = { tag: "restart", landed: false, chunk: 0 };
 
-const wholeObject = (
+export const wholeObject = (
   objectId: string,
   size: number,
   names: ReadonlyArray<string> = ["a", "b", "c", "名"],
@@ -71,7 +71,7 @@ const largeObject = (objectId: string): Change => {
 
 const longText = (first: string): string => first.padEnd(idLimit, "-");
 
-const set = (objectId: string, name: string, size: number): Change => {
+export const set = (objectId: string, name: string, size: number): Change => {
   const value = valueOf({ case: "text", value: "x".repeat(size) });
 
   return { kind: { case: "setField", value: { objectId, field: { name, value } } } };

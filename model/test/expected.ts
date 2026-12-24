@@ -157,28 +157,30 @@ const betweenPages = "each input between two pages";
 const eachDamage = "each damage of an entry, loaded into a new core";
 const lateDamage = "a damaged field at the end of a long object that is deleted";
 
-const fitsWithoutName = (edit: EditMoment): boolean => {
-  const refused = refusedIn(edit);
+const fitsOnlyWithout =
+  (wanted: "the new name" | "wide characters") =>
+  (edit: EditMoment): boolean => {
+    const refused = reasonOf(edit) === objectTooLarge ? refusedIn(edit) : null;
+    const kind = refused?.change.kind;
 
-  if (reasonOf(edit) !== objectTooLarge || refused?.change.kind.case !== "setField") {
-    return false;
-  }
+    if (kind?.case !== "create" && kind?.case !== "setField") {
+      return false;
+    }
 
-  const { objectId, field } = refused.change.kind.value;
-  const object = refused.document.objects.get(objectId);
+    const { objectId: id } = kind.value;
+    const { type = "", fields = [] } = refused?.document.objects.get(id) ?? {};
+    const held = [...fields].map(([name, { value }]) => ({ name, value }));
+    const added = kind.case === "create" ? kind.value : { type, fields: [kind.value.field] };
+    const others = held.filter(({ name }) => name !== added.fields[0]?.name);
+    const object = { id, type: added.type, fields: [...others, ...added.fields] };
+    const text = JSON.stringify(object);
+    const over = objectSize(object) - maxSize.canvasObject;
+    const isNewName = kind.case === "setField" && others.length === held.length;
+    const byName = isNewName && textSize(kind.value.field.name) >= over;
+    const byCharacters = textSize(text) - text.length >= over;
 
-  if (!object || object.fields.has(field.name)) {
-    return false;
-  }
-
-  const old = [...object.fields].map(([name, { value }]) => ({ name, value }));
-  const whole = { id: objectId, type: object.type, fields: [...old, field] };
-
-  return (
-    objectSize(whole) - textSize(field.name) <= maxSize.canvasObject &&
-    !/\P{ASCII}/u.test(JSON.stringify(whole))
-  );
-};
+    return byName !== byCharacters && byName === (wanted === "the new name");
+  };
 
 const comesBack =
   (isLoaded: boolean): Mismatch["when"] =>
@@ -386,11 +388,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     op: "decide",
     where: "output.toStore",
     expected: null,
-    when: someEntry(
-      "got",
-      (edit) =>
-        reasonOf(edit) === objectTooLarge && /\P{ASCII}/u.test(JSON.stringify(changesOf(edit))),
-    ),
+    when: someEntry("got", fitsOnlyWithout("wide characters")),
   },
   names_have_no_size: {
     op: "decide",
@@ -678,7 +676,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: "output.toStore",
     expected: null,
     fixed: "a new field that fills an object, and one that is 1 above",
-    when: someEntry("got", fitsWithoutName),
+    when: someEntry("got", fitsOnlyWithout("the new name")),
   },
   unknown_before_no_changes: {
     op: "decide",
