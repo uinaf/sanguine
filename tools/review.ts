@@ -3,6 +3,8 @@ import { appendFile } from "node:fs/promises";
 import { promisify } from "node:util";
 
 import {
+  array,
+  boolean,
   type GenericSchema,
   type InferOutput,
   literal,
@@ -31,6 +33,8 @@ import {
 
 const run = promisify(execFile);
 const requestLimitMs = 30_000;
+const listLimit = 250;
+const pageSize = 100;
 
 const Commit = pipe(string(), regex(/^[0-9a-f]{40}$/u));
 
@@ -40,6 +44,13 @@ const Pull = object({
   base: object({ ref: string() }),
   head: object({ sha: Commit }),
 });
+
+const Commits = array(
+  object({
+    sha: Commit,
+    commit: object({ verification: object({ verified: boolean(), reason: string() }) }),
+  }),
+);
 
 const Conflict = object({ code: literal(1), stdout: string() });
 
@@ -79,6 +90,47 @@ async function ask<Schema extends GenericSchema>(
   }
 
   return parse(schema, await response.json());
+}
+
+async function listCommits(pull: number, own: Set<string>): Promise<InferOutput<typeof Commits>> {
+  if (own.size > listLimit) {
+    throw new CouldNotRun(
+      `this pull request has ${own.size} commits, and GitHub lists only the first ${listLimit}, so nobody can see if all are signed. Put the change on a new branch with fewer commits, and open a new pull request`,
+    );
+  }
+
+  const commits: InferOutput<typeof Commits> = [];
+
+  for (let page = 1; page <= Math.ceil((listLimit + 1) / pageSize); page += 1) {
+    const path = `pulls/${pull}/commits?per_page=${pageSize}&page=${page}`;
+    const more = (await ask(path, Commits)) ?? [];
+
+    commits.push(...more);
+
+    if (more.length < pageSize) {
+      break;
+    }
+  }
+
+  const listed = new Set(commits.map(({ sha }) => sha));
+  const others = [...own.symmetricDifference(listed)].map((sha) => sha.slice(0, 8));
+
+  if (own.size === 0 || others.length > 0) {
+    throw new CouldNotRun(
+      `Git and GitHub do not name the same commits for this pull request. Git has ${own.size}, GitHub has ${listed.size}, and only one of them has: ${others.join(", ") || "none"}. Start this run again`,
+    );
+  }
+
+  return commits;
+}
+
+function describeUnsigned(unsigned: InferOutput<typeof Commits>): string {
+  return [
+    `GitHub does not accept the signature of ${unsigned.length} commits, so it will refuse to merge this pull request:`,
+    ...unsigned.map(({ sha, commit }) => `  ${sha.slice(0, 8)} ${commit.verification.reason}`),
+    "",
+    "Put the same content into a signed commit on a new branch from main, and open a new pull request. Do not force-push this branch. A review of the old commits does not count for the new one.",
+  ].join("\n");
 }
 
 async function git(...args: Array<string>): Promise<string> {
@@ -219,6 +271,10 @@ async function checkNewest(
 
   const { entry, post } = newest;
 
+  if (second?.entry.review.url === entry.review.url) {
+    return `${entry.review.url} is linked twice. Keep one line "Review:" for it`;
+  }
+
   if (second?.post.date === post.date) {
     return `${entry.review.url} and ${second.entry.review.url} have the same time, so nobody knows which one is the newest. Link only one of them`;
   }
@@ -242,6 +298,13 @@ async function explain(text: string): Promise<void> {
   if (summary !== undefined) {
     await appendFile(summary, `~~~~text\n${text}\n~~~~\n`);
   }
+}
+
+async function fail(text: string): Promise<number> {
+  console.error(text);
+  await explain(text);
+
+  return exit.failed;
 }
 
 function describeNeed(paths: Array<string>, problem: string, url: string, head: string): string {
@@ -292,6 +355,14 @@ async function review(): Promise<number> {
   }
 
   const base = `refs/remotes/origin/${pull.base.ref}`;
+  const own = (await git("rev-list", `${base}..${head}`)).split("\n").filter((sha) => sha !== "");
+  const commits = await listCommits(pull.number, new Set(own));
+  const unsigned = commits.filter(({ commit }) => !commit.verification.verified);
+
+  if (unsigned.length > 0) {
+    return fail(describeUnsigned(unsigned));
+  }
+
   const paths = await listGuarded(base, head);
 
   if (paths.length === 0) {
@@ -307,17 +378,9 @@ async function review(): Promise<number> {
     return exit.ok;
   }
 
-  const need = describeNeed(
-    paths,
-    problem,
-    `https://github.com/${repository}/pull/${pull.number}`,
-    head,
-  );
+  const url = `https://github.com/${repository}/pull/${pull.number}`;
 
-  console.error(need);
-  await explain(need);
-
-  return exit.failed;
+  return fail(describeNeed(paths, problem, url, head));
 }
 
 await runMain(async () => {
