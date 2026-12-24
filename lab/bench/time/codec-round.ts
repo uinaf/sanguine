@@ -14,7 +14,9 @@ import { messageTypes, shareOfCodec } from "./codec-profile.ts";
 
 const warmPieces = 50;
 const timedPieces = 100;
-const profiledPieces = 400;
+
+/** As long as this in the core, so that a fast edit gets as many samples as a slow one. */
+const profiledUs = 200_000;
 const sampleEveryUs = 50;
 const seats = 2;
 const clients = 8;
@@ -201,7 +203,10 @@ async function playBlock(
 
   for (const player of players) {
     await session.post("Profiler.start");
-    playMany(player.play, profiledPieces);
+
+    for (let us = 0; us < profiledUs; ) {
+      us += player.play() * pieceEdits;
+    }
 
     const { profile } = await session.post("Profiler.stop");
 
