@@ -438,10 +438,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   async function receive(now: Connection, bytes: Uint8Array): Promise<void> {
-    if (connection !== now) {
-      return;
-    }
-
     try {
       const message = await openServerMessage(bytes);
 
