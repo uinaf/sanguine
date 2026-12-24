@@ -89,6 +89,7 @@ export const wrongAnswers = {
   load_keeps_reading: "gives the next page after load",
   stored_keeps_reading: "gives the next page after stored",
   dropped_keeps_reading: "gives the next page after dropped",
+  undecodable_keeps_reading: "gives the next page after bytes that end too early",
   wrong_page_keeps_reading: "gives the next page after a page that did not follow",
   same_page_twice: "gives the last page again when it is asked again",
   deleted_id_lost: "leaves out a deleted id at the end of a page",
@@ -204,7 +205,8 @@ class FixtureCore implements Core {
 
     this.#lastRead = null;
 
-    const isKept = kind !== null && this.#wrong === `${kind.case}_keeps_reading`;
+    const last = input.ok ? kind?.case : "undecodable";
+    const isKept = last !== undefined && this.#wrong === `${last}_keeps_reading`;
 
     if (this.#wrong !== "interrupted_read_goes_on" && !isKept) {
       this.#reading = null;

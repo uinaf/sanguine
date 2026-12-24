@@ -85,6 +85,7 @@ export const promises: Array<Promised> = [
       "a-kept-edit-is-turned-down",
       "a-large-group-is-refused-whole",
       "a-late-unpacked-message-counts",
+      "a-loaded-number-has-another-position",
       "a-lost-claim-is-refused",
       "a-lost-drop-stays-on-the-screen",
       "a-new-client-uses-a-number-again",
@@ -231,6 +232,7 @@ export const promises: Array<Promised> = [
       "deleted-objects-are-listed",
       "entries-reach-only-the-writer",
       "fields-are-not-sorted",
+      "the-same-value-keeps-the-old-writer",
     ],
     planned: [{ name: "a-client-skips-an-entry", what: "Skip one entry", rule: "E9", issue: 25 }],
   },
@@ -255,6 +257,7 @@ export const promises: Array<Promised> = [
     id: "a-guess-stays-a-guess",
     promise: "What a screen shows before the answer never becomes a saved fact",
     breaks: [
+      "a-forgotten-group-stays-on-the-screen",
       "a-refused-edit-stays-on-the-screen",
       "an-end-shows-without-its-picture",
       "decided-has-the-preview",
@@ -266,7 +269,7 @@ export const promises: Array<Promised> = [
   {
     id: "deleted-stays-deleted",
     promise: "The id of a deleted object is never used again",
-    breaks: ["a-deleted-id-comes-back"],
+    breaks: ["a-deleted-id-comes-back", "a-deleted-id-comes-back-in-a-later-group"],
     planned: [],
   },
   {
@@ -374,7 +377,24 @@ export const promises: Array<Promised> = [
     id: "messages-are-checked",
     promise: "A damaged or oversized message is refused",
     alsoIn: ["lab/server.ts"],
-    breaks: ["a-text-message-stops-the-server"],
+    breaks: [
+      "a-client-passes-over-a-damaged-message",
+      "a-client-passes-over-a-large-message",
+      "a-cut-message-is-read",
+      "a-cut-stream-is-whole",
+      "a-large-message-is-read",
+      "a-stream-holds-more-than-it-says",
+      "a-text-message-stops-the-server",
+      "blood-reads-a-field-twice",
+      "blood-reads-a-large-message",
+    ],
+    planned: [],
+  },
+  {
+    id: "a-frozen-protocol-stays",
+    promise: "A protocol that is frozen never changes",
+    alsoIn: ["tools/schema/src/frozen.ts"],
+    breaks: ["a-frozen-protocol-changes"],
     planned: [],
   },
   {
@@ -436,11 +456,19 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "every-commit-is-signed",
+    promise: "A commit that GitHub will not merge is named before the review",
+    alsoIn: ["tools/review.ts"],
+    breaks: ["a-page-that-overlaps-hides-a-commit", "one-signed-commit-is-enough"],
+    planned: [],
+  },
+  {
     id: "nobody-reviews-alone",
     promise: "A change to a guarded file has a review by another model family",
     alsoIn: ["tools/review.ts", "tools/review-policy.ts"],
     breaks: [
       "a-budget-grows-alone",
+      "a-change-needs-no-link",
       "a-fixed-conflict-keeps-the-review",
       "a-merge-of-main-cancels-the-review",
       "a-quoted-signature-counts",

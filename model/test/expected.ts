@@ -598,6 +598,11 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
   load_keeps_reading: keepsReading("load"),
   stored_keeps_reading: keepsReading("stored"),
   dropped_keeps_reading: keepsReading("dropped"),
+  undecodable_keeps_reading: {
+    ...keepsReading("strange"),
+    when: ({ op }) =>
+      op.tag === "interrupt" && op.by.tag === "strange" && op.by.what === "cut_short",
+  },
   wrong_page_keeps_reading: {
     op: "read",
     where: "output.fault",

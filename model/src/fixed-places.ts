@@ -1,7 +1,7 @@
 import { damages, lateDamages, strangeField } from "./damage.ts";
 import type { Change, Field, Proposal } from "./messages.ts";
 import { badTurns } from "./run.ts";
-import type { InputOp, Op } from "./run.ts";
+import type { InputOp, Op, StrangeInput } from "./run.ts";
 import type { CopyName } from "./core.ts";
 import { nothing, valueOf } from "./values.ts";
 
@@ -118,6 +118,16 @@ const interrupt = (copy: CopyName, by: InputOp): Op => ({ tag: "interrupt", copy
 
 const small = (number: number): Change => create(`small${number}`, "t", []);
 
+const unreadable: ReadonlyArray<StrangeInput> = [
+  "cut_short",
+  "empty",
+  "kind",
+  "drop_reason",
+  "copy",
+  "unknown_in_input",
+  "too_many_fields",
+];
+
 /** Takes the numbers from `number` to `number + 2`. */
 export const eachInputDuring = (copy: CopyName, number: number): ReadonlyArray<Op> => {
   const first = [proposal(number, [small(number)])];
@@ -127,12 +137,12 @@ export const eachInputDuring = (copy: CopyName, number: number): ReadonlyArray<O
   return [
     interrupt(copy, preview(first)),
     interrupt(copy, preview([])),
-    interrupt(copy, { tag: "strange", what: "empty" }),
     interrupt(copy, decide(first)),
     interrupt(copy, { tag: "dropped", headOff: 0, answer: "forget" }),
     interrupt(copy, decide(second)),
     interrupt(copy, stored),
     interrupt(copy, load({ proposals: third })),
+    ...unreadable.map((what) => interrupt(copy, { tag: "strange", what })),
   ];
 };
 
@@ -179,7 +189,7 @@ export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "an unknown part in each place of an edit": unknownParts,
   "each damage of an entry, loaded into a new core": [
     ...damages
-      .filter((kind) => kind !== "none")
+      .filter((kind) => kind !== "none" && kind !== "created_deleted_id")
       .map((damage, at) => load({ proposals: toDamage(at + 1), damage })),
     load({}),
   ],

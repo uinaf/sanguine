@@ -115,7 +115,7 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
 
-      - name: Require a link to a review
+      - name: Require signed commits and a review
         if: github.ref != 'refs/heads/main'
         env:
           GITHUB_TOKEN: ${{ github.token }}
