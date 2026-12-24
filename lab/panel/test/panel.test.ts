@@ -5,7 +5,8 @@ import { once } from "node:events";
 import { request } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 
-import { parse } from "valibot";
+import { decodeEntry, encodeEntry } from "@sanguine.build/proto/v1";
+import { instance, object, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 import { WebSocket } from "ws";
 
@@ -69,28 +70,34 @@ test("a saved edit that the file lost or changed raises the alarm", { timeout: l
     await scene.presses("kill");
 
     const database = new DatabaseSync(scene.file);
+    const write = database.prepare("UPDATE entry SET entry = ?");
 
-    database.exec("DELETE FROM entry");
-    database.close();
-    await eventually(async () => {
-      expect(await alarm.textContent()).toMatch(
-        /^Broken promise: saved-stays-saved\. The file misses 1 saved: \S+\/1$/u,
-      );
-    });
-    await scene.page.route("**/panel/sight", async (route) => {
-      const response = await route.fetch();
-      const sight = parse(Sight, await response.json());
+    const { entry: stored } = parse(
+      object({ entry: instance(Uint8Array) }),
+      database.prepare("SELECT entry FROM entry").get(),
+    );
 
-      await route.fulfill({
-        response,
-        json: { ...sight, facts: { ...sight.facts, missing: [], changed: ["ann/2"] } },
+    const entry = decodeEntry(stored);
+    const other = entry.ok ? encodeEntry({ ...entry.value, digest: new Uint8Array(32) }) : entry;
+
+    if (!other.ok) {
+      throw new Error("nobody can damage the entry of the file");
+    }
+
+    const alarms = (text: RegExp): Promise<void> =>
+      eventually(async () => {
+        expect(await alarm.textContent()).toMatch(text);
       });
-    });
-    await eventually(async () => {
-      expect(await alarm.textContent()).toBe(
-        "Broken promise: saved-stays-saved. The file has other content for 1 saved: ann/2",
-      );
-    });
+
+    write.run(other.bytes);
+    await alarms(
+      /^Broken promise: saved-stays-saved\. The file has other content for 1 saved: \S+\/1$/u,
+    );
+    write.run(stored);
+    await alarms(/^$/u);
+    database.exec("DELETE FROM entry");
+    await alarms(/^Broken promise: saved-stays-saved\. The file misses 1 saved: \S+\/1$/u);
+    database.close();
   }),
 );
 

@@ -11,7 +11,7 @@ import type { Op } from "../src/run.ts";
 import { shrink } from "../src/shrink.ts";
 import type { Shrunk } from "../src/shrink.ts";
 import { same } from "../src/values.ts";
-import { mismatches } from "./expected.ts";
+import { alsoBreaks, mismatches } from "./expected.ts";
 import type { Mismatch } from "./expected.ts";
 import { isWrongAnswer, openCore, wrongAnswers } from "./fixture-core.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
@@ -91,6 +91,15 @@ const expectCaught = (wrong: WrongAnswer): void => {
   const text = `${printOps(ops)}\n${printFailure(failure)}`;
   expect(isWanted(ops, failure, mismatches[wrong]), text).toBeTruthy();
   expect(ops.length, text).toBeLessThanOrEqual(longest);
+
+  const others = plantedNames.filter(
+    (other) =>
+      other !== wrong &&
+      !alsoBreaks[wrong]?.some((name) => name === other) &&
+      isWanted(ops, failure, mismatches[other]),
+  );
+
+  expect(others, `breaks that ${wrong} is taken for`).toEqual([]);
 };
 
 /** Two files share the wrong answers, because files run at the same time. */

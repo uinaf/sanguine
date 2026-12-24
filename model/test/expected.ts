@@ -687,3 +687,16 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     when: someEdit((edit) => changesOf(edit).length === 0 && hasUnknownPart(edit.proposal.edit)),
   },
 };
+
+/**
+ * A break that is larger than another one breaks its rule too, and then an input can show both.
+ * Every other pair must be told apart.
+ */
+export const alsoBreaks: Partial<Record<WrongAnswer, ReadonlyArray<WrongAnswer>>> = {
+  digest_ignored: ["digest_ends_only", "reused_raises_floor"],
+  digest_ends_only: ["reused_raises_floor"],
+  limits_not_loaded: ["load_limit_off_by_one"],
+  entry_not_checked: ["entry_writer_not_checked"],
+  shared_between_cores: ["read_ends_preview"],
+  deleted_id_returns: ["loaded_id_returns"],
+};
