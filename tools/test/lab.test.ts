@@ -1,12 +1,23 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { access, cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 
 import { afterEach, expect, test } from "vite-plus/test";
 
+import { readBuilt } from "../built.ts";
 import { describeCheckout } from "../checkout.ts";
 import { askHealth, isRunning, labAddress, readRecord } from "../lab-process.ts";
 
@@ -21,11 +32,13 @@ async function makeCheckout(server?: string): Promise<string> {
 
   folders.push(root);
   await Promise.all(
-    ["tools", "lab", "blood/dist", "package.json", ".node-version"].map((path) =>
+    ["tools", "lab", "package.json", ".node-version"].map((path) =>
       cp(join(source, path), join(root, path), { recursive: true }),
     ),
   );
 
+  await mkdir(join(root, "blood/dist"), { recursive: true });
+  await writeFile(join(root, "blood/dist/core.wasm"), await readBuilt("core"));
   await symlink(join(source, "node_modules"), join(root, "node_modules"));
 
   if (server !== undefined) {

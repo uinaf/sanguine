@@ -157,6 +157,6 @@ Docs, tests, tools and the page need none.
 
 ## Breaks
 
-[The guard](../guard/README.md) plants eight deliberate mistakes that the counts must catch. They are under `work-is-counted` in [`promises.ts`](../guard/promises.ts). When you accept a new number that such a break names, take the new values that the guard prints.
+[The guard](../guard/README.md) plants deliberate mistakes that the counts must catch. They are under `work-is-counted` in [`promises.ts`](../guard/promises.ts). When you accept a new number that such a break names, take the new values that the guard prints.
 
 [`plants`](plants) has two more, a slow core and a room that leaks. Only the timed comparison can see them, so no check in CI plants them. A test checks that they still fit the code.

@@ -6,9 +6,10 @@ import { promisify } from "node:util";
 
 import { array, function_ as callable, nullable, number, object, parse, string } from "valibot";
 
+import { findProgram, newBuildPlace } from "../../blood.ts";
 import { thisCheckout } from "../../checkout.ts";
 import { CouldNotRun } from "../../exit.ts";
-import { toolEnvironment, toolFolder, tools } from "../../toolchain.ts";
+import { toolEnvironment, tools } from "../../toolchain.ts";
 
 /** `far` is the text of a second file, in another package. */
 export type Case = { id: string; text: string; far?: string };
@@ -25,23 +26,19 @@ const failure = object({ code: nullable(number()), stdout: string(), stderr: str
 const exported = object({ pick: callable() });
 const checked = object({ diagnostics: array(string()) });
 const { root } = thisCheckout();
-const blood = join(toolFolder(root, tools.blood), tools.blood.programs[0].path);
 const { BLOOD_CC: wasmCompiler, ...shared } = toolEnvironment(root);
 
 type Shell = (args: Array<string>, extra?: Record<string, string>) => Promise<string>;
 
 function shellIn(folder: string): Shell {
-  const env = {
-    ...process.env,
-    ...shared,
-    BLOOD_QUERY_V2_COLD: "1",
-    BLOOD_OBJ_CACHE: join(folder, "objects"),
-  };
+  const blood = findProgram(root, tools.blood, "blood");
 
   return async (args, extra = {}) => {
+    const { env } = await newBuildPlace(folder);
+
     const { stdout } = await run(blood, args, {
       cwd: folder,
-      env: { ...env, ...extra },
+      env: { ...process.env, ...shared, ...env, ...extra },
       timeout: longest,
       killSignal: "SIGKILL",
       maxBuffer: 2 ** 28,

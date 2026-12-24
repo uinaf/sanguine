@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -7,6 +7,7 @@ import { ask, openCore } from "@sanguine.build/core";
 import { type CanvasObject, type Change, decodeEntry, StateCopy } from "@sanguine.build/proto/v1";
 import { array, instance, object, parse } from "valibot";
 
+import { readBuilt } from "../../tools/built.ts";
 import { type CoreWork, watchCores } from "./allocations.ts";
 import { apply, type Canvas, compare, type Difference } from "./canvas.ts";
 import { readLoad, settleMemory } from "./load.ts";
@@ -54,9 +55,8 @@ export type Watched = {
   readonly close: () => Promise<void>;
 };
 
-const coreFile = join(import.meta.dirname, "../../blood/dist/core.wasm");
 const tabCores = watchCores();
-const module = await WebAssembly.compile(await readFile(coreFile));
+const module = await WebAssembly.compile(await readBuilt("core"));
 
 async function readCanvas(entries: Array<Uint8Array>): Promise<Array<CanvasObject>> {
   const core = await openCore(module);

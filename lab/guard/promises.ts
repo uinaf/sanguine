@@ -431,6 +431,7 @@ export const promises: Array<Promised> = [
       "a-tab-comes-back-too-early",
       "a-view-misses-an-object",
       "an-idle-room-writes",
+      "no-disk-sync-after-a-commit",
       "one-more-allocation",
       "one-more-disk-sync",
       "one-more-message",
@@ -452,6 +453,17 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "old-builds-are-refused",
+    promise: "A test never loads a Blood file from another compiler or from older sources",
+    alsoIn: ["tools/build.ts", "tools/built.ts"],
+    breaks: [
+      "a-build-of-another-compiler-is-loaded",
+      "a-build-of-older-sources-is-loaded",
+      "a-build-stamps-what-it-did-not-build",
+    ],
+    planned: [],
+  },
+  {
     id: "licenses-fit",
     promise: "We ship nothing with a license that we cannot ship",
     alsoIn: ["tools/license-policy.ts"],
@@ -460,9 +472,9 @@ export const promises: Array<Promised> = [
   },
   {
     id: "builds-are-new",
-    promise: "A build never holds the code from before an edit",
-    alsoIn: ["tools/pinned.ts"],
-    breaks: ["a-build-is-warm"],
+    promise: "A build holds the code as it is now, and nothing from before an edit",
+    alsoIn: ["tools/blood.ts", "tools/blood-lint/search/compile.ts"],
+    breaks: ["a-build-is-warm", "a-build-uses-the-old-store", "a-search-runs-old-code"],
     planned: [],
   },
   {

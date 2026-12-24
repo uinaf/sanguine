@@ -1,8 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { bigint, function_ as callable, instance, object, parse } from "valibot";
 
+import { readBuilt } from "../../tools/built.ts";
 import type { Core } from "./core.ts";
 
 const alignment = 16;
@@ -17,13 +15,7 @@ const Exports = object({
   sanguine_output: callable(),
 });
 
-const file = join(import.meta.dirname, "../../blood/dist/core.wasm");
-
-if (!existsSync(file)) {
-  throw new Error("the Blood core is not built. Run: pnpm run prelab");
-}
-
-const module = new WebAssembly.Module(readFileSync(file));
+const module = new WebAssembly.Module(await readBuilt("core"));
 
 /** The core that ships. It follows `blood/wasm/README.md`, because the host package opens a core later. */
 export const openCore = (): Core => {
