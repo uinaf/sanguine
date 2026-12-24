@@ -2,8 +2,8 @@ Break: A promise can lose its last break without a word
 Promise: every-promise-has-a-break
 Rule: #29
 Test: lab/guard/test/guard.test.ts > a promise has a break, or says that it is planned, and never both
-Expected: 1
-Got: 2
+Expected: assertion 1, [ "saved-stays-saved: no break proves this promise. Write one, or say isPlanned in promises.ts", ]
+Got: []
 
 diff --git a/lab/guard/list.ts b/lab/guard/list.ts
 --- a/lab/guard/list.ts
