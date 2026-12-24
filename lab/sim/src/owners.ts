@@ -19,15 +19,26 @@ type Open = { readonly batch: Batch; readonly attempts: Array<Attempt>; isTooLar
 
 type Arrival = {
   readonly edit: Edit | undefined;
+  readonly first: number;
+  last: number;
   readonly tries: number;
   readonly entries: number;
+};
+
+type Refusal = {
+  readonly tab: number;
+  readonly edit: Edit;
+  readonly reason: string;
+  readonly first: number;
+  readonly on: ReadonlyArray<Canvas>;
 };
 
 type Owner = {
   readonly claim: Claim;
   readonly tries: Array<Open>;
   readonly arrivals: Map<string, Arrival>;
-  readonly answered: Set<string>;
+  refusals: ReadonlyArray<Refusal>;
+  arrived: number;
   open: Open | undefined;
   knows: number;
   surely: number;
@@ -53,6 +64,7 @@ export type Owners = {
 };
 
 const patienceMs = 1000;
+const passedOver = "an edit that came to this server earlier was not tried first";
 
 const canvasReasons: ReadonlySet<string> = new Set<Reason>([
   ...(["noChanges", "objectDeleted", "objectExists", "objectMissing", "fieldTwice"] as const),
@@ -171,67 +183,72 @@ export function watchOwners(
         entry?.clientId === client && entry.editNumber === number && hex(entry.digest) !== digest,
     );
 
-  function isWaiting(
-    server: string,
-    { answered, tries }: Owner,
-    { edit, entries: first }: Arrival,
-  ): boolean {
-    const last = edit && tries.findLast((open) => holds(open, edit));
-
-    return (
-      edit !== undefined &&
-      !answered.has(edit.digest) &&
-      placeOf(edit) === undefined &&
-      !isReused(server, edit) &&
-      !trapped.has(`${server} ${edit.digest}`) &&
-      (edit.number ?? 0) >= (floors.get(edit.client) ?? 1) &&
-      (last === undefined ||
-        !isFailed(last) ||
-        (last.isTooLarge && last.batch.entries.length > 1)) &&
-      !canvases.slice(first).some((each) => breaks(each, edit))
-    );
-  }
+  const cameBefore = ({ arrivals: came }: Owner, first: number): Array<Arrival> =>
+    [...came.values()].filter(({ last }) => last < first);
 
   function lieAboutCanvas(
-    server: string,
+    tab: number,
     owner: Owner,
-    arrival: Arrival,
+    { first, entries: before }: Arrival,
     edit: Edit,
     reason: string,
-  ) {
-    const came = [...owner.arrivals.values()];
-    const earlier = came.slice(0, came.indexOf(arrival));
-
-    const waiting = earlier
-      .filter((each) => isWaiting(server, owner, each))
-      .flatMap((each) => each.edit ?? []);
-
-    const places = earlier.map(({ edit: each }) =>
+  ): string | undefined {
+    const places = cameBefore(owner, first).map(({ edit: each }) =>
       each !== undefined && owner.tries.some((open) => holds(open, each))
         ? (placeOf(each) ?? 0)
         : 0,
     );
 
-    const isRight = canvases.slice(Math.max(arrival.entries, ...places)).some((each) => {
-      const now = waiting.reduce((before, next) => {
-        const decision = decide(before, nameOf(next.tab), next.changes);
+    const isTrueOn = (each: Canvas) => breaks(each, edit, reason);
+    const on = canvases.slice(Math.max(before, ...places)).filter(isTrueOn);
 
-        return decision.ok ? decision.canvas : before;
-      }, each);
+    if (on.length > 0) {
+      owner.refusals = [...owner.refusals, { ...{ tab, edit, reason }, first, on }];
 
-      return breaks(now, edit, reason);
-    });
-
-    if (isRight) {
       return undefined;
     }
 
-    return canvases.slice(arrival.entries).some((each) => breaks(each, edit, reason))
-      ? "an edit that came to this server earlier was not tried first"
-      : "it breaks no such rule";
+    return canvases.slice(before).some(isTrueOn) ? passedOver : "it breaks no such rule";
   }
 
-  function lieIn(server: string, edit: Edit, reason: string): string | undefined {
+  function checkOrder(owner: Owner, open: Open): void {
+    for (const refusal of owner.refusals) {
+      const { tab, edit, reason, first, on } = refusal;
+
+      const waited = cameBefore(owner, first).flatMap(({ edit: each }) =>
+        each !== undefined && holds(open, each) ? [each] : [],
+      );
+
+      const isTrue = on.some((each) => {
+        const now = waited.reduce((canvasNow, next) => {
+          const decision = decide(canvasNow, nameOf(next.tab), next.changes);
+
+          return decision.ok ? decision.canvas : canvasNow;
+        }, each);
+
+        return breaks(now, edit, reason);
+      });
+
+      if (!isTrue) {
+        owner.refusals = owner.refusals.filter((other) => other !== refusal);
+        failRefusal("refused a good edit", tab, edit, reason, passedOver);
+      }
+    }
+  }
+
+  const failRefusal = (
+    kind: "refused a good edit" | "refused but stored",
+    tab: number,
+    edit: Edit,
+    reason: string,
+    why: string,
+  ): void => {
+    fail(kind, `${nameOf(tab)} is told "${reason}" for ${who(edit)}, and ${why}`, {
+      ...{ tab, about: `edit ${edit.id}` },
+    });
+  };
+
+  function lieIn(tab: number, server: string, edit: Edit, reason: string): string | undefined {
     if (placeOf(edit) !== undefined && reason !== "numberReused") {
       return `it is entry ${placeOf(edit)}`;
     }
@@ -244,7 +261,7 @@ export function watchOwners(
     }
 
     if (canvasReasons.has(reason)) {
-      return lieAboutCanvas(server, owner, arrival, edit, reason);
+      return lieAboutCanvas(tab, owner, arrival, edit, reason);
     }
 
     switch (reason) {
@@ -272,14 +289,12 @@ export function watchOwners(
 
     edit.refusals.add(value);
 
-    const lie = lieIn(server, edit, reason);
+    const lie = lieIn(tab, server, edit, reason);
 
     if (lie !== undefined) {
-      fail(
-        placeOf(edit) === undefined ? "refused a good edit" : "refused but stored",
-        `${nameOf(tab)} is told "${reason}" for ${who(edit)}, and ${lie}`,
-        { tab, about: `edit ${edit.id}` },
-      );
+      const kind = placeOf(edit) === undefined ? "refused a good edit" : "refused but stored";
+
+      failRefusal(kind, tab, edit, reason, lie);
     } else if (
       canvasReasons.has(reason) &&
       !canvases.slice(0, (reachOf.get(line) ?? 0) + 1).some((each) => breaks(each, edit, reason))
@@ -379,8 +394,6 @@ export function watchOwners(
         const edit = people.editAt(tab, clientId, editNumber);
         const digest = arrivals.get(`${line} ${editNumber}`);
 
-        owners.get(server)?.answered.add(digest ?? "");
-
         expect(
           clientId === client && digest !== undefined,
           `${server} answers number ${editNumber} on ${line}, and nobody sent it there (E3)`,
@@ -465,7 +478,7 @@ export function watchOwners(
 
       refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
       owners.set(server, {
-        ...{ claim, tries: [], arrivals: new Map(), answered: new Set() },
+        ...{ claim, tries: [], arrivals: new Map(), refusals: [], arrived: 0 },
         ...{ open: undefined, knows: read, surely: read },
       });
     },
@@ -535,6 +548,7 @@ export function watchOwners(
         batches.add(batch.batchId);
         owner.open = { batch: structuredClone(batch), attempts: [attempt], isTooLarge: false };
         owner.tries.push(owner.open);
+        checkOrder(owner, owner.open);
       }
 
       const now = owner.open;
@@ -642,9 +656,18 @@ export function watchOwners(
         arrivals.set(`${line} ${number}`, hex(digest));
         digestsOf.set(key, (digestsOf.get(key) ?? new Set()).add(hex(digest)));
 
-        if (owner !== undefined && !owner.arrivals.has(hex(digest))) {
+        const known = owner?.arrivals.get(hex(digest));
+
+        if (owner !== undefined) {
+          owner.arrived += 1;
+        }
+
+        if (owner !== undefined && known !== undefined) {
+          known.last = owner.arrived;
+        } else if (owner !== undefined) {
           owner.arrivals.set(hex(digest), {
             edit: people.editAt(tab, clientId, number),
+            ...{ first: owner.arrived, last: owner.arrived },
             tries: owner.tries.length,
             entries: entries.length,
           });
