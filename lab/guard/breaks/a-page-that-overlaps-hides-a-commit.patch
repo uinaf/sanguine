@@ -8,7 +8,7 @@ Got: "code": 0, "output": "No guarded file changed, so this needs no review from
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -132,7 +132,7 @@ async function listCommits(pull: number, own: ReadonlySet<string>): Promise<Infe
+@@ -134,7 +134,7 @@ async function listCommits(
    const listed = new Set(commits.map(({ sha }) => sha));
    const others = [...own.symmetricDifference(listed)].map((sha) => sha.slice(0, 8));
  

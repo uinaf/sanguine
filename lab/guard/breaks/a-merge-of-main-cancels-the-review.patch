@@ -8,7 +8,7 @@ Got: "code": 1, "output": "https://github.com/uinaf/sanguine/pull/7#issuecomment
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -201,7 +201,7 @@ async function listLater(
+@@ -203,7 +203,7 @@ async function listLater(
    commit: string,
    { main, head }: Change,
  ): Promise<{ tree: string; paths: Array<string> }> {

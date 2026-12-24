@@ -8,7 +8,7 @@ Got: "code": 0, "output": "**Not worse.** Timed 257e6555195166b7d0b98f9d476cec91
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -359,7 +359,7 @@ async function checkReport(link: Link, change: Change): Promise<string | undefin
+@@ -356,7 +356,7 @@ async function checkReport(link: Link, change: Change): Promise<string | undefin
  
    const other = await listCostly(old, fork, await listChanged(old, fork));
  

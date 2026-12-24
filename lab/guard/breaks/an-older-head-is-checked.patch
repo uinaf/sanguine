@@ -8,7 +8,7 @@ Got: "code": 0, "output": "No guarded file changed, so this needs no review from
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -517,7 +517,7 @@ async function review(): Promise<number> {
+@@ -514,7 +514,7 @@ async function review(): Promise<number> {
    const head = pull.head.sha;
    const started = process.env["REVIEW_HEAD"] ?? head;
  

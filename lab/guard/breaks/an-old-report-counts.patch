@@ -8,7 +8,7 @@ Got: "code": 0, "output": "**Not worse.** Timed a4674e847950f16e8e83ec69376277e2
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -366,7 +366,7 @@ async function checkReport(link: Link, change: Change): Promise<string | undefin
+@@ -363,7 +363,7 @@ async function checkReport(link: Link, change: Change): Promise<string | undefin
    const { tree, paths } = await listLater(timed, change);
    const later = await listCostly(tree, head, paths);
  

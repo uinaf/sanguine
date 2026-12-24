@@ -8,7 +8,7 @@ Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at 18b
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -306,7 +306,7 @@ async function checkNewest(
+@@ -303,7 +303,7 @@ async function checkNewest(entries: Array<Entry>, change: Change): Promise<strin
    }
  
    const [newest, second] = found.toSorted((left, right) =>

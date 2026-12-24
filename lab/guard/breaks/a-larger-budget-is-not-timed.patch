@@ -8,7 +8,7 @@ Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at 03d
 diff --git a/tools/timed-policy.ts b/tools/timed-policy.ts
 --- a/tools/timed-policy.ts
 +++ b/tools/timed-policy.ts
-@@ -56,7 +56,7 @@ function hasLargerCount(before: string, after: string): boolean {
+@@ -54,7 +54,7 @@ function hasLargerCount(before: string, after: string): boolean {
      const same = old.get(key);
  
      return (same === undefined ? gone : [same]).some(
