@@ -122,6 +122,7 @@ export const promises: Array<Promised> = [
       "a-saved-move-stays-on-the-device",
       "a-sent-move-is-called-unsaved",
       "a-silent-server-is-waited-for",
+      "a-slow-answer-comes-too-late",
       "a-split-group-loses-its-place",
       "a-stored-edit-that-traps-is-refused",
       "a-stored-move-is-called-unsaved",
