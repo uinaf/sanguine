@@ -48,6 +48,7 @@ These are limits of the method. Another check must cover them.
 - A person or a server that lies. Everybody here runs our code. The tests of the room send wrong messages.
 - Two versions of the code that talk to each other.
 - Two open tabs of one person that share a device. Here each person has one page at a time, and it takes over what the closed tabs left. The browser tests open several.
+- A connection that loses its first message, or lets another one pass it. A WebSocket keeps the order, and the page cannot show its own edits before the welcome. The first message may arrive twice or late.
 - A step between two waits. The code of one loop runs until it waits, and no other loop runs in between.
 - What no story does. A seed is a sample and proves nothing about the others. [`src/cases.ts`](src/cases.ts) says what must occur, and what cannot.
 
@@ -59,7 +60,7 @@ It also plays 500 generated stories with two servers, and complains about a kind
 
 ## Deliberate breaks
 
-`--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. `--part 0/4` does the first quarter.
+`--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. `--part 0/4` does the first quarter. It leaves out the breaks of `work-is-counted`, which [`lab/bench`](../bench) counts.
 
 A break counts as caught only when the judge names the promise that the break names. [`src/blind.ts`](src/blind.ts) lists the others with one of three reasons: a check is missing here, no story makes the input that it needs, or nobody could notice it. `--breaks` compares every message, write, answer and picture with a run without the break. If something changed, only the first reason is allowed. If nothing changed, it is not.
 

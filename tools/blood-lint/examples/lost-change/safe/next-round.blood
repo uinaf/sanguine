@@ -1,0 +1,15 @@
+// right: 6
+namespace example
+
+struct Sum { all: u64 }
+
+pub fn case() -> u64 {
+    let sums: Vec<Sum> = [Sum { all: 0 }]
+    let sum = sums[0].clone()
+    let last: u64 = 0
+    for n in [1u64, 2, 3] {
+        last = sum.all + n
+        sum.all = last
+    }
+    last
+}

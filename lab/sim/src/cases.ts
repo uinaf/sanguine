@@ -90,6 +90,7 @@ const others: Cases<string> = allOften([
   ...["closed tab taken over", "core of a closed tab stopped", "closed tab starts over"],
   ...["server vanished", "server refused after its death", "server says reconnect"],
   ...["page crashed", "page closed", "page starts over", "page left with a dead connection"],
+  ...["first message double up", "first message double down"],
   ...["device full", "device stays full", "device slow", "core of a page stopped"],
   ...["core stopped by a group", "core stopped by an edit", "core stopped by chance"],
 ]);

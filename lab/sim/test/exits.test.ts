@@ -38,6 +38,18 @@ test.each([
     says: "could not run: there is no core at nowhere.wasm",
   },
   {
+    name: "another core is named",
+    code: 0,
+    args: ["--core", "blood/dist/core.wasm", "--stories", "1", "--partial"],
+    says: "--core: the stories run on blood/dist/core.wasm, not on the core of the code",
+  },
+  {
+    name: "a file is not a core",
+    code: 2,
+    args: ["--core", "package.json"],
+    says: "could not run: package.json is not a core",
+  },
+  {
     name: "a token is damaged",
     code: 2,
     args: ["--replay", "sim1_nonsense"],
@@ -78,6 +90,15 @@ test.each([
     code: 4,
     args: [...planted(join(plants, "the-room-never-ends.patch")), "--patience", "3"],
     says: "No verdict, timed out\n  Seen: one story ran longer than 3 s",
+  },
+  {
+    name: "the command after a timeout keeps the settings",
+    code: 4,
+    args: [
+      ...planted(join(plants, "the-room-never-ends.patch")),
+      ...["--patience", "3", "--real", "--lenient"],
+    ],
+    says: "the-room-never-ends.patch --real --lenient --replay sim1_",
   },
   {
     name: "a server does what the rules forbid",

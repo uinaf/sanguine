@@ -8,7 +8,7 @@ Got: an end changed: edit 1 of Ann was saved at 1, and now it is refused (unavai
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -605,7 +605,17 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -604,7 +604,17 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      connection = undefined;
      now.over.abort();

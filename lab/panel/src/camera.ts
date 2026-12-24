@@ -1,11 +1,9 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-
 import type { Item } from "@sanguine.build/client";
 import type { PagePicture } from "@sanguine.build/client/page";
 import { type CanvasObject, RefusalReason, type Value } from "@sanguine.build/proto/v1";
 
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
+import { openModule } from "../../sim/src/module.ts";
 import { fromToken, inWords, type Story } from "../../sim/src/story.ts";
 import { kindOf, type Trouble } from "../../sim/src/verdict.ts";
 import { runStory } from "../../sim/src/world.ts";
@@ -91,9 +89,7 @@ async function film(token: string): Promise<Film> {
 
   let last = "";
 
-  const module = await WebAssembly.compile(
-    await readFile(join(import.meta.dirname, "../../../blood/dist/core.wasm")),
-  );
+  const module = await openModule();
 
   const { troubles, digest } = await runStory(story, {
     module,

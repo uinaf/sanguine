@@ -59,7 +59,7 @@ test("names a missing tool and how to get it", async () => {
   await rm(toolFolder(root, tools.blood), { recursive: true });
   expect(await doctor()).toEqual({
     code: 1,
-    output: "WRONG  blood: missing, need blood 0.0.20. Run: pnpm run setup\n",
+    output: "WRONG  blood: missing, need blood 0.0.22. Run: pnpm run setup\n",
   });
 });
 
@@ -69,7 +69,7 @@ test("names a tool with the wrong version", async () => {
   const { code, output } = await doctor();
 
   expect(code).toBe(1);
-  expect(output).toContain('answered "blood 0.0.19 x", need "blood 0.0.20"');
+  expect(output).toContain('answered "blood 0.0.19 x", need "blood 0.0.22"');
 });
 
 test("has its own exit code when it could not run", async () => {

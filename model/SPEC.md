@@ -24,7 +24,7 @@ Change this page first, then the core and the model.
 
 Two values are equal only when they have the same kind and the same content. Nothing, no, 0, empty text and empty bytes are five different values.
 
-[The schema](../proto/v1/sanguine.proto) sets the limits on lengths, counts and number ranges, and says how each message travels. This page repeats none of it. The core gives a correct answer for every message inside these limits and never traps on one.
+[The schema](../proto/v1/sanguine.proto) and [the file of the core messages](../proto/internal/core.proto) set the limits on lengths, counts and number ranges, and say how each message travels. This page repeats none of it. The core gives a correct answer for every message inside these limits and never traps on one.
 
 A missing writer is a missing part of the message, never an empty id.
 
@@ -253,7 +253,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is a
 - Its bytes are an entry of the schema, and its format is 1. A new meaning gets a new format.
 - It has at least one change, and no change or value of an unknown kind.
 - Its number is not below the client's floor, and it is not settled, neither as saved nor as refused.
-- Each stored change, in order, would be allowed by section 5, and the entry is not above the entry limit. All limits count here too. They only ever go up, so no correct log breaks one.
+- Each stored change, in order, would be allowed by section 5, and the entry is not above the entry limit. All limits count here too. A limit only changes in a way that keeps every valid log valid, so no correct log breaks one. After the protocol is frozen, any change of a limit comes with a new protocol version.
 - Each replaced value and its writer, and each deleted object, is equal to what the copy holds at that moment.
 - The fields of a deleted object are in byte order of the name.
 
@@ -278,7 +278,7 @@ There are two limits: the object limit and the entry limit. A size equal to the 
 
 - The entry limit is at least 1024 plus two times the object limit. Then an edit with one change is never refused with `edit_too_large`: a set holds at most the old and the new value. So every object can be deleted.
 - The encoding of an entry that this core makes is never longer than its size.
-- The limits on counts never stop an object that is within the object limit.
+- The limits on counts never stop an object that is within the object limit, or an edit on its own whose entry is within the entry limit. A group of such edits can still be too much for one input. For `decide`, the host then splits the group. A `preview` is one complete list, so nobody splits it: it always fits, because the client refuses a new local edit that would make it too large (section 3).
 
 The size of the entry is looked at after all changes, so a refusal from section 5 always wins, also when it comes from a later change. A core can stop building an entry that is already too large, but it must still check the changes that are left.
 

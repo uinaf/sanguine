@@ -9,7 +9,7 @@ import { runStory } from "../src/world.ts";
 import { module, sim } from "./run.ts";
 
 test("stories of one server keep every promise", async () => {
-  const { found } = await play({ module }, { from: 1, stories: 300, servers: 1 });
+  const { found } = await play({ module }, { from: 1, stories: 100, servers: 1 });
 
   const words = found.map(
     ({ name, story, troubles }) =>

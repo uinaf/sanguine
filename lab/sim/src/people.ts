@@ -501,6 +501,11 @@ export function watchPeople(stage: Stage, books: Books): People {
     );
   }
 
+  const sayOther = (edit: Edit, items: ReadonlyMap<Edit, Item>): string =>
+    items.has(edit)
+      ? `it has ${who(edit)} twice`
+      : `that is not ${who(edit)}, which is ${edit.state} with ${edit.number === undefined ? "no number yet" : `number ${edit.number}`}`;
+
   function hearList(tab: number, page: Page, { list, hasMore }: PagePicture): Map<Edit, Item> {
     const all = editsOf(tab);
     const items = new Map<Edit, Item>();
@@ -526,14 +531,15 @@ export function watchPeople(stage: Stage, books: Books): People {
 
       const edit = isNew
         ? (fresh.find((each) => each === page.listed.get(item.key)) ?? fresh[0])
-        : free.find((each) => each.number !== undefined && keyInList(each) === item.key);
+        : (free.find((each) => each.number !== undefined && keyInList(each) === item.key) ??
+          free.find((each) => each.number === undefined && each.state === "asking"));
 
       if (edit === undefined) {
         const [known] = same;
 
         fail(
           "two answers for one edit",
-          `the list of ${nameOf(tab)} has "${say(item.changes)}" as ${sayEnd(saidIn(item))}, and ${known === undefined ? "nobody made it" : `it has ${who(known)} already`}`,
+          `the list of ${nameOf(tab)} has "${say(item.changes)}" as ${sayEnd(said)}, and ${known === undefined ? "nobody made it" : sayOther(known, items)}`,
           { tab, about: known === undefined ? item.key : `edit ${known.id}` },
         );
       } else {
@@ -778,9 +784,15 @@ export function watchPeople(stage: Stage, books: Books): People {
 
         edit.drops = 0;
 
-        if (edit.state === "saved" && now?.state === "sent" && behind.has(now.tab)) {
+        if (
+          edit.state === "saved" &&
+          now !== undefined &&
+          now.state !== "ended" &&
+          behind.has(now.tab)
+        ) {
           edit.state = "waiting";
           edit.said = undefined;
+          edit.choice = undefined;
         }
 
         if (edit.choice === "asked") {

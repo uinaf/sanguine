@@ -1,8 +1,8 @@
-import { type Core, CoreTrapped, openCore } from "@sanguine.build/core";
+import { type Core, CoreTrapped, openCore, type Proposal } from "@sanguine.build/core";
 import type { Answer, Batch, Journal } from "@sanguine.build/journal";
-import { decodeCoreInput, type Proposal } from "@sanguine.build/proto/v1";
 import { type Clients, openRooms, type Rooms } from "@sanguine.build/room";
 
+import { decodeCoreInput } from "../../../packages/core/gen/core.ts";
 import type { Judge } from "./judge.ts";
 import type { Address } from "./network.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";

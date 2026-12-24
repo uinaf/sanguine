@@ -8,7 +8,7 @@ Got: saved before its entry: Ann is told that number 1 is saved at 1, and line 1
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -174,7 +174,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -177,7 +177,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        }
      }
  

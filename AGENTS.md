@@ -19,8 +19,9 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | `pnpm exec vp ...`  | Vite+: `vp check --fix`, `vp test <file>`, `vp run <task>`                                      |
 
 - Every checkout gets its own port and its own `.sanguine/` folder. `SANGUINE_PORT` sets another port.
-- Run one Blood command at a time in a checkout, and none beside `pnpm verify`. They share a store, and two at once can refuse each other with "superseded". Chain new Blood tasks with `dependsOn` in [`blood/vite.config.ts`](blood/vite.config.ts).
-- Always use `pnpm blood`. Plain Blood 0.0.20 can [link old code after an edit](https://github.com/anomalyco/blood/issues/2519). Our command builds cold for everything except `check`, `lint` and `test --engine vm`.
+- Run one Blood command at a time in a checkout, and none beside `pnpm verify`. `check`, `lint` and `test --engine vm` share a store, where two at once can refuse each other with "superseded". Chain new Blood tasks with `dependsOn` in [`blood/vite.config.ts`](blood/vite.config.ts).
+- Always use `pnpm blood`. Plain Blood can [link old code after an edit](https://github.com/anomalyco/blood/issues/2519), and [an old store changes the file](https://github.com/anomalyco/blood/issues/3240). So every other command gets a new store and takes it away at the end. `--db` is refused.
+- Tests refuse a Blood file from another compiler or from other sources, and name the command that builds it again.
 - Our tools exit with 0 for good, 1 for a problem that they found, and 2 when they could not run. A 2 proves nothing.
 
 ## Prove
@@ -34,30 +35,31 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 
 `pnpm verify` runs all of them except the guard, which CI runs beside it. While you work, run the one that fits.
 
-| You change                                     | Proven by                                                      | Run                                   |
-| ---------------------------------------------- | -------------------------------------------------------------- | ------------------------------------- |
-| Messages: `proto/`, `tools/schema/`            | Random, damaged and oversized messages through the codec       | `pnpm exec vp test tools/schema`      |
-| The lab, setup, doctor, licenses: `tools/`     | The real commands in temporary checkouts                       | `pnpm exec vp test tools/test`        |
-| The need for a review: `tools/review.ts`       | A real Git repository and a stand-in for GitHub                | `pnpm exec vp test tools/test/review` |
-| A check, or code that a deliberate break names | [The guard](lab/guard/README.md) plants each break             | `pnpm guard`                          |
-| The core: `blood/`                             | Examples from [its page](model/SPEC.md), and a model beside it | Not built: #21, #22                   |
-| What a person sees                             | A real browser and SQLite                                      | Not built: #21                        |
-| Reconnects, kills, late answers                | Generated runs from one seed                                   | Not built: #25                        |
-| The panel: `lab/panel/`                        | Each button and each command, in a real browser                | `pnpm exec vp test lab/panel`         |
-| Rules about two events at once                 | A model of the states                                          | Not built: #35                        |
-| Cost and speed                                 | Work counts in CI, and two builds that take turns              | Not built: #27, #28                   |
+| You change                                     | Proven by                                                                         | Run                                             |
+| ---------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Messages: `proto/`, `tools/schema/`            | Random, damaged and oversized messages through the codec                          | `pnpm exec vp test tools/schema`                |
+| The lab, setup, doctor, licenses: `tools/`     | The real commands in temporary checkouts                                          | `pnpm exec vp test tools/test`                  |
+| Reviews and signatures: `tools/review.ts`      | A real Git repository and a stand-in for GitHub                                   | `pnpm exec vp test tools/test/review`           |
+| A check, or code that a deliberate break names | [The guard](lab/guard/README.md) plants each break                                | `pnpm guard`                                    |
+| The core: `blood/`                             | Examples from [its page](model/SPEC.md), and [a model](model/README.md) beside it | `pnpm exec vp run @sanguine.build/model#verify` |
+| What a person sees                             | A real browser and SQLite                                                         | Not built: #21                                  |
+| Reconnects, kills, late answers                | Generated runs from one seed                                                      | Not built: #25                                  |
+| The panel: `lab/panel/`                        | Each button and each command, in a real browser                                   | `pnpm exec vp test lab/panel`                   |
+| Rules about two events at once                 | A model of the states                                                             | Not built: #35                                  |
+| Cost and speed                                 | Work counts in CI, and two builds that take turns                                 | Not built: #27, #28                             |
 
 `pnpm guard --list` shows every promise, the deliberate break for it, and what is not built. Add a row or a break with the check that you add.
 
 ### What the lab covers
 
-| Exercised                                                                                                             | Replaced                                     | Not tested                                                                                        |
-| --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| The pinned Blood compiler and its WebAssembly file. Processes, ports and files of two checkouts. The TypeScript codec | Downloads in the setup tests: a local server | The core, a browser page, SQLite, a cut network, power loss, Linux on ARM, a fresh clone on a Mac |
+| Exercised                                                                                                                                       | Replaced                                     | Not tested                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------- |
+| The pinned Blood compiler and its WebAssembly file. Processes, ports and files of two checkouts. The TypeScript codec. The core, beside a model | Downloads in the setup tests: a local server | A browser page, SQLite, a cut network, power loss, Linux on ARM, a fresh clone on a Mac |
 
 ## Deliver
 
 - One issue, one branch, one pull request. Short [Conventional Commits](https://www.conventionalcommits.org), signed. Squash merge.
+- GitHub merges a pull request only when it accepts the signature of every commit. `verify` fails early and names the others. Then put the same content into a signed commit on a new branch from `main`, and open a new pull request.
 - Merge your own pull request when `verify` is green, the deliberate breaks still fail and every review finding is fixed or answered.
 - Do not merge your own change to the model, the rules, deliberate breaks, limits, budgets, CI, access or release code, or to a check that guards them. A reviewer from another model family reads it, and the lead merges it.
 - Such a pull request needs a line `Review: LINK` in its text, with the link to the comment of that reviewer. The last line of the text is the signature of the author's agent with its model, or "Written by a person".

@@ -1,0 +1,21 @@
+Break: The step in which two people come back does nothing
+Promise: work-is-counted
+Rule: #27
+Script: lab/bench/main.ts check restart
+Expected: a step that costs work, or is quiet on purpose
+Got: every count is 0
+
+--- a/lab/bench/workloads.ts
++++ b/lab/bench/workloads.ts
+@@ -210,10 +210,7 @@
+     { name: "stop the server", run: (world) => world.stopServer() },
+     {
+       name: "it starts again, and two people come back",
+-      run: async (world) => {
+-        await world.startServer();
+-        await world.comeBack();
+-      },
++      run: async () => {},
+     },
+     {
+       name: "move one object",

@@ -1,0 +1,20 @@
+Break: The client goes on after a message that is too large
+Promise: messages-are-checked
+Rule: #23
+Test: packages/client/test/client.test.ts > a message that is too large closes the connection
+Expected: assertion 1, closed
+Got: open
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -576,6 +576,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+       }
+ 
+       if (!message.ok) {
++        if (message.refusal.reason === "message_too_large") {
++          return;
++        }
++
+         throw new Broken(`a message from the server cannot be read: ${message.refusal.reason}`);
+       }
+ 

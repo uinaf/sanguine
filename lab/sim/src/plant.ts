@@ -1,16 +1,19 @@
 import { spawnSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { recipes } from "../../../tools/built.ts";
 import { CouldNotRun } from "../../../tools/exit.ts";
+import { cacheFolder } from "../../../tools/toolchain.ts";
 
 const root = join(import.meta.dirname, "../../..");
 const notSource = new Set(["dist", ".blood", "node_modules"]);
 
-export type Planted = { core: string; remove: () => Promise<void> };
+/** `core` is the file of a patched core. */
+export type Planted = { core?: string; remove: () => Promise<void> };
 
 function must(command: string, args: Array<string>, cwd: string): string {
   const { status, stdout, stderr } = spawnSync(command, args, { cwd, encoding: "utf8" });
@@ -27,10 +30,8 @@ function must(command: string, args: Array<string>, cwd: string): string {
  * place of the shipped one when Node loads it. A patched core is built in a copy.
  */
 export async function plant(patches: ReadonlyArray<string>): Promise<Planted> {
-  const core = process.env["SANGUINE_CORE"] ?? join(root, "blood/dist/core.wasm");
-
   if (patches.length === 0) {
-    return { core, remove: async () => {} };
+    return { remove: async () => {} };
   }
 
   const copy = await mkdtemp(join(tmpdir(), "sanguine-planted-"));
@@ -47,10 +48,18 @@ export async function plant(patches: ReadonlyArray<string>): Promise<Planted> {
   const isCore = [...touched].some((path) => path.startsWith("blood/"));
 
   if (isCore) {
-    await cp(join(root, "blood"), join(copy, "blood"), {
-      recursive: true,
-      filter: (source) => !notSource.has(basename(source)),
-    });
+    for (const path of ["blood", "tools", "package.json"]) {
+      await cp(join(root, path), join(copy, path), {
+        recursive: true,
+        filter: (source) => !notSource.has(basename(source)),
+      });
+    }
+
+    await mkdir(cacheFolder(copy));
+
+    for (const path of ["node_modules", relative(root, join(cacheFolder(root), "toolchain"))]) {
+      await symlink(join(root, path), join(copy, path));
+    }
   }
 
   const sources = new Map<string, string>();
@@ -85,18 +94,11 @@ export async function plant(patches: ReadonlyArray<string>): Promise<Planted> {
   });
 
   if (isCore) {
-    must(
-      process.execPath,
-      [
-        ...[join(root, "tools/pinned.ts"), "blood", "build", "wasm.open"],
-        ...["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "-o", "core.wasm"],
-      ],
-      join(copy, "blood"),
-    );
+    must(process.execPath, [join(copy, "tools/build.ts"), "core"], copy);
   }
 
   return {
-    core: isCore ? join(copy, "blood/core.wasm") : core,
+    ...(isCore && { core: join(copy, recipes.core.output) }),
     remove: () => rm(copy, { recursive: true, force: true }),
   };
 }

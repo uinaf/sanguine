@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "vite-plus/test";
@@ -139,6 +148,28 @@ enum Color {
 }
 `;
 
+const CORE = "proto/internal/core.proto";
+const ABOUT = `${CORE} is internal: it is never frozen, nothing in it is stored or sent, and no protocol refers to it.\n`;
+
+const CORE_FILE = `syntax = "proto3";
+package sanguine.core;
+import "limits.proto";
+import "v1/sanguine.proto";
+message Input {
+  option (sanguine.limits.message) = {root: true, max_bytes: 9000, max_depth: 3, max_items: 30};
+  sanguine.v1.Note note = 1;
+  sanguine.v1.Color color = 2;
+  repeated bytes notes = 3 [(sanguine.limits.field) = {max_bytes: 4096, max_count: 2, encodes: "sanguine.v1.Note"}];
+  repeated Inside inside = 4 [(sanguine.limits.field) = {max_count: 3}];
+}
+message Inside {
+  Way way = 1;
+}
+enum Way {
+  WAY_UNSPECIFIED = 0;
+}
+`;
+
 const V2 = `syntax = "proto3";
 package sanguine.v2;
 import "limits.proto";
@@ -228,6 +259,24 @@ for (const [what, path, from, to, why] of changes) {
     });
   });
 }
+
+test.concurrent(
+  "the check names a limit that changed after the freeze",
+  SLOW,
+  async ({ expect }) => {
+    await inWorkspace(async (at) => {
+      await at.freeze();
+      await at.edit(V1, "max_count: 10", "max_count: 11");
+
+      const { code, failed } = await at.check();
+
+      expect(failed.split("\n")[0] || "the check passes").toBe(
+        `${V1} is frozen with v1: line 12 has 11 and had 10`,
+      );
+      expect(code).toBe(1);
+    });
+  },
+);
 
 test.concurrent("a frozen protocol accepts comments and white space everywhere", SLOW, async () => {
   await inWorkspace(async (at) => {
@@ -780,5 +829,287 @@ test.concurrent("a freeze does not fill a gap in a frozen copy", SLOW, async () 
     await rm(join(at.folder, COPY));
     await at.freeze();
     assert.equal((await at.check()).failed, `${COPY} is gone\n${HINT}`);
+  });
+});
+
+const withCore = async (work: (at: Workspace) => Promise<void>): Promise<void> => {
+  await inWorkspace(async (at) => {
+    await at.write(CORE, CORE_FILE);
+    await work(at);
+  });
+};
+
+test.concurrent(
+  "the internal file can change after a freeze and a release, and the check says so",
+  SLOW,
+  async () => {
+    await withCore(async (at) => {
+      assert.deepEqual(await at.check(), { code: 0, said: `${ABOUT}${NO_RELEASE}`, failed: "" });
+      await at.freeze();
+      const frozen = await readdir(join(at.folder, "proto/frozen/v1"), { recursive: true });
+      assert.deepEqual(frozen.toSorted(), ["limits.proto", "v1", "v1/sanguine.proto"]);
+      await at.release("v1.0.0");
+      await at.edit(CORE, "Way way = 1;", "bool other = 7;");
+      await at.edit(CORE, "enum Way {\n  WAY_UNSPECIFIED = 0;\n}\n", "");
+      await at.edit(CORE, "max_items: 30", "max_items: 31");
+      const said = `${ABOUT}Compared the frozen protocols with 1 releases.\n`;
+      assert.deepEqual(await at.check(), { code: 0, said, failed: "" });
+
+      await at.edit(V1, "max_items: 20", "max_items: 21");
+      const later = await at.check();
+      assert.equal(later.code, 1);
+      assert.match(later.failed, /^proto\/v1\/sanguine\.proto is frozen with v1: line /u);
+    });
+  },
+);
+
+test.concurrent("a frozen copy of the internal file is refused", SLOW, async () => {
+  await withCore(async (at) => {
+    await at.freeze();
+    await at.write("proto/frozen/v1/internal/core.proto", CORE_FILE);
+    const { code, failed } = await at.check();
+    assert.equal(code, 1);
+    assert.equal(failed, `proto/frozen/v1 holds more than the files of one protocol\n${HINT}`);
+  });
+});
+
+const MARK = "message Mark {}";
+const NOT_FOR_PROTOCOLS = "is internal, so no protocol may refer to it";
+
+const references: ReadonlyArray<readonly [string, string, string, string]> = [
+  ...["sanguine.core.Inside", ".sanguine.core.Inside", "core.Inside", "sanguine.core.Way"].map(
+    (name) =>
+      [
+        `a field of the type ${name}`,
+        MARK,
+        `message Mark { ${name} inside = 1; }`,
+        `Mark.inside: ${name} ${NOT_FOR_PROTOCOLS}`,
+      ] as const,
+  ),
+  [
+    "a list of internal messages",
+    MARK,
+    "message Mark { repeated sanguine.core.Inside all = 1 [(sanguine.limits.field) = {max_count: 1}]; }",
+    `Mark.all: sanguine.core.Inside ${NOT_FOR_PROTOCOLS}`,
+  ],
+  [
+    "a choice of an internal message",
+    MARK,
+    "message Mark { oneof kind { sanguine.core.Inside one = 1; } }",
+    `Mark.one: sanguine.core.Inside ${NOT_FOR_PROTOCOLS}`,
+  ],
+  [
+    "bytes that hold an internal message",
+    MARK,
+    'message Mark { bytes one = 1 [(sanguine.limits.field) = {max_bytes: 9000, encodes: "sanguine.core.Input"}]; }',
+    `Mark.one: sanguine.core.Input ${NOT_FOR_PROTOCOLS}`,
+  ],
+  [
+    "an internal message without its package",
+    MARK,
+    "message Mark { Inside inside = 1; }",
+    "Mark.inside: the type Inside is not supported",
+  ],
+  [
+    "an import of the internal file",
+    'import "limits.proto";',
+    'import "limits.proto"; import "internal/core.proto";',
+    `${V1}: must import limits.proto and nothing else`,
+  ],
+];
+
+for (const [what, from, to, why] of references) {
+  test.concurrent(`a protocol with ${what} is refused`, SLOW, async () => {
+    await withCore(async (at) => {
+      await at.must(at.tool("generate"));
+      await at.edit(V1, from, to);
+
+      for (const command of ["generate", "check"]) {
+        const { code, failed } = await at.tool(command);
+        assert.equal(code, 1);
+        assert.ok(failed.includes(why), failed);
+      }
+    });
+  });
+}
+
+const DESCRIPTOR = 'import "google/protobuf/descriptor.proto";';
+const LIMITS_WHY = `${LIMITS}: must import google/protobuf/descriptor.proto and nothing else`;
+
+const problemOf = ({ failed }: Result): string =>
+  /(?:^|: )(?<problem>proto\/.+)$/mu.exec(failed)?.groups?.["problem"] ?? "no problem";
+
+test.concurrent(
+  "the limits cannot bring the internal file into a release",
+  SLOW,
+  async ({ expect }) => {
+    await withCore(async (at) => {
+      await at.must(at.tool("generate"));
+      await at.edit(LIMITS, DESCRIPTOR, `${DESCRIPTOR}\nimport public "internal/core.proto";`);
+
+      expect(problemOf(await at.tool("freeze"))).toBe(LIMITS_WHY);
+      expect(await readdir(join(at.folder, "proto"))).not.toContain("frozen");
+
+      for (const path of ["limits.proto", "v1/sanguine.proto"]) {
+        const source = await readFile(join(at.folder, "proto", path), "utf8");
+        await at.write(`proto/frozen/v1/${path}`, source);
+      }
+
+      await at.release("v1.0.0");
+      await at.edit(CORE, "max_items: 30", "max_items: 31");
+
+      expect(problemOf(await at.tool("generate"))).toBe(LIMITS_WHY);
+      expect(problemOf(await at.tool("check"))).toBe(LIMITS_WHY);
+    });
+  },
+);
+
+for (const line of [
+  'import "internal/core.proto";',
+  'import  weak\n"internal/core.proto" ;',
+  'import "v1/sanguine.proto";',
+  'import "google/protobuf/descriptor.proto";',
+]) {
+  test.concurrent(`limits with one more line are refused: ${line}`, SLOW, async ({ expect }) => {
+    await withCore(async (at) => {
+      await at.edit(LIMITS, DESCRIPTOR, `${DESCRIPTOR}\n${line}`);
+
+      for (const command of ["generate", "check", "freeze"]) {
+        expect(problemOf(await at.tool(command))).toBe(LIMITS_WHY);
+      }
+    });
+  });
+}
+
+test.concurrent("the internal file finds its protocol by its imports", SLOW, async ({ expect }) => {
+  await withCore(async (at) => {
+    await at.write("proto/v2/sanguine.proto", V2);
+    await at.edit(
+      CORE,
+      'import "v1/sanguine.proto";',
+      '// import "v2/sanguine.proto";\nimport  "v1/sanguine.proto" ;',
+    );
+
+    expect(await at.check()).toEqual({ code: 0, said: `${ABOUT}${NO_RELEASE}`, failed: "" });
+  });
+});
+
+const internals: ReadonlyArray<readonly [string, string, string, string]> = [
+  [
+    "another package",
+    "package sanguine.core;",
+    "package sanguine.v1;",
+    `${CORE}: its package must be sanguine.core`,
+  ],
+  [
+    "no protocol",
+    'import "v1/sanguine.proto";',
+    "",
+    `${CORE}: must import one protocol that is there`,
+  ],
+  [
+    "a protocol that is not there",
+    'import "v1/sanguine.proto";',
+    'import "v2/sanguine.proto";',
+    `${CORE}: must import one protocol that is there`,
+  ],
+  [
+    "one more import",
+    'import "limits.proto";',
+    'import "limits.proto"; import "more.proto";',
+    `${CORE}: must import limits.proto, then one protocol and nothing else`,
+  ],
+  [
+    "a name that the protocol has",
+    "enum Way {\n  WAY_",
+    "enum Mark {\n  MARK_",
+    "Mark: is already a name in v1",
+  ],
+  [
+    "another limit for the same encoded message",
+    "max_bytes: 4096",
+    "max_bytes: 4097",
+    "Input.notes: max_bytes must be 4096, as in Note",
+  ],
+];
+
+for (const [what, from, to, why] of internals) {
+  test.concurrent(`an internal file with ${what} is refused`, SLOW, async () => {
+    await withCore(async (at) => {
+      await at.edit(CORE, from, to);
+      const { code, failed } = await at.tool("check");
+      assert.equal(code, 1);
+      assert.ok(failed.includes(why), failed);
+    });
+  });
+}
+
+for (const path of [
+  "proto/v1/node_modules/extra.proto",
+  "proto/internal/node_modules/a/extra.proto",
+  "proto/node_modules/extra.proto",
+]) {
+  test.concurrent(`a protocol cannot hide in ${path}`, SLOW, async ({ expect }) => {
+    await withCore(async (at) => {
+      await at.write(path, NOTE);
+
+      for (const command of ["generate", "check", "freeze"]) {
+        expect(problemOf(await at.tool(command))).toBe(
+          `${path}: a protocol is one file, sanguine.proto in the folder of its version`,
+        );
+      }
+    });
+  });
+}
+
+test.concurrent("installed packages may hold .proto files", SLOW, async ({ expect }) => {
+  await withCore(async (at) => {
+    for (const folder of ["proto", "proto/effect"]) {
+      await at.write(`${folder}/package.json`, "{}");
+      await at.write(`${folder}/node_modules/a/extra.proto`, "/* not ours */");
+    }
+
+    expect(await at.check()).toEqual({ code: 0, said: `${ABOUT}${NO_RELEASE}`, failed: "" });
+  });
+});
+
+const left = (...paths: ReadonlyArray<string>): string =>
+  paths.map((path) => `${path} comes from no protocol that is there. Delete it.\n`).join("");
+
+test.concurrent("a removed file leaves nothing generated behind", SLOW, async ({ expect }) => {
+  await withCore(async (at) => {
+    await at.write("proto/v2/sanguine.proto", V2);
+    expect((await at.check()).failed).toBe("");
+
+    await rm(join(at.folder, "proto/v2"), { recursive: true });
+
+    const { code, failed } = await at.check();
+
+    expect(failed).toBe(
+      left(
+        "blood/schema-check/v2.blood",
+        "blood/schema/v2.blood",
+        "proto/effect/gen/v2.ts",
+        "proto/gen/v2.messages.ts",
+        "proto/gen/v2.schema.json",
+        "proto/gen/v2.ts",
+        "tools/schema/strict/v2.ts",
+      ),
+    );
+    expect(code).toBe(1);
+
+    await rm(join(at.folder, CORE));
+    expect((await at.check()).failed).toContain(
+      left("packages/core/gen/core.ts", "proto/effect/gen/v2.ts"),
+    );
+  });
+});
+
+test.concurrent("no other internal file can be there", SLOW, async () => {
+  await withCore(async (at) => {
+    await at.write("proto/internal/more.proto", CORE_FILE);
+    const { code, failed } = await at.tool("check");
+    assert.equal(code, 1);
+    assert.match(failed, /proto\/internal\/more\.proto: a protocol is one file/u);
   });
 });

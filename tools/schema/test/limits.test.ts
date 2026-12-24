@@ -1,15 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { test } from "vite-plus/test";
-import { readSchema } from "../src/model.ts";
 import { emptySize, largeItems, limited, overLimit, pad } from "./limited.ts";
 import { rootOf } from "./roots.ts";
 import { plainOf, refusalOf } from "./values.ts";
-
-const schema = readSchema(
-  readFileSync(resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"), "utf8"),
-);
+import { schema } from "./schema.ts";
 
 test("every place where a message has its own limit is in this test", () => {
   const places = schema.messages.flatMap(({ name, maxBytes, root }) =>

@@ -1,4 +1,4 @@
-// right: 0
+// right: 2
 namespace example
 
 struct Cursor { at: u64 }
@@ -17,5 +17,5 @@ pub fn case() -> u64 {
     let all: Vec<Cursor> = [Cursor { at: 0 }]
     let c = all[0].clone()
     c.at = 2
-    all[0].at
+    10 * all[0].at + c.at
 }
