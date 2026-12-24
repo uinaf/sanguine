@@ -140,44 +140,36 @@ Put the report into the pull request, and link the file with the readings. The r
 
 ### When a change needs a run
 
-Link a run of `main` against the change before it merges, when it touches one of these:
-
-| Change                                                            | Why the counts are not enough                    |
-| ----------------------------------------------------------------- | ------------------------------------------------ |
-| Code in `blood/core`, `blood/schema` or `blood/wasm`              | The same allocations can take longer             |
-| `packages/`, except tests, and the generated codec in `proto/gen` | Nothing counts the work and memory of JavaScript |
-| The version of Node, Blood or `ws`                                | They run every step                              |
-| Any change that makes a number in `budget.json` larger            | The run says what the extra work costs           |
-
-Docs, tests, tools and the page need none.
+[`AGENTS.md`](../../AGENTS.md#which-change-needs-a-timed-run) has the only list.
 
 ## Time the messages of one edit
 
-Reading and writing the messages of one edit may take 3 µs in WebAssembly ([#23](https://github.com/uinaf/sanguine/issues/23)). This measures it in about 7 minutes. It does not run in `pnpm verify`, because a shared machine has no steady time.
+Reading and writing the messages of one edit has a limit in WebAssembly ([#23](https://github.com/uinaf/sanguine/issues/23)): **3 µs for an edit with up to 6 fields, and 0.2 µs more for each further field.** The rule stands in one place, `limitUs` in [`codec-judge.ts`](time/codec-judge.ts). The check takes about 15 minutes. It does not run in `pnpm verify`, because a shared machine has no steady time.
 
 ```sh
 node lab/bench/time/codec.ts                                              # HEAD
 node lab/bench/time/codec.ts --blocks 32                                  # when it cannot tell
-node lab/bench/time/codec.ts --plant lab/bench/plants/slow-codec.patch    # must say "Over 3 µs"
+node lab/bench/time/codec.ts --plant lab/bench/plants/slow-codec.patch    # must say "Over the limit"
 ```
 
 Run it when a change touches a `.proto` file, the generator in `tools/schema`, `blood/schema`, what `blood/core` reads or writes, or the version of Blood. Put the report into the pull request.
 
 **Only 4 cores of an AMD EPYC 9684X count.** That is the slower kind of the machines that we rent. On any other machine the report gives the times and no answer. An AMD EPYC 9965 takes about a fifth less.
 
-- **What it measures:** one edit that creates, moves, sets, deletes or writes a text of one object, with 400 and with 10,000 objects, alone and in a group of 64. For each edit the core decides and then hears that it is stored. The clock runs only inside the core.
-- **How:** it builds the core twice. In the second one, [`codec-twice.patch`](time/codec-twice.patch) does each reading and writing of a message twice. The difference is the time of the messages. Both must give the same answers.
-- **Blocks:** each of the 16 blocks is a new process, in which two canvases of each core take turns after every 64 edits.
+- **What it measures:** six edits, each with 400 and with 10,000 objects, alone and in a group of 64: a create with 6 and with 16 fields, a move of 2 fields, a set of 1 field, a text of 40 words and a delete. For each edit the core decides and then hears that it is stored. The clock runs only inside the core.
+- **How:** a CPU profile gives the part of the messages in the core's time: every function of the namespace `schema` with all that it calls, and what frees a message. The clock gives the time of the core, on other edits without a profile. The product of both is the time of the messages.
+- **Same code:** a profile needs the names of the functions. The check builds the core once more with names, and stops when anything else differs from the core that we ship.
+- **Blocks:** each of the 16 blocks is a new process with two canvases. A block with a missing reading, a profile with few samples, or one without the functions that read and write ends the check without an answer.
 
-| Answer      | What it needs                                                                  | Exit code |
-| ----------- | ------------------------------------------------------------------------------ | --------- |
-| Under 3 µs  | For every kind of edit, 13 of 16 blocks are within 3 µs in their worst reading | 0         |
-| Over 3 µs   | For one kind of edit, 13 of 16 blocks are over 3 µs in their best reading      | 20        |
-| Cannot tell | Everything else                                                                | 2         |
+| Answer           | What it needs                                                        | Exit code |
+| ---------------- | -------------------------------------------------------------------- | --------- |
+| Within the limit | For every edit, 13 of 16 blocks are within it in their slower canvas | 0         |
+| Over the limit   | For one edit, 13 of 16 blocks are over it in their faster canvas     | 20        |
+| Cannot tell      | Everything else                                                      | 2         |
 
-The worst reading of a block is its slowest doubled canvas less its fastest plain one. So a restless machine gives "Cannot tell" and not a wrong answer.
+Both canvases of a block should take the same time. So a restless machine gives "Cannot tell" and not a wrong answer.
 
-**How far it can be off:** the second call finds everything in the cache, so it can cost less than the first. We compared it with a CPU profile, which sees each call once, for all kinds of edits with 400 objects. For creating an object, the slowest edit, the two differed by 0.14 µs at most. For the other kinds this check gave up to 0.5 µs less than the profile, and they stay under 3 µs with that too. The profile leaves out the time to free a message. So read an answer close to 3 µs with care.
+**How far it can be off:** we changed the core in three ways and compared the change in this check with the change on the clock, for 16 edits each. With a slow codec, with every message read and written twice, and with a faster writer, the two differed by about 0.1 µs or less on average, and by up to 0.6 µs for a single edit. A function of the schema that the compiler moves into the core whole is not seen, so read a sudden gain with care.
 
 ## Use the workloads for something else
 

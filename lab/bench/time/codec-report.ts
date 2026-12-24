@@ -1,5 +1,5 @@
 import type { Kept } from "./attempts.ts";
-import { type Codec, type CodecAnswer, limitUs, machineThatCounts } from "./codec-judge.ts";
+import { type Codec, type CodecAnswer, limitRule, machineThatCounts } from "./codec-judge.ts";
 import { machineKind } from "./report.ts";
 import type { Side } from "./sides.ts";
 
@@ -14,24 +14,24 @@ export type CodecReport = {
   tookMs: number;
 };
 
-const digits = 2;
+const digits = 3;
 const show = (us: number): string => us.toFixed(digits);
 
 const titles: Record<CodecAnswer, string> = {
-  under: `Under ${limitUs} µs`,
-  over: `Over ${limitUs} µs`,
+  under: "Within the limit",
+  over: "Over the limit",
   "cannot tell": "Cannot tell",
 };
 
 const heads = {
-  counts: `| Edit | Middle block | Range | Within at worst | Over at best | Answer |
-| --- | ---: | ---: | ---: | ---: | --- |`,
-  other: `| Edit | Middle block | Range |
-| --- | ---: | ---: |`,
+  counts: `| Edit | Limit | Middle block | Range | Within at worst | Over at best | Answer |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |`,
+  other: `| Edit | Limit | Middle block | Range |
+| --- | ---: | ---: | ---: |`,
 };
 
-const timeOf = ({ name, us, lowest, highest }: Codec): string =>
-  `| ${name} | ${show(us)} µs | ${show(lowest)} to ${show(highest)} µs |`;
+const timeOf = ({ name, limit, us, lowest, highest }: Codec): string =>
+  `| ${name} | ${show(limit)} µs | ${show(us)} µs | ${show(lowest)} to ${show(highest)} µs |`;
 
 const row = (codec: Codec): string =>
   `${timeOf(codec)} ${codec.within} of ${codec.blocks} | ${codec.over} of ${codec.blocks} | ${titles[codec.answer]} |`;
@@ -45,20 +45,21 @@ export function writeCodecReport({
   raw,
   tookMs,
 }: CodecReport): string {
-  const sorted = codecs.toSorted((one, other) => other.us - one.us);
-  const [slowest] = sorted;
+  const sorted = codecs.toSorted((one, other) => one.limit - one.us - (other.limit - other.us));
+  const [closest] = sorted;
 
   const title =
     answer === undefined
       ? `No answer: this machine does not count. Only ${machineThatCounts} do`
       : titles[answer];
 
-  return `**${title}.** The slowest edit is "${slowest?.name}": its messages take ${show(slowest?.us ?? Number.NaN)} µs in WebAssembly.${
+  return `**${title}.** The edit closest to its limit is "${closest?.name}": its messages take ${show(closest?.us ?? Number.NaN)} of ${show(closest?.limit ?? Number.NaN)} µs in WebAssembly.${
     answer === "cannot tell"
-      ? `\n\nRun it with nothing else on the machine, or with \`--blocks ${(slowest?.blocks ?? 0) * 2}\``
+      ? `\n\nRun it with nothing else on the machine, or with \`--blocks ${(closest?.blocks ?? 0) * 2}\``
       : ""
   }
 
+- **Limit:** ${limitRule}. The answer is about the edits in the table only
 - **Core:** ${revision}, Blood ${blood}, core.wasm ${core}${plant === undefined ? "" : `\n- **Planted:** ${plant.name}, SHA-256 ${plant.digest}`}
 - **Bench:** ${bench}
 - **Attempt:** ${number} at this core in this checkout${earlier.length === 0 ? "" : `. Before it: ${earlier.join(", ")}`}

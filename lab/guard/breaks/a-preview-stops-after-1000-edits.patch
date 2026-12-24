@@ -1,7 +1,7 @@
 Break: A preview shows only the first 1,000 open edits
 Promise: same-canvas
 Rule: SPEC 3
-Test: packages/core/test/limits.test.ts > a preview with as many open edits as one input can hold
+Test: packages/core/test/limits.test.ts > a preview with as many open edits of 1 change as one input can hold
 Expected: assertion 1, 49999
 Got: 1000
 

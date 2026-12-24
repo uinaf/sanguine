@@ -1,7 +1,7 @@
 Break: After a client with 1,000 settled numbers, the next one starts at the wrong number
 Promise: no-edit-twice
 Rule: E4, SPEC 8
-Test: packages/core/test/limits.test.ts > a client in front of another one, with as many settled numbers as one page can hold and 1 more
+Test: packages/core/test/limits.test.ts > a client in front of another one, with as many refusals as fit in one page and 1 more
 Expected: assertion 1, counts: "B": 3, }, "ended": true,
 Got: "B": 0, }, "ended": false,
 
