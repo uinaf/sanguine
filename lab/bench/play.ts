@@ -13,6 +13,9 @@ export type Measure<Reading> = (watched: Watched, run: () => Promise<void>) => P
 /** Says what is wrong with the reading of a step. */
 export type CheckReading<Reading> = (reading: Reading, isQuiet: boolean) => Difference | undefined;
 
+/** How long work that a step put off may still happen, on the simulated clock. */
+export const restMs = { counted: 600_000, timed: 30_000 };
+
 export const lastStep = "the server stops at the end";
 
 const describe = (tabs: number, objects: string): string =>
@@ -21,6 +24,7 @@ const describe = (tabs: number, objects: string): string =>
 /** Runs one workload in a new world. The server's end is a step too, because work can wait for it. */
 export async function play<Reading>(
   workload: AnyWorkload,
+  restLimitMs: number,
   measure: Measure<Reading>,
   checkReading: CheckReading<Reading> = () => undefined,
 ): Promise<Played<Reading>> {
@@ -34,7 +38,7 @@ export async function play<Reading>(
   try {
     const steps = await workload.open(world);
 
-    await rest();
+    await rest(restLimitMs);
 
     const { objects } = await state();
 
@@ -71,7 +75,7 @@ export async function play<Reading>(
           after.tabsClockMs - before.tabsClockMs,
           after.serverClockMs - before.serverClockMs,
         ];
-        await rest();
+        await rest(restLimitMs);
       });
 
       if (passesMs > 0 && passed.some((ms) => ms !== passesMs)) {

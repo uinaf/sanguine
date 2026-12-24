@@ -1,0 +1,14 @@
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -326,6 +326,11 @@
+ 
+     connection.client = client;
+     connection.state = "live";
++
++    const end = performance.now() + 20;
++
++    while (performance.now() < end) {}
++
+     send(connection, {
+       case: "welcome",
+       value: {

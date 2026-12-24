@@ -51,3 +51,58 @@ export function newFakeClock(): FakeClock {
     },
   };
 }
+
+/** Ends at its time, or before it when `stopped` does. It leaves nothing on the signal. */
+export const sleepOn = (clock: FakeClock, ms: number, stopped: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    const end = () => {
+      stop();
+      stopped.removeEventListener("abort", end);
+      resolve();
+    };
+
+    const stop = clock.add(ms, end);
+
+    if (stopped.aborted) {
+      end();
+    } else {
+      stopped.addEventListener("abort", end, { once: true });
+    }
+  });
+
+export type Side = {
+  /** How long until its next timer. Nothing when no timer waits. */
+  readonly next: () => Promise<number | undefined>;
+  readonly pass: (ms: number) => Promise<void>;
+};
+
+/**
+ * Moves all sides from one timer to the next until none waits, or until the limit. No side may go
+ * further than the next timer of any of them, because that timer can start or stop work in another.
+ * They move one after the other, so what one starts in another can start up to one step early.
+ */
+export async function runOut(limitMs: number, sides: ReadonlyArray<Side>): Promise<void> {
+  for (let left = limitMs; left > 0;) {
+    const waits: Array<number> = [];
+
+    for (const side of sides) {
+      const next = await side.next();
+
+      if (next !== undefined) {
+        waits.push(next);
+      }
+    }
+
+    if (waits.length === 0) {
+      return;
+    }
+
+    const ms = Math.min(left, ...waits);
+
+    for (const side of sides) {
+      await side.pass(ms);
+    }
+
+    left -= ms;
+  }
+}
