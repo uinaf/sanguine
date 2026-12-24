@@ -468,9 +468,16 @@ const rootOf = ({ name, root, dropsUnknown }: Message): string =>
     : `const ${snake(name).toUpperCase()}_BYTES: u64 = ${root.maxBytes}
 
 pub fn ${name}.encode(message: ${name}) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(${snake(name).toUpperCase()}_BYTES, "${name}")
+    let space = schema.wire.Space.new()
+    message.encode_into(mut space)?
+    space.to_bytes()
+}
+
+/// Leaves the bytes in \`space\`, which the next message can use again.
+pub fn ${name}.encode_into(message: ${name}, mut space: schema.wire.Space) fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.start(mut space, ${snake(name).toUpperCase()}_BYTES, "${name}")
     write_${snake(name)}(message, mut w)?
-    w.finish()
+    (move w).finish(mut space)
 }
 
 pub fn ${name}.decode(data: [u8]) -> ${name} fails { schema.wire.ReadRefused } {

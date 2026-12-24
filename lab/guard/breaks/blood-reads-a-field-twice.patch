@@ -7,7 +7,7 @@ Got: it is read
 
 --- a/blood/schema/wire.blood
 +++ b/blood/schema/wire.blood
-@@ -189,7 +189,6 @@ pub fn Reader.bytes(mut r: Reader, data: [u8], end: u64, min: u64, max: u64) ->
+@@ -190,7 +190,6 @@ pub fn Reader.bytes(mut r: Reader, data: [u8], end: u64, min: u64, max: u64) ->
  
  @inline
  pub fn once(seen: u32, group: u32, bit: u32, start: u64) -> u32 fails { ReadRefused } {

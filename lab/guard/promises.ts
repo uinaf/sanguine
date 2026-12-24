@@ -411,6 +411,7 @@ export const promises: Array<Promised> = [
       "a-large-message-is-read",
       "a-stream-holds-more-than-it-says",
       "a-text-message-stops-the-server",
+      "an-answer-holds-an-older-one",
       "blood-reads-a-field-twice",
       "blood-reads-a-large-message",
     ],

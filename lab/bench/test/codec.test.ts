@@ -93,8 +93,8 @@ test("a machine that does not count gives times and no answer", () => {
 });
 
 const calls = (code: string): Array<string> =>
-  (code.match(/\w+\.has_unknown\(\)|schema\.v1\.\w+\.(?:decode|encode)\(/gu) ?? []).map((call) =>
-    call.replace(/^(?:again|input)\./u, "input."),
+  (code.match(/\w+\.has_unknown\(\)|schema\.v1\.\w+\.(?:decode|encode|encode_into)\(/gu) ?? []).map(
+    (call) => call.replace(/^(?:again|input)\./u, "input."),
   );
 
 test("the second core does each codec call of an edit twice", () => {

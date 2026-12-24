@@ -1,17 +1,18 @@
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -27,6 +27,10 @@ struct Failed { fault: schema.v1.Fault }
+@@ -34,6 +34,11 @@ struct Failed { fault: schema.v1.Fault }
  priv fn done() -> schema.v1.CoreOutputKind { .Done(schema.v1.Done {}) }
  
- priv fn encoded(entry: schema.v1.Entry) -> Vec<u8> {
-+    let again: Vec<u8> = try { schema.v1.Entry.encode(entry)? } catch {
-+        schema.wire.WriteRefused { .. } => []
+ priv fn encoded(entry: schema.v1.Entry, mut space: schema.wire.Space) -> Vec<u8> {
++    try { schema.v1.Entry.encode_into(entry, mut space)? } catch {
++        schema.wire.WriteRefused { .. } => assert false
 +    }
++    let again = space.to_bytes()
 +    assert again.len() > 0
-     try { schema.v1.Entry.encode(entry)? } catch {
-         schema.wire.WriteRefused { .. } => {
-             assert false
-@@ -160,6 +164,10 @@ priv fn Core.read(mut c: Core, move before: Option<core.view.Reading>, asked: sc
+     try { schema.v1.Entry.encode_into(entry, mut space)? } catch {
+         schema.wire.WriteRefused { .. } => assert false
+     }
+@@ -165,6 +170,10 @@ priv fn Core.read(mut c: Core, move before: Option<core.view.Reading>, asked: sc
  
  priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails { Failed } {
      let reading = std.mem.replace(mut c.reading, Option<core.view.Reading>.None)
@@ -22,20 +23,20 @@
      let input = try { schema.v1.CoreInput.decode(data)? } catch {
          schema.wire.ReadRefused { .. } => fail Failed { fault: .Unreadable }
      }
-@@ -187,7 +195,12 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
- /// Takes one encoded `CoreInput` and gives one encoded `CoreOutput`.
- pub fn Core.step(mut c: Core, data: [u8]) -> Vec<u8> {
+@@ -192,7 +201,12 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
+ /// Takes one encoded `CoreInput` and gives the length of the encoded `CoreOutput`.
+ pub fn Core.step(mut c: Core, data: [u8]) -> u64 {
      let kind = try { c.answer(data)? } catch { Failed { fault } => schema.v1.CoreOutputKind.Fault(fault) }
--    try { schema.v1.CoreOutput.encode(schema.v1.CoreOutput { kind: move kind })? } catch {
+-    try { schema.v1.CoreOutput.encode_into(schema.v1.CoreOutput { kind: move kind }, mut c.space)? } catch {
 +    let output = schema.v1.CoreOutput { kind: move kind }
-+    let again: Vec<u8> = try { schema.v1.CoreOutput.encode(output)? } catch {
-+        schema.wire.WriteRefused { .. } => []
++    try { schema.v1.CoreOutput.encode_into(output, mut c.space)? } catch {
++        schema.wire.WriteRefused { .. } => assert false
 +    }
-+    assert again.len() > 0
-+    try { schema.v1.CoreOutput.encode(output)? } catch {
-         schema.wire.WriteRefused { .. } => {
-             assert false
-             []
++    assert c.space.written().len() > 0
++    try { schema.v1.CoreOutput.encode_into(output, mut c.space)? } catch {
+         schema.wire.WriteRefused { .. } => assert false
+     }
+     c.space.written().len()
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
 @@ -43,6 +43,7 @@ priv fn save(base: core.state.State, mut top: core.state.State, asked: schema.v1

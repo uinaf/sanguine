@@ -7,7 +7,7 @@ Got: nothing
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -70,7 +70,7 @@ priv fn Core.close(mut c: Core, head: u64) -> Group fails { Failed } {
+@@ -75,7 +75,7 @@ priv fn Core.close(mut c: Core, head: u64) -> Group fails { Failed } {
  
  priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutputKind fails { Failed } {
      c.no_group()?

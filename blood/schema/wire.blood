@@ -6,6 +6,7 @@ namespace schema.wire
 pub const MAX_NUMBER: u64 = 9_007_199_254_740_991
 const MAX_KEY: u64 = 4_294_967_295
 const FIRST_SIZE: u64 = 256
+const KEPT_SIZE: u64 = 65_536
 
 const VARINT: u32 = 0
 const FIXED64: u32 = 1
@@ -285,6 +286,27 @@ pub struct Items {
     priv name: str
 }
 
+/// Room for one message. Each writer uses it again, so old bytes lie in front of `from`. Only
+/// `written` shows bytes, and it never looks there.
+pub struct Space {
+    priv data: std.bytes.Bytes
+    priv from: u64
+}
+
+pub fn Space.new() -> Space { Space { data: std.bytes.Bytes.new(), from: 0 } }
+
+/// The last message. It is empty after a refusal and after `forget`.
+pub fn Space.written(space: Space) -> [u8] { space.data.view_range(space.from, space.data.len()) }
+
+/// A copy of the last message.
+pub fn Space.to_bytes(space: Space) -> Vec<u8> { copied(space.written()) }
+
+/// Gives the room of a large message back.
+pub fn Space.forget(mut space: Space) {
+    if space.data.len() > KEPT_SIZE { space.data = std.bytes.Bytes.new() }
+    space.from = space.data.len()
+}
+
 /// Writes a message from its end to its start, so that every length is known when it is written.
 /// It checks the budget before the buffer grows.
 pub struct Writer {
@@ -294,10 +316,15 @@ pub struct Writer {
     priv items: Items
 }
 
-pub fn Writer.new(max_bytes: u64, name: str) -> Writer {
+/// Takes the room out of `space`, so a writer that is refused leaves nothing behind.
+pub fn Writer.start(mut space: Space, max_bytes: u64, name: str) -> Writer {
+    space.forget()
+    let Space { data: old, .. } = std.mem.replace(mut space, Space.new())
+    let data = if old.len() == 0 { std.bytes.Bytes.zeroed(FIRST_SIZE) } else { move old }
+    let at = data.len()
     Writer {
-        data: std.bytes.Bytes.zeroed(FIRST_SIZE)
-        at: FIRST_SIZE
+        data: move data
+        at
         budget: Budget { end: max_bytes, reason: .MessageTooLarge, field: name.clone() }
         items: Items { left: MAX_NUMBER, name: name.clone() }
     }
@@ -307,10 +334,10 @@ pub fn Writer.new(max_bytes: u64, name: str) -> Writer {
 @inline
 pub fn Writer.used(w: Writer) -> u64 { w.data.len() - w.at }
 
-pub fn Writer.finish(w: Writer) -> Vec<u8> {
-    let start = w.at
-    let end = w.data.len()
-    copied(w.data.view_range(start, end))
+pub fn Writer.finish(move w: Writer, mut space: Space) {
+    let Writer { data, at, .. } = move w
+    space.data = move data
+    space.from = at
 }
 
 /// Gives the next part a smaller budget. Hand the answer to `widen` afterwards.
@@ -481,7 +508,8 @@ priv fn fill(mut w: Writer, count: u64) fails { WriteRefused } {
 }
 
 test "the buffer of a writer never passes its limit" {
-    let w = Writer.new(1_000, "Test")
+    let space = Space.new()
+    let w = Writer.start(mut space, 1_000, "Test")
     let refused = try { fill(mut w, 4)?; false } catch { WriteRefused { .. } => true }
     assert !refused
     assert w.used() == 812
@@ -493,7 +521,8 @@ test "the buffer of a writer never passes its limit" {
 }
 
 test "a nested message has the smaller of two limits" {
-    let w = Writer.new(1_000, "Test")
+    let space = Space.new()
+    let w = Writer.start(mut space, 1_000, "Test")
     let outer = w.narrow(500, "Test.inner")
     let refused = try { fill(mut w, 3)?; "" } catch { WriteRefused { field, .. } => field.clone() }
     assert refused == "Test.inner"
@@ -503,4 +532,42 @@ test "a nested message has the smaller of two limits" {
     assert after == ""
     let wider = w.narrow(5_000, "Test.inner")
     assert wider is .None
+}
+
+priv fn write_in(mut space: Space, size: u64, byte: u8, max: u64) -> bool {
+    let part = std.bytes.Bytes.zeroed(size)
+    for index in 0..size { part.set(index, byte) }
+    let w = Writer.start(mut space, max, "Test")
+    let done = try { w.bytes(10, part.view_of(), 0, size, "Test.part")?; true } catch { WriteRefused { .. } => false }
+    if done { (move w).finish(mut space) }
+    done
+}
+
+priv fn holds_only(space: Space, size: u64, byte: u8) -> bool {
+    let written = space.written()
+    if written.len() != size + 2 { return false }
+    for index in 2..written.len() { if written[index] != byte { return false } }
+    true
+}
+
+test "a message never shows a part of the one before it" {
+    let space = Space.new()
+    assert write_in(mut space, 120, 1, 1_000)
+    assert holds_only(space, 120, 1)
+    assert write_in(mut space, 3, 2, 1_000)
+    assert holds_only(space, 3, 2)
+    assert !write_in(mut space, 100, 3, 50)
+    assert space.written().len() == 0
+    assert write_in(mut space, 5, 4, 1_000)
+    assert holds_only(space, 5, 4)
+    space.forget()
+    assert space.written().len() == 0
+}
+
+test "the room of a large message is given back" {
+    let space = Space.new()
+    assert write_in(mut space, KEPT_SIZE, 1, 1_000_000)
+    assert space.written().len() > KEPT_SIZE
+    space.forget()
+    assert space.data.len() == 0
 }
