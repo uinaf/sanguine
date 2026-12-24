@@ -1,7 +1,10 @@
 import { type Change, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
+import { patience as clientPatience } from "../../../packages/client/src/budget.ts";
+import { patience as roomPatience } from "../../../packages/room/src/budget.ts";
 import { countAll } from "../counts.ts";
+import { restMs } from "../play.ts";
 import type { Tab } from "../tabs.ts";
 import { define, pack } from "../workloads.ts";
 import type { World } from "../world.ts";
@@ -239,4 +242,15 @@ test("a quiet step without any time has no numbers", { timeout: 60_000 }, async 
     where: "quiet, wait",
     difference: { expected: "a quiet step names the time that passes in it", got: "0 ms" },
   });
+});
+
+test("a timed step waits 2 seconds longer than the longest wait of the client and the room", () => {
+  const waits = [
+    clientPatience.answerMs,
+    clientPatience.longestPauseMs,
+    roomPatience.answerMs,
+    roomPatience.longestBetweenMs,
+  ];
+
+  expect(restMs.timed).toBe(Math.max(...waits) + 2000);
 });

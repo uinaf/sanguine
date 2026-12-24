@@ -139,6 +139,7 @@ Put the report into the pull request, and link the file with the readings. The r
 ### What it does not see
 
 - A slowdown below the margin. The report shows it under "Change", but nothing fails.
+- A small slowdown of a short step. That is the price of playing the real page: it looks for closed tabs every second, and this adds about 9 ms to each step. A new person who opens 200 objects takes about 23 ms instead of 13, so the check notices about 6 ms more instead of 3.
 - What stays of a page that left, because every tab stays open. [A test of the room](../../packages/room/test/memory.test.ts) counts its objects. A map that grows by a text or a number for each page stays unseen, here and there.
 - A leak below 1% of the kept memory, about 330 KiB in the server. Kept memory is what is left after a forced garbage collection.
 - The page, a real network and a slow disk. Simulated time does not count, so a longer pause is not a slowdown.
