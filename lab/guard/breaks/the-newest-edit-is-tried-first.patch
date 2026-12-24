@@ -3,7 +3,7 @@ Promise: every-edit-ends
 Rule: E3
 Script: lab/sim/main.ts --promise every-edit-ends --replay sim1_dc5NDoIwEIbhq5Bv3QVUF9KrGBdjO4kYoKYzwIJwd8OfMUZ2zWSedzpCmANcYeCpbuA0dWygdBc4ayCcek6yLNQk-nnMI5vnuYEovwTuOiJEODxjl1qqYUAKV5blHlnoIw5wEI2Jg8molYFTVpMyDLRqeM5OZktxqHTrFMsppftSqdYfk1c4-MSr95TCIT__cHvA7X9-2bld-WnnTey_8W16Aw
 Expected: a refusal is true
-Got: later
+Got: refused a good edit: Bo is told "objectMissing" for edit 3 of Bo, and an edit that came to this server earlier was not tried first
 
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 index e5bd2c3..c63542f 100644

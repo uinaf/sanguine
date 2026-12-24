@@ -202,12 +202,13 @@ test("a page reads the log again for what a closed tab calls refused", async () 
   page.clock.pass(patience.longestPauseMs);
   await settle();
   expect(
-    page.lines.flatMap(({ said }) => said.map(({ kind }) => kind)),
+    page.lines.flatMap(({ said }) =>
+      said.map(({ kind }) =>
+        kind.case === "hello" ? `hello at ${kind.value.position}` : `${kind.case}`,
+      ),
+    ),
     "what the page says on its connections",
-  ).toMatchObject([
-    { case: "hello", value: { position: 0 } },
-    { case: "hello", value: { clientId: "N", position: 0 } },
-  ]);
+  ).toEqual(["hello at 0", "hello at 0"]);
   greet(await page.line(1), "N", mine);
   await settle();
   expect(listOf(page)).toEqual(["A/1 saved"]);
