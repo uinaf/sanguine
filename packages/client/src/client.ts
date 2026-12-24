@@ -726,9 +726,11 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
         .map(({ edit, how }): Item => ({ key: keyOf(edit), changes: edit.changes, ...how }))
         .filter(({ key }) => !hidden.has(key)),
       ...notKept.filter(({ key }) => keeping.every(({ replaces }) => replaces !== key)),
-      ...visible.saved.map(({ edit, position }): Item => {
-        return { key: keyOf(edit), changes: edit.changes, state: "saved", position };
-      }),
+      ...visible.saved
+        .map(({ edit, position }): Item => {
+          return { key: keyOf(edit), changes: edit.changes, state: "saved", position };
+        })
+        .filter(({ key }) => !hidden.has(key)),
       ...visible.edits.map(itemOf),
       ...keeping,
     ];

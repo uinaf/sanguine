@@ -183,6 +183,8 @@ export function watchOwners(
       !answered.has(edit.digest) &&
       placeOf(edit) === undefined &&
       !isReused(server, edit) &&
+      !trapped.has(`${server} ${edit.digest}`) &&
+      (edit.number ?? 0) >= (floors.get(edit.client) ?? 1) &&
       (last === undefined ||
         !isFailed(last) ||
         (last.isTooLarge && last.batch.entries.length > 1)) &&

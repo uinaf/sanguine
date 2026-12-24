@@ -426,6 +426,37 @@ test("an entry outranks a refusal that the device remembers, but only for the sa
   ]);
 });
 
+test("an edit that is sent again and not kept hides the first one, also when that is saved", async () => {
+  const changes = [set("card", "x", 9)];
+  const mine = entry("A1/x", "ann", [fieldSet("card", "x", 9, 0, "ann")]);
+
+  const { client, device, line } = await newTab(
+    newDevice({
+      ...{ clientId: "A", historyId: "history", nextNumber: 2, edits: [] },
+      unseen: [
+        {
+          how: { state: "refused", reason: RefusalReason.unavailable },
+          edit: { clientId: "A", number: 1, digest: mine.digest, changes },
+        },
+      ],
+    }),
+  );
+
+  const server = await line(0);
+
+  server.tell(welcome(1));
+  server.tell(entries(0, card));
+  await settle();
+  device.isFull = true;
+  await expect(client.change(changes, "A/1")).rejects.toThrow("the device did not keep");
+  device.isFull = false;
+  server.tell(entries(1, bytesOf(mine)));
+  await settle();
+  expect(client.picture().list).toMatchObject([{ key: "A/1", reason: "not kept" }]);
+  await client.change(changes, "A/1");
+  expect(client.picture().list).toMatchObject([{ key: "A/3", state: "waiting" }]);
+});
+
 test("a server that stops before the newest entry is left, but not while entries arrive", async () => {
   const { client, clock, line, shows } = await newTab();
   const silent = await line(0);
