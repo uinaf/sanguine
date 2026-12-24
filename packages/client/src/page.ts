@@ -51,9 +51,9 @@ export async function openPage(
   tab: Tab & { closedTabs: ClosedTabs },
   onChange: () => void,
 ): Promise<Page> {
-  const { closedTabs, clock, report } = withOwnSignals(tab);
+  const { closedTabs, report } = tab;
   const own = await openClient(tab, onChange);
-  const stopped = new AbortController();
+  const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
   const untouched: Array<ClosedTab> = [];
   let helpers: ReadonlyArray<Helper> = [];
   let saved: ReadonlyArray<Item> = [];

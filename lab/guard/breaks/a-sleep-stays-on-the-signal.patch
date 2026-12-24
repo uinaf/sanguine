@@ -7,12 +7,12 @@ Got: 4
 
 --- a/packages/client/src/clock.ts
 +++ b/packages/client/src/clock.ts
-@@ -21,7 +21,7 @@
-       stopped.addEventListener("abort", stop, { once: true });
+@@ -19,7 +19,7 @@
+     stopped.addEventListener("abort", stop, { once: true });
  
-       try {
--        await tab.clock.sleep(ms, over.signal);
-+        await tab.clock.sleep(ms, stopped);
-       } finally {
-         stopped.removeEventListener("abort", stop);
-       }
+     try {
+-      await clock.sleep(ms, over.signal);
++      await clock.sleep(ms, stopped);
+     } finally {
+       stopped.removeEventListener("abort", stop);
+     }
