@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { networkInterfaces } from "node:os";
+import { dirname } from "node:path";
 import { once } from "node:events";
 import { request } from "node:http";
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +12,9 @@ import { WebSocket } from "ws";
 
 import { known } from "../../sim/src/fixed.ts";
 import { inWords, toToken } from "../../sim/src/story.ts";
+import { thisCheckout } from "../../../tools/checkout.ts";
+import { commands } from "../src/commands.ts";
+import { openPanel } from "../src/panel.ts";
 import { Sight } from "../src/schemas.ts";
 import { eventually, type Scene, withPanel } from "./scene.ts";
 
@@ -190,8 +194,8 @@ const [anyStory, otherStory] = known;
 
 test("the page recovers when the panel answers again", { timeout: limitMs }, () =>
   withPanel(async (scene) => {
-    if (anyStory === undefined) {
-      throw new Error("the simulator lists no story");
+    if (anyStory === undefined || otherStory === undefined) {
+      throw new Error("the simulator lists too few stories");
     }
 
     const { page } = scene;
@@ -224,6 +228,30 @@ test("the page recovers when the panel answers again", { timeout: limitMs }, () 
     await page.waitForResponse("**/panel/sight");
     await shows(scene, { "Connected tabs": "99" });
     expect(asked, "requests for a replay that a new panel does not have").toBe(0);
+    await page.unroute("**/panel/film");
+    await page.unroute("**/panel/sight");
+
+    const { panel, port, file, types } = scene;
+    const token = page.getByLabel("Token from the simulator");
+
+    expect(await token.inputValue()).toBe(toToken(anyStory.story));
+    await panel.close();
+
+    const next = await openPanel({
+      ...{ checkout: thisCheckout().id, port, commands },
+      storage: dirname(file),
+    });
+
+    try {
+      await types("replay", toToken(otherStory.story));
+      await eventually(async () => {
+        expect(await token.inputValue(), "the session that the page shows").toBe(
+          toToken(otherStory.story),
+        );
+      });
+    } finally {
+      await next.close();
+    }
   }),
 );
 

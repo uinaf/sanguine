@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, request, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
 import { once } from "node:events";
@@ -37,7 +38,6 @@ export async function openPanel(options: PanelOptions): Promise<Panel> {
   const lab: Lab = { server, wire: openWire(server.port, witness.listen) };
   const hosts = new Set([`${host}:${port}`, `localhost:${port}`]);
   let film: { id: string; film: Film } | undefined;
-  let films = 0;
   let last: Promise<unknown> = Promise.resolve();
 
   function inTurn<T>(act: () => Promise<T> | T): Promise<T> {
@@ -115,7 +115,7 @@ export async function openPanel(options: PanelOptions): Promise<Panel> {
     } else if (url === "/panel/replay" && method === "POST") {
       const next = await shoot((await text(asked)).trim());
 
-      film = { id: String((films += 1)), film: next };
+      film = { id: randomUUID(), film: next };
       reply(200, { verdict: next.verdict, frames: next.frames.length, digest: next.digest });
     } else if (url.startsWith("/panel")) {
       const command = commands.find(({ name }) => url === `/panel/do/${name}`);
