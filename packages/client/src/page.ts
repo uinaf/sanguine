@@ -8,8 +8,8 @@ import {
   type Picture,
   type Tab,
 } from "./client.ts";
-
 import { lookMs } from "./budget.ts";
+import { withOwnSignals } from "./clock.ts";
 
 /** A tab that is gone, and the record that it left. Only the page with its lock has this. */
 export type ClosedTab = { name: string; device: Device };
@@ -51,7 +51,7 @@ export async function openPage(
   tab: Tab & { closedTabs: ClosedTabs },
   onChange: () => void,
 ): Promise<Page> {
-  const { closedTabs, clock, report } = tab;
+  const { closedTabs, clock, report } = withOwnSignals(tab);
   const own = await openClient(tab, onChange);
   const stopped = new AbortController();
   const untouched: Array<ClosedTab> = [];
