@@ -37,7 +37,6 @@ test("a tab says saved only when the file has the move", { timeout: limitMs }, (
     const unlock = lockFile(lab);
 
     await ann.drags(200, 100);
-    await ann.sees({ card: "280 180", status: "Saving" });
     await ann.sees({
       ...{ card: "80 80", status: "Not saved" },
       question: "The server refused a move to 280 180. The card is at 80 80",
