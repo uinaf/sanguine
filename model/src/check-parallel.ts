@@ -24,7 +24,10 @@ export type Reply =
 
 const file = join(import.meta.dirname, "check-worker.ts");
 
-/** Gives what `check` gives. The first failure is the first one of the plan, not the fastest. */
+/**
+ * Gives what `check` gives. The first failure is the first one of the plan, not the fastest. Nothing
+ * waits for the sequences behind it, because one can take minutes to get shorter.
+ */
 export const checkParallel = async (
   core: string,
   wrong: string | undefined,
@@ -34,11 +37,28 @@ export const checkParallel = async (
   const sources = sourcesOf(plan);
   const job: Job = { core, wrong, steps: plan.steps };
   const replies: Array<Reply> = [];
+  const decided = Promise.withResolvers<void>();
   let next = 0;
   let end = sources.length;
+  let ready = 0;
 
-  const work = async (): Promise<void> => {
-    const worker = new Worker(file, { workerData: job });
+  const take = (reply: Reply, at: number): void => {
+    replies[at] = reply;
+
+    if (reply.broken !== null || reply.found) {
+      end = Math.min(end, at);
+    }
+
+    while (replies[ready]) {
+      ready += 1;
+    }
+
+    if (ready > end || ready === sources.length) {
+      decided.resolve();
+    }
+  };
+
+  const work = async (worker: Worker): Promise<void> => {
     const ended = once(worker, "exit");
 
     while (next < end) {
@@ -47,19 +67,20 @@ export const checkParallel = async (
       next += 1;
 
       if (source) {
-        const reply = await ask(worker, ended, source);
-        replies[at] = reply;
-
-        if (reply.broken !== null || reply.found) {
-          end = Math.min(end, at);
-        }
+        take(await ask(worker, ended, source), at);
       }
     }
-
-    await worker.terminate();
   };
 
-  await Promise.all(Array.from({ length: Math.min(jobs, sources.length) }, work));
+  const workers = Array.from(
+    { length: Math.min(jobs, sources.length) },
+    () => new Worker(file, { workerData: job }),
+  );
+
+  const working = Promise.all(workers.map(work));
+  await decided.promise;
+  await Promise.all(workers.map((worker) => worker.terminate()));
+  await working;
 
   return resultOf(replies);
 };
