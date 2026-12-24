@@ -32,7 +32,11 @@ const usage = `use: node lab/bench/time/codec.ts [REVISION] [--plant PATCH] [--b
 const Round = object({ us: record(string(), number()), said: string() });
 const twice = join(import.meta.dirname, "codec-twice.patch");
 
-async function measure(old: Side, now: Side, blocks: number): Promise<Map<string, CodecBlock[]>> {
+async function measure(
+  old: Side,
+  now: Side,
+  blocks: number,
+): Promise<Map<string, Array<CodecBlock>>> {
   const measured = new Map<string, Array<CodecBlock>>();
   let expected: string | undefined;
 
@@ -53,6 +57,7 @@ async function measure(old: Side, now: Side, blocks: number): Promise<Map<string
 
     for (const name of Object.keys(once[0])) {
       const read = (us: Record<string, number>) => us[name] ?? Number.NaN;
+
       const block: CodecBlock = {
         old: [read(once[0]), read(once[1])],
         new: [read(again[0]), read(again[1])],

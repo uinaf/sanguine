@@ -10,6 +10,7 @@ import { type Kind, kinds, newRandom, type Random } from "../workloads.ts";
 
 const measuredEdits = 6400;
 const clients = 8;
+
 const module = await WebAssembly.compile(
   await readFile(join(import.meta.dirname, "../../../blood/dist/core.wasm")),
 );
@@ -33,7 +34,6 @@ const [create, remove] = ["create", "delete"].map((wanted) => {
   return kind;
 });
 
-/** Decides and stores edits in a core, and adds up the time inside it. */
 class Canvas {
   readonly #core: Core;
   readonly #random: Random;
@@ -141,7 +141,6 @@ async function play({ kind, objects, group }: Case): Promise<{ us: number; said:
   return { us: us / measuredEdits, said: canvas.said() };
 }
 
-/** The first run of each case warms the compiler up and does not count. */
 await runMain(async () => {
   const said = createHash("sha256");
   const us: Record<string, number> = {};

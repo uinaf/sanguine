@@ -178,7 +178,6 @@ export async function makeSide(
   return {
     ...{ name, revision, core, blood: version, plant },
     run: runScript,
-    play: async (workload) =>
-      parse(Round, JSON.parse(await runScript("time/round.ts", workload))),
+    play: async (workload) => parse(Round, JSON.parse(await runScript("time/round.ts", workload))),
   };
 }

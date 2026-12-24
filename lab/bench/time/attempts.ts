@@ -31,11 +31,8 @@ export const Attempt = object({
   machine: string(),
   started: string(),
   blocks: number(),
-  ended: optional(
-    picklist(["worse", "not worse", "cannot tell", "wrong canvas", "under", "over"]),
-  ),
+  ended: optional(picklist(["worse", "not worse", "cannot tell", "wrong canvas", "under", "over"])),
   readings: record(string(), array(object({ old: Pair, new: Pair }))),
-  /** Microseconds for one edit of each kind. Only the check of the codec has them. */
   codec: optional(record(string(), array(object({ old: Two, new: Two })))),
 });
 
