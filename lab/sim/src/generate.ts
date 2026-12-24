@@ -1,0 +1,307 @@
+import { newRandom, type Random } from "./random.ts";
+import {
+  cuts,
+  decisions,
+  effects,
+  moments,
+  pageMoments,
+  type Step,
+  type Story,
+  strikesAt,
+  tampers,
+  troubles,
+} from "./story.ts";
+
+const isBuilt = { openWhenFull: false, seenInClosedTab: false, droppedWhenFull: false };
+
+type Fault = Exclude<Step["do"], "edit" | "old copy" | "decide">;
+
+const faults: readonly [Fault, ...Array<Fault>] = [
+  "cut",
+  "cut",
+  "cut",
+  "message",
+  "slow",
+  "kill",
+  "kill",
+  "kill",
+  "journal",
+  "journal",
+  "journal",
+  "journal",
+  "route",
+  "route",
+  "visit",
+  "trap",
+  "close",
+  "close",
+  "silence",
+  "silence",
+  "full",
+  "device",
+  "page core",
+  "moment",
+  "moment",
+  "moment",
+];
+
+const whileStartingOver = [
+  "during a write while it starts over",
+  "after a write while it starts over",
+  "at a new core",
+] as const;
+
+const changing = ["adds an edit", "marks an edit", "removes an edit"] as const;
+
+type Moment = Extract<Step, { do: "moment" }>;
+
+function newMoment(
+  { between, pick }: Random,
+  at: number,
+  tab: number,
+  when: Moment["when"],
+): Moment {
+  const [change, ...others] = changing;
+
+  const that =
+    when === "at a new core"
+      ? undefined
+      : when.endsWith("while it starts over")
+        ? pick(undefined, change, ...others)
+        : pick(undefined, "removes an edit", ...effects);
+
+  return {
+    ...{ do: "moment", at, tab, when, how: pick(...strikesAt[when]), that },
+    ...{ skip: pick(0, 0, 0, 1, 2), lasts: between(0, 2000) },
+  };
+}
+
+function newStartOver(random: Random, at: number, tab: number): Array<Step> {
+  const { between, chance, pick } = random;
+
+  const causes: readonly [Step, ...Array<Step>] = [
+    { do: "full", at, tab, times: 1, stays: false },
+    { do: "page core", at, tab },
+    { do: "message", at, tab, way: "down", how: pick(...tampers) },
+    newMoment(random, at, tab, "after a write"),
+  ];
+
+  const device: Step = { do: "device", at, tab, ms: between(100, 1500), lasts: 5000 };
+
+  return [
+    pick(...causes),
+    ...Array.from({ length: between(1, 2) }, () =>
+      newMoment(random, at, tab, pick(...whileStartingOver)),
+    ),
+    ...(chance(40) ? [device] : []),
+  ];
+}
+
+function newFault(random: Random, at: number, tabs: number, servers: number): Step {
+  const { between, chance, pick } = random;
+  const tab = between(1, tabs);
+  const server = between(1, servers);
+
+  switch (pick(...faults)) {
+    case "cut":
+      return { do: "cut", at, tab, how: pick(...cuts) };
+    case "message":
+      return { do: "message", at, tab, way: pick("up", "down"), how: pick(...tampers) };
+    case "slow":
+      return { do: "slow", at, tab, ms: between(500, 6000), lasts: between(2000, 15_000) };
+    case "kill":
+      return {
+        ...{ do: "kill", at, server, when: pick(...moments) },
+        ...{ down: between(0, 4000), vanishes: chance(30), gently: chance(35) },
+      };
+    case "journal":
+      return { do: "journal", at, server, how: pick(...troubles), times: pick(1, 1, 2, 5, 6) };
+    case "route":
+      return { do: "route", at, tab, server };
+    case "visit":
+      return { do: "visit", at, server };
+    case "trap":
+      return { do: "trap", at, server, how: pick("any", "group") };
+    case "close":
+      return {
+        do: "close",
+        at,
+        tab,
+        lasts: between(0, 5000),
+        crashes: chance(70),
+        forGood: chance(40),
+      };
+    case "silence":
+      return { do: "silence", at, tab };
+    case "page core":
+      return { do: "page core", at, tab };
+    case "device":
+      return { do: "device", at, tab, ms: between(100, 1500), lasts: between(500, 5000) };
+    case "moment":
+      return newMoment(random, at, tab, pick(...pageMoments));
+    case "full":
+      return { do: "full", at, tab, times: pick(1, 2), stays: chance(30) };
+  }
+}
+
+const newDecision = ({ between, pick }: Random, at: number, tab: number): Step => ({
+  ...{ do: "decide", at, tab, how: pick(...decisions), item: between(0, 3), id: 0 },
+});
+
+/** The same seed always gives the same story. */
+export function newStory(seed: number, servers: number): Story {
+  const random = newRandom(seed);
+  const { between, chance, pick } = random;
+  const lengthMs = pick(3000, 10_000, 30_000);
+  const steps: Array<Step> = [];
+  const edits: Array<Extract<Step, { do: "edit" }>> = [];
+  const editCount = between(3, 24);
+  const tabs = between(1, 4);
+
+  for (let id = 1; id <= editCount; id += 1) {
+    edits.push({
+      ...{ do: "edit", at: between(200, lengthMs), tab: between(1, tabs), id },
+      act:
+        id <= 2
+          ? "create"
+          : pick(
+              ...(["create", "create", "move", "move", "move", "move", "move", "move"] as const),
+              ...([
+                "delete",
+                "create and delete",
+                "nothing",
+                "set a field twice",
+                chance(20) ? "trap" : "move",
+              ] as const),
+            ),
+      card: id <= 2 ? id : between(1, 5),
+    });
+  }
+
+  const moveOne = (where: { readonly at: number; readonly tab?: number }): void => {
+    const index = between(0, editCount - 1);
+    const edit = edits[index];
+
+    if (edit !== undefined) {
+      edits[index] = { ...edit, ...where };
+    }
+  };
+
+  for (let count = between(0, 9); count > 0; count -= 1) {
+    steps.push(newFault(random, between(0, lengthMs), tabs, servers));
+  }
+
+  for (let count = pick(0, 0, 1, 2); count > 0; count -= 1) {
+    const at = between(0, lengthMs);
+    const tab = between(1, tabs);
+
+    for (const later of [0, between(50, 1000), between(500, 3000)]) {
+      moveOne({ at: at + later, tab });
+    }
+
+    steps.push(...newStartOver(random, at, tab));
+  }
+
+  if (chance(20)) {
+    const at = between(0, lengthMs);
+
+    for (const later of [0, 20, 25, 30]) {
+      moveOne({ at: at + later });
+    }
+
+    steps.push({
+      ...{ do: "journal", at: at + 20, server: between(1, servers), times: pick(5, 6) },
+      how: pick("group too large", "unavailable"),
+    });
+  }
+
+  if (chance(10)) {
+    const tab = between(1, tabs);
+    const at = between(0, lengthMs);
+    const lasts = between(100, 8000);
+
+    steps.push(
+      { do: "old copy", at, tab, lasts },
+      newDecision(random, at + lasts + between(500, 6000), tab),
+    );
+  }
+
+  if (chance(35)) {
+    const tab = between(1, tabs);
+    const at = between(200, lengthMs);
+    const lasts = between(0, 2000);
+
+    for (const later of [30, 60, 90]) {
+      moveOne({ at: at + later, tab });
+    }
+
+    moveOne({ at: at + between(200, 4000), tab: between(1, tabs) });
+
+    const isCut = chance(50);
+    const away: Step = { do: "cut", at: at + between(0, 80), tab, how: pick(...cuts) };
+    const slow: Step = { do: "slow", at, tab, ms: between(200, 3000), lasts: 1000 };
+
+    steps.push(isCut ? away : slow, {
+      ...{ do: "close", at: at + between(90, 400), tab, lasts },
+      ...{ crashes: chance(70), forGood: true },
+    });
+
+    for (let count = between(1, 4); count > 0; count -= 1) {
+      steps.push(newDecision(random, at + lasts + between(500, 9000), tab));
+    }
+  }
+
+  for (let count = pick(0, 0, 1, 2, 4); count > 0; count -= 1) {
+    steps.push(newDecision(random, between(500, lengthMs + 3000), between(1, tabs)));
+  }
+
+  const lasts = Math.max(lengthMs, ...steps.map(({ at }) => at)) + between(1, 3000);
+
+  const closing = new Set(
+    steps.flatMap((step) => (step.do === "close" && step.forGood ? [step.tab] : [])),
+  );
+
+  const full = new Set(
+    steps.flatMap((step) =>
+      step.do === "full" || (step.do === "moment" && step.how === "device full") ? [step.tab] : [],
+    ),
+  );
+
+  const canHaveOpenEdits = ({ at, tab }: { at: number; tab: number }) =>
+    [...edits, ...steps].some(
+      (step) =>
+        (step.do === "old copy" && step.tab === tab) ||
+        (step.do === "edit" && step.tab === tab && step.at <= at),
+    );
+
+  const isAfterSend = ({ at, tab }: { at: number; tab: number }) =>
+    steps.some(
+      (step) => step.do === "decide" && step.how === "send" && step.tab === tab && step.at <= at,
+    );
+
+  const decided = steps.map((step, index): Step => {
+    if (step.do === "full") {
+      return { ...step, stays: step.stays && (isBuilt.openWhenFull || !canHaveOpenEdits(step)) };
+    }
+
+    if (step.do !== "decide") {
+      return step;
+    }
+
+    const canSee = isBuilt.seenInClosedTab || !closing.has(step.tab);
+
+    const how = step.how === "see" && !canSee ? "drop" : step.how;
+    const canDrop = isBuilt.droppedWhenFull || !full.has(step.tab) || !isAfterSend(step);
+
+    return {
+      ...{ ...step, id: editCount + 1 + index },
+      how: how === "drop" && !canDrop ? "send" : how,
+    };
+  });
+
+  return {
+    ...{ seed, calm: false, tabs, servers, last: between(1, servers) },
+    lasts,
+    steps: [...edits, ...decided].toSorted((one, other) => one.at - other.at),
+  };
+}

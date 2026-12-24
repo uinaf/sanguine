@@ -337,6 +337,40 @@ importers:
         specifier: 'catalog:'
         version: 1.11.1(@types/node@26.6.12)(@vitest/ui@5.1.2)(playwright@1.66.1)(typescript@7.1.2)
 
+  lab/sim:
+    dependencies:
+      '@sanguine.build/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@sanguine.build/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@sanguine.build/journal':
+        specifier: workspace:*
+        version: link:../../packages/journal
+      '@sanguine.build/proto':
+        specifier: workspace:*
+        version: link:../../proto
+      '@sanguine.build/room':
+        specifier: workspace:*
+        version: link:../../packages/room
+      fake-indexeddb:
+        specifier: 6.2.9
+        version: 6.2.9
+      valibot:
+        specifier: 'catalog:'
+        version: 1.6.0(typescript@7.1.2)
+      ws:
+        specifier: 8.23.4
+        version: 8.23.4
+    devDependencies:
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.11.1(@types/node@26.6.12)(@vitest/ui@5.1.2)(playwright@1.66.1)(typescript@7.1.2)
+
   model:
     dependencies:
       '@sanguine.build/proto':
@@ -1247,6 +1281,10 @@ packages:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
 
+  fake-indexeddb@6.2.9:
+    resolution: {integrity: sha512-riYRHgdGy2MzV5yqahreP5RmPUFNSQqQvJo1NfJri+p3OjBE9x1wF4xx1Ibvr47AZEjHOsBUVSLl5ihaGkmEWg==}
+    engines: {node: '>=18'}
+
   fast-deep-equal@3.1.3:
     resolution: {integrity: sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==}
 
@@ -2079,6 +2117,8 @@ snapshots:
       '@types/estree': 1.0.11
 
   expect-type@1.4.0: {}
+
+  fake-indexeddb@6.2.9: {}
 
   fast-deep-equal@3.1.3: {}
 

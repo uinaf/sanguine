@@ -1,0 +1,23 @@
+Break: A page that comes back names its first edit as open, and the server never forgets
+Promise: every-edit-ends
+Rule: E4
+Script: lab/sim/main.ts --promise every-edit-ends --replay sim1_VY2xDsIwDET_5WYPaUb_CmJwE0tUChTFLgxV_h0lLUhsp7v3dDtMNYMnQpJyB3vdlOAyGzgSTOtLqw2giPkv9CqGEAjm-jTwZUdewdC8OAjS0bG7zMNajhtJDkaqKq7or7X3jU49bV87_tm39d3XovJAu7YP
+Expected: a page names the oldest edit that its device may still send
+Got: names an ended edit as open: Ann names 1 as its oldest open edit, and on its device that is 2
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 43b2035..42a6099 100644
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -340,7 +340,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   }
+ 
+   function send(kind: ClientMessageKind): void {
+-    const message = encodeClientMessage({ oldestOpenEdit: oldestOpenEdit(), kind });
++    const message = encodeClientMessage({
++      oldestOpenEdit: kind.case === "hello" ? 1 : oldestOpenEdit(),
++      kind,
++    });
+ 
+     if (!message.ok) {
+       throw new Broken(`the schema refuses a message: ${message.refusal.field}`);
