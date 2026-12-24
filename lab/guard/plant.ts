@@ -54,13 +54,14 @@ async function buildCold(
 
   await remove(root, [...(only.length === 0 ? [output] : old), ...stores]);
 
+  const deadline = performance.now() + limitMs;
   let built: Finished | undefined;
 
   for (const each of tasks) {
     built = await run(
       join(root, "node_modules/.bin/vp"),
       ["run", "--ignore-depends-on", "--no-cache", each],
-      { cwd: root, env, limitMs },
+      { cwd: root, env, limitMs: Math.max(1, deadline - performance.now()) },
     );
 
     if (!built.ok) {

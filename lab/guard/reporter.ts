@@ -1,9 +1,6 @@
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 
 import type { Reporter, SerializedError, TestModule } from "vite-plus/test/node";
-
-const runner = join(import.meta.dirname, "runner.ts");
 
 export default class implements Reporter {
   onTestRunEnd(
@@ -43,7 +40,9 @@ export default class implements Reporter {
                   expected,
                   actual,
                   code,
-                  thrownIn: stacks?.find(({ file: place }) => place !== runner)?.file,
+                  thrownIn: stacks?.find(
+                    ({ file: place }) => !place.endsWith("/lab/guard/runner.ts"),
+                  )?.file,
                 })),
               },
             ];

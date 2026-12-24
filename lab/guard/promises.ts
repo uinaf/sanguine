@@ -349,6 +349,7 @@ export const controls = [
   "another-assertion-of-its-own-expect",
   "another-row",
   "it-also-changes-a-tool",
+  "it-asserts-in-the-sample",
   "it-cannot-be-counted",
   "it-changes-its-own-check",
   "it-changes-its-own-check-with-a-dot",
