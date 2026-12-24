@@ -1,6 +1,16 @@
 import type { Device, Kept } from "@sanguine.build/client";
-import { decodeEdit, encodeEdit } from "@sanguine.build/proto/v1";
-import { array, number, object, parse, picklist, string } from "valibot";
+import { decodeEdit, type Edit, encodeEdit } from "@sanguine.build/proto/v1";
+import {
+  array,
+  type InferOutput,
+  instance,
+  number,
+  object,
+  optional,
+  parse,
+  picklist,
+  string,
+} from "valibot";
 
 const reloadMs = 1000;
 
@@ -8,85 +18,143 @@ const Stored = object({
   clientId: string(),
   historyId: string(),
   nextNumber: number(),
-  edits: array(object({ edit: string(), state: picklist(["open", "sent", "saved"]) })),
+  edits: array(object({ edit: instance(Uint8Array), state: picklist(["open", "sent", "saved"]) })),
+  unresolved: array(instance(Uint8Array)),
 });
 
-const toText = (bytes: Uint8Array): string =>
-  btoa(Array.from(bytes, (byte) => String.fromCodePoint(byte)).join(""));
+type Stored = InferOutput<typeof Stored>;
 
-const toBytes = (text: string): Uint8Array =>
-  Uint8Array.from(atob(text), (letter) => letter.codePointAt(0) ?? 0);
+function toBytes(edit: Edit): Uint8Array<ArrayBuffer> {
+  const encoded = encodeEdit(edit);
 
-function write({ edits, ...rest }: Kept): string {
-  return JSON.stringify({
-    ...rest,
-    edits: edits.map(({ edit, state }) => {
-      const encoded = encodeEdit(edit);
+  if (!encoded.ok) {
+    throw new Error(`an edit cannot be kept: ${encoded.refusal.field}`);
+  }
 
-      if (!encoded.ok) {
-        throw new Error(`an edit cannot be kept: ${encoded.refusal.field}`);
-      }
+  return new Uint8Array(encoded.bytes);
+}
 
-      return { edit: toText(encoded.bytes), state };
-    }),
+function toEdit(bytes: Uint8Array): Edit {
+  const decoded = decodeEdit(bytes);
+
+  if (!decoded.ok) {
+    throw new Error(`a kept edit cannot be read: ${decoded.refusal.reason}`);
+  }
+
+  return decoded.value;
+}
+
+const write = ({ edits, unresolved, ...rest }: Kept): Stored => ({
+  ...rest,
+  edits: edits.map(({ edit, state }) => ({ edit: toBytes(edit), state })),
+  unresolved: unresolved.map(toBytes),
+});
+
+const read = ({ edits, unresolved, ...rest }: Stored): Kept => ({
+  ...rest,
+  edits: edits.map(({ edit, state }) => ({ edit: toEdit(edit), state })),
+  unresolved: unresolved.map(toEdit),
+});
+
+const answerOf = <T>(request: IDBRequest<T>): Promise<T> =>
+  new Promise((resolve, reject) => {
+    request.addEventListener("success", () => {
+      resolve(request.result);
+    });
+    request.addEventListener("error", () => {
+      reject(new Error("the device does not answer", { cause: request.error }));
+    });
   });
+
+function openStore(): Promise<IDBDatabase> {
+  const request = indexedDB.open("sanguine", 1);
+
+  request.addEventListener("upgradeneeded", () => {
+    request.result.createObjectStore("tabs");
+  });
+
+  return answerOf(request);
 }
 
-function read(text: string): Kept {
-  const { edits, ...rest } = parse(Stored, JSON.parse(text));
+const put = (store: IDBDatabase, name: string, record: Stored): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const writing = store.transaction("tabs", "readwrite", { durability: "strict" });
 
-  return {
-    ...rest,
-    edits: edits.map(({ edit, state }) => {
-      const decoded = decodeEdit(toBytes(edit));
+    writing.addEventListener("complete", () => {
+      resolve();
+    });
+    writing.addEventListener("abort", () => {
+      reject(new Error("the device did not keep the record", { cause: writing.error }));
+    });
+    writing.objectStore("tabs").put(record, name);
+  });
 
-      if (!decoded.ok) {
-        throw new Error(`a kept edit cannot be read: ${decoded.refusal.reason}`);
-      }
+const reading = (store: IDBDatabase): IDBObjectStore =>
+  store.transaction("tabs", "readonly").objectStore("tabs");
 
-      return { edit: decoded.value, state };
-    }),
-  };
-}
-
-function holds(name: string): Promise<boolean> {
-  return new Promise((resolve) => {
+const holds = (name: string, how: LockOptions): Promise<boolean> =>
+  new Promise((resolve) => {
     navigator.locks
-      .request(name, { signal: AbortSignal.timeout(reloadMs) }, () => {
-        resolve(true);
+      .request(`sanguine tab ${name}`, how, (lock) => {
+        resolve(lock !== null);
 
-        return new Promise(() => {});
+        return lock === null ? undefined : new Promise(() => {});
       })
       .catch(() => {
         resolve(false);
       });
   });
+
+async function namesOf(store: IDBDatabase): Promise<Array<string>> {
+  const names = parse(array(string()), await answerOf(reading(store).getAllKeys()));
+
+  const tabs = await Promise.all(
+    names.map(async (name) => {
+      const { edits, unresolved } = parse(Stored, await answerOf(reading(store).get(name)));
+
+      return { name, work: edits.length + unresolved.length };
+    }),
+  );
+
+  return tabs.toSorted((one, other) => other.work - one.work).map(({ name }) => name);
+}
+
+async function claimName(store: IDBDatabase): Promise<string> {
+  const last = sessionStorage.getItem("tab");
+
+  if (last !== null && (await holds(last, { signal: AbortSignal.timeout(reloadMs) }))) {
+    return last;
+  }
+
+  for (const name of await namesOf(store)) {
+    if (await holds(name, { ifAvailable: true })) {
+      return name;
+    }
+  }
+
+  const name = crypto.randomUUID();
+
+  await holds(name, {});
+
+  return name;
 }
 
 /**
- * What this tab keeps through a reload. A browser copies it into a duplicated tab, and two tabs
- * never share a client id. So only the tab that holds the lock goes on with it (E1).
+ * What a tab keeps, also after it closes. A new tab goes on as a closed one, with its client id and
+ * its unsent edits. Only the tab that holds the lock may read or write the record (E1).
  */
 export async function openDevice(): Promise<Device> {
-  const known = sessionStorage.getItem("tab");
-  const isMine = known !== null && (await holds(known));
+  const store = await openStore();
+  const name = await claimName(store);
 
-  if (!isMine) {
-    const name = crypto.randomUUID();
-
-    sessionStorage.clear();
-    sessionStorage.setItem("tab", name);
-    await holds(name);
-  }
+  sessionStorage.setItem("tab", name);
 
   return {
     load: async () => {
-      const text = sessionStorage.getItem("kept");
+      const record = parse(optional(Stored), await answerOf(reading(store).get(name)));
 
-      return text === null ? undefined : read(text);
+      return record && read(record);
     },
-    keep: async (kept) => {
-      sessionStorage.setItem("kept", write(kept));
-    },
+    keep: (kept) => put(store, name, write(kept)),
   };
 }

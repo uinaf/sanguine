@@ -140,6 +140,16 @@ test("only the same number and digest get the first answer again", async () => {
   });
 });
 
+test("a digest that differs only in its last byte is another digest", async () => {
+  const core = await newCore();
+  const first = edit("A1/x", "ann", [remove("none")]);
+  const other = { ...first.edit, digest: first.edit.digest.with(31, 0) };
+
+  expect(brief(core, decide(first))).toBe("A1 refused objectMissing");
+  expect(brief(core, decide({ ...first, edit: other }))).toBe("A1 refused numberReused");
+  expect(brief(core, decide(first))).toBe("A1 refused objectMissing");
+});
+
 const wrong = (number: number, oldest?: number) =>
   edit(`A${number}/x`, "ann", [remove("none")], oldest);
 

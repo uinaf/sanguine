@@ -1,6 +1,6 @@
 import { type EditState, openClient, type Picture } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
-import type { CanvasObject, Change } from "@sanguine.build/proto/v1";
+import type { Change, Edit, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { openDevice } from "./device.ts";
@@ -11,26 +11,47 @@ const start = { x: 80 * unit, y: 80 * unit };
 const find = (id: string): HTMLElement =>
   parse(instance(HTMLElement), document.querySelector(`#${id}`));
 
+const button = (id: string): HTMLButtonElement => parse(instance(HTMLButtonElement), find(id));
+
 const card = find("card");
 const status = find("status");
+const createAgain = find("create-again");
+const lost = find("lost");
+const lostText = find("lost-text");
+const moveAgain = button("move-again");
+const forget = button("forget");
 
 type Place = { x: number; y: number };
 
-let dragged: Place | undefined;
-let lastMove: number | undefined;
-let isCreating = false;
+type Try = { state: "keeping" | "failed" | number };
 
-function fieldOf({ fields }: CanvasObject, name: string): number {
+type Drop = Try & { place: Place };
+
+let drag: Place | undefined;
+let drops: Array<Drop> = [];
+let creation: Try | undefined;
+
+function numberIn(fields: ReadonlyArray<Field>, name: string): number | undefined {
   const kind = fields.find((field) => field.name === name)?.value.kind;
 
-  return kind?.case === "whole" ? kind.value : 0;
+  return kind?.case === "whole" ? kind.value : undefined;
 }
 
 const placeOf = ({ objects }: Picture): Place | undefined => {
   const found = objects.find(({ id }) => id === "card");
 
-  return found && { x: fieldOf(found, "x"), y: fieldOf(found, "y") };
+  return found && { x: numberIn(found.fields, "x") ?? 0, y: numberIn(found.fields, "y") ?? 0 };
 };
+
+function placeIn(changes: ReadonlyArray<Change>): Place | undefined {
+  const fields = changes.flatMap(({ kind }) =>
+    kind.case === "setField" ? [kind.value.field] : [],
+  );
+
+  const [x, y] = [numberIn(fields, "x"), numberIn(fields, "y")];
+
+  return x === undefined || y === undefined ? undefined : { x, y };
+}
 
 const set = (name: keyof Place, value: number): Change => ({
   kind: {
@@ -53,19 +74,41 @@ const create: Change = {
   },
 };
 
-const words: Record<EditState, string> = {
+type Word = EditState | "keeping" | "failed" | "moving";
+
+const words: Record<Word, string> = {
+  refused: "Not saved. The server refused it",
+  failed: "Not saved. This device could not keep it",
+  "not sent": "Not saved",
+  unknown: "Nobody knows if this is saved",
+  keeping: "Not saved yet",
   open: "Not saved yet",
   sent: "Saving",
+  moving: "Moving",
   saved: "Saved",
-  refused: "Not saved. The server refused it",
-  unknown: "Nobody knows if this is saved",
-  "not sent": "Not saved",
 };
 
-function describe({ connection }: Picture, state: EditState | undefined): string {
-  const move = state === undefined ? "Nothing to save" : words[state];
+const worstFirst: ReadonlyArray<Word> = [
+  ...(["refused", "failed", "not sent", "unknown"] as const),
+  ...(["keeping", "open", "sent", "moving", "saved"] as const),
+];
 
-  return connection === "live" ? move : `${state === "sent" ? words.open : move}. No connection`;
+const wordOf = ({ state }: Try): Word =>
+  state === "keeping" || state === "failed" ? state : (client.edit(state)?.state ?? "unknown");
+
+const isWaiting = (each: Try): boolean => ["keeping", "open", "sent"].includes(wordOf(each));
+
+function describe({ connection, open }: Picture): string {
+  const now = new Set([...drops.map(wordOf), ...open.map(({ state }) => state)]);
+
+  if (drag !== undefined) {
+    now.add("moving");
+  }
+
+  const worst = worstFirst.find((word) => now.has(word));
+  const text = worst === undefined ? "Nothing to save" : words[worst];
+
+  return connection === "live" ? text : `${worst === "sent" ? words.open : text}. No connection`;
 }
 
 const { protocol, host } = globalThis.location;
@@ -121,12 +164,31 @@ const client = await openClient(
   },
 );
 
-const stateOfMove = ({ open }: Picture): EditState | undefined =>
-  lastMove === undefined ? open.at(-1)?.state : client.edit(lastMove)?.state;
+const shownPlace = (picture: Picture): Place | undefined =>
+  drag ?? drops.findLast(({ state }) => state === "keeping")?.place ?? placeOf(picture);
+
+function describeLost({ changes }: Edit): string {
+  const { x, y } = placeIn(changes) ?? {};
+
+  const move =
+    x === undefined || y === undefined ? "a change" : `a move to ${x / unit} ${y / unit}`;
+
+  return `Nobody knows if ${move} was saved`;
+}
 
 function draw(): void {
   const picture = client.picture();
-  const place = dragged ?? placeOf(picture);
+  const place = shownPlace(picture);
+  const isMissing = picture.connection === "live" && place === undefined;
+
+  if (isMissing && creation === undefined) {
+    void createCard();
+  } else if (place !== undefined && creation !== undefined && !isWaiting(creation)) {
+    creation = undefined;
+  }
+
+  const isFailed = isMissing && creation !== undefined && !isWaiting(creation);
+  const [lostEdit] = picture.unresolved;
 
   card.hidden = place === undefined;
 
@@ -134,23 +196,87 @@ function draw(): void {
     card.style.translate = `${place.x / unit}px ${place.y / unit}px`;
   }
 
-  status.textContent = describe(picture, dragged === undefined ? stateOfMove(picture) : "open");
-
-  if (picture.connection === "live" && place === undefined && !isCreating) {
-    isCreating = true;
-    void client.change([create]);
-  }
+  status.textContent = isFailed ? "The card could not be created" : describe(picture);
+  createAgain.hidden = !isFailed;
+  lost.hidden = lostEdit === undefined;
+  lostText.textContent = lostEdit === undefined ? "" : describeLost(lostEdit);
+  moveAgain.hidden = lostEdit === undefined || placeIn(lostEdit.changes) === undefined;
 }
 
-card.addEventListener("pointerdown", (down) => {
-  const from = placeOf(client.picture());
+async function attempt(it: Try, changes: ReadonlyArray<Change>): Promise<void> {
+  draw();
 
-  if (from === undefined) {
+  try {
+    it.state = await client.change(changes);
+  } catch (error) {
+    console.error(error);
+    it.state = "failed";
+  }
+
+  draw();
+}
+
+async function createCard(): Promise<void> {
+  creation = { state: "keeping" };
+  await attempt(creation, [create]);
+}
+
+async function dropAt(place: Place): Promise<Drop> {
+  const drop: Drop = { place, state: "keeping" };
+
+  drops.push(drop);
+  await attempt(drop, [set("x", place.x), set("y", place.y)]);
+
+  return drop;
+}
+
+async function decide(isWanted: boolean): Promise<void> {
+  const [lostEdit] = client.picture().unresolved;
+  const place = lostEdit && placeIn(lostEdit.changes);
+
+  if (lostEdit === undefined || (isWanted && place === undefined)) {
     return;
   }
 
+  moveAgain.disabled = true;
+  forget.disabled = true;
+
+  try {
+    if (!isWanted || place === undefined || (await dropAt(place)).state !== "failed") {
+      await client.forget(lostEdit.number);
+    }
+  } catch (error) {
+    console.error(error);
+  }
+
+  moveAgain.disabled = false;
+  forget.disabled = false;
+  draw();
+}
+
+createAgain.addEventListener("click", () => {
+  void createCard();
+});
+
+moveAgain.addEventListener("click", () => {
+  void decide(true);
+});
+
+forget.addEventListener("click", () => {
+  void decide(false);
+});
+
+card.addEventListener("pointerdown", (down) => {
+  const from = shownPlace(client.picture());
+
+  if (from === undefined || drag !== undefined) {
+    return;
+  }
+
+  drops = drops.filter(isWaiting);
+
   const move = ({ clientX, clientY }: PointerEvent) => {
-    dragged = {
+    drag = {
       x: from.x + Math.round((clientX - down.clientX) * unit),
       y: from.y + Math.round((clientY - down.clientY) * unit),
     };
@@ -166,7 +292,7 @@ card.addEventListener("pointerdown", (down) => {
     "pointercancel",
     () => {
       over.abort();
-      dragged = undefined;
+      drag = undefined;
       draw();
     },
     { signal },
@@ -174,27 +300,17 @@ card.addEventListener("pointerdown", (down) => {
   card.addEventListener(
     "pointerup",
     () => {
-      const to = dragged;
+      const to = drag;
 
       over.abort();
+      drag = undefined;
 
       if (to !== undefined) {
-        void drop(to);
+        void dropAt(to);
       }
     },
     { signal },
   );
 });
-
-async function drop({ x, y }: Place): Promise<void> {
-  try {
-    lastMove = await client.change([set("x", x), set("y", y)]);
-  } catch (error) {
-    console.error(error);
-  }
-
-  dragged = undefined;
-  draw();
-}
 
 draw();

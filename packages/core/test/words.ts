@@ -360,18 +360,30 @@ export function shown(core: Core): Record<string, Record<string, Plain>> {
   }
 }
 
-/** All pages of one copy, put together. */
-export function view(core: Core, copy: "confirmed" | "decided"): { pages: number; whole: View } {
-  let whole: View = { head: 0, objects: [], deletedIds: [], clients: [], more: false };
+export function pagesOf(core: Core, copy: "confirmed" | "decided"): Array<View> {
+  const pages: Array<View> = [];
 
-  for (let page = 0; ; page += 1) {
-    const output = ask(core, read(copy, page));
+  for (;;) {
+    const output = ask(core, read(copy, pages.length));
 
     if (output.case !== "view") {
-      throw new Error(`the core gave ${JSON.stringify(say(output))} and not page ${page}`);
+      throw new Error(`the core gave ${JSON.stringify(say(output))} and not page ${pages.length}`);
     }
 
-    const { head, objects, deletedIds, clients, more } = output.value;
+    pages.push(output.value);
+
+    if (!output.value.more) {
+      return pages;
+    }
+  }
+}
+
+/** All pages of one copy, put together. */
+export function view(core: Core, copy: "confirmed" | "decided"): { pages: number; whole: View } {
+  const pages = pagesOf(core, copy);
+  let whole: View = { head: 0, objects: [], deletedIds: [], clients: [], more: false };
+
+  for (const { head, objects, deletedIds, clients } of pages) {
     const last = whole.clients.at(-1);
     const [first, ...others] = clients;
 
@@ -391,9 +403,7 @@ export function view(core: Core, copy: "confirmed" | "decided"): { pages: number
       clients: joined,
       more: false,
     };
-
-    if (!more) {
-      return { pages: page + 1, whole };
-    }
   }
+
+  return { pages: pages.length, whole };
 }
