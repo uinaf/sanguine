@@ -204,3 +204,23 @@ for (const [what, bytes] of broken) {
     assert.throws(() => findUnknown("Edit", Uint8Array.from(bytes)), /^Error: Edit/u);
   });
 }
+
+test("a message that is compressed twice is an error with its place", () => {
+  const compressed = messageOf(schema, "ServerMessage").fields.find(
+    ({ name }) => name === "compressed",
+  );
+
+  const deflate = messageOf(schema, "Compressed").fields.find(({ name }) => name === "deflate");
+  assert.ok(compressed !== undefined && deflate !== undefined);
+
+  const steps = [
+    { from: messageOf(schema, "ServerMessage"), field: compressed },
+    { from: messageOf(schema, "Compressed"), field: deflate },
+  ];
+
+  const twice = around(schema, [...steps, ...steps], new Uint8Array(0));
+
+  assert.throws(() => findUnknown("ServerMessage", twice), {
+    message: "ServerMessage.compressed.deflate.compressed.deflate: is compressed twice",
+  });
+});

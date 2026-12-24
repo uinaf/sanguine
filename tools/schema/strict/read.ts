@@ -97,7 +97,7 @@ export const unknownIn = (
 ): ReadonlyArray<Unknown> => {
   const found: Array<Unknown> = [];
 
-  const visit = (name: string, path: string, bytes: Uint8Array): void => {
+  const visit = (name: string, path: string, bytes: Uint8Array, unpacked: boolean): void => {
     const known = messages.get(name);
 
     if (known === undefined) {
@@ -127,7 +127,13 @@ export const unknownIn = (
       }
 
       if (field.message !== undefined) {
-        visit(field.message, here, field.deflated === true ? inflateRawSync(body) : body);
+        const packed = field.deflated === true;
+
+        if (packed && unpacked) {
+          throw new Error(`${here}: is compressed twice`);
+        }
+
+        visit(field.message, here, packed ? inflateRawSync(body) : body, packed || unpacked);
       }
     }
 
@@ -138,7 +144,7 @@ export const unknownIn = (
     }
   };
 
-  visit(root, root, data);
+  visit(root, root, data, false);
 
   return found;
 };
