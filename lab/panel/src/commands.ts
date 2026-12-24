@@ -17,7 +17,7 @@ export const commands: ReadonlyArray<Command> = [
   {
     name: "kill",
     label: "Kill the server",
-    says: "The process ends at once, like after a power cut.",
+    says: "The process ends at once and cannot finish anything.",
     run: ({ server }) => server.kill(),
   },
   {
