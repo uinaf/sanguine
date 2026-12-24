@@ -32,6 +32,47 @@ export function isGuarded(path: string): boolean {
   return guarded.some((pattern) => pattern.test(path));
 }
 
+export type Break = { path: string; name: string; promise: string };
+
+/** Reads what `git grep -z "^Promise: " COMMIT` prints for the breaks and controls. */
+export function readBreaks(found: string): Array<Break> {
+  const line =
+    /^[^:\0\n]+:(?<path>[^\0\n]*\/(?<name>[^/\0\n]+)\.patch)\0Promise: (?<promise>.*)$/gmu;
+
+  return [...found.matchAll(line)].map(({ groups }) => ({
+    path: groups?.["path"] ?? "",
+    name: groups?.["name"] ?? "",
+    promise: groups?.["promise"] ?? "",
+  }));
+}
+
+/** What the guard proved before in another way, as the beginning of the line that must say why. */
+export function findLosses(before: Array<Break>, after: Array<Break>): Array<string> {
+  return before.flatMap(({ path, name, promise }) => {
+    const now = after.find((each) => each.path === path);
+
+    if (now === undefined) {
+      return [`Removed break: ${name}`];
+    }
+
+    return now.promise === promise ? [] : [`Moved break: ${name}`];
+  });
+}
+
+/** Reads only what stands before any HTML or code block, because nothing can fold that away. */
+export function findUnexplained(losses: Array<string>, text: string): Array<string> {
+  const [open = ""] = text.split(/<|`{3}|~{3}/u);
+  const lines = open.split(/\r?\n/u);
+
+  return losses.filter((loss) => {
+    const start = `${loss}, because `;
+
+    return !lines.some(
+      (line) => line.startsWith(start) && /[\p{L}\p{N}]/u.test(line.slice(start.length)),
+    );
+  });
+}
+
 function readModel(text: string): string | undefined {
   const last = readVisible(text).split("\n").at(-1) ?? "";
 
