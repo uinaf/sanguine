@@ -1,0 +1,19 @@
+Break: A build stamps the file that already lies there
+Promise: old-builds-are-refused
+Rule: #20
+Test: tools/test/built.test.ts > a build makes the file loadable again, and a failed or an empty one does not
+Expected: assertion 3, blood/dist/core.wasm comes from other sources than this checkout has. Run: node tools/build.ts core
+Got: loaded
+
+diff --git a/tools/build.ts b/tools/build.ts
+--- a/tools/build.ts
++++ b/tools/build.ts
+@@ -61,7 +61,7 @@
+         );
+       },
+       finish: async (sources) => {
+-        const built = await readFile(join(sources, main)).catch((error: unknown) => {
++        const built = await readFile(join(root, output)).catch((error: unknown) => {
+           throw new CouldNotRun(`Blood ended well, but it wrote no ${main}`, { cause: error });
+         });
+ 
