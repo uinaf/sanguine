@@ -270,6 +270,17 @@ export const fixed: ReadonlyArray<Fixed> = [
       edit(7000, "Ann", 2, "create", 1),
     ]),
   },
+  {
+    name: "a page says at once that it did not take an edit before its canvas has loaded",
+    rule: "E5",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "move", 1),
+      { do: "kill", at: 2000, server: 1, when: "now", down: 6000, vanishes: false, gently: false },
+      { do: "close", at: 3000, tab: 1, lasts: 100, crashes: false, forGood: true },
+      { do: "full", at: 3101, tab: 1, times: 2, stays: false },
+      edit(4130, "Ann", 2, "move", 1),
+    ]),
+  },
 ];
 
 export type Known = Fixed & {
