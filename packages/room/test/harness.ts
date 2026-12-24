@@ -281,14 +281,21 @@ export async function joined(
   await happens(() => tab.heard.length > 0);
   expect(tab.heard.join(", ")).toContain(`as ${clientId} at`);
 
+  if (tab.heard[0]?.startsWith(`welcome ${author} as ${clientId} at `) !== true) {
+    throw new Error(`the first line does not welcome ${author} as ${clientId}`);
+  }
+
   return tab;
 }
 
 const longestWaitMs = 5000;
 const uselessWakeMs = 2000;
 
-async function happens(isDone: () => boolean | Promise<boolean>): Promise<boolean> {
-  const deadline = performance.now() + longestWaitMs;
+async function happens(
+  isDone: () => boolean | Promise<boolean>,
+  limitMs = longestWaitMs,
+): Promise<boolean> {
+  const deadline = performance.now() + limitMs;
 
   do {
     await setImmediate();
@@ -339,7 +346,12 @@ function newPlan({ clock }: World): () => boolean {
     (clock.sleeping().length > 0 && performance.now() - start > uselessWakeMs);
 }
 
-async function hearsWhile(tab: Tab, line: string, step: () => void): Promise<void> {
+async function hearsWhile(
+  tab: Tab,
+  line: string,
+  step: () => void,
+  limitMs?: number,
+): Promise<void> {
   const isOver = await happens(() => {
     if (tab.heard.includes(line) || tab.connection() === "closed") {
       return true;
@@ -348,31 +360,47 @@ async function hearsWhile(tab: Tab, line: string, step: () => void): Promise<voi
     step();
 
     return false;
-  });
+  }, limitMs);
 
   if (!isOver) {
     expect(tab.heard.join(", "), `waited for: ${line}`).toContain(line);
+    throw new Error(`nobody heard exactly "${line}"`);
   }
 }
 
 /** Waits for a line, or for the end of the connection. The test must check which one it was. */
-export const hears = (tab: Tab, line: string): Promise<void> => hearsWhile(tab, line, () => {});
+export const hears = (tab: Tab, line: string, limitMs?: number): Promise<void> =>
+  hearsWhile(tab, line, () => {}, limitMs);
 
 /** The same, and lets time pass meanwhile. */
-export function passUntil(world: World, tab: Tab, line: string): Promise<void> {
+export function passUntil(world: World, tab: Tab, line: string, limitMs?: number): Promise<void> {
   let hasPlan = newPlan(world);
 
-  return hearsWhile(tab, line, () => {
-    if (hasPlan()) {
-      world.clock.pass(patience.longestBetweenMs);
-      hasPlan = newPlan(world);
-    }
-  });
+  return hearsWhile(
+    tab,
+    line,
+    () => {
+      if (hasPlan()) {
+        world.clock.pass(patience.longestBetweenMs);
+        hasPlan = newPlan(world);
+      }
+    },
+    limitMs,
+  );
 }
 
-export async function until(heard: ReadonlyArray<string>, line: string): Promise<void> {
-  await happens(() => heard.includes(line));
+export async function until(
+  heard: ReadonlyArray<string>,
+  line: string,
+  limitMs?: number,
+): Promise<void> {
+  const isHeard = await happens(() => heard.includes(line), limitMs);
+
   expect(heard.join(", ")).toContain(line);
+
+  if (!isHeard) {
+    throw new Error(`nobody heard exactly "${line}"`);
+  }
 }
 
 /**
