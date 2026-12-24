@@ -2,8 +2,8 @@ Break: A new connection with the same hello counts as its old one
 Promise: same-canvas
 Rule: E7
 Test: packages/room/test/opening.test.ts > of two connections that came while the room opened, only the hello of the newest is read
-Expected: assertion 1, x
-Got: y
+Expected: assertion 2, open
+Got: closed
 
 diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
 --- a/packages/room/src/rooms.ts
