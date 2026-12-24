@@ -1,0 +1,19 @@
+Break: The log is read without an order
+Promise: saved-stays-saved
+Rule: J4
+Test: packages/journal/test/sqlite.test.ts > a log is read in order, also when SQLite finds it with another index
+Expected: assertion 1, 1: 1; 2: 2
+Got: starts_at
+
+diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -95,7 +95,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+   const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
+ 
+   const list = database.prepare(
+-    "SELECT position, entry FROM entry WHERE canvas = ? AND position > ? ORDER BY position",
++    "SELECT position, entry FROM entry WHERE canvas = ? AND position > ?",
+   );
+ 
+   const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
