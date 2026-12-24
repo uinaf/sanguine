@@ -19,7 +19,9 @@ function git(root: string, ...args: Array<string>): string | undefined {
 function* readHistory(root: string, path: string): Generator<string> {
   const heads = ["--ignore-missing", "HEAD", "MERGE_HEAD"];
 
-  for (const commit of git(root, "rev-list", ...heads, "--", path)?.split("\n") ?? []) {
+  const commits = git(root, "rev-list", ...heads, "--", path) ?? "";
+
+  for (const commit of commits.split("\n").filter((each) => each !== "")) {
     yield git(root, "show", `${commit}:${path}`) ?? "";
   }
 }
@@ -122,5 +124,13 @@ export async function fitAgain(
     );
   }
 
-  return Promise.all(files.map(async (file) => ({ file, ...(await fitOne(root, file)) })));
+  return Promise.all(
+    files.map(async (file) => {
+      const found = await fitOne(root, file).catch(
+        (error: unknown): Fit => ({ tag: "ask", why: String(error) }),
+      );
+
+      return { file, ...found };
+    }),
+  );
 }
