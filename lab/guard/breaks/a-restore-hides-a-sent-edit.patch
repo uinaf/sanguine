@@ -7,7 +7,7 @@ Got: "state": "not sent",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -344,7 +344,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -343,7 +343,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
    function endAll(): void {
      for (const { edit, state } of edits) {

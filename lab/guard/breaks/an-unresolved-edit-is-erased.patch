@@ -7,7 +7,7 @@ Got: []
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -331,7 +331,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -330,7 +330,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    function end(number: number, how: EditEnd): void {
      const { state } = how;
  
