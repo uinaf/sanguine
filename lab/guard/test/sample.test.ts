@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { bigint, function_ as callable, parse } from "valibot";
-import { assert, beforeEach, describe, expect, test } from "vite-plus/test";
+import { assert, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 
 import { askAnotherProgram, multiply, multiplyAgain, multiplyLater } from "../sample/sample.ts";
 
@@ -116,6 +116,72 @@ async function refuseSix(product: number): Promise<number> {
 test("the sample is refused twice", async () => {
   await expect(refuseSix(multiply(2, 3))).rejects.toThrow("six is refused");
   await expect(refuseSix(multiplyAgain(2, 3))).rejects.toThrow("six is refused");
+});
+
+async function waitLater(product: number): Promise<void> {
+  await new Promise((resolve) => {
+    setTimeout(resolve, product === 6 ? 25 : 1);
+  });
+  await vi.waitFor(() => expect(product).toBe(6), { interval: 50, timeout: 80 });
+}
+
+async function waitUntilLater(product: number): Promise<void> {
+  await new Promise((resolve) => {
+    setTimeout(resolve, product === 6 ? 25 : 1);
+  });
+  await vi.waitUntil(
+    () => {
+      expect(product).toBe(6);
+
+      return true;
+    },
+    { interval: 50, timeout: 80 },
+  );
+}
+
+test("the sample is waited for twice at once", async () => {
+  await Promise.all([waitLater(multiply(2, 3)), waitLater(multiplyAgain(2, 3))]);
+});
+
+test("the sample is waited for twice at once, until it is right", async () => {
+  await Promise.all([waitUntilLater(multiply(2, 3)), waitUntilLater(multiplyAgain(2, 3))]);
+});
+
+test("the sample is waited for twice, one after the other", async () => {
+  let attempts = 0;
+
+  await vi.waitFor(
+    () => {
+      attempts += 1;
+      expect(attempts).toBeGreaterThan(2);
+    },
+    { interval: 1 },
+  );
+  await waitLater(multiply(2, 3));
+  await waitLater(multiplyAgain(2, 3));
+});
+
+test("the sample is asserted beside a waiting promise", async () => {
+  const waiting = expect(Promise.resolve(6)).resolves;
+
+  assert.equal(multiply(2, 3), 6);
+  assert.equal(multiplyAgain(2, 3), 6);
+  await waiting.toBe(6);
+});
+
+async function checkDeep(product: number, depth: number): Promise<void> {
+  await Promise.resolve();
+
+  if (depth > 0) {
+    await checkDeep(product, depth - 1);
+  } else {
+    expect(product).toBe(6);
+  }
+}
+
+test("the sample multiplies in a deep chain of helpers", async () => {
+  await checkDeep(multiply(2, 3), 300);
+  await checkDeep(multiplyAgain(2, 3), 300);
 });
 
 test("the sample is polled twice at once", async () => {

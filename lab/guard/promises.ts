@@ -341,11 +341,14 @@ export const controls = [
   "a-caught-break-in-a-script",
   "a-caught-break-in-its-own-expect",
   "a-caught-break-in-typescript",
+  "a-deep-chain-of-helpers",
   "a-promise-does-not-reject",
   "a-script-crashes-after-its-result",
   "a-script-gives-no-result",
   "a-script-gives-two-results",
   "a-tool-is-missing",
+  "an-assert-beside-a-promise-the-first",
+  "an-assert-beside-a-promise-the-second",
   "another-assertion",
   "another-assertion-of-its-own-expect",
   "another-row",
@@ -378,6 +381,11 @@ export const controls = [
   "the-types-are-wrong",
   "the-worker-dies",
   "there-is-no-such-test",
+  "waits-at-once-the-first",
+  "waits-at-once-the-second",
+  "waits-in-turn",
+  "waits-until-at-once-the-first",
+  "waits-until-at-once-the-second",
 ];
 
 export function mayBreak(promise: string, path: string): boolean {

@@ -3,7 +3,6 @@ import { join, relative } from "node:path";
 
 import {
   array,
-  boolean,
   type InferOutput,
   number,
   object,
@@ -37,7 +36,10 @@ const Report = object({
       file: string(),
       name: string(),
       state: string(),
-      meta: object({ failedAssertion: optional(number()), together: optional(boolean()) }),
+      meta: object({
+        failedAssertion: optional(number()),
+        order: optional(picklist(["in turn", "at once", "unknown", "unknown runner"])),
+      }),
       errors: array(Failure),
     }),
   ),
@@ -56,6 +58,15 @@ export type Outcome =
 
 export type Copy = { root: string; env: NodeJS.ProcessEnv };
 
+const noProof = {
+  "at once":
+    "assertions of this test run at once, so nobody knows which one fails first. Collect the results first, then expect them one after the other in the test",
+  unknown:
+    "the stack of an assertion does not lead back to the test, so nothing proves when it ran. Await each helper at once, and expect nothing in a timer or an event. If the first await of the test has nothing to wait for, write await expect(promise).resolves",
+  "unknown runner":
+    "the guard does not find the test runner of Vitest in the stack, so it has no proof for any test. A new version may have renamed the module: see lab/guard/order.ts",
+};
+
 function broke(why: string): Outcome {
   return { tag: "broke", why };
 }
@@ -63,7 +74,7 @@ function broke(why: string): Outcome {
 function readFailure(
   root: string,
   errors: Array<InferOutput<typeof Failure>>,
-  { failedAssertion: assertion, together }: InferOutput<typeof Report>["tests"][number]["meta"],
+  { failedAssertion: assertion, order }: InferOutput<typeof Report>["tests"][number]["meta"],
 ): Outcome {
   const [error] = errors;
 
@@ -101,12 +112,8 @@ function readFailure(
     };
   }
 
-  if (together === true) {
-    return {
-      from,
-      tag: "could not run",
-      why: `assertions of this test run at once, or in a callback, so nobody knows which one fails first. Collect the results first, then expect them one after the other in the test: ${message}`,
-    };
+  if (order !== "in turn") {
+    return { from, tag: "could not run", why: `${noProof[order ?? "unknown"]}: ${message}` };
   }
 
   if (expected === undefined || actual === undefined) {

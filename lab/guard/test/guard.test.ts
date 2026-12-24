@@ -22,6 +22,7 @@ import { onePath } from "../one-path.ts";
 import { mayBreak, promises } from "../promises.ts";
 import { findPrograms } from "../programs.ts";
 import { run } from "../run.ts";
+import { makeStep, orderOfAll, type Step } from "../order.ts";
 import { onlyDifferent } from "../values.ts";
 import { exitCode, judge } from "../verdict.ts";
 
@@ -196,6 +197,26 @@ test("the parts together hold every break exactly once", () => {
       expect(taken.flat().toSorted((left, right) => left - right)).toEqual(all);
     }
   }
+});
+
+function renameRunner({ made, inWait }: Step): Step {
+  const renamed = new Error(made.message);
+
+  renamed.stack = (made.stack ?? "").replaceAll("/chunks/run.", "/chunks/tests.");
+
+  return { made: renamed, inWait };
+}
+
+test("no stack is proof when Vitest renames the module that calls the tests", async () => {
+  const call = makeStep(false);
+
+  await new Promise(setImmediate);
+
+  const step = makeStep(false);
+
+  expect(orderOfAll(call, [step])).toBe("in turn");
+  expect(orderOfAll(call, [renameRunner(step)])).toBe("unknown");
+  expect(orderOfAll(renameRunner(call), [step])).toBe("unknown runner");
 });
 
 test("only the recorded values are a catch", () => {
