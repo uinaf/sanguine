@@ -40,14 +40,21 @@ jobs:
           package-manager-cache: false
 
       - name: Verify
+        id: verify
         run: pnpm verify
 
       - name: Keep what the browser test saw, sent and stored
-        if: failure()
+        if: failure() && steps.verify.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-evidence
-          path: .sanguine/evidence
+          path: |
+            .sanguine/evidence/*/seen.txt
+            .sanguine/evidence/*/wire.txt
+            .sanguine/evidence/*/stored.txt
+            .sanguine/evidence/*/seen-by-*.png
+            .sanguine/evidence/*/storage/lab.db
+            .sanguine/evidence/*/storage/lab.db-wal
           include-hidden-files: true
           if-no-files-found: ignore
 
