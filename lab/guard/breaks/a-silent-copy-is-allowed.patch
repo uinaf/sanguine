@@ -8,7 +8,7 @@ Got: []
 diff --git a/tools/blood-lint/src/rules/hidden-copy.ts b/tools/blood-lint/src/rules/hidden-copy.ts
 --- a/tools/blood-lint/src/rules/hidden-copy.ts
 +++ b/tools/blood-lint/src/rules/hidden-copy.ts
-@@ -254,11 +254,12 @@ function movedCopy(node: Node, scope: Scope, show: Show): Array<Problem> {
+@@ -261,11 +261,12 @@ function movedCopy(node: Node, scope: Scope, show: Show): Array<Problem> {
  export const elementCopy: Rule = {
    id: "element-copy",
    issue: 649,
