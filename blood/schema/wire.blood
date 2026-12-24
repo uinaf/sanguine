@@ -296,7 +296,10 @@ pub struct Space {
 pub fn Space.new() -> Space { Space { data: std.bytes.Bytes.new(), from: 0 } }
 
 /// The last message. It is empty after a refusal and after `forget`.
-pub fn Space.written(space: Space) -> [u8] { space.data.view_range(space.from, space.data.len()) }
+pub fn Space.written(space: Space) -> [u8] {
+    let end = space.data.len()
+    space.data.view_range(space.from, end)
+}
 
 /// A copy of the last message.
 pub fn Space.to_bytes(space: Space) -> Vec<u8> { copied(space.written()) }
