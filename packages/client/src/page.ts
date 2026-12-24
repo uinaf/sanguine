@@ -1,0 +1,210 @@
+import type { Change } from "@sanguine.build/proto/v1";
+
+import {
+  type Client,
+  type Device,
+  type Item,
+  openClient,
+  type Picture,
+  type Tab,
+} from "./client.ts";
+
+export const lookMs = 1000;
+
+/** A tab that is gone, and the record that it left. Only the page with its lock has this. */
+export type ClosedTab = { name: string; device: Device };
+
+export interface ClosedTabs {
+  /** Whether a closed tab left something. */
+  readonly areWaiting: () => Promise<boolean>;
+  /** Takes the lock of the next closed tab, and gives it only to this page. */
+  readonly take: () => Promise<ClosedTab | undefined>;
+}
+
+export type PagePicture = Picture & {
+  /** A closed tab on this device left something that is not on the list yet. */
+  hasMore: boolean;
+};
+
+export interface Page {
+  readonly picture: () => PagePicture;
+  readonly change: (changes: ReadonlyArray<Change>, replaces?: string) => Promise<number>;
+  readonly seen: (key: string) => Promise<void>;
+  readonly close: () => Promise<void>;
+}
+
+type Helper = { closed: ClosedTab; client: Client; isEnding: boolean };
+
+const isWaiting = ({ state }: Item): boolean => state === "waiting";
+
+const itemOfHelper = (item: Item): Item =>
+  item.state === "saved"
+    ? item
+    : { key: item.key, changes: item.changes, state: "waiting", step: "sent" };
+
+/**
+ * The client of one page, with everything that closed tabs left. An edit that was never sent waits
+ * for the person, because it could undo newer work.
+ */
+export async function openPage(
+  tab: Tab & { closedTabs: ClosedTabs },
+  onChange: () => void,
+): Promise<Page> {
+  const { closedTabs, clock, report } = tab;
+  const own = await openClient(tab, onChange);
+  const stopped = new AbortController();
+  const untouched: Array<ClosedTab> = [];
+  let helpers: ReadonlyArray<Helper> = [];
+  let saved: ReadonlyArray<Item> = [];
+  let hasMore = false;
+
+  async function finish(helper: Helper): Promise<void> {
+    const { client, closed } = helper;
+    const kept = await closed.device.load();
+
+    if (helper.isEnding || kept === undefined || kept.edits.length > 0) {
+      return;
+    }
+
+    helper.isEnding = true;
+
+    try {
+      await client.close();
+
+      const { unseen } = (await closed.device.load()) ?? kept;
+
+      await own.adopt(unseen, { name: closed.name, kept: undefined });
+      saved = [...saved, ...client.picture().list.filter(({ state }) => state === "saved")];
+      helpers = helpers.filter((other) => other !== helper);
+      onChange();
+    } catch (error) {
+      helper.isEnding = false;
+      throw error;
+    }
+  }
+
+  async function finishAll(): Promise<void> {
+    for (const helper of helpers) {
+      if (!helper.client.picture().list.some(isWaiting)) {
+        await finish(helper);
+      }
+    }
+  }
+
+  async function goOn(closed: ClosedTab): Promise<void> {
+    const client = await openClient({ ...tab, device: closed.device }, () => {
+      onChange();
+      finishAll().catch(report);
+    });
+
+    helpers = [...helpers, { closed, client, isEnding: false }];
+    await finishAll();
+  }
+
+  async function takeOver(closed: ClosedTab): Promise<void> {
+    const kept = await closed.device.load();
+
+    if (kept === undefined) {
+      return;
+    }
+
+    const { edits, unseen, ...rest } = kept;
+    const sent = edits.filter(({ state }) => state !== "open");
+
+    const left = edits
+      .filter(({ state }) => state === "open")
+      .map(({ edit }) => ({ edit, how: { state: "left" } }) as const);
+
+    await own.adopt([...unseen, ...left], {
+      name: closed.name,
+      kept: sent.length === 0 ? undefined : { ...rest, edits: sent, unseen: [] },
+    });
+
+    if (sent.length > 0) {
+      await goOn(closed);
+    }
+  }
+
+  async function takeAll(): Promise<void> {
+    for (;;) {
+      const closed = await closedTabs.take();
+
+      if (closed === undefined) {
+        break;
+      }
+
+      untouched.push(closed);
+    }
+
+    for (const closed of [...untouched]) {
+      await takeOver(closed);
+      untouched.shift();
+    }
+  }
+
+  async function look(isSecond: boolean): Promise<void> {
+    const before = hasMore;
+
+    try {
+      hasMore = untouched.length > 0 || (await closedTabs.areWaiting());
+
+      if (hasMore && isSecond) {
+        await takeAll();
+        hasMore = await closedTabs.areWaiting();
+      }
+
+      await finishAll();
+    } catch (error) {
+      report(new Error("the work of a closed tab is not on the list", { cause: error }));
+    }
+
+    if (hasMore !== before) {
+      onChange();
+    }
+  }
+
+  async function keepLooking(): Promise<void> {
+    while (!stopped.signal.aborted) {
+      await clock.sleep(lookMs, stopped.signal);
+
+      if (!stopped.signal.aborted) {
+        await look(hasMore);
+      }
+    }
+  }
+
+  await look(true);
+  void keepLooking();
+
+  return {
+    picture: () => {
+      const picture = own.picture();
+      const known = new Set(picture.list.map(({ key }) => key));
+
+      return {
+        ...picture,
+        list: [
+          ...picture.list,
+          ...saved,
+          ...helpers
+            .flatMap(({ client }) => client.picture().list.map(itemOfHelper))
+            .filter(({ key }) => !known.has(key)),
+        ],
+        hasMore,
+      };
+    },
+    change: own.change,
+    seen: async (key) => {
+      if (saved.some((item) => item.key === key)) {
+        saved = saved.filter((item) => item.key !== key);
+        onChange();
+      }
+
+      await own.seen(key);
+    },
+    close: async () => {
+      stopped.abort();
+      await Promise.all([own, ...helpers.map(({ client }) => client)].map(({ close }) => close()));
+    },
+  };
+}

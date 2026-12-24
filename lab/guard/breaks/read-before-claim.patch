@@ -1,0 +1,20 @@
+Break: The room reads the log before it claims
+Promise: saved-stays-saved
+Rule: O1
+Test: packages/room/test/room.test.ts > a room knows an entry that the old owner stored just before it lost its claim
+Expected: assertion 2, A1 saved
+Got: welcome ann as A at 0, A1 refused objectMissing
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -70,8 +70,9 @@ const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
+ 
+ /** Claims first and reads second (O1). */
+ export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {
++  const early = await host.journal.read(canvas, "history", 0).catch(() => ({ tag: "none" as const }));
+   const claim = await host.journal.claim(canvas);
+-  const reading = await host.journal.read(canvas, claim.history, 0);
++  const reading = early.tag === "entries" ? early : await host.journal.read(canvas, claim.history, 0);
+ 
+   if (reading.tag !== "entries") {
+     throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);

@@ -1,0 +1,18 @@
+Break: The journal starts when SQLite may confirm before the disk has the data
+Promise: saved-stays-saved
+Rule: J6
+Test: packages/journal/test/sqlite.test.ts > a journal in mode WAL with synchronous NORMAL does not start
+Expected: assertion 1, synchronous is 1
+Got: the journal starts
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -43,7 +43,7 @@ function requireDurable(database: DatabaseSync): void {
+     database.prepare("PRAGMA journal_mode").get(),
+   );
+ 
+-  if (synchronous < full) {
++  if (synchronous < 0) {
+     throw new Error(
+       `SQLite may confirm before the disk has the data: synchronous is ${synchronous}, and it must be FULL (${full}) or more`,
+     );
