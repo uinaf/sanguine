@@ -9,7 +9,7 @@ diff --git a/lab/guard/fit.ts b/lab/guard/fit.ts
 index c8852f4..d8839f7 100644
 --- a/lab/guard/fit.ts
 +++ b/lab/guard/fit.ts
-@@ -97,7 +97,7 @@ async function fitOne(root: string, file: string): Promise<Fit> {
+@@ -98,7 +98,7 @@ async function fitOne(root: string, file: string): Promise<Fit> {
      return { tag: "ask", why: `it fits no commit of ${path}` };
    }
  
