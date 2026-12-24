@@ -1,0 +1,26 @@
+Break: The room stores a client id every minute, also when nobody does anything
+Promise: work-is-counted
+Rule: #27
+Script: lab/bench/main.ts check idle
+Expected: idle, nobody does anything for an hour: disk syncs 0
+Got: idle, nobody does anything for an hour: disk syncs 70
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -364,6 +364,16 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     }
+   }
+ 
++  void (async () => {
++    while (!stopped.signal.aborted) {
++      await clock.sleep(60_000, stopped.signal);
++
++      if (!stopped.signal.aborted) {
++        await clients.remember(canvas, newId());
++      }
++    }
++  })();
++
+   return {
+     state: () => state,
+     ended,
