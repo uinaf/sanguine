@@ -2,7 +2,7 @@ Break: A `load` that fails keeps the entries before the bad one
 Promise: bad-log-is-refused
 Rule: SPEC 6
 Test: packages/core/test/copies.test.ts > an entry with no change does not fit, and nothing before it stays
-Expected: (nothing)
+Expected: assertion 7, [1]: (nothing)
 Got: "other",
 
 --- a/blood/core/core.blood

@@ -2,7 +2,7 @@ Break: `load` does not end the preview
 Promise: a-guess-stays-a-guess
 Rule: SPEC 3
 Test: packages/core/test/copies.test.ts > a preview shows open edits and changes nothing that lasts
-Expected: { "card": { "a": null, "b": 1, }, }
+Expected: assertion 19, { "card": { "a": null, "b": 1, }, }
 Got: {}
 
 --- a/blood/core/core.blood
