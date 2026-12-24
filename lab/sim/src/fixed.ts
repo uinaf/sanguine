@@ -355,6 +355,30 @@ export const fixed: ReadonlyArray<Fixed> = [
       { do: "old copy", at: 6000, tab: 1, lasts: 1000 },
     ]),
   },
+  {
+    name: "a page whose device went back does not hear the answer to its older edit",
+    rule: "E3",
+    story: {
+      ...{ seed: 1258, calm: false, tabs: 1, servers: 1, last: 1, lasts: 10_000 },
+      steps: [
+        edit(600, "Ann", 15, "move", 2),
+        { do: "cut", at: 700, tab: 1, how: "half-open" },
+        edit(2000, "Ann", 16, "move", 2),
+        { do: "old copy", at: 2300, tab: 1, lasts: 1147 },
+        edit(3000, "Ann", 5, "move", 5),
+        edit(3000, "Ann", 6, "move", 3),
+        { do: "trap", at: 3000, server: 1, how: "any" },
+        edit(4800, "Ann", 4, "move", 2),
+        edit(5000, "Ann", 3, "move", 4),
+        { do: "journal", at: 5000, server: 1, how: "unavailable", times: 6 },
+        edit(5000, "Ann", 17, "move", 5),
+        edit(5000, "Ann", 11, "move", 1),
+        edit(5000, "Ann", 2, "create", 2),
+        edit(6000, "Ann", 10, "move", 4),
+        { do: "full", at: 7000, tab: 1, times: 2, stays: false },
+      ],
+    },
+  },
 ];
 
 export type Known = Fixed & {

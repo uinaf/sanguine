@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { createServer } from "node:net";
 
 import { instance, number, object, parse } from "valibot";
 import { WebSocket, WebSocketServer } from "ws";
@@ -16,7 +17,7 @@ export type Wire = {
 
 export type Wires = {
   readonly connect: () => Wire;
-  /** Knocks where nobody listens. */
+  /** Knocks where everybody is turned away. */
   readonly knock: () => Promise<void>;
   readonly close: () => Promise<void>;
 };
@@ -51,20 +52,18 @@ function inbox(socket: WebSocket) {
     });
 }
 
-const portOf = (from: WebSocketServer): number =>
+const portOf = (from: Pick<WebSocketServer, "address">): number =>
   parse(object({ port: number() }), from.address()).port;
 
 /** A real WebSocket over loopback for each connection. */
 export async function socketWires(): Promise<Wires> {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
-  const closed = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+
+  const closed = createServer((socket) => {
+    socket.destroy();
+  }).listen(0, "127.0.0.1");
 
   await Promise.all([once(server, "listening"), once(closed, "listening")]);
-
-  const nobody = portOf(closed);
-
-  closed.close();
-  await once(closed, "close");
 
   return {
     connect: () => {
@@ -101,7 +100,7 @@ export async function socketWires(): Promise<Wires> {
       };
     },
     knock: async () => {
-      const socket = new WebSocket(`ws://127.0.0.1:${nobody}`);
+      const socket = new WebSocket(`ws://127.0.0.1:${portOf(closed)}`);
 
       const isOpen = await new Promise((resolve) => {
         socket.on("error", () => {});
@@ -114,7 +113,7 @@ export async function socketWires(): Promise<Wires> {
       });
 
       if (isOpen === true) {
-        throw new Error("a socket opened where nobody listens");
+        throw new Error("a socket opened where everybody is turned away");
       }
     },
     close: async () => {
@@ -123,7 +122,8 @@ export async function socketWires(): Promise<Wires> {
       }
 
       server.close();
-      await once(server, "close");
+      closed.close();
+      await Promise.all([once(server, "close"), once(closed, "close")]);
     },
   };
 }
