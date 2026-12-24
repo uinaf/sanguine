@@ -324,6 +324,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "nothing-gets-slower-unseen",
+    promise: "A change that can cost time was compared with main, or its text says why not",
+    alsoIn: ["tools/review.ts", "tools/timed-policy.ts"],
+    planned: [],
+  },
+  {
     id: "nobody-reviews-alone",
     promise: "A change to a guarded file has a review by another model family",
     alsoIn: ["tools/review.ts", "tools/review-policy.ts"],

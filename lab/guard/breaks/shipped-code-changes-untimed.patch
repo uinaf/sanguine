@@ -1,0 +1,17 @@
+Break: Nobody asks for a timed run of the code in packages/
+Promise: nothing-gets-slower-unseen
+Rule: #28
+Test: tools/test/timed.test.ts > packages/client/src/client.ts can cost time
+Expected: assertion 1, x
+Got: y
+
+diff --git a/tools/timed-policy.ts b/tools/timed-policy.ts
+--- a/tools/timed-policy.ts
++++ b/tools/timed-policy.ts
+@@ -1,6 +1,5 @@
+ const costly = [
+   /^blood\/(?:core|schema|wasm)\/.*\.blood$/u,
+-  /^packages\/[^/]+\/(?:gen|src)\//u,
+   /^proto\/(?:gen|ts)\/.*\.ts$/u,
+ ];
+ 

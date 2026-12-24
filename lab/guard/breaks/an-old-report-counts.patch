@@ -1,0 +1,19 @@
+Break: A report counts for code that changed after it
+Promise: nothing-gets-slower-unseen
+Rule: #28
+Test: tools/test/review.test.ts > a report counts until a file changes that can cost time
+Expected: assertion 2, x
+Got: y
+
+diff --git a/tools/review.ts b/tools/review.ts
+--- a/tools/review.ts
++++ b/tools/review.ts
+@@ -371,7 +371,7 @@ async function checkReport(
+   const { tree, paths } = await listLater(base, report.new, head);
+   const later = await listCostly(tree, head, paths);
+ 
+-  if (later.length > 0) {
++  if (later.length > 1000) {
+     return `${link.url} does not count: it timed ${report.new}, and these files changed after that: ${JSON.stringify(later)}`;
+   }
+ 

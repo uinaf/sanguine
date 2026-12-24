@@ -132,7 +132,7 @@ A test asks the same with fewer trials, so a change of the rules or the margins 
 
 `.cache/time` keeps every attempt with its revisions, the SHA-256 of a planted patch, and all readings. The report says which attempt it is and how the ones before it ended. It counts only this checkout, so when you run on more than one machine, link all of the reports. A later "not worse" does not take back a "worse": say in the pull request why they differ.
 
-Put the report into the pull request, and link the file with the readings. The report names the machine by its kind.
+Post the report as a comment of the pull request, link the file with the readings, and [name the comment in the text](../../AGENTS.md#which-change-needs-a-timed-run). The report names the machine by its kind.
 
 ### What it does not see
 

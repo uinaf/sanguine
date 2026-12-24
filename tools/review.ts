@@ -28,12 +28,15 @@ import {
   findUnexplained,
   isAnswer,
   isGuarded,
+  isInsider,
   type Link,
   type Post,
   readBreaks,
   readLinks,
   readReview,
+  readTimed,
 } from "./review-policy.ts";
+import { isCostly, readReport } from "./timed-policy.ts";
 
 const run = promisify(execFile);
 const requestLimitMs = 30_000;
@@ -185,12 +188,45 @@ async function mergeAgain(commit: string, main: string): Promise<Array<string>> 
   return (await gitOr1(...args)).split("\0");
 }
 
-async function listUnreviewed(base: string, commit: string, head: string): Promise<Array<string>> {
+const listChanged = async (from: string, to: string): Promise<Array<string>> =>
+  (await git("diff", "--name-only", "--no-renames", "-z", from, to))
+    .split("\0")
+    .filter((path) => path !== "");
+
+/** What changed after a commit, without what a clean merge of main brings. */
+async function listLater(
+  base: string,
+  commit: string,
+  head: string,
+): Promise<{ tree: string; paths: Array<string> }> {
   const main = (await git("merge-base", base, head)).trim();
   const [tree = "", ...conflicts] = await mergeAgain(commit, main);
-  const changed = await git("diff", "--name-only", "--no-renames", "-z", tree, head);
+  const changed = await listChanged(tree, head);
 
-  return [...new Set([...conflicts, ...changed.split("\0")])].filter((path) => isGuarded(path));
+  return { tree, paths: [...new Set([...conflicts, ...changed])].filter((path) => path !== "") };
+}
+
+const readAt = (revision: string, path: string): Promise<string> =>
+  gitOr1(
+    ...["grep", "-h", "--text", "--no-color", "--no-line-number", "--no-column", "-e", ""],
+    ...[revision, "--", path],
+  );
+
+async function listCostly(from: string, to: string, paths: Array<string>): Promise<Array<string>> {
+  const found: Array<string> = [];
+
+  for (const path of paths) {
+    const read = async () => ({
+      before: await readAt(from, path),
+      after: await readAt(to, path),
+    });
+
+    if (await isCostly(path, read)) {
+      found.push(path);
+    }
+  }
+
+  return found;
 }
 
 async function readPost(pull: number, { kind, id }: Link): Promise<Post | undefined> {
@@ -247,7 +283,7 @@ async function checkReview(
     };
   }
 
-  const unreviewed = await listUnreviewed(base, commit, head);
+  const unreviewed = (await listLater(base, commit, head)).paths.filter((path) => isGuarded(path));
 
   if (unreviewed.length > 0) {
     return {
@@ -307,6 +343,67 @@ async function checkNewest(
   return undefined;
 }
 
+async function checkReport(
+  links: Array<Link>,
+  pull: number,
+  base: string,
+  head: string,
+): Promise<string | undefined> {
+  const [link, ...others] = links;
+
+  if (link === undefined || others.length > 0) {
+    return `The text of the pull request has ${links.length} lines "Timed:" with a link to one of its own comments, and it needs exactly one`;
+  }
+
+  const post = await readPost(pull, link);
+  const report = post === undefined || !isInsider(post) ? undefined : readReport(post.text);
+
+  if (report === undefined) {
+    return `${link.url} does not count: it is no report of two different builds, written here by a member`;
+  }
+
+  const own = (await git("rev-list", `${base}..${head}`)).split("\n");
+
+  if (!own.includes(report.new) || own.includes(report.old)) {
+    return `${link.url} does not count: it must compare a commit of this pull request with one of ${base}`;
+  }
+
+  const { tree, paths } = await listLater(base, report.new, head);
+  const later = await listCostly(tree, head, paths);
+
+  if (later.length > 0) {
+    return `${link.url} does not count: it timed ${report.new}, and these files changed after that: ${JSON.stringify(later)}`;
+  }
+
+  console.log(`Timed ${report.new} against ${report.old}. The answer: ${report.answer}. ${link.url}`);
+
+  return undefined;
+}
+
+async function checkTime(
+  pull: { number: number; body: string },
+  base: string,
+  head: string,
+): Promise<string | undefined> {
+  const main = (await git("merge-base", base, head)).trim();
+  const paths = await listCostly(main, head, await listChanged(main, head));
+
+  if (paths.length === 0) {
+    return undefined;
+  }
+
+  if (findUnexplained(["Not timed"], pull.body).length === 0) {
+    console.log("The text of the pull request says why it was not timed");
+
+    return undefined;
+  }
+
+  const links = readTimed(pull.body, repository, pull.number);
+  const problem = await checkReport(links, pull.number, base, head);
+
+  return problem === undefined ? undefined : describeUntimed(paths, problem, pull.number);
+}
+
 async function explain(text: string): Promise<void> {
   const summary = process.env["GITHUB_STEP_SUMMARY"];
 
@@ -345,6 +442,23 @@ function describeNeed(paths: Array<string>, problem: string, url: string, head: 
   ].join("\n");
 }
 
+function describeUntimed(paths: Array<string>, problem: string, pull: number): string {
+  return [
+    problem,
+    `${paths.length} files changed that can cost time or memory:`,
+    ...paths.map((path) => `  ${JSON.stringify(path)}`),
+    "",
+    "Compare the two builds on a quiet machine: node lab/bench/time/main.ts main",
+    "Post the report as a comment, and put a line with its link into the text of the pull request:",
+    "",
+    `Timed: https://github.com/${repository}/pull/${pull}#issuecomment-NUMBER`,
+    "",
+    "Or say there, before any HTML or code block, why the change needs no run:",
+    "",
+    "Not timed, because ...",
+  ].join("\n");
+}
+
 function describeUnexplained(losses: Array<string>): string {
   return [
     "This pull request takes away what the guard proved. Its text needs these lines, each with a reason, before any HTML or code block:",
@@ -353,6 +467,38 @@ function describeUnexplained(losses: Array<string>): string {
     "",
     "A renamed break counts as removed. A moved one now belongs to another promise.",
   ].join("\n");
+}
+
+async function checkGuarded(
+  pull: { number: number; body: string },
+  base: string,
+  head: string,
+): Promise<string | undefined> {
+  const paths = await listGuarded(base, head);
+
+  if (paths.length === 0) {
+    console.log("No guarded file changed, so this needs no review from another model family");
+
+    return undefined;
+  }
+
+  const main = (await git("merge-base", base, head)).trim();
+  const losses = findLosses(await listBreaks(main), await listBreaks(head));
+  const unexplained = findUnexplained(losses, pull.body);
+
+  if (unexplained.length > 0) {
+    return describeUnexplained(unexplained);
+  }
+
+  for (const loss of losses) {
+    console.log(`Explained in the text: ${loss}`);
+  }
+
+  const links = readLinks(pull.body, repository, pull.number);
+  const problem = await checkNewest(links, pull, base, head);
+  const url = `https://github.com/${repository}/pull/${pull.number}`;
+
+  return problem === undefined ? undefined : describeNeed(paths, problem, url, head);
 }
 
 async function review(): Promise<number> {
@@ -395,36 +541,12 @@ async function review(): Promise<number> {
     return fail(describeUnsigned(unsigned));
   }
 
-  const paths = await listGuarded(base, head);
+  const problems = [
+    await checkTime(pull, base, head),
+    await checkGuarded(pull, base, head),
+  ].filter((problem) => problem !== undefined);
 
-  if (paths.length === 0) {
-    console.log("No guarded file changed, so this needs no review from another model family");
-
-    return exit.ok;
-  }
-
-  const main = (await git("merge-base", base, head)).trim();
-  const losses = findLosses(await listBreaks(main), await listBreaks(head));
-  const unexplained = findUnexplained(losses, pull.body);
-
-  if (unexplained.length > 0) {
-    return fail(describeUnexplained(unexplained));
-  }
-
-  for (const loss of losses) {
-    console.log(`Explained in the text: ${loss}`);
-  }
-
-  const links = readLinks(pull.body, repository, pull.number);
-  const problem = await checkNewest(links, pull, base, head);
-
-  if (problem === undefined) {
-    return exit.ok;
-  }
-
-  const url = `https://github.com/${repository}/pull/${pull.number}`;
-
-  return fail(describeNeed(paths, problem, url, head));
+  return problems.length === 0 ? exit.ok : fail(problems.join("\n\n"));
 }
 
 await runMain(async () => {

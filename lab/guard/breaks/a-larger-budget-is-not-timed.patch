@@ -1,0 +1,19 @@
+Break: A number of the budget gets larger without a timed run
+Promise: nothing-gets-slower-unseen
+Rule: #28
+Test: tools/test/review.test.ts > a number of the budget costs time only when it gets larger
+Expected: assertion 1, x
+Got: y
+
+diff --git a/tools/timed-policy.ts b/tools/timed-policy.ts
+--- a/tools/timed-policy.ts
++++ b/tools/timed-policy.ts
+@@ -13,7 +13,7 @@ const budget = "lab/bench/budget.json";
+ 
+ function hasLargerNumber(before: unknown, after: unknown): boolean {
+   if (typeof before === "number" && typeof after === "number") {
+-    return after > before;
++    return after < before;
+   }
+ 
+   if (typeof before !== "object" || typeof after !== "object" || before === null) {

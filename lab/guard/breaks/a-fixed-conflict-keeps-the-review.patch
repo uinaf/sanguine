@@ -8,12 +8,12 @@ Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at ad3
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -190,7 +190,7 @@ async function listUnreviewed(base: string, commit: string, head: string): Promi
+@@ -203,7 +203,7 @@ async function listLater(
    const [tree = "", ...conflicts] = await mergeAgain(commit, main);
-   const changed = await git("diff", "--name-only", "--no-renames", "-z", tree, head);
+   const changed = await listChanged(tree, head);
  
--  return [...new Set([...conflicts, ...changed.split("\0")])].filter((path) => isGuarded(path));
-+  return [...new Set([...conflicts.slice(conflicts.length), ...changed.split("\0")])].filter((path) => isGuarded(path));
+-  return { tree, paths: [...new Set([...conflicts, ...changed])].filter((path) => path !== "") };
++  return { tree, paths: [...new Set([...conflicts.slice(conflicts.length), ...changed])].filter((path) => path !== "") };
  }
  
- async function readPost(pull: number, { kind, id }: Link): Promise<Post | undefined> {
+ const readAt = (revision: string, path: string): Promise<string> =>
