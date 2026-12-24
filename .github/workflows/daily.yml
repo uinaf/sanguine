@@ -73,6 +73,7 @@ jobs:
         id: play
         shell: bash
         run: timeout 30m pnpm exec vp run "@sanguine.build/sim#daily" 2>&1 | tee simulator.txt
+        # it took 7 and 14 minutes
         timeout-minutes: 35
 
       - name: Keep the story that failed
@@ -114,4 +115,5 @@ jobs:
         env:
           PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
         run: timeout 60m pnpm exec vp run "@sanguine.build/sim#breaks" --part "$PART"
+        # the parts took 18 to 33 minutes
         timeout-minutes: 65

@@ -107,23 +107,32 @@ export function openSqlite(name: string): Disk {
   const folder = mkdtempSync(join(tmpdir(), "sanguine-sim-"));
   const file = join(folder, "lab.db");
   const opened = [openStorage(file, () => history)];
-  const reader = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
 
-  const select = reader.prepare(
-    "SELECT entry FROM entry WHERE canvas = ? AND position > ? ORDER BY position",
-  );
+  const read = () => {
+    const reader = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+
+    const select = reader.prepare(
+      "SELECT entry FROM entry WHERE canvas = ? AND position > ? ORDER BY position",
+    );
+
+    return { reader, select };
+  };
+
+  let judge = read();
 
   return {
     open: () => {
       const storage = openStorage(file, () => history);
 
       opened.push(storage);
+      judge.reader.close();
+      judge = read();
 
       return storage;
     },
-    read: (after) => parse(Rows, select.all(name, after)).map(({ entry }) => entry),
+    read: (after) => parse(Rows, judge.select.all(name, after)).map(({ entry }) => entry),
     close: () => {
-      reader.close();
+      judge.reader.close();
 
       for (const storage of opened) {
         storage.close();

@@ -193,7 +193,7 @@ async function tryBreak(planted: Break, usual: Run): Promise<Tried> {
   const look =
     stopIn(whole) === undefined || isMine
       ? undefined
-      : await play(planted.isReal, ...plant, "--lenient", "--stories", "10");
+      : await play(planted.isReal, ...plant, "--lenient", "--stories", "10", "--patience", "300");
 
   return nameSeen(planted.promise, usual, whole, look);
 }

@@ -42,10 +42,6 @@ export const blind: Readonly<Record<string, Blind>> = {
     "another promise",
     "the person still looks at the picture from before, and that shows first",
   ],
-  "a-restart-empties-the-file": [
-    "another promise",
-    "the judge still reads the deleted file. The new server forgot an edit, so the page gives up",
-  ],
   "an-older-connection-goes-on": [
     "stopped",
     "the judge sees the forbidden message (E7). The page ignores it, so no promise breaks",
