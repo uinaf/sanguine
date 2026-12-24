@@ -12,8 +12,7 @@ import { openCore } from "./fixture-core.ts";
 import { isWanted, plantedNames } from "./planted.ts";
 import { isWide, range, verifySeeds } from "./seeds.ts";
 
-/** Each takes more than a second, so only the wide run plays them. */
-const large: ReadonlySet<string> = new Set([
+const slow: ReadonlySet<string> = new Set([
   "one client with more settled numbers than a group has edits",
   "as many items as an input can have",
   "as many entries as a load can have",
@@ -29,15 +28,15 @@ test.for(verifySeeds.slice(-8))("the fixture and the model agree in seed %d", (s
   expect(compare(() => openCore(), generate(seed, 60))).toBeNull();
 });
 
-test.for(cases.filter((name) => isWide || !large.has(name)))(
+test.for(cases.filter((name) => isWide || !slow.has(name)))(
   "the fixture and the model agree: %s",
   (name) => {
     expect(compare(() => openCore(), fixedCases[name] ?? [])).toBeNull();
   },
 );
 
-test("each large case exists", () => {
-  expect([...large].filter((name) => !cases.includes(name))).toEqual([]);
+test("each slow case exists", () => {
+  expect([...slow].filter((name) => !cases.includes(name))).toEqual([]);
 });
 
 test("a run that is too short names the cases that never occurred", () => {
