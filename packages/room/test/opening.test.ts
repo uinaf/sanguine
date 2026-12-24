@@ -12,7 +12,7 @@ import {
   set,
   view,
 } from "../../core/test/words.ts";
-import { hears, joined, newTab, openWorld, settle, type Tab, type World } from "./harness.ts";
+import { hears, joined, newTab, openWorld, type Tab, type World } from "./harness.ts";
 
 async function store(here: World, entries: Array<Uint8Array>): Promise<void> {
   const { history, fence } = await here.journal.claim("canvas");
@@ -41,11 +41,11 @@ const move = (number: number): Uint8Array =>
 const moves = (count: number): Array<Uint8Array> =>
   Array.from({ length: count }, (_, index) => move(index + 1));
 
-function arrives(here: World, position: number): Tab {
+function arrives(here: World, position: number, clientId = "A"): Tab {
   const tab = newTab(here);
 
-  here.clients.add("A");
-  tab.say({ case: "hello", value: { protocol: 1, clientId: "A", historyId: "history", position } });
+  here.clients.add(clientId);
+  tab.say({ case: "hello", value: { protocol: 1, clientId, historyId: "history", position } });
 
   return tab;
 }
@@ -151,19 +151,72 @@ test("nobody waits when the server cannot look up the client ids", async () => {
   expect(here.problems, "the operator hears of it").not.toEqual([]);
 });
 
-function withSlowLookup(): { here: World; asked: Promise<void>; goOn: () => void } {
-  const [asked, answered] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+test("someone who left during the look-up does not close their next connection", async () => {
+  const [asked, held, returned] = [
+    Promise.withResolvers<void>(),
+    Promise.withResolvers<void>(),
+    Promise.withResolvers<void>(),
+  ];
+
   let lookups = 0;
+
+  const slowly = async (): Promise<boolean> => {
+    asked.resolve();
+    await held.promise;
+
+    return true;
+  };
 
   const here = openWorld({
     clients: {
-      knows: async () => {
+      knows: (_, client) => {
         lookups += 1;
 
-        if (lookups === 1) {
-          asked.resolve();
-          await answered.promise;
+        if (lookups > 1) {
+          return Promise.resolve(client !== "");
         }
+
+        const answer = slowly();
+
+        void answer.then(() => {
+          returned.resolve();
+        });
+
+        return answer;
+      },
+      remember: async () => {},
+    },
+  });
+
+  const old = arrives(here, 0);
+
+  await asked.promise;
+  old.leaves();
+
+  const next = arrives(here, 0);
+
+  await hears(next, "welcome ann as A at 0");
+  held.resolve();
+  await returned.promise;
+
+  const later = arrives(here, 0, "B");
+
+  await hears(later, "welcome ann as B at 0");
+  expect(later.heard, "someone who came later is in").toEqual(["welcome ann as B at 0"]);
+  expect(next.connection()).toBe("open");
+  expect(old.heard).toEqual([]);
+  next.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(next, "A1 saved");
+  expect(next.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
+});
+
+test("the room never reads the hello of someone who left while it opened", async () => {
+  const lookups: Array<string> = [];
+
+  const here = openWorld({
+    clients: {
+      knows: async (_, client) => {
+        lookups.push(client);
 
         return true;
       },
@@ -171,44 +224,16 @@ function withSlowLookup(): { here: World; asked: Promise<void>; goOn: () => void
     },
   });
 
-  return { here, asked: asked.promise, goOn: answered.resolve };
-}
-
-async function staysOpen(tab: Tab): Promise<void> {
-  await settle();
-  tab.edit(edit("A1/x", "ann", [create("card")]));
-  await hears(tab, "A1 saved");
-  expect(tab.connection()).toBe("open");
-  expect(tab.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
-}
-
-test("someone who left during the look-up does not close their next connection", async () => {
-  const { here, asked, goOn } = withSlowLookup();
-  const old = arrives(here, 0);
-
-  await asked;
-  old.leaves();
-
-  const next = arrives(here, 0);
-
-  await hears(next, "welcome ann as A at 0");
-  goOn();
-  await staysOpen(next);
-});
-
-test("someone who left while the room opened does not close their next connection", async () => {
-  const { here, asked, goOn } = withSlowLookup();
   const old = arrives(here, 0);
 
   old.leaves();
 
-  const next = arrives(here, 0);
+  const later = arrives(here, 0, "B");
 
-  await asked;
-  await settle();
-  goOn();
-  await hears(next, "welcome ann as A at 0");
-  await staysOpen(next);
+  await hears(later, "welcome ann as B at 0");
+  expect(later.heard, "someone who came later is in").toEqual(["welcome ann as B at 0"]);
+  expect(lookups).toEqual(["B"]);
+  expect(old.heard).toEqual([]);
 });
 
 test("closing the server ends the room of every canvas", async () => {

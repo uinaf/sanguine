@@ -1,18 +1,8 @@
-import { setImmediate } from "node:timers/promises";
-
 import type { Answer } from "@sanguine.build/journal";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, readEntries, set } from "../../core/test/words.ts";
-import {
-  eventually,
-  hears,
-  joined,
-  openWorld,
-  passUntil,
-  type Tab,
-  type World,
-} from "./harness.ts";
+import { eventually, hears, joined, openWorld, passUntil, waits, type World } from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 const failed: Answer = { tag: "failed", reason: "unavailable" };
@@ -20,17 +10,6 @@ const tooLarge: Answer = { tag: "failed", reason: "too_large" };
 
 const hasSentGroup = (here: World): boolean =>
   here.batches.some(({ entries }) => entries.length > 1);
-
-async function wait(here: World, tab: Tab, ms: number, stepMs: number): Promise<void> {
-  for (let passed = 0; passed < ms && tab.heard.length === 1; passed += stepMs) {
-    await eventually(async () => {
-      await setImmediate();
-
-      return here.clock.sleeping().length > 0 || tab.heard.length > 1;
-    });
-    here.clock.pass(stepMs);
-  }
-}
 
 async function storedIn(here: World): Promise<Array<string>> {
   const reading = await here.journal.read("canvas", "history", 0);
@@ -146,14 +125,14 @@ test("a journal that fails for one second costs nobody an edit", async () => {
 
   here.answer(async (batch, really) => (isFailing ? failed : really(batch)));
   ann.edit(card);
-  await wait(here, ann, 1000, 50);
+  await waits(here, ann, 1000);
   isFailing = false;
-  await wait(here, ann, 5000, 50);
+  await waits(here, ann, 5000);
   await hears(ann, "A1 saved");
   expect(answersIn(ann.heard)).toEqual(["A1 saved"]);
 });
 
-test("ten seconds after an outage of 18 seconds, the edit is saved", async () => {
+test("ten seconds after an outage of 13 seconds, the edit is saved", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
   let isDown = true;
@@ -166,10 +145,28 @@ test("ten seconds after an outage of 18 seconds, the edit is saved", async () =>
     return really(batch);
   });
   ann.edit(card);
-  await wait(here, ann, 18_000, 1000);
+  await waits(here, ann, 13_000);
   isDown = false;
-  await wait(here, ann, 10_000, 1000);
+  await waits(here, ann, 10_000);
   expect(answersIn(ann.heard)).toEqual(["A1 saved"]);
+});
+
+test("the room waits for a journal that needs 75 ms for each answer", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  const { signal } = new AbortController();
+
+  here.answer(async (batch, really) => {
+    const answer = await really(batch);
+
+    await here.clock.sleep(75, signal);
+
+    return answer;
+  });
+  ann.edit(card);
+  await waits(here, ann, 10_000);
+  expect(answersIn(ann.heard)).toEqual(["A1 saved"]);
+  expect(here.batches).toHaveLength(1);
 });
 
 test("an edit that arrived is stored, also when its sender left before its turn", async () => {

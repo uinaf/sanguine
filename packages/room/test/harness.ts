@@ -317,9 +317,21 @@ export const passUntil = ({ clock }: World, tab: Tab, line: string): Promise<voi
     return tab.heard.includes(line) || tab.connection() === "closed";
   });
 
-/** Gives the room time for something wrong. Never wait with it for what must happen. */
-export const settle = async (): Promise<void> => {
-  for (let round = 0; round < 20; round += 1) {
-    await setImmediate();
+/** Goes from one planned wake to the next, until the time is over or the tab hears something new. */
+export async function waits({ clock }: World, { heard }: Tab, ms: number): Promise<void> {
+  const before = heard.length;
+  let left = ms;
+
+  while (left > 0 && heard.length === before) {
+    await eventually(async () => {
+      await setImmediate();
+
+      return clock.sleeping().length > 0 || heard.length > before;
+    });
+
+    const step = Math.min(left, ...clock.sleeping());
+
+    clock.pass(step);
+    left -= step;
   }
-};
+}

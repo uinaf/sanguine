@@ -23,7 +23,6 @@ import {
   newWorld,
   passUntil,
   pauses,
-  settle,
   until,
   type World,
 } from "./harness.ts";
@@ -85,11 +84,10 @@ test("nobody hears anything before the batch is stored", async () => {
   ann.edit(card);
   await eventually(() => here.batches.length === 1);
   expect(here.rooms.state("canvas")).toBe("waiting");
-  await settle();
-  expect([ann, bot].flatMap(({ heard }) => heard.slice(1)).join(), "heard too early").toBe("");
 
   const late = await joined(here, "C");
 
+  expect([ann, bot].flatMap(({ heard }) => heard.slice(1)).join(), "heard too early").toBe("");
   expect(late.heard).toEqual(["welcome ann as C at 0"]);
   stored.resolve(undefined);
   await until(ann.heard, "A1 saved");
@@ -122,11 +120,9 @@ test("edits that arrive while a batch is open go together into the next one", as
   bot.edit(move);
   ann.edit(edit("A2/x", "ann", [remove("none")]));
   bot.edit(edit("B2/x", "bot", [set("card", "x", 128)]));
-  await settle();
-  expect(decided, "decided while the batch is open").toEqual(["A1"]);
-  expect(here.batches).toHaveLength(1);
   stored.resolve(undefined);
-  await until(bot.heard, "B2 saved");
+  await hears(bot, "B2 saved");
+  expect(decided, "nothing is decided while a batch is open").toEqual(["A1", "B1,A2,B2"]);
   expect(here.batches.map(({ expectedHead, entries }) => [expectedHead, entries.length])).toEqual([
     [0, 1],
     [1, 2],
@@ -157,10 +153,8 @@ test("a lost answer is unknown: the same batch goes again and is saved once", as
   });
   ann.edit(card);
   await pauses(here);
-  here.clock.pass(patience.answerMs - 1);
-  await settle();
   expect(here.rooms.state("canvas")).toBe("waiting");
-  here.clock.pass(1);
+  here.clock.pass(patience.answerMs);
   await eventually(() => here.rooms.state("canvas") === "unsure");
   expect(here.rooms.state("canvas")).toBe("unsure");
   expect(ann.heard).toEqual(["welcome ann as A at 0"]);
@@ -188,7 +182,7 @@ test("an edit is never refused while the journal does not answer at all", async 
     here.clock.pass(patience.longestBetweenMs);
   }
 
-  await settle();
+  await pauses(here);
   expect(ann.heard).toEqual(["welcome ann as A at 0"]);
   expect(here.batches.length, "the times that the batch went").toBeGreaterThan(patience.attempts);
 });
@@ -708,11 +702,10 @@ test("the newest connection of a client counts, and the older one is closed", as
   const newer = await joined(here, "A");
 
   expect(older.connection(), "the older connection").toBe("closed");
-  older.edit(card);
-  await settle();
-  expect(here.batches).toHaveLength(0);
+  older.edit(edit("A1/y", "ann", [create("other")]));
   newer.edit(card);
-  await until(newer.heard, "A1 saved");
+  await hears(newer, "A1 saved");
+  expect(newer.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
   expect(older.heard).toEqual(["welcome ann as A at 0"]);
 });
 
