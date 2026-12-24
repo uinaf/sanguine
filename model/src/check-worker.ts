@@ -2,7 +2,7 @@ import { parentPort, workerData } from "node:worker_threads";
 
 import { number, object, parse, string, undefinedable } from "valibot";
 
-import { checkSources } from "./check.ts";
+import { checkSources, nameOf } from "./check.ts";
 import type { Source } from "./check.ts";
 import type { Job, Message, Reply } from "./check-thread.ts";
 import { loadCore } from "./load.ts";
@@ -18,7 +18,9 @@ const answer = (source: Source): Reply => {
 
     return { source, broken: null, totals: coverage.totals(), found };
   } catch (error) {
-    return { source, broken: error instanceof Error ? error.message : String(error) };
+    const why = error instanceof Error ? error.message : String(error);
+
+    return { source, broken: `${nameOf(source)} broke the comparison: ${why}` };
   }
 };
 

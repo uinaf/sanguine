@@ -8,14 +8,15 @@ Got: a clean run
 diff --git a/model/src/check-parallel.ts b/model/src/check-parallel.ts
 --- a/model/src/check-parallel.ts
 +++ b/model/src/check-parallel.ts
-@@ -79,10 +79,6 @@ export const checkParallel = async (
-   const result = resultOf(replies);
-   const troubles = threads.flatMap(({ trouble }) => trouble ?? []);
+@@ -81,11 +81,6 @@ export const checkParallel = async (
+   const troubles = [...new Set([...broken.map((reply) => reply.broken), ...ofThreads])];
+   const found = replies.map(foundIn).find((one) => one !== null) ?? null;
  
--  if (!result.found && troubles.length > 0) {
--    throw new Error(troubles.join("\n"));
+-  if (!found && troubles.length > 0) {
+-    const all = troubles.join("\n");
+-    throw broken[0] ? new CheckerBroken(broken[0].source, all) : new Error(all);
 -  }
 -
-   return { ...result, troubles };
+   return { ...countOf(replies), found, troubles };
  };
  

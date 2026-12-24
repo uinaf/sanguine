@@ -24,7 +24,8 @@ const usage = `node model/src/main.ts --core <file> [options]
   --partial          do not fail when a case never occurred
 
 It exits with 0 for good, 1 for a difference or a case that never occurred,
-and 2 when it could not run. A core that never ends needs a time limit from outside.`;
+and 2 when it could not run. A difference counts more than a thread that broke
+beside it, because it stands on its own. A core that never ends needs a time limit from outside.`;
 
 const wholeNumber = (text: string, name: string): number => {
   const number = Number(text);

@@ -1,11 +1,11 @@
 import { CheckerBroken, sourcesOf } from "./check.ts";
-import type { Plan, Result } from "./check.ts";
+import type { Found, Plan, Result } from "./check.ts";
 import { Thread } from "./check-thread.ts";
 import type { Job, Reply } from "./check-thread.ts";
 import { Coverage } from "./coverage.ts";
 
 export interface ParallelResult extends Result {
-  /** Threads that broke beside the failure that was found. */
+  /** What broke beside the failure that was found. */
   readonly troubles: ReadonlyArray<string>;
 }
 
@@ -25,13 +25,13 @@ export const checkParallel = async (
 ): Promise<ParallelResult> => {
   const sources = sourcesOf(plan);
   const job: Job = { core, wrong, steps: plan.steps };
-  const replies: Array<Reply | "never ran"> = [];
+  const replies: Array<Slot> = [];
   const failed = Promise.withResolvers<void>();
   let next = 0;
   let end = sources.length;
   let ready = 0;
 
-  const take = (reply: Reply | "never ran", at: number): void => {
+  const take = (reply: Slot, at: number): void => {
     replies[at] = reply;
 
     if (reply === "never ran" || reply.broken !== null || reply.found) {
@@ -76,37 +76,44 @@ export const checkParallel = async (
   }
 
   await working;
-  const result = resultOf(replies);
-  const troubles = threads.flatMap(({ trouble }) => trouble ?? []);
+  const broken = replies.filter(isBroken);
+  const ofThreads = threads.flatMap(({ trouble }) => trouble ?? []);
+  const troubles = [...new Set([...broken.map((reply) => reply.broken), ...ofThreads])];
+  const found = replies.map(foundIn).find((one) => one !== null) ?? null;
 
-  if (!result.found && troubles.length > 0) {
-    throw new Error(troubles.join("\n"));
+  if (!found && troubles.length > 0) {
+    const all = troubles.join("\n");
+    throw broken[0] ? new CheckerBroken(broken[0].source, all) : new Error(all);
   }
 
-  return { ...result, troubles };
+  return { ...countOf(replies), found, troubles };
 };
 
-const resultOf = (replies: ReadonlyArray<Reply | "never ran">): Result => {
+type Slot = Reply | "never ran";
+
+const isBroken = (reply: Slot): reply is Extract<Reply, { broken: string }> =>
+  reply !== "never ran" && reply.broken !== null;
+
+const foundIn = (reply: Slot): Found | null =>
+  reply === "never ran" || reply.broken !== null ? null : reply.found;
+
+const countOf = (replies: ReadonlyArray<Slot>): Pick<Result, "coverage" | "passed"> => {
   const coverage = new Coverage();
   const passed = { seeds: 0, fixed: 0 };
 
   for (const reply of replies) {
-    if (reply === "never ran") {
+    if (reply === "never ran" || reply.broken !== null) {
       break;
-    }
-
-    if (reply.broken !== null) {
-      throw new CheckerBroken(reply.source, reply.broken);
     }
 
     coverage.add(reply.totals);
 
     if (reply.found) {
-      return { coverage, passed, found: reply.found };
+      break;
     }
 
     passed[reply.source.tag === "seed" ? "seeds" : "fixed"] += 1;
   }
 
-  return { coverage, passed, found: null };
+  return { coverage, passed };
 };

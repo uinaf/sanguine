@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { threadId } from "node:worker_threads";
 
 import type { Core } from "../src/core.ts";
@@ -46,7 +47,28 @@ const waitsForTheOther = (file: string, isGood: boolean): Core => {
   };
 };
 
-/** Answers well, and breaks its thread after the last answer. */
+let seed: number | undefined;
+
+const waitsForItsTurn = (folder: string): Core => {
+  const core = openFixture();
+
+  return {
+    step: (input) => {
+      seed ??= [1, 2, 3].find((one) => Buffer.compare(input, firstInputOf(one)) === 0);
+
+      while (!existsSync(join(folder, String(seed)))) {
+        pause();
+      }
+
+      if (seed === 2) {
+        process.exit(17);
+      }
+
+      return seed === 3 ? new Uint8Array() : core.step(input);
+    },
+  };
+};
+
 export const openCore = (wrong = ""): Core => {
   if (threadId === 0) {
     throw new Error("this core must not run in the main thread");
@@ -68,6 +90,12 @@ export const openCore = (wrong = ""): Core => {
         }
       });
       break;
+    case "differs, then throws":
+      later(throwLate);
+
+      return { step: () => new Uint8Array() };
+    case "takes turns":
+      return waitsForItsTurn(file);
     case "is good":
     case "differs":
       return waitsForTheOther(file, how === "is good");
