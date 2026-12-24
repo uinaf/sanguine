@@ -1,0 +1,18 @@
+Break: A copied tab goes on with the client id of an open one
+Promise: no-edit-twice
+Rule: E1
+Test: lab/test/browser.test.ts > a copied tab never uses a number again
+Expected: assertion 3, 2
+Got: 1
+
+--- a/lab/page/device.ts
++++ b/lab/page/device.ts
+@@ -147,7 +147,7 @@ async function claimName(): Promise<string> {
+   const [navigation] = performance.getEntriesByType("navigation");
+   const isAgain = is(object({ type: literal("reload") }), navigation);
+ 
+-  if (last !== null && isAgain && (await holds(last, { signal: AbortSignal.timeout(reloadMs) }))) {
++  if (last !== null && (isAgain || !isAgain)) {
+     return last;
+   }
+ 

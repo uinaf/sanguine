@@ -2,12 +2,12 @@ Break: A tab that cannot open a new core does not count its tries
 Promise: same-canvas
 Rule: E9
 Test: packages/client/test/client.test.ts > a tab says that it is stuck when no new core opens, and goes on when one does
-Expected: assertion 8, is stuck
+Expected: assertion 6, is stuck
 Got: goes on
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -218,7 +218,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -220,7 +220,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
        return core;
      } catch (error) {

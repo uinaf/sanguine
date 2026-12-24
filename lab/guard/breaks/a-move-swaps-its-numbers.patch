@@ -1,0 +1,18 @@
+Break: The page writes the column of a card as its row
+Promise: same-canvas
+Rule: rules 1
+Test: lab/test/browser.test.ts > a move in one tab appears in the other
+Expected: assertion 3, "card": "280 180",
+Got: "card": "280 280",
+
+--- a/lab/page/page.ts
++++ b/lab/page/page.ts
+@@ -270,7 +270,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+   }
+ 
+   const moveTo = ({ x, y }: Place) => {
+-    client.change([set("x", x), set("y", y)]).catch(report);
++    client.change([set("x", x), set("y", x)]).catch(report);
+     draw();
+   };
+ 

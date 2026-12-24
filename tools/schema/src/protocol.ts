@@ -17,17 +17,33 @@ export const isVersion = (name: string): boolean => VERSION.test(name);
 export const versionsIn = async (root: string): Promise<ReadonlyArray<string>> =>
   (await readdir(join(root, "proto"))).filter(isVersion).toSorted();
 
+const protosIn = async (folder: string, inside = ""): Promise<ReadonlyArray<string>> => {
+  const found = await readdir(join(folder, inside), { withFileTypes: true });
+
+  const paths = await Promise.all(
+    found.map(async (entry) => {
+      const path = join(inside, entry.name);
+
+      if (entry.isDirectory()) {
+        return entry.name === "node_modules" ? [] : protosIn(folder, path);
+      }
+
+      return path.endsWith(".proto") ? [path] : [];
+    }),
+  );
+
+  return paths.flat().toSorted();
+};
+
 /** Comes before every other look at the files, so that all readers cut them in the same way. */
 export const checkSigns = async (root: string): Promise<void> => {
-  for (const path of await readdir(join(root, "proto"), { recursive: true })) {
-    if (path.endsWith(".proto")) {
-      const source = await readFile(join(root, "proto", path), "utf8");
+  for (const path of await protosIn(join(root, "proto"))) {
+    const source = await readFile(join(root, "proto", path), "utf8");
 
-      try {
-        tokensOf(source);
-      } catch (error) {
-        throw new SchemaError(`proto/${path}: ${String(error)}`, { cause: error });
-      }
+    try {
+      tokensOf(source);
+    } catch (error) {
+      throw new SchemaError(`proto/${path}: ${String(error)}`, { cause: error });
     }
   }
 };
@@ -42,8 +58,8 @@ export const readProtocols = async (root: string): Promise<ReadonlyArray<Protoco
   const versions = await versionsIn(root);
   const known = new Set([LIMITS, ...versions.flatMap(filesOf)]);
 
-  for (const path of await readdir(join(root, "proto"), { recursive: true })) {
-    if (path.endsWith(".proto") && !path.startsWith("frozen/") && !known.has(path)) {
+  for (const path of await protosIn(join(root, "proto"))) {
+    if (!path.startsWith("frozen/") && !known.has(path)) {
       throw new SchemaError(
         `proto/${path}: a protocol is one file, sanguine.proto in the folder of its version`,
       );

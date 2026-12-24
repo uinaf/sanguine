@@ -1,0 +1,38 @@
+Break: All questions share two buttons, and a press answers the question of that moment
+Promise: every-edit-ends
+Rule: E5
+Test: lab/test/browser.test.ts > a press answers only the question that it began on, with the keyboard
+Expected: assertion 8, [0]: "A closed tab has a move to 230 80 that was not saved. The card is at 80 80", "This tab could not keep a move to 110 80. The card is at 80 80",
+Got: "This tab could not keep a move to 110 80. The card is at 230 80",
+
+--- a/lab/page/page.ts
++++ b/lab/page/page.ts
+@@ -231,14 +231,15 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+     return button;
+   }
+ 
+-  function answersTo({ key, changes }: Item): Array<HTMLElement> {
+-    const target = placeIn(changes);
++  function answersTo(first: Item): Array<HTMLElement> {
++    const now = () => questionIn(client.picture(), start) ?? first;
++    const target = placeIn(first.changes);
+ 
+     return [
+       newButton(target === undefined ? "Try again" : `Move it to ${words(target)}`, async () => {
+-        await client.change(changes, key);
++        await client.change(now().changes, now().key);
+       }),
+-      newButton("Drop it", () => client.seen(key)),
++      newButton("Drop it", () => client.seen(now().key)),
+     ];
+   }
+ 
+@@ -263,7 +264,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+     question.hidden = asked === undefined;
+     questionText.textContent = asked === undefined ? "" : ask(asked, place);
+ 
+-    if (asked?.key !== askedKey) {
++    if ((asked === undefined) !== (askedKey === undefined)) {
+       askedKey = asked?.key;
+       answers.replaceChildren(...(asked === undefined ? [] : answersTo(asked)));
+     }

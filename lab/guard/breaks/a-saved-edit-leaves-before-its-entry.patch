@@ -2,12 +2,12 @@ Break: The client drops a saved edit before its entry loads
 Promise: same-canvas
 Rule: E9
 Test: packages/client/test/client.test.ts > an edit is saved only when the server says so, and stays until its entry loads
-Expected: assertion 5, [0]: "kept 1 saved and nothing unseen",
+Expected: assertion 3, [0]: "kept 1 saved and nothing unseen",
 Got: "kept nothing and nothing unseen",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -454,7 +454,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -488,7 +488,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      }
  
      if (outcome.case === "saved") {
