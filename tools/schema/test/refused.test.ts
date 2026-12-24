@@ -1,15 +1,11 @@
-import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { expect, test } from "vite-plus/test";
 import { decodeEdit, encodeEdit, encodeServerMessage, maxBytes } from "../../../proto/gen/v1.ts";
 import { openServerMessage } from "../../../proto/ts/open-v1.ts";
 import type { Encoded } from "../../../proto/ts/wire.ts";
-import { readSchema } from "../src/model.ts";
 import { loadBlood } from "./blood.ts";
+import { schema } from "./schema.ts";
 
-const root = resolve(import.meta.dirname, "../../..");
-const schema = readSchema(await readFile(join(root, "proto/v1/sanguine.proto"), "utf8"));
 const blood = await loadBlood(schema);
 
 const written = (result: Encoded): Uint8Array => {

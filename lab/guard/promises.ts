@@ -405,7 +405,7 @@ export const promises: Array<Promised> = [
   },
   {
     id: "a-frozen-protocol-stays",
-    promise: "A protocol that is frozen never changes",
+    promise: "A frozen protocol changes only in comments and white space",
     alsoIn: ["tools/schema/src/frozen.ts"],
     breaks: ["a-frozen-protocol-changes"],
     planned: [],
