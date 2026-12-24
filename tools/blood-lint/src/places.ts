@@ -1,8 +1,8 @@
-import { methodCandidates, rootOf } from "./fresh.ts";
+import { methodCandidates } from "./fresh.ts";
 import { isBuiltInRead } from "./knowledge.ts";
 import { type Binding, find, type Scope, walk } from "./scope.ts";
 import { kid, type Node } from "./tree.ts";
-import { calledFunctions, isStatic } from "./types.ts";
+import { isStatic } from "./types.ts";
 
 export type Place = { binding: Binding; steps: Array<string>; node: Node };
 

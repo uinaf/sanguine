@@ -7,7 +7,7 @@ import { instance, parse } from "valibot";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { WebSocket } from "ws";
 
-import { edit as editOf, openEdits } from "../../packages/client/test/harness.ts";
+import { openEdits } from "../../packages/client/test/harness.ts";
 import { create, newCore, plainFields, set } from "../../packages/core/test/words.ts";
 import { ports, reservePort } from "../bench/port.ts";
 import { cleanUp, type Lab, later, namesIn, newLab } from "./lab.ts";
@@ -20,10 +20,7 @@ type Tab = {
   shows: () => Record<string, ReturnType<typeof plainFields>[1]>;
 };
 
-async function openTab(
-  lab: Lab,
-  onChange: (tab: Omit<Tab, "shows">) => void = () => {},
-): Promise<Tab> {
+async function openTab(lab: Lab): Promise<Tab> {
   const device: Tab["device"] = {
     kept: undefined,
     load: async () => device.kept,
@@ -31,8 +28,6 @@ async function openTab(
       device.kept = kept;
     },
   };
-
-  const opened: Array<Client> = [];
 
   const client = await openClient(
     {
@@ -67,14 +62,9 @@ async function openTab(
       random: () => 0.05,
       report: () => {},
     },
-    () => {
-      for (const client of opened) {
-        onChange({ client, device });
-      }
-    },
+    () => {},
   );
 
-  opened.push(client);
   later(client.close);
   await vi.waitFor(() => {
     expect(client.picture().connection).toBe("live");

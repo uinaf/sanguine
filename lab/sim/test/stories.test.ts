@@ -3,8 +3,7 @@ import { expect, test } from "vite-plus/test";
 import { fixed } from "../src/fixed.ts";
 import { newStory } from "../src/generate.ts";
 import { play } from "../src/play.ts";
-import { fromToken, tell, toToken } from "../src/story.ts";
-import { tellTrouble } from "../src/verdict.ts";
+import { fromToken, toToken } from "../src/story.ts";
 import { runStory } from "../src/world.ts";
 import { module, sim } from "./run.ts";
 

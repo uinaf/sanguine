@@ -19,7 +19,6 @@ import {
   encodeEntry,
   type Entry,
   maxSize,
-  type Value,
 } from "../../../proto/gen/v1.ts";
 import { instance, is, number, parse } from "valibot";
 import { fill, fullObjects, largestObject, objectSize } from "./entries.ts";

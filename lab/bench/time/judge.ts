@@ -32,9 +32,7 @@ export const margins = {
 const nanosecondsPerMs = 1_000_000;
 const bytesPerKiB = 1024;
 
-/** The judge counts in whole nanoseconds and whole bytes. */
-const unitsIn = (reading: Name): number =>
-  added.has(reading) ? nanosecondsPerMs : bytesPerKiB;
+const unitsIn = (reading: Name): number => (added.has(reading) ? nanosecondsPerMs : bytesPerKiB);
 
 /** Two rounds of each build, taken as old, new, new, old or the other way round. */
 export type Block = { old: [Steps, Steps]; new: [Steps, Steps] };
