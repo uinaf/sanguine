@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -68,11 +69,6 @@ async function measure(old: Side, now: Side): Promise<Map<string, Array<Block>>>
   return measured;
 }
 
-const stop = (): void => {
-  stopEverything();
-  process.exit(exit.couldNotRun);
-};
-
 await runMain(async () => {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -87,6 +83,12 @@ await runMain(async () => {
 
   const revisions = [await findRevision(oldName), await findRevision(newName)] as const;
   const folder = await mkdtemp(join(tmpdir(), "sanguine-time-"));
+
+  const stop = () => {
+    stopEverything();
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    process.exit(exit.couldNotRun);
+  };
 
   process.once("SIGINT", stop).once("SIGTERM", stop);
 

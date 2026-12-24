@@ -19,7 +19,7 @@ export type Server = {
   /** Asks it to stop, as a deploy does, and waits for its end. */
   readonly stop: () => Promise<void>;
   readonly pass: (ms: number) => Promise<Inside>;
-  /** Gives garbage back, and then looks. */
+  /** Gives garbage back, starts a new peak, and then looks. */
   readonly settle: () => Promise<Inside>;
   /** What all its processes did until now. */
   readonly look: () => Promise<Inside>;
@@ -40,6 +40,19 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+/** What an ended process did, and what the one after it did until now. */
+export const addUp = (before: Inside, now: Inside): Inside => ({
+  ...now,
+  allocations: before.allocations + now.allocations,
+  peakKiB: Math.max(before.peakKiB, now.peakKiB),
+  rows: before.rows + now.rows,
+  load: {
+    ...now.load,
+    cpuMs: before.load.cpuMs + now.load.cpuMs,
+    peakKiB: Math.max(before.load.peakKiB, now.load.peakKiB),
+  },
+});
+
 /** The lab's own server in its own process, with `inside.ts` loaded before it. */
 export async function newServer(folder: string, syncs: SyncCounter): Promise<Server> {
   const port = await freePort();
@@ -53,14 +66,6 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
 
   let problems = "";
   let ended = new AbortController();
-
-  const add = (now: Inside): Inside => ({
-    ...now,
-    allocations: before.allocations + now.allocations,
-    peakKiB: Math.max(before.peakKiB, now.peakKiB),
-    rows: before.rows + now.rows,
-    load: { ...now.load, cpuMs: before.load.cpuMs + now.load.cpuMs },
-  });
 
   function requireQuiet(): void {
     if (problems !== "") {
@@ -86,13 +91,17 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
 
     const [now] = parse(looseTuple([Inside]), await answer);
 
-    return add(now);
+    return addUp(before, now);
   }
 
   return {
     port,
     pass: (ms) => pass(ms),
-    settle: () => pass(0, true),
+    settle: () => {
+      before = { ...before, load: { ...before.load, peakKiB: 0 } };
+
+      return pass(0, true);
+    },
     look: () => pass(0),
     isRunning: () => child !== undefined,
     start: async () => {
@@ -150,7 +159,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
       child = undefined;
       requireQuiet();
 
-      const total = add(parse(Inside, JSON.parse(await readFile(last, "utf8"))));
+      const total = addUp(before, parse(Inside, JSON.parse(await readFile(last, "utf8"))));
 
       before = { ...total, nextMs: undefined, load: { ...total.load, keptKiB: 0 } };
     },
