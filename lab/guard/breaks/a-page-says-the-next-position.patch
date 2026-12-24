@@ -1,0 +1,18 @@
+Break: The client reports the position after the one at which the edit is saved
+Promise: work-is-counted
+Rule: #27
+Script: lab/bench/main.ts check edit
+Expected: edit 00000001-0000-4000-8000-000000000002/1 is saved at position 1
+Got: the page says position 2
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -394,7 +394,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+ 
+   function end({ edit }: OpenEdit, how: Problem | { state: "saved"; position: number }): void {
+     if (how.state === "saved") {
+-      saved = [...saved, { edit, position: how.position }];
++      saved = [...saved, { edit, position: how.position + 1 }];
+     } else {
+       unseen = [...unseen, { edit, how }];
+     }
