@@ -1,0 +1,18 @@
+Break: A closed tab that still waits hides how the edit of another one ended
+Promise: every-edit-ends
+Rule: E5
+Test: packages/client/test/page.test.ts > a closed tab that waits for its answer does not hold back the end of another one
+Expected: assertion 2, [0]: "B/1 refused", "A/1 waiting",
+Got: "A/1 waiting", "B/1 waiting",
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -88,6 +88,8 @@ export async function openPage(
+     for (const helper of helpers) {
+       if (!helper.client.picture().list.some(isWaiting)) {
+         await finish(helper);
++      } else {
++        break;
+       }
+     }
+   }
