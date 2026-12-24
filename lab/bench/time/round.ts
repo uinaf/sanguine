@@ -1,6 +1,6 @@
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { readLoad } from "../load.ts";
-import { play } from "../play.ts";
+import { play, restMs } from "../play.ts";
 import { workloads } from "../workloads.ts";
 import type { Reading, Round } from "./reading.ts";
 
@@ -15,7 +15,7 @@ await runMain(async () => {
     throw new CouldNotRun(`there is no workload "${process.argv[2]}"`);
   }
 
-  const played = await play<Reading>(workload, async ({ settle, look }, run) => {
+  const played = await play<Reading>(workload, restMs.timed, async ({ settle, look }, run) => {
     const before = await settle();
     const usedBefore = process.cpuUsage();
     const start = performance.now();

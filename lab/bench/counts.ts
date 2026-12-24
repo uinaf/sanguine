@@ -1,5 +1,5 @@
 import type { Difference } from "./canvas.ts";
-import { type CheckReading, type Measure, play } from "./play.ts";
+import { type CheckReading, type Measure, play, restMs } from "./play.ts";
 import type { AnyWorkload } from "./workloads.ts";
 import type { Work } from "./world.ts";
 
@@ -15,6 +15,7 @@ const subtract = (before: Work, after: Work): Counts => ({
   "bytes to the server": after.traffic.bytesToServer - before.traffic.bytesToServer,
   "messages to the tabs": after.traffic.messagesToTabs - before.traffic.messagesToTabs,
   "bytes to the tabs": after.traffic.bytesToTabs - before.traffic.bytesToTabs,
+  "writes to the devices": after.traffic.deviceWrites - before.traffic.deviceWrites,
   "disk syncs": after.syncs - before.syncs,
   "database rows written": after.server.rows - before.server.rows,
   "allocations in the server's core": after.server.allocations - before.server.allocations,
@@ -49,7 +50,7 @@ export async function countAll(workloads: ReadonlyArray<AnyWorkload>): Promise<C
       return subtract(before, after);
     };
 
-    const played = await play(workload, measure, checkCounts);
+    const played = await play(workload, restMs.counted, measure, checkCounts);
 
     if (played.tag === "wrong") {
       return played;

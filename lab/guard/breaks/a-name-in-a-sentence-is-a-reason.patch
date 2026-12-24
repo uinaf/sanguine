@@ -8,7 +8,7 @@ Got: []
 diff --git a/tools/review-policy.ts b/tools/review-policy.ts
 --- a/tools/review-policy.ts
 +++ b/tools/review-policy.ts
-@@ -68,7 +68,7 @@ export function findUnexplained(losses: Array<string>, text: string): Array<stri
+@@ -71,7 +71,7 @@ export function findUnexplained(losses: Array<string>, text: string): Array<stri
      const start = `${loss}, because `;
  
      return !lines.some(

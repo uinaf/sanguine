@@ -5,9 +5,10 @@ Test: tools/schema/test/refused.test.ts > TypeScript reads or refuses an edit wi
 Expected: assertion 1, message_too_large
 Got: it is read
 
+diff --git a/proto/ts/wire.ts b/proto/ts/wire.ts
 --- a/proto/ts/wire.ts
 +++ b/proto/ts/wire.ts
-@@ -615,10 +615,6 @@ export const decode = <T>(
+@@ -616,10 +616,6 @@ export const decode = <T>(
    read: (reader: Reader, end: number) => T,
    keepsUnknown = true,
  ): Decoded<T> => {

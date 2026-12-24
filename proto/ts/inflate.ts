@@ -1,4 +1,4 @@
-const SLICE_BYTES = 16_384;
+import { sliceBytes } from "./budget.ts";
 
 export type Inflated =
   | { readonly ok: true; readonly bytes: Uint8Array }
@@ -16,8 +16,8 @@ const inSlices = (data: Uint8Array): ReadableStream<Uint8Array<ArrayBuffer>> => 
           return;
         }
 
-        controller.enqueue(data.slice(at, at + SLICE_BYTES));
-        at += SLICE_BYTES;
+        controller.enqueue(data.slice(at, at + sliceBytes));
+        at += sliceBytes;
       },
     },
     { highWaterMark: 0 },

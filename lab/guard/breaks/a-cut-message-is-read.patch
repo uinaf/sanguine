@@ -5,9 +5,10 @@ Test: tools/schema/test/refused.test.ts > TypeScript reads or refuses an edit wi
 Expected: assertion 1, cut_short
 Got: it is read
 
+diff --git a/proto/ts/wire.ts b/proto/ts/wire.ts
 --- a/proto/ts/wire.ts
 +++ b/proto/ts/wire.ts
-@@ -168,11 +168,7 @@ export class Reader {
+@@ -170,11 +170,7 @@ export class Reader {
        return this.stop("too_short", start);
      }
  

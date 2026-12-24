@@ -1,15 +1,18 @@
-const guarded = [
+const sayWhatMustHold = [
   /^docs\/rules\.md$/u,
-  /^(?:model|packages\/frames)\//u,
+  /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/u,
   /^proto\/(?:.*\/)?[^/]+\.proto$/u,
+  /^packages\/frames\//u,
+  /(?:^|\/)(?:access|budgets?|limits?|memory|sizes?)(?:[/.]|$)/u,
+];
+
+const decideWhatPasses = [
+  /^model\//u,
   /^lab\/(?:bench|guard|sim)\//u,
-  /(?:^|\/)(?:access|budgets?)(?:[/.]|$)/u,
-  /^tools\/(?!schema\/|lab\.ts$|teardown\.ts$|test\/lab\.test\.ts$)/u,
-  /^tools\/schema\/src\/(?:frozen|main|model|protocol|releases|tokens)\.ts$/u,
-  /^tools\/schema\/test\/(?:cost|heavy|limited|(?:limits|memory|sizes)\.test)\.ts$/u,
-  /^(?:lab|tools)\/(?:.*\/)?package\.json$/u,
-  /(?:^|\/)vite\.config\.ts$/u,
-  /^(?:package\.json|pnpm-workspace\.yaml|tsconfig\.json|\.node-version)$/u,
+  /^tools\/(?!lab\.ts$|teardown\.ts$|test\/lab\.test\.ts$)/u,
+  /^lab\/(?:.*\/)?package\.json$/u,
+  /(?:^|\/)(?:tsconfig\.json|vite\.config\.ts)$/u,
+  /^(?:package\.json|pnpm-workspace\.yaml|\.node-version)$/u,
   /^\.git(?:hub\/|ignore$|attributes$)/u,
 ];
 
@@ -24,12 +27,12 @@ export type Entry = { review: Link; settled: Link | undefined };
 
 export type Review = { model: string; commit: string; isReady: boolean };
 
-function readVisible(text: string): string {
+export function readVisible(text: string): string {
   return text.replaceAll(/<!--[\s\S]*?(?:-->|$)/gu, "").trimEnd();
 }
 
 export function isGuarded(path: string): boolean {
-  return guarded.some((pattern) => pattern.test(path));
+  return [...sayWhatMustHold, ...decideWhatPasses].some((pattern) => pattern.test(path));
 }
 
 export type Break = { path: string; name: string; promise: string };
@@ -101,9 +104,21 @@ function readLink(url: string): Link {
   };
 }
 
-export function readLinks(text: string, repository: string, pull: number): Array<Entry> {
+function urlPattern(repository: string, pull: number): string {
   const page = RegExp.escape(`https://github.com/${repository}/pull/${pull}#`);
-  const url = `${page}(?:issuecomment|pullrequestreview)-[1-9]\\d*`;
+
+  return `${page}(?:issuecomment|pullrequestreview)-[1-9]\\d*`;
+}
+
+/** The links to the reports of timed runs. */
+export function readTimed(text: string, repository: string, pull: number): Array<Link> {
+  const line = new RegExp(`^Timed: (?<url>${urlPattern(repository, pull)})[^\\S\\n]*$`, "gmu");
+
+  return [...readVisible(text).matchAll(line)].map(({ groups }) => readLink(groups?.["url"] ?? ""));
+}
+
+export function readLinks(text: string, repository: string, pull: number): Array<Entry> {
+  const url = urlPattern(repository, pull);
 
   const line = new RegExp(
     `^Review: (?<review>${url})[^\\S\\n]*$(?:\\s+^Settled: (?<settled>${url})[^\\S\\n]*$)?`,
@@ -115,6 +130,8 @@ export function readLinks(text: string, repository: string, pull: number): Array
     settled: groups?.["settled"] === undefined ? undefined : readLink(groups["settled"]),
   }));
 }
+
+export const isInsider = ({ association }: Post): boolean => insiders.has(association);
 
 export function isAnswer({ association, text }: Post, review: string): boolean {
   return (

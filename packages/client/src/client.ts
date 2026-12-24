@@ -13,8 +13,8 @@ import {
   type Welcome,
 } from "@sanguine.build/proto/v1";
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
-
 import { patience } from "./budget.ts";
+import { withOwnSignals } from "./clock.ts";
 
 const protocol = 1;
 
@@ -170,9 +170,9 @@ function readShown(core: Core): Array<CanvasObject> {
 
 /** A mistake in `onChange` stays outside: it never ends the connection. */
 export async function openClient(tab: Tab, onChange: () => void): Promise<Client> {
-  const { openCore, device, clock, connect, digest, random, report } = tab;
+  const { openCore, device, connect, digest, random, report } = tab;
   const kept = await device.load();
-  const stopped = new AbortController();
+  const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
 
   let shown: Copy = { core: await openCore(), position: 0 };
   let next: NextCopy | undefined;

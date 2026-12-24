@@ -1,3 +1,5 @@
+import { largestKeptBytes } from "./budget.ts";
+
 export type RefusalReason =
   | "message_too_large"
   | "cut_short"
@@ -335,7 +337,6 @@ export class Reader {
 }
 
 const FIRST_SIZE = 1024;
-const LARGEST_KEPT = 65_536;
 
 export interface Budget {
   readonly end: number;
@@ -658,7 +659,7 @@ export const encode = <T>(
 
     throw error;
   } finally {
-    if (writer.data.length <= LARGEST_KEPT) {
+    if (writer.data.length <= largestKeptBytes) {
       idle = writer;
     }
   }

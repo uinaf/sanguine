@@ -1,20 +1,22 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import { ask, openCore, StateCopy } from "@sanguine.build/core";
+import type { Reading } from "@sanguine.build/journal";
 import {
   type CanvasObject,
   type Change,
   decodeEntry,
   type RefusalReason,
 } from "@sanguine.build/proto/v1";
-import { array, instance, object, parse } from "valibot";
 
 import { readBuilt } from "../../tools/built.ts";
+import { openStorage } from "../storage.ts";
 import { type CoreWork, watchCores } from "./allocations.ts";
 import { apply, type Canvas, compare, type Difference } from "./canvas.ts";
+import { runOut } from "./clock.ts";
 import { readLoad, settleMemory } from "./load.ts";
 import type { Inside, Load } from "./orders.ts";
 import { newServer } from "./server.ts";
@@ -22,12 +24,17 @@ import { countSyncs } from "./syncs.ts";
 import { newTabs, type Tab, type Traffic } from "./tabs.ts";
 
 const secondMs = 1000;
-const longestRestMs = 10 * 60 * secondMs;
-const Rows = array(object({ entry: instance(Uint8Array) }));
+
+const lab = { canvas: "lab", author: "visitor" };
 
 export type Work = { traffic: Traffic; syncs: number; server: Inside; tabs: CoreWork };
 
-export type NewEdit = { tab: Tab; changes: ReadonlyArray<Change> };
+export type NewEdit = {
+  tab: Tab;
+  changes: ReadonlyArray<Change>;
+  /** The server must refuse it, for this reason. Without one, it must save it. */
+  refused?: RefusalReason;
+};
 
 /** What a workload can do. It never sees a count. */
 export type World = {
@@ -63,12 +70,12 @@ export type Watched = {
   readonly state: () => Promise<State>;
   /**
    * Lets the simulated time run until no timer waits, so that work that was put off happens now.
-   * Something that repeats never ends, so it stops after ten minutes. The clock of the tabs stands
+   * Something that repeats never ends, so it stops at the limit. The clock of the tabs stands
    * still while they wait for `comeBack`, or they would come back in here.
    */
-  readonly rest: () => Promise<void>;
+  readonly rest: (limitMs: number) => Promise<void>;
   readonly checkTabs: () => Difference | undefined;
-  /** Stops the server and reads its file. */
+  /** Stops the server and reads its log through the journal, as the next server would. */
   readonly checkFile: () => Promise<Difference | undefined>;
   readonly close: () => Promise<void>;
 };
@@ -102,10 +109,31 @@ async function readCanvas(
   }
 }
 
-function nameOf(bytes: Uint8Array): string {
+const nameEntry = (position: number, edit: string, author: string): string =>
+  `position ${position}: edit ${edit} by ${author}`;
+
+function describe(position: number, bytes: Uint8Array): string {
   const entry = decodeEntry(bytes);
 
-  return entry.ok ? `${entry.value.clientId}/${entry.value.editNumber}` : "an unreadable entry";
+  return entry.ok
+    ? nameEntry(
+        position,
+        `${entry.value.clientId}/${entry.value.editNumber}`,
+        entry.value.author.id,
+      )
+    : `position ${position}: an unreadable entry`;
+}
+
+async function readLog(file: string): Promise<Reading> {
+  const { journal, close } = openStorage(file, randomUUID);
+
+  try {
+    const { history } = await journal.claim(lab.canvas);
+
+    return await journal.read(lab.canvas, history, 0);
+  } finally {
+    close();
+  }
 }
 
 const find = (tab: Tab, name: string) => tab.client.picture().list.find(({ key }) => key === name);
@@ -123,26 +151,58 @@ export async function openWorld(): Promise<Watched> {
   const edits: Array<string> = [];
   let areAway = false;
   let early: Difference | undefined;
+  let misplaced: Difference | undefined;
 
-  async function send({ tab, changes }: NewEdit): Promise<string> {
-    for (const change of changes) {
-      apply(expected, change);
+  async function send({ tab, changes, refused }: NewEdit): Promise<string> {
+    if (refused === undefined) {
+      for (const change of changes) {
+        apply(expected, change, lab.author);
+      }
     }
 
     const name = `${tab.clientId()}/${await tab.client.change(changes)}`;
 
-    edits.push(name);
+    if (refused === undefined) {
+      edits.push(name);
+    }
 
     return name;
   }
 
-  async function saves(tab: Tab, name: string): Promise<void> {
+  async function ends({ tab, refused }: NewEdit, name: string): Promise<void> {
+    let end: string | RefusalReason | undefined;
+    let told: number | undefined;
+
     await tabs.until(() => {
       const item = find(tab, name);
 
-      return item?.state === "saved" && item.position !== undefined;
-    }, `saving edit ${name}`);
+      end = item?.state === "refused" ? item.reason : item?.state;
+      told = item?.state === "saved" ? item.position : undefined;
+
+      return item?.state === "saved"
+        ? item.position !== undefined
+        : item !== undefined && item.state !== "waiting";
+    }, `the end of edit ${name}`);
+
+    if (end !== (refused ?? "saved")) {
+      throw new Error(`edit ${name} ended as ${end}, not as ${refused ?? "saved"}`);
+    }
+
+    const position = refused === undefined ? edits.indexOf(name) + 1 : undefined;
+
+    if (told !== position) {
+      misplaced ??= {
+        expected: `edit ${name} is saved at position ${position}`,
+        got: `the page says position ${told}`,
+      };
+    }
+
     await tab.client.seen(name);
+  }
+
+  async function change(edit: NewEdit): Promise<void> {
+    await ends(edit, await send(edit));
+    await tabs.settle();
   }
 
   const world: World = {
@@ -162,40 +222,24 @@ export async function openWorld(): Promise<Watched> {
 
       return tab;
     },
-    change: async (tab, changes) => {
-      await saves(tab, await send({ tab, changes }));
-      await tabs.settle();
-    },
+    change: (tab, changes) => change({ tab, changes }),
+    refuse: (tab, changes, refused) => change({ tab, changes, refused }),
     together: async (all) => {
-      const sent: Array<{ tab: Tab; name: string }> = [];
+      const names: Array<string> = [];
 
       await server.hold();
 
       for (const edit of all) {
-        sent.push({ tab: edit.tab, name: await send(edit) });
-        await server.holds(sent.length);
+        names.push(await send(edit));
+        await server.holds(names.length);
       }
 
       await server.release();
 
-      for (const { tab, name } of sent) {
-        await saves(tab, name);
+      for (const [index, edit] of all.entries()) {
+        await ends(edit, names[index] ?? "");
       }
 
-      await tabs.settle();
-    },
-    refuse: async (tab, changes, reason) => {
-      const name = `${tab.clientId()}/${await tab.client.change(changes)}`;
-
-      await tabs.until(() => find(tab, name)?.state !== "waiting", `an answer to edit ${name}`);
-
-      const item = find(tab, name);
-
-      if (item?.state !== "refused" || item.reason !== reason) {
-        throw new Error(`edit ${name} is not refused for the reason ${reason}`);
-      }
-
-      await tab.client.seen(name);
       await tabs.settle();
     },
     comeBack: async () => {
@@ -222,29 +266,31 @@ export async function openWorld(): Promise<Watched> {
     },
   };
 
-  async function rest(): Promise<void> {
-    for (let left = longestRestMs; server.isRunning();) {
-      await tabs.settle();
-
-      const { nextMs } = await server.look();
-
-      const waits = [nextMs, areAway ? undefined : tabs.clock.next()].filter(
-        (wait) => wait !== undefined,
-      );
-
-      const ms = Math.min(left, ...waits);
-
-      if (waits.length === 0 || ms <= 0) {
-        return;
-      }
-
-      if (!areAway) {
-        await tabs.pass(ms);
-      }
-
-      await server.pass(ms);
-      left -= ms;
+  async function rest(limitMs: number): Promise<void> {
+    if (!server.isRunning()) {
+      return;
     }
+
+    await runOut(limitMs, [
+      {
+        next: async () => {
+          await tabs.settle();
+
+          return areAway ? undefined : tabs.clock.next();
+        },
+        pass: async (ms) => {
+          if (!areAway) {
+            await tabs.pass(ms);
+          }
+        },
+      },
+      {
+        next: async () => (await server.look()).nextMs,
+        pass: async (ms) => {
+          await server.pass(ms);
+        },
+      },
+    ]);
   }
 
   return {
@@ -290,31 +336,38 @@ export async function openWorld(): Promise<Watched> {
         }
       }
 
-      return undefined;
+      return misplaced;
     },
     checkFile: async () => {
       await server.stop();
 
-      const database = new DatabaseSync(join(folder, "lab.db"), { readOnly: true });
+      const reading = await readLog(join(folder, "lab.db"));
 
-      try {
-        const entries = parse(
-          Rows,
-          database.prepare("SELECT entry FROM entry ORDER BY position").all(),
-        ).map(({ entry }) => entry);
-
-        const names = entries.map(nameOf);
-        const wrong = names.findIndex((name, index) => name !== edits[index]);
-
-        return wrong !== -1 || names.length !== edits.length
-          ? {
-              expected: `${edits.length} stored edits, each once and in order`,
-              got: `${names.length} stored edits, and the first wrong one is number ${wrong + 1}`,
-            }
-          : compare(expected, await readCanvas(module, entries));
-      } finally {
-        database.close();
+      if (reading.tag !== "entries") {
+        return {
+          expected: "a log from position 1",
+          got:
+            reading.tag === "starts_at" ? `a log from position ${reading.position}` : reading.tag,
+        };
       }
+
+      const got = reading.entries.map(({ position, entry }) => describe(position, entry));
+      const right = edits.map((name, index) => nameEntry(index + 1, name, lab.author));
+      const length = Math.max(got.length, right.length);
+      const wrong = Array.from({ length }).findIndex((_, index) => got[index] !== right[index]);
+
+      return wrong === -1
+        ? compare(
+            expected,
+            await readCanvas(
+              module,
+              reading.entries.map(({ entry }) => entry),
+            ),
+          )
+        : {
+            expected: `${right.length} entries, and ${right[wrong] ?? "nothing more"}`,
+            got: `${got.length} entries, and ${got[wrong] ?? "nothing more"}`,
+          };
     },
     close: async () => {
       await tabs.close();

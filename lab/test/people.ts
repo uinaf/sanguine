@@ -4,12 +4,14 @@ import { join } from "node:path";
 import {
   decodeClientMessage,
   decodeServerMessage,
+  type Change,
+  type Edit,
   type Entry,
   type StoredChange,
 } from "@sanguine.build/proto/v1";
 import { chromium, type Page } from "playwright";
 import { object, parse, string } from "valibot";
-import { expect } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 
 import { wordsOf } from "../../packages/room/test/harness.ts";
 import { type Lab, later, newLab, storedIn } from "./lab.ts";
@@ -22,7 +24,18 @@ const Sight = object({ card: string(), status: string(), question: string() });
 
 type Sight = { card: string; status: string; question: string };
 
-type Claim = { file: string; server: "said saved" | "said nothing" };
+type Claim = {
+  edit: "in the file" | "not in the file" | "never sent";
+  file: string;
+  server: "said saved" | "said nothing";
+};
+
+type Move = {
+  who: string;
+  place: string;
+  sent?: { client: string; number: number; name: string };
+  isConfirmed?: boolean;
+};
 
 export type FullDevice = "fails later" | "throws at once";
 
@@ -216,6 +229,17 @@ export function stallStorage(): void {
   Object.defineProperty(IDBFactory.prototype, "open", { value: () => new EventTarget() });
 }
 
+/** A script for a page that says "Saved" at the moment of a drop. */
+export function saySavedAtDrop(): void {
+  addEventListener("pointerup", () => {
+    const status = document.querySelector("#status");
+
+    if (status !== null) {
+      status.textContent = "Saved";
+    }
+  });
+}
+
 function loseCores(): void {
   WebAssembly.instantiate = async () => {
     throw new RangeError("no memory for a core");
@@ -245,9 +269,31 @@ function storedPlace(entries: ReadonlyArray<Entry>): string {
 export const placesIn = (lab: Lab): Array<string> =>
   storedIn(lab).map((_, index, entries) => storedPlace(entries.slice(0, index + 1)));
 
-function wordsOfClient(bytes: Uint8Array): string {
-  const message = decodeClientMessage(bytes);
+const nameOf = (client: string, number: number, digest: Uint8Array): string =>
+  `${client}/${number}/${Buffer.from(digest).toString("hex")}`;
 
+const namesIn = (entries: ReadonlyArray<Entry>): ReadonlySet<string> =>
+  new Set(entries.map(({ clientId, editNumber, digest }) => nameOf(clientId, editNumber, digest)));
+
+const isIn = (names: ReadonlySet<string>, { sent }: Move): boolean =>
+  sent !== undefined && names.has(sent.name);
+
+const placeOf = (changes: ReadonlyArray<Change>): string | undefined => {
+  const { x, y } = Object.fromEntries(
+    changes.flatMap(({ kind }) =>
+      kind.case === "setField" && kind.value.field?.value.kind.case === "whole"
+        ? [[kind.value.field.name, kind.value.field.value.kind.value / unit]]
+        : [],
+    ),
+  );
+
+  return x === undefined || y === undefined ? undefined : `${x} ${y}`;
+};
+
+const placeAsked = (question: string): string | undefined =>
+  /a move to (-?\d+ -?\d+)/u.exec(question)?.[1];
+
+function wordsOfClient(message: ReturnType<typeof decodeClientMessage>): string {
   if (!message.ok) {
     return `unreadable: ${message.refusal.reason}`;
   }
@@ -264,9 +310,7 @@ function wordsOfClient(bytes: Uint8Array): string {
   }
 }
 
-function wordsOfServer(bytes: Uint8Array): string {
-  const message = decodeServerMessage(bytes);
-
+function wordsOfServer(message: ReturnType<typeof decodeServerMessage>): string {
   return message.ok ? wordsOf(message.value).join(", ") : `unreadable: ${message.refusal.reason}`;
 }
 
@@ -300,6 +344,8 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   const sights = new Map<string, Sight>();
   const statuses = new Map<string, Array<string>>();
   const lastSent = new Map<string, string>();
+  const moves: Array<Move> = [];
+  let history = "";
   const confirmed = new Set<string>();
   let lie: { who: string; wanted: Claim; got: Claim } | undefined;
 
@@ -307,23 +353,150 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     list.push(`${String(Math.round(performance.now() - started)).padStart(6)} ms  ${line}`);
   };
 
+  function findClaimed(who: string, entries: ReadonlyArray<Entry>): Claim["edit"] {
+    const claimed = moves.filter((move) => move.who === who);
+    const names = namesIn(entries);
+
+    if (claimed.length === 0 || claimed.some(({ sent }) => sent === undefined)) {
+      return "never sent";
+    }
+
+    return claimed.every((move) => isIn(names, move)) ? "in the file" : "not in the file";
+  }
+
+  function takeOver(who: string, isMeant: (move: Move) => boolean): void {
+    for (const move of moves) {
+      if (!pages.has(move.who) && isMeant(move)) {
+        move.who = who;
+      }
+    }
+  }
+
+  function letGo(who: string, place: string): void {
+    moves.push({ who, place });
+    confirmed.delete(who);
+  }
+
+  function send(who: string, { clientId, number, digest, changes }: Edit): void {
+    const place = placeOf(changes);
+    const sentName = nameOf(clientId, number, digest);
+
+    lastSent.set(who, `${clientId}${number}`);
+    confirmed.delete(who);
+
+    if (place === undefined || moves.some(({ sent }) => sent?.name === sentName)) {
+      return;
+    }
+
+    const open = moves.filter((move) => move.sent === undefined && move.place === place);
+    const own = open.find((move) => move.who === who);
+    const move = own ?? open.find((each) => !pages.has(each.who));
+    const edit = { who, place, sent: { client: clientId, number, name: sentName } };
+
+    if (move === undefined) {
+      moves.push(edit);
+    } else {
+      Object.assign(move, edit);
+    }
+  }
+
+  function endAsked(who: string, question: string): void {
+    const names = namesIn(storedIn(lab));
+
+    const wasSent = /^(The server refused|Nobody knows)/u.test(question);
+
+    const open = moves
+      .filter((move) => move.place === placeAsked(question) && !isIn(names, move))
+      .toSorted(
+        (one, other) =>
+          Number((other.sent !== undefined) === wasSent) -
+          Number((one.sent !== undefined) === wasSent),
+      );
+
+    const asked =
+      open.find((move) => move.who === who) ?? open.find((move) => !pages.has(move.who));
+
+    if (asked !== undefined) {
+      moves.splice(moves.indexOf(asked), 1);
+    }
+  }
+
+  function hear(bytes: Uint8Array): string {
+    const message = decodeServerMessage(bytes);
+    const words = wordsOfServer(message);
+
+    for (const move of moves) {
+      if (move.sent && saysSaved(words, `${move.sent.client}${move.sent.number}`)) {
+        move.isConfirmed = true;
+      }
+    }
+
+    if (message.ok && message.value.kind.case === "welcome") {
+      const { historyId } = message.value.kind.value;
+
+      if (historyId !== history) {
+        moves.splice(0, Infinity, ...moves.filter(({ isConfirmed }) => isConfirmed !== true));
+        history = historyId;
+      }
+    }
+
+    return words;
+  }
+
+  function answer(who: string, question: string, button: string): void {
+    const again = "Move it to ";
+
+    endAsked(who, question);
+
+    if (button.startsWith(again)) {
+      letGo(who, button.slice(again.length));
+    }
+  }
+
+  function judge(who: string, sight: Sight): void {
+    if (!sight.status.startsWith("Saved")) {
+      return;
+    }
+
+    const entries = storedIn(lab);
+    const file = storedPlace(entries);
+    const edit = findClaimed(who, entries);
+
+    if (file !== sight.card || edit !== "in the file") {
+      lie ??= {
+        who,
+        wanted: { edit: "in the file", file: sight.card, server: "said saved" },
+        got: { edit, file, server: confirmed.has(who) ? "said saved" : "said nothing" },
+      };
+      note(
+        seen,
+        `TOO EARLY: ${who} sees "Saved", but the edit is ${edit} and the file has the card at ${file}`,
+      );
+    }
+  }
+
+  function tellLie(): void {
+    if (lie !== undefined) {
+      expect(lie.got, `why ${lie.who} sees "Saved"`).toEqual(lie.wanted);
+    }
+  }
+
   function look(who: string, sight: Sight): void {
     sights.set(who, sight);
     statuses.set(who, [...(statuses.get(who) ?? []), sight.status]);
     note(seen, `${who} sees the card at ${sight.card}, "${sight.status}"`);
 
-    if (sight.status.startsWith("Saved")) {
-      const stored = storedPlace(storedIn(lab));
+    const asked = placeAsked(sight.question);
 
-      if (stored !== sight.card) {
-        lie ??= {
-          who,
-          wanted: { file: sight.card, server: "said saved" },
-          got: { file: stored, server: confirmed.has(who) ? "said saved" : "said nothing" },
-        };
-        note(seen, `TOO EARLY: ${who} sees "Saved", but the file has the card at ${stored}`);
-      }
+    if (!moves.some((move) => move.who === who && move.place === asked)) {
+      takeOver(who, ({ place }) => place === asked);
     }
+
+    if (sight.status.startsWith("Checking the work of a closed tab") && pages.size === 1) {
+      takeOver(who, () => true);
+    }
+
+    judge(who, sight);
 
     for (const looker of lookers) {
       looker();
@@ -364,10 +537,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   async function sees(who: string, wanted: Partial<Sight>): Promise<void> {
     await until(() => lie !== undefined || isSeen(who, wanted));
 
-    if (lie !== undefined) {
-      expect(lie.got, `why ${lie.who} sees "Saved"`).toEqual(lie.wanted);
-    }
-
+    tellLie();
     expect(seenBy(who), `what ${who} sees`).toEqual({ ...seenBy(who), ...wanted });
   }
 
@@ -386,17 +556,20 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     page.on("websocket", (socket) => {
       note(wire, `${who} connects`);
       socket.on("framesent", ({ payload }) => {
-        const words = wordsOfClient(new Uint8Array(Buffer.from(payload)));
+        const message = decodeClientMessage(new Uint8Array(Buffer.from(payload)));
 
-        if (words.startsWith("edit ")) {
-          lastSent.set(who, words.slice("edit ".length));
-          confirmed.delete(who);
+        if (message.ok && message.value.kind.case === "edit") {
+          send(who, message.value.kind.value);
+        } else if (message.ok && message.value.kind.case === "hello") {
+          const { clientId } = message.value.kind.value;
+
+          takeOver(who, ({ sent }) => sent?.client === clientId);
         }
 
-        note(wire, `${who} -> ${words}`);
+        note(wire, `${who} -> ${wordsOfClient(message)}`);
       });
       socket.on("framereceived", ({ payload }) => {
-        const words = wordsOfServer(new Uint8Array(Buffer.from(payload)));
+        const words = hear(new Uint8Array(Buffer.from(payload)));
 
         if (saysSaved(words, lastSent.get(who))) {
           confirmed.add(who);
@@ -435,10 +608,34 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       await page.mouse.move(x + 20 + right, y + 20 + down, { steps: 5 });
     };
 
+    const drops = async () => {
+      const place = await page.locator("#card").evaluate(({ style }) => style.translate);
+
+      letGo(who, place.replaceAll("px", ""));
+      await page.mouse.up();
+    };
+
+    const leaves = async () => {
+      const question = (await page.locator("#question-text").textContent()) ?? "";
+
+      if (question.startsWith("This tab could not keep")) {
+        endAsked(who, question);
+      }
+
+      if ((await page.locator("#status").textContent())?.includes("Do not close this tab")) {
+        const kept = moves.filter((move) => move.who !== who || move.sent !== undefined);
+
+        moves.splice(0, Infinity, ...kept);
+      }
+    };
+
     return {
       grabs,
-      drops: () => page.mouse.up(),
-      clicks: (button) => page.getByRole("button", { name: button }).click({ timeout: deadlineMs }),
+      drops,
+      clicks: async (button) => {
+        answer(who, (await page.locator("#question-text").textContent()) ?? "", button);
+        await page.getByRole("button", { name: button }).click({ timeout: deadlineMs });
+      },
       answersAll: async (button) => {
         const text = page.locator("#question-text");
         const questions: Array<string> = [];
@@ -451,6 +648,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
           }
 
           questions.push(question);
+          answer(who, question, button);
           await page.getByRole("button", { name: button }).click({ timeout: deadlineMs });
           await page.waitForFunction(
             (last) => document.querySelector("#question-text")?.textContent !== last,
@@ -460,10 +658,12 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
         }
       },
       reloads: async () => {
+        await leaves();
         sights.delete(who);
         await page.reload();
       },
       closes: async () => {
+        await leaves();
         pages.delete(who);
         await page.close();
       },
@@ -497,9 +697,15 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       },
       fillsDevice: (how = "fails later") => page.evaluate(fillDevice, how),
       freesDevice: () => tell("the device is free"),
-      endsAll: async () => {
-        await page.waitForFunction(hasNoOpenEdit, undefined, { timeout: deadlineMs, polling: 50 });
-      },
+      endsAll: () =>
+        vi.waitFor(
+          async () => {
+            if (!(await page.evaluate(hasNoOpenEdit))) {
+              throw new Error(`the device of ${who} still has an open edit`);
+            }
+          },
+          { timeout: deadlineMs, interval: 50 },
+        ),
       stopsHearing: () => tell("hear nothing"),
       presses: async (button, how) => {
         const pressed = page.getByRole("button", { name: button });
@@ -548,7 +754,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       sees: (wanted) => sees(who, wanted),
       drags: async (right, down) => {
         await grabs(right, down);
-        await page.mouse.up();
+        await drops();
       },
     };
   }
@@ -602,6 +808,12 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   try {
     await lab.start();
     await play({ lab, opensTab, opensWaitingTab });
+
+    for (const page of pages.values()) {
+      await page.locator("#status").textContent();
+    }
+
+    tellLie();
   } catch (error) {
     const kept = await keepEvidence().catch((failure: unknown) => `nowhere: ${String(failure)}`);
     const failure = Error.isError(error) ? error : new Error(String(error));

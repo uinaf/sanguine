@@ -272,7 +272,7 @@ export const promises: Array<Promised> = [
   {
     id: "what-is-gone-is-forgotten",
     promise:
-      "A page that left and a room that ended stay in no memory, except for edits that trapped",
+      "A page that left and a room that ended stay in no memory, except for edits that trapped. A sleep of the client that is over leaves no listener on the signal of its page or connection",
     planned: [],
   },
   {
@@ -321,6 +321,12 @@ export const promises: Array<Promised> = [
     id: "every-promise-has-a-break",
     promise: "A promise never loses its last break without a word",
     alsoIn: ["lab/guard/list.ts"],
+    planned: [],
+  },
+  {
+    id: "nothing-gets-slower-unseen",
+    promise: "A change that can cost time was compared with main, or its text says why not",
+    alsoIn: ["tools/review.ts", "tools/timed-policy.ts"],
     planned: [],
   },
   {

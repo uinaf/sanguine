@@ -5,9 +5,9 @@ import { type CanvasObject, RefusalReason, type Value } from "@sanguine.build/pr
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { openModule } from "../../sim/src/module.ts";
 import { fromToken, inWords, type Story } from "../../sim/src/story.ts";
-import { kindOf, type Trouble } from "../../sim/src/verdict.ts";
 import { runStory } from "../../sim/src/world.ts";
 import type { Film, Frame } from "./schemas.ts";
+import { verdictOf } from "./verdict.ts";
 
 type Person = Frame["people"][number];
 
@@ -56,27 +56,6 @@ const personOf = (name: string, picture: PagePicture | undefined): Person =>
           ...(picture.hasMore ? ["a closed tab left something that is not shown yet"] : []),
         ],
       };
-
-function verdictOf(troubles: ReadonlyArray<Trouble>): Film["verdict"] {
-  const names = [
-    ...new Set(
-      troubles.map((trouble) =>
-        trouble.tag === "broken"
-          ? `Broken promise: ${trouble.promise}`
-          : `No verdict: ${trouble.tag}`,
-      ),
-    ),
-  ];
-
-  return {
-    title: names.length === 0 ? "Every promise was kept" : names.join(". "),
-    reasons: troubles.map((trouble) =>
-      trouble.tag === "broken"
-        ? { expected: trouble.expected, seen: `${kindOf(trouble)}: ${trouble.seen}` }
-        : { seen: trouble.seen },
-    ),
-  };
-}
 
 async function film(token: string): Promise<Film> {
   const story: Story = fromToken(token);

@@ -8,7 +8,7 @@ Got: "code": 0, "output": "",
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -281,7 +281,7 @@ async function checkNewest(
+@@ -307,7 +307,7 @@ async function checkNewest(entries: Array<Entry>, change: Change): Promise<strin
    );
  
    if (newest === undefined) {
