@@ -2,8 +2,8 @@ Break: The page says "Saved" once a move is sent
 Promise: saved-stays-saved
 Rule: R2
 Test: lab/test/browser.test.ts > a tab says saved only when the file has the move
-Expected: assertion 1, the-page-calls-sent-saved
-Got: not the-page-calls-sent-saved
+Expected: assertion 2, "file": "280 180", "server": "said saved",
+Got: "file": "80 80", "server": "said nothing",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts

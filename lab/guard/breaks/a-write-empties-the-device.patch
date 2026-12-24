@@ -2,8 +2,8 @@ Break: The device deletes the record of a tab when it should keep it
 Promise: every-edit-ends
 Rule: E5
 Test: lab/test/browser.test.ts > a drop that the device cannot keep goes back
-Expected: assertion 1, a-write-empties-the-device
-Got: not a-write-empties-the-device
+Expected: assertion 3, "card": "280 180", "question": "", "status": "Not saved. This tab could not keep it",
+Got: "card": "330 180", "question": "", "status": "Saved",
 
 --- a/lab/page/device.ts
 +++ b/lab/page/device.ts
