@@ -7,7 +7,7 @@ Got: "toStore with other bytes in it",
 
 --- a/blood/schema/wire.blood
 +++ b/blood/schema/wire.blood
-@@ -296,7 +296,10 @@ pub struct Space {
+@@ -307,7 +307,6 @@ pub fn Space.to_bytes(space: Space) -> Vec<u8> { copied(space.written()) }
  /// Gives the room of a large message back.
  pub fn Space.forget(mut space: Space) {
      if space.data.len() > KEPT_SIZE { space.data = std.bytes.Bytes.new() }
@@ -15,7 +15,7 @@ Got: "toStore with other bytes in it",
  }
  
  /// Writes a message from its end to its start, so that every length is known when it is written.
-@@ -304,7 +307,6 @@ pub fn Space.to_bytes(space: Space) -> Vec<u8> { copied(space.written()) }
+@@ -322,7 +321,8 @@ pub struct Writer {
  /// Takes the room out of `space`, so a writer that is refused leaves nothing behind.
  pub fn Writer.start(mut space: Space, max_bytes: u64, name: str) -> Writer {
      space.forget()
@@ -25,7 +25,7 @@ Got: "toStore with other bytes in it",
      let data = if old.len() == 0 { std.bytes.Bytes.zeroed(FIRST_SIZE) } else { move old }
      let at = data.len()
      Writer {
-@@ -319,7 +321,8 @@ pub struct Writer {
+@@ -340,7 +340,7 @@ pub fn Writer.used(w: Writer) -> u64 { w.data.len() - w.at }
  pub fn Writer.finish(move w: Writer, mut space: Space) {
      let Writer { data, at, .. } = move w
      space.data = move data
