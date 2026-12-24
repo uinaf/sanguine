@@ -69,11 +69,15 @@ async function report(
   await reportVerdict(promise, troubles, isWhole && !lenient && !partial);
 }
 
-const sayLenient = (broken: number, noted: number): string =>
-  [
+export function sayLenient(troubles: ReadonlyArray<Trouble>, noted: number): string {
+  const broken = troubles.filter(({ tag }) => tag === "broken").length;
+
+  return [
     `Diagnosis with --lenient, no verdict. Broken promises: ${broken}.`,
+    `Unfinished stories: ${troubles.length - broken}.`,
     `Only noted: ${noted} forbidden calls or reported problems.`,
   ].join(" ");
+}
 
 const codeOfRun = (code: number, noted: number): number =>
   code === exitCodes.kept && noted > 0 ? exitCodes.incomplete : code;
@@ -101,7 +105,7 @@ async function replay(options: Options, token: string, values: Values): Promise<
     console.log(`\n${lines.join("")}`);
   }
 
-  const end = lenient ? sayLenient(troubles.length, noted) : "Every promise was kept";
+  const end = lenient ? sayLenient(troubles, noted) : "Every promise was kept";
   const seen = troubles.map(tellTrouble);
 
   console.log(`\n${[...seen, ...(lenient || seen.length === 0 ? [end] : [])].join("\n")}`);
@@ -249,7 +253,7 @@ async function playStories(options: Options, values: Values): Promise<number> {
   console.log(`Trace: ${digest}`);
 
   if (values.lenient) {
-    console.log(sayLenient(troubles.length, noted));
+    console.log(sayLenient(troubles, noted));
   }
 
   return whole;

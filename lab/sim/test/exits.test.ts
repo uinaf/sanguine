@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { array, object, parse, string } from "valibot";
 import { expect, test, vi } from "vite-plus/test";
 
+import { sayLenient } from "../src/command.ts";
 import { toToken } from "../src/story.ts";
+import { broken } from "../src/verdict.ts";
 import { breaks, plants, sim, simIn } from "./run.ts";
 
 const doubledWelcome = toToken({
@@ -122,7 +124,7 @@ test.each([
       ...["--break", join(plants, "the-client-fails-to-send.patch"), "--lenient"],
       ...["--replay", doubledWelcome],
     ],
-    says: "Diagnosis with --lenient, no verdict. Broken promises: 0. Only noted: 1 forbidden calls",
+    says: "Diagnosis with --lenient, no verdict. Broken promises: 0. Unfinished stories: 0. Only noted: 1 forbidden calls",
   },
   {
     name: "the product never comes back",
@@ -169,6 +171,16 @@ test("a lenient run never says that a promise was kept", () => {
   expect(output).toContain("Diagnosis with --lenient, no verdict.");
   expect(output).not.toContain("promise was kept");
   expect(sim("--replay", calmStory).output).toContain("Every promise was kept");
+});
+
+test("a lenient run counts a story that did not end apart from a broken promise", () => {
+  const troubles = [
+    broken("never ended", "edit 1 of Ann is still open"),
+    { tag: "timed out", seen: "the story is not over after 100001 events" },
+    { tag: "crashed", seen: "the run stopped" },
+  ] as const;
+
+  expect(sayLenient(troubles, 0)).toContain("Broken promises: 1. Unfinished stories: 2.");
 });
 
 const Found = object({
