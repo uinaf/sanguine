@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readdir, readFile, writeFile } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
 
 import { CouldNotRun, exit } from "../../tools/exit.ts";
 
@@ -8,11 +8,11 @@ type Fit = { tag: "fits" } | { tag: "moved" } | { tag: "ask"; why: string };
 
 type Hunk = { at: number; before: Array<string>; removed: Array<string> };
 
-const plainHead = /^--- a\/(\S+)\n\+\+\+ b\/\1$/mu;
+const plainHead = /^--- a\/(\S+)$/mu;
 const numbers = /^@@ -(\d+)((?:,\d+)?) \+(\d+)/u;
 
-function git(root: string, ...args: Array<string>): string | undefined {
-  const { status, stdout } = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+function git(root: string, args: Array<string>, input = ""): string | undefined {
+  const { status, stdout } = spawnSync("git", args, { cwd: root, encoding: "utf8", input });
 
   return status === 0 ? stdout : undefined;
 }
@@ -20,10 +20,10 @@ function git(root: string, ...args: Array<string>): string | undefined {
 function* readHistory(root: string, path: string): Generator<string> {
   const heads = ["--ignore-missing", "HEAD", "MERGE_HEAD"];
 
-  const commits = git(root, "rev-list", ...heads, "--", path) ?? "";
+  const commits = git(root, ["rev-list", ...heads, "--", path]) ?? "";
 
   for (const commit of commits.split("\n").filter((each) => each !== "")) {
-    yield git(root, "show", `${commit}:${path}`) ?? "";
+    yield git(root, ["show", `${commit}:${path}`]) ?? "";
   }
 }
 
@@ -58,7 +58,7 @@ async function fitOne(root: string, file: string): Promise<Fit> {
   const text = await readFile(file, "utf8");
   const [head = "", ...parts] = text.split(/^(?=@@ )/mu);
   const path = plainHead.exec(head)?.[1] ?? "";
-  const listed = git(root, "apply", "--numstat", file) ?? "";
+  const listed = git(root, ["apply", "--numstat"], text) ?? "";
   const isPlain = parts.every((part) => /^@@ [^\n]*(?:\n[ +-][^\n]*)+\n$/u.test(part));
 
   if (parts.length === 0 || !isPlain || listed.replace(/^\d+\t\d+\t/u, "") !== `${path}\n`) {
@@ -122,7 +122,7 @@ async function fitOne(root: string, file: string): Promise<Fit> {
 }
 
 async function fitAll(root: string, files: Array<string>): Promise<Array<Fit & { file: string }>> {
-  if (git(root, "rev-parse", "--is-shallow-repository")?.trim() !== "false") {
+  if (git(root, ["rev-parse", "--is-shallow-repository"])?.trim() !== "false") {
     throw new CouldNotRun(
       "the whole history is not here, so nobody can tell where a break fitted. A shallow clone gets it with: git fetch --unshallow",
     );
@@ -148,7 +148,7 @@ export async function moveBreaks(
 
   const files =
     given.length > 0
-      ? given.map((file) => resolve(file))
+      ? given
       : (await readdir(folder)).toSorted().map((name) => join(folder, name));
 
   const seen = await fitAll(root, files);

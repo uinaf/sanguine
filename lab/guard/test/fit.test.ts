@@ -179,6 +179,7 @@ test("a patch that is not a plain change of one file is left to a person", async
     "a deleted file": text.replace("+++ b/code.ts", "+++ /dev/null"),
     "a space": text.replaceAll("code.ts", "my code.ts"),
     "no last line end": text + lastLine,
+    "no last line end before the change": text.replace("+  return", `${lastLine}+  return`),
     "no last line end in the second part": `${text}@@ -20 +20 @@\n-x\n+y\n${lastLine}`,
     "a wrong count of lines": text.replace("@@ -2,7 +2,7 @@", "@@ -2,9 +2,9 @@"),
     "a new empty file before it": text.replace("diff --git", `${empty}diff --git`),
