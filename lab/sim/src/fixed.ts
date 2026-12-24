@@ -312,6 +312,17 @@ export const fixed: ReadonlyArray<Fixed> = [
       edit(1100, "Ann", 2, "move", 1),
     ]),
   },
+  {
+    name: "a device goes back to a copy with an edit like one that the page has made since",
+    rule: "E4",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "nothing", 1),
+      { do: "old copy", at: 2000, tab: 1, lasts: 3000 },
+      edit(2500, "Ann", 2, "nothing", 1),
+      { do: "old copy", at: 3000, tab: 1, lasts: 6000 },
+      { do: "decide", at: 7000, tab: 1, how: "send", item: 0, id: 3 },
+    ]),
+  },
 ];
 
 export type Known = Fixed & {

@@ -551,6 +551,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.asks(1, "create");
     now.asks(2, "move");
     now.sends(2);
+    now.sends(1);
   },
   "names an open edit as done": (now) => {
     now.asks(1, "create");
@@ -799,6 +800,32 @@ test("a device that went back may call a stored edit refused until its page is l
   now.keeps([], []);
   now.ends(1, saved(2), card("card 1", "edit 1"));
   now.draws({ connection: "live" });
+  expect(whats(now)).toEqual([]);
+});
+
+test("a page that crashes may forget a refused edit that it has just read in the log", () => {
+  const now = court();
+
+  goesBackToARefusal(now);
+  now.keeps([], []);
+  now.judge.closes(1);
+  now.judge.opens(1);
+  now.judge.finds(1, "own", new Map([["own", now.recordOf({})]]));
+  now.draws({ connection: "hello", list: [] });
+  expect(whats(now)).toEqual([]);
+});
+
+test("a page sends what still waits, also when its device could not note that one is saved", () => {
+  const now = court();
+
+  now.asks(1, "create");
+  now.sends(1);
+  now.asks(2, "move");
+  now.stores(entryOf(1, "create"));
+  now.gives();
+  now.greets();
+  now.welcomes(1);
+  now.sends(2);
   expect(whats(now)).toEqual([]);
 });
 

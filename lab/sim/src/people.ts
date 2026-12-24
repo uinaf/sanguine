@@ -759,6 +759,8 @@ export function watchPeople(stage: Stage, books: Books): People {
       for (const edit of editsOf(tab)) {
         const now = held.get(edit);
 
+        const hasLeft = edit.isKnownSaved && now === undefined;
+
         edit.drops = 0;
         edit.isKnownSaved = false;
 
@@ -781,6 +783,8 @@ export function watchPeople(stage: Stage, books: Books): People {
           edit.state = "gone";
         } else if (edit.state === "asking" || edit.state === "waiting") {
           edit.state = held.has(edit) || placeOf(edit) === undefined ? "waiting" : "saved";
+        } else if (hasLeft && edit.state !== "gone") {
+          edit.state = "saved";
         }
       }
     },
@@ -818,11 +822,9 @@ export function watchPeople(stage: Stage, books: Books): People {
         }
       }
 
-      const all = [...new Set([...page.mine.values(), ...editsOf(tab)])];
-
       page.mine.clear();
 
-      for (const edit of all.filter(({ number }) => number !== undefined)) {
+      for (const edit of editsOf(tab).filter(({ number }) => number !== undefined)) {
         const key = keyOf(edit.client, edit.number ?? 0);
         const now = back.get(key);
 

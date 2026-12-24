@@ -106,17 +106,11 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
     const { own, closed } = people.recordsOf(tab);
     const edit = people.own(tab, sent);
 
-    const open = (client === 1 ? [own] : closed).find(
-      (record) => record?.clientId === clientId,
-    )?.edits;
+    const state = (client === 1 ? [own] : closed)
+      .find((record) => record?.clientId === clientId)
+      ?.edits.find((each) => each.edit.number === number)?.state;
 
-    const state = open?.find((each) => each.edit.number === number)?.state;
     const speaker = speakerOf({ tab, client });
-
-    const isSkipped = open?.some(
-      (each) =>
-        each.state !== "saved" && each.edit.number > speaker.last && each.edit.number < number,
-    );
 
     const about = { tab, about: edit === undefined ? `number ${number}` : `edit ${edit.id}` };
 
@@ -142,10 +136,10 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
       edit.wasSent = true;
     }
 
-    if (isSkipped === true) {
+    if (number < speaker.last) {
       fail(
         "sent out of order",
-        `${nameOf(tab)} sends number ${number} after number ${speaker.last}, and an edit between them is still open`,
+        `${nameOf(tab)} sends number ${number} after number ${speaker.last}, on one connection`,
         about,
       );
     }
