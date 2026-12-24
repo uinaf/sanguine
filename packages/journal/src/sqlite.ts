@@ -18,6 +18,7 @@ import type { Answer, Batch, Claim, Journal, Reading } from "./journal.ts";
 
 const full = 2;
 const tooBig = 18;
+const rowBytes = 1024;
 const journalModes = new Set(["wal", "delete", "truncate", "persist"]);
 
 const Canvas = object({
@@ -54,8 +55,10 @@ function requireDurable(database: DatabaseSync): void {
     );
   }
 
-  if (database.limits.length <= maxBytes.entry) {
-    throw new Error(`SQLite cannot store an entry of ${maxBytes.entry} bytes`);
+  if (database.limits.length < maxBytes.entry + rowBytes) {
+    throw new Error(
+      `SQLite cannot store an entry of ${maxBytes.entry} bytes: its limit for a row is ${database.limits.length}`,
+    );
   }
 }
 
@@ -174,7 +177,11 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
       return { tag: "starts_at", position: first.position };
     }
 
-    if (after < canvas.head && entries.length !== canvas.head - after) {
+    const isWhole =
+      entries.length === Math.max(0, canvas.head - after) &&
+      entries.every(({ position }, index) => position === after + index + 1);
+
+    if (!isWhole) {
       throw new Error(`the log of "${id}" has a gap after position ${after}`);
     }
 

@@ -8,16 +8,14 @@ import {
   DropReason,
   encodeServerMessage,
   type Hello,
-  type Proposal,
   ReconnectReason,
-  RefusalReason,
   type Released,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
 import { type BatchState, type Clock, store } from "./commit.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
-import { blame, nameOf, type Traps } from "./traps.ts";
+import { answerFromLog, blame, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./commit.ts";
 
@@ -62,6 +60,8 @@ export interface Room {
 
 type Connection = { peer: Peer; state: "hello" | "joining" | "live" | "offline"; client: string };
 
+type Submission = Waiting & { from: Connection };
+
 class Broken extends Error {
   override readonly name = "Broken";
 }
@@ -103,7 +103,7 @@ type Start = {
 function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const { journal, clients, newId, clock, report } = host;
   const connections = new Set<Connection>();
-  const waiting: Array<Waiting> = [];
+  const waiting: Array<Submission> = [];
   const stopped = new AbortController();
   const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
 
@@ -154,8 +154,13 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
-  function tell(connection: Connection, answers: ReadonlyArray<Answer>, before: number): void {
-    const mine = answers.filter(({ clientId }) => clientId === connection.client);
+  function tell(
+    connection: Connection,
+    answers: ReadonlyArray<Answer>,
+    group: ReadonlyArray<Submission>,
+    before: number,
+  ): void {
+    const mine = answers.filter((_, index) => group[index]?.from === connection);
     let sent = before;
     let decided = before;
 
@@ -176,27 +181,32 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
-  function release({ answers, toSend }: Released): void {
+  function release({ answers, toSend }: Released, group: ReadonlyArray<Submission>): void {
+    if (answers.length !== group.length) {
+      throw new Broken(`the core gave ${answers.length} answers to ${group.length} edits`);
+    }
+
     const before = log.length;
 
     log.push(...(toSend?.entries ?? []));
 
     for (const connection of connections) {
       if (connection.state === "live") {
-        tell(connection, answers, before);
+        tell(connection, answers, group, before);
       }
     }
   }
 
-  function releaseFrom(output: CoreOutputKind): void {
+  function releaseFrom(output: CoreOutputKind, group: ReadonlyArray<Submission>): void {
     if (output.case !== "released") {
       throw new Broken(`the core gave ${output.case} and no answers`);
     }
 
-    release(output.value);
+    release(output.value, group);
   }
 
-  function askToDecide(proposals: ReadonlyArray<Proposal>): CoreOutputKind {
+  function askToDecide(group: ReadonlyArray<Submission>): CoreOutputKind {
+    const proposals = group.map(({ proposal }) => proposal);
     const edits = proposals.map(({ edit }) => edit);
 
     try {
@@ -208,16 +218,16 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
       return output;
     } catch (error) {
-      blame(traps, edits, log);
+      blame(traps, edits);
       throw error;
     }
   }
 
-  async function decide(proposals: ReadonlyArray<Proposal>): Promise<void> {
-    const output = askToDecide(proposals);
+  async function decide(group: ReadonlyArray<Submission>): Promise<void> {
+    const output = askToDecide(group);
 
     if (output.case !== "toStore") {
-      releaseFrom(output);
+      releaseFrom(output, group);
 
       return;
     }
@@ -244,21 +254,21 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     switch (outcome.tag) {
       case "stored":
-        releaseFrom(ask(core, { case: "stored", value: { head: outcome.head } }));
+        releaseFrom(ask(core, { case: "stored", value: { head: outcome.head } }), group);
         state = "serving";
         break;
       case "stepped down":
         stepDown();
         break;
       case "not stored":
-        if (outcome.tooLarge && proposals.length > 1) {
+        if (outcome.tooLarge && group.length > 1) {
           ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
-          waiting.unshift(...proposals.map((proposal) => ({ proposal, bytes: Infinity })));
+          waiting.unshift(...group.map((each) => ({ ...each, bytes: Infinity })));
         } else {
           const reason =
             outcome.reason === "too_large" ? DropReason.tooLarge : DropReason.unavailable;
 
-          releaseFrom(ask(core, { case: "dropped", value: { head, reason } }));
+          releaseFrom(ask(core, { case: "dropped", value: { head, reason } }), group);
         }
 
         state = "serving";
@@ -339,12 +349,14 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       const { clientId, number } = kind.value;
       const proposal = { author: { id: connection.peer.author }, oldestOpenEdit, edit: kind.value };
 
-      if (traps.refused.has(nameOf(kind.value))) {
-        const outcome = { case: "refused", value: { reason: RefusalReason.trapped } } as const;
+      const outcome = answerFromLog(traps, kind.value, log);
 
+      if (outcome !== undefined) {
         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
       } else {
-        waiting.push({ proposal, bytes: traps.alone.has(nameOf(kind.value)) ? Infinity : bytes });
+        const isAlone = traps.alone.has(nameOf(kind.value));
+
+        waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });
         void decideAll();
       }
     } else if (kind.case !== "drag") {

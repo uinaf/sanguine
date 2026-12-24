@@ -15,6 +15,7 @@ export function openRooms(host: Host): Rooms {
   const opening = new Map<string, Promise<Room>>();
   const open = new Map<string, Room>();
   const traps = new Map<string, Traps>();
+  let isClosed = false;
 
   function roomOf(canvas: string): Promise<Room> {
     const known = opening.get(canvas);
@@ -36,6 +37,10 @@ export function openRooms(host: Host): Rooms {
       open.set(canvas, room);
       void room.ended.then(forget);
 
+      if (isClosed) {
+        room.stepDown();
+      }
+
       return room;
     });
 
@@ -48,6 +53,8 @@ export function openRooms(host: Host): Rooms {
   return {
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
     close: () => {
+      isClosed = true;
+
       for (const room of open.values()) {
         room.stepDown();
       }
@@ -57,6 +64,12 @@ export function openRooms(host: Host): Rooms {
       let seat: Seat | "left" | undefined;
 
       const enter = async () => {
+        if (isClosed) {
+          peer.close();
+
+          return;
+        }
+
         const room = await roomOf(canvas);
 
         if (seat !== "left") {

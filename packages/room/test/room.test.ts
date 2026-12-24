@@ -380,11 +380,13 @@ test("an edit that traps the core is refused alone, and the room stops at most t
 
   last.edit(poison);
   other.edit(move);
+  last.edit(edit("A2/y", "ann", [set("card", "y", 5)]));
   last.edit(poison);
   last.edit(edit("A3/x", "ann", [set("card", "y", 1)]));
   await until(last.heard, "A3 saved");
   expect(last.heard.filter((line) => line.startsWith("A"))).toEqual([
     "A2 refused trapped",
+    "A2 refused numberReused",
     "A2 refused trapped",
     "A3 saved",
   ]);
@@ -434,13 +436,73 @@ test("an edit that is stored is never refused, also when the core traps on it", 
 
   again.edit(card);
   await until(again.heard, "reconnect");
-  poison = undefined;
 
   const last = await joined(here, "A", { position: 1 });
 
   last.edit(card);
-  await until(last.heard, "A1 saved");
-  expect(last.heard).toEqual(["welcome ann as A at 1", "A1 saved"]);
+  last.edit(edit("A1/y", "ann", [create("card")]));
+  await until(last.heard, "A1 refused numberReused");
+  expect(last.heard).toEqual(["welcome ann as A at 1", "A1 saved", "A1 refused numberReused"]);
+  expect(here.problems, "the times that the room stopped").toHaveLength(2);
+});
+
+test("saved goes only to the connection that sent the edit, never to another digest", async () => {
+  const here = world();
+  const older = await joined(here, "A");
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  older.edit(card);
+  await settle();
+
+  const newer = await joined(here, "A");
+
+  newer.edit(edit("A1/y", "ann", [create("other")]));
+  stored.resolve(undefined);
+  await until(newer.heard, "A1 refused numberReused");
+  expect(newer.heard).toEqual([
+    "welcome ann as A at 0",
+    "entry 1 is A1",
+    "A1 refused numberReused",
+  ]);
+  newer.edit(card);
+  await until(newer.heard, "A1 saved");
+  expect(older.heard).toEqual(["welcome ann as A at 0"]);
+});
+
+test("a room that opens after the server closed welcomes nobody", async () => {
+  const here = world();
+  const opened = Promise.withResolvers<void>();
+  let claims = 0;
+
+  here.beforeClaim(() => {
+    claims += 1;
+
+    return opened.promise;
+  });
+
+  const early = newTab(here);
+  const hello = { protocol: 1, clientId: "", historyId: "", position: 0 };
+
+  early.say({ case: "hello", value: hello });
+  await settle();
+  here.rooms.close();
+  opened.resolve();
+  await settle();
+  expect(early.heard).toEqual([]);
+  expect(early.connection()).toBe("closed");
+  expect(here.rooms.state("canvas")).toBe("closed");
+
+  const late = newTab(here);
+
+  late.say({ case: "hello", value: hello });
+  await settle();
+  expect(late.connection()).toBe("closed");
+  expect(claims).toBe(1);
 });
 
 test("the newest connection of a client counts, and the older one is closed", async () => {

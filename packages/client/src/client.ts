@@ -32,6 +32,8 @@ export type Kept = {
   historyId: string;
   nextNumber: number;
   edits: ReadonlyArray<OpenEdit>;
+  /** Nobody knows if they are saved, or nobody ever sent them. They stay until the person decides. */
+  unresolved: ReadonlyArray<Edit>;
 };
 
 export interface Device {
@@ -83,6 +85,8 @@ export type Picture = {
   objects: ReadonlyArray<CanvasObject>;
   /** Numbers without an end, in order. */
   open: ReadonlyArray<{ number: number; state: OpenEdit["state"] }>;
+  /** What the device keeps of the edits that ended as `unknown` or `not sent`. */
+  unresolved: ReadonlyArray<Edit>;
 };
 
 export interface Client {
@@ -91,6 +95,8 @@ export interface Client {
   readonly change: (changes: ReadonlyArray<Change>) => Promise<number>;
   /** How one edit of this session ended, or how far it is. */
   readonly edit: (number: number) => EditEnd | { state: OpenEdit["state"] } | undefined;
+  /** Takes an unresolved edit off the device, because the person said so. */
+  readonly forget: (number: number) => Promise<void>;
   readonly close: () => void;
 }
 
@@ -145,7 +151,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   let historyId = kept?.historyId ?? "";
   let nextNumber = kept?.nextNumber ?? 1;
   let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
-  let recorded = edits;
+  let unresolved: ReadonlyArray<Edit> = kept?.unresolved ?? [];
+  let recorded = { edits, unresolved };
   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let objects: ReadonlyArray<CanvasObject> = [];
   let connection: Connection | undefined;
@@ -167,8 +174,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   };
 
   async function keep(): Promise<void> {
-    await device.keep({ clientId, historyId, nextNumber, edits });
-    recorded = edits;
+    await device.keep({ clientId, historyId, nextNumber, edits, unresolved });
+    recorded = { edits, unresolved };
 
     for (const [number, how] of unrecordedEnds) {
       ends.set(number, how);
@@ -214,7 +221,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     try {
       if (author !== "") {
-        preview(shown.core, recorded);
+        preview(shown.core, recorded.edits);
       }
 
       objects = readShown(shown.core);
@@ -277,7 +284,24 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
   }
 
+  async function catchUp(now: Connection): Promise<void> {
+    const isBehind = () => connection === now && (next ?? shown).position < now.newest;
+
+    while (isBehind()) {
+      const { position } = next ?? shown;
+
+      await waitFor(now, () => isBehind() && (next ?? shown).position === position);
+    }
+  }
+
   function end(number: number, how: EditEnd): void {
+    if (how.state === "unknown" || how.state === "not sent") {
+      unresolved = [
+        ...unresolved,
+        ...edits.map(({ edit }) => edit).filter((edit) => edit.number === number),
+      ];
+    }
+
     unrecordedEnds.set(number, how);
     edits = edits.filter(({ edit }) => edit.number !== number);
   }
@@ -306,6 +330,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     author = value.you.id;
     now.state = "live";
     now.newest = value.position;
+    void catchUp(now);
     await keep();
     show();
     await sendEdits(
@@ -343,6 +368,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
           end(editNumber, { state: "saved", position });
           landed = [...landed, { edit: mine.edit, position }];
+        } else if (mine !== undefined) {
+          end(editNumber, { state: "unknown" });
         }
       }
     }
@@ -568,11 +595,14 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     picture: () => ({
       connection: connectionState(),
       objects,
-      open: recorded.map(({ edit, state }) => ({ number: edit.number, state })),
+      open: recorded.edits.map(({ edit, state }) => ({ number: edit.number, state })),
+      unresolved: recorded.unresolved,
     }),
     edit: (number) =>
       ends.get(number) ??
-      recorded.filter(({ edit }) => edit.number === number).map(({ state }) => ({ state }))[0],
+      recorded.edits
+        .filter(({ edit }) => edit.number === number)
+        .map(({ state }) => ({ state }))[0],
     change: (changes) =>
       inTurn(async () => {
         if (author === "") {
@@ -592,6 +622,19 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
         await sendNew(number);
 
         return number;
+      }),
+    forget: (number) =>
+      inTurn(async () => {
+        const before = unresolved;
+
+        unresolved = before.filter((edit) => edit.number !== number);
+
+        try {
+          await keep();
+        } catch (error) {
+          unresolved = before;
+          throw new Broken("the device did not forget the edit", { cause: error });
+        }
       }),
     close: () => {
       stopped.abort();
