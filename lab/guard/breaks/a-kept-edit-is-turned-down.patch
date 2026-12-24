@@ -7,7 +7,7 @@ Got: "CoreTrapped: planted"
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -526,7 +526,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -525,7 +525,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      keeping = keeping.filter(({ key }) => key !== item.key);
      notKept = notKept.filter(({ key }) => key !== replaces);
