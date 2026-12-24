@@ -242,7 +242,12 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       }
 
       const pipe = line.pipes[way];
-      const how = pipe.isGreeted ? tampering.get(`${way} ${tab}`) : undefined;
+      const wanted = tampering.get(`${way} ${tab}`);
+      const how = pipe.isGreeted || wanted === "double" ? wanted : undefined;
+
+      if (how !== undefined && !pipe.isGreeted) {
+        stage.saw(`first message ${how} ${way}`);
+      }
 
       pipe.isGreeted = true;
 

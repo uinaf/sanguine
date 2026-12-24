@@ -110,6 +110,16 @@ type Run = Awaited<ReturnType<typeof play>>;
 
 async function tryBreak(planted: Break, usual: Run): Promise<Tried> {
   const plant = ["--break", planted.file];
+  const few = await play(planted.isReal, ...plant, "--stories", "100");
+
+  const early = few.troubles.find(
+    (trouble) => "promise" in trouble && trouble.promise === planted.promise,
+  );
+
+  if (early !== undefined && "promise" in early) {
+    return { tag: "caught", says: `${early.promise} (${early.what})`, isSame: false };
+  }
+
   const whole = await play(planted.isReal, ...plant);
   const isSame = whole.digest === usual.digest;
 

@@ -48,6 +48,7 @@ These are limits of the method. Another check must cover them.
 - A person or a server that lies. Everybody here runs our code. The tests of the room send wrong messages.
 - Two versions of the code that talk to each other.
 - Two open tabs of one person that share a device. Here each person has one page at a time, and it takes over what the closed tabs left. The browser tests open several.
+- A connection that loses its first message, or lets another one pass it. A WebSocket keeps the order, and the page cannot show its own edits before the welcome. The first message may arrive twice or late.
 - A step between two waits. The code of one loop runs until it waits, and no other loop runs in between.
 - What no story does. A seed is a sample and proves nothing about the others. [`src/cases.ts`](src/cases.ts) says what must occur, and what cannot.
 

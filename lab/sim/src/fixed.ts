@@ -190,6 +190,25 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a room knows the entry that lands just before its claim",
+    rule: "O1",
+    story: calm(1, 1, [
+      { do: "journal", at: 900, server: 1, how: "lands late", times: 1 },
+      edit(1040, "Ann", 1, "create", 1),
+      { do: "kill", at: 1100, server: 1, when: "now", down: 4500, vanishes: false, gently: false },
+      edit(5950, "Bo", 2, "move", 1),
+    ]),
+  },
+  {
+    name: "a room gives up on an answer of the journal that never comes",
+    rule: "O4",
+    story: calm(1, 1, [
+      { do: "journal", at: 10_000, server: 1, how: "not stored, answer unknown", times: 3 },
+      { do: "journal", at: 10_001, server: 1, how: "not stored, answer lost", times: 1 },
+      edit(11_000, "Ann", 1, "create", 1),
+    ]),
+  },
+  {
     name: "saved is never said about another edit with the same number",
     rule: "E1, E3",
     story: calm(1, 1, [

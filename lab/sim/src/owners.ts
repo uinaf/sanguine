@@ -53,6 +53,7 @@ export function watchOwners(
   canvas: string,
 ): Owners {
   const owners = new Map<string, Owner>();
+  const lastRead = new Map<string, number>();
   const stopped = new Set<string>();
   const batches = new Set<string>();
   const clients = new Set<string>();
@@ -325,7 +326,7 @@ export function watchOwners(
         `${server} gets fence ${claim.fence}, and ${newest?.fence} was given out before`,
       );
       newest = claim;
-      owners.set(server, { claim, open: undefined, knows: 0 });
+      owners.set(server, { claim, open: undefined, knows: lastRead.get(server) ?? 0 });
     },
     asksToRead: (server, wanted, history, after) => {
       const owner = owners.get(server);
@@ -337,6 +338,8 @@ export function watchOwners(
     },
     hasRead: (server, count) => {
       const owner = owners.get(server);
+
+      lastRead.set(server, count);
 
       if (owner !== undefined) {
         owner.knows = count;
