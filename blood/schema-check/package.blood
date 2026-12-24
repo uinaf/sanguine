@@ -1,0 +1,8 @@
+/// Lets a test in TypeScript compare the Blood codec with its own. It never ships.
+Package {
+    name: "schemacheck"
+    entry: "schemacheck.root"
+    deps: [Dep { name: "schema", source: .Path { path: "../schema" }, caps: [] }]
+    caps: []
+    ffi: Ffi { symbols: ["check_*"] }
+}

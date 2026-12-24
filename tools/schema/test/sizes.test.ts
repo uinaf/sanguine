@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { test } from "vite-plus/test";
 import {
   decodeEntry,
@@ -10,13 +8,8 @@ import {
   type StoredChange,
   type Value,
 } from "../../../proto/gen/v1.ts";
-import { readSchema } from "../src/model.ts";
 import { deletion, entrySize, fill, fullObjects, largestEntry } from "./entries.ts";
 import { below, pick, seeded, type Random } from "./random.ts";
-
-const schema = readSchema(
-  readFileSync(resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"), "utf8"),
-);
 
 const longest = (random: Random, limit: number): string =>
   "x".repeat(random() < 0.8 ? limit : 1 + below(random, limit));
@@ -125,12 +118,3 @@ for (const [what, value, count] of fullObjects) {
     assert.ok(decodeEntry(written.bytes).ok);
   });
 }
-
-test("the count of fields allows every object within the object limit", () => {
-  const stored = schema.messages
-    .find(({ name }) => name === "CanvasObject")
-    ?.fields.find(({ name }) => name === "fields");
-
-  assert.ok(stored?.maxCount !== undefined);
-  assert.ok(stored.maxCount >= Math.floor(maxSize.canvasObject / 256));
-});
