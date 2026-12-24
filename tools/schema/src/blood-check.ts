@@ -90,7 +90,9 @@ const recode = (schema: Schema, version: string, message: Message): string => {
     "    let encoded = message.encode()?",
     "    put_value(mut out, encoded)",
     "    if mode == 1 { return }",
-    '    out.push_str(if message.has_unknown() { "u" } else { "-" })',
+    message.dropsUnknown
+      ? '    out.push_str("-")'
+      : '    out.push_str(if message.has_unknown() { "u" } else { "-" })',
     hidesUnknownKind(schema, message)
       ? '    out.push_str(if message.has_unknown_kind() { "k" } else { "-" })'
       : '    out.push_str("-")',
@@ -217,6 +219,15 @@ export const bloodCheck = (schema: Schema, source: string, version: string): str
     ...schema.messages.map((message) => take(version, message)),
     ...roots.map((message) => recode(schema, version, message)),
     ...roots.map(encode),
+    "/// The bytes that one message takes in a list, without what it points to.",
+    "pub fn size_of(message: u32) -> u64 {",
+    "    match message {",
+    ...schema.messages.map(
+      ({ name }, index) => `        ${index} => std.mem.size_of<schema.${version}.${name}>(),`,
+    ),
+    "        _ => 0,",
+    "    }",
+    "}\n",
     "/// Roots have the numbers of their order in the schema.",
     "pub fn recode(root: u32, mode: u32, data: [u8], mut out: std.bytes.Bytes) {",
     "    try {",

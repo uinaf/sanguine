@@ -1,7 +1,0 @@
-// right: 2
-namespace example
-
-pub fn case() -> u64 {
-    let o: Option<Vec<u64>> = .Some([1])
-    if o is .Some(v) && v.len() == 1 { v[0] + v.len() } else { 0 }
-}
