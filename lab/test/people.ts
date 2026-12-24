@@ -1,0 +1,565 @@
+import { cp, mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import {
+  decodeClientMessage,
+  decodeServerMessage,
+  type Entry,
+  type StoredChange,
+} from "@sanguine.build/proto/v1";
+import { chromium, type Page } from "playwright";
+import { object, parse, string } from "valibot";
+import { expect } from "vite-plus/test";
+
+import { wordsOf } from "../../packages/room/test/harness.ts";
+import { type Lab, later, newLab, storedIn } from "./lab.ts";
+
+const deadlineMs = 15_000;
+const unit = 64;
+export const evidence = join(import.meta.dirname, "../../.sanguine/evidence");
+
+const Sight = object({ card: string(), status: string(), question: string() });
+
+type Sight = { card: string; status: string; question: string };
+
+type Claim = { file: string; server: "said saved" | "said nothing" };
+
+export type Person = {
+  /** Waits until the person sees this, up to a deadline. A "Saved" that is too early ends it. */
+  sees: (wanted: Partial<Sight>) => Promise<void>;
+  drags: (right: number, down: number) => Promise<void>;
+  /** Starts to drag and keeps the button down. */
+  grabs: (right: number, down: number) => Promise<void>;
+  drops: () => Promise<void>;
+  clicks: (button: string) => Promise<void>;
+  /** Gives one answer to every question of the page, and says what the questions were. */
+  answersAll: (button: string) => Promise<Array<string>>;
+  reloads: () => Promise<void>;
+  closes: () => Promise<void>;
+  /** Opens an empty tab from this one. The browser copies the session storage into it. */
+  opensEmptyTab: (name: string) => Promise<EmptyTab>;
+  /** From now on, the digest of a move waits until the test lets it go. */
+  digestsWait: () => Promise<void>;
+  digestsGoOn: (howMany: number) => Promise<void>;
+  /** Each write to the device ends as it does on a full disk, until the test frees it. */
+  fillsDevice: () => Promise<void>;
+  freesDevice: () => Promise<void>;
+  /** Waits until the device of this browser has no edit that is still open. */
+  endsAll: () => Promise<void>;
+  /** Nothing from the server reaches the tab any more, until it loads again. */
+  stopsHearing: () => Promise<void>;
+  /** Presses a button and keeps it down. */
+  presses: (button: string, how: Press) => Promise<void>;
+  /** Lets go. A mouse is over the first answer of that moment by then. */
+  releases: (how: Press) => Promise<void>;
+  /** The open question once the page has drawn everything that happened so far. */
+  question: () => Promise<string>;
+  /** The button that would get the next key, or nothing. */
+  focus: () => Promise<string>;
+  /** Every status that the person saw since the tab opened. */
+  statuses: () => Array<string>;
+  /** No new core opens, until the tab loads again. */
+  losesCores: () => Promise<void>;
+};
+
+export type Press = "mouse" | "keyboard";
+
+export type EmptyTab = { opensLab: () => Promise<Person> };
+
+export type Scene = {
+  lab: Lab;
+  opensTab: (name: string, script?: () => void) => Promise<Person>;
+  /** The same, but nothing can be saved before the test lets its digests go. */
+  opensWaitingTab: (name: string) => Promise<Person>;
+};
+
+function watch(): void {
+  let last = "";
+
+  new MutationObserver(() => {
+    const card = document.querySelector<HTMLElement>("#card");
+    const status = document.querySelector("#status")?.textContent;
+    const question = document.querySelector("#question-text")?.textContent;
+
+    if (card === null || status === undefined || question === undefined) {
+      return;
+    }
+
+    const place = card.hidden ? "nowhere" : card.style.translate.replaceAll("px", "");
+    const sight = JSON.stringify({ card: place, status, question });
+
+    if (sight !== last) {
+      last = sight;
+      console.debug(sight);
+    }
+  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+}
+
+function holdDigests(): void {
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  const held: Array<() => void> = [];
+  let isWaiting = false;
+
+  Object.defineProperty(crypto.subtle, "digest", {
+    value: async (...given: Parameters<SubtleCrypto["digest"]>) => {
+      if (isWaiting) {
+        await new Promise<void>((resolve) => {
+          held.push(resolve);
+        });
+      }
+
+      return digest(...given);
+    },
+  });
+  addEventListener("digests wait", () => {
+    isWaiting = true;
+  });
+  addEventListener("one digest", () => {
+    held.shift()?.();
+  });
+  addEventListener("all digests", () => {
+    isWaiting = false;
+
+    for (const go of held.splice(0)) {
+      go();
+    }
+  });
+}
+
+function fillDevice(): void {
+  const full = new DOMException("the disk is full", "QuotaExceededError");
+  const put = Object.getOwnPropertyDescriptor(IDBObjectStore.prototype, "put") ?? {};
+
+  IDBObjectStore.prototype.put = function endWrite() {
+    this.transaction.abort();
+    throw full;
+  };
+
+  addEventListener("the device is free", () => {
+    Object.defineProperty(IDBObjectStore.prototype, "put", put);
+  });
+}
+
+const hasNoOpenEdit = (): Promise<boolean> =>
+  new Promise((resolve, reject) => {
+    const opening = indexedDB.open("sanguine");
+
+    opening.addEventListener("error", () => {
+      reject(new Error("the device does not open", { cause: opening.error }));
+    });
+    opening.addEventListener("success", () => {
+      const store = opening.result;
+      const reading = store.transaction("tabs").objectStore("tabs").getAll();
+
+      reading.addEventListener("success", () => {
+        const records: ReadonlyArray<{ edits: ReadonlyArray<object> }> = reading.result;
+
+        store.close();
+        resolve(records.length > 0 && records.every(({ edits }) => edits.length === 0));
+      });
+    });
+  });
+
+function dropMessages(): void {
+  let isDeaf = false;
+
+  addEventListener("hear nothing", () => {
+    isDeaf = true;
+  });
+  globalThis.WebSocket = class extends WebSocket {
+    constructor(url: string | URL) {
+      super(url);
+      this.addEventListener("message", (event) => {
+        if (isDeaf) {
+          event.stopImmediatePropagation();
+        }
+      });
+    }
+  };
+}
+
+/** A script for a tab whose browser does not keep anything. */
+export function blockStorage(): void {
+  IDBFactory.prototype.open = () => {
+    throw new DOMException("the storage is blocked", "SecurityError");
+  };
+}
+
+function loseCores(): void {
+  WebAssembly.instantiate = async () => {
+    throw new RangeError("no memory for a core");
+  };
+}
+
+const placed = ({ kind }: StoredChange): Array<[string, number]> => {
+  const fields =
+    kind.case === "created"
+      ? kind.value.fields
+      : kind.case === "fieldSet" && kind.value.field !== undefined
+        ? [kind.value.field]
+        : [];
+
+  return fields.flatMap(({ name, value }) =>
+    value.kind.case === "whole" ? [[name, value.kind.value / unit]] : [],
+  );
+};
+
+function storedPlace(entries: ReadonlyArray<Entry>): string {
+  const { x, y } = Object.fromEntries(entries.flatMap(({ changes }) => changes.flatMap(placed)));
+
+  return x === undefined || y === undefined ? "nowhere" : `${x} ${y}`;
+}
+
+/** The place of the card after each entry of the file. */
+export const placesIn = (lab: Lab): Array<string> =>
+  storedIn(lab).map((_, index, entries) => storedPlace(entries.slice(0, index + 1)));
+
+function wordsOfClient(bytes: Uint8Array): string {
+  const message = decodeClientMessage(bytes);
+
+  if (!message.ok) {
+    return `unreadable: ${message.refusal.reason}`;
+  }
+
+  const { kind } = message.value;
+
+  switch (kind.case) {
+    case "hello":
+      return `hello from "${kind.value.clientId}" at ${kind.value.position}`;
+    case "edit":
+      return `edit ${kind.value.clientId}${kind.value.number}`;
+    default:
+      return kind.case;
+  }
+}
+
+function wordsOfServer(bytes: Uint8Array): string {
+  const message = decodeServerMessage(bytes);
+
+  return message.ok ? wordsOf(message.value).join(", ") : `unreadable: ${message.refusal.reason}`;
+}
+
+function describeStored(lab: Lab): Array<string> {
+  try {
+    return storedIn(lab).map(
+      (entry, index) =>
+        `${index + 1}  ${entry.clientId}${entry.editNumber}  ${JSON.stringify(Object.fromEntries(entry.changes.flatMap(placed)))}`,
+    );
+  } catch (error) {
+    return [`the file cannot be read: ${String(error)}`];
+  }
+}
+
+/** Real tabs with a real server and a real file. A failure keeps what all three had. */
+export async function withPeople(name: string, play: (scene: Scene) => Promise<void>) {
+  const lab = await newLab();
+  const browser = await chromium.launch();
+
+  later(() => browser.close());
+
+  const context = await browser.newContext({ viewport: { width: 640, height: 400 } });
+  const started = performance.now();
+  const pages = new Map<string, Page>();
+  const seen: Array<string> = [];
+  const wire: Array<string> = [];
+  const lookers = new Set<() => void>();
+  const sights = new Map<string, Sight>();
+  const statuses = new Map<string, Array<string>>();
+  const confirmed = new Set<string>();
+  let lie: { who: string; wanted: Claim; got: Claim } | undefined;
+
+  const note = (list: Array<string>, line: string) => {
+    list.push(`${String(Math.round(performance.now() - started)).padStart(6)} ms  ${line}`);
+  };
+
+  function look(who: string, sight: Sight): void {
+    sights.set(who, sight);
+    statuses.set(who, [...(statuses.get(who) ?? []), sight.status]);
+    note(seen, `${who} sees the card at ${sight.card}, "${sight.status}"`);
+
+    if (sight.status.startsWith("Saved")) {
+      const stored = storedPlace(storedIn(lab));
+
+      if (stored !== sight.card) {
+        lie ??= {
+          who,
+          wanted: { file: sight.card, server: "said saved" },
+          got: { file: stored, server: confirmed.has(who) ? "said saved" : "said nothing" },
+        };
+        note(seen, `TOO EARLY: ${who} sees "Saved", but the file has the card at ${stored}`);
+      }
+    }
+
+    for (const looker of lookers) {
+      looker();
+    }
+  }
+
+  const seenBy = (who: string): Sight =>
+    sights.get(who) ?? { card: "nowhere", status: "nothing", question: "" };
+
+  const isSeen = (who: string, { card, status, question }: Partial<Sight>): boolean => {
+    const sight = seenBy(who);
+
+    return (
+      (card ?? sight.card) === sight.card &&
+      (status ?? sight.status) === sight.status &&
+      (question ?? sight.question) === sight.question
+    );
+  };
+
+  async function until(isDone: () => boolean): Promise<void> {
+    const looked = Promise.withResolvers<void>();
+
+    const looker = () => {
+      if (isDone()) {
+        looked.resolve();
+      }
+    };
+
+    const deadline = setTimeout(looked.resolve, deadlineMs);
+
+    lookers.add(looker);
+    looker();
+    await looked.promise;
+    clearTimeout(deadline);
+    lookers.delete(looker);
+  }
+
+  async function sees(who: string, wanted: Partial<Sight>): Promise<void> {
+    await until(() => lie !== undefined || isSeen(who, wanted));
+
+    if (lie !== undefined) {
+      expect(lie.got, `why ${lie.who} sees "Saved"`).toEqual(lie.wanted);
+    }
+
+    expect(seenBy(who), `what ${who} sees`).toEqual({ ...seenBy(who), ...wanted });
+  }
+
+  async function follow(who: string, page: Page): Promise<void> {
+    pages.set(who, page);
+    page.on("console", (message) => {
+      if (message.type() === "debug") {
+        look(who, parse(Sight, JSON.parse(message.text())));
+      } else {
+        note(seen, `${who} has a ${message.type()} in the console: ${message.text()}`);
+      }
+    });
+    page.on("pageerror", (error) => {
+      note(seen, `${who} has an error in the page: ${error.message}`);
+    });
+    page.on("websocket", (socket) => {
+      note(wire, `${who} connects`);
+      socket.on("framesent", ({ payload }) => {
+        const words = wordsOfClient(new Uint8Array(Buffer.from(payload)));
+
+        if (words.startsWith("edit")) {
+          confirmed.delete(who);
+        }
+
+        note(wire, `${who} -> ${words}`);
+      });
+      socket.on("framereceived", ({ payload }) => {
+        const words = wordsOfServer(new Uint8Array(Buffer.from(payload)));
+
+        if (words.endsWith(" saved")) {
+          confirmed.add(who);
+        }
+
+        note(wire, `${who} <- ${words}`);
+      });
+      socket.on("close", () => {
+        note(wire, `${who} is cut off`);
+      });
+    });
+    await page.addInitScript(watch);
+    await page.addInitScript(holdDigests);
+    await page.addInitScript(dropMessages);
+  }
+
+  const origin = `http://127.0.0.1:${lab.port}`;
+
+  async function personAt(who: string, page: Page): Promise<Person> {
+    const tell = (name: string) =>
+      page.evaluate((event) => {
+        dispatchEvent(new Event(event));
+      }, name);
+
+    const grabs = async (right: number, down: number) => {
+      const { x, y } = (await page.locator("#card").boundingBox()) ?? { x: 0, y: 0 };
+
+      await page.mouse.move(x + 20, y + 20);
+      await page.mouse.down();
+      await page.mouse.move(x + 20 + right, y + 20 + down, { steps: 5 });
+    };
+
+    return {
+      grabs,
+      drops: () => page.mouse.up(),
+      clicks: (button) => page.getByRole("button", { name: button }).click({ timeout: deadlineMs }),
+      answersAll: async (button) => {
+        const text = page.locator("#question-text");
+        const questions: Array<string> = [];
+
+        for (;;) {
+          const question = await text.textContent();
+
+          if (question === null || question === "") {
+            return questions;
+          }
+
+          questions.push(question);
+          await page.getByRole("button", { name: button }).click({ timeout: deadlineMs });
+          await page.waitForFunction(
+            (last) => document.querySelector("#question-text")?.textContent !== last,
+            question,
+            { timeout: deadlineMs, polling: 20 },
+          );
+        }
+      },
+      reloads: async () => {
+        sights.delete(who);
+        await page.reload();
+      },
+      closes: async () => {
+        pages.delete(who);
+        await page.close();
+      },
+      opensEmptyTab: async (name) => {
+        const [popup] = await Promise.all([
+          page.waitForEvent("popup"),
+          page.evaluate(() => {
+            open("about:blank");
+          }),
+        ]);
+
+        await follow(name, popup);
+
+        return {
+          opensLab: async () => {
+            await popup.goto(origin);
+
+            return personAt(name, popup);
+          },
+        };
+      },
+      digestsWait: () => tell("digests wait"),
+      digestsGoOn: async (howMany) => {
+        if (howMany === Infinity) {
+          await tell("all digests");
+        }
+
+        for (let count = 0; howMany !== Infinity && count < howMany; count += 1) {
+          await tell("one digest");
+        }
+      },
+      fillsDevice: () => page.evaluate(fillDevice),
+      freesDevice: () => tell("the device is free"),
+      endsAll: async () => {
+        await page.waitForFunction(hasNoOpenEdit, undefined, { timeout: deadlineMs, polling: 50 });
+      },
+      stopsHearing: () => tell("hear nothing"),
+      presses: async (button, how) => {
+        const pressed = page.getByRole("button", { name: button });
+
+        if (how === "mouse") {
+          await pressed.hover({ timeout: deadlineMs });
+          await page.mouse.down();
+        } else {
+          await pressed.focus({ timeout: deadlineMs });
+          await page.keyboard.down("Space");
+        }
+      },
+      releases: async (how) => {
+        if (how === "mouse") {
+          await page.locator("#answers button").first().hover({ timeout: deadlineMs });
+          await page.mouse.up();
+        } else {
+          await page.keyboard.up("Space");
+        }
+      },
+      question: () =>
+        page.evaluate(
+          () =>
+            new Promise<string>((resolve) => {
+              requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                  resolve(document.querySelector("#question-text")?.textContent ?? "");
+                });
+              });
+            }),
+        ),
+      focus: () =>
+        page.evaluate(() => {
+          const { activeElement } = document;
+
+          return activeElement?.tagName === "BUTTON"
+            ? (activeElement.textContent ?? "")
+            : "nothing";
+        }),
+      statuses: () => statuses.get(who) ?? [],
+      losesCores: () => page.evaluate(loseCores),
+      sees: (wanted) => sees(who, wanted),
+      drags: async (right, down) => {
+        await grabs(right, down);
+        await page.mouse.up();
+      },
+    };
+  }
+
+  async function opensTab(who: string, script?: () => void): Promise<Person> {
+    const page = await context.newPage();
+
+    await follow(who, page);
+
+    if (script !== undefined) {
+      await page.addInitScript(script);
+    }
+
+    await page.goto(origin);
+
+    return personAt(who, page);
+  }
+
+  async function opensWaitingTab(who: string): Promise<Person> {
+    const page = await context.newPage();
+
+    await follow(who, page);
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem("tab") === null) {
+        dispatchEvent(new Event("digests wait"));
+      }
+    });
+    await page.goto(origin);
+
+    return personAt(who, page);
+  }
+
+  async function keepEvidence(): Promise<string> {
+    const folder = join(evidence, name.replaceAll(/[^a-z0-9]+/gu, "-"));
+
+    await rm(folder, { recursive: true, force: true });
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "seen.txt"), `${seen.join("\n")}\n`);
+    await writeFile(join(folder, "wire.txt"), `${wire.join("\n")}\n`);
+    await writeFile(join(folder, "stored.txt"), `${describeStored(lab).join("\n")}\n`);
+    await cp(lab.storage, join(folder, "storage"), { recursive: true });
+
+    for (const [who, page] of pages) {
+      await page.screenshot({ path: join(folder, `seen-by-${who}.png`), timeout: 5000 });
+    }
+
+    return folder;
+  }
+
+  try {
+    await lab.start();
+    await play({ lab, opensTab, opensWaitingTab });
+  } catch (error) {
+    const kept = await keepEvidence().catch((failure: unknown) => `nowhere: ${String(failure)}`);
+    const failure = Error.isError(error) ? error : new Error(String(error));
+
+    failure.message += `\nWhat the tabs saw, sent and stored is in ${kept}`;
+    throw failure;
+  }
+}

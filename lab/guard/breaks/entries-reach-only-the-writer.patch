@@ -1,0 +1,20 @@
+Break: New entries go only to the tab that wrote them
+Promise: same-canvas
+Rule: rules 1
+Test: lab/test/browser.test.ts > a move in one tab appears in the other
+Expected: assertion 4, "card": "280 180",
+Got: "card": "80 80",
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -174,7 +174,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       }
+     }
+ 
+-    sendEntries(connection, sent, log.length);
++    if (mine.length > 0) {
++      sendEntries(connection, sent, log.length);
++    }
+ 
+     for (const value of mine.filter(isSaved)) {
+       send(connection, { case: "answer", value });

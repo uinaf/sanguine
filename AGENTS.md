@@ -26,6 +26,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 
 - `pnpm verify` must be green. It finds every `*.test.ts` file by itself. A package that needs more adds a `verify` script to its `package.json`.
 - A check counts only after you have seen it fail for the expected reason. Say what you broke and quote the message.
+- When a browser test fails, `.sanguine/evidence/` keeps what each tab saw, what went over the wire and what the file had. CI keeps it as `browser-evidence`.
 - Take expected results from the rules, a specification or real input and output, never from the code under test.
 
 ### Which check proves which change
