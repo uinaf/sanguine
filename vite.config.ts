@@ -45,6 +45,7 @@ export default defineConfig({
     include: ["**/*.test.ts"],
     exclude: ignoredByGit,
     passWithNoTests: false,
+    maxWorkers: "100%",
     reporters: [
       "default",
       ...(process.env["GITHUB_ACTIONS"] === undefined ? [] : ["github-actions"]),
