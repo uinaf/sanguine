@@ -1,0 +1,20 @@
+Break: A break is judged in a clone without the whole history
+Promise: a-break-keeps-its-place
+Rule: #29
+Test: lab/guard/test/fit.test.ts > a clone without the whole history is refused
+Expected: x
+Got: y
+
+diff --git a/lab/guard/fit.ts b/lab/guard/fit.ts
+index c8852f4..b2d3634 100644
+--- a/lab/guard/fit.ts
++++ b/lab/guard/fit.ts
+@@ -116,7 +116,7 @@ export async function fitAgain(
+   root: string,
+   files: Array<string>,
+ ): Promise<Array<Fit & { file: string }>> {
+-  if (git(root, "rev-parse", "--is-shallow-repository")?.trim() !== "false") {
++  if (git(root, "rev-parse", "--is-shallow-repository")?.trim() === undefined) {
+     throw new CouldNotRun(
+       "this clone does not have the whole history, so nobody can tell where a break fitted. Get it with: git fetch --unshallow",
+     );

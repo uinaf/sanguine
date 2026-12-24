@@ -1,0 +1,20 @@
+Break: A break moves to the similar place that is left when its own is gone
+Promise: a-break-keeps-its-place
+Rule: #29
+Test: lab/guard/test/fit.test.ts > a break stays as it is when a person must decide
+Expected: x
+Got: y
+
+diff --git a/lab/guard/fit.ts b/lab/guard/fit.ts
+index c8852f4..d8839f7 100644
+--- a/lab/guard/fit.ts
++++ b/lab/guard/fit.ts
+@@ -93,7 +93,7 @@ async function fitOne(root: string, file: string): Promise<Fit> {
+     return { tag: "ask", why: `it fits no commit of ${path}` };
+   }
+ 
+-  const isUnique = [...places, ...hunks.map((hunk) => findPlaces(hunk, old))].every(
++  const isUnique = places.every(
+     (each) => each.length === 1,
+   );
+ 
