@@ -342,8 +342,17 @@ export const promises: Array<Promised> = [
   {
     id: "the-core-keeps-its-messages",
     promise: "No release and no other package gets the messages between the core and its host",
-    alsoIn: ["tools/schema/src/protocol.ts"],
-    breaks: ["the-core-gives-out-its-codecs", "the-limits-import-anything"],
+    alsoIn: [
+      "packages/client/tsconfig.json",
+      "packages/core/package.json",
+      "tools/schema/src/protocol.ts",
+    ],
+    breaks: [
+      "a-path-alias-reaches-the-codec",
+      "the-core-gives-out-its-codecs",
+      "the-limits-import-anything",
+      "the-packed-core-has-one-more-entry",
+    ],
     planned: [],
   },
   {

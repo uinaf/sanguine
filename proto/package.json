@@ -13,7 +13,7 @@
   "exports": {
     "./v1": "./gen/v1.ts",
     "./v1/open": "./ts/open-v1.ts",
-    "./v1/parts": "./ts/parts-v1.ts",
+    "./v1/parts": "./gen/v1.parts.ts",
     "./v1/schema.json": "./gen/v1.schema.json"
   }
 }

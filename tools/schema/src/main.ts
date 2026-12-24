@@ -36,7 +36,9 @@ const outputs = async (): Promise<ReadonlyMap<string, string>> => {
 
   if (internal !== undefined) {
     const { version, source, schema } = internal;
-    files.set(CORE, typescriptOfCore(schema, source, version));
+    const { core, parts } = typescriptOfCore(schema, source, version);
+    files.set(CORE, core);
+    files.set(`proto/gen/${version}.parts.ts`, parts);
     files.set("tools/schema/strict/core.ts", strict(schema, source));
     files.set("blood/schema/core.blood", blood(schema, source, version));
   }

@@ -538,6 +538,17 @@ const codecOf = (schema: Schema): string => {
 const headOf = (source: string): string =>
   `// Generated from ${source} by tools/schema. Do not edit.`;
 
+const wireNames = [
+  "decode",
+  "type Decoded",
+  "encode",
+  "type Encoded",
+  "type Ranges",
+  "type Reader",
+  "total",
+  "type Writer",
+];
+
 const moduleOf = (
   source: string,
   wire: string,
@@ -548,14 +559,7 @@ const moduleOf = (
     headOf(source),
     "",
     "import {",
-    "  decode,",
-    "  type Decoded,",
-    "  encode,",
-    "  type Encoded,",
-    "  type Ranges,",
-    "  type Reader,",
-    "  total,",
-    "  type Writer,",
+    ...wireNames.map((name) => `  ${name},`),
     `} from "${wire}";`,
     ...more,
     "",
@@ -567,16 +571,45 @@ const moduleOf = (
 
 const withParts = (codec: string): string => codec.replaceAll(/^const /gmu, "export const ");
 
-/** The messages of the core. They live in the package that uses them, and in no other. */
-export const typescriptOfCore = (schema: Schema, source: string, version: string): string => {
-  const parts = `@sanguine.build/proto/${version}/parts`;
+export interface CoreTypeScript {
+  /** The messages of the core. They live in the package that uses them, and in no other. */
+  readonly core: string;
+  /** What `core` needs from the protocol, by name. */
+  readonly parts: string;
+}
 
-  return moduleOf(
-    source,
-    parts,
-    [`import * as ${version} from "${parts}";`],
-    withParts(codecOf(schema)),
+export const typescriptOfCore = (
+  schema: Schema,
+  source: string,
+  version: string,
+): CoreTypeScript => {
+  const parts = `@sanguine.build/proto/${version}/parts`;
+  const codec = withParts(codecOf(schema));
+
+  const used = [...codec.matchAll(new RegExp(`\\b${version}\\.(?<name>\\w+)`, "gu"))].map(
+    ({ groups }) => groups?.["name"] ?? "",
   );
+
+  return {
+    core: moduleOf(source, parts, [`import * as ${version} from "${parts}";`], codec),
+    parts: [
+      headOf(source),
+      "//",
+      "// Not for users: only packages/core imports this, and it can change or go in any release. A part",
+      `// has no limit of a whole message. Use @sanguine.build/proto/${version} instead.`,
+      "",
+      "export {",
+      ...[...new Set(used)]
+        .toSorted()
+        .map((name) => (/^[A-Z]/u.test(name) ? `  type ${name},` : `  ${name},`)),
+      `} from "./${version}.messages.ts";`,
+      "",
+      "export {",
+      ...wireNames.map((name) => `  ${name},`),
+      '} from "../ts/wire.ts";',
+      "",
+    ].join("\n"),
+  };
 };
 
 export interface TypeScript {
