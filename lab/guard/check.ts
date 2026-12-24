@@ -97,7 +97,7 @@ function readFailure(
     return {
       from,
       tag: "could not run",
-      why: `the assertion has no number, so another one could fail in its place. Write it with expect, not with assert, and compare a value instead of whether a promise fails: ${message}`,
+      why: `the assertion has no number, so another one could fail in its place. Write it with expect, not with assert: ${message}`,
     };
   }
 
@@ -105,7 +105,7 @@ function readFailure(
     return {
       from,
       tag: "could not run",
-      why: `several assertions of the test wait together, so nobody knows which one fails first. Await each one before the next: ${message}`,
+      why: `assertions of this test run at once, or in a callback, so nobody knows which one fails first. Collect the results first, then expect them one after the other in the test: ${message}`,
     };
   }
 

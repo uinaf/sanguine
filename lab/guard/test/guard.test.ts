@@ -3,12 +3,12 @@ import { chmod, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "n
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import { programs } from "../../../blood/vite.config.ts";
 import { exit } from "../../../tools/exit.ts";
 import { parseBreak, readFolder, type Reading } from "../break.ts";
-import { requireUntouched, stampOf } from "../copy.ts";
+import { requireUntouched, stampOf, withCopy } from "../copy.ts";
 import {
   checkNames,
   describePromises,
@@ -350,6 +350,25 @@ test("only the pack of Blood's own library may get a new link", async () => {
 
   await rm(folder, { recursive: true, force: true });
   expect(wasChanged).toEqual([false, true]);
+});
+
+test("a copy gets none of our own variables, so it cannot check another core", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-variables-"));
+  const tree = join(folder, "tree");
+
+  await mkdir(tree);
+  vi.stubEnv("SANGUINE_CORE", "/elsewhere/core.wasm");
+
+  try {
+    const base = { folder, tree, browsers: folder, shared: [], stamp: new Map<string, string>() };
+    const names = await withCopy(base, async ({ env }) => Object.keys(env));
+
+    expect(names.filter((name) => name.startsWith("SANGUINE_"))).toEqual([]);
+    expect(names).toContain("PATH");
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test("a command that never ends is stopped with everything that it started", async () => {

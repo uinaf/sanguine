@@ -89,6 +89,51 @@ test("the sample multiplies twice at once", async () => {
   ]);
 });
 
+async function checkLater(product: number): Promise<void> {
+  await new Promise((resolve) => {
+    setTimeout(resolve, product === 6 ? 50 : 1);
+  });
+  expect(product).toBe(6);
+}
+
+test("the sample multiplies in two helpers at once", async () => {
+  await Promise.all([checkLater(multiply(2, 3)), checkLater(multiplyAgain(2, 3))]);
+});
+
+test("the sample multiplies in two helpers, one after the other", async () => {
+  await checkLater(multiply(2, 3));
+  await checkLater(multiplyAgain(2, 3));
+});
+
+async function refuseSix(product: number): Promise<number> {
+  if (product === 6) {
+    throw new Error("six is refused");
+  }
+
+  return product;
+}
+
+test("the sample is refused twice", async () => {
+  await expect(refuseSix(multiply(2, 3))).rejects.toThrow("six is refused");
+  await expect(refuseSix(multiplyAgain(2, 3))).rejects.toThrow("six is refused");
+});
+
+test("the sample is polled twice at once", async () => {
+  await Promise.all(
+    [multiply, multiplyAgain].map((each) =>
+      expect.poll(() => each(2, 3), { timeout: 200 }).toBe(6),
+    ),
+  );
+});
+
+test("the sample multiplies in two promises that are built first", async () => {
+  const [first, second] = [multiply(2, 3), multiplyAgain(2, 3)].map(
+    (product) => expect(Promise.resolve(product)).resolves,
+  );
+
+  await Promise.all([first?.toBe(6), second?.toBe(6)]);
+});
+
 describe("after a hook", () => {
   beforeEach(() => {
     expect(multiply(2, 3)).toBe(6);
