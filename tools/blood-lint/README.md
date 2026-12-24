@@ -83,5 +83,5 @@ The lint reads Blood with the compiler's own parser, built from the same version
 
 1. Set the version and the commit of its tag in [`parser/build.ts`](parser/build.ts).
 2. Build. If a `match` in [`parser/parser.blood`](parser/parser.blood) misses a new kind of syntax, add it there and decide which rules must see it.
-3. Run `pnpm exec vp run @sanguine.build/blood-lint#probe`. It builds every example for native and WebAssembly and prints which patterns are still wrong. It needs clang for native builds.
+3. Run `pnpm exec vp run @sanguine.build/blood-lint#probe` with Clang 16 or newer to check the examples marked `// right:`. It prints which patterns are still wrong.
 4. Run a long search.

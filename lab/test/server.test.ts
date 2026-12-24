@@ -207,8 +207,11 @@ test("fetch refuses no port that a lab can get", async () => {
   expect(refused, "only the port before the first one").toEqual([10_080]);
 }, 30_000);
 
+const takenPort = ({ port }: Lab): string =>
+  `Error: listen EADDRINUSE: address already in use 127.0.0.1:${port}`;
+
 test("a lab does not take the server of another one for its own", async () => {
-  const lab = await newLab(undefined, "ignore");
+  const lab = await newLab(undefined, "pipe");
 
   const other = createServer((_, response) => {
     response.end("another lab");
@@ -219,13 +222,14 @@ test("a lab does not take the server of another one for its own", async () => {
   });
   await once(other, "listening");
   await expect(lab.start()).rejects.toThrow(`the lab did not start on port ${lab.port}`);
+  expect(await lab.errors()).toContain(takenPort(lab));
 }, 30_000);
 
 test.for(["nothing", "half an answer"])(
   "a lab stops waiting at its deadline for a server that sends %s",
   { timeout: 10_000 },
   async (sent) => {
-    const lab = await newLab(1000, "ignore");
+    const lab = await newLab(1000, "pipe");
 
     const other = createServer((_, response) => {
       if (sent !== "nothing") {
@@ -239,6 +243,7 @@ test.for(["nothing", "half an answer"])(
     });
     await once(other, "listening");
     await expect(lab.start()).rejects.toThrow(`the lab did not start on port ${lab.port}`);
+    expect(await lab.errors()).toContain(takenPort(lab));
   },
 );
 

@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { text } from "node:stream/consumers";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -32,17 +33,20 @@ export type Lab = {
   start: () => Promise<void>;
   /** `kill -9`: the server gets no moment to finish anything. */
   kill: () => Promise<void>;
+  /** What the server wrote to a piped stderr. It waits until the server has ended by itself. */
+  errors: () => Promise<string>;
 };
 
 /** The real server in its own process, with its own empty storage. */
 export async function newLab(
   startLimitMs = 15_000,
-  errors: "inherit" | "ignore" = "inherit",
+  stderr: "inherit" | "pipe" = "inherit",
 ): Promise<Lab> {
   const storage = await mkdtemp(join(tmpdir(), "sanguine-server-"));
   const { port, free } = await reservePort();
   const checkout = basename(storage);
   let server: ChildProcess | undefined;
+  let errors = Promise.resolve("");
 
   const kill = async (): Promise<void> => {
     const child = server;
@@ -63,9 +67,10 @@ export async function newLab(
 
   return {
     ...{ port, storage, kill },
+    errors: () => errors,
     start: async () => {
       const child = spawn(process.execPath, [join(import.meta.dirname, "../server.ts")], {
-        stdio: ["pipe", "inherit", errors],
+        stdio: ["pipe", "inherit", stderr],
         env: {
           ...process.env,
           SANGUINE_CHECKOUT: checkout,
@@ -80,6 +85,10 @@ export async function newLab(
         fetch(`http://127.0.0.1:${port}/health`, { signal: late }).then((answer) => answer.text());
 
       server = child;
+
+      if (child.stderr !== null) {
+        errors = text(child.stderr);
+      }
 
       while ((await asked().catch(() => undefined)) !== checkout) {
         if (child.exitCode !== null || late.aborted) {
