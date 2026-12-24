@@ -16,8 +16,7 @@ const card = find("card");
 const status = find("status");
 const question = find("question");
 const questionText = find("question-text");
-const again = find("again");
-const drop = find("drop");
+const answers = find("answers");
 const restart = find("restart");
 
 type Place = { x: number; y: number };
@@ -74,18 +73,12 @@ const isCreation = ({ changes }: Item): boolean =>
 
 const words = ({ x, y }: Place): string => `${x / unit} ${y / unit}`;
 
-function ask(item: Item, place: Place | undefined): { text: string; button: string } {
+function ask(item: Item, place: Place | undefined): string {
   const target = placeIn(item.changes);
   const move = target === undefined ? "a change" : `a move to ${words(target)}`;
-  const what = isCreation(item) ? "the card" : move;
   const isElsewhere = target && place && words(target) !== words(place);
 
-  const button = target === undefined ? "Try again" : `Move it to ${words(target)}`;
-
-  return {
-    text: `${say(item, what)}${isElsewhere ? `. The card is at ${words(place)}` : ""}`,
-    button,
-  };
+  return `${say(item, isCreation(item) ? "the card" : move)}${isElsewhere ? `. The card is at ${words(place)}` : ""}`;
 }
 
 function say(item: Item, what: string): string {
@@ -111,18 +104,24 @@ function say(item: Item, what: string): string {
 
 const isQuestion = ({ state }: Item): boolean => ["left", "unknown", "refused"].includes(state);
 
-function describe({ connection, isStuck, list, hasMore }: PagePicture, isDragged: boolean): string {
+const questionIn = ({ list }: PagePicture, place: Place | undefined): Item | undefined =>
+  list.find((item) => isQuestion(item) && !(isCreation(item) && place));
+
+function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): string {
+  const { isStuck, list, hasMore } = picture;
   const has = (step: string) => list.some((item) => item.state === "waiting" && item.step === step);
 
   if (isStuck) {
     return "This page cannot show the canvas any more";
   }
 
-  if (has("keeping")) {
-    return "Not saved yet. Do not close this tab";
+  if (isAsked || has("keeping")) {
+    const warning = has("keeping") ? ". Do not close this tab" : "";
+
+    return `${isAsked ? "Needs your answer" : "Not saved yet"}${warning}`;
   }
 
-  if (has("kept") || (has("sent") && connection !== "live")) {
+  if (has("kept")) {
     return "Not saved yet";
   }
 
@@ -134,12 +133,8 @@ function describe({ connection, isStuck, list, hasMore }: PagePicture, isDragged
     return "Moving";
   }
 
-  if (list.some(isQuestion)) {
-    return "Not saved";
-  }
-
   if (hasMore) {
-    return "A closed tab has work that is not saved";
+    return "Checking the work of a closed tab";
   }
 
   return list.every(isCreation) ? "Nothing to save" : "Saved";
@@ -199,7 +194,7 @@ async function open(kept: Awaited<ReturnType<typeof openDevice>>, onChange: () =
 
 function run(client: Awaited<ReturnType<typeof open>>): () => void {
   let drag: Place | undefined;
-  let asked: Item | undefined;
+  let askedKey: string | undefined;
 
   const shownPlace = ({ list, objects }: PagePicture): Place | undefined =>
     drag ??
@@ -221,6 +216,32 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     }
   }
 
+  function newButton(text: string, answer: () => Promise<void>): HTMLElement {
+    const button = document.createElement("button");
+
+    button.type = "button";
+    button.textContent = text;
+    button.addEventListener("click", ({ detail }) => {
+      if (detail < 2) {
+        answer().catch(report);
+        draw();
+      }
+    });
+
+    return button;
+  }
+
+  function answersTo({ key, changes }: Item): Array<HTMLElement> {
+    const target = placeIn(changes);
+
+    return [
+      newButton(target === undefined ? "Try again" : `Move it to ${words(target)}`, async () => {
+        await client.change(changes, key);
+      }),
+      newButton("Drop it", () => client.seen(key)),
+    ];
+  }
+
   function draw(): void {
     settleCard(client.picture());
 
@@ -233,39 +254,25 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
       card.style.translate = `${place.x / unit}px ${place.y / unit}px`;
     }
 
-    const text = describe(picture, drag !== undefined);
-
+    const asked = questionIn(picture, place);
+    const text = describe(picture, asked !== undefined, drag !== undefined);
     const isLive = picture.connection === "live";
 
     status.textContent = isLive || picture.isStuck ? text : `${text}. No connection`;
     restart.hidden = !picture.isStuck;
-    asked = picture.list.find((item) => isQuestion(item) && !(isCreation(item) && place));
     question.hidden = asked === undefined;
+    questionText.textContent = asked === undefined ? "" : ask(asked, place);
 
-    const words = asked && ask(asked, place);
-
-    questionText.textContent = words?.text ?? "";
-    again.textContent = words?.button ?? "";
+    if (asked?.key !== askedKey) {
+      askedKey = asked?.key;
+      answers.replaceChildren(...(asked === undefined ? [] : answersTo(asked)));
+    }
   }
 
   const moveTo = ({ x, y }: Place) => {
     client.change([set("x", x), set("y", y)]).catch(report);
     draw();
   };
-
-  const onAnswer = (button: HTMLElement, answer: (item: Item) => Promise<void>) => {
-    button.addEventListener("click", ({ detail }) => {
-      if (asked !== undefined && detail < 2) {
-        answer(asked).catch(report);
-        draw();
-      }
-    });
-  };
-
-  onAnswer(again, async ({ key, changes }) => {
-    await client.change(changes, key);
-  });
-  onAnswer(drop, ({ key }) => client.seen(key));
 
   card.addEventListener("pointerdown", (down) => {
     const picture = client.picture();
