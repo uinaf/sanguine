@@ -1,6 +1,7 @@
 syntax = "proto3";
 
 // Limits that every codec enforces while it reads and before it writes.
+// It is frozen together with the first protocol that is, so later options need a file of their own.
 package sanguine.limits;
 
 import "google/protobuf/descriptor.proto";
