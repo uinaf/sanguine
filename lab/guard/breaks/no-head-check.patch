@@ -2,7 +2,8 @@ Break: The journal does not compare the head
 Promise: no-edit-twice
 Rule: rules 1, J3
 Test: packages/journal/test/sqlite.test.ts > an old owner, another history and another head store nothing
-Message: an older head: expected { tag: 'failed', reason: 'unavailable' } to deeply equal { tag: 'conflict', head: 2 }
+Expected: "head": 2, "tag": "conflict",
+Got: "reason": "unavailable", "tag": "failed",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
