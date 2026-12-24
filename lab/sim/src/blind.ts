@@ -46,6 +46,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "another promise",
     "the person still looks at the picture from before, and that shows first",
   ],
+  "a-restart-empties-the-file": [
+    "another promise",
+    "the judge still reads the deleted file. The new server forgot an edit, so the page gives up",
+  ],
   "an-older-connection-goes-on": [
     "stopped",
     "the judge sees the forbidden message (E7). The page ignores it, so no promise breaks",
@@ -101,6 +105,25 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["a-late-unpacked-message-counts"],
     ["not seen", "no input", "no server compresses a message yet, so none takes time to open"],
+  ),
+  ...all(
+    [
+      ...["a-cut-stream-is-whole", "a-large-message-loses-its-end"],
+      "a-stream-holds-more-than-it-says",
+    ],
+    ["not seen", "no input", "no server compresses a message yet"],
+  ),
+  ...all(
+    ["a-move-is-kept-before-the-write-ends", "a-full-disk-is-not-noticed"],
+    ["not seen", "no input", "the IndexedDB of a story never fails while a write ends"],
+  ),
+  ...all(
+    ["a-silent-storage-is-waited-for"],
+    ["not seen", "no input", "the IndexedDB of a story always answers"],
+  ),
+  ...all(
+    ["a-reader-stops-the-server", "a-write-waits-for-a-busy-file"],
+    ["not seen", "no input", "no other program locks the file of a story"],
   ),
   ...all(
     ["a-lost-claim-is-refused"],
@@ -171,7 +194,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["the-longest-bytes-count-one-less", "a-group-has-1-item-too-many"],
       ...["an-edit-is-not-counted-as-an-item", "a-long-name-makes-a-group-too-large"],
       ...["the-room-does-not-count-bytes", "only-the-first-part-of-a-log-is-loaded"],
-      "each-part-of-a-log-starts-at-0",
+      ...["each-part-of-a-log-starts-at-0", "a-large-message-is-read"],
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
@@ -184,7 +207,10 @@ export const blind: Readonly<Record<string, Blind>> = {
   ),
 
   ...all(
-    ["a-client-passes-over-a-damaged-message", "blood-reads-a-field-twice"],
+    [
+      ...["a-client-passes-over-a-damaged-message", "blood-reads-a-field-twice"],
+      "a-cut-message-is-read",
+    ],
     ["not seen", "no input", "the network loses messages, but never changes one"],
   ),
   ...all(

@@ -59,6 +59,12 @@ test.each([
     says: "--core: the stories run on blood/dist/core.wasm, not on the core of the code",
   },
   {
+    name: "a part has no break to play",
+    code: 2,
+    args: ["--breaks", "--part", "900/901"],
+    says: "could not run: part 900/901 has no break to play",
+  },
+  {
     name: "a file is not a core",
     code: 2,
     args: ["--core", "package.json"],

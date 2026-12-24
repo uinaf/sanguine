@@ -25,7 +25,7 @@ type Break = {
   readonly file: string;
   readonly promise: string;
   readonly isReal: boolean;
-  readonly isRun: boolean;
+  readonly leftOut: string | undefined;
 };
 
 /**
@@ -41,7 +41,20 @@ type Tried = {
   readonly isSame: boolean;
 };
 
-const counted = "work-is-counted";
+const inStories = /^\+\+\+ b\/(?:blood|packages|proto)\//mu;
+
+const inRealStories =
+  /^\+\+\+ b\/(?:packages\/journal\/|lab\/(?:budget|page\/device|storage)\.ts$)/mu;
+
+function findLeftOut(text: string, promise: string): string | undefined {
+  if (promise === "work-is-counted") {
+    return "lab/bench counts the work";
+  }
+
+  return inStories.test(text) || inRealStories.test(text)
+    ? undefined
+    : "no story runs the code that they change";
+}
 
 async function readBreaks(folder: string): Promise<Array<Break>> {
   const names = (await readdir(folder)).filter((name) => name.endsWith(".patch")).toSorted();
@@ -58,13 +71,13 @@ async function readBreaks(folder: string): Promise<Array<Break>> {
 
       return {
         ...{ name: basename(name, ".patch"), file, promise },
-        isReal: /^\+\+\+ b\/packages\/journal\//mu.test(text),
-        isRun: /^\+\+\+ b\/(?:blood|packages)\//mu.test(text),
+        isReal: inRealStories.test(text),
+        leftOut: findLeftOut(text, promise),
       };
     }),
   );
 
-  return breaks.filter(({ isRun, promise }) => isRun && promise !== counted);
+  return breaks;
 }
 
 function run(
@@ -108,9 +121,50 @@ async function play(isReal: boolean, ...more: ReadonlyArray<string>) {
   };
 }
 
-type Run = Awaited<ReturnType<typeof play>>;
+export type Run = Awaited<ReturnType<typeof play>>;
 
 const isCut = ({ digest }: Run): boolean => digest === "";
+
+const brokenIn = ({ troubles }: Run) =>
+  troubles.flatMap((trouble) => ("promise" in trouble ? [trouble] : []));
+
+const stopIn = ({ troubles }: Run) => troubles.find((trouble) => "seen" in trouble);
+
+/** `look` is the lenient run after a stop. When it did not end, it only proves what it caught. */
+export function nameSeen(promise: string, usual: Run, whole: Run, look?: Run): Tried {
+  const isSame = whole.digest === usual.digest;
+  const stop = stopIn(whole);
+  const broken = [whole, ...(look === undefined ? [] : [look])].flatMap(brokenIn);
+  const mine = broken.find((each) => each.promise === promise);
+
+  if (mine !== undefined) {
+    return { tag: "caught", says: `${mine.promise} (${mine.what})`, isSame };
+  }
+
+  const cut = look ?? whole;
+
+  if (isCut(cut)) {
+    const [last] = cut.troubles.flatMap((each) => ("seen" in each ? [each.seen] : [])).slice(-1);
+
+    return { tag: "could not run", says: `a run did not end: ${last ?? cut.problem}`, isSame };
+  }
+
+  if (broken.length > 0) {
+    const says = new Set(broken.map((each) => `${each.promise} (${each.what})`));
+
+    return { tag: "another promise", says: [...says].join(", "), isSame };
+  }
+
+  if (stop !== undefined && "seen" in stop) {
+    return { tag: "stopped", says: `${stop.tag}: ${stop.seen}`, isSame };
+  }
+
+  const gaps = whole.gaps.filter((gap) => !usual.gaps.includes(gap));
+
+  return gaps.length > 0
+    ? { tag: "case missing", says: gaps.join(", "), isSame }
+    : { tag: "not seen", says: "every promise was kept", isSame };
+}
 
 async function tryBreak(planted: Break, usual: Run): Promise<Tried> {
   const plant = ["--break", planted.file];
@@ -125,50 +179,14 @@ async function tryBreak(planted: Break, usual: Run): Promise<Tried> {
   }
 
   const whole = await play(planted.isReal, ...plant);
-  const isSame = whole.digest === usual.digest;
+  const isMine = brokenIn(whole).some(({ promise }) => promise === planted.promise);
 
-  if (whole.code === exitCodes["could not run"]) {
-    return { tag: "could not run", says: whole.problem, isSame };
-  }
+  const look =
+    stopIn(whole) === undefined || isMine
+      ? undefined
+      : await play(planted.isReal, ...plant, "--lenient", "--stories", "10");
 
-  const brokenIn = ({ troubles }: Run) =>
-    troubles.flatMap((trouble) => ("promise" in trouble ? [trouble] : []));
-
-  const [stop] = whole.troubles.flatMap((trouble) => ("seen" in trouble ? [trouble] : []));
-  let broken = brokenIn(whole);
-
-  if (stop !== undefined && broken.every(({ promise }) => promise !== planted.promise)) {
-    broken = [
-      ...broken,
-      ...brokenIn(await play(planted.isReal, ...plant, "--lenient", "--stories", "10")),
-    ];
-  }
-
-  const mine = broken.find(({ promise }) => promise === planted.promise);
-
-  if (mine !== undefined) {
-    return { tag: "caught", says: `${mine.promise} (${mine.what})`, isSame };
-  }
-
-  if (broken.length > 0) {
-    const says = new Set(broken.map(({ promise, what }) => `${promise} (${what})`));
-
-    return { tag: "another promise", says: [...says].join(", "), isSame };
-  }
-
-  if (stop !== undefined) {
-    return { tag: "stopped", says: `${stop.tag}: ${stop.seen}`, isSame };
-  }
-
-  if (isCut(whole)) {
-    return { tag: "stopped", says: `the run crashed: ${whole.problem}`, isSame };
-  }
-
-  const gaps = whole.gaps.filter((gap) => !usual.gaps.includes(gap));
-
-  return gaps.length > 0
-    ? { tag: "case missing", says: gaps.join(", "), isSame }
-    : { tag: "not seen", says: "every promise was kept", isSame };
+  return nameSeen(planted.promise, usual, whole, look);
 }
 
 function findLie(why: Why, { isSame }: Tried): string | undefined {
@@ -184,8 +202,22 @@ export async function tryBreaks(
   root: string,
   { part, parts }: { readonly part: number; readonly parts: number },
 ): Promise<number> {
-  const all = await readBreaks(join(root, "lab/guard/breaks"));
+  const known = await readBreaks(join(root, "lab/guard/breaks"));
+  const all = known.filter(({ leftOut }) => leftOut === undefined);
   const waiting = all.filter((_, index) => index % parts === part);
+
+  if (waiting.length === 0) {
+    throw new CouldNotRun(`part ${part}/${parts} has no break to play`);
+  }
+
+  for (const [why, list] of Map.groupBy(known, ({ leftOut }) => leftOut)) {
+    if (why !== undefined) {
+      console.log(
+        `Left out: ${list.length}, because ${why}: ${list.map(({ name }) => name).join(", ")}`,
+      );
+    }
+  }
+
   const reasons = new Map(Object.entries(blind));
   const seen = new Map<string, Tried>();
   const names = new Set(all.map(({ name }) => name));
