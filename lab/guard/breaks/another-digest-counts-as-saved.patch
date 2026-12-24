@@ -2,8 +2,8 @@ Break: The client takes the entry of another edit with its number for its own
 Promise: every-edit-ends
 Rule: E3
 Test: packages/client/test/client.test.ts > a number that another edit took is never saved, and the person keeps the content
-Expected: assertion 1, another-digest-counts-as-saved
-Got: not another-digest-counts-as-saved
+Expected: assertion 3, "state": "unknown",
+Got: "position": 2, "state": "saved",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts

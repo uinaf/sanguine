@@ -11,8 +11,16 @@ Got: entry 1 is A1,A1 saved,entry 1 is A1
      const { expectedHead, entries } = output.value;
      const head = expectedHead + entries.length;
  
-+    releaseFrom(ask(core, { case: "stored", value: { head } }));
++    releaseFrom(ask(core, { case: "stored", value: { head } }), group);
 +
      const outcome = await store(
        journal,
        {
+@@ -254,7 +256,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+ 
+     switch (outcome.tag) {
+       case "stored":
+-        releaseFrom(ask(core, { case: "stored", value: { head: outcome.head } }), group);
+         state = "serving";
+         break;
+       case "stepped down":
