@@ -1,0 +1,48 @@
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -27,6 +27,10 @@ struct Failed { fault: schema.v1.Fault }
+ priv fn done() -> schema.v1.CoreOutputKind { .Done(schema.v1.Done {}) }
+ 
+ priv fn encoded(entry: schema.v1.Entry) -> Vec<u8> {
++    let again: Vec<u8> = try { schema.v1.Entry.encode(entry)? } catch {
++        schema.wire.WriteRefused { .. } => []
++    }
++    assert again.len() > 0
+     try { schema.v1.Entry.encode(entry)? } catch {
+         schema.wire.WriteRefused { .. } => {
+             assert false
+@@ -160,6 +164,10 @@ priv fn Core.read(mut c: Core, move before: Option<core.view.Reading>, asked: sc
+ 
+ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails { Failed } {
+     let reading = std.mem.replace(mut c.reading, Option<core.view.Reading>.None)
++    let again = try { schema.v1.CoreInput.decode(data)? } catch {
++        schema.wire.ReadRefused { .. } => fail Failed { fault: .Unreadable }
++    }
++    if again.has_unknown() { fail Failed { fault: .Unreadable } }
+     let input = try { schema.v1.CoreInput.decode(data)? } catch {
+         schema.wire.ReadRefused { .. } => fail Failed { fault: .Unreadable }
+     }
+@@ -187,7 +195,12 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
+ /// Takes one encoded `CoreInput` and gives one encoded `CoreOutput`.
+ pub fn Core.step(mut c: Core, data: [u8]) -> Vec<u8> {
+     let kind = try { c.answer(data)? } catch { Failed { fault } => schema.v1.CoreOutputKind.Fault(fault) }
+-    try { schema.v1.CoreOutput.encode(schema.v1.CoreOutput { kind: move kind })? } catch {
++    let output = schema.v1.CoreOutput { kind: move kind }
++    let again: Vec<u8> = try { schema.v1.CoreOutput.encode(output)? } catch {
++        schema.wire.WriteRefused { .. } => []
++    }
++    assert again.len() > 0
++    try { schema.v1.CoreOutput.encode(output)? } catch {
+         schema.wire.WriteRefused { .. } => {
+             assert false
+             []
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -43,6 +43,7 @@ priv fn save(base: core.state.State, mut top: core.state.State, asked: schema.v1
+     let edit = asked.edit
+     if edit.changes.len() == 0 { fail core.document.Refusal { reason: .NoChanges } }
+     if edit.has_unknown() { fail core.document.Refusal { reason: .UnknownKind } }
++    if edit.has_unknown() { fail core.document.Refusal { reason: .UnknownKind } }
+     if top.head >= schema.wire.MAX_NUMBER { fail core.document.Refusal { reason: .CanvasFull } }
+     let d = core.document.Draft.new()
+     let changes: Vec<schema.v1.StoredChange> = []

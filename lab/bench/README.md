@@ -151,6 +151,34 @@ Link a run of `main` against the change before it merges, when it touches one of
 
 Docs, tests, tools and the page need none.
 
+## Time the messages of one edit
+
+Reading and writing the messages of one edit may take 3 µs in WebAssembly ([#23](https://github.com/uinaf/sanguine/issues/23)). This measures it in about 7 minutes. It does not run in `pnpm verify`, because a shared machine has no steady time.
+
+```sh
+node lab/bench/time/codec.ts                                              # HEAD
+node lab/bench/time/codec.ts --blocks 32                                  # when it cannot tell
+node lab/bench/time/codec.ts --plant lab/bench/plants/slow-codec.patch    # must say "Over 3 µs"
+```
+
+Run it when a change touches a `.proto` file, the generator in `tools/schema`, `blood/schema`, what `blood/core` reads or writes, or the version of Blood. Put the report into the pull request.
+
+**Only 4 cores of an AMD EPYC 9684X count.** That is the slower kind of the machines that we rent. On any other machine the report gives the times and no answer. An AMD EPYC 9965 takes about a fifth less.
+
+- **What it measures:** one edit that creates, moves, sets, deletes or writes a text of one object, with 400 and with 10,000 objects, alone and in a group of 64. For each edit the core decides and then hears that it is stored. The clock runs only inside the core.
+- **How:** it builds the core twice. In the second one, [`codec-twice.patch`](time/codec-twice.patch) does each reading and writing of a message twice. The difference is the time of the messages. Both must give the same answers.
+- **Blocks:** each of the 16 blocks is a new process, in which two canvases of each core take turns after every 64 edits.
+
+| Answer      | What it needs                                                                  | Exit code |
+| ----------- | ------------------------------------------------------------------------------ | --------- |
+| Under 3 µs  | For every kind of edit, 13 of 16 blocks are within 3 µs in their worst reading | 0         |
+| Over 3 µs   | For one kind of edit, 13 of 16 blocks are over 3 µs in their best reading      | 20        |
+| Cannot tell | Everything else                                                                | 2         |
+
+The worst reading of a block is its slowest doubled canvas less its fastest plain one. So a restless machine gives "Cannot tell" and not a wrong answer.
+
+**How far it can be off:** the second call finds everything in the cache, so it can cost less than the first. We compared it with a CPU profile, which sees each call once, for all kinds of edits with 400 objects. For creating an object, the slowest edit, the two differed by 0.14 µs at most. For the other kinds this check gave up to 0.5 µs less than the profile, and they stay under 3 µs with that too. The profile leaves out the time to free a message. So read an answer close to 3 µs with care.
+
 ## Use the workloads for something else
 
 [`play`](play.ts) runs one workload and hands each step to a function that measures it. It checks the canvas for every caller.
@@ -159,4 +187,4 @@ Docs, tests, tools and the page need none.
 
 [The guard](../guard/README.md) plants deliberate mistakes that the counts must catch. They are under `work-is-counted` in [`promises.ts`](../guard/promises.ts). When you accept a new number that such a break names, take the new values that the guard prints.
 
-[`plants`](plants) has two more, a slow core and a room that leaks. Only the timed comparison can see them, so no check in CI plants them. A test checks that they still fit the code.
+[`plants`](plants) has three more, a slow core, a slow codec and a room that leaks. Only the timed checks can see them, so no check in CI plants them. A test checks that they still fit the code.
