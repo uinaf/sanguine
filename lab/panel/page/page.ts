@@ -71,13 +71,26 @@ function networkOf({ weather }: Sight): string {
 }
 
 function showSight(sight: Sight): void {
-  const { confirmed, waiting, waitingInFile, refused, inFile, missing } = sight.facts;
+  const { confirmed, waiting, waitingInFile, refused, inFile } = sight.facts;
+  const { missing, changed, unseen } = sight.facts;
+
+  const broken = [
+    ...(missing.length > 0
+      ? [`The file misses ${missing.length} saved: ${missing.join(", ")}`]
+      : []),
+    ...(changed.length > 0
+      ? [`The file has other content for ${changed.length} saved: ${changed.join(", ")}`]
+      : []),
+  ];
 
   fill(facts, [
     ["Server", sight.server],
     ["Network", networkOf(sight)],
     ["Connected tabs", String(sight.connections)],
-    ["Told “saved”", String(confirmed)],
+    [
+      "Told “saved”",
+      unseen === 0 ? String(confirmed) : `${confirmed}, of them compared only by number: ${unseen}`,
+    ],
     ["Told “refused”", String(refused)],
     [
       "Sent, no answer yet",
@@ -87,9 +100,7 @@ function showSight(sight: Sight): void {
   ]);
   setText(
     alarm,
-    missing.length === 0
-      ? ""
-      : `Broken promise: saved-stays-saved. The file misses ${missing.length} saved: ${missing.join(", ")}`,
+    broken.length === 0 ? "" : ["Broken promise: saved-stays-saved", ...broken].join(". "),
   );
 }
 

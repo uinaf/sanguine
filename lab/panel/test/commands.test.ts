@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { describe, expect, test } from "vite-plus/test";
 
-import { commands, slowMs } from "../src/commands.ts";
+import { commands, type Lab, slowMs } from "../src/commands.ts";
 import { type App, eventually, type Scene, withPanel } from "./scene.ts";
 
 const limitMs = 120_000;
@@ -30,115 +30,179 @@ async function opensLive(scene: Scene): Promise<App> {
   return app;
 }
 
+async function opensTwo(scene: Scene): Promise<readonly [App, App]> {
+  const first = await opensLive(scene);
+  const second = await scene.opensApp();
+
+  await second.shows("Nothing to save");
+
+  return [first, second];
+}
+
+async function movesCard(app: App): Promise<number> {
+  const sent = times(app, "sent edit");
+
+  await app.drags();
+  await eventually(() => {
+    expect(times(app, "sent edit"), "edits that the browser sent").toBeGreaterThan(sent);
+    expect(lastAt(app, "got answer"), "the last answer").toBeGreaterThan(lastAt(app, "sent edit"));
+  });
+
+  return times(app, "sent edit") - sent;
+}
+
+const answerTime = (app: App): number => lastAt(app, "got answer") - lastAt(app, "sent edit");
+
 const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<void>>> = {
   kill: async (scene, act) => {
-    const app = await opensLive(scene);
+    const apps = await opensTwo(scene);
 
     await act();
     expect(await scene.isServerUp(), "the server answers").toBe(false);
     await eventually(() => {
-      expect(times(app, "closed"), "closed sockets").toBeGreaterThan(0);
+      for (const app of apps) {
+        expect(times(app, "closed"), "closed sockets").toBeGreaterThan(0);
+      }
     });
     expect(scene.entries()).toBe(1);
   },
   start: async (scene, act) => {
-    const app = await opensLive(scene);
+    const apps = await opensTwo(scene);
 
     await scene.types("kill");
-    await app.shows("Nothing to save. No connection");
+
+    for (const app of apps) {
+      await app.shows("Nothing to save. No connection");
+    }
+
     await act();
     expect(await scene.isServerUp(), "the server answers").toBe(true);
-    await app.drags();
-    await app.shows("Saved");
-    expect(scene.entries()).toBe(2);
+
+    for (const app of apps) {
+      await movesCard(app);
+    }
+
+    expect(scene.entries()).toBe(3);
   },
   slow: async (scene, act) => {
-    const app = await opensLive(scene);
+    const apps = await opensTwo(scene);
 
     await act();
-    await app.drags();
-    await eventually(() => {
-      expect(times(app, "got answer"), "answers").toBe(2);
-    });
-    expect(
-      lastAt(app, "got answer") - lastAt(app, "sent edit"),
-      "milliseconds to the answer",
-    ).toBeGreaterThanOrEqual(2 * slowMs - 50);
+
+    for (const app of apps) {
+      await movesCard(app);
+      expect(answerTime(app), "milliseconds to the answer").toBeGreaterThanOrEqual(2 * slowMs - 50);
+    }
   },
   "lose-edit": async (scene, act) => {
-    const app = await opensLive(scene);
+    for (const app of await opensTwo(scene)) {
+      const before = scene.entries();
+      const sent = times(app, "sent edit");
 
-    await act();
-    await app.drags();
-    await eventually(() => {
-      expect(times(app, "sent edit"), "edits that the browser sent").toBe(2);
-    });
-    await sleep(quietMs);
-    expect(scene.entries(), "entries while the edit is lost").toBe(1);
-    await app.shows("Saved");
-    expect(scene.entries()).toBe(2);
+      await act();
+      await app.drags();
+      await eventually(() => {
+        expect(times(app, "sent edit"), "edits that the browser sent").toBe(sent + 1);
+      });
+      await sleep(quietMs);
+      expect(scene.entries(), "entries while the edit is lost").toBe(before);
+      await app.shows("Saved");
+      expect(scene.entries()).toBe(before + 1);
+    }
   },
   "lose-answer": async (scene, act) => {
-    const app = await opensLive(scene);
+    for (const app of await opensTwo(scene)) {
+      const before = scene.entries();
+      const answers = times(app, "got answer");
 
-    await act();
-    await app.drags();
-    await eventually(() => {
-      expect(scene.entries(), "entries").toBe(2);
-    });
-    await sleep(quietMs);
-    expect(times(app, "got answer"), "answers that the browser got").toBe(1);
-    await app.shows("Saving");
-    await app.shows("Saved");
-    expect(scene.entries()).toBe(2);
+      await act();
+      await app.drags();
+      await eventually(() => {
+        expect(scene.entries(), "entries").toBe(before + 1);
+      });
+      await sleep(quietMs);
+      expect(times(app, "got answer"), "answers that the browser got").toBe(answers);
+      await app.shows("Saving");
+      await app.shows("Saved");
+      expect(scene.entries()).toBe(before + 1);
+    }
   },
   cut: async (scene, act) => {
-    const app = await opensLive(scene);
+    const apps = await opensTwo(scene);
 
     await act();
     await eventually(() => {
-      expect(times(app, "closed"), "closed sockets").toBe(1);
-      expect(times(app, "got welcome"), "welcomes").toBe(2);
+      for (const app of apps) {
+        expect(times(app, "closed"), "closed sockets").toBe(1);
+        expect(times(app, "got welcome"), "welcomes").toBe(2);
+      }
     });
     expect(await scene.isServerUp()).toBe(true);
+
+    for (const app of apps) {
+      await movesCard(app);
+    }
+
+    expect(scene.entries()).toBe(3);
   },
   offline: async (scene, act) => {
-    const app = await opensLive(scene);
+    const apps = await opensTwo(scene);
 
     await act();
     await eventually(() => {
-      expect(times(app, "closed"), "closed sockets").toBeGreaterThan(0);
+      for (const app of apps) {
+        expect(times(app, "closed"), "closed sockets").toBeGreaterThan(0);
+      }
     });
-    await app.drags();
+
+    for (const app of apps) {
+      await app.drags();
+      await app.shows("Not saved yet. No connection");
+    }
+
     await sleep(quietMs);
-    expect(times(app, "got welcome"), "welcomes while offline").toBe(1);
+
+    for (const app of apps) {
+      expect(times(app, "got welcome"), "welcomes while offline").toBe(1);
+    }
+
     expect(scene.entries(), "entries while offline").toBe(1);
     expect((await scene.panel.sight()).server).toBe("up");
   },
   normal: async (scene, act) => {
-    const app = await opensLive(scene);
+    const apps = await opensTwo(scene);
 
     for (const name of ["slow", "offline", "kill"]) {
       await scene.types(name);
     }
 
-    await app.drags();
+    for (const app of apps) {
+      await app.drags();
+    }
+
     await act();
-    await app.shows("Saved");
-    expect(scene.entries()).toBe(2);
-    await app.drags();
-    await eventually(() => {
-      expect(scene.entries()).toBe(3);
-    });
-    await eventually(() => {
-      expect(lastAt(app, "got answer"), "the last answer").toBeGreaterThan(
-        lastAt(app, "sent edit"),
-      );
-    });
-    expect(
-      lastAt(app, "got answer") - lastAt(app, "sent edit"),
-      "milliseconds to the answer",
-    ).toBeLessThan(slowMs);
+
+    for (const app of apps) {
+      await app.shows("Saved");
+    }
+
+    expect(scene.entries()).toBe(3);
+
+    for (const app of apps) {
+      await movesCard(app);
+      expect(answerTime(app), "milliseconds to the answer").toBeLessThan(slowMs);
+    }
+
+    for (const app of apps) {
+      for (const name of ["lose-edit", "lose-answer"]) {
+        await scene.types(name);
+      }
+
+      await act();
+      expect(await movesCard(app), "how often the browser sent the edit").toBe(1);
+    }
+
+    expect(scene.entries()).toBe(7);
   },
 };
 
@@ -183,3 +247,32 @@ describe.concurrent.each(Object.entries(scenarios))("%s", (name, play) => {
     ).rejects.toThrow(whenDead[name]);
   });
 });
+
+test.concurrent.each(["edit", "answer"] as const)(
+  "normal is noticed when the next %s still gets lost",
+  { timeout: limitMs },
+  async (kind) => {
+    const { normal: play = () => Promise.resolve() } = scenarios;
+
+    const forgetful = commands.map((command) =>
+      command.name === "normal"
+        ? {
+            ...command,
+            run: async (lab: Lab) => {
+              const isPending = lab.wire.weather().losses[kind] > 0;
+
+              await command.run(lab);
+
+              if (isPending) {
+                lab.wire.loseNext(kind);
+              }
+            },
+          }
+        : command,
+    );
+
+    await expect(
+      withPanel((scene) => play(scene, () => scene.presses("normal")), forgetful),
+    ).rejects.toThrow("how often the browser sent the edit");
+  },
+);

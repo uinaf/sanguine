@@ -4,6 +4,8 @@ import { once } from "node:events";
 import { request } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 
+import { decodeEntry, encodeEntry } from "@sanguine.build/proto/v1";
+import { instance, object, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 import { WebSocket } from "ws";
 
@@ -74,6 +76,66 @@ test("a saved edit that the file lost raises the alarm", { timeout: limitMs }, (
   }),
 );
 
+test(
+  "a saved edit that the file holds with other content raises the alarm",
+  { timeout: limitMs },
+  () =>
+    withPanel(async (scene) => {
+      const alarm = scene.page.locator("#alarm");
+      const app = await scene.opensApp();
+
+      await shows(scene, { "Told “saved”": "1" });
+      await app.drags();
+      await shows(scene, { "Told “saved”": "2", "In the database file": "2" });
+      await scene.presses("kill");
+
+      const database = new DatabaseSync(scene.file);
+
+      const { entry: stored } = parse(
+        object({ entry: instance(Uint8Array) }),
+        database.prepare("SELECT entry FROM entry WHERE canvas = 'lab' AND position = 2").get(),
+      );
+
+      const write = (bytes: Uint8Array): void => {
+        database
+          .prepare("UPDATE entry SET entry = ? WHERE canvas = 'lab' AND position = 2")
+          .run(bytes);
+      };
+
+      const entry = decodeEntry(stored);
+
+      if (!entry.ok) {
+        throw new Error("the file holds an entry that nobody can read");
+      }
+
+      const { changes } = entry.value;
+
+      for (const damage of [
+        { digest: new Uint8Array(32) },
+        { changes: [...changes, ...changes] },
+      ]) {
+        const other = encodeEntry({ ...entry.value, ...damage });
+
+        if (!other.ok) {
+          throw new Error("the schema refuses the damaged entry");
+        }
+
+        write(other.bytes);
+        await eventually(async () => {
+          expect(await alarm.textContent()).toMatch(
+            /^Broken promise: saved-stays-saved\. The file has other content for 1 saved: \S+\/2$/u,
+          );
+        });
+        write(stored);
+        await eventually(async () => {
+          expect(await alarm.textContent()).toBe("");
+        });
+      }
+
+      database.close();
+    }),
+);
+
 test("waits while another process repairs the file", { timeout: limitMs }, () =>
   withPanel(async (scene) => {
     await scene.opensApp();
@@ -120,6 +182,105 @@ test.concurrent.each(known)("replays: $name", { timeout: limitMs }, ({ story, se
     await eventually(async () => {
       expect(await clock.textContent()).toMatch(/moment (?<last>\d+) of \k<last>\./u);
     });
+  }),
+);
+
+const [anyStory, otherStory] = known;
+
+test("the replay moves only while it plays", { timeout: limitMs }, () =>
+  withPanel(async ({ page, types }) => {
+    if (anyStory === undefined || otherStory === undefined) {
+      throw new Error("the simulator lists too few stories");
+    }
+
+    const press = (name: string) => page.getByRole("button", { name, exact: true }).click();
+    const clock = async (): Promise<string> => (await page.locator("#clock").textContent()) ?? "";
+
+    const momentNow = async (): Promise<number> =>
+      Number(/moment (?<at>\d+) of/u.exec(await clock())?.groups?.["at"]);
+
+    const secondsNow = async (): Promise<number> => Number.parseFloat(await clock());
+
+    const goesOn = async (): Promise<void> => {
+      const from = await momentNow();
+
+      for (let tries = 0; tries < 100 && (await momentNow()) === from; tries += 1) {
+        await page.clock.runFor(100);
+      }
+
+      expect(await momentNow(), "the moment while it plays").toBeGreaterThan(from);
+    };
+
+    const stays = async (): Promise<void> => {
+      const from = await clock();
+
+      await page.clock.runFor(3000);
+      expect(await clock(), "the moment while it pauses").toBe(from);
+    };
+
+    await types("replay", toToken(anyStory.story));
+    await page.locator("#film").waitFor({ timeout: 60_000 });
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 60_000);
+    await stays();
+
+    for (const [name, stop] of [
+      ["Pause", () => press("Pause")],
+      ["Back", () => press("Back")],
+      ["Next", () => press("Next")],
+      ["Moment", () => page.getByLabel("Moment").press("ArrowRight")],
+    ] as const) {
+      await press("Play");
+      await goesOn();
+      await stop();
+      expect(await page.locator("#play").textContent(), `after ${name}`).toBe("Play");
+      await stays();
+    }
+
+    await press("Play");
+    await goesOn();
+
+    await page.getByLabel("Moment").press("End");
+
+    const all = await secondsNow();
+    const reached: Array<number> = [];
+
+    for (const speed of ["1", "10", "100"]) {
+      await page.getByLabel("Speed").selectOption(speed);
+      await press("Play");
+      expect(await momentNow(), "Play at the end starts again").toBe(1);
+      await page.clock.runFor((all * 1000) / 20);
+      reached.push(await secondsNow());
+      await page.getByLabel("Moment").press("End");
+    }
+
+    const [one = Number.NaN, ten = Number.NaN, hundred] = reached;
+
+    expect(one, "seconds at 1×").toBeLessThanOrEqual(all / 20);
+    expect(ten, "seconds at 10×").toBeGreaterThan(one);
+    expect(ten, "seconds at 10×").toBeLessThan(all);
+    expect(hundred, "seconds at 100×").toBe(all);
+
+    const token = toToken(otherStory.story);
+
+    await page.getByLabel("Speed").selectOption("1");
+    await press("Play");
+    await types("replay", token);
+    await eventually(async () => {
+      await page.clock.runFor(400);
+      expect(await page.getByLabel("Token from the simulator").inputValue()).toBe(token);
+    });
+    expect(await momentNow(), "a new session starts at its first moment").toBe(1);
+    await stays();
+  }),
+);
+
+test("the link opens the lab in a new tab", { timeout: limitMs }, () =>
+  withPanel(async ({ page }) => {
+    const opened = page.context().waitForEvent("page");
+
+    await page.getByRole("link", { name: "Open the lab in a new tab" }).click();
+    await (await opened).locator("#card").waitFor();
   }),
 );
 

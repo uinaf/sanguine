@@ -27,6 +27,8 @@ export const Sight = object({
     refused: number(),
     inFile: number(),
     missing: array(string()),
+    changed: array(string()),
+    unseen: number(),
   }),
   film: nullable(string()),
 });

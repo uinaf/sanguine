@@ -22,7 +22,7 @@ The browser talks to the panel. The panel passes everything on to the shipped la
 | Sent, no answer yet  | The edits that left a browser. An edit that the page never sent is not counted |
 | In the database file | The file, also while no server runs                                            |
 
-If a browser was told "saved" and the file does not have that edit, the page says which promise is broken.
+When a browser was told "saved", the file must have that edit at that position, with the digest and the changes that the browser sent. If a browser also got the entry, the file must have the same bytes. If not, the page says which promise is broken. The panel can miss how an edit left, for example when it started later. Then it compares only the number, and says for how many.
 
 ## Rules for a change here
 
