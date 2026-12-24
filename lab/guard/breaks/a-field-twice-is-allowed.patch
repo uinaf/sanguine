@@ -2,7 +2,7 @@ Break: A new object can have a field twice
 Promise: wrong-edits-change-nothing
 Rule: SPEC 5
 Test: packages/core/test/refusals.test.ts > an edit with a field twice is refused and changes nothing
-Expected: assertion 3, A1 refused fieldTwice
+Expected: assertion 1, A1 refused fieldTwice
 Got: 1 to store after 1
 
 --- a/blood/core/document.blood

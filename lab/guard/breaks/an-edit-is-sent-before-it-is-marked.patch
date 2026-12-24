@@ -2,7 +2,7 @@ Break: The client sends an edit before the device marks it as sent
 Promise: every-edit-ends
 Rule: E2
 Test: packages/client/test/client.test.ts > an edit shows at once, and the device marks it as sent before it is sent
-Expected: assertion 14, [1]: "kept 1 sent", "sent 1",
+Expected: assertion 6, [1]: "kept 1 sent", "sent 1",
 Got: "sent 1", "kept 1 open",
 
 --- a/packages/client/src/client.ts

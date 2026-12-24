@@ -2,7 +2,7 @@ import { inflateRawSync } from "node:zlib";
 
 export interface KnownField {
   readonly name: string;
-  readonly kind: string;
+  readonly wire: number;
   readonly many?: boolean;
   readonly message?: string;
   readonly deflated?: boolean;
@@ -87,9 +87,6 @@ const partsOf = (path: string, bytes: Uint8Array): ReadonlyArray<Part> => {
   return parts;
 };
 
-const wireOf = (kind: string): number =>
-  kind === "message" || kind === "text" || kind === "bytes" ? LENGTH : VARINT;
-
 export const unknownIn = (
   messages: ReadonlyMap<string, Known>,
   root: string,
@@ -114,7 +111,7 @@ export const unknownIn = (
         continue;
       }
 
-      if (wire !== wireOf(field.kind)) {
+      if (wire !== field.wire) {
         throw new Error(`${path}.${field.name}: has the wrong wire type ${wire}`);
       }
 

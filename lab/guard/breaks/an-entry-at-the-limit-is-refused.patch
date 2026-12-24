@@ -2,7 +2,7 @@ Break: An entry exactly at the limit is refused
 Promise: wrong-edits-change-nothing
 Rule: SPEC 6
 Test: packages/core/test/sizes.test.ts > an entry may be as large as the limit, and no larger
-Expected: assertion 3, "after": 1,
+Expected: assertion 1, "after": 1,
 Got: "answers": [ "A1 refused editTooLarge", "A2 refused objectMissing", "A3 refused editTooLarge", ],
 
 --- a/blood/core/document.blood
