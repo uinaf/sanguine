@@ -124,12 +124,13 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "no disk fails while SQLite ends a transaction"],
   ),
   ...all(
-    ["the-disk-may-be-late"],
+    ["the-disk-may-be-late", "a-database-without-a-journal-is-used"],
     ["not seen", "no input", "the lab always opens SQLite with the right setting"],
   ),
   ...all(
     [
       ...["a-bad-entry-keeps-the-ones-before-it", "a-gap-in-the-log-is-not-seen"],
+      "a-log-without-its-end-looks-whole",
       ...["load-accepts-a-number-below-the-floor", "load-accepts-a-settled-number"],
       ...["load-accepts-any-format", "load-ignores-an-absent-writer"],
       ...["load-ignores-another-writer", "load-ignores-the-deleted-object"],
@@ -148,7 +149,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-preview-stops-after-1000-edits", "a-view-stops-after-1000-clients"],
       ...["a-view-stops-after-1000-objects", "the-client-after-a-long-one-loses-its-numbers"],
       ...["a-client-passes-over-a-large-message", "blood-reads-a-large-message"],
-      "the-largest-bytes-lose-their-last-one",
+      ...["the-largest-bytes-lose-their-last-one", "a-long-log-is-cut"],
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
@@ -166,6 +167,27 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "each edit sets its own value, so that the judge can tell them apart"],
   ),
 
+  ...all(
+    [
+      "a-claim-reaches-other-canvases",
+      "a-commit-moves-other-canvases",
+      "a-read-mixes-two-canvases",
+    ],
+    ["not seen", "no input", "a story has one canvas"],
+  ),
+
+  "a-new-owner-does-not-know-the-last-batch": [
+    "not seen",
+    "no effect",
+    "a room that claims again reads the log, and never sends the batch of the room before it",
+  ],
+  ...all(
+    [
+      ...["the-core-gives-out-its-codecs", "the-packed-core-has-one-more-entry"],
+      "a-path-alias-reaches-the-codec",
+    ],
+    ["not seen", "no effect", "it changes what a package gives out, and not what its code does"],
+  ),
   "load-keeps-the-preview": [
     "not seen",
     "no effect",
