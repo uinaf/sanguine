@@ -1,0 +1,162 @@
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { promisify } from "node:util";
+
+import { array, type GenericSchema, lazy, object, optional, parse, record, string } from "valibot";
+import { expect, test } from "vite-plus/test";
+
+import { root } from "../built.ts";
+
+const run = promisify(execFile);
+const vp = join(root, "node_modules/.bin/vp");
+const workflow = await readFile(join(root, ".github/workflows/ci.yml"), "utf8");
+
+type Step = {
+  program?: string | undefined;
+  args?: Array<string> | undefined;
+  plan?: Plan | undefined;
+};
+
+type Plan = Record<string, { package: string; steps: Array<Step> }>;
+
+const Plan: GenericSchema<Plan> = record(
+  string(),
+  object({
+    package: string(),
+    steps: array(
+      object({
+        program: optional(string()),
+        args: optional(array(string())),
+        plan: optional(lazy(() => Plan)),
+      }),
+    ),
+  }),
+);
+
+const stepsOf = (plan: Plan): Array<string> =>
+  Object.values(plan).flatMap(({ package: place, steps }) =>
+    steps.flatMap(({ program = "", args = [], plan: inner }) =>
+      inner === undefined ? [`${place}: ${[program, ...args].join(" ")}`] : stepsOf(inner),
+    ),
+  );
+
+const testing = /^\.: \S*\/node \S*\/vitest\.mjs run ?/u;
+
+async function readScript(script: string) {
+  const { stdout } = await run(vp, ["run", "--dry-run", "--json", script], { cwd: root });
+  const steps = [...new Set(stepsOf(parse(object({ plan: Plan }), JSON.parse(stdout)).plan))];
+  const tests = steps.filter((step) => testing.test(step));
+
+  return {
+    others: steps.filter((step) => !testing.test(step)),
+    tests: tests.map((step) => step.replace(testing, "").split(" ").filter(Boolean)),
+  };
+}
+
+function find(pattern: RegExp): string {
+  const [, found] = pattern.exec(workflow) ?? [];
+
+  if (found === undefined) {
+    throw new Error(`the workflow has no ${pattern}`);
+  }
+
+  return found;
+}
+
+const jobs = find(/^ {2}checks:\n {4}strategy:\n.*\n.*\n {8}part: \[(.+)\]$/mu).split(", ");
+const whole = await readScript("verify");
+const parts = await Promise.all(jobs.map((job) => readScript(`verify:${job}`)));
+
+async function filesOf(args: Array<string>, folder: string): Promise<Array<string>> {
+  const { stdout } = await run(vp, ["test", "list", "--filesOnly", "--json", ...args], {
+    cwd: folder,
+  });
+
+  return parse(array(object({ file: string() })), JSON.parse(stdout)).map(({ file }) =>
+    relative(folder, file),
+  );
+}
+
+const filesOfAll = async (folder: string): Promise<Array<string>> => {
+  const lists = await Promise.all(
+    parts.flatMap(({ tests }) => tests).map((args) => filesOf(args, folder)),
+  );
+
+  return lists.flat().toSorted();
+};
+
+test("the jobs together do all that `pnpm verify` does", () => {
+  expect(find(/^ {8}run: pnpm run "verify:(.+)"$/mu)).toBe("$PART");
+  expect([...new Set(parts.flatMap(({ others }) => others))].toSorted()).toEqual(
+    whole.others.toSorted(),
+  );
+});
+
+test("every test file runs in exactly one job", async () => {
+  expect(whole.tests).toEqual([[]]);
+  expect(await filesOfAll(root)).toEqual((await filesOf([], root)).toSorted());
+});
+
+test("a test in a new folder runs in exactly one job", async () => {
+  const folder = await realpath(await mkdtemp(join(tmpdir(), "sanguine-jobs-")));
+
+  const files = [
+    "blood-lint/a.test.ts",
+    "model/a.test.ts",
+    "model/new/deep/a.test.ts",
+    "models/a.test.ts",
+    "new/a.test.ts",
+    "new/model/a.test.ts",
+    "new/tools/blood-lint/a.test.ts",
+    "tools/blood-lint/new/a.test.ts",
+    "tools/blood-lints/a.test.ts",
+    "tools/new/a.test.ts",
+    "top.test.ts",
+  ];
+
+  try {
+    await writeFile(join(folder, "package.json"), '{ "name": "new", "private": true }');
+    await writeFile(
+      join(folder, "vite.config.ts"),
+      'export default { test: { include: ["**/*.test.ts"] } };',
+    );
+    await Promise.all(
+      files.map(async (file) => {
+        await mkdir(dirname(join(folder, file)), { recursive: true });
+        await writeFile(join(folder, file), "");
+      }),
+    );
+    expect(await filesOfAll(folder)).toEqual(files);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("`verify` needs every other job, and each of them must succeed", async () => {
+  const [, all = ""] = workflow.split("\njobs:\n");
+  const names = [...all.matchAll(/^ {2}(\S+):$/gmu)].map(([, name = ""]) => name);
+  const needs = find(/^ {2}verify:\n {4}needs: \[(.+)\]\n {4}if: always\(\)$/mu).split(", ");
+
+  expect([...needs, "verify"].toSorted()).toEqual(names.toSorted());
+  expect(find(/^ {10}RESULTS: (.+)$/mu)).toBe("${{ join(needs.*.result, ' ') }}");
+
+  const command = find(/^ {10}(test "\$RESULTS" = .+)$/mu);
+
+  const passes = (results: Array<string>): Promise<boolean> =>
+    run("bash", ["-e", "-c", command], { env: { RESULTS: results.join(" ") } }).then(
+      () => true,
+      () => false,
+    );
+
+  const good = needs.map(() => "success");
+
+  expect(await passes(good), "when all succeed").toBe(true);
+
+  for (const [index, name] of needs.entries()) {
+    for (const result of ["failure", "cancelled", "skipped", ""]) {
+      expect(await passes(good.with(index, result)), `${name}: ${result}`).toBe(false);
+    }
+  }
+});

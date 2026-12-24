@@ -16,18 +16,33 @@ const generated = [
   "tools/schema/strict/{v*,core}.ts",
 ];
 
+const still = ["check", "licenses", "workflows"];
+
+const builds = [
+  "@sanguine.build/blood#build",
+  "@sanguine.build/blood-lint#build",
+  "@sanguine.build/guard#build",
+];
+
 export default defineConfig({
   run: {
     tasks: {
       check: { command: "vp check", cache: false },
-      test: {
-        command: "vp test run",
+      test: { command: "vp test run", cache: false, dependsOn: builds },
+      "test-model": {
+        command: "vp test run --dir model",
         cache: false,
-        dependsOn: [
-          "@sanguine.build/blood#build",
-          "@sanguine.build/blood-lint#build",
-          "@sanguine.build/guard#build",
-        ],
+        dependsOn: ["@sanguine.build/blood#build"],
+      },
+      "test-lint": {
+        command: "vp test run --dir tools/blood-lint",
+        cache: false,
+        dependsOn: ["@sanguine.build/blood#build", "@sanguine.build/blood-lint#build"],
+      },
+      "test-rest": {
+        command: "vp test run --exclude 'model/**' --exclude 'tools/blood-lint/**'",
+        cache: false,
+        dependsOn: builds,
       },
       licenses: { command: "node tools/licenses.ts", cache: false },
       workflows: {
@@ -38,11 +53,8 @@ export default defineConfig({
         cache: false,
         dependsOn: ["setup"],
       },
-      ready: {
-        command: "node tools/doctor.ts",
-        cache: false,
-        dependsOn: ["check", "test", "licenses", "workflows"],
-      },
+      "ready-without-tests": { command: "node tools/doctor.ts", cache: false, dependsOn: still },
+      ready: { command: "node tools/doctor.ts", cache: false, dependsOn: [...still, "test"] },
     },
   },
   test: {
