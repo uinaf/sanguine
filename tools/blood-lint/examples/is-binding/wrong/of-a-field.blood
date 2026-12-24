@@ -1,0 +1,15 @@
+// right: 8
+namespace example
+
+struct Card { x: u64, title: str }
+
+fn card() -> Option<Card> { .Some(Card { x: 1, title: "a" }) }
+
+struct Hand { card: Option<Card> }
+
+pub fn case() -> u64 {
+    let hand = Hand { card: card() }
+    let held = hand.card
+    if held is .Some(c) { c.x = 8 }
+    if hand.card is .Some(c) { c.x } else { 0 }
+}

@@ -7,12 +7,12 @@ Got: []
 
 --- a/tools/blood-lint/src/rules/lost-change.ts
 +++ b/tools/blood-lint/src/rules/lost-change.ts
-@@ -123,7 +123,7 @@
-     return found.changes
-       .filter(
+@@ -152,7 +152,7 @@
          (change) =>
--          !found.uses.some((use) => use.binding === change.binding && isAfter(use, change)),
-+          !found.uses.some((use) => use.at >= 0 || isAfter(use, change)),
+           !found.uses.some(
+             (use) =>
+-              use.binding === change.binding && isAfter(use, change) && canReach(use, change),
++              use.at >= 0 || isAfter(use, change),
+           ),
        )
        .map(({ binding: { name }, node: at }) => ({
-         at,
