@@ -41,15 +41,19 @@ const messageOf = (schema: Schema, message: Message): string => {
 };
 
 export const strict = (schema: Schema, source: string): string => {
+  const own = schema.messages.filter(({ from }) => from === undefined);
   const roots = schema.messages.filter(({ root }) => root !== undefined);
+  const base = schema.messages.find(({ from }) => from !== undefined)?.from;
 
   return [
     `// Generated from ${source} by tools/schema. Do not edit.`,
     "",
     'import { type Known, type Unknown, unknownIn } from "./read.ts";',
+    ...(base === undefined ? [] : [`import { messages as ${base} } from "./${base}.ts";`]),
     "",
-    "const messages: ReadonlyMap<string, Known> = new Map<string, Known>([",
-    ...schema.messages.map((message) => messageOf(schema, message)),
+    "export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([",
+    ...(base === undefined ? [] : [`  ...${base},`]),
+    ...own.map((message) => messageOf(schema, message)),
     "]);",
     "",
     `export type Root = ${roots.map(({ name }) => `"${name}"`).join(" | ")};`,

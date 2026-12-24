@@ -1,4 +1,5 @@
 import { ask, type Core } from "@sanguine.build/core";
+import { StateCopy } from "@sanguine.build/proto/internal/core";
 import {
   type Answer,
   type CanvasObject,
@@ -12,7 +13,6 @@ import {
   type Entries,
   RefusalReason,
   type ServerMessageKind,
-  StateCopy,
   type Welcome,
 } from "@sanguine.build/proto/v1";
 

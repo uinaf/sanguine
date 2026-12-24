@@ -1,39 +1,37 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { test } from "vite-plus/test";
 import {
-  type Change,
   type CoreInput,
   type CoreOutput,
-  decodeClientMessage,
   decodeCoreInput,
+  encodeCoreInput,
+  encodeCoreOutput,
+  itemsInCoreInput,
+  maxItems as coreItems,
+  type Proposal,
+  type View,
+} from "../../../proto/gen/core.ts";
+import {
+  type Change,
+  decodeClientMessage,
   decodeEdit,
   decodeEntry,
   encodeClientMessage,
-  encodeCoreInput,
-  encodeCoreOutput,
   encodeEdit,
   encodeEntry,
   type Entry,
   type Field,
-  itemsInCoreInput,
   itemsInEdit,
   itemsInEntry,
   maxItems,
   maxSize,
-  type Proposal,
-  type View,
 } from "../../../proto/gen/v1.ts";
 import { mustAppear } from "../src/layout.ts";
-import { type FieldType, readSchema } from "../src/model.ts";
+import type { FieldType } from "../src/model.ts";
 import { entrySize, objectSize } from "./entries.ts";
 import { editOf, mostItems, times } from "./shapes.ts";
 import { refusalOf } from "./values.ts";
-
-const schema = readSchema(
-  readFileSync(resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"), "utf8"),
-);
+import { schema } from "./schema.ts";
 
 const maxCount = (message: string, field: string): number | undefined =>
   schema.messages.find(({ name }) => name === message)?.fields.find(({ name }) => name === field)
@@ -211,7 +209,7 @@ const decide = (proposals: ReadonlyArray<Proposal>): CoreInput => ({
 });
 
 test("the largest edit fits alone in an input, and many of them fit together", () => {
-  assert.ok(20 * (1 + maxItems.edit) < maxItems.coreInput);
+  assert.ok(20 * (1 + maxItems.edit) < coreItems.coreInput);
   const input = decide(times(20, proposalOf(densest)));
   assert.equal(itemsInCoreInput(input), 20 * (1 + maxItems.edit));
   const written = encodeCoreInput(input);
@@ -250,12 +248,12 @@ const preview = (proposals: ReadonlyArray<Proposal>): CoreInput => ({
 test("an input has room for 100,000 items and not one more", () => {
   const change: Change = { kind: { case: "delete", value: { objectId: "o" } } };
 
-  const half = times(maxItems.coreInput / 2, proposalOf([change]));
+  const half = times(coreItems.coreInput / 2, proposalOf([change]));
   const full = encodeCoreInput(preview(half));
   assert.ok(full.ok);
   assert.ok(decodeCoreInput(full.bytes).ok);
 
   const over = preview([...half.slice(1), proposalOf([change, change])]);
-  assert.equal(itemsInCoreInput(over), maxItems.coreInput + 1);
+  assert.equal(itemsInCoreInput(over), coreItems.coreInput + 1);
   assert.deepEqual(refusalOf(encodeCoreInput(over)), { reason: "too_many", field: "CoreInput" });
 });

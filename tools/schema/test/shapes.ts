@@ -1,12 +1,11 @@
+import { type CoreInput, maxItems as coreItems, type Proposal } from "../../../proto/gen/core.ts";
 import {
   type Change,
-  type CoreInput,
   type Edit,
   encodeEdit,
   type Field,
   itemsInEdit,
   maxItems,
-  type Proposal,
   type Value,
 } from "../../../proto/gen/v1.ts";
 
@@ -155,10 +154,10 @@ export const heaviest = (kind: "decide" | "preview"): CoreInput => {
   const smallSize = sizeOf(small.edit) + 64;
   const longSize = sizeOf(long.edit) + 64;
   const items = 1 + itemsInEdit(small.edit);
-  let count = Math.floor(maxItems.coreInput / items);
+  let count = Math.floor(coreItems.coreInput / items);
   let rest = Math.floor((LARGEST_INPUT - count * smallSize) / longSize);
 
-  while (count * items + rest * 251 > maxItems.coreInput) {
+  while (count * items + rest * 251 > coreItems.coreInput) {
     count -= 1;
     rest = Math.floor((LARGEST_INPUT - count * smallSize) / longSize);
   }
@@ -172,7 +171,7 @@ export const heaviest = (kind: "decide" | "preview"): CoreInput => {
 export const inputOf = (kind: "decide" | "preview", value: Edit): CoreInput => {
   const count = Math.min(
     Math.floor(LARGEST_INPUT / (sizeOf(value) + 14)),
-    Math.floor(maxItems.coreInput / (1 + itemsInEdit(value))),
+    Math.floor(coreItems.coreInput / (1 + itemsInEdit(value))),
     kind === "decide" ? 256 : 100_000,
   );
 

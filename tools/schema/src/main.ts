@@ -5,7 +5,7 @@ import { bloodCheck } from "./blood-check.ts";
 import { effect } from "./effect.ts";
 import { checkFrozen, freeze } from "./frozen.ts";
 import { jsonSchema } from "./json-schema.ts";
-import { checkSigns, readProtocols } from "./protocol.ts";
+import { ABOUT_INTERNAL, checkSigns, type Protocol, readProtocols } from "./protocol.ts";
 import { checkReleases } from "./releases.ts";
 import { strict } from "./strict.ts";
 import { typescript } from "./typescript.ts";
@@ -15,14 +15,30 @@ const root = resolve(folder);
 
 const outputs = async (): Promise<ReadonlyMap<string, string>> => {
   const files = new Map<string, string>();
+  const { versions, internal } = await readProtocols(root);
 
-  for (const { version, source, schema } of await readProtocols(root)) {
-    files.set(`proto/gen/${version}.ts`, typescript(schema, source));
-    files.set(`tools/schema/strict/${version}.ts`, strict(schema, source));
+  const codecs = (name: string, { version, source, schema }: Protocol): void => {
+    const { open, whole } = typescript(schema, source, name);
+    files.set(`proto/gen/${name}.ts`, open);
+    files.set(`proto/gen/${name}.messages.ts`, whole);
+    files.set(`tools/schema/strict/${name}.ts`, strict(schema, source));
+    files.set(`blood/schema/${name}.blood`, blood(schema, source, version));
+  };
+
+  for (const protocol of versions) {
+    const { version, source, schema } = protocol;
+    codecs(version, protocol);
     files.set(`proto/gen/${version}.schema.json`, jsonSchema(schema, source));
     files.set(`proto/effect/gen/${version}.ts`, effect(schema, source, version));
-    files.set(`blood/schema/${version}.blood`, blood(schema, source, version));
-    files.set(`blood/schema-check/${version}.blood`, bloodCheck(schema, source, version));
+    const checked = internal?.version === version ? internal : protocol;
+    files.set(
+      `blood/schema-check/${version}.blood`,
+      bloodCheck(checked.schema, checked.source, version),
+    );
+  }
+
+  if (internal !== undefined) {
+    codecs("core", internal);
   }
 
   return files;
@@ -44,6 +60,12 @@ const check = async (): Promise<void> => {
   const inCi = process.env["GITHUB_ACTIONS"] === "true";
   const problems = [...(await checkFrozen(root)), ...released, ...(inCi ? unseen : [])];
 
+  const files = await outputs();
+
+  if (files.has("proto/gen/core.ts")) {
+    console.log(ABOUT_INTERNAL);
+  }
+
   for (const note of notes) {
     console.log(note);
   }
@@ -63,7 +85,7 @@ const check = async (): Promise<void> => {
     process.exitCode = 1;
   }
 
-  for (const [path, content] of await outputs()) {
+  for (const [path, content] of files) {
     const found = await readFile(join(root, path), "utf8").catch(() => undefined);
 
     if (found !== content) {

@@ -4,6 +4,7 @@ import { readSchema, type Schema } from "./model.ts";
 import { SchemaError, tokensOf } from "./tokens.ts";
 
 const LIMITS = "limits.proto";
+const INTERNAL = "internal/core.proto";
 const VERSION = /^v[1-9][0-9]*$/u;
 
 /** Every file that a protocol needs, as paths in proto/ and in its frozen copy. */
@@ -11,6 +12,9 @@ export const filesOf = (version: string): ReadonlyArray<string> => [
   LIMITS,
   `${version}/sanguine.proto`,
 ];
+
+/** What every check says, so that nobody waits for a freeze of this file. */
+export const ABOUT_INTERNAL = `proto/${INTERNAL} is internal: it is never frozen, nothing in it is stored or sent, and no protocol refers to it.`;
 
 export const isVersion = (name: string): boolean => VERSION.test(name);
 
@@ -48,17 +52,46 @@ export const checkSigns = async (root: string): Promise<void> => {
   }
 };
 
+/** For an internal file, the version is the one of the protocol that it imports. */
 export interface Protocol {
   readonly version: string;
   readonly source: string;
   readonly schema: Schema;
 }
 
-export const readProtocols = async (root: string): Promise<ReadonlyArray<Protocol>> => {
-  const versions = await versionsIn(root);
-  const known = new Set([LIMITS, ...versions.flatMap(filesOf)]);
+export interface Protocols {
+  readonly versions: ReadonlyArray<Protocol>;
+  readonly internal: Protocol | undefined;
+}
 
-  for (const path of await protosIn(join(root, "proto"))) {
+const readInternal = async (root: string, versions: ReadonlyArray<Protocol>): Promise<Protocol> => {
+  const source = `proto/${INTERNAL}`;
+  const text = await readFile(join(root, source), "utf8");
+  const base = versions.find(({ version }) => text.includes(`import "${version}/sanguine.proto";`));
+
+  if (base === undefined) {
+    throw new SchemaError(`${source}: must import one protocol that is there`);
+  }
+
+  const schema = readSchema(text, base);
+
+  if (schema.package !== "sanguine.core") {
+    throw new SchemaError(`${source}: its package must be sanguine.core`);
+  }
+
+  if (schema.imports.join() !== filesOf(base.version).join()) {
+    throw new SchemaError(`${source}: must import ${LIMITS}, then one protocol and nothing else`);
+  }
+
+  return { version: base.version, source, schema };
+};
+
+export const readProtocols = async (root: string): Promise<Protocols> => {
+  const names = await versionsIn(root);
+  const known = new Set([LIMITS, INTERNAL, ...names.flatMap(filesOf)]);
+  const paths = await protosIn(join(root, "proto"));
+
+  for (const path of paths) {
     if (!path.startsWith("frozen/") && !known.has(path)) {
       throw new SchemaError(
         `proto/${path}: a protocol is one file, sanguine.proto in the folder of its version`,
@@ -66,8 +99,8 @@ export const readProtocols = async (root: string): Promise<ReadonlyArray<Protoco
     }
   }
 
-  return Promise.all(
-    versions.map(async (version) => {
+  const versions = await Promise.all(
+    names.map(async (version) => {
       const source = `proto/${version}/sanguine.proto`;
       const schema = readSchema(await readFile(join(root, source), "utf8"));
 
@@ -82,4 +115,9 @@ export const readProtocols = async (root: string): Promise<ReadonlyArray<Protoco
       return { version, source, schema };
     }),
   );
+
+  return {
+    versions,
+    internal: paths.includes(INTERNAL) ? await readInternal(root, versions) : undefined,
+  };
 };

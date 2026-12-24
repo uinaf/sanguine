@@ -6,11 +6,11 @@ import { setImmediate } from "node:timers/promises";
 
 import type { Answer as Stored, Batch, Journal } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
+import type { Proposal } from "@sanguine.build/proto/internal/core";
 import {
   type ClientMessageKind,
   decodeServerMessage,
   encodeClientMessage,
-  type Proposal,
   RefusalReason,
 } from "@sanguine.build/proto/v1";
 import { expect } from "vite-plus/test";

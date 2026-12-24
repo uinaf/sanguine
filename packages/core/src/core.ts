@@ -3,7 +3,7 @@ import {
   type CoreOutputKind,
   decodeCoreOutput,
   encodeCoreInput,
-} from "@sanguine.build/proto/v1";
+} from "@sanguine.build/proto/internal/core";
 import { bigint, function_ as callable, instance, object, parse } from "valibot";
 
 const alignment = 16;

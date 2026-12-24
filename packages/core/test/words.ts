@@ -2,28 +2,30 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
-  type Answer,
-  type CanvasObject,
-  type Change,
   type CoreInputKind,
   type CoreOutputKind,
   decodeCoreOutput,
-  decodeEntry,
   DropReason,
   encodeCoreInput,
-  encodeEntry,
-  type Entry,
   Fault,
-  type Field,
   maxBytes,
   type Proposal,
-  RefusalReason,
   StateCopy,
+  type View,
+} from "@sanguine.build/proto/internal/core";
+import {
+  type Answer,
+  type CanvasObject,
+  type Change,
+  decodeEntry,
+  encodeEntry,
+  type Entry,
+  type Field,
+  RefusalReason,
   type StoredChange,
   type Value,
-  type View,
 } from "@sanguine.build/proto/v1";
-import { findUnknown } from "@sanguine.build/schema-tool/strict/v1";
+import { findUnknown } from "@sanguine.build/schema-tool/strict/core";
 import { boolean, is, number, string } from "valibot";
 import { expect } from "vite-plus/test";
 

@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { inspect } from "node:util";
 import { is, number, string } from "valibot";
 import { test } from "vite-plus/test";
 import type { Encoded, WriteRefusal } from "../../../proto/gen/v1.ts";
-import { type Field, type Message, readSchema } from "../src/model.ts";
+import type { Field, Message } from "../src/model.ts";
 import { camel } from "../src/names.ts";
 import {
   effectOf,
@@ -26,7 +24,7 @@ import {
 import { largeItems, limited, pad, emptySize } from "./limited.ts";
 import { listsOf, waysTo } from "./lists.ts";
 import { below, pick, type Random, seeded } from "./random.ts";
-import { rootOf, roots } from "./roots.ts";
+import { rootOf } from "./roots.ts";
 import { mostItems } from "./shapes.ts";
 import { smallest, spoiledMessage } from "./spoil.ts";
 import {
@@ -38,10 +36,7 @@ import {
   plainOf,
   type PlainValue,
 } from "./values.ts";
-
-const schema = readSchema(
-  readFileSync(resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"), "utf8"),
-);
+import { protocol as schema } from "./schema.ts";
 
 const scale = Number(process.env["SCHEMA_FUZZ_SCALE"] ?? 1);
 const seed = Number(process.env["SCHEMA_FUZZ_SEED"] ?? 23);
@@ -107,11 +102,12 @@ const compare = (name: string, value: Plain, what: string): Encoded => {
   return written;
 };
 
-test("every root has an Effect Schema in these tests", () => {
-  assert.deepEqual([...effects.keys()], [...roots.keys()]);
+test("every root that peers send or store has an Effect Schema in these tests", () => {
+  const names = schema.messages.filter(({ root }) => root !== undefined).map(({ name }) => name);
+  assert.deepEqual([...effects.keys()], names);
 });
 
-for (const name of roots.keys()) {
+for (const name of effects.keys()) {
   const message = messageOf(schema, name);
 
   test(`${name}: the codec and both schemas take the same messages`, SLOW, () => {
@@ -162,7 +158,7 @@ const isFromOtherOption = (path: Path, place: Path, paths: ReadonlyArray<Path>):
     return other.at(-1) === "case" && isWithin(place, union) && isWithin(path, union);
   });
 
-for (const name of roots.keys()) {
+for (const name of effects.keys()) {
   test(`${name}: both schemas refuse one fault where the codec does`, SLOW, () => {
     const random = seeded(seed + 3);
     const seen = new Map<string, number>();
@@ -275,7 +271,7 @@ const broken = (json: Json, random: Random): Json => {
   return choice < 0.12 ? strange(random, json) : { ...json, [key]: broken(inner, random) };
 };
 
-for (const name of roots.keys()) {
+for (const name of effects.keys()) {
   test(`${name}: both schemas and the codec agree about strange JSON`, SLOW, () => {
     const random = seeded(seed + 2);
     const message = messageOf(schema, name);
@@ -418,7 +414,7 @@ test("Effect counts all items and all bytes, which JSON Schema cannot", SLOW, ()
   });
 
   for (const { message, within, root, limit, value } of limited) {
-    if (limit > 2 ** 25 + 2 ** 12) {
+    if (!effects.has(root)) {
       continue;
     }
 
@@ -429,6 +425,10 @@ test("Effect counts all items and all bytes, which JSON Schema cannot", SLOW, ()
   }
 
   for (const { what, root, limit, value } of largeItems) {
+    if (!effects.has(root)) {
+      continue;
+    }
+
     assert.ok(compare(root, plainOf(value(new Uint8Array(limit))), what).ok, what);
     assert.ok(!compare(root, plainOf(value(new Uint8Array(limit + 1))), what).ok, what);
   }

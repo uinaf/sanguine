@@ -7,6 +7,7 @@
   "exports": {
     "./v1": "./gen/v1.ts",
     "./v1/open": "./ts/open-v1.ts",
-    "./v1/schema.json": "./gen/v1.schema.json"
+    "./v1/schema.json": "./gen/v1.schema.json",
+    "./internal/core": "./gen/core.ts"
   }
 }

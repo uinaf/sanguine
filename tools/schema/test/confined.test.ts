@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -66,6 +67,17 @@ test("no shipped package reaches the strict reader or a tool", () => {
 
   assert.deepEqual(problems, []);
   assert.ok(reached.has("proto/gen/v1.ts") && reached.has("proto/ts/wire.ts"));
+});
+
+test("only the host of the core reads and writes internal messages, so none is stored or sent", () => {
+  const root = resolve(import.meta.dirname, "../../..");
+  const codec = /\b(?:en|de)codeCore(?:In|Out)put\b/u;
+
+  const users = [...followShipped(root).reached].filter(
+    (path) => !path.startsWith("proto/gen/") && codec.test(readFileSync(join(root, path), "utf8")),
+  );
+
+  assert.deepEqual(users, ["packages/core/src/core.ts"]);
 });
 
 test("a workspace that uses the reader only in tests is fine", async () => {

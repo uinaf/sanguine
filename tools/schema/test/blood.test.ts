@@ -1,21 +1,16 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { test } from "vite-plus/test";
 import { isDeepStrictEqual } from "node:util";
-import protobuf from "protobufjs";
+import { type CoreInput, maxItems } from "../../../proto/gen/core.ts";
 import {
   type Change,
-  type CoreInput,
   type Edit,
   type Encoded,
   encodeEdit,
   encodeEditContent,
   encodeEntry,
   type Entry,
-  maxItems,
 } from "../../../proto/gen/v1.ts";
-import { readSchema } from "../src/model.ts";
 import { type Answer, loadBlood, nameFields, packed } from "./blood.ts";
 import { deletion, fullEntries } from "./entries.ts";
 import { emptySize, largeItems, limited, overLimit, pad } from "./limited.ts";
@@ -25,14 +20,8 @@ import { rootOf, roots } from "./roots.ts";
 import { editOf, groupOf, mostItems, times } from "./shapes.ts";
 import { spoiledMessage } from "./spoil.ts";
 import { makeMessage, messageOf, places, plainOf } from "./values.ts";
+import { inOtherLibrary, schema } from "./schema.ts";
 
-const source = readFileSync(
-  resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"),
-  "utf8",
-);
-
-const schema = readSchema(source);
-const other = protobuf.parse(source, new protobuf.Root()).root;
 const blood = await loadBlood(schema);
 const scale = Number(process.env["SCHEMA_FUZZ_SCALE"] ?? 1);
 const seed = Number(process.env["SCHEMA_FUZZ_SEED"] ?? 23);
@@ -114,7 +103,7 @@ const damaged = (data: Uint8Array, random: Random): Uint8Array => {
 
 for (const [name, root] of roots) {
   const message = messageOf(schema, name);
-  const type = other.lookupType(`sanguine.v1.${name}`);
+  const type = inOtherLibrary(name);
 
   const make = (random: Random): Uint8Array =>
     Uint8Array.from(type.encode(makeMessage(schema, message, random).plain).finish());

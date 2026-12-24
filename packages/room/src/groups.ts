@@ -1,4 +1,5 @@
-import { itemsInEdit, maxBytes, maxItems, type Proposal } from "@sanguine.build/proto/v1";
+import { maxBytes, maxItems, type Proposal } from "@sanguine.build/proto/internal/core";
+import { itemsInEdit } from "@sanguine.build/proto/v1";
 
 const limits = { proposals: 256, items: maxItems.coreInput, bytes: maxBytes.coreInput };
 const maxEntries = 10_000;

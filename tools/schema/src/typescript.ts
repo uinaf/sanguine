@@ -4,7 +4,6 @@ import {
   hidesUnknownKind,
   isOptional,
   keyOf,
-  lookedInto,
   maskOf,
   maxBytesOf,
   mustAppear,
@@ -23,6 +22,9 @@ import {
 } from "./model.ts";
 import { camel, docs, oneofName } from "./names.ts";
 
+const prefixOf = ({ from }: { readonly from?: string | undefined }): string =>
+  from === undefined ? "" : `${from}.`;
+
 const lowerFirst = (name: string): string => name.charAt(0).toLowerCase() + name.slice(1);
 
 const typeName = (type: FieldType): string => {
@@ -38,7 +40,7 @@ const typeName = (type: FieldType): string => {
       return "Uint8Array";
     case "enum":
     case "message":
-      return type.name;
+      return `${prefixOf(type)}${type.name}`;
   }
 };
 
@@ -107,7 +109,7 @@ const readValue = (schema: Schema, field: Field): string => {
     case "enum":
       return `reader.unsigned(end, ${type.min}, ${MAX_ENUM})`;
     case "message":
-      return `read${type.name}(reader, reader.message(end, ${maxBytesOf(schema, type.name) ?? MAX_NUMBER}))`;
+      return `${prefixOf(type)}read${type.name}(reader, reader.message(end, ${maxBytesOf(schema, type.name) ?? MAX_NUMBER}))`;
   }
 };
 
@@ -248,7 +250,7 @@ const writeValue = (
       return `${indent}writer.${type.kind}(${key}, ${value}, ${type.minBytes}, ${type.maxBytes}, ${where});`;
     case "message": {
       const max = maxBytesOf(schema, type.name);
-      const write = `${indent}write${type.name}(writer, ${value});`;
+      const write = `${indent}${prefixOf(type)}write${type.name}(writer, ${value});`;
 
       return max === undefined
         ? [
@@ -353,6 +355,10 @@ const writerOf = (schema: Schema, message: Message): string =>
 
 const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string => {
   const prefix = onlyKinds ? "hasUnknownKind" : "hasUnknown";
+
+  const testOf = (type: FieldType): string =>
+    type.kind === "message" ? `${prefixOf(type)}${prefix}${type.name}` : "";
+
   const left = apartIn(schema, message);
   const apart = left.length === 0 ? "" : ` It does not look into ${left.join(" or ")}.`;
 
@@ -369,8 +375,8 @@ const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string
 
           const test =
             type.kind === "enum"
-              ? `!isKnown${type.name}(${name}.value)`
-              : `${prefix}${typeName(type)}(${name}.value)`;
+              ? `!${prefixOf(type)}isKnown${type.name}(${name}.value)`
+              : `${testOf(type)}(${name}.value)`;
 
           return [`(${name}.case === "${camel(member)}" && ${test})`];
         }),
@@ -385,10 +391,10 @@ const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string
     }
 
     if (field.type.kind === "enum") {
-      return [`!isKnown${field.type.name}(${name})`];
+      return [`!${prefixOf(field.type)}isKnown${field.type.name}(${name})`];
     }
 
-    const test = `${prefix}${typeName(field.type)}`;
+    const test = testOf(field.type);
 
     if (field.maxCount !== undefined) {
       return [`${name}.some(${test})`];
@@ -414,40 +420,15 @@ const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string
   ].join("\n");
 };
 
-const childrenOf = (schema: Schema, message: Message): ReadonlyArray<Message> =>
-  schema.messages.filter(({ name }) =>
-    message.fields.some(({ type }) => type.kind === "message" && type.name === name),
-  );
-
-const countedIn = (schema: Schema): ReadonlyArray<Message> => {
-  const found = new Set<Message>();
-
-  const add = (message: Message): void => {
-    if (found.has(message) || !holdsItems(schema.messages, message)) {
-      return;
-    }
-
-    for (const child of childrenOf(schema, message)) {
-      add(child);
-    }
-
-    found.add(message);
-  };
-
-  for (const message of schema.messages.filter(({ maxItems }) => maxItems !== undefined)) {
-    add(message);
-  }
-
-  return [...found];
-};
-
 const itemsOf = (schema: Schema, message: Message): string => {
-  const inner = childrenOf(schema, message).filter((child) => holdsItems(schema.messages, child));
+  const countOf = ({ type }: Field): string | undefined => {
+    const child =
+      type.kind === "message" ? schema.messages.find(({ name }) => name === type.name) : undefined;
 
-  const countOf = ({ type }: Field): string | undefined =>
-    type.kind === "message" && inner.some(({ name }) => name === type.name)
-      ? `itemsIn${type.name}`
+    return child !== undefined && holdsItems(schema.messages, child)
+      ? `${prefixOf(child)}itemsIn${child.name}`
       : undefined;
+  };
 
   const terms = slotsOf(message).flatMap((slot) => {
     if (slot.kind === "oneof") {
@@ -498,57 +479,118 @@ const rootOf = ({ name, root, dropsUnknown }: Message): string =>
         `  decode(data, ${root.maxBytes}, read${name}${dropsUnknown ? ", false" : ""});\n`,
       ].join("\n");
 
-const limitsOf = (schema: Schema): string => {
-  const table = (pick: (message: Message) => number | undefined): string =>
-    schema.messages
-      .flatMap((message) => {
-        const limit = pick(message);
+const limitsOf = (messages: ReadonlyArray<Message>): ReadonlyArray<string> => {
+  const table = (
+    about: string,
+    name: string,
+    pick: (message: Message) => number | undefined,
+  ): ReadonlyArray<string> => {
+    const lines = messages.flatMap((message) => {
+      const limit = pick(message);
 
-        return limit === undefined ? [] : [`  ${lowerFirst(message.name)}: ${limit},`];
-      })
-      .join("\n");
+      return limit === undefined ? [] : [`  ${lowerFirst(message.name)}: ${limit},`];
+    });
+
+    return lines.length === 0
+      ? []
+      : [`/** ${about} */\nexport const ${name} = {\n${lines.join("\n")}\n} as const;\n`];
+  };
 
   return [
-    "/** Largest sizes by the formula in model/SPEC.md. The core checks them. */",
-    `export const maxSize = {\n${table(({ maxSize }) => maxSize)}\n} as const;\n`,
-    "/** Largest encoded sizes. The codec checks them. */",
-    `export const maxBytes = {\n${table(({ maxBytes }) => maxBytes)}\n} as const;\n`,
-    "/** Most items in all lists of one message, together. The codec checks them. */",
-    `export const maxItems = {\n${table(({ maxItems }) => maxItems)}\n} as const;\n`,
+    ...table(
+      "Largest sizes by the formula in model/SPEC.md. The core checks them.",
+      "maxSize",
+      ({ maxSize }) => maxSize,
+    ),
+    ...table(
+      "Largest encoded sizes. The codec checks them.",
+      "maxBytes",
+      ({ maxBytes }) => maxBytes,
+    ),
+    ...table(
+      "Most items in all lists of one message, together. The codec checks them.",
+      "maxItems",
+      ({ maxItems }) => maxItems,
+    ),
+  ];
+};
+
+const codecOf = (schema: Schema): string => {
+  const messages = schema.messages.filter(({ from }) => from === undefined);
+  const enums = schema.enums.filter(({ from }) => from === undefined);
+
+  return [
+    ...limitsOf(messages),
+    ...enums.map(enumOf),
+    ...messages.map(interfaceOf),
+    ...messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
+    ...messages.flatMap((message) => [
+      ...(message.dropsUnknown ? [] : [unknownOf(schema, message, false)]),
+      ...(hidesUnknownKind(schema, message) ? [unknownOf(schema, message, true)] : []),
+    ]),
+    ...messages.flatMap((message) =>
+      holdsItems(schema.messages, message) ? [itemsOf(schema, message)] : [],
+    ),
+    ...messages.map(rootOf).filter((text) => text !== ""),
   ].join("\n");
 };
 
-export const typescript = (schema: Schema, source: string): string => {
-  const looked = lookedInto(schema);
+export interface TypeScript {
+  /** The names that others may use. */
+  readonly open: string;
+  /** Also the readers and writers of parts, for the internal file that refers to them. */
+  readonly whole: string;
+}
 
-  return [
-    `// Generated from ${source} by tools/schema. Do not edit.`,
-    "",
-    "import {",
-    "  decode,",
-    "  type Decoded,",
-    "  encode,",
-    "  type Encoded,",
-    "  type Ranges,",
-    "  type Reader,",
-    "  total,",
-    "  type Writer,",
-    '} from "../ts/wire.ts";',
-    "",
-    'export type { Decoded, Encoded, ReadRefusal, RefusalReason as CodecRefusal, WriteRefusal } from "../ts/wire.ts";',
-    "",
-    "const NO_BYTES = new Uint8Array(0);",
-    'const UNKNOWN_CASE = { case: "unknown" } as const;',
-    "",
-    limitsOf(schema),
-    ...schema.enums.map(enumOf),
-    ...schema.messages.map(interfaceOf),
-    ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
-    ...schema.messages.flatMap((message) => [
-      ...(looked.has(message.name) ? [unknownOf(schema, message, false)] : []),
-      ...(hidesUnknownKind(schema, message) ? [unknownOf(schema, message, true)] : []),
-    ]),
-    ...countedIn(schema).map((message) => itemsOf(schema, message)),
-    ...schema.messages.map(rootOf).filter((text) => text !== ""),
-  ].join("\n");
+export const typescript = (schema: Schema, source: string, name: string): TypeScript => {
+  const codec = codecOf(schema);
+  const base = schema.messages.find(({ from }) => from !== undefined)?.from;
+  const head = `// Generated from ${source} by tools/schema. Do not edit.`;
+
+  const names = [...codec.matchAll(/^export (?<kind>\w+) (?<name>\w+)/gmu)].map(({ groups }) => ({
+    name: groups?.["name"] ?? "",
+    isType: groups?.["kind"] !== "const",
+  }));
+
+  const values = new Set(names.flatMap((found) => (found.isType ? [] : [found.name])));
+
+  const open = [
+    ...values,
+    ...names.flatMap((found) =>
+      found.isType && !values.has(found.name) ? [`type ${found.name}`] : [],
+    ),
+  ];
+
+  return {
+    open: [
+      head,
+      "",
+      'export type { Decoded, Encoded, ReadRefusal, RefusalReason as CodecRefusal, WriteRefusal } from "../ts/wire.ts";',
+      "",
+      "export {",
+      ...open.map((line) => `  ${line},`),
+      `} from "./${name}.messages.ts";`,
+      "",
+    ].join("\n"),
+    whole: [
+      head,
+      "",
+      "import {",
+      "  decode,",
+      "  type Decoded,",
+      "  encode,",
+      "  type Encoded,",
+      "  type Ranges,",
+      "  type Reader,",
+      "  total,",
+      "  type Writer,",
+      '} from "../ts/wire.ts";',
+      ...(base === undefined ? [] : [`import * as ${base} from "./${base}.messages.ts";`]),
+      "",
+      "const NO_BYTES = new Uint8Array(0);",
+      'const UNKNOWN_CASE = { case: "unknown" } as const;',
+      "",
+      codec.replaceAll(/^const /gmu, "export const "),
+    ].join("\n"),
+  };
 };

@@ -1,12 +1,16 @@
 import {
   type CoreInput,
+  encodeCoreInput,
+  itemsInCoreInput,
+  maxBytes as coreBytes,
+  maxItems as coreItems,
+} from "../../../proto/gen/core.ts";
+import {
   type Edit,
   encodeClientMessage,
-  encodeCoreInput,
   type Encoded,
   encodeEntry,
   type Entry,
-  itemsInCoreInput,
   itemsInEdit,
   itemsInEntry,
   maxBytes,
@@ -35,11 +39,11 @@ const besideInput = (bytes: number, items: number): number =>
  * the input, so a load counts only the rest of the largest one.
  */
 export const most = {
-  coreInput: EMPTY + rule(maxBytes.coreInput, maxItems.coreInput, PER_ITEM.coreInput),
+  coreInput: EMPTY + rule(coreBytes.coreInput, coreItems.coreInput, PER_ITEM.coreInput),
   entry: EMPTY + rule(maxBytes.entry, maxItems.entry, PER_ITEM.entry),
   load: (entries: number): number =>
     EMPTY +
-    rule(maxBytes.coreInput, entries, PER_ITEM.coreInput) +
+    rule(coreBytes.coreInput, entries, PER_ITEM.coreInput) +
     besideInput(maxBytes.entry, maxItems.entry),
 };
 

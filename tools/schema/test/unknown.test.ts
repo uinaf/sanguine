@@ -1,27 +1,27 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { test } from "vite-plus/test";
+import {
+  type CoreInput,
+  decodeCoreInput,
+  encodeCoreInput,
+  hasUnknownCoreInput,
+  type Proposal,
+} from "../../../proto/gen/core.ts";
 import {
   type Author,
   type Change,
-  type CoreInput,
-  decodeCoreInput,
   decodeEntry,
   type Edit,
-  encodeCoreInput,
   encodeEntry,
   type Entry,
   type Field,
-  hasUnknownCoreInput,
   hasUnknownEdit,
   hasUnknownKindEntry,
-  type Proposal,
   type StoredChange,
   type Value,
 } from "../../../proto/gen/v1.ts";
 import { slotsOf } from "../src/layout.ts";
-import { type FieldType, type Message, readSchema } from "../src/model.ts";
+import type { FieldType, Message } from "../src/model.ts";
 import { camel } from "../src/names.ts";
 import { below, seeded } from "./random.ts";
 import { rootOf, roots } from "./roots.ts";
@@ -34,10 +34,7 @@ import {
   type Plain,
   type PlainValue,
 } from "./values.ts";
-
-const schema = readSchema(
-  readFileSync(resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"), "utf8"),
-);
+import { schema } from "./schema.ts";
 
 const bytes = (...values: ReadonlyArray<number>): Uint8Array => Uint8Array.from(values);
 const newField = bytes(0xf8, 0x07, 1);

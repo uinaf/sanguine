@@ -1,6 +1,10 @@
 import { CoreTrapped } from "@sanguine.build/core";
 import type { Answer } from "@sanguine.build/journal";
-import { type CoreInputKind, decodeCoreInput, type Proposal } from "@sanguine.build/proto/v1";
+import {
+  type CoreInputKind,
+  decodeCoreInput,
+  type Proposal,
+} from "@sanguine.build/proto/internal/core";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import {
