@@ -2,7 +2,7 @@ Break: An unknown part of an input is not `unreadable`
 Promise: wrong-edits-change-nothing
 Rule: SPEC 3
 Test: packages/core/test/examples.test.ts > reading and faults
-Expected: assertion 9, fault unreadable
+Expected: assertion 4, fault unreadable
 Got: view
 
 --- a/blood/core/core.blood

@@ -42,7 +42,10 @@ const module = await WebAssembly.compile(
   ),
 );
 
-/** Looks at the bytes of each output, because decoding drops what the schema does not know. */
+/**
+ * Looks at the bytes of each output, because decoding drops what the schema does not know. A good
+ * output is no assertion, or the guard's numbers of the assertions would change with every step.
+ */
 export async function newCore(): Promise<Core> {
   const core = await openCore(module);
 
@@ -50,7 +53,11 @@ export async function newCore(): Promise<Core> {
     step: (input) => {
       const output = core.step(input);
 
-      expect(findUnknown("CoreOutput", output), "what the schema does not know").toEqual([]);
+      const unknown = findUnknown("CoreOutput", output);
+
+      if (unknown.length > 0) {
+        expect(unknown, "what the schema does not know").toEqual([]);
+      }
 
       return output;
     },
