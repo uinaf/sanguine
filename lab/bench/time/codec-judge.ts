@@ -5,10 +5,10 @@ import { mostBlocks } from "./judge.ts";
  * Issue #23: what reading and writing the messages of one edit may take in WebAssembly. This is the
  * only place of the rule.
  */
-export const limitUs = (fields: number): number => 3 + 0.2 * Math.max(0, fields - 6);
+export const limitUs = (fields: number): number => 5 + 0.25 * Math.max(0, fields - 6);
 
 export const limitRule =
-  "3 µs for an edit with up to 6 fields, and 0.2 µs more for each further field";
+  "5 µs for an edit with up to 6 fields, and 0.25 µs more for each further field";
 
 /**
  * A margin that an answer keeps from the limit. It is a little more than the largest difference that

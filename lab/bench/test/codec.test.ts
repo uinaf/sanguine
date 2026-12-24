@@ -15,7 +15,7 @@ import { writeCodecReport } from "../time/codec-report.ts";
 import { usualBlocks } from "../time/judge.ts";
 import { newRandom } from "../workloads.ts";
 
-const coreUs = 6;
+const coreUs = 10;
 
 const editOf = (name: string): Case => {
   const [edit] = cases.filter((one) => one.name.startsWith(name));
@@ -47,14 +47,14 @@ function measure({ codecUs, noise = 0.02, edit = create }: Planted) {
 }
 
 test("a codec below the limit is under it, and one above is over it", () => {
-  expect(measure({ codecUs: 2.2 }).answer).toBe("under");
-  expect(measure({ codecUs: 3.8 }).answer).toBe("over");
+  expect(measure({ codecUs: limit - 1 }).answer).toBe("under");
+  expect(measure({ codecUs: limit + 1 }).answer).toBe("over");
   expect(measure({ codecUs: 2.2 }).us).toBeCloseTo(2.2, 1);
 });
 
 test("up to 6 fields have one limit, and each further field adds to it", () => {
   expect([0, 1, 6, 7, 16].map((fields) => limitUs(fields).toFixed(3))).toEqual([
-    ...["3.000", "3.000", "3.000", "3.200", "5.000"],
+    ...["5.000", "5.000", "5.000", "5.250", "7.500"],
   ]);
   expect(wide.changes(() => 0, 0)).toMatchObject([
     { kind: { value: { fields: Array.from({ length: 16 }, () => ({})) } } },
@@ -101,13 +101,13 @@ test("every round must have every reading", () => {
 });
 
 test("a restless machine cannot tell, for a fast codec and for a slow one", () => {
-  expect(measure({ codecUs: 2.2, noise: 1 }).answer).toBe("cannot tell");
-  expect(measure({ codecUs: 2.4, noise: 1 }).answer).toBe("cannot tell");
+  expect(measure({ codecUs: limit - 0.8, noise: 1 }).answer).toBe("cannot tell");
+  expect(measure({ codecUs: limit - 0.6, noise: 1 }).answer).toBe("cannot tell");
 });
 
 test("13 of 16 blocks must agree", () => {
   const good: CodecBlock = { core: [8, 8], share: [0.25, 0.25] };
-  const slow: CodecBlock = { core: [8, 8], share: [0.5, 0.5] };
+  const slow: CodecBlock = { core: [8, 8], share: [1, 1] };
 
   const mix = (slowBlocks: number) =>
     judgeCodec({
@@ -119,7 +119,7 @@ test("13 of 16 blocks must agree", () => {
 });
 
 test("the slowest kind of edit decides", () => {
-  const [fast, slow] = [measure({ codecUs: 1 }), measure({ codecUs: 4 })];
+  const [fast, slow] = [measure({ codecUs: 1 }), measure({ codecUs: limit + 1 })];
   const unsure = measure({ codecUs: limit / 1.05, noise: 0.1 });
 
   expect(judgeAll([fast, fast])).toBe("under");
