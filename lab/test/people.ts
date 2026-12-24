@@ -396,18 +396,23 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       drops: () => page.mouse.up(),
       clicks: (button) => page.getByRole("button", { name: button }).click({ timeout: deadlineMs }),
       answersAll: async (button) => {
+        const text = page.locator("#question-text");
         const questions: Array<string> = [];
 
         for (;;) {
-          const { question } = seenBy(who);
+          const question = await text.textContent();
 
-          if (question === "") {
+          if (question === null || question === "") {
             return questions;
           }
 
           questions.push(question);
           await page.getByRole("button", { name: button }).click({ timeout: deadlineMs });
-          await until(() => seenBy(who).question !== question);
+          await page.waitForFunction(
+            (last) => document.querySelector("#question-text")?.textContent !== last,
+            question,
+            { timeout: deadlineMs, polling: 20 },
+          );
         }
       },
       reloads: async () => {
