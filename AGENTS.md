@@ -38,7 +38,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | ------------------------------------------------ | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | Messages: `proto/`, `tools/schema/`              | Random, damaged and oversized messages through the codec                          | `pnpm exec vp test tools/schema`                                                        |
 | The lab, setup, doctor, licenses: `tools/`       | The real commands in temporary checkouts                                          | `pnpm exec vp test tools/test`                                                          |
-| Reviews and signatures: `tools/review.ts`        | A real Git repository and a stand-in for GitHub                                   | `pnpm exec vp test tools/test/review`                                                   |
+| Reviews and signatures: `tools/review.ts`        | A real Git repository and a stand-in for GitHub                                   | `pnpm exec vp test tools/test/review.test.ts`                                           |
 | A check, or code that a deliberate break names   | [The guard](lab/guard/README.md) plants each break                                | `pnpm guard`                                                                            |
 | The rules of the Blood lint: `tools/blood-lint/` | Small Blood files with each forbidden form                                        | `pnpm exec vp test tools/blood-lint`                                                    |
 | The core: `blood/`                               | Examples from [its page](model/SPEC.md), and [a model](model/README.md) beside it | `pnpm exec vp test packages/core`, then `pnpm exec vp run @sanguine.build/model#verify` |
@@ -51,7 +51,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | Work: messages, syncs, rows, allocations         | [Counts](lab/bench/README.md) of five workloads                                   | `pnpm exec vp run @sanguine.build/bench#verify`                                         |
 | Speed and memory                                 | Two builds that take turns                                                        | `node lab/bench/time/main.ts main`                                                      |
 
-`pnpm guard --list` shows every promise, the deliberate break for it, and what is not built. Add a break with the check that you add. A test refuses a break when no row has a command for its check.
+`pnpm guard --list` shows every promise, the deliberate break for it, and what is not built. Add a break with the check that you add. A test refuses a break when no command here names the file of its check, or a folder or package around it. It does not see that a wider row hides a missing one, or that a package has no `verify`.
 
 ### Which change needs a timed run
 

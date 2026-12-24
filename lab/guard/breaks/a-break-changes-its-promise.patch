@@ -1,0 +1,19 @@
+Break: A break can move to another promise without a word
+Promise: nobody-reviews-alone
+Rule: #29
+Test: tools/test/review.test.ts > the text must say why a break or the last break of a promise went away
+Expected: 1
+Got: 2
+
+diff --git a/tools/review-policy.ts b/tools/review-policy.ts
+--- a/tools/review-policy.ts
++++ b/tools/review-policy.ts
+@@ -59,7 +59,7 @@ export function findLosses(before: Array<Break>, after: Array<Break>): Array<str
+         return [`Removed break: ${name}`];
+       }
+ 
+-      return now.promise === promise ? [] : [`Moved break: ${name}`];
++      return now.promise !== "" ? [] : [`Moved break: ${name}`];
+     }),
+     ...[...covered(before).difference(covered(after))].map((id) => `Uncovered promise: ${id}`),
+   ];

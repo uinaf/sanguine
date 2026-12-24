@@ -8,7 +8,7 @@ Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at 18b
 diff --git a/tools/review-policy.ts b/tools/review-policy.ts
 --- a/tools/review-policy.ts
 +++ b/tools/review-policy.ts
-@@ -47,7 +47,7 @@ export function findUnnamed(names: Array<string>, text: string): Array<string> {
+@@ -80,7 +80,7 @@ export function findUnexplained(losses: Array<string>, text: string): Array<stri
  function readModel(text: string): string | undefined {
    const last = readVisible(text).split("\n").at(-1) ?? "";
  

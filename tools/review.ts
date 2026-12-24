@@ -22,8 +22,10 @@ import {
 import { thisCheckout } from "./checkout.ts";
 import { CouldNotRun, exit, runMain } from "./exit.ts";
 import {
+  type Break,
   type Entry,
-  findUnnamed,
+  findLosses,
+  findUnexplained,
   isAnswer,
   isGuarded,
   type Link,
@@ -54,7 +56,7 @@ const Commits = array(
   }),
 );
 
-const Conflict = object({ code: literal(1), stdout: string() });
+const StoppedWith1 = object({ code: literal(1), stdout: string() });
 
 const Answer = object({
   body: string(),
@@ -150,32 +152,37 @@ async function git(...args: Array<string>): Promise<string> {
   }
 }
 
+async function gitOr1(...args: Array<string>): Promise<string> {
+  try {
+    return await git(...args);
+  } catch (error) {
+    const stopped = safeParse(StoppedWith1, error instanceof Error ? error.cause : undefined);
+
+    if (stopped.success) {
+      return stopped.output.stdout;
+    }
+
+    throw error;
+  }
+}
+
 async function listGuarded(base: string, commit: string): Promise<Array<string>> {
   const changed = await git("diff", "--name-only", "--no-renames", "-z", `${base}...${commit}`);
 
   return changed.split("\0").filter((path) => path !== "" && isGuarded(path));
 }
 
-async function listDeleted(base: string, head: string): Promise<Array<string>> {
-  const args = ["diff", "--name-only", "--diff-filter=D", "--no-renames", "-z"];
+async function listBreaks(commit: string): Promise<Array<Break>> {
+  const options = ["-z", "--text", "--no-color", "--no-line-number", "--no-column"];
+  const folders = ["lab/guard/breaks", "lab/guard/controls"];
 
-  return readBreaks((await git(...args, `${base}...${head}`)).split("\0"));
+  return readBreaks(await gitOr1("grep", ...options, "^Promise: ", commit, "--", ...folders));
 }
 
 async function mergeAgain(commit: string, main: string): Promise<Array<string>> {
   const args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", commit, main];
 
-  try {
-    return (await git(...args)).split("\0");
-  } catch (error) {
-    const conflict = safeParse(Conflict, error instanceof Error ? error.cause : undefined);
-
-    if (conflict.success) {
-      return conflict.output.stdout.split("\0");
-    }
-
-    throw error;
-  }
+  return (await gitOr1(...args)).split("\0");
 }
 
 async function listUnreviewed(base: string, commit: string, head: string): Promise<Array<string>> {
@@ -338,12 +345,13 @@ function describeNeed(paths: Array<string>, problem: string, url: string, head: 
   ].join("\n");
 }
 
-function describeUnnamed(names: Array<string>): string {
+function describeUnexplained(losses: Array<string>): string {
   return [
-    `This pull request deletes or renames ${names.length} deliberate breaks, and its text does not name them:`,
-    ...names.map((name) => `  ${name}`),
+    "This pull request takes away what the guard proved. Its text needs these lines, each with a reason:",
     "",
-    "Without a break, nobody sees when its check stops working. Name each one in the text and say why it may go, or put it back.",
+    ...losses.map((loss) => `  ${loss}, because ...`),
+    "",
+    "A renamed break counts as removed. A moved one now belongs to another promise. An uncovered promise has no break any more.",
   ].join("\n");
 }
 
@@ -388,15 +396,16 @@ async function review(): Promise<number> {
     return exit.ok;
   }
 
-  const deleted = await listDeleted(base, head);
-  const unnamed = findUnnamed(deleted, pull.body);
+  const main = (await git("merge-base", base, head)).trim();
+  const losses = findLosses(await listBreaks(main), await listBreaks(head));
+  const unexplained = findUnexplained(losses, pull.body);
 
-  if (deleted.length > 0) {
-    console.log(`Deleted or renamed deliberate breaks: ${deleted.join(", ")}`);
+  if (unexplained.length > 0) {
+    return fail(describeUnexplained(unexplained));
   }
 
-  if (unnamed.length > 0) {
-    return fail(describeUnnamed(unnamed));
+  for (const loss of losses) {
+    console.log(`Explained in the text: ${loss}`);
   }
 
   const links = readLinks(pull.body, repository, pull.number);

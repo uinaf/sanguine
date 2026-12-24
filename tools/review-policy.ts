@@ -13,8 +13,6 @@ const guarded = [
   /^\.git(?:hub\/|ignore$|attributes$)/u,
 ];
 
-const breakFile = /^lab\/guard\/(?:breaks|controls)\/(?<name>[^/]+)\.patch$/u;
-
 const families = ["claude", "gpt", "gemini", "grok", "deepseek", "qwen", "kimi", "glm", "mistral"];
 const insiders = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
@@ -34,14 +32,49 @@ export function isGuarded(path: string): boolean {
   return guarded.some((pattern) => pattern.test(path));
 }
 
-export function readBreaks(paths: Array<string>): Array<string> {
-  return paths.flatMap((path) => breakFile.exec(path)?.groups?.["name"] ?? []);
+export type Break = { path: string; name: string; promise: string };
+
+/** Reads what `git grep -z "^Promise: " COMMIT` prints for the breaks and controls. */
+export function readBreaks(found: string): Array<Break> {
+  const line =
+    /^[^:\0\n]+:(?<path>[^\0\n]*\/(?<name>[^/\0\n]+)\.patch)\0Promise: (?<promise>.*)$/gmu;
+
+  return [...found.matchAll(line)].map(({ groups }) => ({
+    path: groups?.["path"] ?? "",
+    name: groups?.["name"] ?? "",
+    promise: groups?.["promise"] ?? "",
+  }));
 }
 
-export function findUnnamed(names: Array<string>, text: string): Array<string> {
-  const words = new Set(readVisible(text).match(/[\w-]+/gu));
+/** What the guard proved before and does not prove now, as the beginning of the line that must say why. */
+export function findLosses(before: Array<Break>, after: Array<Break>): Array<string> {
+  const covered = (breaks: Array<Break>): Set<string> =>
+    new Set(breaks.flatMap(({ path, promise }) => (path.includes("/breaks/") ? [promise] : [])));
 
-  return names.filter((name) => !words.has(name));
+  return [
+    ...before.flatMap(({ path, name, promise }) => {
+      const now = after.find((each) => each.path === path);
+
+      if (now === undefined) {
+        return [`Removed break: ${name}`];
+      }
+
+      return now.promise === promise ? [] : [`Moved break: ${name}`];
+    }),
+    ...[...covered(before).difference(covered(after))].map((id) => `Uncovered promise: ${id}`),
+  ];
+}
+
+export function findUnexplained(losses: Array<string>, text: string): Array<string> {
+  const visible = readVisible(text);
+
+  return losses.filter((loss) => {
+    const lines = visible.matchAll(
+      new RegExp(`^${RegExp.escape(loss)}, because (?<reason>.*)$`, "gmu"),
+    );
+
+    return ![...lines].some(({ groups }) => /[\p{L}\p{N}]/u.test(groups?.["reason"] ?? ""));
+  });
 }
 
 function readModel(text: string): string | undefined {

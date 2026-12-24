@@ -1,5 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import { dirname, join } from "node:path";
 import { number, object, parse } from "valibot";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
-import { isGuarded, readLinks } from "../review-policy.ts";
+import { findUnexplained, isGuarded, readLinks } from "../review-policy.ts";
 
 const day = "2026-01-01T00:00:00Z";
 const script = join(import.meta.dirname, "../review.ts");
@@ -252,48 +253,116 @@ test("a guarded file that only moved away needs a review", async () => {
   expect(await check()).toMatchObject({ code: 1 });
 });
 
-function patch(name: string): Record<string, string> {
-  return { [`lab/guard/${name}.patch`]: `Break: ${name}\n` };
-}
+const patch = (path: string, promise: string): Record<string, string> => ({
+  [`lab/guard/${path}.patch`]: `Break: One mistake\nPromise: ${promise}\nRule: E4\n\n Promise: no\n`,
+});
 
-async function checkDeleted(text: string): Promise<object> {
-  describePull(`${text}\n\nReview: ${page}\n${claude}`);
-
-  const { code, output } = await check();
-  const list = /^Deleted or renamed deliberate breaks: (?<gone>.*)$/mu.exec(output);
-  const unnamed = [...output.matchAll(/^ {2}(\S+)$/gmu)].map(([, name]) => name);
-
-  return { code, gone: list?.groups?.["gone"], unnamed };
-}
-
-test("the text must name each deliberate break that is deleted or renamed", async () => {
+async function loseBreaks(): Promise<void> {
   await changeMain({
-    ...patch("breaks/no-order"),
-    ...patch("breaks/no-order-at-all"),
-    ...patch("controls/it-throws"),
+    ...patch("breaks/no-order", "same-canvas"),
+    ...patch("breaks/no-order-at-all", "same-canvas"),
+    ...patch("breaks/no-license", "licenses-fit"),
+    ...patch("controls/it-throws", "the-sample-works"),
   });
   git("merge", "main");
   git("mv", "lab/guard/breaks/no-order.patch", "lab/guard/breaks/a-new-name.patch");
   git("rm", "lab/guard/controls/it-throws.patch");
-  comment(say(await commit({})));
+  comment(say(await commit(patch("breaks/no-license", "same-canvas"))));
+}
 
-  const gone = "no-order, it-throws";
+async function checkLosses(text: string): Promise<{ code: number; missing: Array<string> }> {
+  describePull(`${text}\n\nReview: ${page}\n${claude}`);
 
-  expect(await checkDeleted("Faster")).toEqual({
-    code: 1,
-    gone,
-    unnamed: ["no-order", "it-throws"],
-  });
-  expect(await checkDeleted("Not no-order-at-all <!-- no-order --> `it-throws`")).toEqual({
-    code: 1,
-    gone,
-    unnamed: ["no-order"],
-  });
-  expect(await checkDeleted("`no-order` is now a-new-name, and no test sees it-throws.")).toEqual({
-    code: 0,
-    gone,
-    unnamed: [],
-  });
+  const { code, output } = await check();
+
+  return {
+    code,
+    missing: [...output.matchAll(/^ {2}(.*), because \.\.\.$/gmu)].map(([, loss = ""]) => loss),
+  };
+}
+
+const losses = [
+  "Moved break: no-license",
+  "Removed break: no-order",
+  "Removed break: it-throws",
+  "Uncovered promise: licenses-fit",
+];
+
+const reasons = losses.map((loss) => `${loss}, because no test can see it`);
+
+test("the text must say why a break or the last break of a promise went away", async () => {
+  await loseBreaks();
+  expect(await checkLosses("Faster")).toEqual({ code: 1, missing: losses });
+
+  for (const [at, loss] of losses.entries()) {
+    expect(await checkLosses(reasons.toSpliced(at, 1).join("\n"))).toEqual({
+      code: 1,
+      missing: [loss],
+    });
+  }
+
+  expect(await checkLosses(reasons.join("\r\n"))).toEqual({ code: 0, missing: [] });
+});
+
+test("a break that main deleted, and a new one, need no reason", async () => {
+  await changeMain(patch("breaks/no-order", "same-canvas"));
+  git("merge", "main");
+  git("checkout", "main");
+  git("rm", "lab/guard/breaks/no-order.patch");
+  await changeMain({ "README.md": "One break less\n" });
+  git("merge", "--no-edit", "main");
+  comment(say(await commit(patch("breaks/no-license", "licenses-fit"))));
+  expect(await checkLosses("Safer")).toEqual({ code: 0, missing: [] });
+});
+
+test.each([
+  ["a sentence", "Removed break: no-order was not needed"],
+  ["words before it", "I Removed break: no-order, because it is old"],
+  ["a list", "- Removed break: no-order, because it is old"],
+  ["a comment", "<!--\nRemoved break: no-order, because it is old\n-->"],
+  ["the target of a link", "[notes](https://example.com/no-order)"],
+  ["a longer name", "Removed break: no-order-at-all, because it is old"],
+  ["another kind", "Moved break: no-order, because it is old"],
+  ["no reason", "Removed break: no-order"],
+  ["an empty reason", "Removed break: no-order, because "],
+  ["a reason without a word", "Removed break: no-order, because ..."],
+  ["a reason on the next line", "Removed break: no-order, because\nit is old"],
+])("%s does not explain a removed break", (_, text) => {
+  const loss = ["Removed break: no-order"];
+
+  expect(findUnexplained(loss, text)).toEqual(loss);
+  expect(findUnexplained(loss, `${text}\n${loss[0]}, because it is old`)).toEqual([]);
+});
+
+test("hostile text is only data, and changes no verdict but its own", async () => {
+  const marker = join(root, "a-shell-ran-this");
+
+  const hostile = [
+    `$(touch ${marker}) \`touch ${marker}\` ; touch ${marker} | "' \\ && touch ${marker}`,
+    `"; touch ${marker}; echo "`,
+    `$'\\n'\u2028\u0000\t::error::no\r\n::stop-commands::x`,
+    `--output=${marker} -- .* (a+)+$ \${process.exit(0)}`,
+    `<!-- ${"<!-- ".repeat(50_000)}`,
+  ];
+
+  const quoted = losses.map(
+    (loss) => `${loss}, because "$(touch ${marker})" and \`touch ${marker}\``,
+  );
+  const long = `${"because no-order, ".repeat(60_000)}\n`;
+
+  await loseBreaks();
+
+  for (const text of [...hostile.slice(0, 4), long]) {
+    expect(await checkLosses(text)).toEqual({ code: 1, missing: losses });
+    expect(await checkLosses(`${text}\n${reasons.join("\n")}\n${text}`)).toEqual({
+      code: 0,
+      missing: [],
+    });
+  }
+
+  expect(findUnexplained(losses, `${hostile[4]}\n${reasons.join("\n")}`)).toEqual(losses);
+  expect(await checkLosses(quoted.join("\n"))).toEqual({ code: 0, missing: [] });
+  expect(existsSync(marker)).toBe(false);
 });
 
 test("a review by another model family of the last guarded change counts", async () => {

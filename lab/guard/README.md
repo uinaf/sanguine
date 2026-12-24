@@ -46,9 +46,19 @@ Got: 1,
 - A crash, a thrown error and a timeout never count. If a mistake shows only as one of them, let the test turn it into a value and compare that.
 - A patch must fit its lines exactly. When your change moves them, make the patch again in the same pull request.
 
-## Delete or rename a break
+## Take protection away
 
-The guard cannot miss a file that is gone. So `pnpm run review`, which CI runs for each pull request, lists every break and control that the branch deletes or renames. It fails until the text of the pull request names each of them. Say there why it may go. A reviewer from another model family reads it, as for every change here.
+The guard cannot miss a file that is gone. So `pnpm run review`, which CI runs for each pull request, compares the breaks with those that the branch started from. It fails until the text of the pull request has one line for each loss, with a reason:
+
+```
+Removed break: NAME, because REASON
+Moved break: NAME, because REASON
+Uncovered promise: ID, because REASON
+```
+
+- A deleted or renamed break or control is removed.
+- A break with another `Promise` than before is moved.
+- A promise is uncovered when its last break went away.
 
 ## A check that is not a test
 
