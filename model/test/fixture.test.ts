@@ -10,7 +10,7 @@ import { openModel } from "../src/model.ts";
 import { mismatches } from "./expected.ts";
 import { openCore } from "./fixture-core.ts";
 import { isWanted, plantedNames } from "./planted.ts";
-import { isWide, range, verifySeeds } from "./seeds.ts";
+import { isWide, range } from "./seeds.ts";
 
 const slow: ReadonlySet<string> = new Set([
   "one client with more settled numbers than a group has edits",
@@ -24,7 +24,10 @@ const slow: ReadonlySet<string> = new Set([
 
 const cases = Object.keys(fixedCases);
 
-test.for(verifySeeds.slice(-8))("the fixture and the model agree in seed %d", (seed) => {
+/** Few and quick, and with the fixed cases they reach all that the seeds of `verify` reach. */
+const seeds = [3140, 3143, 3149, 3151, 3152, 3153, 3156, 3165, 3172];
+
+test.for(seeds)("the fixture and the model agree in seed %d", (seed) => {
   expect(compare(() => openCore(), generate(seed, 60))).toBeNull();
 });
 
