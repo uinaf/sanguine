@@ -3,9 +3,8 @@ import { Option, Schema, SchemaGetter } from "effect";
 
 const utf8 = new TextEncoder();
 
-/** Has the one spelling that an encoder writes. Steps of 1,000 keep a long text off the stack. */
 const BASE64 =
-  /^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$/u;
+  /^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$/u;
 
 const range = (min: number, max: number): string =>
   min === max ? `${max}` : min === 0 ? `at most ${max}` : `${min} to ${max}`;
@@ -69,7 +68,6 @@ export const maybe = <T, E>(item: Schema.Codec<T, E>) =>
     }),
   );
 
-/** Refuses keys that the schema does not have. Effect alone would drop them and say nothing. */
 const closed = <const Fields extends Schema.Struct.Fields>(fields: Fields) => {
   const known = new Set(Object.keys(fields));
 

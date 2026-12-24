@@ -47,8 +47,7 @@ const schemaOf = (type: FieldType): string => {
 const enumsOf = (schema: Schema): ReadonlyMap<string, Enum> =>
   new Map(schema.enums.map((found) => [found.name, found]));
 
-/** Says which names the numbers of an enum have, because JSON shows only the numbers. */
-const commentOf = (enums: ReadonlyMap<string, Enum>, { comment, type }: Field) => {
+const withValues = (enums: ReadonlyMap<string, Enum>, { comment, type }: Field) => {
   const values = type.kind === "enum" ? (enums.get(type.name)?.values ?? []) : [];
 
   const names = values
@@ -76,7 +75,7 @@ const jsonOf = (enums: ReadonlyMap<string, Enum>, message: Message): string => {
     const { field } = slot;
     const type = jsonType(field.type);
 
-    return `${docs(commentOf(enums, field), "  ")}  readonly ${camel(field.name)}${isOptional(field) ? "?" : ""}: ${field.maxCount === undefined ? type : `readonly ${type}[]`};`;
+    return `${docs(withValues(enums, field), "  ")}  readonly ${camel(field.name)}${isOptional(field) ? "?" : ""}: ${field.maxCount === undefined ? type : `readonly ${type}[]`};`;
   });
 
   const unions = slots.flatMap((slot) =>
@@ -87,7 +86,7 @@ const jsonOf = (enums: ReadonlyMap<string, Enum>, message: Message): string => {
             `export type ${oneofName(message.name, slot.oneof.name)}Json =`,
             ...slot.members.map(
               (member) =>
-                `${docs(commentOf(enums, member), "  ")}  | { readonly case: "${camel(member.name)}"; readonly value: ${jsonType(member.type)} }`,
+                `${docs(withValues(enums, member), "  ")}  | { readonly case: "${camel(member.name)}"; readonly value: ${jsonType(member.type)} }`,
             ),
             '  | { readonly case: "unknown" };\n',
           ].join("\n"),
@@ -134,8 +133,7 @@ const messageSchema = (message: Message): string => {
   ].join("\n");
 };
 
-/** A const is ready only after the ones that it uses. */
-const inOrder = (schema: Schema): ReadonlyArray<Message> => {
+const innerFirst = (schema: Schema): ReadonlyArray<Message> => {
   const ordered = new Set<Message>();
 
   const add = (message: Message): void => {
@@ -162,7 +160,7 @@ const inOrder = (schema: Schema): ReadonlyArray<Message> => {
 
 export const effect = (schema: Schema, source: string, version: string): string => {
   const enums = enumsOf(schema);
-  const schemas = inOrder(schema).map(messageSchema).join("\n");
+  const schemas = innerFirst(schema).map(messageSchema).join("\n");
 
   const helpers = [
     "bytes",
@@ -183,9 +181,9 @@ export const effect = (schema: Schema, source: string, version: string): string 
     `import * as v1 from "@sanguine.build/proto/${version}";`,
     'import { Schema } from "effect";',
     "import {",
-    ...helpers
-      .filter((name) => new RegExp(`\\b${name}\\b[(,)]`, "u").test(schemas))
-      .map((name) => `  ${name},`),
+    ...helpers.flatMap((name) =>
+      new RegExp(`\\b${name}\\b[(,)]`, "u").test(schemas) ? [`  ${name},`] : [],
+    ),
     '} from "../ts/schema.ts";',
     "",
     ...schema.messages.map((message) => jsonOf(enums, message)),

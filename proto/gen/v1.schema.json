@@ -11,7 +11,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -102,7 +102,7 @@
                   "type": "string",
                   "contentEncoding": "base64",
                   "maxLength": 87384,
-                  "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+                  "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
                   "anyOf": [
                     {
                       "type": "string",
@@ -141,7 +141,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -163,7 +163,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -187,7 +187,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -215,7 +215,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -252,7 +252,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -288,7 +288,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -314,7 +314,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -336,7 +336,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -416,7 +416,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -444,7 +444,7 @@
         "digest": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=$",
+          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=$",
           "description": "SHA-256 of the bytes that the client's encoder wrote for EditContent. The client computes it once, stores it with the edit and sends the same 32 bytes on every resend. The server never computes it again. It only compares. 32 bytes."
         },
         "changes": {
@@ -457,7 +457,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -483,7 +483,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -514,7 +514,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -534,7 +534,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -615,7 +615,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -651,7 +651,7 @@
         "digest": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=$",
+          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=$",
           "description": "32 bytes."
         },
         "changes": {
@@ -664,7 +664,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -694,7 +694,7 @@
             "contentEncoding": "base64",
             "minLength": 4,
             "maxLength": 11184812,
-            "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+            "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
             "anyOf": [
               {
                 "type": "string",
@@ -712,7 +712,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -733,7 +733,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -749,7 +749,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -826,7 +826,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -917,7 +917,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -946,7 +946,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -970,7 +970,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -991,7 +991,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1034,7 +1034,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1058,7 +1058,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1101,7 +1101,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1231,7 +1231,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1247,7 +1247,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1270,7 +1270,7 @@
             "contentEncoding": "base64",
             "minLength": 4,
             "maxLength": 11184812,
-            "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+            "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
             "anyOf": [
               {
                 "type": "string",
@@ -1288,7 +1288,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1316,7 +1316,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1336,7 +1336,7 @@
         "digest": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=$",
+          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=$",
           "description": "32 bytes."
         },
         "outcome": {
@@ -1391,7 +1391,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1426,7 +1426,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1476,7 +1476,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1506,7 +1506,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1675,7 +1675,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1712,7 +1712,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1745,7 +1745,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1833,7 +1833,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1870,7 +1870,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1900,7 +1900,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1935,7 +1935,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -1959,7 +1959,7 @@
           "contentEncoding": "base64",
           "minLength": 4,
           "maxLength": 22369624,
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "anyOf": [
             {
               "type": "string",
@@ -1975,7 +1975,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },
@@ -2105,7 +2105,7 @@
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/]{1000})*(?:[A-Za-z0-9+/]{4}){0,249}(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "description": "Fields that only a newer peer knows, in their binary form."
         }
       },

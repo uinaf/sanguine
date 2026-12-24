@@ -18,13 +18,9 @@ type JsonObject = Readonly<Record<string, Json>>;
 
 const DIGIT = "[A-Za-z0-9+/]";
 const TWO_LEFT = `${DIGIT}[AQgw]==`;
-const ONE_LEFT = `${DIGIT}{2}[AEIMQUYcgkosw048]=`;
+const ONE_LEFT = `${DIGIT}${DIGIT}[AEIMQUYcgkosw048]=`;
 
-/**
- * The one spelling that an encoder writes. A step for every four digits overflows the stack of V8
- * between 1 and 8 MiB, so most steps take 1,000.
- */
-const BASE64 = `^(?:${DIGIT}{1000})*(?:${DIGIT}{4}){0,249}(?:${TWO_LEFT}|${ONE_LEFT})?$`;
+const BASE64 = `^(?:${DIGIT.repeat(4)})*(?:${TWO_LEFT}|${ONE_LEFT})?$`;
 
 const digitsFor = (bytes: number): number => 4 * Math.ceil(bytes / 3);
 
@@ -46,11 +42,11 @@ const base64 = (where: string, min: number, max: number): JsonObject => {
 
   return {
     ...head,
-    ...(min === 0 ? {} : { minLength: digitsFor(min) }),
+    ...(min === 0 ? null : { minLength: digitsFor(min) }),
     maxLength: digits,
     pattern: BASE64,
     ...(padding === ""
-      ? {}
+      ? null
       : {
           anyOf: [
             { type: "string", maxLength: digits - 4 },
@@ -62,8 +58,7 @@ const base64 = (where: string, min: number, max: number): JsonObject => {
 
 const described = (parts: ReadonlyArray<string | undefined>): JsonObject => {
   const text = parts
-    .filter((part) => part !== undefined)
-    .map((part) => part.replaceAll("\n", " "))
+    .flatMap((part) => (part === undefined ? [] : [part.replaceAll("\n", " ")]))
     .join(" ");
 
   return text === "" ? {} : { description: text };
@@ -72,18 +67,18 @@ const described = (parts: ReadonlyArray<string | undefined>): JsonObject => {
 const between = (min: number, max: number): string =>
   min === max ? `${max}` : min === 0 ? `At most ${max}` : `${min} to ${max}`;
 
+const valueOf = ({ name: title, number, comment }: EnumValue): JsonObject => ({
+  const: number,
+  title: camel(title),
+  ...described([comment]),
+});
+
 const enumOf = (enums: ReadonlyArray<Enum>, name: string, min: number): JsonObject => {
   const values = enums.find((found) => found.name === name)?.values ?? [];
 
-  const known = ({ name: title, number, comment }: EnumValue): JsonObject => ({
-    const: number,
-    title: camel(title),
-    ...described([comment]),
-  });
-
   return {
     anyOf: [
-      ...values.filter(({ number }) => number >= min).map(known),
+      ...values.flatMap((value) => (value.number < min ? [] : [valueOf(value)])),
       {
         type: "integer",
         minimum: values.length,
@@ -107,7 +102,7 @@ const typeOf = (enums: ReadonlyArray<Enum>, where: string, type: FieldType): Jso
     case "text":
       return {
         type: "string",
-        ...(type.minBytes === 0 ? {} : { minLength: Math.ceil(type.minBytes / 4) }),
+        ...(type.minBytes === 0 ? null : { minLength: Math.ceil(type.minBytes / 4) }),
         maxLength: type.maxBytes,
       };
     case "bytes":
