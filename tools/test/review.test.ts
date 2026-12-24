@@ -61,7 +61,36 @@ async function commit(files: Record<string, string>): Promise<string> {
   return git("rev-parse", "HEAD");
 }
 
+function addCommits(count: number): void {
+  const input = Array.from(
+    { length: count },
+    (_, at) =>
+      `commit refs/heads/lane\ncommitter test <test@example.com> ${1_800_000_000 + at} +0000\ndata 1\nx\n${at === 0 ? "from refs/heads/lane^0\n" : ""}\n`,
+  ).join("");
+
+  execFileSync("git", ["fast-import", "--quiet"], { cwd: root, input });
+}
+
+const ownCommits = (): Array<string> =>
+  git("rev-list", "--reverse", "refs/remotes/origin/main..HEAD")
+    .split("\n")
+    .filter((sha) => sha !== "");
+
+function listCommits(commits: Array<string>, reasons: Record<string, string> = {}): void {
+  for (let at = 0; at <= commits.length; at += 100) {
+    answers.set(`/repos/uinaf/sanguine/pulls/7/commits?per_page=100&page=${at / 100 + 1}`, {
+      status: 200,
+      body: commits.slice(at, at + 100).map((sha) => {
+        const reason = reasons[sha] ?? "valid";
+
+        return { sha, commit: { verification: { verified: reason === "valid", reason } } };
+      }),
+    });
+  }
+}
+
 function describePull(text: string): void {
+  listCommits(ownCommits());
   answers.set("/repos/uinaf/sanguine/pulls/7", {
     status: 200,
     body: {
@@ -145,6 +174,66 @@ test("a change without guarded files needs no review", async () => {
   await commit({ "README.md": "Hello you\n" });
   describePull(claude);
   expect(await check()).toMatchObject({ code: 0 });
+});
+
+test("a commit without a good signature is named on every page, also without guarded files", async () => {
+  addCommits(170);
+
+  const own = ownCommits();
+  const [early = "", late = ""] = [own[3], own[169]];
+
+  describePull(claude);
+  expect(await check()).toMatchObject({ code: 0 });
+  listCommits(own, { [early]: "unsigned", [late]: "unknown_key" });
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining(
+      `  ${early.slice(0, 8)} unsigned\n  ${late.slice(0, 8)} unknown_key\n`,
+    ),
+  });
+});
+
+test("it could not run when two pages overlap and hide a commit", async () => {
+  addCommits(102);
+
+  const own = ownCommits();
+  const [before = "", hidden = "", last = ""] = own.slice(99);
+
+  describePull(claude);
+  listCommits([...own.slice(0, 100), before, last], { [hidden]: "unsigned" });
+  expect(await check()).toMatchObject({
+    code: 2,
+    output: expect.stringContaining(`only one of them has: ${hidden.slice(0, 8)}. Start`),
+  });
+});
+
+test.each<[string, (own: Array<string>) => Array<string>, string]>([
+  ["one commit less", (own) => own.slice(1), "Git has 100, GitHub has 99"],
+  ["one commit more", (own) => [...own, "a".repeat(40)], "only one of them has: aaaaaaaa"],
+  ["another head", (own) => [...own.slice(1), "a".repeat(40)], "Git has 100, GitHub has 100"],
+  ["no commit", () => [], "Git has 100, GitHub has 0"],
+])("it could not run when GitHub lists %s", async (_, change, problem) => {
+  addCommits(100);
+  describePull(claude);
+  listCommits(change(ownCommits()));
+  expect(await check()).toMatchObject({ code: 2, output: expect.stringContaining(problem) });
+});
+
+test("it could not run with more commits than GitHub lists, or with none", async () => {
+  describePull(claude);
+  expect(await check()).toMatchObject({
+    code: 2,
+    output: expect.stringContaining("Git has 0, GitHub has 0"),
+  });
+  addCommits(250);
+  describePull(claude);
+  expect(await check()).toMatchObject({ code: 0 });
+  addCommits(1);
+  describePull(claude);
+  expect(await check()).toMatchObject({
+    code: 2,
+    output: expect.stringContaining("has 251 commits, and GitHub lists only the first 250"),
+  });
 });
 
 test("a guarded change without a link is refused, and the file is named", async () => {
@@ -412,6 +501,15 @@ test("an older ready review does not count when a linked one is gone or has the 
   expect(await check()).toMatchObject({
     code: 1,
     output: expect.stringContaining("have the same time"),
+  });
+});
+
+test("a link that is there twice is named as that", async () => {
+  comment(say(await commit({ "docs/rules.md": "- R1. One\n" })));
+  describePull(`Review: ${page}\nReview: ${page}\n${claude}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining(`${page} is linked twice`),
   });
 });
 
