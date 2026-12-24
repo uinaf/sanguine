@@ -170,10 +170,9 @@ export function watchPeople(stage: Stage, books: Books): People {
   const editsOf = (tab: number): Array<Edit> =>
     [...edits.values()].filter((edit) => edit.tab === tab);
 
-  const twinOf = (edit: Edit): Edit | undefined =>
-    [...edits.values()].find(
+  const twinsOf = (edit: Edit): Array<Edit> =>
+    [...edits.values()].filter(
       (other) =>
-        other !== edit &&
         other.client === edit.client &&
         other.number === edit.number &&
         other.digest === edit.digest,
@@ -195,7 +194,7 @@ export function watchPeople(stage: Stage, books: Books): People {
     if (next !== undefined) {
       next.number = held.number;
       next.client = held.clientId;
-      next.refusals = twinOf(next)?.refusals ?? next.refusals;
+      next.refusals = twinsOf(next).find((twin) => twin !== next)?.refusals ?? next.refusals;
       mine.set(key, next);
       sharers.set(key, (sharers.get(key) ?? new Set()).add(next.digest));
     }
@@ -320,7 +319,7 @@ export function watchPeople(stage: Stage, books: Books): People {
         : "no tab closed before it was sent";
     }
 
-    return edit.isForgotten ||
+    return twinsOf(edit).some(({ isForgotten }) => isForgotten) ||
       edit.refusals.has(RefusalReason.numberReused) ||
       isUsed(edit, entries.length)
       ? undefined

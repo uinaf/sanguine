@@ -323,6 +323,17 @@ export const fixed: ReadonlyArray<Fixed> = [
       { do: "decide", at: 7000, tab: 1, how: "send", item: 0, id: 3 },
     ]),
   },
+  {
+    name: "a server forgot an edit, and the device goes back to a copy that says so",
+    rule: "E4",
+    story: calm(1, 1, [
+      { do: "old copy", at: 900, tab: 1, lasts: 3100 },
+      edit(1000, "Ann", 1, "nothing", 1),
+      edit(2000, "Ann", 2, "move", 1),
+      edit(5000, "Ann", 3, "nothing", 1),
+      { do: "old copy", at: 6000, tab: 1, lasts: 1000 },
+    ]),
+  },
 ];
 
 export type Known = Fixed & {
