@@ -12,6 +12,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | `pnpm run review N` | Checks that pull request N has the review it needs. CI runs it too                              |
 | `pnpm guard`        | Plants every deliberate break, and its check has to catch it. About 15 minutes. CI runs it, too |
 | `pnpm lab`          | Builds Blood and starts the lab. It stops with the process that started it                      |
+| `pnpm panel`        | Starts the lab with [a panel](lab/panel/README.md) that breaks it and replays a saved session   |
 | `pnpm run teardown` | Stops the lab of this checkout, also after a crash. It keeps its files                          |
 | `pnpm run doctor`   | Names each missing or wrong tool and how to get it                                              |
 | `pnpm blood <verb>` | The pinned Blood compiler. It works only inside `blood/`                                        |
@@ -47,6 +48,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | A journal: `packages/journal/`                   | One suite that every journal must pass, on real SQLite files                      | `pnpm exec vp test packages/journal`                                                    |
 | What a person sees                               | A real browser, a real server and SQLite                                          | `pnpm exec vp test lab/test`                                                            |
 | Reconnects, kills, late answers                  | [Generated stories](lab/sim/README.md), each from one seed                        | `node lab/sim/main.ts`                                                                  |
+| The panel: `lab/panel/`                          | Each button and each command, in a real browser                                   | `pnpm exec vp test lab/panel`                                                           |
 | Rules about two events at once                   | A model of the states                                                             | Not built: #35                                                                          |
 | Work: messages, syncs, rows, allocations         | [Counts](lab/bench/README.md) of five workloads                                   | `pnpm exec vp run @sanguine.build/bench#verify`                                         |
 | Speed and memory                                 | Two builds that take turns                                                        | `node lab/bench/time/main.ts main`                                                      |
