@@ -1,0 +1,30 @@
+Break: The rule for silent copies reports nothing
+Promise: no-unsafe-blood
+Rule: #24
+Test: tools/blood-lint/test/lint.test.ts > element-copy > refuses each wrong example, and only for this reason
+Expected: assertion 3, [ "element-copy", ]
+Got: []
+
+diff --git a/tools/blood-lint/src/rules/hidden-copy.ts b/tools/blood-lint/src/rules/hidden-copy.ts
+--- a/tools/blood-lint/src/rules/hidden-copy.ts
++++ b/tools/blood-lint/src/rules/hidden-copy.ts
+@@ -254,11 +254,12 @@ function movedCopy(node: Node, scope: Scope, show: Show): Array<Problem> {
+ export const elementCopy: Rule = {
+   id: "element-copy",
+   issue: 649,
+-  check: (node, scope, { show }) => [
+-    ...[...keptBy(node, scope), ...partsBelow(node, scope)].flatMap((kept) =>
+-      silentStore(kept, show),
+-    ),
+-    ...movedCopy(node, scope, show),
+-    ...writesOf(node, scope).flatMap((write) => changedCopy(node, write, show)),
+-  ],
++  check: (node, scope, { show }) =>
++    [
++      ...[...keptBy(node, scope), ...partsBelow(node, scope)].flatMap((kept) =>
++        silentStore(kept, show),
++      ),
++      ...movedCopy(node, scope, show),
++      ...writesOf(node, scope).flatMap((write) => changedCopy(node, write, show)),
++    ].filter(() => false),
+ };

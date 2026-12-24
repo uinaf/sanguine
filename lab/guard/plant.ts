@@ -26,6 +26,12 @@ const builds = [
     output: "lab/guard/sample/dist",
     stores: ["lab/guard/sample/.blood", ".cache/blood"],
   },
+  {
+    task: "@sanguine.build/blood-lint#build",
+    sources: "tools/blood-lint/parser/",
+    output: "tools/blood-lint/dist",
+    stores: [".cache/blood", ".cache/blood-lint"],
+  },
 ];
 
 type Build = (typeof builds)[number];
