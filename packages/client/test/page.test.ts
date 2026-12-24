@@ -285,4 +285,7 @@ test("the developer hears of a closed tab that cannot be taken over", async () =
     () => page.problems,
     ["the work of a closed tab is not on the list: the device did not take the change of the list"],
   );
+  device.isFull = false;
+  page.clock.pass(lookMs);
+  await sees(() => listOf(page), ["A/1 left"]);
 });

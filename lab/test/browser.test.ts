@@ -495,6 +495,8 @@ test("a tab whose storage never answers says so", { timeout: limitMs }, ({ task 
       ...{ card: "nowhere", status: "The browser does not let this page keep your work" },
       question: "",
     });
+    await ann.clicks("Load the page again");
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
   }),
 );
 

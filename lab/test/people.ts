@@ -43,7 +43,7 @@ export type Person = {
   /** From now on, the digest of a move waits until the test lets it go. */
   digestsWait: () => Promise<void>;
   digestsGoOn: (howMany: number) => Promise<void>;
-  /** A full disk: a browser takes the write and ends it later. Some writes throw at once. */
+  /** A browser takes the write that the full disk has no room for, and ends it later. */
   fillsDevice: (how?: FullDevice) => Promise<void>;
   freesDevice: () => Promise<void>;
   /** Waits until the device of this browser has no edit that is still open. */
@@ -129,25 +129,26 @@ function holdDigests(): void {
 }
 
 function fillDevice(how: FullDevice): void {
-  const put = Object.getOwnPropertyDescriptor(IDBObjectStore.prototype, "put") ?? {};
-  const full = new DOMException("the disk is full", "QuotaExceededError");
-  const nobody = "a tab that does not exist";
+  const { put } = Object.getOwnPropertyDescriptors(IDBObjectStore.prototype);
 
   Object.defineProperty(IDBObjectStore.prototype, "put", {
-    configurable: true,
-    value: function endWrite(this: IDBObjectStore): IDBRequest<number> {
-      const request = this.count(nobody);
-
-      this.transaction.abort();
-
+    ...put,
+    value(
+      this: IDBObjectStore,
+      ...record: Parameters<IDBObjectStore["put"]>
+    ): IDBRequest | undefined {
       if (how === "throws at once") {
-        throw full;
+        this.transaction.abort();
+        throw new DOMException("the disk is full", "QuotaExceededError");
       }
+
+      const request = put.value?.apply(this, record);
+
+      put.value?.call(this, new Uint8Array(4 * 1024 * 1024), "more than the disk has room for");
 
       return request;
     },
   });
-
   addEventListener("the device is free", () => {
     Object.defineProperty(IDBObjectStore.prototype, "put", put);
   });
@@ -198,8 +199,13 @@ export function blockStorage(): void {
   };
 }
 
-/** A script for a tab whose browser never answers about its storage. */
+/** A script for a tab whose browser does not answer about its storage until the page loads again. */
 export function stallStorage(): void {
+  if (sessionStorage.getItem("stalled") !== null) {
+    return;
+  }
+
+  sessionStorage.setItem("stalled", "once");
   Object.defineProperty(IDBFactory.prototype, "open", { value: () => new EventTarget() });
 }
 
@@ -402,6 +408,12 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
 
   const origin = `http://127.0.0.1:${lab.port}`;
 
+  async function limitStorage(page: Page): Promise<void> {
+    const session = await context.newCDPSession(page);
+
+    await session.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 1024 * 1024 });
+  }
+
   async function personAt(who: string, page: Page): Promise<Person> {
     const tell = (name: string) =>
       page.evaluate((event) => {
@@ -534,6 +546,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     const page = await context.newPage();
 
     await follow(who, page);
+    await limitStorage(page);
 
     if (script !== undefined) {
       await page.addInitScript(script);

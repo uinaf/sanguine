@@ -2,17 +2,19 @@ Break: A tab is called closed while it still writes to the device
 Promise: every-edit-ends
 Rule: E1
 Test: packages/client/test/notices.test.ts > a tab is closed only when nothing writes to the device any more
-Expected: assertion 2, [0]: "the device wrote", "the tab is closed",
-Got: "the tab is closed", "the device wrote",
+Expected: assertion 2, it closes
+Got: it is closed, and the device has 0 edits
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -808,7 +808,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -808,7 +808,9 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        last?.over.abort();
        last?.socket?.close();
  
 -      return turns;
-+      return Promise.resolve();
++      return new Promise<void>((done) => {
++        queueMicrotask(done);
++      });
      },
    };
  }

@@ -21,6 +21,7 @@ import {
   type Kept,
   type Listener,
   openClient,
+  patience,
   type Tab,
 } from "../src/client.ts";
 
@@ -342,4 +343,24 @@ export function sightsOf(tab: { client: Shown; watchers: Array<() => void> }): A
   });
 
   return sights;
+}
+
+export type LiveTab = Awaited<ReturnType<typeof liveTab>>;
+
+/** Loses the connection and gives the next one, after its hello. */
+export async function reconnected({ lines, line, clock }: LiveTab): Promise<Line> {
+  const count = lines.length;
+  const last = lines.at(-1);
+
+  if (last?.state === "open") {
+    last.cut();
+  }
+
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(count);
+
+  expect(again.state).toBe("open");
+
+  return again;
 }

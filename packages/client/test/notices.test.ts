@@ -1,23 +1,32 @@
+import { setImmediate } from "node:timers/promises";
+
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
 import { bytesOf, created, entry, newCore, set } from "../../core/test/words.ts";
-import { type OpenEdit, patience } from "../src/client.ts";
+import { patience } from "../src/client.ts";
 import {
   answer,
   card,
   entries,
   listOf,
   liveTab,
+  type LiveTab,
   newDevice,
+  reconnected,
   refused,
   sees,
   sightsOf,
   taken,
+  welcome,
+  wordsOf,
 } from "./harness.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+const keptIn = ({ device }: LiveTab): Array<string> =>
+  (device.kept?.edits ?? []).map(({ edit, state }) => `${edit.number} ${state}`);
 
 test("the page hears of every change of the list", async () => {
   const tab = await liveTab();
@@ -72,6 +81,14 @@ test("the list keeps its order when an edit ends before the picture can change",
   tab.server.tell(refused(1, "unavailable"));
   await taken(tab);
   expect(new Set(sights)).toEqual(new Set(["A/1 waiting, A/2 waiting"]));
+  isLost = false;
+
+  const again = await reconnected(tab);
+
+  again.tell(welcome(1));
+  again.tell(entries(0, card));
+  await taken(tab);
+  expect(sights.at(-1)).toBe("A/1 refused, A/2 waiting");
 });
 
 test("a mistake of the page does not end the connection", async () => {
@@ -95,29 +112,32 @@ test("a mistake of the page does not end the connection", async () => {
   await taken(tab);
   expect(tab.client.picture().connection).toBe("live");
   expect(mistakes).toContain("Error: the page made a mistake");
+  expect(Object.keys(tab.shows())).toEqual(["card", "second"]);
+  await tab.client.change([set("card", "x", 64)]);
+  expect(wordsOf(tab.server)).toEqual(["hello", "edit 1"]);
 });
 
 test("a tab is closed only when nothing writes to the device any more", async () => {
   const { client, device } = await liveTab();
   const write = Promise.withResolvers<void>();
-  const events: Array<string> = [];
   const asked = device.asked + 1;
+  let state = "it closes";
 
-  device.slow = write.promise.then(() => {
-    events.push("the device wrote");
-  });
+  device.slow = write.promise;
 
   const change = client.change([set("card", "x", 64)]);
 
   await sees(() => device.asked, asked);
 
   const closing = client.close().then(() => {
-    events.push("the tab is closed");
+    state = `it is closed, and the device has ${device.kept?.edits.length} edits`;
   });
 
+  await setImmediate();
+  expect(state, "while the device writes").toBe("it closes");
   write.resolve();
   await Promise.all([change, closing]);
-  expect(events).toEqual(["the device wrote", "the tab is closed"]);
+  expect(state, "after the write").toBe("it is closed, and the device has 1 edits");
 });
 
 test("a tab is not stuck after one failure", async () => {
@@ -142,6 +162,14 @@ test("a tab is not stuck after one failure", async () => {
   await sees(() => tries, 1);
   await taken(tab);
   expect(tab.client.picture().isStuck ? "stuck" : "goes on").toBe("goes on");
+  isFull = false;
+
+  const again = await reconnected(tab);
+
+  again.tell(welcome(1));
+  again.tell(entries(0, card));
+  await taken(tab);
+  expect(tab.client.picture().connection).toBe("live");
 });
 
 test("the developer hears of a note that the device did not take", async () => {
@@ -155,17 +183,23 @@ test("the developer hears of a note that the device did not take", async () => {
   expect(tab.problems).toEqual([
     "the device did not take a note, and the next one brings it: the device is full",
   ]);
+  expect(keptIn(tab)).toEqual(["1 sent"]);
+  tab.device.isFull = false;
+  await tab.client.change([set("card", "x", 65)]);
+  expect(keptIn(tab)).toEqual(["1 saved", "2 sent"]);
 });
 
 test("the developer hears of an edit that was not sent, and it goes out later", async () => {
   const tab = await liveTab();
 
-  const states = (): Array<OpenEdit["state"]> =>
-    (tab.device.kept?.edits ?? []).map(({ state }) => state);
-
   tab.server.isBroken = true;
   await tab.client.change([set("card", "x", 64)]);
   expect(tab.server.state).toBe("closed");
-  expect(states()).toEqual(["sent"]);
+  expect(keptIn(tab)).toEqual(["1 sent"]);
   expect(tab.problems).toEqual(["an edit was not sent: the socket is broken"]);
+  tab.clock.pass(patience.longestPauseMs);
+  await sees(() => tab.lines.slice(1).map(wordsOf), [["hello"]]);
+  tab.lines[1]?.tell(welcome(1));
+  await taken(tab);
+  expect(tab.lines.slice(1).map(wordsOf)).toEqual([["hello", "edit 1"]]);
 });

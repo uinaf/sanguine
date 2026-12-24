@@ -17,13 +17,13 @@ import {
   entries,
   type Line,
   liveTab,
+  type LiveTab,
+  reconnected,
   sees,
   taken,
   welcome,
   wordsOf,
 } from "./harness.ts";
-
-type Tab = Awaited<ReturnType<typeof liveTab>>;
 
 const saved = (number: number, position: number): ServerMessageKind =>
   answer(number, { case: "saved", value: { position } });
@@ -43,32 +43,15 @@ function digestOf({ said }: Line, number: number): Uint8Array {
 const ownEntry = (line: Line, number: number, change: StoredChange): Uint8Array =>
   bytesOf({ ...entry(`A${number}/x`, "ann", [change]), digest: digestOf(line, number) });
 
-const statesOf = ({ client }: Tab): Array<string> =>
+const statesOf = ({ client }: LiveTab): Array<string> =>
   [1, 2, 3].map((number) => edit(client, number)?.state ?? "gone");
 
-const sightOf = ({ client, shows }: Tab): string =>
+const sightOf = ({ client, shows }: LiveTab): string =>
   `${client.picture().connection} with ${Object.keys(shows()).join(" and ")}`;
 
 const second = bytesOf(entry("S2/s", "ann", [created("second")]));
 
-async function reconnected({ lines, line, clock }: Tab): Promise<Line> {
-  const count = lines.length;
-  const last = lines.at(-1);
-
-  if (last?.state === "open") {
-    last.cut();
-  }
-
-  clock.pass(patience.longestPauseMs);
-
-  const again = await line(count);
-
-  expect(again.state).toBe("open");
-
-  return again;
-}
-
-async function loadingAgain(tab: Tab): Promise<Line> {
+async function loadingAgain(tab: LiveTab): Promise<Line> {
   tab.server.tell(entries(7, card));
   await taken(tab);
   expect(tab.server.state).toBe("closed");
@@ -76,12 +59,21 @@ async function loadingAgain(tab: Tab): Promise<Line> {
   return reconnected(tab);
 }
 
-async function leavesAtTheLimit(tab: Tab, line: Line): Promise<void> {
+async function leavesAtTheLimit(tab: LiveTab, line: Line): Promise<void> {
   tab.clock.pass(patience.answerMs - 1);
   await taken(tab);
   expect(line.state, "just before the limit").toBe("open");
   tab.clock.pass(1);
   await sees(() => line.state, "closed", "at the limit");
+}
+
+async function loadsAll(tab: LiveTab, clientId?: string): Promise<void> {
+  const again = await reconnected(tab);
+
+  again.tell(welcome(2, clientId));
+  again.tell(entries(0, card, second));
+  await taken(tab);
+  expect(sightOf(tab)).toBe("live with card and second");
 }
 
 test("the entry of another edit is not an own one, also when only the last byte differs", async () => {
@@ -132,6 +124,15 @@ test("an edit without an answer is not forgotten when the one after it has one",
   await taken(tab);
   expect(statesOf(tab)).toEqual(["sent", "saved", "gone"]);
   await leavesAtTheLimit(tab, again);
+
+  const third = await reconnected(tab);
+
+  third.tell(welcome(1));
+  await taken(tab);
+  expect(wordsOf(third)).toEqual(["hello", "edit 1"]);
+  third.tell(saved(1, 3));
+  await taken(tab);
+  expect(statesOf(tab)).toEqual(["saved", "saved", "gone"]);
 });
 
 test("a server that goes silent is left, also while the tab loads again", async () => {
@@ -141,6 +142,7 @@ test("a server that goes silent is left, also while the tab loads again", async 
   again.tell(welcome(1));
   await taken(tab);
   await leavesAtTheLimit(tab, again);
+  await loadsAll(tab);
 });
 
 test("another history says nothing of what the old one saved, and is not left again", async () => {
@@ -177,11 +179,15 @@ test("a tab is not live with an entry that its core refuses", async () => {
   tab.server.tell(entries(1, bytesOf(wrong)));
   await taken(tab);
   expect(sightOf(tab)).toBe("offline with card");
+  await loadsAll(tab);
 });
 
 const byOther = bytesOf(entry("A3/y", "ann", [created("other")]));
 
-async function withOlderPicture(tab: Tab, own: (server: Line) => Array<Uint8Array>): Promise<Line> {
+async function withOlderPicture(
+  tab: LiveTab,
+  own: (server: Line) => Array<Uint8Array>,
+): Promise<Line> {
   const again = await loadingAgain(tab);
 
   again.tell(welcome(4));
@@ -264,6 +270,9 @@ test("a tab is not live under a new client id that the device did not take", asy
   again.tell(welcome(2, "Z"));
   await taken(tab);
   expect([sightOf(tab), tab.device.kept?.clientId]).toEqual(["offline with card", "A"]);
+  tab.device.isFull = false;
+  await loadsAll(tab, "Z");
+  expect(tab.device.kept?.clientId).toBe("Z");
 });
 
 test("a server that asks for a new connection gets one", async () => {
@@ -272,7 +281,13 @@ test("a server that asks for a new connection gets one", async () => {
   tab.server.tell({ case: "reconnect", value: { reason: 1 } });
   await taken(tab);
   expect(tab.server.state).toBe("closed");
-  expect(wordsOf(await reconnected(tab))).toEqual(["hello"]);
+
+  const again = await reconnected(tab);
+
+  again.tell(welcome(2));
+  again.tell(entries(1, second));
+  await taken(tab);
+  expect(sightOf(tab)).toBe("live with card and second");
 });
 
 test("a message of a kind that only a newer server knows is passed over", async () => {
