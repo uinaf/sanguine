@@ -54,11 +54,11 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 When a change touches one of these, time it against `main` before it merges, and link the report in the pull request. No check asks for it. [The bench](lab/bench/README.md#time-two-builds-against-each-other) says how to run it and what each answer means.
 
 - Code in `blood/core`, `blood/schema` or `blood/wasm`.
-- `packages/` without its tests, and the generated codec in `proto/gen`.
-- The version of Node, Blood or `ws`.
+- `packages/` without its tests, the generated codec in `proto/gen`, and the runtime code in `proto/ts`.
+- The version of Blood, of its WASI toolchain or of `ws`.
 - Any number in [`budget.json`](lab/bench/budget.json) that gets larger.
 
-Docs, tests, tools and the page need none.
+Docs, tests, the page and the rest of `tools/` need none. Both commits must be `659ee5d` or newer. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
 
 ### What the lab covers
 

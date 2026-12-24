@@ -311,7 +311,7 @@ test("a client in front of another one, with as many refusals as fit in one page
   }
 });
 
-const entriesInOneLoad = 10_000;
+const entriesInOneLoad = mostOf("Entries", "entries");
 
 test("a client with as many saved edits as fit in one page, and 1 more", async () => {
   const core = await newCore();
