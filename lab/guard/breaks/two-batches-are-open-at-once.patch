@@ -1,0 +1,20 @@
+Break: The room decides the next group before the journal answers
+Promise: saved-stays-saved
+Rule: J1
+Test: packages/room/test/room.test.ts > edits that arrive while a batch is open go together into the next one
+Expected: assertion 3, [1]: (nothing)
+Got: "B1", "A2", "B2",
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -277,10 +277,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+   }
+ 
+   async function decideAll(): Promise<void> {
+-    if (isDeciding) {
+-      return;
+-    }
+-
+     isDeciding = true;
+ 
+     try {
