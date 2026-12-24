@@ -2,7 +2,7 @@ Break: `load` does not compare the replaced value
 Promise: bad-log-is-refused
 Rule: E13, SPEC 6
 Test: packages/core/test/copies.test.ts > an entry with a replaced value that is wrong does not fit, and nothing before it stays
-Expected: assertion 5, fault badEntry
+Expected: assertion 2, fault badEntry
 Got: nothing
 
 --- a/blood/core/load.blood

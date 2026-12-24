@@ -2,7 +2,7 @@ Break: An object exactly at the limit is refused
 Promise: wrong-edits-change-nothing
 Rule: SPEC 6
 Test: packages/core/test/sizes.test.ts > an object may be as large as the limit, and no larger
-Expected: assertion 4, "after": 0,
+Expected: assertion 2, "after": 0,
 Got: "answers": [ "A2 refused objectTooLarge", ],
 
 --- a/blood/core/document.blood

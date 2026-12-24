@@ -1,4 +1,4 @@
-import { slotsOf } from "./layout.ts";
+import { slotsOf, wireTypeOf } from "./layout.ts";
 import type { Field, Message, Schema } from "./model.ts";
 import { camel } from "./names.ts";
 
@@ -10,7 +10,7 @@ const fieldOf = (schema: Schema, { name, number, type, maxCount, encodes, deflat
 
   const facts = {
     name: camel(name),
-    kind: type.kind,
+    wire: wireTypeOf(type),
     ...(maxCount === undefined ? null : { many: true }),
     ...(type.kind === "message" ? { message: type.name } : null),
     ...(encodes === undefined ? null : { message: encodes }),

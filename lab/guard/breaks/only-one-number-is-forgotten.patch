@@ -2,7 +2,7 @@ Break: A higher floor forgets one number only
 Promise: no-edit-twice
 Rule: E4, SPEC 4
 Test: packages/core/test/refusals.test.ts > the floor forgets every number below it, never above the edit's own number
-Expected: assertion 6, [1][0]: (nothing)
+Expected: assertion 2, [1][0]: (nothing)
 Got: 2, 3,
 
 --- a/blood/core/state.blood

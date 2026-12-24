@@ -2,7 +2,7 @@ Break: `load` accepts entries after an older position
 Promise: bad-log-is-refused
 Rule: SPEC 3
 Test: packages/core/test/examples.test.ts > reading and faults
-Expected: assertion 15, fault wrongPosition
+Expected: assertion 7, fault wrongPosition
 Got: nothing
 
 --- a/blood/core/core.blood
