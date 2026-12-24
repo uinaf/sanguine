@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { appendFile } from "node:fs/promises";
 import { promisify } from "node:util";
 
 import {
@@ -8,6 +9,7 @@ import {
   nullable,
   number,
   object,
+  optional,
   parse,
   pipe,
   regex,
@@ -18,12 +20,13 @@ import {
 import { thisCheckout } from "./checkout.ts";
 import { CouldNotRun, exit, runMain } from "./exit.ts";
 import {
-  findProblem,
+  type Entry,
   isGuarded,
+  isInsider,
   type Link,
-  readCommits,
+  type Post,
   readLinks,
-  type Review,
+  readReview,
 } from "./review-policy.ts";
 
 const run = promisify(execFile);
@@ -40,11 +43,13 @@ const Pull = object({
 
 const Conflict = object({ code: literal(1), stdout: string() });
 
-const Post = object({
+const Answer = object({
   body: string(),
   user: object({ login: string() }),
   author_association: string(),
   html_url: string(),
+  created_at: optional(string()),
+  submitted_at: optional(string()),
 });
 
 const api = process.env["GITHUB_API_URL"] ?? "https://api.github.com";
@@ -121,60 +126,112 @@ async function listUnreviewed(base: string, commit: string, head: string): Promi
   return [...new Set([...conflicts, ...changed.split("\0")])].filter((path) => isGuarded(path));
 }
 
-async function readReview(pull: number, { kind, id }: Link): Promise<Review | undefined> {
+async function readPost(pull: number, { kind, id }: Link): Promise<Post | undefined> {
   const answer = await ask(
     kind === "comment" ? `issues/comments/${id}` : `pulls/${pull}/reviews/${id}`,
-    Post,
+    Answer,
   );
 
-  if (answer === undefined) {
-    return undefined;
-  }
-
-  const { body, user, author_association: association, html_url: url } = answer;
-
-  return url.toLowerCase().includes(`/pull/${pull}#`)
-    ? { login: user.login, association, text: body }
+  return answer?.html_url.toLowerCase().includes(`/pull/${pull}#`) === true
+    ? {
+        login: answer.user.login,
+        association: answer.author_association,
+        text: answer.body,
+        date: answer.created_at ?? answer.submitted_at ?? "",
+      }
     : undefined;
 }
 
-async function checkLink(
-  link: Link,
+async function isSettled(pull: number, link: Link | undefined, since: string): Promise<boolean> {
+  const answer = link === undefined ? undefined : await readPost(pull, link);
+
+  return answer !== undefined && isInsider(answer) && answer.date > since;
+}
+
+type Verdict = "counts" | "does not count" | "stops";
+
+async function checkReview(
+  { review: link, settled }: Entry,
+  post: Post | undefined,
   { number: pull, body }: { number: number; body: string },
   base: string,
   head: string,
-): Promise<string | undefined> {
-  const review = await readReview(pull, link);
-
-  if (review === undefined) {
-    return "this pull request has no such comment";
+): Promise<{ verdict: Verdict; why: string }> {
+  if (post === undefined) {
+    return { verdict: "does not count", why: "this pull request has no such comment" };
   }
 
-  const found = findProblem(review, body);
+  const review = readReview(post, body);
 
-  if ("problem" in found) {
-    return found.problem;
+  if ("problem" in review) {
+    return { verdict: "does not count", why: review.problem };
   }
 
+  const { model, commit, isReady } = review;
   const own = (await git("rev-list", `${base}..${head}`)).split("\n");
-  const commit = readCommits(review.text).find((each) => own.includes(each));
 
-  if (commit === undefined) {
-    return "it does not name the full id of a commit of this pull request";
+  if (!own.includes(commit)) {
+    return {
+      verdict: "does not count",
+      why: `it read ${commit}, and that is no commit of this pull request. After a rebase, ask for a new review`,
+    };
+  }
+
+  if (!isReady && !(await isSettled(pull, settled, post.date))) {
+    return {
+      verdict: "stops",
+      why: 'it says "changes needed". Link a newer review that says ready, or put "Settled: LINK" under its line, with a newer comment that answers the findings',
+    };
   }
 
   const unreviewed = await listUnreviewed(base, commit, head);
 
-  if (unreviewed.length > 0) {
-    return `it read ${commit}, and guarded files changed after that. Ask for a new review of ${JSON.stringify(unreviewed)}`;
-  }
-
-  console.log(`Reviewed by ${review.login} with ${found.model} at ${commit}: ${link.url}`);
-
-  return undefined;
+  return unreviewed.length > 0
+    ? {
+        verdict: "does not count",
+        why: `it read ${commit}, and guarded files changed after that. Ask for a new review of ${JSON.stringify(unreviewed)}`,
+      }
+    : {
+        verdict: "counts",
+        why: `Reviewed by ${post.login} with ${model} at ${commit}: ${link.url}`,
+      };
 }
 
-await runMain(async () => {
+async function explain(text: string): Promise<void> {
+  const summary = process.env["GITHUB_STEP_SUMMARY"];
+
+  if (summary !== undefined) {
+    await appendFile(summary, `~~~~text\n${text}\n~~~~\n`);
+  }
+}
+
+function describeNeed(
+  paths: Array<string>,
+  problems: Array<string>,
+  url: string,
+  head: string,
+): string {
+  return [
+    ...problems,
+    `${paths.length} guarded files changed, and they need a review from an agent of another model family:`,
+    ...paths.map((path) => `  ${JSON.stringify(path)}`),
+    "",
+    "The comment of the reviewer has these lines, and the signature is its last line:",
+    "",
+    `  Reviewed: ${head}`,
+    "  Verdict: ready",
+    "",
+    "  <sub>Written by an AI agent (OpenCode, gpt-6.3-astra-medium)</sub>",
+    "",
+    "The text of the pull request has a line with the link, and ends with the signature of its author:",
+    "",
+    `  Review: ${url}#issuecomment-NUMBER`,
+    "",
+    "  <sub>Written by an AI agent (OpenCode, claude-opus-5-6)</sub>",
+  ].join("\n");
+}
+
+async function review(): Promise<number> {
   const wanted = process.argv[2] ?? "";
 
   if (!/^[1-9]\d*$/u.test(wanted)) {
@@ -190,6 +247,14 @@ await runMain(async () => {
   }
 
   const head = pull.head.sha;
+  const started = process.env["REVIEW_HEAD"] ?? head;
+
+  if (started !== head) {
+    throw new CouldNotRun(
+      `this run is for ${started}, but GitHub names ${head} as the head. Wait for the run of the newest commit, or start this one again`,
+    );
+  }
+
   const base = `refs/remotes/origin/${pull.base.ref}`;
   const paths = await listGuarded(base, head);
 
@@ -199,29 +264,51 @@ await runMain(async () => {
     return exit.ok;
   }
 
-  const links = readLinks(pull.body, repository, pull.number);
+  const posts = await Promise.all(
+    readLinks(pull.body, repository, pull.number).map(async (entry) => ({
+      entry,
+      post: await readPost(pull.number, entry.review),
+    })),
+  );
 
-  for (const link of links) {
-    const problem = await checkLink(link, pull, base, head);
+  const problems: Array<string> = [];
 
-    if (problem === undefined) {
+  for (const { entry, post } of posts.toSorted((left, right) =>
+    (right.post?.date ?? "").localeCompare(left.post?.date ?? ""),
+  )) {
+    const { verdict, why } = await checkReview(entry, post, pull, base, head);
+
+    if (verdict === "counts") {
+      console.log(why);
+
       return exit.ok;
     }
 
-    console.error(`${link.url} does not count: ${problem}`);
+    problems.push(`${entry.review.url} does not count: ${why}`);
+
+    if (verdict === "stops") {
+      break;
+    }
   }
 
-  console.error(
-    `${paths.length} guarded files changed, and they need a review from an agent of another model family:`,
+  const need = describeNeed(
+    paths,
+    problems,
+    `https://github.com/${repository}/pull/${pull.number}`,
+    head,
   );
 
-  for (const path of paths) {
-    console.error(`  ${JSON.stringify(path)}`);
-  }
-
-  console.error(
-    `Put this line in the text of the pull request: Review: https://github.com/${repository}/pull/${pull.number}#issuecomment-NUMBER`,
-  );
+  console.error(need);
+  await explain(need);
 
   return exit.failed;
+}
+
+await runMain(async () => {
+  try {
+    return await review();
+  } catch (error) {
+    await explain(`could not run: ${error instanceof Error ? error.message : "unknown error"}`);
+    throw error;
+  }
 });

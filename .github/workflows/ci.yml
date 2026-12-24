@@ -104,6 +104,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PULL: ${{ github.event.pull_request.number }}
+          REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
         run: pnpm run review "$PULL"
 
   verify:

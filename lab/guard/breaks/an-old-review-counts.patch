@@ -8,12 +8,12 @@ Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at 18b
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -165,7 +165,7 @@ async function checkLink(
+@@ -186,7 +186,7 @@ async function checkReview(
  
    const unreviewed = await listUnreviewed(base, commit, head);
  
--  if (unreviewed.length > 0) {
-+  if (unreviewed.length > 1000) {
-     return `it read ${commit}, and guarded files changed after that. Ask for a new review of ${JSON.stringify(unreviewed)}`;
-   }
- 
+-  return unreviewed.length > 0
++  return unreviewed.length > 1000
+     ? {
+         verdict: "does not count",
+         why: `it read ${commit}, and guarded files changed after that. Ask for a new review of ${JSON.stringify(unreviewed)}`,

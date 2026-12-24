@@ -3,19 +3,17 @@ Promise: nobody-reviews-alone
 Rule: #29
 Test: tools/test/review.test.ts > a clean merge of main with other guarded changes keeps the review
 Expected: assertion 1, "code": 0, "output": StringContaining "Reviewed by reviewer",
-Got: "code": 1, "output": "https://github.com/uinaf/sanguine/pull/7#issuecomment-1 does not count: it read 3be5f68aa6d3245c01c40fba83e575b58590e57c, and guarded files changed after that. Ask for a new revi … sha256:bb1766c6ba786e4e
+Got: "code": 1, "output": "https://github.com/uinaf/sanguine/pull/7#issuecomment-1 does not count: it read 3be5f68aa6d3245c01c40fba83e575b58590e57c, and guarded files changed after that. Ask for a new revi … sha256:0940f1f6ef223c11
 
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -114,8 +114,8 @@ async function mergeAgain(commit: string, main: string): Promise<Array<string>>
- }
+@@ -120,7 +120,7 @@ async function mergeAgain(commit: string, main: string): Promise<Array<string>>
  
  async function listUnreviewed(base: string, commit: string, head: string): Promise<Array<string>> {
--  const main = (await git("merge-base", base, head)).trim();
+   const main = (await git("merge-base", base, head)).trim();
 -  const [tree = "", ...conflicts] = await mergeAgain(commit, main);
-+  await git("merge-base", base, head);
-+  const [tree = "", ...conflicts] = await mergeAgain(commit, commit);
++  const [tree = "", ...conflicts] = await mergeAgain(commit, main === "" ? main : commit);
    const changed = await git("diff", "--name-only", "--no-renames", "-z", tree, head);
  
    return [...new Set([...conflicts, ...changed.split("\0")])].filter((path) => isGuarded(path));
