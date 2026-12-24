@@ -12,7 +12,7 @@ export type Promised = {
 
 const shipped = [
   /^blood\/(?!schema-check\/)(?:.+\/)?(?!(?:package|workspace)\.blood$)[^/]+\.blood$/u,
-  /^packages\/[^/]+\/src\//u,
+  /^packages\/[^/]+\/(?:gen|src)\//u,
   /^proto\/(?:gen|ts)\//u,
 ];
 
@@ -401,6 +401,22 @@ export const promises: Array<Promised> = [
     ],
   },
   {
+    id: "the-core-keeps-its-messages",
+    promise: "No release and no other package gets the messages between the core and its host",
+    alsoIn: [
+      "packages/client/tsconfig.json",
+      "packages/core/package.json",
+      "tools/schema/src/protocol.ts",
+    ],
+    breaks: [
+      "a-path-alias-reaches-the-codec",
+      "the-core-gives-out-its-codecs",
+      "the-limits-import-anything",
+      "the-packed-core-has-one-more-entry",
+    ],
+    planned: [],
+  },
+  {
     id: "messages-are-checked",
     promise: "A damaged or oversized message is refused",
     alsoIn: ["lab/server.ts"],
@@ -419,7 +435,7 @@ export const promises: Array<Promised> = [
   },
   {
     id: "a-frozen-protocol-stays",
-    promise: "A protocol that is frozen never changes",
+    promise: "A frozen protocol changes only in comments and white space",
     alsoIn: ["tools/schema/src/frozen.ts"],
     breaks: ["a-frozen-protocol-changes"],
     planned: [],
@@ -448,6 +464,7 @@ export const promises: Array<Promised> = [
       "a-tab-comes-back-too-early",
       "a-view-misses-an-object",
       "an-idle-room-writes",
+      "no-disk-sync-after-a-commit",
       "one-more-allocation",
       "one-more-disk-sync",
       "one-more-message",
@@ -469,6 +486,17 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "old-builds-are-refused",
+    promise: "A test never loads a Blood file from another compiler or from older sources",
+    alsoIn: ["tools/build.ts", "tools/built.ts"],
+    breaks: [
+      "a-build-of-another-compiler-is-loaded",
+      "a-build-of-older-sources-is-loaded",
+      "a-build-stamps-what-it-did-not-build",
+    ],
+    planned: [],
+  },
+  {
     id: "licenses-fit",
     promise: "We ship nothing with a license that we cannot ship",
     alsoIn: ["tools/license-policy.ts"],
@@ -477,9 +505,9 @@ export const promises: Array<Promised> = [
   },
   {
     id: "builds-are-new",
-    promise: "A build never holds the code from before an edit",
-    alsoIn: ["tools/pinned.ts"],
-    breaks: ["a-build-is-warm"],
+    promise: "A build holds the code as it is now, and nothing from before an edit",
+    alsoIn: ["tools/blood.ts", "tools/blood-lint/search/compile.ts"],
+    breaks: ["a-build-is-warm", "a-build-uses-the-old-store", "a-search-runs-old-code"],
     planned: [],
   },
   {

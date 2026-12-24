@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    "./strict/v1": "./strict/v1.ts"
+    "./strict/v1": "./strict/v1.ts",
+    "./strict/core": "./strict/core.ts"
   },
   "scripts": {
     "freeze": "node src/main.ts freeze",

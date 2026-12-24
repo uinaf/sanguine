@@ -1,12 +1,15 @@
 import { join } from "node:path";
-import { readFileSync } from "node:fs";
 
-import { readSchema } from "../../tools/schema/src/model.ts";
 import type { FieldType, Message } from "../../tools/schema/src/model.ts";
+import { readProtocols } from "../../tools/schema/src/protocol.ts";
 
-const file = join(import.meta.dirname, "../../proto/v1/sanguine.proto");
+const { internal } = await readProtocols(join(import.meta.dirname, "../.."));
 
-export const schema = readSchema(readFileSync(file, "utf8"));
+if (!internal) {
+  throw new Error("the schema of the core is gone");
+}
+
+export const { schema } = internal;
 
 const messages = new Map(schema.messages.map((message) => [message.name, message]));
 

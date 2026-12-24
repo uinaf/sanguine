@@ -1,4 +1,4 @@
-// Generated from proto/v1/sanguine.proto by tools/schema. Do not edit.
+// Generated from proto/internal/core.proto by tools/schema. Do not edit.
 namespace schemacheck.v1
 
 priv fn describe_nothing(m: schema.v1.Nothing, mut out: std.bytes.Bytes) {
@@ -393,6 +393,177 @@ priv fn describe_answer(m: schema.v1.Answer, mut out: std.bytes.Bytes) {
     out.push_str("}")
 }
 
+priv fn describe_hello(m: schema.v1.Hello, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("protocol=")
+    out.push_str("n")
+    out.push_u64(m.protocol.to_u64())
+    out.push_str(";")
+    out.push_str("client_id=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.client_id)
+    out.push_str(";")
+    out.push_str("history_id=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.history_id)
+    out.push_str(";")
+    out.push_str("position=")
+    out.push_str("n")
+    out.push_u64(m.position)
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_drag_preview(m: schema.v1.DragPreview, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("object_id=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.object_id)
+    out.push_str(";")
+    out.push_str("fields=")
+    out.push_str("[")
+    for item in m.fields {
+        describe_field(item, mut out)
+        out.push_str(",")
+    }
+    out.push_str("]")
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_client_message(m: schema.v1.ClientMessage, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("oldest_open_edit=")
+    out.push_str("n")
+    out.push_u64(m.oldest_open_edit)
+    out.push_str(";")
+    out.push_str("kind=")
+    match m.kind {
+        .Hello(value) => {
+            out.push_str("hello:")
+            describe_hello(value, mut out)
+        }
+        .Edit(value) => {
+            out.push_str("edit:")
+            describe_edit(value, mut out)
+        }
+        .Drag(value) => {
+            out.push_str("drag:")
+            describe_drag_preview(value, mut out)
+        }
+        .Unknown => out.push_str("?")
+    }
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_welcome(m: schema.v1.Welcome, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("you=")
+    describe_author(m.you, mut out)
+    out.push_str(";")
+    out.push_str("client_id=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.client_id)
+    out.push_str(";")
+    out.push_str("history_id=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.history_id)
+    out.push_str(";")
+    out.push_str("position=")
+    out.push_str("n")
+    out.push_u64(m.position)
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_peer_drag(m: schema.v1.PeerDrag, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("author=")
+    describe_author(m.author, mut out)
+    out.push_str(";")
+    out.push_str("client_id=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.client_id)
+    out.push_str(";")
+    out.push_str("drag=")
+    describe_drag_preview(m.drag, mut out)
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_reconnect(m: schema.v1.Reconnect, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("reason=")
+    out.push_str("n")
+    out.push_u64(m.reason.to_number().to_u64())
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_compressed(m: schema.v1.Compressed, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("size=")
+    out.push_str("n")
+    out.push_u64(m.size.to_u64())
+    out.push_str(";")
+    out.push_str("deflate=")
+    out.push_str("b")
+    schemacheck.put_hex(mut out, m.deflate)
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_server_message(m: schema.v1.ServerMessage, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("kind=")
+    match m.kind {
+        .Welcome(value) => {
+            out.push_str("welcome:")
+            describe_welcome(value, mut out)
+        }
+        .Entries(value) => {
+            out.push_str("entries:")
+            describe_entries(value, mut out)
+        }
+        .Answer(value) => {
+            out.push_str("answer:")
+            describe_answer(value, mut out)
+        }
+        .Reconnect(value) => {
+            out.push_str("reconnect:")
+            describe_reconnect(value, mut out)
+        }
+        .Drag(value) => {
+            out.push_str("drag:")
+            describe_peer_drag(value, mut out)
+        }
+        .Compressed(value) => {
+            out.push_str("compressed:")
+            describe_compressed(value, mut out)
+        }
+        .Unknown => out.push_str("?")
+    }
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
 priv fn describe_proposal(m: schema.v1.Proposal, mut out: std.bytes.Bytes) {
     out.push_str("{")
     out.push_str("author=")
@@ -709,177 +880,6 @@ priv fn describe_core_output(m: schema.v1.CoreOutput, mut out: std.bytes.Bytes) 
     out.push_str("}")
 }
 
-priv fn describe_hello(m: schema.v1.Hello, mut out: std.bytes.Bytes) {
-    out.push_str("{")
-    out.push_str("protocol=")
-    out.push_str("n")
-    out.push_u64(m.protocol.to_u64())
-    out.push_str(";")
-    out.push_str("client_id=")
-    out.push_str("t")
-    schemacheck.put_hex(mut out, m.client_id)
-    out.push_str(";")
-    out.push_str("history_id=")
-    out.push_str("t")
-    schemacheck.put_hex(mut out, m.history_id)
-    out.push_str(";")
-    out.push_str("position=")
-    out.push_str("n")
-    out.push_u64(m.position)
-    out.push_str(";")
-    out.push_str("unknown=b")
-    schemacheck.put_hex(mut out, m.unknown)
-    out.push_str("}")
-}
-
-priv fn describe_drag_preview(m: schema.v1.DragPreview, mut out: std.bytes.Bytes) {
-    out.push_str("{")
-    out.push_str("object_id=")
-    out.push_str("t")
-    schemacheck.put_hex(mut out, m.object_id)
-    out.push_str(";")
-    out.push_str("fields=")
-    out.push_str("[")
-    for item in m.fields {
-        describe_field(item, mut out)
-        out.push_str(",")
-    }
-    out.push_str("]")
-    out.push_str(";")
-    out.push_str("unknown=b")
-    schemacheck.put_hex(mut out, m.unknown)
-    out.push_str("}")
-}
-
-priv fn describe_client_message(m: schema.v1.ClientMessage, mut out: std.bytes.Bytes) {
-    out.push_str("{")
-    out.push_str("oldest_open_edit=")
-    out.push_str("n")
-    out.push_u64(m.oldest_open_edit)
-    out.push_str(";")
-    out.push_str("kind=")
-    match m.kind {
-        .Hello(value) => {
-            out.push_str("hello:")
-            describe_hello(value, mut out)
-        }
-        .Edit(value) => {
-            out.push_str("edit:")
-            describe_edit(value, mut out)
-        }
-        .Drag(value) => {
-            out.push_str("drag:")
-            describe_drag_preview(value, mut out)
-        }
-        .Unknown => out.push_str("?")
-    }
-    out.push_str(";")
-    out.push_str("unknown=b")
-    schemacheck.put_hex(mut out, m.unknown)
-    out.push_str("}")
-}
-
-priv fn describe_welcome(m: schema.v1.Welcome, mut out: std.bytes.Bytes) {
-    out.push_str("{")
-    out.push_str("you=")
-    describe_author(m.you, mut out)
-    out.push_str(";")
-    out.push_str("client_id=")
-    out.push_str("t")
-    schemacheck.put_hex(mut out, m.client_id)
-    out.push_str(";")
-    out.push_str("history_id=")
-    out.push_str("t")
-    schemacheck.put_hex(mut out, m.history_id)
-    out.push_str(";")
-    out.push_str("position=")
-    out.push_str("n")
-    out.push_u64(m.position)
-    out.push_str(";")
-    out.push_str("unknown=b")
-    schemacheck.put_hex(mut out, m.unknown)
-    out.push_str("}")
-}
-
-priv fn describe_peer_drag(m: schema.v1.PeerDrag, mut out: std.bytes.Bytes) {
-    out.push_str("{")
-    out.push_str("author=")
-    describe_author(m.author, mut out)
-    out.push_str(";")
-    out.push_str("client_id=")
-    out.push_str("t")
-    schemacheck.put_hex(mut out, m.client_id)
-    out.push_str(";")
-    out.push_str("drag=")
-    describe_drag_preview(m.drag, mut out)
-    out.push_str(";")
-    out.push_str("unknown=b")
-    schemacheck.put_hex(mut out, m.unknown)
-    out.push_str("}")
-}
-
-priv fn describe_reconnect(m: schema.v1.Reconnect, mut out: std.bytes.Bytes) {
-    out.push_str("{")
-    out.push_str("reason=")
-    out.push_str("n")
-    out.push_u64(m.reason.to_number().to_u64())
-    out.push_str(";")
-    out.push_str("unknown=b")
-    schemacheck.put_hex(mut out, m.unknown)
-    out.push_str("}")
-}
-
-priv fn describe_compressed(m: schema.v1.Compressed, mut out: std.bytes.Bytes) {
-    out.push_str("{")
-    out.push_str("size=")
-    out.push_str("n")
-    out.push_u64(m.size.to_u64())
-    out.push_str(";")
-    out.push_str("deflate=")
-    out.push_str("b")
-    schemacheck.put_hex(mut out, m.deflate)
-    out.push_str(";")
-    out.push_str("unknown=b")
-    schemacheck.put_hex(mut out, m.unknown)
-    out.push_str("}")
-}
-
-priv fn describe_server_message(m: schema.v1.ServerMessage, mut out: std.bytes.Bytes) {
-    out.push_str("{")
-    out.push_str("kind=")
-    match m.kind {
-        .Welcome(value) => {
-            out.push_str("welcome:")
-            describe_welcome(value, mut out)
-        }
-        .Entries(value) => {
-            out.push_str("entries:")
-            describe_entries(value, mut out)
-        }
-        .Answer(value) => {
-            out.push_str("answer:")
-            describe_answer(value, mut out)
-        }
-        .Reconnect(value) => {
-            out.push_str("reconnect:")
-            describe_reconnect(value, mut out)
-        }
-        .Drag(value) => {
-            out.push_str("drag:")
-            describe_peer_drag(value, mut out)
-        }
-        .Compressed(value) => {
-            out.push_str("compressed:")
-            describe_compressed(value, mut out)
-        }
-        .Unknown => out.push_str("?")
-    }
-    out.push_str(";")
-    out.push_str("unknown=b")
-    schemacheck.put_hex(mut out, m.unknown)
-    out.push_str("}")
-}
-
 priv fn take_nothing(data: [u8], mut at: u64) -> schema.v1.Nothing {
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.Nothing { unknown: move unknown_ }
@@ -1120,6 +1120,108 @@ priv fn take_answer(data: [u8], mut at: u64) -> schema.v1.Answer {
     schema.v1.Answer { client_id: move client_id_, edit_number: move edit_number_, outcome: move outcome_, unknown: move unknown_ }
 }
 
+priv fn take_hello(data: [u8], mut at: u64) -> schema.v1.Hello {
+    let protocol_ = schemacheck.take_u32(data, mut at)
+    let client_id_ = schemacheck.take_text(data, mut at)
+    let history_id_ = schemacheck.take_text(data, mut at)
+    let position_ = schemacheck.take_u64(data, mut at)
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Hello { protocol: move protocol_, client_id: move client_id_, history_id: move history_id_, position: move position_, unknown: move unknown_ }
+}
+
+priv fn take_drag_preview(data: [u8], mut at: u64) -> schema.v1.DragPreview {
+    let object_id_ = schemacheck.take_text(data, mut at)
+    let count_fields = schemacheck.take_u32(data, mut at)
+    let fields_: Vec<schema.v1.Field> = []
+    for _ in 0..count_fields {
+        let value = take_field(data, mut at)
+        fields_.push(move value)
+    }
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.DragPreview { object_id: move object_id_, fields: move fields_, unknown: move unknown_ }
+}
+
+priv fn take_client_message(data: [u8], mut at: u64) -> schema.v1.ClientMessage {
+    let oldest_open_edit_ = schemacheck.take_u64(data, mut at)
+    let kind_: schema.v1.ClientMessageKind = .Unknown
+    let which_kind = schemacheck.take_u32(data, mut at)
+    if which_kind == 1 {
+        let value = take_hello(data, mut at)
+        kind_ = .Hello(move value)
+    }
+    if which_kind == 2 {
+        let value = take_edit(data, mut at)
+        kind_ = .Edit(move value)
+    }
+    if which_kind == 3 {
+        let value = take_drag_preview(data, mut at)
+        kind_ = .Drag(move value)
+    }
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.ClientMessage { oldest_open_edit: move oldest_open_edit_, kind: move kind_, unknown: move unknown_ }
+}
+
+priv fn take_welcome(data: [u8], mut at: u64) -> schema.v1.Welcome {
+    let you_ = take_author(data, mut at)
+    let client_id_ = schemacheck.take_text(data, mut at)
+    let history_id_ = schemacheck.take_text(data, mut at)
+    let position_ = schemacheck.take_u64(data, mut at)
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Welcome { you: move you_, client_id: move client_id_, history_id: move history_id_, position: move position_, unknown: move unknown_ }
+}
+
+priv fn take_peer_drag(data: [u8], mut at: u64) -> schema.v1.PeerDrag {
+    let author_ = take_author(data, mut at)
+    let client_id_ = schemacheck.take_text(data, mut at)
+    let drag_ = take_drag_preview(data, mut at)
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.PeerDrag { author: move author_, client_id: move client_id_, drag: move drag_, unknown: move unknown_ }
+}
+
+priv fn take_reconnect(data: [u8], mut at: u64) -> schema.v1.Reconnect {
+    let reason_ = schema.v1.ReconnectReason.from_number(schemacheck.take_u32(data, mut at))
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Reconnect { reason: move reason_, unknown: move unknown_ }
+}
+
+priv fn take_compressed(data: [u8], mut at: u64) -> schema.v1.Compressed {
+    let size_ = schemacheck.take_u32(data, mut at)
+    let deflate_ = schemacheck.take_bytes(data, mut at)
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Compressed { size: move size_, deflate: move deflate_, unknown: move unknown_ }
+}
+
+priv fn take_server_message(data: [u8], mut at: u64) -> schema.v1.ServerMessage {
+    let kind_: schema.v1.ServerMessageKind = .Unknown
+    let which_kind = schemacheck.take_u32(data, mut at)
+    if which_kind == 1 {
+        let value = take_welcome(data, mut at)
+        kind_ = .Welcome(move value)
+    }
+    if which_kind == 2 {
+        let value = take_entries(data, mut at)
+        kind_ = .Entries(move value)
+    }
+    if which_kind == 3 {
+        let value = take_answer(data, mut at)
+        kind_ = .Answer(move value)
+    }
+    if which_kind == 4 {
+        let value = take_reconnect(data, mut at)
+        kind_ = .Reconnect(move value)
+    }
+    if which_kind == 5 {
+        let value = take_peer_drag(data, mut at)
+        kind_ = .Drag(move value)
+    }
+    if which_kind == 6 {
+        let value = take_compressed(data, mut at)
+        kind_ = .Compressed(move value)
+    }
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.ServerMessage { kind: move kind_, unknown: move unknown_ }
+}
+
 priv fn take_proposal(data: [u8], mut at: u64) -> schema.v1.Proposal {
     let author_ = take_author(data, mut at)
     let oldest_open_edit_ = schemacheck.take_u64(data, mut at)
@@ -1332,108 +1434,6 @@ priv fn take_core_output(data: [u8], mut at: u64) -> schema.v1.CoreOutput {
     schema.v1.CoreOutput { kind: move kind_, unknown: move unknown_ }
 }
 
-priv fn take_hello(data: [u8], mut at: u64) -> schema.v1.Hello {
-    let protocol_ = schemacheck.take_u32(data, mut at)
-    let client_id_ = schemacheck.take_text(data, mut at)
-    let history_id_ = schemacheck.take_text(data, mut at)
-    let position_ = schemacheck.take_u64(data, mut at)
-    let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Hello { protocol: move protocol_, client_id: move client_id_, history_id: move history_id_, position: move position_, unknown: move unknown_ }
-}
-
-priv fn take_drag_preview(data: [u8], mut at: u64) -> schema.v1.DragPreview {
-    let object_id_ = schemacheck.take_text(data, mut at)
-    let count_fields = schemacheck.take_u32(data, mut at)
-    let fields_: Vec<schema.v1.Field> = []
-    for _ in 0..count_fields {
-        let value = take_field(data, mut at)
-        fields_.push(move value)
-    }
-    let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.DragPreview { object_id: move object_id_, fields: move fields_, unknown: move unknown_ }
-}
-
-priv fn take_client_message(data: [u8], mut at: u64) -> schema.v1.ClientMessage {
-    let oldest_open_edit_ = schemacheck.take_u64(data, mut at)
-    let kind_: schema.v1.ClientMessageKind = .Unknown
-    let which_kind = schemacheck.take_u32(data, mut at)
-    if which_kind == 1 {
-        let value = take_hello(data, mut at)
-        kind_ = .Hello(move value)
-    }
-    if which_kind == 2 {
-        let value = take_edit(data, mut at)
-        kind_ = .Edit(move value)
-    }
-    if which_kind == 3 {
-        let value = take_drag_preview(data, mut at)
-        kind_ = .Drag(move value)
-    }
-    let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.ClientMessage { oldest_open_edit: move oldest_open_edit_, kind: move kind_, unknown: move unknown_ }
-}
-
-priv fn take_welcome(data: [u8], mut at: u64) -> schema.v1.Welcome {
-    let you_ = take_author(data, mut at)
-    let client_id_ = schemacheck.take_text(data, mut at)
-    let history_id_ = schemacheck.take_text(data, mut at)
-    let position_ = schemacheck.take_u64(data, mut at)
-    let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Welcome { you: move you_, client_id: move client_id_, history_id: move history_id_, position: move position_, unknown: move unknown_ }
-}
-
-priv fn take_peer_drag(data: [u8], mut at: u64) -> schema.v1.PeerDrag {
-    let author_ = take_author(data, mut at)
-    let client_id_ = schemacheck.take_text(data, mut at)
-    let drag_ = take_drag_preview(data, mut at)
-    let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.PeerDrag { author: move author_, client_id: move client_id_, drag: move drag_, unknown: move unknown_ }
-}
-
-priv fn take_reconnect(data: [u8], mut at: u64) -> schema.v1.Reconnect {
-    let reason_ = schema.v1.ReconnectReason.from_number(schemacheck.take_u32(data, mut at))
-    let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Reconnect { reason: move reason_, unknown: move unknown_ }
-}
-
-priv fn take_compressed(data: [u8], mut at: u64) -> schema.v1.Compressed {
-    let size_ = schemacheck.take_u32(data, mut at)
-    let deflate_ = schemacheck.take_bytes(data, mut at)
-    let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Compressed { size: move size_, deflate: move deflate_, unknown: move unknown_ }
-}
-
-priv fn take_server_message(data: [u8], mut at: u64) -> schema.v1.ServerMessage {
-    let kind_: schema.v1.ServerMessageKind = .Unknown
-    let which_kind = schemacheck.take_u32(data, mut at)
-    if which_kind == 1 {
-        let value = take_welcome(data, mut at)
-        kind_ = .Welcome(move value)
-    }
-    if which_kind == 2 {
-        let value = take_entries(data, mut at)
-        kind_ = .Entries(move value)
-    }
-    if which_kind == 3 {
-        let value = take_answer(data, mut at)
-        kind_ = .Answer(move value)
-    }
-    if which_kind == 4 {
-        let value = take_reconnect(data, mut at)
-        kind_ = .Reconnect(move value)
-    }
-    if which_kind == 5 {
-        let value = take_peer_drag(data, mut at)
-        kind_ = .Drag(move value)
-    }
-    if which_kind == 6 {
-        let value = take_compressed(data, mut at)
-        kind_ = .Compressed(move value)
-    }
-    let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.ServerMessage { kind: move kind_, unknown: move unknown_ }
-}
-
 priv fn recode_edit(mode: u32, data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.ReadRefused, schema.wire.WriteRefused } {
     let message = schema.v1.Edit.decode(data)?
     if mode == 0 { return schemacheck.put_value(mut out, []) }
@@ -1467,28 +1467,6 @@ priv fn recode_entry(mode: u32, data: [u8], mut out: std.bytes.Bytes) fails { sc
     describe_entry(message, mut out)
 }
 
-priv fn recode_core_input(mode: u32, data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.ReadRefused, schema.wire.WriteRefused } {
-    let message = schema.v1.CoreInput.decode(data)?
-    if mode == 0 { return schemacheck.put_value(mut out, []) }
-    let encoded = message.encode()?
-    schemacheck.put_value(mut out, encoded)
-    if mode == 1 { return }
-    out.push_str(if message.has_unknown() { "u" } else { "-" })
-    out.push_str(if message.has_unknown_kind() { "k" } else { "-" })
-    describe_core_input(message, mut out)
-}
-
-priv fn recode_core_output(mode: u32, data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.ReadRefused, schema.wire.WriteRefused } {
-    let message = schema.v1.CoreOutput.decode(data)?
-    if mode == 0 { return schemacheck.put_value(mut out, []) }
-    let encoded = message.encode()?
-    schemacheck.put_value(mut out, encoded)
-    if mode == 1 { return }
-    out.push_str(if message.has_unknown() { "u" } else { "-" })
-    out.push_str(if message.has_unknown_kind() { "k" } else { "-" })
-    describe_core_output(message, mut out)
-}
-
 priv fn recode_client_message(mode: u32, data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.ReadRefused, schema.wire.WriteRefused } {
     let message = schema.v1.ClientMessage.decode(data)?
     if mode == 0 { return schemacheck.put_value(mut out, []) }
@@ -1509,6 +1487,28 @@ priv fn recode_server_message(mode: u32, data: [u8], mut out: std.bytes.Bytes) f
     out.push_str(if message.has_unknown() { "u" } else { "-" })
     out.push_str(if message.has_unknown_kind() { "k" } else { "-" })
     describe_server_message(message, mut out)
+}
+
+priv fn recode_core_input(mode: u32, data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.ReadRefused, schema.wire.WriteRefused } {
+    let message = schema.v1.CoreInput.decode(data)?
+    if mode == 0 { return schemacheck.put_value(mut out, []) }
+    let encoded = message.encode()?
+    schemacheck.put_value(mut out, encoded)
+    if mode == 1 { return }
+    out.push_str(if message.has_unknown() { "u" } else { "-" })
+    out.push_str(if message.has_unknown_kind() { "k" } else { "-" })
+    describe_core_input(message, mut out)
+}
+
+priv fn recode_core_output(mode: u32, data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.ReadRefused, schema.wire.WriteRefused } {
+    let message = schema.v1.CoreOutput.decode(data)?
+    if mode == 0 { return schemacheck.put_value(mut out, []) }
+    let encoded = message.encode()?
+    schemacheck.put_value(mut out, encoded)
+    if mode == 1 { return }
+    out.push_str(if message.has_unknown() { "u" } else { "-" })
+    out.push_str(if message.has_unknown_kind() { "k" } else { "-" })
+    describe_core_output(message, mut out)
 }
 
 priv fn encode_edit(data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.WriteRefused } {
@@ -1532,20 +1532,6 @@ priv fn encode_entry(data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.W
     schemacheck.put_value(mut out, encoded)
 }
 
-priv fn encode_core_input(data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.WriteRefused } {
-    let at: u64 = 0
-    let message = take_core_input(data, mut at)
-    let encoded = message.encode()?
-    schemacheck.put_value(mut out, encoded)
-}
-
-priv fn encode_core_output(data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.WriteRefused } {
-    let at: u64 = 0
-    let message = take_core_output(data, mut at)
-    let encoded = message.encode()?
-    schemacheck.put_value(mut out, encoded)
-}
-
 priv fn encode_client_message(data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.WriteRefused } {
     let at: u64 = 0
     let message = take_client_message(data, mut at)
@@ -1556,6 +1542,20 @@ priv fn encode_client_message(data: [u8], mut out: std.bytes.Bytes) fails { sche
 priv fn encode_server_message(data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.WriteRefused } {
     let at: u64 = 0
     let message = take_server_message(data, mut at)
+    let encoded = message.encode()?
+    schemacheck.put_value(mut out, encoded)
+}
+
+priv fn encode_core_input(data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.WriteRefused } {
+    let at: u64 = 0
+    let message = take_core_input(data, mut at)
+    let encoded = message.encode()?
+    schemacheck.put_value(mut out, encoded)
+}
+
+priv fn encode_core_output(data: [u8], mut out: std.bytes.Bytes) fails { schema.wire.WriteRefused } {
+    let at: u64 = 0
+    let message = take_core_output(data, mut at)
     let encoded = message.encode()?
     schemacheck.put_value(mut out, encoded)
 }
@@ -1584,29 +1584,29 @@ pub fn size_of(message: u32) -> u64 {
         18 => std.mem.size_of<schema.v1.Forgotten>(),
         19 => std.mem.size_of<schema.v1.Refused>(),
         20 => std.mem.size_of<schema.v1.Answer>(),
-        21 => std.mem.size_of<schema.v1.Proposal>(),
-        22 => std.mem.size_of<schema.v1.Decide>(),
-        23 => std.mem.size_of<schema.v1.Stored>(),
-        24 => std.mem.size_of<schema.v1.Dropped>(),
-        25 => std.mem.size_of<schema.v1.ShowOpenEdits>(),
-        26 => std.mem.size_of<schema.v1.Read>(),
-        27 => std.mem.size_of<schema.v1.CoreInput>(),
-        28 => std.mem.size_of<schema.v1.Done>(),
-        29 => std.mem.size_of<schema.v1.Batch>(),
-        30 => std.mem.size_of<schema.v1.Released>(),
-        31 => std.mem.size_of<schema.v1.SettledNumber>(),
-        32 => std.mem.size_of<schema.v1.ClientRecord>(),
-        33 => std.mem.size_of<schema.v1.View>(),
-        34 => std.mem.size_of<schema.v1.Shown>(),
-        35 => std.mem.size_of<schema.v1.CoreOutput>(),
-        36 => std.mem.size_of<schema.v1.Hello>(),
-        37 => std.mem.size_of<schema.v1.DragPreview>(),
-        38 => std.mem.size_of<schema.v1.ClientMessage>(),
-        39 => std.mem.size_of<schema.v1.Welcome>(),
-        40 => std.mem.size_of<schema.v1.PeerDrag>(),
-        41 => std.mem.size_of<schema.v1.Reconnect>(),
-        42 => std.mem.size_of<schema.v1.Compressed>(),
-        43 => std.mem.size_of<schema.v1.ServerMessage>(),
+        21 => std.mem.size_of<schema.v1.Hello>(),
+        22 => std.mem.size_of<schema.v1.DragPreview>(),
+        23 => std.mem.size_of<schema.v1.ClientMessage>(),
+        24 => std.mem.size_of<schema.v1.Welcome>(),
+        25 => std.mem.size_of<schema.v1.PeerDrag>(),
+        26 => std.mem.size_of<schema.v1.Reconnect>(),
+        27 => std.mem.size_of<schema.v1.Compressed>(),
+        28 => std.mem.size_of<schema.v1.ServerMessage>(),
+        29 => std.mem.size_of<schema.v1.Proposal>(),
+        30 => std.mem.size_of<schema.v1.Decide>(),
+        31 => std.mem.size_of<schema.v1.Stored>(),
+        32 => std.mem.size_of<schema.v1.Dropped>(),
+        33 => std.mem.size_of<schema.v1.ShowOpenEdits>(),
+        34 => std.mem.size_of<schema.v1.Read>(),
+        35 => std.mem.size_of<schema.v1.CoreInput>(),
+        36 => std.mem.size_of<schema.v1.Done>(),
+        37 => std.mem.size_of<schema.v1.Batch>(),
+        38 => std.mem.size_of<schema.v1.Released>(),
+        39 => std.mem.size_of<schema.v1.SettledNumber>(),
+        40 => std.mem.size_of<schema.v1.ClientRecord>(),
+        41 => std.mem.size_of<schema.v1.View>(),
+        42 => std.mem.size_of<schema.v1.Shown>(),
+        43 => std.mem.size_of<schema.v1.CoreOutput>(),
         _ => 0,
     }
 }
@@ -1618,10 +1618,10 @@ pub fn recode(root: u32, mode: u32, data: [u8], mut out: std.bytes.Bytes) {
             0 => recode_edit(mode, data, mut out)?,
             1 => recode_edit_content(mode, data, mut out)?,
             2 => recode_entry(mode, data, mut out)?,
-            3 => recode_core_input(mode, data, mut out)?,
-            4 => recode_core_output(mode, data, mut out)?,
-            5 => recode_client_message(mode, data, mut out)?,
-            6 => recode_server_message(mode, data, mut out)?,
+            3 => recode_client_message(mode, data, mut out)?,
+            4 => recode_server_message(mode, data, mut out)?,
+            5 => recode_core_input(mode, data, mut out)?,
+            6 => recode_core_output(mode, data, mut out)?,
             _ => (),
         }
     } catch {
@@ -1637,10 +1637,10 @@ pub fn encode(root: u32, data: [u8], mut out: std.bytes.Bytes) {
             0 => encode_edit(data, mut out)?,
             1 => encode_edit_content(data, mut out)?,
             2 => encode_entry(data, mut out)?,
-            3 => encode_core_input(data, mut out)?,
-            4 => encode_core_output(data, mut out)?,
-            5 => encode_client_message(data, mut out)?,
-            6 => encode_server_message(data, mut out)?,
+            3 => encode_client_message(data, mut out)?,
+            4 => encode_server_message(data, mut out)?,
+            5 => encode_core_input(data, mut out)?,
+            6 => encode_core_output(data, mut out)?,
             _ => (),
         }
     } catch {

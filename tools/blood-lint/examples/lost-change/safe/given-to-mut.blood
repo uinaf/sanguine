@@ -12,7 +12,7 @@ fn cards() -> std.BTreeMap<u64, Card> {
 fn put(mut card: Card) { card.x = 8 }
 
 pub fn case() -> u64 {
-    let card = Card { x: 1, title: "a" }
+    let .Some(card) = cards().get_cloned(1) else { return 0 }
     put(mut card)
     card.x
 }
