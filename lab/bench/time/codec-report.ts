@@ -1,5 +1,11 @@
 import type { Kept } from "./attempts.ts";
-import { type Codec, type CodecAnswer, limitRule, machineThatCounts } from "./codec-judge.ts";
+import {
+  type Codec,
+  type CodecAnswer,
+  limitRule,
+  machineThatCounts,
+  unsureUs,
+} from "./codec-judge.ts";
 import { machineKind } from "./report.ts";
 import type { Side } from "./sides.ts";
 
@@ -53,13 +59,19 @@ export function writeCodecReport({
       ? `No answer: this machine does not count. Only ${machineThatCounts} do`
       : titles[answer];
 
+  const distance = Math.abs((closest?.limit ?? Number.NaN) - (closest?.us ?? Number.NaN));
+
+  const advice =
+    distance <= unsureUs
+      ? "It is closer to its limit than this check can tell. More blocks do not help"
+      : `Run it with nothing else on the machine, or with \`--blocks ${(closest?.blocks ?? 0) * 2}\``;
+
   return `**${title}.** The edit closest to its limit is "${closest?.name}": its messages take ${show(closest?.us ?? Number.NaN)} of ${show(closest?.limit ?? Number.NaN)} µs in WebAssembly.${
-    answer === "cannot tell"
-      ? `\n\nRun it with nothing else on the machine, or with \`--blocks ${(closest?.blocks ?? 0) * 2}\``
-      : ""
+    answer === "cannot tell" ? `\n\n${advice}` : ""
   }
 
 - **Limit:** ${limitRule}. The answer is about the edits in the table only
+- **Uncertainty:** ${show(unsureUs)} µs. "Within" and "over" need this much distance from the limit
 - **Core:** ${revision}, Blood ${blood}, core.wasm ${core}${plant === undefined ? "" : `\n- **Planted:** ${plant.name}, SHA-256 ${plant.digest}`}
 - **Bench:** ${bench}
 - **Attempt:** ${number} at this core in this checkout${earlier.length === 0 ? "" : `. Before it: ${earlier.join(", ")}`}
