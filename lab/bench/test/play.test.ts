@@ -118,3 +118,51 @@ test("a step in which too little time passes has no numbers", { timeout: 60_000 
     },
   });
 });
+
+test("a step that costs nothing has no numbers", { timeout: 60_000 }, async () => {
+  const steps = [{ name: "add a card", run: async () => {} }];
+
+  expect(
+    await countAll([
+      pack(define({ name: "empty", start: { objects: 1, tabs: 2 }, prepare: oneCard, steps })),
+    ]),
+  ).toEqual({
+    tag: "wrong",
+    where: "empty, add a card",
+    difference: {
+      expected: "a step that costs work, or is quiet on purpose",
+      got: "every count is 0",
+    },
+  });
+});
+
+test("nobody comes back before the step that brings them back", { timeout: 60_000 }, async () => {
+  const steps = [
+    { name: "stop", run: (world: World) => world.stopServer() },
+    { name: "start", run: (world: World) => world.startServer() },
+    { name: "come back", run: (world: World) => world.comeBack() },
+  ];
+
+  expect(
+    await countAll([
+      pack(define({ name: "away", start: { objects: 1, tabs: 2 }, prepare: oneCard, steps })),
+    ]),
+  ).toMatchObject({ tag: "wrong", where: "away, start", difference: { got: "every count is 0" } });
+});
+
+test("a step in which nobody was away has no numbers", { timeout: 60_000 }, async () => {
+  const steps = [{ name: "come back", run: (world: World) => world.comeBack() }];
+
+  expect(
+    await countAll([
+      pack(define({ name: "here", start: { objects: 1, tabs: 2 }, prepare: oneCard, steps })),
+    ]),
+  ).toEqual({
+    tag: "wrong",
+    where: "here, come back",
+    difference: {
+      expected: "every tab is offline until the step in which it comes back",
+      got: "2 of 2 tabs came back before it",
+    },
+  });
+});

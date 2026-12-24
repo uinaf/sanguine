@@ -1,5 +1,5 @@
 import type { Difference } from "./canvas.ts";
-import { play } from "./play.ts";
+import { type CheckReading, type Measure, play } from "./play.ts";
 import type { AnyWorkload } from "./workloads.ts";
 import type { Work } from "./world.ts";
 
@@ -21,6 +21,11 @@ const subtract = (before: Work, after: Work): Counts => ({
   "allocations in the tabs' cores": after.tabs.allocations - before.tabs.allocations,
 });
 
+const checkCounts: CheckReading<Counts> = (counts, isQuiet) =>
+  isQuiet || Object.values(counts).some((count) => count !== 0)
+    ? undefined
+    : { expected: "a step that costs work, or is quiet on purpose", got: "every count is 0" };
+
 export type Counted =
   | { tag: "right"; measured: Measured }
   | { tag: "wrong"; where: string; difference: Difference };
@@ -31,7 +36,7 @@ export async function countAll(workloads: ReadonlyArray<AnyWorkload>): Promise<C
   for (const workload of workloads) {
     let [server, tabs] = [0, 0];
 
-    const played = await play(workload, async ({ look }, run) => {
+    const measure: Measure<Counts> = async ({ look }, run) => {
       const before = await look();
 
       await run();
@@ -42,7 +47,9 @@ export async function countAll(workloads: ReadonlyArray<AnyWorkload>): Promise<C
       tabs = Math.max(tabs, after.tabs.peakKiB);
 
       return subtract(before, after);
-    });
+    };
+
+    const played = await play(workload, measure, checkCounts);
 
     if (played.tag === "wrong") {
       return played;

@@ -28,6 +28,7 @@ export type World = {
   readonly openTab: () => Promise<Tab>;
   /** Ends when the edit is saved and every tab has it. */
   readonly change: (tab: Tab, changes: ReadonlyArray<Change>) => Promise<void>;
+  /** Brings back every tab that lost the server. No tab comes back before this. */
   readonly comeBack: () => Promise<void>;
   readonly pass: (ms: number) => Promise<void>;
 };
@@ -43,7 +44,8 @@ export type Watched = {
   readonly state: () => Promise<State>;
   /**
    * Lets the simulated time run until no timer waits, so that work that was put off happens now.
-   * Something that repeats never ends, so it stops after ten minutes.
+   * Something that repeats never ends, so it stops after ten minutes. The clock of the tabs stands
+   * still while they wait for `comeBack`, or they would come back in here.
    */
   readonly rest: () => Promise<void>;
   readonly checkTabs: () => Difference | undefined;
@@ -95,10 +97,13 @@ export async function openWorld(): Promise<Watched> {
   const tabs = newTabs(server.port, module);
   const expected: Canvas = new Map();
   const edits: Array<string> = [];
+  let areAway = false;
+  let early: Difference | undefined;
 
   const world: World = {
     startServer: server.start,
     stopServer: async () => {
+      areAway = true;
       await server.stop();
       await tabs.until(
         () => tabs.all.every(({ client }) => client.picture().connection === "offline"),
@@ -135,6 +140,16 @@ export async function openWorld(): Promise<Watched> {
       await tabs.settle();
     },
     comeBack: async () => {
+      const back = tabs.all.filter(({ client }) => client.picture().connection !== "offline");
+
+      if (back.length > 0) {
+        early ??= {
+          expected: "every tab is offline until the step in which it comes back",
+          got: `${back.length} of ${tabs.all.length} tabs came back before it`,
+        };
+      }
+
+      areAway = false;
       await tabs.comeBack();
       await tabs.settle();
     },
@@ -153,14 +168,21 @@ export async function openWorld(): Promise<Watched> {
       await tabs.settle();
 
       const { nextMs } = await server.look();
-      const waits = [nextMs, tabs.clock.next()].filter((wait) => wait !== undefined);
+
+      const waits = [nextMs, areAway ? undefined : tabs.clock.next()].filter(
+        (wait) => wait !== undefined,
+      );
+
       const ms = Math.min(left, ...waits);
 
       if (waits.length === 0 || ms <= 0) {
         return;
       }
 
-      await tabs.pass(ms);
+      if (!areAway) {
+        await tabs.pass(ms);
+      }
+
       await server.pass(ms);
       left -= ms;
     }
@@ -188,6 +210,10 @@ export async function openWorld(): Promise<Watched> {
       return { server: load, tabs: readLoad(tabCores.memoryKiB()) };
     },
     checkTabs: () => {
+      if (early !== undefined) {
+        return early;
+      }
+
       for (const { client } of tabs.all) {
         const { objects, list, isStuck } = client.picture();
 

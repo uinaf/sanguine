@@ -1,0 +1,19 @@
+Break: A signature that the comment only quotes counts as its own
+Promise: nobody-reviews-alone
+Rule: #29
+Test: tools/test/review.test.ts > a comment with a quoted signature does not count
+Expected: assertion 1, "code": 1, "output": StringContaining "is not the signature",
+Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at 18bf8700b7c374733d020b1ac34e0a8d33219d31: https://github.com/uinaf/sanguine/pull/7#issuecomment-1 ",
+
+diff --git a/tools/review-policy.ts b/tools/review-policy.ts
+--- a/tools/review-policy.ts
++++ b/tools/review-policy.ts
+@@ -35,7 +35,7 @@ export function isGuarded(path: string): boolean {
+ function readModel(text: string): string | undefined {
+   const last = readVisible(text).split("\n").at(-1) ?? "";
+ 
+-  return /^(?:<sub>)?Written by an AI agent \([^(),]+, (?<model>[a-z0-9.-]+)\)(?:<\/sub>)?$/u.exec(
++  return /(?:<sub>)?Written by an AI agent \([^(),]+, (?<model>[a-z0-9.-]+)\)(?:<\/sub>)?$/u.exec(
+     last,
+   )?.groups?.["model"];
+ }

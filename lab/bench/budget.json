@@ -1,8 +1,8 @@
 {
   "workloads": {
     "open": {
-      "start the server": {
-        "why": "The first budget, measured on the first room and tab",
+      "the server starts, and the first person comes back to 200 objects": {
+        "why": "The server starts and people come back in one step, so that this step holds the work of the return",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 84,
@@ -12,19 +12,6 @@
           "database rows written": 1,
           "allocations in the server's core": 1114,
           "allocations in the tabs' cores": 1031
-        }
-      },
-      "the first person comes back to 200 objects": {
-        "why": "The first budget, measured on the first room and tab",
-        "counts": {
-          "messages to the server": 0,
-          "bytes to the server": 0,
-          "messages to the tabs": 0,
-          "bytes to the tabs": 0,
-          "disk syncs": 0,
-          "database rows written": 0,
-          "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 0
         }
       },
       "a new person opens 200 objects": {
@@ -197,8 +184,8 @@
           "allocations in the tabs' cores": 0
         }
       },
-      "start it again": {
-        "why": "The first budget, measured on the first room and tab",
+      "it starts again, and two people come back": {
+        "why": "The server starts and people come back in one step, so that this step holds the work of the return",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 168,
@@ -208,19 +195,6 @@
           "database rows written": 1,
           "allocations in the server's core": 1890,
           "allocations in the tabs' cores": 1028
-        }
-      },
-      "two people come back": {
-        "why": "The first budget, measured on the first room and tab",
-        "counts": {
-          "messages to the server": 0,
-          "bytes to the server": 0,
-          "messages to the tabs": 0,
-          "bytes to the tabs": 0,
-          "disk syncs": 0,
-          "database rows written": 0,
-          "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 0
         }
       },
       "move one object": {
@@ -332,5 +306,10 @@
       }
     }
   },
-  "removed": {}
+  "removed": {
+    "open, start the server": "A start alone costs nothing that we count, because the room loads when the first person joins. The return ran in the rest after the start",
+    "open, the first person comes back to 200 objects": "A start alone costs nothing that we count, because the room loads when the first person joins. The return ran in the rest after the start",
+    "restart, start it again": "A start alone costs nothing that we count, because the room loads when the first person joins. The return ran in the rest after the start",
+    "restart, two people come back": "A start alone costs nothing that we count, because the room loads when the first person joins. The return ran in the rest after the start"
+  }
 }
