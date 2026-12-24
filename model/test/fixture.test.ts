@@ -2,7 +2,7 @@ import { expect, test } from "vite-plus/test";
 
 import { check } from "../src/check.ts";
 import { compare } from "../src/compare.ts";
-import { decide, set, stored, wholeObject } from "../src/fixed.ts";
+import { decide, fixedCases, set, stored, wholeObject } from "../src/fixed.ts";
 import { generate } from "../src/generate.ts";
 import { checkInvariants } from "../src/invariants.ts";
 import { maxSize } from "../src/messages.ts";
@@ -10,7 +10,35 @@ import { openModel } from "../src/model.ts";
 import { mismatches } from "./expected.ts";
 import { openCore } from "./fixture-core.ts";
 import { isWanted, plantedNames } from "./planted.ts";
-import { isWide, range } from "./seeds.ts";
+import { isWide, range, verifySeeds } from "./seeds.ts";
+
+/** Each takes more than a second, so only the wide run plays them. */
+const large: ReadonlySet<string> = new Set([
+  "one client with more settled numbers than a group has edits",
+  "as many items as an input can have",
+  "as many entries as a load can have",
+  "settled numbers of one client on two pages",
+  "settled numbers of a client above floor 1 on two pages",
+  "a view that no core can give in one page",
+  "deleted ids on two pages",
+]);
+
+const cases = Object.keys(fixedCases);
+
+test.for(verifySeeds.slice(-8))("the fixture and the model agree in seed %d", (seed) => {
+  expect(compare(() => openCore(), generate(seed, 60))).toBeNull();
+});
+
+test.for(cases.filter((name) => isWide || !large.has(name)))(
+  "the fixture and the model agree: %s",
+  (name) => {
+    expect(compare(() => openCore(), fixedCases[name] ?? [])).toBeNull();
+  },
+);
+
+test("each large case exists", () => {
+  expect([...large].filter((name) => !cases.includes(name))).toEqual([]);
+});
 
 test("a run that is too short names the cases that never occurred", () => {
   const { coverage, found } = check(() => openCore(), {

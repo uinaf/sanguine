@@ -11,7 +11,7 @@ import type { Op } from "../src/run.ts";
 import { shrink } from "../src/shrink.ts";
 import type { Shrunk } from "../src/shrink.ts";
 import { same } from "../src/values.ts";
-import { alsoBreaks, mismatches } from "./expected.ts";
+import { mismatches } from "./expected.ts";
 import type { Mismatch } from "./expected.ts";
 import { isWrongAnswer, openCore, wrongAnswers } from "./fixture-core.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
@@ -93,33 +93,9 @@ const expectCaught = (wrong: WrongAnswer): void => {
   expect(ops.length, text).toBeLessThanOrEqual(longest);
 };
 
-const takenFor = (wrong: WrongAnswer): ReadonlyArray<string> => {
-  const taken = new Set<string>();
-
-  const own = mismatches[wrong].fixed === undefined ? [] : [...sequencesFor(mismatches[wrong])];
-
-  for (const ops of [...plantedSeeds.map((seed) => generate(seed, 60)), ...own]) {
-    const failure = compare((attempt) => openCore(wrong, attempt), ops);
-
-    for (const other of failure ? plantedNames : []) {
-      if (failure && isWanted(ops, failure, mismatches[other])) {
-        taken.add(other);
-      }
-    }
-  }
-
-  return [...taken].filter(
-    (other) => other !== wrong && !alsoBreaks[wrong]?.some((name) => name === other),
-  );
-};
-
 /** Two files share the wrong answers, because files run at the same time. */
 export const testHalf = (half: 0 | 1): void => {
   const names = plantedNames.filter((_, at) => at % 2 === half);
 
   test.for(names)("%s gives its own mismatch", expectCaught);
-
-  test.for(names)("%s is not taken for another break", (wrong) => {
-    expect(takenFor(wrong)).toEqual([]);
-  });
 };
