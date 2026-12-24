@@ -205,7 +205,7 @@ test("the parts together hold every break exactly once", () => {
   for (const size of [1, 2, 7, 30, 68]) {
     const all = Array.from({ length: size }, (_, index) => index);
 
-    for (const parts of [1, 2, 3, 5]) {
+    for (const parts of [1, 2, 3, 5, 6]) {
       const taken = Array.from({ length: parts }, (_, part) => takePart(all, part, parts));
 
       expect(taken.flat().toSorted((left, right) => left - right)).toEqual(all);

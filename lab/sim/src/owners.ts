@@ -17,8 +17,12 @@ type Attempt = { heard: Answer["tag"] | undefined };
 
 type Open = { readonly batch: Batch; readonly attempts: Array<Attempt>; isTooLarge: boolean };
 
+type Arrival = { readonly tries: number; readonly entries: number };
+
 type Owner = {
   readonly claim: Claim;
+  readonly tries: Array<Open>;
+  readonly arrivals: Map<string, Arrival>;
   open: Open | undefined;
   knows: number;
   surely: number;
@@ -38,7 +42,7 @@ export type Owners = {
   readonly reached: (batch: Batch, before: number, answer: Answer) => void;
   readonly stops: (server: string) => void;
   /** A core stopped while it decided these edits. */
-  readonly coreStops: (digests: ReadonlyArray<Uint8Array>) => void;
+  readonly coreStops: (server: string, digests: ReadonlyArray<Uint8Array>) => void;
   readonly arrived: (mail: Mail) => void;
   readonly left: (mail: Mail) => void;
 };
@@ -66,8 +70,6 @@ export function watchOwners(
   const arrivals = new Map<string, string>();
   const digestsOf = new Map<string, Set<string>>();
   const triesOf = new Map<string, Open>();
-  const tries: Array<Open> = [];
-  const triesBefore = new Map<string, number>();
   const trapped = new Set<string>();
   const floors = new Map<string, number>();
   const refusedBy = new Map<string, Map<string, { digest: string; hasTrapped: boolean }>>();
@@ -99,18 +101,37 @@ export function watchOwners(
     );
   }
 
-  function lieAboutJournal(edit: Edit, reason: string): string | undefined {
-    const mine = triesOf.get(edit.digest);
-    const since = tries.slice(triesBefore.get(edit.digest) ?? 0);
+  const holds = ({ batch }: Open, edit: Edit): boolean =>
+    batch.entries.some((bytes) => {
+      const entry = decodeEntry(bytes);
+
+      return entry.ok && hex(entry.value.digest) === edit.digest;
+    });
+
+  const isFailed = ({ attempts }: Open): boolean =>
+    attempts.every(({ heard }) => heard === "failed");
+
+  function lieAboutJournal(
+    { claim, tries }: Owner,
+    arrival: Arrival,
+    edit: Edit,
+    reason: string,
+  ): string | undefined {
+    const last = triesOf.get(edit.digest);
+
+    if (last !== undefined && last.batch.fence > claim.fence && !isFailed(last)) {
+      return "the batch of a newer server can still be stored";
+    }
+
+    const own = tries.slice(arrival.tries);
+    const mine = own.findLast((open) => holds(open, edit));
 
     const possible =
       mine === undefined
-        ? since.filter(({ batch }) => reason === "unavailable" && isRefusedBeside(edit, batch))
+        ? own.filter(({ batch }) => reason === "unavailable" && isRefusedBeside(edit, batch))
         : [mine];
 
-    const failed = possible.filter(({ attempts }) =>
-      attempts.every(({ heard }) => heard === "failed"),
-    );
+    const failed = possible.filter(isFailed);
 
     if (failed.length === 0) {
       return possible.length === 0 ? "it was in no batch" : "its batch can still be stored";
@@ -127,13 +148,29 @@ export function watchOwners(
       : undefined;
   }
 
-  function lieIn(edit: Edit, reason: string): string | undefined {
+  const isReused = (server: string, { client, number = 0, digest }: Edit): boolean =>
+    [...(digestsOf.get(`${server} ${keyOf(client, number)}`) ?? [])].some(
+      (other) => other !== digest,
+    ) ||
+    entries.some(
+      ({ entry }) =>
+        entry?.clientId === client && entry.editNumber === number && hex(entry.digest) !== digest,
+    );
+
+  function lieIn(server: string, edit: Edit, reason: string): string | undefined {
     if (placeOf(edit) !== undefined && reason !== "numberReused") {
       return `it is entry ${placeOf(edit)}`;
     }
 
+    const owner = owners.get(server);
+    const arrival = owner?.arrivals.get(edit.digest);
+
+    if (owner === undefined || arrival === undefined) {
+      return "it never came to this server";
+    }
+
     const rules = new Set<string>(
-      canvases.slice(edit.arrivedAt).flatMap((each) => {
+      canvases.slice(arrival.entries).flatMap((each) => {
         const decision = decide(each, nameOf(edit.tab), edit.changes);
 
         return decision.ok ? [] : [...decision.reasons];
@@ -146,15 +183,15 @@ export function watchOwners(
 
     switch (reason) {
       case "trapped":
-        return trapped.has(edit.digest) ? undefined : "no core stopped on it alone (R3)";
-      case "numberReused":
-        return (digestsOf.get(keyOf(edit.client, edit.number ?? 0))?.size ?? 0) > 1
+        return trapped.has(`${server} ${edit.digest}`)
           ? undefined
-          : "nobody else used its number";
+          : "no core of this server stopped on it alone (R3)";
+      case "numberReused":
+        return isReused(server, edit) ? undefined : "nobody else used its number";
 
       case "unavailable":
       case "tooLarge":
-        return lieAboutJournal(edit, reason);
+        return lieAboutJournal(owner, arrival, edit, reason);
 
       default:
         return "no story comes near that limit";
@@ -169,17 +206,15 @@ export function watchOwners(
     });
   }
 
-  function refuse({ tab, line }: Mail, edit: Edit, value: number): void {
+  function refuse({ tab, line, server }: Mail, edit: Edit, value: number): void {
     const [reason = String(value)] =
       Object.entries(RefusalReason).find(([, known]) => known === value) ?? [];
 
     saw(`refused ${reason}`);
 
-    const isNew = !edit.refusals.has(value);
-
     edit.refusals.add(value);
 
-    const lie = isNew || placeOf(edit) !== undefined ? lieIn(edit, reason) : undefined;
+    const lie = lieIn(server, edit, reason);
 
     if (lie !== undefined) {
       fail(
@@ -366,7 +401,10 @@ export function watchOwners(
       const read = lastRead.get(server) ?? 0;
 
       refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
-      owners.set(server, { claim, open: undefined, knows: read, surely: read });
+      owners.set(server, {
+        ...{ claim, tries: [], arrivals: new Map() },
+        ...{ open: undefined, knows: read, surely: read },
+      });
     },
     asksToRead: (server, wanted, history, after) => {
       const owner = owners.get(server);
@@ -433,7 +471,7 @@ export function watchOwners(
         );
         batches.add(batch.batchId);
         owner.open = { batch: structuredClone(batch), attempts: [attempt], isTooLarge: false };
-        tries.push(owner.open);
+        owner.tries.push(owner.open);
       }
 
       const now = owner.open;
@@ -512,14 +550,14 @@ export function watchOwners(
     stops: (server) => {
       stopped.add(server);
     },
-    coreStops: (digests) => {
+    coreStops: (server, digests) => {
       const [only, ...others] = digests;
 
       if (only !== undefined && others.length === 0) {
-        trapped.add(hex(only));
+        trapped.add(`${server} ${hex(only)}`);
       }
     },
-    arrived: ({ tab, line, bytes }) => {
+    arrived: ({ line, server, bytes }) => {
       const message = decodeClientMessage(bytes);
 
       if (message.ok && message.value.kind.case === "hello") {
@@ -535,15 +573,14 @@ export function watchOwners(
 
         floors.set(clientId, Math.max(message.value.oldestOpenEdit, floors.get(clientId) ?? 1));
 
-        const key = keyOf(clientId, number);
-        const edit = people.editAt(tab, clientId, number);
+        const key = `${server} ${keyOf(clientId, number)}`;
+        const owner = owners.get(server);
 
         arrivals.set(`${line} ${number}`, hex(digest));
         digestsOf.set(key, (digestsOf.get(key) ?? new Set()).add(hex(digest)));
 
-        if (edit?.digest === hex(digest)) {
-          edit.arrivedAt ??= entries.length;
-          triesBefore.set(edit.digest, triesBefore.get(edit.digest) ?? tries.length);
+        if (owner !== undefined && !owner.arrivals.has(hex(digest))) {
+          owner.arrivals.set(hex(digest), { tries: owner.tries.length, entries: entries.length });
         }
       }
     },

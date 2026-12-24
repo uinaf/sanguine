@@ -139,6 +139,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["load-accepts-any-format", "load-ignores-an-absent-writer"],
       ...["load-ignores-another-writer", "load-ignores-the-deleted-object"],
       ...["load-ignores-the-entry-limit", "load-ignores-the-replaced-value"],
+      ...["a-log-without-its-beginning-opens-empty", "a-refused-log-is-served"],
     ],
     ["not seen", "no input", "the log of a story is never damaged"],
   ),
@@ -155,7 +156,10 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-client-passes-over-a-large-message", "blood-reads-a-large-message"],
       ...["the-largest-bytes-lose-their-last-one", "a-long-log-is-cut"],
       ...["a-late-object-has-another-id", "a-page-has-too-many-saved-edits"],
-      "the-longest-bytes-count-one-less",
+      ...["the-longest-bytes-count-one-less", "a-group-has-1-item-too-many"],
+      ...["an-edit-is-not-counted-as-an-item", "a-long-name-makes-a-group-too-large"],
+      ...["the-room-does-not-count-bytes", "only-the-first-part-of-a-log-is-loaded"],
+      "each-part-of-a-log-starts-at-0",
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
@@ -175,12 +179,80 @@ export const blind: Readonly<Record<string, Blind>> = {
 
   ...all(
     [
-      "a-claim-reaches-other-canvases",
-      "a-commit-moves-other-canvases",
-      "a-read-mixes-two-canvases",
+      ...["a-claim-reaches-other-canvases", "a-commit-moves-other-canvases"],
+      ...["a-read-mixes-two-canvases", "only-the-first-room-is-closed"],
     ],
     ["not seen", "no input", "a story has one canvas"],
   ),
+
+  ...all(
+    ["a-conflict-is-refused", "a-conflict-is-tried-for-ever", "a-lost-answer-ends-as-refused"],
+    ["not seen", "no input", "a room hears this only when a second server lives (#38)"],
+  ),
+  ...all(
+    ["a-client-that-is-1-ahead-comes-in"],
+    ["not seen", "no input", "no page is ahead of a server that has the whole log (#38)"],
+  ),
+  ...all(
+    ["a-broken-connection-stays-open", "a-broken-connection-stops-the-room"],
+    ["not seen", "no input", "no connection fails while it takes a message"],
+  ),
+  ...all(
+    ["the-room-stops-after-ten-timeouts"],
+    ["not seen", "no input", "the journal is silent for six attempts at most"],
+  ),
+  ...all(
+    ["a-group-that-was-too-large-is-refused-whole"],
+    [
+      ...(["not seen", "no input"] as const),
+      "it needs a batch that is too large once and then fails for another reason",
+    ],
+  ),
+  ...all(
+    ["only-the-newest-entry-is-asked"],
+    ["not seen", "no input", "it needs a stored edit that traps after others were stored"],
+  ),
+  ...all(
+    ["a-trapping-digest-owns-the-number"],
+    ["not seen", "no input", "it needs an edit that traps under the number of a stored one"],
+  ),
+
+  ...all(
+    ["a-new-connection-looks-like-its-old-one"],
+    ["not seen", "no check", "the page connects again and gets in a little later"],
+  ),
+  ...all(
+    ["a-room-that-does-not-open-says-nothing", "a-client-that-cannot-join-waits"],
+    ["not seen", "no check", "the page gives up on a silent server by itself, and comes back"],
+  ),
+  ...all(
+    ["a-split-group-loses-its-place"],
+    ["not seen", "no check", "the judge has no rule for the order in which edits wait"],
+  ),
+  ...all(
+    ["edits-of-someone-who-left-are-lost"],
+    ["not seen", "no check", "the page sends the edit again on its next connection"],
+  ),
+  ...all(
+    ["the-room-does-not-wait-to-the-end"],
+    ["not seen", "no check", "the room sends the same batch again, and the journal knows it"],
+  ),
+  ...all(
+    ["the-room-waits-longer-and-longer"],
+    ["not seen", "no check", "the edit is saved later, and still in time"],
+  ),
+  ...all(
+    ["the-room-tries-only-twice"],
+    ["not seen", "no check", "two failed answers already prove that nothing is stored"],
+  ),
+  ...all(
+    ["edits-that-trapped-together-meet-again", "the-last-edit-of-a-trapped-group-is-no-suspect"],
+    ["not seen", "no check", "the room stops more often, and each edit gets its true answer"],
+  ),
+  "a-slow-answer-comes-too-late": [
+    "another promise",
+    "the room ignores an answer that came in time, and welcomes a page to the canvas before it",
+  ],
 
   "a-read-has-no-order": [
     "not seen",

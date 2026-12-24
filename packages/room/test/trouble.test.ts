@@ -2,7 +2,7 @@ import type { Answer } from "@sanguine.build/journal";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, readEntries, set } from "../../core/test/words.ts";
-import { patience } from "../src/commit.ts";
+import { patience } from "../src/budget.ts";
 import {
   becomes,
   eventually,

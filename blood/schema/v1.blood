@@ -2220,9 +2220,16 @@ pub fn ServerMessage.has_unknown_kind(m: ServerMessage) -> bool {
 const EDIT_BYTES: u64 = 1048576
 
 pub fn Edit.encode(message: Edit) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(EDIT_BYTES, "Edit")
+    let space = schema.wire.Space.new()
+    message.encode_into(mut space)?
+    space.to_bytes()
+}
+
+/// Leaves the bytes in `space`, which the next message can use again.
+pub fn Edit.encode_into(message: Edit, mut space: schema.wire.Space) fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.start(mut space, EDIT_BYTES, "Edit")
     write_edit(message, mut w)?
-    w.finish()
+    (move w).finish(mut space)
 }
 
 pub fn Edit.decode(data: [u8]) -> Edit fails { schema.wire.ReadRefused } {
@@ -2234,9 +2241,16 @@ pub fn Edit.decode(data: [u8]) -> Edit fails { schema.wire.ReadRefused } {
 const EDIT_CONTENT_BYTES: u64 = 1048576
 
 pub fn EditContent.encode(message: EditContent) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(EDIT_CONTENT_BYTES, "EditContent")
+    let space = schema.wire.Space.new()
+    message.encode_into(mut space)?
+    space.to_bytes()
+}
+
+/// Leaves the bytes in `space`, which the next message can use again.
+pub fn EditContent.encode_into(message: EditContent, mut space: schema.wire.Space) fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.start(mut space, EDIT_CONTENT_BYTES, "EditContent")
     write_edit_content(message, mut w)?
-    w.finish()
+    (move w).finish(mut space)
 }
 
 pub fn EditContent.decode(data: [u8]) -> EditContent fails { schema.wire.ReadRefused } {
@@ -2248,9 +2262,16 @@ pub fn EditContent.decode(data: [u8]) -> EditContent fails { schema.wire.ReadRef
 const ENTRY_BYTES: u64 = 8388608
 
 pub fn Entry.encode(message: Entry) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(ENTRY_BYTES, "Entry")
+    let space = schema.wire.Space.new()
+    message.encode_into(mut space)?
+    space.to_bytes()
+}
+
+/// Leaves the bytes in `space`, which the next message can use again.
+pub fn Entry.encode_into(message: Entry, mut space: schema.wire.Space) fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.start(mut space, ENTRY_BYTES, "Entry")
     write_entry(message, mut w)?
-    w.finish()
+    (move w).finish(mut space)
 }
 
 pub fn Entry.decode(data: [u8]) -> Entry fails { schema.wire.ReadRefused } {
@@ -2262,9 +2283,16 @@ pub fn Entry.decode(data: [u8]) -> Entry fails { schema.wire.ReadRefused } {
 const CLIENT_MESSAGE_BYTES: u64 = 1052672
 
 pub fn ClientMessage.encode(message: ClientMessage) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(CLIENT_MESSAGE_BYTES, "ClientMessage")
+    let space = schema.wire.Space.new()
+    message.encode_into(mut space)?
+    space.to_bytes()
+}
+
+/// Leaves the bytes in `space`, which the next message can use again.
+pub fn ClientMessage.encode_into(message: ClientMessage, mut space: schema.wire.Space) fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.start(mut space, CLIENT_MESSAGE_BYTES, "ClientMessage")
     write_client_message(message, mut w)?
-    w.finish()
+    (move w).finish(mut space)
 }
 
 pub fn ClientMessage.decode(data: [u8]) -> ClientMessage fails { schema.wire.ReadRefused } {
@@ -2276,9 +2304,16 @@ pub fn ClientMessage.decode(data: [u8]) -> ClientMessage fails { schema.wire.Rea
 const SERVER_MESSAGE_BYTES: u64 = 16777216
 
 pub fn ServerMessage.encode(message: ServerMessage) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(SERVER_MESSAGE_BYTES, "ServerMessage")
+    let space = schema.wire.Space.new()
+    message.encode_into(mut space)?
+    space.to_bytes()
+}
+
+/// Leaves the bytes in `space`, which the next message can use again.
+pub fn ServerMessage.encode_into(message: ServerMessage, mut space: schema.wire.Space) fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.start(mut space, SERVER_MESSAGE_BYTES, "ServerMessage")
     write_server_message(message, mut w)?
-    w.finish()
+    (move w).finish(mut space)
 }
 
 pub fn ServerMessage.decode(data: [u8]) -> ServerMessage fails { schema.wire.ReadRefused } {

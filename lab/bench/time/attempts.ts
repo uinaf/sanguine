@@ -18,6 +18,7 @@ import {
 import { Steps } from "./reading.ts";
 
 const Pair = tuple([Steps, Steps]);
+const Two = tuple([number(), number()]);
 
 /** `ended` is missing while an attempt runs, and for ever when somebody stopped it. */
 export const Attempt = object({
@@ -30,8 +31,19 @@ export const Attempt = object({
   machine: string(),
   started: string(),
   blocks: number(),
-  ended: optional(picklist(["worse", "not worse", "cannot tell", "wrong canvas"])),
+  ended: optional(
+    picklist([
+      "worse",
+      "not worse",
+      "cannot tell",
+      "wrong canvas",
+      "under",
+      "over",
+      "does not count",
+    ]),
+  ),
   readings: record(string(), array(object({ old: Pair, new: Pair }))),
+  codec: optional(record(string(), array(object({ core: Two, share: Two })))),
 });
 
 export type Attempt = InferOutput<typeof Attempt>;
@@ -42,7 +54,7 @@ export type Kept = {
   readonly earlier: ReadonlyArray<string>;
   /** Returns where the readings are, and their SHA-256. */
   readonly end: (
-    result: Pick<Attempt, "ended" | "readings">,
+    result: Pick<Attempt, "ended" | "readings" | "codec">,
   ) => Promise<{ file: string; digest: string }>;
 };
 
@@ -52,7 +64,7 @@ const sha256 = (content: string): string => createHash("sha256").update(content)
 export async function keepAttempt(
   root: string,
   folder: string,
-  attempt: Omit<Attempt, "ended" | "readings">,
+  attempt: Omit<Attempt, "ended" | "readings" | "codec">,
 ): Promise<Kept> {
   const { comparison } = attempt;
 

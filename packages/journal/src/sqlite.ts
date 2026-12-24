@@ -14,11 +14,11 @@ import {
   string,
 } from "valibot";
 
+import { rowBytes } from "./budget.ts";
 import type { Answer, Batch, Claim, Journal, Reading } from "./journal.ts";
 
 const full = 2;
 const tooBig = 18;
-const rowBytes = 1024;
 const journalModes = new Set(["wal", "delete", "truncate", "persist"]);
 
 const Canvas = object({

@@ -1,5 +1,7 @@
 import type { Answer, Batch, Journal } from "@sanguine.build/journal";
 
+import { patience } from "./budget.ts";
+
 export type Clock = {
   /** Ends early when `stopped` does. */
   readonly sleep: (ms: number, stopped: AbortSignal) => Promise<void>;
@@ -12,8 +14,6 @@ export type Outcome =
   | { tag: "stored"; head: number }
   | { tag: "stepped down" }
   | { tag: "not stored"; reason: "unavailable" | "too_large"; tooLarge: boolean };
-
-export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
 
 async function ask(journal: Journal, batch: Batch, clock: Clock): Promise<Answer> {
   const answered = new AbortController();

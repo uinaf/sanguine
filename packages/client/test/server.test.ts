@@ -9,7 +9,7 @@ import {
 import { expect, test } from "vite-plus/test";
 
 import { bytesOf, create, created, entry, fieldSet, set } from "../../core/test/words.ts";
-import { patience } from "../src/client.ts";
+import { patience } from "../src/budget.ts";
 import {
   answer,
   card,

@@ -12,7 +12,10 @@
     "review": "node tools/review.ts",
     "setup": "node tools/setup.ts",
     "teardown": "node tools/teardown.ts",
-    "verify": "vp run ready && vp run --filter \"!sanguine-workspace\" verify"
+    "verify": "vp run ready && vp run --filter \"!sanguine-workspace\" verify",
+    "verify:model": "vp run test-model && vp run @sanguine.build/model#verify",
+    "verify:programs": "vp run ready-without-tests && vp run test-lint && vp run --filter \"!sanguine-workspace\" --filter \"!@sanguine.build/model\" verify",
+    "verify:tests": "vp run test-rest"
   },
   "devDependencies": {
     "@types/node": "catalog:",

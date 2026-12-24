@@ -13,6 +13,7 @@ import {
 
 import { bytesOf, created, entry, newCore, plainFields } from "../../core/test/words.ts";
 import { newClock } from "../../room/test/harness.ts";
+import { patience } from "../src/budget.ts";
 import { type ClosedTabs, openPage } from "../src/page.ts";
 import {
   type Client,
@@ -21,7 +22,6 @@ import {
   type Kept,
   type Listener,
   openClient,
-  patience,
   type Tab,
 } from "../src/client.ts";
 
@@ -54,7 +54,13 @@ export type TestDevice = Device & {
 };
 
 /** What several tabs share: their records, and the locks of the tabs that are open. */
-export type Store = { records: Map<string, Kept>; locks: Set<string>; isFull?: boolean };
+export type Store = {
+  records: Map<string, Kept>;
+  locks: Set<string>;
+  isFull?: boolean;
+  /** Each step of a device begins only when this ends. */
+  before?: (name: string, step: "load" | "keep") => Promise<void>;
+};
 
 export function newDevice(
   kept?: Kept,
@@ -78,7 +84,11 @@ export function newDevice(
     slow: undefined,
     asked: 0,
     events,
-    load: async () => device.kept,
+    load: async () => {
+      await store.before?.(name, "load");
+
+      return device.kept;
+    },
     keep: async (next, closed) => {
       device.asked += 1;
 
@@ -87,6 +97,7 @@ export function newDevice(
       }
 
       await device.slow;
+      await store.before?.(name, "keep");
       records.set(name, next);
 
       if (closed?.kept !== undefined) {

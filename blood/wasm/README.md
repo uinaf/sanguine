@@ -16,7 +16,7 @@ One instance holds one canvas. Call `__wasm_call_ctors()` once, then `sanguine_o
 
 Bytes that are not a `CoreInput` give the fault `unreadable`. They never stop the core.
 
-Read the output once, before the next step. The next step throws an output away that nobody read.
+Read the output once, before the next step. The next step throws an output away that nobody read. A second read of the same output traps, and the canvas is lost.
 
 ## Memory
 
