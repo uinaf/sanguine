@@ -1,0 +1,17 @@
+Break: A view has only the first 1,000 clients
+Promise: no-edit-twice
+Rule: E4, SPEC 8
+Test: packages/core/test/limits.test.ts > the largest records of clients, as many as one page can hold and 1 more
+Expected: assertion 2, 33287
+Got: 1000
+
+--- a/blood/core/view.blood
++++ b/blood/core/view.blood
+@@ -49,6 +49,7 @@ pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: cor
+         let clients_below = base.clients.keys_cloned()
+         let clients_above = top.clients.keys_cloned()
+         clients = merged(move clients_below, clients_above)
++        while clients.len() > 1000 { let _ = try { clients.pop()? } catch { std.NotFound {} => break } }
+     }
+     Reading {
+         copy
