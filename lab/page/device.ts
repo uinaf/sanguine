@@ -17,8 +17,7 @@ import {
   variant,
 } from "valibot";
 
-const reloadMs = 1000;
-const answerMs = 5000;
+import { answerMs, reloadMs } from "../budget.ts";
 
 const Stored = object({
   clientId: string(),

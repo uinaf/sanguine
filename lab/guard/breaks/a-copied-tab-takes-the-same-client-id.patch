@@ -5,9 +5,10 @@ Test: lab/test/browser.test.ts > a copied tab never uses a number again
 Expected: assertion 3, 2
 Got: 1
 
+diff --git a/lab/page/device.ts b/lab/page/device.ts
 --- a/lab/page/device.ts
 +++ b/lab/page/device.ts
-@@ -147,7 +147,7 @@ async function claimName(): Promise<string> {
+@@ -146,7 +146,7 @@ async function claimName(): Promise<string> {
    const [navigation] = performance.getEntriesByType("navigation");
    const isAgain = is(object({ type: literal("reload") }), navigation);
  

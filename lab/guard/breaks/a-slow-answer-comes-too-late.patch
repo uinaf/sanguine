@@ -5,15 +5,14 @@ Test: packages/room/test/trouble.test.ts > the room waits for a journal that nee
 Expected: assertion 2, A1 saved
 Got: welcome ann as A at 0
 
-diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
---- a/packages/room/src/commit.ts
-+++ b/packages/room/src/commit.ts
-@@ -13,7 +13,7 @@ export type Outcome =
-   | { tag: "stepped down" }
-   | { tag: "not stored"; reason: "unavailable" | "too_large"; tooLarge: boolean };
+diff --git a/packages/room/src/budget.ts b/packages/room/src/budget.ts
+--- a/packages/room/src/budget.ts
++++ b/packages/room/src/budget.ts
+@@ -1,6 +1,6 @@
+ import { maxBytes, maxItems } from "@sanguine.build/core";
  
 -export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
 +export const patience = { answerMs: 50, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
  
- async function ask(journal: Journal, batch: Batch, clock: Clock): Promise<Answer> {
-   const answered = new AbortController();
+ export const limits = { proposals: 256, items: maxItems.coreInput, bytes: maxBytes.coreInput };
+ export const maxEntries = 10_000;

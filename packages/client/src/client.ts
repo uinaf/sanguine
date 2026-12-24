@@ -14,9 +14,9 @@ import {
 } from "@sanguine.build/proto/v1";
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 
-const protocol = 1;
+import { patience } from "./budget.ts";
 
-export const patience = { answerMs: 10_000, longestPauseMs: 2000, coreTries: 5 };
+const protocol = 1;
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves

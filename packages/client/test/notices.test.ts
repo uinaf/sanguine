@@ -3,7 +3,7 @@ import { setImmediate } from "node:timers/promises";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
 import { bytesOf, created, entry, newCore, set } from "../../core/test/words.ts";
-import { patience } from "../src/client.ts";
+import { patience } from "../src/budget.ts";
 import {
   answer,
   card,

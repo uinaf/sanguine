@@ -1,0 +1,127 @@
+import { rmSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { cpus, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+
+import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
+import { cacheFolder } from "../../../tools/toolchain.ts";
+import { stopEverything } from "../../guard/run.ts";
+import { keepAttempt } from "./attempts.ts";
+import { type Measured, readRounds } from "./codec-blocks.ts";
+import { doesCount, judgeAll, judgeCodec } from "./codec-judge.ts";
+import { writeCodecReport } from "./codec-report.ts";
+import { usualBlocks } from "./judge.ts";
+import { machineKind } from "./report.ts";
+import {
+  findRevision,
+  makeSide,
+  readPlant,
+  requireCommitted,
+  root,
+  type Side,
+  takeBench,
+} from "./sides.ts";
+
+const usage = `use: node lab/bench/time/codec.ts [REVISION] [--plant PATCH] [--blocks NUMBER]
+  REVISION   HEAD when it is missing
+  --plant    changes the core first, to see that the check finds it
+  --blocks   an even number, ${usualBlocks} or more. More blocks can answer what ${usualBlocks} cannot`;
+
+async function measure(
+  side: Side,
+  named: string,
+  blocks: number,
+): Promise<ReadonlyArray<Measured>> {
+  const said: Array<string> = [];
+
+  for (let index = 0; index < blocks; index += 1) {
+    said.push(await side.run("time/codec-round.ts", named));
+    console.error(`Block ${index + 1} of ${blocks} is done`);
+  }
+
+  return readRounds(said, blocks);
+}
+
+function readBlocks(given: string | undefined): number {
+  const blocks = given === undefined ? usualBlocks : Number(given);
+
+  if (!Number.isSafeInteger(blocks) || blocks < usualBlocks || blocks % 2 !== 0) {
+    throw new CouldNotRun(usage);
+  }
+
+  return blocks;
+}
+
+await runMain(async () => {
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: { plant: { type: "string" }, blocks: { type: "string" } },
+  });
+
+  const [name = "HEAD", ...rest] = positionals;
+  const blocks = readBlocks(values.blocks);
+
+  if (rest.length > 0) {
+    throw new CouldNotRun(usage);
+  }
+
+  await requireCommitted();
+
+  const plant = values.plant === undefined ? undefined : await readPlant(resolve(values.plant));
+  const [revision, bench] = [await findRevision(name), await findRevision("HEAD")];
+  const parent = await mkdtemp(join(tmpdir(), "sanguine-codec-"));
+
+  const stop = () => {
+    stopEverything();
+    rmSync(parent, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    process.exit(exit.couldNotRun);
+  };
+
+  process.once("SIGINT", stop).once("SIGTERM", stop);
+
+  try {
+    const folders = { parent, benchFolder: await takeBench(bench, parent) };
+    const side = await makeSide({ name: "new", revision, plant }, folders);
+    const named = join(parent, "named-core.wasm");
+
+    await side.run("time/named-core.ts", named);
+
+    const start = performance.now();
+
+    const attempt = await keepAttempt(root, join(cacheFolder(root), "codec"), {
+      comparison: {
+        ...{ old: revision, new: revision, bench },
+        ...(plant === undefined ? null : { plant: plant.digest }),
+      },
+      ...{ blocks, machine: machineKind(), started: new Date().toISOString() },
+    });
+
+    console.error(`The core is ready. This is attempt ${attempt.number}`);
+
+    const measured = await measure(side, named, blocks);
+    const codecs = measured.map(judgeCodec);
+    const answer = doesCount(cpus()) ? judgeAll(codecs) : undefined;
+    const ended = answer ?? "does not count";
+
+    const raw = await attempt.end({
+      ended,
+      readings: {},
+      codec: Object.fromEntries(measured.map((one) => [one.edit.name, [...one.blocks]])),
+    });
+
+    console.log(
+      writeCodecReport({
+        ...{ codecs, answer, core: side, bench, attempt, raw },
+        tookMs: performance.now() - start,
+      }),
+    );
+
+    return {
+      ...{ under: exit.ok, over: exit.promiseBroken },
+      ...{ "cannot tell": exit.couldNotRun, "does not count": exit.couldNotRun },
+    }[ended];
+  } finally {
+    await rm(parent, { recursive: true, force: true });
+  }
+});

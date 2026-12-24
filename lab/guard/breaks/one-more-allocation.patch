@@ -2,12 +2,12 @@ Break: The core puts the number of each answer in a list first
 Promise: work-is-counted
 Rule: #27
 Script: lab/bench/main.ts check edit
-Expected: edit, create 50 objects, one by one: allocations in the server's core 2908
-Got: edit, create 50 objects, one by one: allocations in the server's core 2958
+Expected: edit, create 50 objects, one by one: allocations in the server's core 2608
+Got: edit, create 50 objects, one by one: allocations in the server's core 2660
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -41,7 +41,9 @@ priv fn answer_to(asked: schema.v1.Proposal, outcome: core.state.Outcome) -> sch
+@@ -46,7 +46,9 @@ priv fn answer_to(asked: schema.v1.Proposal, outcome: core.state.Outcome) -> sch
          .Refused(reason) => .Refused(schema.v1.Refused { reason })
          .Forgotten => .Forgotten(schema.v1.Forgotten {})
      }
