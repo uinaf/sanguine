@@ -409,8 +409,8 @@ test("it could not run when GitHub still names an older head", async () => {
   });
 });
 
-test("the summary of the job has the reason and a complete example", async () => {
-  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+test("the summary of the job has the reason, and an example that counts as it is", async () => {
+  await commit({ "docs/rules.md": "- R1. One\n" });
 
   comment("Looks good");
   describePull(`Review: ${page}\n${claude}`);
@@ -420,9 +420,13 @@ test("the summary of the job has the reason and a complete example", async () =>
 
   expect(text).toContain("is not the signature of an AI agent");
   expect(text).toContain('"docs/rules.md"');
-  expect(text).toContain(`Reviewed: ${seen}\n  Verdict: ready\n`);
-  expect(text).toContain(gpt);
-  expect(text).toContain(claude);
+
+  const [, ofReviewer = "", ofAuthor = ""] =
+    /its last line:\n\n(.*?)\n\nThe text .*? of its author:\n\n(.*?)\n~~~~/su.exec(text) ?? [];
+
+  comment(ofReviewer);
+  describePull(ofAuthor.replace("NUMBER", "1"));
+  expect(await check()).toMatchObject(keptReview);
   await check("");
   expect(await readFile(summary, "utf8")).toContain("could not run: only a run for a pull request");
 });

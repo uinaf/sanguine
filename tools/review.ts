@@ -218,16 +218,16 @@ function describeNeed(
     "",
     "The comment of the reviewer has these lines, and the signature is its last line:",
     "",
-    `  Reviewed: ${head}`,
-    "  Verdict: ready",
+    `Reviewed: ${head}`,
+    "Verdict: ready",
     "",
-    "  <sub>Written by an AI agent (OpenCode, gpt-6.3-astra-medium)</sub>",
+    "<sub>Written by an AI agent (OpenCode, gpt-6.3-astra-medium)</sub>",
     "",
     "The text of the pull request has a line with the link, and ends with the signature of its author:",
     "",
-    `  Review: ${url}#issuecomment-NUMBER`,
+    `Review: ${url}#issuecomment-NUMBER`,
     "",
-    "  <sub>Written by an AI agent (OpenCode, claude-opus-5-6)</sub>",
+    "<sub>Written by an AI agent (OpenCode, claude-opus-5-6)</sub>",
   ].join("\n");
 }
 
