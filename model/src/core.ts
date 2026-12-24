@@ -178,6 +178,11 @@ export const readPage = (core: Core, copy: CopyName, page: number): PageReply =>
   throw new RuleBroken(`pages.${copy}: the kind for this copy`, "a page", output.case);
 };
 
+export interface ReadWatcher {
+  readonly wentOn: (client: ClientRecord) => void;
+  readonly paged: (page: Page) => void;
+}
+
 /** Joins pages that follow each other, and holds them to what the schema says about View. */
 export class CopyReader {
   readonly #copy: CopyName;
@@ -185,16 +190,19 @@ export class CopyReader {
   readonly #deletedIds: Array<string> = [];
   readonly #clients: Array<ClientRecord> = [];
   readonly #seen = new Set<string>();
-  readonly #wentOn: (client: ClientRecord) => void;
+  readonly #watcher: ReadWatcher | undefined;
   #head: number | null = null;
   #pages = 0;
 
-  constructor(copy: CopyName, wentOn: (client: ClientRecord) => void = () => {}) {
+  constructor(copy: CopyName, watcher?: ReadWatcher) {
     this.#copy = copy;
-    this.#wentOn = wentOn;
+    this.#watcher = watcher;
   }
 
-  add({ head, objects, deletedIds, clients, more }: Page): void {
+  add(page: Page): void {
+    const { head, objects, deletedIds, clients, more } = page;
+    this.#watcher?.paged(page);
+
     if (this.#pages > 0 && head !== this.#head) {
       throw this.#broken("the same head on every page", this.#head, head);
     }
@@ -258,7 +266,7 @@ export class CopyReader {
     }
 
     this.#clients.splice(-1, 1, { ...last, settled: [...last.settled, ...client.settled] });
-    this.#wentOn(client);
+    this.#watcher?.wentOn(client);
   }
 
   #once(list: string, id: string): void {
@@ -299,12 +307,8 @@ export const itemsOf = ({
   ]),
 ];
 
-const readCopy = (
-  core: Core,
-  copy: CopyName,
-  wentOn?: (client: ClientRecord) => void,
-): Omit<Page, "more"> => {
-  const reader = new CopyReader(copy, wentOn);
+const readCopy = (core: Core, copy: CopyName, watcher?: ReadWatcher): Omit<Page, "more"> => {
+  const reader = new CopyReader(copy, watcher);
 
   for (let number = 0; ; number += 1) {
     const reply = readPage(core, copy, number);
@@ -331,9 +335,9 @@ export interface CopyView {
 export const readView = (
   core: Core,
   copy: "confirmed" | "decided",
-  wentOn?: (client: ClientRecord) => void,
+  watcher?: ReadWatcher,
 ): CopyView => {
-  const { head, ...rest } = readCopy(core, copy, wentOn);
+  const { head, ...rest } = readCopy(core, copy, watcher);
 
   return { head: head ?? 0, ...rest };
 };

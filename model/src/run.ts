@@ -41,8 +41,7 @@ export const strangeInputs = [
 
 export type StrangeInput = (typeof strangeInputs)[number];
 
-/** Ways to ask for a page that is not the next one. Each must give the fault readInterrupted. */
-export const badTurns = [
+const shortTurns = [
   "no_start",
   "past_the_end",
   "skipped",
@@ -52,6 +51,12 @@ export const badTurns = [
   "other_started",
 ] as const;
 
+/** Ways to ask for a page that is not the next one. Each must give the fault readInterrupted. */
+export const badTurns = [...shortTurns, "after_a_wrong_page", "page_again"] as const;
+
+/** The generator makes short copies, where the other turns prove nothing. */
+export const generatedTurns = shortTurns;
+
 const mostPages = 100_000;
 
 export type BadTurn = (typeof badTurns)[number];
@@ -59,6 +64,12 @@ export type BadTurn = (typeof badTurns)[number];
 export type DropAnswer = "forget" | "unavailable" | "tooLarge";
 
 export type Op =
+  | InputOp
+  | { readonly tag: "restart"; readonly landed: boolean; readonly chunk: number }
+  | { readonly tag: "read"; readonly copy: CopyName; readonly turn: BadTurn }
+  | { readonly tag: "interrupt"; readonly copy: CopyName; readonly by: InputOp };
+
+export type InputOp =
   | { readonly tag: "decide"; readonly proposals: ReadonlyArray<Proposal> }
   | { readonly tag: "preview"; readonly proposals: ReadonlyArray<Proposal> }
   | { readonly tag: "stored"; readonly headOff: number }
@@ -69,15 +80,24 @@ export type Op =
       readonly damage: Damage;
       readonly afterOff: number;
     }
-  | { readonly tag: "restart"; readonly landed: boolean; readonly chunk: number }
-  | { readonly tag: "strange"; readonly what: StrangeInput }
-  | { readonly tag: "read"; readonly copy: CopyName; readonly turn: BadTurn };
+  | { readonly tag: "strange"; readonly what: StrangeInput };
 
 /** An input on its way to a core. A strange one has bytes that no message describes. */
 export interface Sent {
   readonly bytes: Uint8Array;
   readonly kind: CoreInputKind | null;
   readonly isDamaged: boolean;
+  /** The copy whose reading it interrupts. */
+  readonly during?: CopyName;
+}
+
+/** Told what only the pages of a core show. */
+export interface PageWatcher {
+  /** A client goes on on another page. */
+  readonly wentOn: (client: ClientRecord) => void;
+  /** An input came between two pages. `more` says whether the core had more. */
+  readonly interrupted: (sent: Sent, more: boolean) => void;
+  readonly paged: (page: Page) => void;
 }
 
 export interface Work {
@@ -106,12 +126,11 @@ export class Run<C extends Core> {
   open: ReadonlyArray<Uint8Array> = [];
   forgotten: ReadonlyArray<Uint8Array> = [];
 
-  readonly #wentOn: (client: ClientRecord) => void;
+  readonly #watcher: PageWatcher | undefined;
 
-  /** `wentOn` hears of each client that goes on on another page of the core. */
-  constructor(open: () => C, wentOn: (client: ClientRecord) => void = () => {}) {
+  constructor(open: () => C, watcher?: PageWatcher) {
     this.#open = open;
-    this.#wentOn = wentOn;
+    this.#watcher = watcher;
     this.core = open();
   }
 
@@ -148,6 +167,11 @@ export class Run<C extends Core> {
         return { fresh: false, inputs: [this.#strange(op.what)] };
       case "read":
         return { fresh: false, inputs: [] };
+      case "interrupt": {
+        const { fresh, inputs } = this.plan(op.by);
+
+        return { fresh, inputs: inputs.map((sent) => ({ ...sent, during: op.copy })) };
+      }
     }
   }
 
@@ -160,8 +184,15 @@ export class Run<C extends Core> {
     return this.look(quiet);
   }
 
-  send({ bytes, kind }: Sent): Seen {
+  send(sent: Sent): Seen {
+    const { bytes, kind, during } = sent;
+    const reading = during && this.#read(during, 1);
     const { output, entries } = send(this.core, bytes);
+
+    if (reading) {
+      this.#expectNoPage(reading.copy, 1);
+      this.#watcher?.interrupted(sent, reading.more);
+    }
 
     if (output.fault === null && kind) {
       if (kind.case === "load") {
@@ -197,7 +228,12 @@ export class Run<C extends Core> {
     if (turn === "no_start") {
       this.#interrupt();
     } else {
-      readings.push(this.#read(copy, turn === "past_the_end" ? mostPages : 1));
+      const most = turn === "past_the_end" ? mostPages : turn === "page_again" ? 2 : 1;
+      readings.push(this.#read(copy, most));
+    }
+
+    if (turn === "after_a_wrong_page") {
+      this.#expectNoPage(copy, 2);
     }
 
     if (turn === "started_again" || turn === "other_started") {
@@ -218,6 +254,8 @@ export class Run<C extends Core> {
       interrupted: 1,
       started_again: 2,
       other_started: 1,
+      after_a_wrong_page: 1,
+      page_again: 1,
     }[turn];
 
     const last = readPage(this.core, turn === "other_copy" ? other : copy, next);
@@ -251,6 +289,16 @@ export class Run<C extends Core> {
     return { copy, view: reader.view(), more, pages };
   }
 
+  #expectNoPage(copy: CopyName, page: number): void {
+    const reply = readPage(this.core, copy, page);
+    const got = reply.tag === "fault" ? reply.fault : "a page";
+
+    if (got !== Fault.readInterrupted) {
+      const rule = `pages.${copy}: no page after the reading has ended`;
+      throw new RuleBroken(rule, Fault.readInterrupted, got);
+    }
+  }
+
   #interrupt(): void {
     const { output } = send(this.core, this.#strange("empty").bytes);
     const found = findDifference({ ...quiet, fault: Fault.unreadable }, output);
@@ -264,8 +312,8 @@ export class Run<C extends Core> {
   look(output: Output): Seen {
     return {
       output,
-      decided: readView(this.core, "decided", this.#wentOn),
-      confirmed: readView(this.core, "confirmed", this.#wentOn),
+      decided: readView(this.core, "decided", this.#watcher),
+      confirmed: readView(this.core, "confirmed", this.#watcher),
       shown: readShown(this.core),
     };
   }

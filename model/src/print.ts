@@ -44,6 +44,8 @@ export const printOp = (op: Op): string => {
       return `an input that cannot be read: ${op.what}`;
     case "read":
       return `read a page of the ${op.copy} copy out of turn: ${op.turn}`;
+    case "interrupt":
+      return `between two pages of the ${op.copy} copy, ${printOp(op.by)}`;
   }
 };
 
