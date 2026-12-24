@@ -1,0 +1,301 @@
+import { deflateRawSync, inflateRawSync } from "node:zlib";
+
+import {
+  array,
+  boolean,
+  integer,
+  literal,
+  type InferOutput,
+  maxValue,
+  minValue,
+  number,
+  object,
+  optional,
+  parse,
+  picklist,
+  pipe,
+  variant,
+} from "valibot";
+
+import { CouldNotRun } from "../../../tools/exit.ts";
+
+const whole = pipe(number(), integer(), minValue(0), maxValue(2 ** 32));
+const place = pipe(number(), integer(), minValue(1), maxValue(9));
+
+export const acts = [
+  "create",
+  "move",
+  "delete",
+  "create and delete",
+  "nothing",
+  "set a field twice",
+  "trap",
+] as const;
+
+/** The name of the field that stops the core of a server. */
+export const poison = "poison";
+
+export const cuts = ["clean", "late", "half-open"] as const;
+export const tampers = ["drop", "double", "swap"] as const;
+
+export const moments = [
+  "now",
+  "before the commit",
+  "during the commit",
+  "after the commit",
+  "at the claim",
+  "at the read",
+  "at a new client id",
+  "at a new core",
+] as const;
+
+export const troubles = [
+  "stored, answer lost",
+  "stored, answer late",
+  "stored, answer unknown",
+  "stored, call throws",
+  "not stored, answer lost",
+  "not stored, answer unknown",
+  "not stored, call throws",
+  "lands late",
+  "unavailable",
+  "too large",
+  "group too large",
+  "claim fails",
+  "read fails",
+  "client id fails",
+] as const;
+
+/** Between two steps of the client. Most bugs that the simulator found were here. */
+export const pageMoments = [
+  "during a write",
+  "after a write",
+  "during a write while it starts over",
+  "after a write while it starts over",
+  "at a new core",
+] as const;
+
+/** What a write does to the edits on the device. */
+export const effects = [
+  "adds an edit",
+  "marks an edit",
+  "removes an edit",
+  "changes no edit",
+] as const;
+
+/** What a person does with an edit that ended. `see` is for a saved one, the others are not. */
+export const decisions = ["send", "drop", "see"] as const;
+
+const strikes = ["crash", "cut", "core stops", "device full", "no core"] as const;
+
+/** A full device shows during a write, and a core can only stop when it is asked something. */
+export const strikesAt: Readonly<
+  Record<(typeof pageMoments)[number], readonly [Strike, ...Array<Strike>]>
+> = {
+  "during a write": ["crash", "cut", "device full"],
+  "after a write": ["crash", "cut", "core stops"],
+  "during a write while it starts over": ["crash", "cut", "device full"],
+  "after a write while it starts over": ["crash", "cut", "core stops"],
+  "at a new core": ["crash", "cut", "core stops", "no core"],
+};
+
+type Strike = (typeof strikes)[number];
+
+const Step = variant("do", [
+  object({
+    do: literal("edit"),
+    at: whole,
+    tab: place,
+    act: picklist(acts),
+    card: place,
+    id: whole,
+  }),
+  object({ do: literal("cut"), at: whole, tab: place, how: picklist(cuts) }),
+  object({
+    do: literal("message"),
+    at: whole,
+    tab: place,
+    way: picklist(["up", "down"]),
+    how: picklist(tampers),
+  }),
+  object({ do: literal("slow"), at: whole, tab: place, ms: whole, lasts: whole }),
+  object({
+    do: literal("kill"),
+    at: whole,
+    server: place,
+    when: picklist(moments),
+    down: whole,
+    vanishes: boolean(),
+    gently: optional(boolean(), false),
+  }),
+  object({
+    do: literal("journal"),
+    at: whole,
+    server: place,
+    how: picklist(troubles),
+    times: place,
+  }),
+  object({ do: literal("route"), at: whole, tab: place, server: place }),
+  object({ do: literal("visit"), at: whole, server: place }),
+  object({ do: literal("trap"), at: whole, server: place, how: picklist(["any", "group"]) }),
+  object({
+    do: literal("close"),
+    at: whole,
+    tab: place,
+    lasts: whole,
+    crashes: boolean(),
+    forGood: optional(boolean(), false),
+  }),
+  object({ do: literal("old copy"), at: whole, tab: place, lasts: whole }),
+  object({
+    do: literal("decide"),
+    at: whole,
+    tab: place,
+    how: picklist(decisions),
+    item: whole,
+    id: whole,
+  }),
+  object({ do: literal("silence"), at: whole, tab: place }),
+  object({ do: literal("device"), at: whole, tab: place, ms: whole, lasts: whole }),
+  object({ do: literal("page core"), at: whole, tab: place }),
+  object({
+    do: literal("full"),
+    at: whole,
+    tab: place,
+    times: place,
+    stays: optional(boolean(), false),
+  }),
+  object({
+    do: literal("moment"),
+    at: whole,
+    tab: place,
+    when: picklist(pageMoments),
+    how: picklist(strikes),
+    that: optional(picklist(effects)),
+    skip: whole,
+    lasts: whole,
+  }),
+]);
+
+const Story = object({
+  seed: whole,
+  calm: boolean(),
+  tabs: place,
+  servers: place,
+  last: place,
+  lasts: whole,
+  steps: array(Step),
+});
+
+export type Step = InferOutput<typeof Step>;
+
+export type Story = InferOutput<typeof Story>;
+
+export const toToken = (story: Story): string =>
+  `sim1_${deflateRawSync(JSON.stringify(story), { level: 9 }).toString("base64url")}`;
+
+export function fromToken(token: string): Story {
+  if (!token.startsWith("sim1_")) {
+    throw new CouldNotRun("a token starts with sim1_");
+  }
+
+  try {
+    const text = inflateRawSync(Buffer.from(token.slice(5), "base64url"), {
+      maxOutputLength: 1_000_000,
+    });
+
+    return parse(Story, JSON.parse(text.toString("utf8")));
+  } catch (cause) {
+    throw new CouldNotRun("this token does not hold a story", { cause });
+  }
+}
+
+/** From the thread that runs the stories: the one that starts, or the exit code of the run. */
+export const Message = object({ story: optional(Story), code: optional(number()) });
+
+const names = ["Ann", "Bo", "Cem", "Dee", "Eli", "Fay", "Gus", "Hal", "Ivy"];
+
+export const nameOf = (tab: number): string => names[tab - 1] ?? `tab ${tab}`;
+
+const whenKilled: Record<(typeof moments)[number], string> = {
+  now: "",
+  "before the commit": " as it sends its next batch, which never arrives",
+  "during the commit": " while its next batch is on its way, and the batch still lands",
+  "after the commit": " after its next batch is stored and before it hears that",
+  "at the claim": " during its next claim",
+  "at the read": " while it reads the log",
+  "at a new client id": " while it stores a new client id",
+  "at a new core": " while it opens a core",
+};
+
+const seconds = (ms: number): string => `${ms / 1000} s`;
+
+export function inWords(step: Step): string {
+  switch (step.do) {
+    case "edit":
+      return `${nameOf(step.tab)} makes edit ${step.id}: ${step.act}${step.act === "nothing" ? "" : `, card ${step.card}`}`;
+    case "cut":
+      return {
+        clean: `${nameOf(step.tab)}'s connection is cut, and both sides notice`,
+        late: `${nameOf(step.tab)}'s connection is cut. What was sent still reaches the server later`,
+        "half-open": `${nameOf(step.tab)}'s connection goes dead, and nobody notices`,
+      }[step.how];
+    case "message": {
+      const way = step.way === "up" ? "from" : "to";
+
+      return {
+        drop: `the next message ${way} ${nameOf(step.tab)} is lost`,
+        double: `the next message ${way} ${nameOf(step.tab)} arrives twice`,
+        swap: `the next message ${way} ${nameOf(step.tab)} arrives after the one behind it`,
+      }[step.how];
+    }
+
+    case "slow":
+      return `${nameOf(step.tab)} reads one message in ${seconds(step.ms)}, for ${seconds(step.lasts)}`;
+    case "kill":
+      return `server ${step.server} ${step.gently ? "closes its rooms, and dies later," : "is killed"}${whenKilled[step.when]}. It is back after ${seconds(step.down)}${step.vanishes ? ", and nobody notices the dead connections" : ""}`;
+    case "journal":
+      return `the journal of server ${step.server}, next ${step.times} time(s): ${step.how}`;
+    case "route":
+      return `the next connection of ${nameOf(step.tab)} goes to server ${step.server}`;
+    case "visit":
+      return `a stranger knocks at server ${step.server}, so it opens the canvas`;
+    case "trap":
+      return `the core of server ${step.server} stops on the next ${step.how === "any" ? "group" : "group of two or more edits"}`;
+    case "close":
+      return `${nameOf(step.tab)}'s page ${step.crashes ? "crashes" : "closes"} and opens again after ${seconds(step.lasts)}${step.forGood ? ", in a new tab" : ""}`;
+    case "old copy":
+      return `after ${seconds(step.lasts)}, the device of ${nameOf(step.tab)} is again as it is now`;
+    case "decide":
+      return `${nameOf(step.tab)} ${{ send: `sends an edit that was not saved again, as edit ${step.id}`, drop: "drops an edit that was not saved", see: "sees that an edit is saved" }[step.how]} (number ${step.item + 1} of them)`;
+    case "silence":
+      return `${nameOf(step.tab)}'s connection is cut. On the next one, the server says welcome and nothing more`;
+    case "page core":
+      return `the core in ${nameOf(step.tab)}'s page stops at its next input`;
+    case "device":
+      return `the device of ${nameOf(step.tab)} needs ${seconds(step.ms)} for each write, for ${seconds(step.lasts)}`;
+    case "moment": {
+      const what = {
+        crash: `page crashes, and opens again after ${seconds(step.lasts)}`,
+        cut: "connection closes",
+        "core stops": "core stops",
+        "device full": "device is full",
+        "no core": "page gets no core",
+      }[step.how];
+
+      return `${nameOf(step.tab)}'s ${what}: ${step.when}${step.that === undefined ? "" : ` that ${step.that}`}${step.skip > 0 ? `, after ${step.skip} others` : ""}`;
+    }
+
+    case "full":
+      return step.stays
+        ? `the device of ${nameOf(step.tab)} is full, until the page was live again after the bad day`
+        : `the device of ${nameOf(step.tab)} is full, ${step.times} time(s)`;
+  }
+}
+
+export const tell = ({ tabs, servers, last, lasts, calm, steps }: Story): string =>
+  [
+    `${tabs} tab(s), ${servers} server(s)${calm ? ", every delay is the same" : ""}`,
+    ...steps.map((step) => `  ${(step.at / 1000).toFixed(3)} s  ${inWords(step)}`),
+    `  ${(lasts / 1000).toFixed(3)} s  the bad day is over${servers > 1 ? `, and everyone goes to server ${last}` : ""}`,
+  ].join("\n");

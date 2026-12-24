@@ -203,6 +203,6 @@ These are estimates from 10 rounds on one machine: it said "over" in 99 of 100 d
 
 ## Breaks
 
-[The guard](../guard/README.md) plants deliberate mistakes that the counts must catch. They are under `work-is-counted` in [`promises.ts`](../guard/promises.ts). When you accept a new number that such a break names, take the new values that the guard prints.
+[The guard](../guard/README.md) plants deliberate mistakes that the counts must catch. Their promise is `work-is-counted`. When you accept a new number that such a break names, take the new values that the guard prints.
 
 [`plants`](plants) has three more, a slow core, a slow codec and a room that leaks. Only the timed checks can see them, so no check in CI plants them. A test checks that they still fit the code.

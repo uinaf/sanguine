@@ -1,0 +1,11 @@
+--- a/lab/page/device.ts
++++ b/lab/page/device.ts
+@@ -177,7 +177,7 @@ export async function openDevice(): Promise<{ device: Device; closedTabs: Closed
+         const records = await Promise.all(closed.map((name) => deviceOf(store, name).load()));
+ 
+         return records.some(
+-          (kept) => kept !== undefined && kept.edits.length + kept.unseen.length > 0,
++          (kept) => kept !== undefined && kept.edits.length + kept.unseen.length > 99,
+         );
+       },
+       take: async () => {

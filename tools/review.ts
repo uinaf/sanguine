@@ -22,11 +22,15 @@ import {
 import { thisCheckout } from "./checkout.ts";
 import { CouldNotRun, exit, runMain } from "./exit.ts";
 import {
+  type Break,
   type Entry,
+  findLosses,
+  findUnexplained,
   isAnswer,
   isGuarded,
   type Link,
   type Post,
+  readBreaks,
   readLinks,
   readReview,
 } from "./review-policy.ts";
@@ -52,7 +56,7 @@ const Commits = array(
   }),
 );
 
-const Conflict = object({ code: literal(1), stdout: string() });
+const StoppedWith1 = object({ code: literal(1), stdout: string() });
 
 const Answer = object({
   body: string(),
@@ -148,26 +152,37 @@ async function git(...args: Array<string>): Promise<string> {
   }
 }
 
+async function gitOr1(...args: Array<string>): Promise<string> {
+  try {
+    return await git(...args);
+  } catch (error) {
+    const stopped = safeParse(StoppedWith1, error instanceof Error ? error.cause : undefined);
+
+    if (stopped.success) {
+      return stopped.output.stdout;
+    }
+
+    throw error;
+  }
+}
+
 async function listGuarded(base: string, commit: string): Promise<Array<string>> {
   const changed = await git("diff", "--name-only", "--no-renames", "-z", `${base}...${commit}`);
 
   return changed.split("\0").filter((path) => path !== "" && isGuarded(path));
 }
 
+async function listBreaks(commit: string): Promise<Array<Break>> {
+  const options = ["-G", "-z", "--text", "--no-color", "--no-line-number", "--no-column"];
+  const folders = ["lab/guard/breaks", "lab/guard/controls"];
+
+  return readBreaks(await gitOr1("grep", ...options, "-e", "^Promise: ", commit, "--", ...folders));
+}
+
 async function mergeAgain(commit: string, main: string): Promise<Array<string>> {
   const args = ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", commit, main];
 
-  try {
-    return (await git(...args)).split("\0");
-  } catch (error) {
-    const conflict = safeParse(Conflict, error instanceof Error ? error.cause : undefined);
-
-    if (conflict.success) {
-      return conflict.output.stdout.split("\0");
-    }
-
-    throw error;
-  }
+  return (await gitOr1(...args)).split("\0");
 }
 
 async function listUnreviewed(base: string, commit: string, head: string): Promise<Array<string>> {
@@ -330,6 +345,16 @@ function describeNeed(paths: Array<string>, problem: string, url: string, head: 
   ].join("\n");
 }
 
+function describeUnexplained(losses: Array<string>): string {
+  return [
+    "This pull request takes away what the guard proved. Its text needs these lines, each with a reason, before any HTML or code block:",
+    "",
+    ...losses.map((loss) => `${loss}, because ...`),
+    "",
+    "A renamed break counts as removed. A moved one now belongs to another promise.",
+  ].join("\n");
+}
+
 async function review(): Promise<number> {
   const wanted = process.argv[2] ?? "";
 
@@ -369,6 +394,18 @@ async function review(): Promise<number> {
     console.log("No guarded file changed, so this needs no review from another model family");
 
     return exit.ok;
+  }
+
+  const main = (await git("merge-base", base, head)).trim();
+  const losses = findLosses(await listBreaks(main), await listBreaks(head));
+  const unexplained = findUnexplained(losses, pull.body);
+
+  if (unexplained.length > 0) {
+    return fail(describeUnexplained(unexplained));
+  }
+
+  for (const loss of losses) {
+    console.log(`Explained in the text: ${loss}`);
   }
 
   const links = readLinks(pull.body, repository, pull.number);
