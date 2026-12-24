@@ -1,14 +1,15 @@
-import { relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { availableParallelism } from "node:os";
+import { relative } from "node:path";
 import { parseArgs } from "node:util";
 
-import { custom, function_, is, object, safeParse } from "valibot";
-
-import { check, CheckerBroken } from "./check.ts";
-import type { Found, Result, Source } from "./check.ts";
-import type { Core } from "./core.ts";
+import { CheckerBroken, nameOf } from "./check.ts";
+import type { Found, Source } from "./check.ts";
+import { checkParallel } from "./check-parallel.ts";
+import type { ParallelResult } from "./check-parallel.ts";
 import { notReachable } from "./coverage.ts";
 import { fixedCases } from "./fixed.ts";
+import { wideCases } from "./fixed-wide.ts";
+import { loadCore } from "./load.ts";
 import { printFailure, printOps } from "./print.ts";
 
 const usage = `node model/src/main.ts --core <file> [options]
@@ -18,14 +19,13 @@ const usage = `node model/src/main.ts --core <file> [options]
   --seed <n>         first seed, 1 when not given
   --sequences <n>    generated sequences, one seed each, 300 when not given
   --steps <n>        steps in each sequence, 60 when not given
+  --jobs <n>         sequences at the same time, one for each processor when not given
+  --wide             also run the cases that take minutes, as the daily run does
   --partial          do not fail when a case never occurred
 
 It exits with 0 for good, 1 for a difference or a case that never occurred,
-and 2 when it could not run. A core that never ends needs a time limit from outside.`;
-
-const CoreModule = object({
-  openCore: custom<(wrong?: string, attempt?: object) => Core>((value) => is(function_(), value)),
-});
+and 2 when it could not run. A difference counts more than a thread that broke
+beside it, because it stands on its own. A core that never ends needs a time limit from outside.`;
 
 const wholeNumber = (text: string, name: string): number => {
   const number = Number(text);
@@ -45,6 +45,8 @@ const readOptions = () => {
       seed: { type: "string", default: "1" },
       sequences: { type: "string", default: "300" },
       steps: { type: "string", default: "60" },
+      jobs: { type: "string", default: String(availableParallelism()) },
+      wide: { type: "boolean", default: false },
       partial: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
@@ -52,11 +54,13 @@ const readOptions = () => {
 
   return {
     ...values,
+    jobs: Math.max(1, wholeNumber(values.jobs, "jobs")),
     plan: {
       seed: wholeNumber(values.seed, "seed"),
       sequences: wholeNumber(values.sequences, "sequences"),
       steps: wholeNumber(values.steps, "steps"),
       fixed: true,
+      wide: values.wide,
     },
   };
 };
@@ -66,9 +70,6 @@ type Options = ReturnType<typeof readOptions>;
 const quoted = (text: string): string =>
   /^[\w./:-]+$/.test(text) ? text : `'${text.replaceAll("'", String.raw`'\''`)}'`;
 
-const nameOf = (source: Source): string =>
-  source.tag === "seed" ? `Seed ${source.seed}` : `Fixed case: ${source.name}`;
-
 const replayOf = (source: Source, { core, wrong, plan }: Options & { core: string }): string =>
   [
     `Replay: node ${quoted(relative(process.cwd(), import.meta.filename))}`,
@@ -76,7 +77,7 @@ const replayOf = (source: Source, { core, wrong, plan }: Options & { core: strin
     ...(wrong === undefined ? [] : [`--wrong ${quoted(wrong)}`]),
     ...(source.tag === "seed"
       ? [`--seed ${source.seed} --sequences 1 --steps ${plan.steps}`]
-      : ["--sequences 0"]),
+      : [source.tag === "wide" ? "--sequences 0 --wide" : "--sequences 0"]),
     "--partial",
   ].join(" ");
 
@@ -118,7 +119,7 @@ const print = (text: string): void => {
 
 const main = async (): Promise<number> => {
   const options = readOptions();
-  const { core, wrong, plan, partial, help } = options;
+  const { core, wrong, plan, jobs, partial, help } = options;
 
   if (help || core === undefined) {
     print(usage);
@@ -126,17 +127,13 @@ const main = async (): Promise<number> => {
     return help ? 0 : 2;
   }
 
-  const module = safeParse(CoreModule, await import(pathToFileURL(resolve(core)).href));
-
-  if (!module.success) {
-    throw new Error(`${core} does not export openCore`);
-  }
+  await loadCore(core, wrong);
 
   const start = performance.now();
-  let result: Result;
+  let result: ParallelResult;
 
   try {
-    result = check((attempt) => module.output.openCore(wrong, attempt), plan);
+    result = await checkParallel(core, wrong, plan, jobs);
   } catch (error) {
     if (error instanceof Error && CheckerBroken.is(error)) {
       print(`The comparison itself broke at ${nameOf(error.source)}.`);
@@ -146,11 +143,12 @@ const main = async (): Promise<number> => {
     throw error;
   }
 
-  const { coverage, passed, found } = result;
+  const { coverage, passed, found, troubles } = result;
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
 
   if (found) {
     print(printFound(found, replayOf(found.source, { ...options, core })));
+    print(troubles.map((trouble) => `\nThe run is not complete: ${trouble}`).join(""));
 
     return 1;
   }
@@ -162,7 +160,7 @@ const main = async (): Promise<number> => {
 
   const { inputs, edits, changes } = coverage;
   const from = plan.sequences === 0 ? "" : `, from seed ${plan.seed}`;
-  const allFixed = Object.keys(fixedCases).length;
+  const allFixed = Object.keys({ ...fixedCases, ...(plan.wide && wideCases) }).length;
   print(`\n${passed.seeds} of ${plan.sequences} sequences passed${from}.`);
   print(`${passed.fixed} of ${allFixed} fixed cases passed.`);
   print(`${inputs} inputs, ${edits} edits, ${changes} changes in ${seconds} s. No difference.`);

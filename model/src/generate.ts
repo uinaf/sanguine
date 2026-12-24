@@ -1,4 +1,4 @@
-import { damages, strangeField, unknownValue } from "./damage.ts";
+import { generatedDamages, strangeField, unknownValue } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { objectSize, valueSize, viewObjects } from "./document.ts";
 import type { Document } from "./document.ts";
@@ -7,7 +7,7 @@ import type { CanvasObject, Change, Create, Edit, Field, Proposal, Value } from 
 import { clientOf, openModel } from "./model.ts";
 import type { Model } from "./model.ts";
 import { Random } from "./random.ts";
-import { badTurns, Run, strangeInputs } from "./run.ts";
+import { generatedTurns, Run, strangeInputs } from "./run.ts";
 import type { Op } from "./run.ts";
 import { byBytes, nothing, same, textSize, valueOf } from "./values.ts";
 
@@ -148,7 +148,7 @@ class World {
     const random = this.#random;
     const copy = random.pick(["confirmed", "decided", "shown"] as const);
 
-    return { tag: "read", copy, turn: random.pick(badTurns) };
+    return { tag: "read", copy, turn: random.pick(generatedTurns) };
   }
 
   #chooseOp(): Op {
@@ -185,7 +185,7 @@ class World {
       }
 
       case "load": {
-        const damage = random.chance(50) ? "none" : random.pick(damages);
+        const damage = random.chance(50) ? "none" : random.pick(generatedDamages);
         const some = random.chance(12) ? [] : this.#proposals(random.between(1, 3));
         const proposals = [...some, ...this.#editToDamage(damage)];
         const afterOff = random.chance(88) ? 0 : random.pick([-1, 1]);

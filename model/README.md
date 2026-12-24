@@ -10,7 +10,7 @@ node model/src/main.ts --core model/src/blood.ts --seed 5000001 --sequences 3000
 
 `pnpm verify` runs every fixed case and [34 sequences](./src/verify-range.ts) against [the Blood core](./src/blood.ts). It fails when a listed case does not occur in them. [`every-field.ts`](./test/every-field.ts) proves with the Blood core that they notice each part of each field that a core can overlook. After a change of the generator, choose a new range and new [seeds for the planted breaks](./test/seeds.ts).
 
-The wide run takes 4,000 new sequences each day and gives the tests their full search. [A workflow](../.github/workflows/daily.yml) runs its two parts once a day. Run it yourself after each change of the core:
+The wide run takes 4,000 new sequences each day and gives the tests their full search. It also compares [the cases that take minutes](./src/fixed-wide.ts), in which a core that counts too little gives an answer above 4 MiB. `--wide` adds them to any run. They are not made shorter when they fail. [A workflow](../.github/workflows/daily.yml) runs its two parts once a day. Run it yourself after each change of the core:
 
 ```sh
 pnpm exec vp run @sanguine.build/model#wide
@@ -20,7 +20,7 @@ pnpm exec vp run @sanguine.build/model#wide
 
 The last lines say how many sequences and fixed cases passed. Name the commit of this folder and the commit of the core when you report a run.
 
-A core that never ends an input also never ends the run. Give the run a time limit from outside.
+A core that never opens or never ends an input also never ends the run. Give the run a time limit from outside.
 
 The tests of this folder use another core, the fixture in [`test/fixture-core.ts`](./test/fixture-core.ts). It can give wrong answers on purpose, and each one must be caught.
 

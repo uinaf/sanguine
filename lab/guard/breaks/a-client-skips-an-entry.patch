@@ -1,0 +1,19 @@
+Break: The client drops entries that do not follow its own, and goes on
+Promise: same-canvas
+Rule: E9
+Script: lab/sim/main.ts --promise same-canvas --replay sim1_dc1RC4JAEATg_zLP-3CeqLB_JXrYvKUETbm9khD_e1gpFPY2MHwzE0w1gH1VEmppO3CKNyUkORk4J5jGu0YDZ4RWLG1hqZ3LCJZ0MPBhQujB6NRMzgqCJLB3zr3WwJ4wygOM0I9XEC79CIaNMmCmD9bQpFX6TeaEJoBLgtQJjDqqpOWhlhjAxS4vN569eVb88X7P5-7XVysP2urX_XF-Ag
+Expected: each page shows what the log gives
+Got: canvases differ: Bo sees: card card 5 { mark: edit 6 by Cem, place: edit 6 by Cem } The log gives: card card 2 { mark: edit 15 by Ann, place: edit 15 by Ann }
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -442,7 +442,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+     const copy = next ?? shown;
+ 
+     if (after !== copy.position) {
+-      throw new Broken(`the next entries follow ${after}, and this tab has ${copy.position}`);
++      return;
+     }
+ 
+     if (copy.core === undefined) {

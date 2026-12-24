@@ -4,6 +4,7 @@ import { Coverage } from "./coverage.ts";
 import { exactSignatureOf } from "./failure.ts";
 import type { Failure } from "./failure.ts";
 import { fixedCases } from "./fixed.ts";
+import { wideCases } from "./fixed-wide.ts";
 import { generate } from "./generate.ts";
 import { lastSeed } from "./random.ts";
 import { checkInvariants } from "./invariants.ts";
@@ -17,11 +18,16 @@ export interface Plan {
   readonly steps: number;
   /** Also runs the fixed cases, which are large. */
   readonly fixed: boolean;
+  /** Also runs the cases that take minutes. It only compares them, and does not make them shorter. */
+  readonly wide?: boolean;
 }
 
 export type Source =
   | { readonly tag: "seed"; readonly seed: number }
-  | { readonly tag: "fixed"; readonly name: string };
+  | { readonly tag: "fixed" | "wide"; readonly name: string };
+
+export const nameOf = (source: Source): string =>
+  source.tag === "seed" ? `Seed ${source.seed}` : `Fixed case: ${source.name}`;
 
 /** The shortest sequence that still gives the first failure, with the same values. */
 export interface Found extends Shrunk {
@@ -54,9 +60,7 @@ export interface Result {
   readonly found: Found | null;
 }
 
-export const check = (open: OpenCore, { seed, sequences, steps, fixed }: Plan): Result => {
-  const coverage = new Coverage();
-
+export const sourcesOf = ({ seed, sequences, fixed, wide }: Plan): ReadonlyArray<Source> => {
   if (sequences === 0 && !fixed) {
     throw new Error("a plan needs at least one sequence");
   }
@@ -65,44 +69,85 @@ export const check = (open: OpenCore, { seed, sequences, steps, fixed }: Plan): 
     throw new Error(`the last seed is ${lastSeed}, because a higher one repeats another`);
   }
 
+  return [
+    ...Array.from({ length: sequences }, (_, at): Source => ({ tag: "seed", seed: seed + at })),
+    ...Object.keys(fixed ? fixedCases : {}).map((name): Source => ({ tag: "fixed", name })),
+    ...Object.keys(wide ? wideCases : {}).map((name): Source => ({ tag: "wide", name })),
+  ];
+};
+
+export const check = (open: OpenCore, plan: Plan): Result =>
+  checkSources(open, sourcesOf(plan), plan.steps);
+
+export const checkSources = (
+  open: OpenCore,
+  sources: ReadonlyArray<Source>,
+  steps: number,
+): Result => {
+  const coverage = new Coverage();
   const passed = { seeds: 0, fixed: 0 };
 
-  const run = (source: Source, makeOps: () => ReadonlyArray<Op>): Found | null => {
+  for (const source of sources) {
     coverage.startSequence();
-
-    try {
-      const ops = makeOps();
-
-      return (
-        find("model", source, ops, (some) => compare(open, some), compare(open, ops, coverage)) ??
-        find("invariants", source, ops, (some) => checkInvariants(open, some))
-      );
-    } catch (error) {
-      throw new CheckerBroken(source, error);
-    }
-  };
-
-  for (let at = 0; at < sequences; at += 1) {
-    const found = run({ tag: "seed", seed: seed + at }, () => generate(seed + at, steps));
+    const found = checkOne(open, source, steps, coverage);
 
     if (found) {
       return { coverage, passed, found };
     }
 
-    passed.seeds += 1;
-  }
-
-  for (const [name, ops] of Object.entries(fixed ? fixedCases : {})) {
-    const found = run({ tag: "fixed", name }, () => ops);
-
-    if (found) {
-      return { coverage, passed, found };
-    }
-
-    passed.fixed += 1;
+    passed[source.tag === "seed" ? "seeds" : "fixed"] += 1;
   }
 
   return { coverage, passed, found: null };
+};
+
+const opsOf = (source: Source, steps: number): ReadonlyArray<Op> => {
+  if (source.tag === "seed") {
+    return generate(source.seed, steps);
+  }
+
+  const ops = (source.tag === "wide" ? wideCases : fixedCases)[source.name];
+
+  if (!ops) {
+    throw new Error(`no fixed case has the name ${source.name}`);
+  }
+
+  return ops;
+};
+
+const checkOne = (
+  open: OpenCore,
+  source: Source,
+  steps: number,
+  coverage: Coverage,
+): Found | null => {
+  try {
+    const ops = opsOf(source, steps);
+
+    if (source.tag === "wide") {
+      const first = compare(open, ops, coverage);
+      const upTo = first && ops.slice(0, first.step + 1);
+
+      return (
+        upTo && {
+          by: "model",
+          source,
+          first,
+          ops: upTo,
+          failure: first,
+          trouble: null,
+          shorter: null,
+        }
+      );
+    }
+
+    return (
+      find("model", source, ops, (some) => compare(open, some), compare(open, ops, coverage)) ??
+      find("invariants", source, ops, (some) => checkInvariants(open, some))
+    );
+  } catch (error) {
+    throw new CheckerBroken(source, error);
+  }
 };
 
 const find = (

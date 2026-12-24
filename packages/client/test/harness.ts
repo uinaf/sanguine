@@ -122,6 +122,7 @@ async function newShown<S extends Shown>(
   open: (tab: Tab, onChange: () => void) => Promise<S>,
   device: TestDevice,
   openCore: Tab["openCore"],
+  random = () => 0.5,
 ) {
   const clock = newClock();
   const lines: Array<Line> = [];
@@ -182,7 +183,7 @@ async function newShown<S extends Shown>(
     ...{ openCore, device, clock, connect },
     digest: async (content) =>
       new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
-    random: () => 0.5,
+    random,
     report: ({ message, cause }) => {
       problems.push(`${message}: ${Error.isError(cause) ? cause.message : ""}`);
     },
@@ -220,8 +221,11 @@ async function newShown<S extends Shown>(
   };
 }
 
-export const newTab = (device = newDevice(), openCore: Tab["openCore"] = newCore) =>
-  newShown(openClient, device, openCore);
+export const newTab = (
+  device = newDevice(),
+  openCore: Tab["openCore"] = newCore,
+  random?: Tab["random"],
+) => newShown(openClient, device, openCore, random);
 
 export const newPage = (
   store: Store,
