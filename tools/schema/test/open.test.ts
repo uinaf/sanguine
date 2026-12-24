@@ -142,6 +142,36 @@ test("a message that unpacks to 16 GiB is refused before it fills the memory", a
   assert.ok(grown < 100, `${grown} MiB`);
 });
 
+test("the schema names the most memory that one message can hold", async () => {
+  const source = await readFile(join(root, "proto/v1/sanguine.proto"), "utf8");
+  const most = (7 * LIMIT) / 2 ** 20 + 1;
+  assert.ok(source.includes(`less than ${most} MiB of data: seven times the largest size`));
+});
+
+const withoutStreams = async (work: () => Promise<void>): Promise<void> => {
+  const kept = globalThis.DecompressionStream;
+
+  try {
+    Reflect.deleteProperty(globalThis, "DecompressionStream");
+    await work();
+  } finally {
+    globalThis.DecompressionStream = kept;
+  }
+};
+
+test("without DecompressionStream only a compressed message fails, and says why", async () => {
+  await withoutStreams(async () => {
+    assert.equal(say(await openServerMessage(plain)), "reconnect");
+
+    await assert.rejects(openServerMessage(packed(plain)), {
+      name: "ReferenceError",
+      message: "DecompressionStream is not defined",
+    });
+  });
+
+  assert.equal(say(await openServerMessage(packed(plain))), "reconnect");
+});
+
 const serverMessage = messageOf(schema, "ServerMessage");
 
 const randomMessage = (random: Random): Uint8Array => {
