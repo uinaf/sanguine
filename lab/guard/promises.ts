@@ -359,6 +359,8 @@ export const controls = [
   "it-needs-another-test",
   "it-throws",
   "it-throws-an-assertion",
+  "it-uses-assert-after-expect",
+  "it-waits-together",
   "nothing-catches-it",
   "nothing-is-left-behind",
   "other-values",
