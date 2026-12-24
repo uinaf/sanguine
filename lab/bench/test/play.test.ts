@@ -166,3 +166,17 @@ test("a step in which nobody was away has no numbers", { timeout: 60_000 }, asyn
     },
   });
 });
+
+test("a quiet step without any time has no numbers", { timeout: 60_000 }, async () => {
+  const steps = [{ name: "wait", passesMs: 0, isQuiet: true, run: async () => {} }];
+
+  expect(
+    await countAll([
+      pack(define({ name: "quiet", start: { objects: 1, tabs: 2 }, prepare: oneCard, steps })),
+    ]),
+  ).toEqual({
+    tag: "wrong",
+    where: "quiet, wait",
+    difference: { expected: "a quiet step names the time that passes in it", got: "0 ms" },
+  });
+});
