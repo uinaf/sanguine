@@ -2,7 +2,8 @@ Break: An edit shows as ended while the picture still has it
 Promise: a-guess-stays-a-guess
 Rule: E5
 Test: packages/client/test/client.test.ts > an edit and its picture end together without a core, by a refusal
-Message: x
+Expected: (to fill)
+Got: (to fill in)
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts

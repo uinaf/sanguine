@@ -2,7 +2,8 @@ Break: A group that is too large is refused, and not split
 Promise: every-edit-ends
 Rule: rules 1
 Test: packages/room/test/room.test.ts > a group that is too large is decided again, one edit at a time
-Message: x
+Expected: (to fill)
+Got: (to fill in)
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

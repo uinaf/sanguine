@@ -2,7 +2,8 @@ Break: A log with a missing entry opens when it has as many rows as the head
 Promise: bad-log-is-refused
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > a read says when the log starts later, has a gap or has another history
-Message: x
+Expected: (to fill)
+Got: (to fill in)
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
