@@ -1,4 +1,4 @@
-import type { Change, Value } from "@sanguine.build/proto/v1";
+import { type Change, RefusalReason, type Value } from "@sanguine.build/proto/v1";
 
 import type { Tab } from "./tabs.ts";
 import type { World } from "./world.ts";
@@ -121,6 +121,16 @@ async function openRoom(world: World, objects: number): Promise<Room> {
   return { random, ann, bob: await world.openTab() };
 }
 
+const missing = 99_999;
+
+async function refuse(world: World, tab: Tab, random: Random, edits: number): Promise<void> {
+  for (const index of count(edits)) {
+    await (index % 2 === 0
+      ? world.refuse(tab, [create(random, index)], RefusalReason.objectExists)
+      : world.refuse(tab, move(random, missing), RefusalReason.objectMissing));
+  }
+}
+
 export const define = <State>(workload: Workload<State>): Workload<State> => workload;
 
 const open = define({
@@ -193,6 +203,44 @@ const edit = define({
           count(40).map((index) => set(50 + index, "x", whole(random(20_000 * unit)))),
         );
       },
+    },
+  ],
+});
+
+type Crowd = { random: Random; ann: Tab; tabs: ReadonlyArray<Tab> };
+
+function moveTogether(
+  world: World,
+  { random, ann, tabs }: Crowd,
+  { perTab }: { perTab: number },
+): Promise<void> {
+  const next = count(perTab).flatMap((round) =>
+    tabs.map((tab, seat) => ({ tab, changes: move(random, 1 + round * tabs.length + seat) })),
+  );
+
+  return world.together([{ tab: ann, changes: move(random, 0) }, ...next]);
+}
+
+const batch = define({
+  name: "batch",
+  start: { objects: 400, tabs: 4 },
+  prepare: async (world): Promise<Crowd> => {
+    const { random, ann, bob } = await openRoom(world, 400);
+
+    return { random, ann, tabs: [ann, bob, await world.openTab(), await world.openTab()] };
+  },
+  steps: [
+    {
+      name: "move 1 object, and 8 in the batch after it",
+      run: (world, crowd) => moveTogether(world, crowd, { perTab: 2 }),
+    },
+    {
+      name: "move 1 object, and 64 in the batch after it",
+      run: (world, crowd) => moveTogether(world, crowd, { perTab: 16 }),
+    },
+    {
+      name: "refuse 10 edits on 400 objects",
+      run: (world, { ann, random }) => refuse(world, ann, random, 10),
     },
   ],
 });
@@ -274,6 +322,10 @@ const largest = define({
         await world.comeBack();
       },
     },
+    {
+      name: "refuse 10 edits on 10,000 objects",
+      run: (world, { ann, random }) => refuse(world, ann, random, 10),
+    },
   ],
 });
 
@@ -305,4 +357,11 @@ export const pack = <State>({ name, start, prepare, steps }: Workload<State>): A
   },
 });
 
-export const workloads = [pack(open), pack(edit), pack(idle), pack(restart), pack(largest)];
+export const workloads = [
+  pack(open),
+  pack(edit),
+  pack(batch),
+  pack(idle),
+  pack(restart),
+  pack(largest),
+];
