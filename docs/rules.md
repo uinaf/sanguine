@@ -4,18 +4,18 @@ These rules are binding for the core, the server and the clients. Code, tests an
 
 Every rule needs a test that has failed with the rule removed. Changing a rule needs a model run that passes and a second reviewer.
 
-Not every rule is built yet, and not every built rule has such a test yet. Each needs one before the first release. `pnpm guard --list` ends with the rules that no deliberate break tests yet. [The list of promises](../lab/guard/promises.ts) names the breaks that are planned, each with its issue.
+Each rule needs that test before the first release. `pnpm guard --list` lists the rules without a deliberate break. [Planned breaks](../lab/guard/promises.ts) link each to its issue.
 
 ## Words
 
 | Word | Meaning |
 |---|---|
 | Canvas | One shared document. It has its own log |
-| Core | The code that decides edits, on the server and in each client. It knows no clock, network or disk. It is written in [Blood](https://github.com/anomalyco/blood), a language that compiles to WebAssembly |
+| Core | The code that decides edits on the server and previews them in each client. It knows no clock, network or disk. It is written in [Blood](https://github.com/anomalyco/blood), a language that compiles to WebAssembly |
 | Client | One open editor with its own client id, such as a tab (E1) |
 | Room | One canvas in the memory of its server, with the two copies of R1 |
 | Claim | What makes one server the **owner** of a canvas, for a limited time (O2). A newer claim takes it over |
-| Fence | The number of a claim. Each new claim gets a higher one, so the journal can refuse an older owner |
+| Fence | A claim number that increases within one canvas history. After a restore the number can repeat, so the journal checks the history id too |
 | Edit | What a client asks to change |
 | Entry | What the log keeps: the result of a saved edit, or something else that must last, such as a stop (S1) |
 | Group | Edits that the core decides together |
@@ -24,7 +24,7 @@ Not every rule is built yet, and not every built rule has such a test yet. Each 
 | History id | Names one version of the whole log. Restoring a backup creates a new one (E11) |
 | Journal | The code that stores and reads the log in a database, with the calls of section 1 |
 | Trap | The core stops in the middle of an input. That core is lost (R3) |
-| Hold | The short right of a person to an object, or to lines of text, that they are changing. No agent changes them meanwhile |
+| Hold | Temporarily blocks agent edits to an object, its parents and its children. In text it covers only the lines being typed in (H7) |
 | Run | One piece of work of an agent. It can be stopped (S8) and undone (section 7) |
 | Pass | The signed permission to use a canvas, with an end time (S6) |
 | "In the test", "in the model" | Our experiments before this repository, with small test cores, models and real databases. They are not public, so nobody can check their numbers here |
