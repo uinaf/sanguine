@@ -1,4 +1,6 @@
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,9 +15,12 @@ import {
   RefusalReason,
   type Value,
 } from "@sanguine.build/proto/v1";
+import { instance, number, object, parse, tuple } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
+import { WebSocket, WebSocketServer } from "ws";
 
 import { openWitness } from "../src/facts.ts";
+import { openWire } from "../src/wire.ts";
 
 const clientId = "ann";
 const digest = new Uint8Array(32).fill(1);
@@ -220,4 +225,44 @@ test("a second try waits for its own answer, also when the first one is in the f
   expect(factsOf(steps, [good])).toEqual({ ...calm, waiting: 1 });
   expect(factsOf([...steps, ["arrived", refusal, 1]], [good])).toEqual(calm);
   expect(factsOf([["left", edit]], [good])).toEqual({ ...calm, waiting: 1, waitingInFile: 1 });
+});
+
+const Address = object({ port: number() });
+
+test("normal lets an answer through that was already on its way", { timeout: 30_000 }, async () => {
+  const lab = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+
+  await once(lab, "listening");
+
+  const wire = openWire(parse(Address, lab.address()).port, openWitness("").listen);
+  const door = createServer().on("upgrade", wire.connect).listen(0, "127.0.0.1");
+
+  await once(door, "listening");
+
+  const joined = once(lab, "connection");
+  const { port } = parse(Address, door.address());
+  const browser = new WebSocket(`ws://127.0.0.1:${port}`);
+
+  onTestFinished(() => {
+    browser.terminate();
+    lab.close();
+    door.close();
+  });
+  await once(browser, "open");
+
+  const [server] = parse(tuple([instance(WebSocket)]), await joined);
+  const left = once(server, "message");
+
+  wire.loseNext("answer");
+  browser.send(edit);
+  await left;
+  wire.calmDown();
+
+  const heard = once(browser, "message");
+
+  server.send(answer);
+
+  const [message] = parse(tuple([instance(Buffer)]), await heard);
+
+  expect(new Uint8Array(message)).toEqual(answer);
 });
