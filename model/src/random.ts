@@ -1,3 +1,6 @@
+/** Seeds have 32 bits. */
+export const lastSeed = 2 ** 32 - 1;
+
 export class Random {
   #state: number;
 

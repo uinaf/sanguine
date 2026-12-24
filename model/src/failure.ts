@@ -1,3 +1,4 @@
+import { show } from "./print.ts";
 import type { Op } from "./run.ts";
 import type { Part } from "./values.ts";
 
@@ -60,7 +61,14 @@ export const failureOf = (error: Error, step: number, op: Failure["op"]): Failur
 /** The place in the output, for any object, answer or entry. */
 export const placeOf = ({ where }: Failure): string => where.replaceAll(/\[\d+\]/g, "[]");
 
-/** Two failures with the same signature are the same mistake as far as the output can tell. */
+/** With the same values it is the same mistake as far as the output can tell. */
+export const exactSignatureOf = (failure: Failure): string => {
+  const { expected, got } = failure;
+
+  return JSON.stringify([signatureOf(failure), show(expected, Infinity), show(got, Infinity)]);
+};
+
+/** The same kind of mistake at the same place. The values can differ, so it can be another one. */
 export const signatureOf = (failure: Failure): string => {
   const { op, how, expected, got } = failure;
   const place = placeOf(failure);

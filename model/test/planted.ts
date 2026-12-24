@@ -11,18 +11,21 @@ import type { Op } from "../src/run.ts";
 import { shrink } from "../src/shrink.ts";
 import type { Shrunk } from "../src/shrink.ts";
 import { same } from "../src/values.ts";
-import { mismatches } from "./expected.ts";
+import { alsoBreaks, mismatches } from "./expected.ts";
 import type { Mismatch } from "./expected.ts";
 import { isWrongAnswer, openCore, wrongAnswers } from "./fixture-core.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
+import { lastMoment } from "./moment.ts";
 
 const longest = 8;
 
-const isWanted = (failure: Failure, wanted: Mismatch): boolean =>
+/** The place, the values and the input that led to them. */
+export const isWanted = (ops: ReadonlyArray<Op>, failure: Failure, wanted: Mismatch): boolean =>
   failure.op === wanted.op &&
   placeOf(failure) === wanted.where &&
   (!("expected" in wanted) || same(failure.expected ?? null, wanted.expected)) &&
-  (!("got" in wanted) || same(failure.got ?? null, wanted.got));
+  (!("got" in wanted) || same(failure.got ?? null, wanted.got)) &&
+  wanted.when(lastMoment(ops.slice(0, failure.step + 1)), failure);
 
 const sequencesFor = function* sequencesFor({ fixed }: Mismatch): Generator<ReadonlyArray<Op>> {
   if (fixed !== undefined) {
@@ -57,8 +60,14 @@ export const findPlanted = (open: OpenCore, wrong: WrongAnswer): Shrunk => {
       throw new Error(`${wrong} stopped instead of a wrong answer:\n${printFailure(failure)}`);
     }
 
-    if (failure && isWanted(failure, wanted)) {
-      return shrink(ops, failure, (some) => compare(open, some), { work: 400_000 });
+    if (failure && isWanted(ops, failure, wanted)) {
+      const again = (some: ReadonlyArray<Op>): Failure | null => {
+        const found = compare(open, some);
+
+        return found && isWanted(some, found, wanted) ? found : null;
+      };
+
+      return shrink(ops, failure, again, { work: 400_000 });
     }
 
     if (failure) {
@@ -80,15 +89,36 @@ const expectCaught = (wrong: WrongAnswer): void => {
   }
 
   const text = `${printOps(ops)}\n${printFailure(failure)}`;
-  expect(isWanted(failure, mismatches[wrong]), text).toBeTruthy();
+  expect(isWanted(ops, failure, mismatches[wrong]), text).toBeTruthy();
   expect(ops.length, text).toBeLessThanOrEqual(longest);
+};
+
+const takenFor = (wrong: WrongAnswer): ReadonlyArray<string> => {
+  const taken = new Set<string>();
+
+  for (let seed = 1; seed <= 10; seed += 1) {
+    const ops = generate(seed, 60);
+    const failure = compare(() => openCore(wrong), ops);
+
+    for (const other of failure ? plantedNames : []) {
+      if (failure && isWanted(ops, failure, mismatches[other])) {
+        taken.add(other);
+      }
+    }
+  }
+
+  return [...taken].filter(
+    (other) => other !== wrong && !alsoBreaks[wrong]?.some((name) => name === other),
+  );
 };
 
 /** Two files share the wrong answers, because files run at the same time. */
 export const testHalf = (half: 0 | 1): void => {
-  test.for(plantedNames.filter((_, at) => at % 2 === half))(
-    "%s gives its own mismatch",
-    { timeout: 120_000 },
-    expectCaught,
-  );
+  const names = plantedNames.filter((_, at) => at % 2 === half);
+
+  test.for(names)("%s gives its own mismatch", { timeout: 120_000 }, expectCaught);
+
+  test.for(names)("%s is not taken for another break", { timeout: 120_000 }, (wrong) => {
+    expect(takenFor(wrong)).toEqual([]);
+  });
 };

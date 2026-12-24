@@ -15,14 +15,22 @@ export interface Shrunk {
 
 export type Check = (ops: ReadonlyArray<Op>) => Failure | null;
 
-/** Removes and simplifies as long as the same input gets the same wrong part of the output. */
+/** Removes and simplifies as long as the failure keeps its signature. */
 export const shrink = (
   ops: ReadonlyArray<Op>,
   first: Failure,
   check: Check,
-  { work = 1_500_000, passes = allPasses }: { work?: number; passes?: ReadonlyArray<Pass> } = {},
+  {
+    work = 1_500_000,
+    passes = allPasses,
+    signature = signatureOf,
+  }: {
+    work?: number;
+    passes?: ReadonlyArray<Pass>;
+    signature?: (failure: Failure) => string;
+  } = {},
 ): Shrunk => {
-  const wanted = signatureOf(first);
+  const wanted = signature(first);
   let best = { ops: ops.slice(0, first.step + 1), failure: first };
   let trouble: Error | null = null;
   let left = work;
@@ -38,7 +46,7 @@ export const shrink = (
       left -= workOf(candidate);
       const failure = check(candidate);
 
-      if (!failure || signatureOf(failure) !== wanted) {
+      if (!failure || signature(failure) !== wanted) {
         return "same";
       }
 

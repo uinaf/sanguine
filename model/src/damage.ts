@@ -13,6 +13,7 @@ const wholeEntry = [
   "cut_short",
   "unknown_field",
   "above_entry_limit",
+  "far_above_entry_limit",
 ] as const;
 
 const oneChange = [
@@ -70,6 +71,8 @@ const damageEntry = (entry: Entry, before: Entry | undefined, kind: Damage): Ent
       return { ...entry, unknown: strangeField };
     case "above_entry_limit":
       return { ...entry, changes: createsAboveTheLimit() };
+    case "far_above_entry_limit":
+      return { ...entry, changes: [...createsAboveTheLimit(), createOf("n5", 2000)] };
     default: {
       const at = entry.changes.findLastIndex((change) => damageChange(change, kind) !== null);
 
@@ -212,7 +215,7 @@ const damageDeleted = (
   const [first, ...rest] = object.fields;
 
   if (damaged === "deleted_type") {
-    const other = { ...object, type: `${object.type}x`.slice(-64) };
+    const other = { ...object, type: object.type === "t" ? "T" : "t" };
 
     return { kind: { case: "deleted", value: { object: other } } };
   }

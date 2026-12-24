@@ -159,6 +159,28 @@ const group = (proposals: ReadonlyArray<Proposal>): Op => ({ tag: "decide", prop
 const numbers = (from: number, count: number): ReadonlyArray<number> =>
   Array.from({ length: count }, (_, at) => from + at);
 
+const largeHeads = (): ReadonlyArray<Op> => {
+  const makeGroup = (from: number): Op =>
+    group(
+      numbers(from, groupLimit).map((number) =>
+        proposal(number, [number === 1 ? create : setNothing]),
+      ),
+    );
+
+  return [
+    makeGroup(1),
+    stored,
+    makeGroup(1 + groupLimit),
+    { tag: "dropped", headOff: 0, answer: "forget" },
+    makeGroup(1 + groupLimit),
+    stored,
+  ];
+};
+
+const setNothing: Change = {
+  kind: { case: "setField", value: { objectId: id, field: { name: "y", value: nothing } } },
+};
+
 const digests = (): ReadonlyArray<Op> => {
   const digest = new Uint8Array(32).fill(7);
   const others = digest.map((_, at) => at);
@@ -175,10 +197,6 @@ const manyNumbers: ReadonlyArray<Op> = [
   group([proposal(257, []), proposal(1000, [create]), proposal(9 * groupLimit + 1, [])]),
   group([proposal(9 * groupLimit + 2, [], { oldestOpenEdit: 2000 }), proposal(1999, [])]),
 ];
-
-const setNothing: Change = {
-  kind: { case: "setField", value: { objectId: id, field: { name: "y", value: nothing } } },
-};
 
 const times = (count: number, change: Change): ReadonlyArray<Change> =>
   Array.from({ length: count }, () => change);
@@ -316,6 +334,7 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "an entry of writes at the limit": [...writes(0), stored, reloaded],
   "an entry of writes 1 above the limit": writes(1),
   "digests that differ in one byte": digests(),
+  "groups that end above position 255": largeHeads(),
   "one client with more settled numbers than a group has edits": manyNumbers,
   "as many changes as an edit can have": manyChanges(),
   "as many fields as an object can have": manyFields(),

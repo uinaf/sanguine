@@ -1,3 +1,5 @@
+import { findUnknown } from "@sanguine.build/schema-tool/strict/v1";
+
 import { CoreStopped, RuleBroken } from "./failure.ts";
 import { decodeCoreOutput, decodeEntry, encodeCoreInput, StateCopy } from "./messages.ts";
 import type {
@@ -8,8 +10,8 @@ import type {
   CoreOutputKind,
   Entry,
   Fault,
+  SettledNumber,
 } from "./messages.ts";
-import { hasUnknownPart } from "./unknown.ts";
 import type { Part } from "./values.ts";
 
 /** Takes one encoded CoreInput and gives one encoded CoreOutput. */
@@ -67,11 +69,28 @@ const ask = (core: Core, input: Uint8Array): CoreOutputKind => {
     throw new RuleBroken("output: a CoreOutput", "a message", refusalText(output.refusal));
   }
 
-  if (hasUnknownPart(output.value)) {
-    throw new RuleBroken("output: nothing unknown", "only known parts", output.value);
-  }
+  checkKnown(bytes);
 
   return output.value.kind;
+};
+
+const checkKnown = (bytes: Uint8Array): void => {
+  let unknown: ReturnType<typeof findUnknown>;
+
+  try {
+    unknown = findUnknown("CoreOutput", bytes);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new RuleBroken("output: entries that can be read", "an Entry", message);
+  }
+
+  const [first] = unknown;
+
+  if (first) {
+    const { path, ...part } = first;
+    const where = path.replace(/^CoreOutput/, "output");
+    throw new RuleBroken(`${where}: nothing unknown`, "a part of the schema", part);
+  }
 };
 
 export const quiet: Output = { fault: null, toStore: null, answers: [], toSend: null };
@@ -117,10 +136,6 @@ const readEntries = (after: number, entries: ReadonlyArray<Uint8Array>): Entries
 
     if (!entry.ok) {
       throw new RuleBroken("entry: an Entry", "a message", refusalText(entry.refusal));
-    }
-
-    if (hasUnknownPart(entry.value)) {
-      throw new RuleBroken("entry: nothing unknown", "only known parts", entry.value);
     }
 
     return entry.value;
@@ -254,21 +269,28 @@ export class CopyReader {
   }
 }
 
-/** The same number of objects, ids and clients from the start of a whole view. */
-export const beginningLike = (
-  whole: Omit<Page, "more">,
-  { objects, deletedIds, clients }: Omit<Page, "more">,
-): Omit<Page, "more"> => ({
-  head: whole.head,
-  objects: whole.objects.slice(0, objects.length),
-  deletedIds: whole.deletedIds.slice(0, deletedIds.length),
-  clients: whole.clients.slice(0, clients.length).map((client, at) => {
-    const isCut = at === clients.length - 1;
-    const count = clients[at]?.settled.length;
+type Item =
+  | { readonly head: number | null }
+  | { readonly object: CanvasObject }
+  | { readonly deletedId: string }
+  | { readonly clientId: string; readonly floor: number }
+  | { readonly clientId: string; readonly settled: SettledNumber };
 
-    return isCut ? { ...client, settled: client.settled.slice(0, count) } : client;
-  }),
-});
+/** Everything in a view, in the one order in which its pages give it. */
+export const itemsOf = ({
+  head,
+  objects,
+  deletedIds,
+  clients,
+}: Omit<Page, "more">): ReadonlyArray<Item> => [
+  { head },
+  ...objects.map((object) => ({ object })),
+  ...deletedIds.map((deletedId) => ({ deletedId })),
+  ...clients.flatMap(({ clientId, floor, settled }) => [
+    { clientId, floor },
+    ...settled.map((one) => ({ clientId, settled: one })),
+  ]),
+];
 
 const readCopy = (core: Core, copy: CopyName): Omit<Page, "more"> => {
   const reader = new CopyReader(copy);

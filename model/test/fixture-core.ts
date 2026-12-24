@@ -51,7 +51,8 @@ export const wrongAnswers = {
   limits_not_loaded: "loads an entry that is above a limit",
   load_limit_off_by_one: "loads an entry that is 1 above the limit",
   unknown_part_ignored: "decides although the input has an unknown field outside the edit",
-  unknown_field_copied: "copies an unknown field from a loaded entry into a new one",
+  unknown_field_copied: "writes the unknown field of a loaded entry into the next new one",
+  unknown_field_passed_on: "sends stored entries out with an unknown field",
   empty_decide_released: "answers an empty group with an empty release",
   deleted_id_returns: "lets a deleted id come back",
   half_an_edit: "keeps the first changes of a refused edit",
@@ -78,6 +79,7 @@ export const wrongAnswers = {
   client_twice_on_page: "gives one client in two records on one page",
   unknown_field_sent: "gives every output an unknown field",
   reading_not_restarted: "goes on with the reading before when page 0 is asked again",
+  first_page_alone_skips: "leaves the objects out when only the first page is read",
   first_page_alone_empty: "gives an empty page when only the first page is read",
   page_never_ends: "gives the first page again and always says more",
   page_repeats_object: "gives the last object of a page again on the next one",
@@ -135,6 +137,7 @@ class FixtureCore implements Core {
   #shown: Sheet = copyOf(this.#confirmed);
   #group: Group | null = null;
   #lastRead: number | null = null;
+  #hasStrangeEntry = false;
   #reading: { copy: number; page: number; lists: Lists } | null = null;
 
   constructor(wrong: WrongAnswer | undefined) {
@@ -144,7 +147,7 @@ class FixtureCore implements Core {
   readonly step = (bytes: Uint8Array): Uint8Array => {
     const output = this.#answer(bytes);
 
-    return this.#wrong === "unknown_field_sent" ? new Uint8Array([...output, 0xa0, 6, 1]) : output;
+    return this.#wrong === "unknown_field_sent" ? withStrangeField(output) : output;
   };
 
   #answer(bytes: Uint8Array): Uint8Array {
@@ -162,10 +165,15 @@ class FixtureCore implements Core {
         this.#shown = copyOf(this.#confirmed);
       }
 
-      const isAgain = this.#lastRead === StateCopy.shown && kind.value.copy === StateCopy.shown;
+      const isSame = this.#lastRead === kind.value.copy && kind.value.page === 0;
+      const isAgain = isSame && kind.value.copy === StateCopy.shown;
       this.#lastRead = kind.value.copy;
 
-      if (isAgain && kind.value.page === 0 && this.#wrong === "first_page_alone_empty") {
+      if (isSame && isOther && this.#wrong === "first_page_alone_skips") {
+        return encode(this.#skipObjects(kind.value.copy));
+      }
+
+      if (isAgain && this.#wrong === "first_page_alone_empty") {
         return encode({ case: "shown", value: { objects: [], more: false } });
       }
 
@@ -260,7 +268,11 @@ class FixtureCore implements Core {
         case: "released",
         value: {
           answers: early ? answers.filter(({ outcome }) => outcome.case !== "refused") : answers,
-          toSend: { after, entries },
+          toSend: {
+            after,
+            entries:
+              this.#wrong === "unknown_field_passed_on" ? entries.map(withStrangeField) : entries,
+          },
         },
       };
     }
@@ -294,7 +306,7 @@ class FixtureCore implements Core {
       return { case: "done", value: {} };
     }
 
-    if (this.#wrong === "drop_keeps_group") {
+    if (this.#wrong === "drop_keeps_group" && reason !== DropReason.forget) {
       this.#confirmed = copyOf(this.#decided);
     }
 
@@ -483,7 +495,8 @@ class FixtureCore implements Core {
       throw new Error(`entry: ${bytes.refusal.reason} ${bytes.refusal.field}`);
     }
 
-    entries.push(bytes.bytes);
+    const isCopied = this.#wrong === "unknown_field_copied" && this.#hasStrangeEntry;
+    entries.push(isCopied ? withStrangeField(bytes.bytes) : bytes.bytes);
 
     return { case: "saved", value: { position: sheet.head } };
   }
@@ -624,10 +637,6 @@ class FixtureCore implements Core {
   #kept(value: Value): Value {
     const { kind } = value;
 
-    if (this.#wrong === "unknown_field_copied") {
-      return value;
-    }
-
     if (kind.case === "nothing") {
       return { kind: { case: "nothing", value: {} } };
     }
@@ -677,6 +686,7 @@ class FixtureCore implements Core {
       return fault(Fault.wrongPosition);
     }
 
+    this.#hasStrangeEntry ||= entries.some((bytes) => Buffer.from(bytes).includes(strangeField));
     this.#confirmed = sheet;
     this.#decided = copyOf(sheet);
 
@@ -789,6 +799,25 @@ class FixtureCore implements Core {
     };
   }
 
+  #skipObjects(copy: number): CoreOutputKind {
+    const page = this.#read(copy, 0);
+
+    if (page.case !== "view" || page.value.objects.length === 0) {
+      return page;
+    }
+
+    const sheet = copy === StateCopy.decided ? this.#decided : this.#confirmed;
+    const { records } = this.#lists(sheet, copy);
+    const clients = joined(records).slice(0, 1);
+
+    return clients.length === 0
+      ? page
+      : {
+          case: "view",
+          value: { ...page.value, objects: [], deletedIds: [], clients, more: true },
+        };
+  }
+
   #lists(sheet: Sheet, copy: number): Lists {
     const order =
       this.#wrong === "javascript_order"
@@ -819,6 +848,10 @@ class FixtureCore implements Core {
     return { objects, ids, records };
   }
 }
+
+const strangeField = Uint8Array.of(0xa0, 6, 1);
+
+const withStrangeField = (bytes: Uint8Array): Uint8Array => Buffer.concat([bytes, strangeField]);
 
 const joined = (records: ReadonlyArray<ClientRecord>): ReadonlyArray<ClientRecord> => {
   const clients = new Map<string, ClientRecord>();

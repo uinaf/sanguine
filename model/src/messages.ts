@@ -7,6 +7,7 @@ export {
   encodeCoreOutput,
   encodeEntry,
   Fault,
+  maxBytes,
   maxItems,
   maxSize,
   RefusalReason,

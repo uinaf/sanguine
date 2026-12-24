@@ -86,7 +86,10 @@ const headlines = {
   stops: "The core stopped.",
 } as const;
 
-const printFound = ({ source, first, ops, failure, trouble }: Found, replay: string): string =>
+const printFound = (
+  { source, first, ops, failure, shorter, trouble }: Found,
+  replay: string,
+): string =>
   [
     headlines[first.how],
     `${nameOf(source)} failed first at step ${first.step + 1}: ${first.where}`,
@@ -95,6 +98,16 @@ const printFound = ({ source, first, ops, failure, trouble }: Found, replay: str
     "",
     printFailure(failure),
     "",
+    ...(shorter
+      ? [
+          "Shorter, but with other values, so it can be another mistake:",
+          "",
+          printOps(shorter.ops),
+          "",
+          printFailure(shorter.failure),
+          "",
+        ]
+      : []),
     ...(trouble ? [`It may not be the shortest, because shrinking broke: ${trouble.message}`] : []),
     replay,
   ].join("\n");
@@ -133,7 +146,7 @@ const main = async (): Promise<number> => {
     throw error;
   }
 
-  const { coverage, found } = result;
+  const { coverage, passed, found } = result;
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
 
   if (found) {
@@ -148,9 +161,10 @@ const main = async (): Promise<number> => {
   }
 
   const { inputs, edits, changes } = coverage;
-  const last = plan.seed + plan.sequences - 1;
-  const seeds = plan.sequences === 0 ? "No seeds" : `Seeds ${plan.seed} to ${last}`;
-  print(`\n${seeds}, and ${Object.keys(fixedCases).length} fixed cases.`);
+  const from = plan.sequences === 0 ? "" : `, from seed ${plan.seed}`;
+  const allFixed = Object.keys(fixedCases).length;
+  print(`\n${passed.seeds} of ${plan.sequences} sequences passed${from}.`);
+  print(`${passed.fixed} of ${allFixed} fixed cases passed.`);
   print(`${inputs} inputs, ${edits} edits, ${changes} changes in ${seconds} s. No difference.`);
 
   const missing = coverage.missing();

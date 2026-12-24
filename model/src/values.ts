@@ -29,7 +29,11 @@ export const findDifference = (model: Part, core: Part, path = ""): Difference |
 
   if (isList(model) && isList(core)) {
     if (model.length !== core.length) {
-      return { path: `${path}.length`, model: model.length, core: core.length };
+      return {
+        path: path === "" ? "length" : `${path}.length`,
+        model: model.length,
+        core: core.length,
+      };
     }
 
     for (const [at, part] of model.entries()) {

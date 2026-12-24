@@ -1,7 +1,7 @@
 import {
-  beginningLike,
   CopyReader,
   encodeInput,
+  itemsOf,
   quiet,
   readPage,
   readShown,
@@ -12,7 +12,7 @@ import type { Core, CopyName, CopyView, Output, Page } from "./core.ts";
 import { damage, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { RuleBroken } from "./failure.ts";
-import { decodeEntry, DropReason, Fault } from "./messages.ts";
+import { decodeEntry, DropReason, Fault, StateCopy } from "./messages.ts";
 import type { CanvasObject, CoreInputKind, Entry, Proposal } from "./messages.ts";
 import { aboveCounts, inputAbove } from "./raw.ts";
 import { findDifference, same } from "./values.ts";
@@ -23,8 +23,17 @@ export const strangeInputs = [
   "kind",
   "drop_reason",
   "copy",
-  "unknown_field",
-  "unknown_field_beside_the_edit",
+  "unknown_in_input",
+  "unknown_in_load",
+  "unknown_in_decide",
+  "unknown_in_stored",
+  "unknown_in_dropped",
+  "unknown_in_preview",
+  "unknown_in_read",
+  "unknown_in_proposal",
+  "unknown_in_author",
+  "unknown_in_shown_proposal",
+  "unknown_in_shown_author",
   "entry_of_no_bytes",
   "entry_of_too_many_bytes",
   ...aboveCounts,
@@ -271,6 +280,7 @@ export class Run<C extends Core> {
 
   #strange(what: StrangeInput): Sent {
     const head = this.#head(0);
+    const unknown = strangeField;
 
     const bytes = {
       cut_short: () =>
@@ -279,15 +289,23 @@ export class Run<C extends Core> {
       kind: () => strangeField,
       drop_reason: () => encodeInput({ case: "dropped", value: { head, reason: 99 } }),
       copy: () => encodeInput({ case: "read", value: { copy: 99, page: 0 } }),
-      unknown_field: () =>
-        encodeInput({ case: "decide", value: { proposals: [], unknown: strangeField } }),
-      unknown_field_beside_the_edit: () => {
-        const edit = { clientId: "A", number: 1, digest: new Uint8Array(32), changes: [] };
-        const author = { id: "ann", unknown: strangeField };
-        const proposals = [{ author, oldestOpenEdit: 1, edit }];
-
-        return encodeInput({ case: "preview", value: { proposals } });
-      },
+      unknown_in_input: () =>
+        Buffer.concat([encodeInput({ case: "decide", value: { proposals: [] } }), unknown]),
+      unknown_in_load: () =>
+        encodeInput({ case: "load", value: { after: this.log.length, entries: [], unknown } }),
+      unknown_in_decide: () => encodeInput({ case: "decide", value: { proposals: [], unknown } }),
+      unknown_in_stored: () => encodeInput({ case: "stored", value: { head, unknown } }),
+      unknown_in_dropped: () =>
+        encodeInput({ case: "dropped", value: { head, reason: DropReason.forget, unknown } }),
+      unknown_in_preview: () => encodeInput({ case: "preview", value: { proposals: [], unknown } }),
+      unknown_in_read: () =>
+        encodeInput({ case: "read", value: { copy: StateCopy.shown, page: 0, unknown } }),
+      unknown_in_proposal: () => withProposal("decide", { ...emptyProposal, unknown }),
+      unknown_in_author: () =>
+        withProposal("decide", { ...emptyProposal, author: { id: "ann", unknown } }),
+      unknown_in_shown_proposal: () => withProposal("preview", { ...emptyProposal, unknown }),
+      unknown_in_shown_author: () =>
+        withProposal("preview", { ...emptyProposal, author: { id: "ann", unknown } }),
       entry_of_no_bytes: () => loadOf(0),
       entry_of_too_many_bytes: () => loadOf(8 * 1024 * 1024 + 1),
       too_many_changes: () => inputAbove("too_many_changes"),
@@ -312,14 +330,18 @@ const checkBeginning = (
   seen: CopyView | ReadonlyArray<CanvasObject>,
 ): void => {
   const isShown = "length" in seen;
-  const whole = isShown ? { head: null, objects: seen, deletedIds: [], clients: [] } : seen;
-  const isWhole = same(whole, view);
 
-  if (more && isWhole) {
+  const whole = itemsOf(
+    isShown ? { head: null, objects: seen, deletedIds: [], clients: [] } : seen,
+  );
+
+  const items = itemsOf(view);
+
+  if (more && items.length === whole.length) {
     throw new RuleBroken(`pages.${copy}: more only when a part is left`, false, true);
   }
 
-  const found = findDifference(more ? beginningLike(whole, view) : whole, view);
+  const found = findDifference(more ? whole.slice(0, items.length) : whole, items);
 
   if (found) {
     const { path, model, core } = found;
@@ -331,6 +353,15 @@ const one = (kind: CoreInputKind): Work => ({
   fresh: false,
   inputs: [{ bytes: encodeInput(kind), kind, isDamaged: false }],
 });
+
+const emptyProposal: Proposal = {
+  author: { id: "ann" },
+  oldestOpenEdit: 1,
+  edit: { clientId: "A", number: 1, digest: new Uint8Array(32), changes: [] },
+};
+
+const withProposal = (kind: "decide" | "preview", proposal: Proposal): Uint8Array =>
+  encodeInput({ case: kind, value: { proposals: [proposal] } });
 
 const loadOf = (entryBytes: number): Uint8Array => {
   const varint = (value: number): ReadonlyArray<number> =>

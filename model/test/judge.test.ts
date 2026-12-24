@@ -3,10 +3,10 @@ import { expect, test } from "vite-plus/test";
 import { check, CheckerBroken } from "../src/check.ts";
 import { compare } from "../src/compare.ts";
 import type { Core, OpenCore } from "../src/core.ts";
-import { signatureOf } from "../src/failure.ts";
+import { exactSignatureOf } from "../src/failure.ts";
 import { generate } from "../src/generate.ts";
-import { decodeCoreOutput, encodeCoreOutput } from "../src/messages.ts";
-import type { CoreOutput } from "../src/messages.ts";
+import { decodeCoreOutput, decodeEntry, encodeCoreOutput, encodeEntry } from "../src/messages.ts";
+import type { CoreOutput, StoredChange } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
 import { printOps } from "../src/print.ts";
 import { Random } from "../src/random.ts";
@@ -86,6 +86,44 @@ const decide = (text: string, digest = 1): Op => ({
     },
   ],
 });
+
+const withWhole = (bytes: Uint8Array, wrongFor: ReadonlyMap<number, number>): Uint8Array => {
+  const entry = decodeEntry(bytes);
+
+  if (!entry.ok) {
+    throw new Error(entry.refusal.reason);
+  }
+
+  const changes = entry.value.changes.map((change): StoredChange => {
+    if (change.kind.case !== "fieldSet") {
+      return change;
+    }
+
+    const { field } = change.kind.value;
+    const { kind } = field.value;
+    const wrong = kind.case === "whole" ? wrongFor.get(kind.value) : undefined;
+
+    return wrong === undefined
+      ? change
+      : {
+          kind: {
+            case: "fieldSet",
+            value: {
+              ...change.kind.value,
+              field: { ...field, value: valueOf({ case: "whole", value: wrong }) },
+            },
+          },
+        };
+  });
+
+  const encoded = encodeEntry({ ...entry.value, changes });
+
+  if (encoded.ok) {
+    return encoded.bytes;
+  }
+
+  throw new Error(encoded.refusal.reason);
+};
 
 const isStrange = (input: Uint8Array): boolean =>
   Buffer.from(input).includes(Buffer.from("\u{10000}", "utf8"));
@@ -202,13 +240,57 @@ test("shrinking does not change one failure into another", () => {
     const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
     if (found) {
-      expect(signatureOf(found.failure)).toBe(signatureOf(found.first));
+      expect(exactSignatureOf(found.failure)).toBe(exactSignatureOf(found.first));
       places.add(found.first.where.replaceAll(/\[\d+\]/g, ""));
     }
   }
 
   expect([...places]).toContain("output.toStore.after");
   expect([...places]).toContain("output.answers.editNumber");
+});
+
+test("the first values stay, and other values at the same place are named as such", () => {
+  const wrongFor = new Map([
+    [128, 129],
+    [1, 99],
+  ]);
+
+  const open = withOutput((bytes) => {
+    const output = read(bytes);
+
+    if (output.kind.case !== "toStore") {
+      return bytes;
+    }
+
+    const entries = output.kind.value.entries.map((entry) => withWhole(entry, wrongFor));
+
+    return write({ kind: { case: "toStore", value: { ...output.kind.value, entries } } });
+  });
+
+  for (let seed = 1; seed <= 200; seed += 1) {
+    const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
+
+    if (found?.first.expected !== 128 || found.first.got !== 129) {
+      continue;
+    }
+
+    expect(found.failure).toMatchObject({ expected: 128, got: 129 });
+    expect(found.shorter?.failure).toMatchObject({ expected: 1, got: 99 });
+
+    return;
+  }
+
+  throw new Error("no sequence failed first with 128");
+});
+
+test("a range with a seed that repeats another one is refused", () => {
+  const plan = { sequences: 2, steps: 1, fixed: false };
+
+  expect(() => check(openModel, { ...plan, seed: 2 ** 32 - 1 })).toThrow("the last seed is");
+  expect(() => check(openModel, { ...plan, seed: Number.MAX_SAFE_INTEGER })).toThrow(
+    "the last seed is",
+  );
+  expect(check(openModel, { ...plan, seed: 2 ** 32 - 2 }).passed.seeds).toBe(2);
 });
 
 test("the last good sequence stays when the shrinker breaks", () => {

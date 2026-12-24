@@ -11,5 +11,8 @@
   "dependencies": {
     "@sanguine.build/proto": "workspace:*",
     "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "@sanguine.build/schema-tool": "workspace:*"
   }
 }
