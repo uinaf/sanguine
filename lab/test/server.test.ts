@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { type Client, type Device, type Kept, openClient } from "@sanguine.build/client";
@@ -7,6 +9,7 @@ import { WebSocket } from "ws";
 
 import { edit as editOf, openEdits } from "../../packages/client/test/harness.ts";
 import { create, newCore, plainFields, set } from "../../packages/core/test/words.ts";
+import { ports, reservePort } from "../bench/port.ts";
 import { cleanUp, type Lab, later, namesIn, newLab } from "./lab.ts";
 
 afterEach(cleanUp);
@@ -165,6 +168,79 @@ test("kill -9 at any moment loses no edit and saves none twice", async () => {
   );
   expect(ann.shows()).toEqual({ card: { x: count } });
 }, 90_000);
+
+test("nobody else gets the port of a lab while its server is down", async () => {
+  const lab = await newLab();
+  let port = lab.port;
+
+  await lab.start();
+  await lab.kill();
+
+  const other = await reservePort(() => {
+    const next = port;
+
+    port = port === ports.last ? ports.first : port + 1;
+
+    return next;
+  });
+
+  later(other.free);
+  expect(other.port).not.toBe(lab.port);
+}, 30_000);
+
+const isRefused = (port: number): Promise<boolean> =>
+  fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(2000) }).then(
+    () => false,
+    (error: unknown) =>
+      Error.isError(error) && Error.isError(error.cause) && error.cause.message === "bad port",
+  );
+
+test("fetch refuses no port that a lab can get", async () => {
+  const refused: Array<number> = [];
+
+  for (let port = ports.first - 1; port <= ports.last; port += 1) {
+    if (await isRefused(port)) {
+      refused.push(port);
+    }
+  }
+
+  expect(refused, "only the port before the first one").toEqual([10_080]);
+}, 30_000);
+
+test("a lab does not take the server of another one for its own", async () => {
+  const lab = await newLab();
+
+  const other = createServer((_, response) => {
+    response.end("another lab");
+  }).listen(lab.port, "127.0.0.1");
+
+  later(() => {
+    other.close();
+  });
+  await once(other, "listening");
+  await expect(lab.start()).rejects.toThrow(`the lab did not start on port ${lab.port}`);
+}, 30_000);
+
+test.for(["nothing", "half an answer"])(
+  "a lab stops waiting at its deadline for a server that sends %s",
+  { timeout: 10_000 },
+  async (sent) => {
+    const lab = await newLab(1000);
+
+    const other = createServer((_, response) => {
+      if (sent !== "nothing") {
+        response.write("half");
+      }
+    }).listen(lab.port, "127.0.0.1");
+
+    later(() => {
+      other.closeAllConnections();
+      other.close();
+    });
+    await once(other, "listening");
+    await expect(lab.start()).rejects.toThrow(`the lab did not start on port ${lab.port}`);
+  },
+);
 
 test("a text message closes its connection, and the server goes on", async () => {
   const lab = await newLab();
