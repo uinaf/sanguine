@@ -285,7 +285,7 @@ export async function joined(
 }
 
 const longestWaitMs = 5000;
-const momentForNothingMs = 50;
+const uselessWakeMs = 50;
 
 async function happens(isDone: () => boolean | Promise<boolean>): Promise<boolean> {
   const deadline = performance.now() + longestWaitMs;
@@ -331,16 +331,12 @@ export const reacts = (tab: Tab): Promise<void> =>
     () => tab.heard.length > 0 || tab.connection() === "closed",
   );
 
-/**
- * The room is through with the last wake when it plans a new one. A wake that nobody needed plans
- * nothing, so after a moment an older plan counts too. Without any plan the room is stuck.
- */
 function newPlan({ clock }: World): () => boolean {
   const start = performance.now();
 
   return () =>
     clock.hasNewWake() ||
-    (clock.sleeping().length > 0 && performance.now() - start > momentForNothingMs);
+    (clock.sleeping().length > 0 && performance.now() - start > uselessWakeMs);
 }
 
 async function hearsWhile(tab: Tab, line: string, step: () => void): Promise<void> {
@@ -379,7 +375,10 @@ export async function until(heard: ReadonlyArray<string>, line: string): Promise
   expect(heard.join(", ")).toContain(line);
 }
 
-/** Waits until the room sleeps between two tries. The journal of a test answers at once. */
+/**
+ * Waits until the room is through with the last wake, so until it plans a new one. A wake that nobody
+ * needed plans nothing. So after a moment an older plan counts too, but without any plan this fails.
+ */
 export const pauses = (world: World, tab: Tab): Promise<void> =>
   eventually("a new planned wake", newPlan(world), () => wordsHeard(tab));
 
