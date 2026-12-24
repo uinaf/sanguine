@@ -27,7 +27,7 @@ export type Entry = { review: Link; settled: Link | undefined };
 
 export type Review = { model: string; commit: string; isReady: boolean };
 
-function readVisible(text: string): string {
+export function readVisible(text: string): string {
   return text.replaceAll(/<!--[\s\S]*?(?:-->|$)/gu, "").trimEnd();
 }
 
@@ -104,9 +104,21 @@ function readLink(url: string): Link {
   };
 }
 
-export function readLinks(text: string, repository: string, pull: number): Array<Entry> {
+function urlPattern(repository: string, pull: number): string {
   const page = RegExp.escape(`https://github.com/${repository}/pull/${pull}#`);
-  const url = `${page}(?:issuecomment|pullrequestreview)-[1-9]\\d*`;
+
+  return `${page}(?:issuecomment|pullrequestreview)-[1-9]\\d*`;
+}
+
+/** The links to the reports of timed runs. */
+export function readTimed(text: string, repository: string, pull: number): Array<Link> {
+  const line = new RegExp(`^Timed: (?<url>${urlPattern(repository, pull)})[^\\S\\n]*$`, "gmu");
+
+  return [...readVisible(text).matchAll(line)].map(({ groups }) => readLink(groups?.["url"] ?? ""));
+}
+
+export function readLinks(text: string, repository: string, pull: number): Array<Entry> {
+  const url = urlPattern(repository, pull);
 
   const line = new RegExp(
     `^Review: (?<review>${url})[^\\S\\n]*$(?:\\s+^Settled: (?<settled>${url})[^\\S\\n]*$)?`,
@@ -118,6 +130,8 @@ export function readLinks(text: string, repository: string, pull: number): Array
     settled: groups?.["settled"] === undefined ? undefined : readLink(groups["settled"]),
   }));
 }
+
+export const isInsider = ({ association }: Post): boolean => insiders.has(association);
 
 export function isAnswer({ association, text }: Post, review: string): boolean {
   return (

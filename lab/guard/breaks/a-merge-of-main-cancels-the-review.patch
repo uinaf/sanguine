@@ -8,12 +8,12 @@ Got: "code": 1, "output": "https://github.com/uinaf/sanguine/pull/7#issuecomment
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -187,7 +187,7 @@ async function mergeAgain(commit: string, main: string): Promise<Array<string>>
- 
- async function listUnreviewed(base: string, commit: string, head: string): Promise<Array<string>> {
-   const main = (await git("merge-base", base, head)).trim();
+@@ -203,7 +203,7 @@ async function listLater(
+   commit: string,
+   { main, head }: Change,
+ ): Promise<{ tree: string; paths: Array<string> }> {
 -  const [tree = "", ...conflicts] = await mergeAgain(commit, main);
 +  const [tree = "", ...conflicts] = await mergeAgain(commit, main === "" ? main : commit);
-   const changed = await git("diff", "--name-only", "--no-renames", "-z", tree, head);
+   const changed = await listChanged(tree, head);
  
-   return [...new Set([...conflicts, ...changed.split("\0")])].filter((path) => isGuarded(path));
+   return { tree, paths: [...new Set([...conflicts, ...changed])].filter((path) => path !== "") };

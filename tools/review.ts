@@ -28,12 +28,15 @@ import {
   findUnexplained,
   isAnswer,
   isGuarded,
+  isInsider,
   type Link,
   type Post,
   readBreaks,
   readLinks,
   readReview,
+  readTimed,
 } from "./review-policy.ts";
+import { isCostly, readReport } from "./timed-policy.ts";
 
 const run = promisify(execFile);
 const requestLimitMs = 30_000;
@@ -48,6 +51,15 @@ const Pull = object({
   base: object({ ref: string() }),
   head: object({ sha: Commit }),
 });
+
+type Change = {
+  pull: number;
+  body: string;
+  main: string;
+  head: string;
+  own: ReadonlySet<string>;
+  paths: ReadonlyArray<string>;
+};
 
 const Commits = array(
   object({
@@ -96,7 +108,10 @@ async function ask<Schema extends GenericSchema>(
   return parse(schema, await response.json());
 }
 
-async function listCommits(pull: number, own: Set<string>): Promise<InferOutput<typeof Commits>> {
+async function listCommits(
+  pull: number,
+  own: ReadonlySet<string>,
+): Promise<InferOutput<typeof Commits>> {
   if (own.size > listLimit) {
     throw new CouldNotRun(
       `this pull request has ${own.size} commits, and GitHub lists only the first ${listLimit}, so nobody can see if all are signed. Put the change on a new branch with fewer commits, and open a new pull request`,
@@ -166,12 +181,6 @@ async function gitOr1(...args: Array<string>): Promise<string> {
   }
 }
 
-async function listGuarded(base: string, commit: string): Promise<Array<string>> {
-  const changed = await git("diff", "--name-only", "--no-renames", "-z", `${base}...${commit}`);
-
-  return changed.split("\0").filter((path) => path !== "" && isGuarded(path));
-}
-
 async function listBreaks(commit: string): Promise<Array<Break>> {
   const options = ["-G", "-z", "--text", "--no-color", "--no-line-number", "--no-column"];
   const folders = ["lab/guard/breaks", "lab/guard/controls"];
@@ -185,12 +194,37 @@ async function mergeAgain(commit: string, main: string): Promise<Array<string>> 
   return (await gitOr1(...args)).split("\0");
 }
 
-async function listUnreviewed(base: string, commit: string, head: string): Promise<Array<string>> {
-  const main = (await git("merge-base", base, head)).trim();
-  const [tree = "", ...conflicts] = await mergeAgain(commit, main);
-  const changed = await git("diff", "--name-only", "--no-renames", "-z", tree, head);
+const listChanged = async (from: string, to: string): Promise<Array<string>> =>
+  (await git("diff", "--name-only", "--no-renames", "-z", from, to))
+    .split("\0")
+    .filter((path) => path !== "");
 
-  return [...new Set([...conflicts, ...changed.split("\0")])].filter((path) => isGuarded(path));
+async function listLater(
+  commit: string,
+  { main, head }: Change,
+): Promise<{ tree: string; paths: Array<string> }> {
+  const [tree = "", ...conflicts] = await mergeAgain(commit, main);
+  const changed = await listChanged(tree, head);
+
+  return { tree, paths: [...new Set([...conflicts, ...changed])].filter((path) => path !== "") };
+}
+
+const readAt = (revision: string, path: string): Promise<string> =>
+  gitOr1(
+    ...["grep", "-h", "--text", "--no-color", "--no-line-number", "--no-column", "-e", ""],
+    ...[revision, "--", path],
+  );
+
+async function listCostly(
+  from: string,
+  to: string,
+  paths: ReadonlyArray<string>,
+): Promise<Array<string>> {
+  const found = await Promise.all(
+    paths.map((path) => isCostly(path, () => Promise.all([readAt(from, path), readAt(to, path)]))),
+  );
+
+  return paths.filter((_, at) => found[at]);
 }
 
 async function readPost(pull: number, { kind, id }: Link): Promise<Post | undefined> {
@@ -222,32 +256,29 @@ async function isSettled(
 async function checkReview(
   entry: Entry,
   post: Post,
-  { number: pull, body }: { number: number; body: string },
-  base: string,
-  head: string,
+  change: Change,
 ): Promise<{ problem: string } | { model: string; commit: string }> {
-  const review = readReview(post, body);
+  const review = readReview(post, change.body);
 
   if ("problem" in review) {
     return review;
   }
 
   const { model, commit, isReady } = review;
-  const own = (await git("rev-list", `${base}..${head}`)).split("\n");
 
-  if (!own.includes(commit)) {
+  if (!change.own.has(commit)) {
     return {
       problem: `it read ${commit}, and that is no commit of this pull request. After a rebase, ask for a new review`,
     };
   }
 
-  if (!isReady && !(await isSettled(pull, entry, post.date))) {
+  if (!isReady && !(await isSettled(change.pull, entry, post.date))) {
     return {
       problem: `it says "changes needed". Link a newer review that says ready. Or put "Settled: LINK" under its line, with the link to a newer comment of a member that answers the findings. That comment has the line "Settles: ${entry.review.url}", and no line "Reviewed:" or "Verdict:"`,
     };
   }
 
-  const unreviewed = await listUnreviewed(base, commit, head);
+  const unreviewed = (await listLater(commit, change)).paths.filter((path) => isGuarded(path));
 
   if (unreviewed.length > 0) {
     return {
@@ -258,16 +289,11 @@ async function checkReview(
   return { model, commit };
 }
 
-async function checkNewest(
-  entries: Array<Entry>,
-  pull: { number: number; body: string },
-  base: string,
-  head: string,
-): Promise<string | undefined> {
+async function checkNewest(entries: Array<Entry>, change: Change): Promise<string | undefined> {
   const found: Array<{ entry: Entry; post: Post }> = [];
 
   for (const entry of entries) {
-    const post = await readPost(pull.number, entry.review);
+    const post = await readPost(change.pull, entry.review);
 
     if (post === undefined) {
       return `${entry.review.url} does not count: this pull request has no such comment`;
@@ -294,7 +320,7 @@ async function checkNewest(
     return `${entry.review.url} and ${second.entry.review.url} have the same time, so nobody knows which one is the newest. Link only one of them`;
   }
 
-  const result = await checkReview(entry, post, pull, base, head);
+  const result = await checkReview(entry, post, change);
 
   if ("problem" in result) {
     return `${entry.review.url} does not count: ${result.problem}`;
@@ -307,13 +333,84 @@ async function checkNewest(
   return undefined;
 }
 
-async function explain(text: string): Promise<void> {
+async function checkReport(link: Link, change: Change): Promise<string | undefined> {
+  const { pull, main, own, head } = change;
+  const post = await readPost(pull, link);
+  const report = post === undefined || !isInsider(post) ? undefined : readReport(post.text);
+
+  if (report === undefined) {
+    return "a member must write it here, with exactly one report of two different builds, and not in an HTML comment";
+  }
+
+  const { old, new: timed, answer } = report;
+
+  if (!own.has(timed)) {
+    return `it timed ${timed}, and that is no commit of this pull request`;
+  }
+
+  const fork = (await git("merge-base", main, timed)).trim();
+
+  if ((await gitOr1("rev-parse", "--verify", "--quiet", `${old}^{commit}`)) === "") {
+    return `nobody has its old build ${old}. Compare with ${fork}, where the timed commit left main`;
+  }
+
+  const other = await listCostly(old, fork, await listChanged(old, fork));
+
+  if (other.length > 0) {
+    return `its old build ${old} has other code than ${fork}, where the timed commit left main: ${JSON.stringify(other)}`;
+  }
+
+  const { tree, paths } = await listLater(timed, change);
+  const later = await listCostly(tree, head, paths);
+
+  if (later.length > 0) {
+    return `it timed ${timed}, and these files changed after that: ${JSON.stringify(later)}`;
+  }
+
+  const text = `**${answer}.** Timed ${timed} against ${old}: ${link.url}`;
+
+  console.log(text);
+  await summarize(`${text}\n`);
+
+  return undefined;
+}
+
+async function checkTime(change: Change): Promise<string | undefined> {
+  const { pull, body, main, head, paths } = change;
+  const slower = await listCostly(main, head, paths);
+
+  if (slower.length === 0) {
+    return undefined;
+  }
+
+  const links = readTimed(body, repository, pull);
+  const hasReason = findUnexplained(["Not timed"], body).length === 0;
+  const [link] = links;
+
+  if (links.length + Number(hasReason) !== 1) {
+    return describeUntimed(
+      slower,
+      `The text of the pull request has ${links.length} lines "Timed:" with a link to one of its own comments, and ${hasReason ? "a" : "no"} line "Not timed, because". It needs exactly one of the two`,
+      change,
+    );
+  }
+
+  const problem = link === undefined ? undefined : await checkReport(link, change);
+
+  return problem === undefined
+    ? undefined
+    : describeUntimed(slower, `${link?.url} does not count: ${problem}`, change);
+}
+
+async function summarize(markdown: string): Promise<void> {
   const summary = process.env["GITHUB_STEP_SUMMARY"];
 
   if (summary !== undefined) {
-    await appendFile(summary, `~~~~text\n${text}\n~~~~\n`);
+    await appendFile(summary, markdown);
   }
 }
+
+const explain = (text: string): Promise<void> => summarize(`~~~~text\n${text}\n~~~~\n`);
 
 async function fail(text: string): Promise<number> {
   console.error(text);
@@ -345,6 +442,23 @@ function describeNeed(paths: Array<string>, problem: string, url: string, head: 
   ].join("\n");
 }
 
+function describeUntimed(paths: Array<string>, problem: string, { pull, main }: Change): string {
+  return [
+    problem,
+    `${paths.length} files changed that can cost time or memory:`,
+    ...paths.map((path) => `  ${JSON.stringify(path)}`),
+    "",
+    `Compare the two builds on a quiet machine: node lab/bench/time/main.ts ${main}`,
+    "Post the report as a comment, and put a line with its link into the text of the pull request:",
+    "",
+    `Timed: https://github.com/${repository}/pull/${pull}#issuecomment-NUMBER`,
+    "",
+    "Or say there, before any HTML or code block, why the change needs no run:",
+    "",
+    "Not timed, because ...",
+  ].join("\n");
+}
+
 function describeUnexplained(losses: Array<string>): string {
   return [
     "This pull request takes away what the guard proved. Its text needs these lines, each with a reason, before any HTML or code block:",
@@ -353,6 +467,33 @@ function describeUnexplained(losses: Array<string>): string {
     "",
     "A renamed break counts as removed. A moved one now belongs to another promise.",
   ].join("\n");
+}
+
+async function checkGuarded(change: Change): Promise<string | undefined> {
+  const { pull, body, main, head } = change;
+  const paths = change.paths.filter((path) => isGuarded(path));
+
+  if (paths.length === 0) {
+    console.log("No guarded file changed, so this needs no review from another model family");
+
+    return undefined;
+  }
+
+  const losses = findLosses(await listBreaks(main), await listBreaks(head));
+  const unexplained = findUnexplained(losses, body);
+
+  if (unexplained.length > 0) {
+    return describeUnexplained(unexplained);
+  }
+
+  for (const loss of losses) {
+    console.log(`Explained in the text: ${loss}`);
+  }
+
+  const problem = await checkNewest(readLinks(body, repository, pull), change);
+  const url = `https://github.com/${repository}/pull/${pull}`;
+
+  return problem === undefined ? undefined : describeNeed(paths, problem, url, head);
 }
 
 async function review(): Promise<number> {
@@ -387,44 +528,24 @@ async function review(): Promise<number> {
   });
 
   const base = `refs/remotes/origin/${pull.base.ref}`;
-  const own = (await git("rev-list", `${base}..${head}`)).split("\n").filter((sha) => sha !== "");
-  const commits = await listCommits(pull.number, new Set(own));
+  const listed = (await git("rev-list", `${base}..${head}`)).split("\n");
+  const own = new Set(listed.filter((sha) => sha !== ""));
+  const commits = await listCommits(pull.number, own);
   const unsigned = commits.filter(({ commit }) => !commit.verification.verified);
 
   if (unsigned.length > 0) {
     return fail(describeUnsigned(unsigned));
   }
 
-  const paths = await listGuarded(base, head);
-
-  if (paths.length === 0) {
-    console.log("No guarded file changed, so this needs no review from another model family");
-
-    return exit.ok;
-  }
-
   const main = (await git("merge-base", base, head)).trim();
-  const losses = findLosses(await listBreaks(main), await listBreaks(head));
-  const unexplained = findUnexplained(losses, pull.body);
+  const paths = await listChanged(main, head);
+  const change = { pull: pull.number, body: pull.body, main, head, own, paths };
 
-  if (unexplained.length > 0) {
-    return fail(describeUnexplained(unexplained));
-  }
+  const problems = [await checkTime(change), await checkGuarded(change)].filter(
+    (problem) => problem !== undefined,
+  );
 
-  for (const loss of losses) {
-    console.log(`Explained in the text: ${loss}`);
-  }
-
-  const links = readLinks(pull.body, repository, pull.number);
-  const problem = await checkNewest(links, pull, base, head);
-
-  if (problem === undefined) {
-    return exit.ok;
-  }
-
-  const url = `https://github.com/${repository}/pull/${pull.number}`;
-
-  return fail(describeNeed(paths, problem, url, head));
+  return problems.length === 0 ? exit.ok : fail(problems.join("\n\n"));
 }
 
 await runMain(async () => {

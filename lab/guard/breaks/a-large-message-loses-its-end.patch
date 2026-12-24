@@ -12,7 +12,7 @@ Got: offline with card
      {
        pull: (controller) => {
 -        if (at >= data.length) {
-+        if (at + SLICE_BYTES > data.length && at > 0) {
++        if (at + sliceBytes > data.length && at > 0) {
            controller.close();
  
            return;

@@ -39,7 +39,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | ------------------------------------------------ | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | Messages: `proto/`, `tools/schema/`              | Random, damaged and oversized messages through the codec                          | `pnpm exec vp test tools/schema`                                                        |
 | The lab, setup, doctor, licenses: `tools/`       | The real commands in temporary checkouts                                          | `pnpm exec vp test tools/test`                                                          |
-| Reviews and signatures: `tools/review.ts`        | A real Git repository and a stand-in for GitHub                                   | `pnpm exec vp test tools/test/review.test.ts`                                           |
+| Reviews and signatures: `tools/review.ts`        | A real Git repository and a stand-in for GitHub                                   | `pnpm exec vp test tools/test`                                                          |
 | A check, or code that a deliberate break names   | [The guard](lab/guard/README.md) plants each break                                | `pnpm guard`                                                                            |
 | The rules of the Blood lint: `tools/blood-lint/` | Small Blood files with each forbidden form                                        | `pnpm exec vp test tools/blood-lint`                                                    |
 | The core: `blood/`                               | Examples from [`SPEC.md`](model/SPEC.md) and [a model](model/README.md) beside it | `pnpm exec vp test packages/core`, then `pnpm exec vp run @sanguine.build/model#verify` |
@@ -57,14 +57,16 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 
 ### Which change needs a timed run
 
-When a change touches one of these, time it against `main` before it merges, and link the report in the pull request. No check asks for it. [The bench](lab/bench/README.md#time-two-builds-against-each-other) says how to run it and what each answer means.
+When a change touches one of these, time it against `main` before it merges. [The bench](lab/bench/README.md#time-two-builds-against-each-other) says how to run it and what each answer means.
 
-- Code in `blood/core`, `blood/schema` or `blood/wasm`.
-- `packages/` without its tests, the generated codec in `proto/gen`, and the runtime code in `proto/ts`.
-- The version of Blood, of its WASI toolchain or of `ws`.
+- The `.blood` files in `blood/core`, `blood/schema` or `blood/wasm`, and the recipe that builds them: `built.ts`, `build.ts` and `blood.ts` in `tools/`.
+- `packages/` without its tests, the generated codec in `proto/gen`, the runtime code in `proto/ts`, and `proto/package.json`.
+- The version or an archive of Blood or of its WASI toolchain, the version of `ws`, or of what a package in `packages/` depends on.
 - Any number in [`budget.json`](lab/bench/budget.json) that gets larger.
 
-Docs, tests, the lab page and the rest of `tools/` need none. Compare with today's `main`. An older commit may not run with the present bench, and then the run says so instead of giving an answer. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
+Post the report as a comment, and put a line `Timed: LINK` into the text of the pull request. If the change needs no run, write `Not timed, because REASON` instead. `pnpm run review` asks for one of the two, with [the same list](tools/timed-policy.ts). The old build of the report must have the code of the place where your branch left `main`. A later change of such a file makes the report old. A clean merge of `main` keeps it, also when `main` changed such a file, so nobody has timed the two together. The check shows the answer in the summary of the job and does not judge it: whoever merges reads the report or the reason.
+
+Docs, tests, the lab page and the rest of `tools/` need none. Merge today's `main` first and compare with it. An older commit may not run with the present bench, and then the run says so instead of giving an answer. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
 
 ### What the lab covers
 
