@@ -1,7 +1,10 @@
+import { maxBytes, maxItems, type Proposal } from "@sanguine.build/core";
+import { encodeClientMessage, itemsInEdit } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { create, edit, remove } from "../../core/test/words.ts";
-import { inPieces, takeGroup } from "../src/groups.ts";
+import { encodeCoreInput } from "../../core/gen/core.ts";
+import { create, decide, edit, remove, set } from "../../core/test/words.ts";
+import { inPieces, takeGroup, type Waiting } from "../src/groups.ts";
 
 const small = (index: number) => ({
   proposal: edit(`A${index + 1}/x`, "ann", [remove("none")]),
@@ -64,4 +67,66 @@ test("entries are cut into messages without a gap", () => {
     [6, 1],
   ]);
   expect(about([])).toEqual([]);
+});
+
+function arrived(proposal: Proposal): Waiting {
+  const { edit: value, oldestOpenEdit } = proposal;
+  const message = encodeClientMessage({ oldestOpenEdit, kind: { case: "edit", value } });
+
+  return { proposal, bytes: message.ok ? message.bytes.length : Infinity };
+}
+
+function sizeOf(proposals: ReadonlyArray<Proposal>): { bytes: number; words: string } {
+  const input = encodeCoreInput({ kind: decide(...proposals) });
+
+  return input.ok
+    ? { bytes: input.bytes.length, words: "it fits" }
+    : { bytes: Infinity, words: `the core cannot take it: ${input.refusal.reason}` };
+}
+
+function firstGroup(proposals: ReadonlyArray<Proposal>): string {
+  const group = takeGroup(proposals.map((each) => arrived(each))).map(({ proposal }) => proposal);
+  const isInOrder = group.length > 0 && group.every((each, index) => each === proposals[index]);
+
+  return `${isInOrder ? "the first edits" : "other edits"}: ${sizeOf(group).words}`;
+}
+
+const removing = (number: number, count: number): Proposal =>
+  edit(
+    `A${number}/x`,
+    "ann",
+    Array.from({ length: count }, () => remove("none")),
+  );
+
+test("a group never has more items than the core can take", () => {
+  const many = Array.from({ length: 24 }, (_, index) => removing(index + 1, 4000));
+  const taken = many.reduce((sum, { edit: { changes } }) => sum + 1 + changes.length, 0);
+  const left = maxItems.coreInput - taken - 1;
+
+  expect(itemsInEdit(removing(1, 4000).edit), "one item for each removed object").toBe(4000);
+  expect([0, 1, 2].map((more) => firstGroup([...many, removing(25, left + more)]))).toEqual([
+    "the first edits: it fits",
+    "the first edits: it fits",
+    "the first edits: it fits",
+  ]);
+});
+
+test("a group fits also when the names of its authors are as long as they can be", () => {
+  const count = 100;
+  const usual = 16_900;
+  const text = "t".repeat(65_536);
+
+  const proposalsWith = (length: number): Array<Proposal> =>
+    Array.from({ length: count }, (_, index) =>
+      edit(`A${index + 1}/x`, "a".repeat(128), [
+        ...["a", "b", "c", "d"].map((name) => set("none", name, text)),
+        set("none", "e", "t".repeat(56_000)),
+        set("none", "f", "t".repeat(index === 0 ? length : usual)),
+      ]),
+    );
+
+  const left = maxBytes.coreInput - sizeOf(proposalsWith(usual)).bytes;
+
+  expect(sizeOf(proposalsWith(usual + left)).bytes, "full").toBe(maxBytes.coreInput);
+  expect(firstGroup(proposalsWith(usual + left + 1))).toBe("the first edits: it fits");
 });

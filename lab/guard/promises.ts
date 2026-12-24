@@ -113,7 +113,7 @@ export const promises: Array<Promised> = [
     id: "same-canvas",
     promise: "Everyone sees the same canvas",
     alsoIn: ["lab/page/page.ts"],
-    planned: [{ name: "a-client-skips-an-entry", what: "Skip one entry", rule: "E9", issue: 25 }],
+    planned: [],
   },
   {
     id: "bad-log-is-refused",

@@ -1,0 +1,18 @@
+Break: A client that could not join stays connected
+Promise: same-canvas
+Rule: E8
+Test: packages/room/test/opening.test.ts > nobody waits when the server cannot look up the client ids
+Expected: assertion 1, a line or the end of the connection
+Got: nothing happened
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -342,7 +342,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       connection.state = "joining";
+       admit(connection, kind.value).catch((error: unknown) => {
+         report(new Broken("a client could not join", { cause: error }));
+-        drop(connection);
+       });
+     } else if (
+       kind.case === "edit" &&

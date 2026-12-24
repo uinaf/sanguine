@@ -1,0 +1,23 @@
+// right: 8
+namespace example
+
+struct Card { x: u64, title: str }
+
+fn cards() -> std.BTreeMap<u64, Card> {
+    let all: std.BTreeMap<u64, Card> = std.BTreeMap.new()
+    all.insert(1, Card { x: 1, title: "a" })
+    all
+}
+
+pub fn case() -> u64 {
+    let all = cards()
+    for round in 0u64..1 {
+        let .Some(card) = all.get_cloned(1) else { return 0 }
+        match round {
+            0 => { card.x = 8 },
+            _ => { return card.x },
+        }
+    }
+    let .Some(card) = all.get_cloned(1) else { return 0 }
+    card.x
+}

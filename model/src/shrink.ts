@@ -94,6 +94,8 @@ const workOf = (ops: ReadonlyArray<Op>): number => {
       held += op.proposals.reduce((sum, { edit }) => sum + 1 + sizeOf(edit.changes) / 500, 0);
     }
 
+    held += op.tag === "log" ? op.count : 0;
+
     total += held;
   }
 
@@ -181,9 +183,13 @@ const simplerOps = (op: Op): ReadonlyArray<Op> => {
         ...(op.chunk === 0 ? [] : [{ ...op, chunk: 0 }]),
         ...(op.landed ? [{ ...op, landed: false }] : []),
       ];
+    case "log":
+      return op.count === 1 ? [] : [{ ...op, count: op.count >> 1 }];
     case "strange":
     case "read":
       return [];
+    case "interrupt":
+      return [op.by];
   }
 };
 

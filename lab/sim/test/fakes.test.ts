@@ -1,0 +1,117 @@
+import type { Answer, Batch } from "@sanguine.build/journal";
+import { afterEach, describe, expect, test } from "vite-plus/test";
+
+import { type Disk, openMemory, openSqlite } from "../src/storage.ts";
+import { memoryWires, socketWires, type Wires } from "../src/wire.ts";
+
+const bytes = (...content: Array<number>): Uint8Array => new Uint8Array(content);
+
+const batch = (id: string, expectedHead: number, more: Partial<Batch> = {}): Batch => ({
+  ...{ canvas: "canvas", history: "history", fence: 1, expectedHead, batchId: id },
+  entries: [bytes(expectedHead + 1)],
+  ...more,
+});
+
+describe.each([
+  ["the fake journal", openMemory],
+  ["the real journal", openSqlite],
+])("%s", (_, open) => {
+  let disk: Disk | undefined;
+
+  afterEach(() => {
+    disk?.close();
+    disk = undefined;
+  });
+
+  function start() {
+    disk = open("canvas");
+
+    return { disk, ...disk.open() };
+  }
+
+  const steps: ReadonlyArray<[string, Batch, Answer]> = [
+    ["a new batch", batch("a", 0, { entries: [bytes(1), bytes(2)] }), { tag: "stored", head: 2 }],
+    ["the same batch again", batch("a", 0), { tag: "stored", head: 2 }],
+    ["another batch on an old head", batch("b", 0), { tag: "conflict", head: 2 }],
+    ["another batch on a head to come", batch("b", 3), { tag: "conflict", head: 2 }],
+    ["the next batch", batch("b", 2), { tag: "stored", head: 3 }],
+    ["an older batch again", batch("a", 0), { tag: "conflict", head: 3 }],
+    ["another history", batch("c", 3, { history: "other" }), { tag: "fenced", fence: 1 }],
+    ["an old fence", batch("c", 3, { fence: 0 }), { tag: "fenced", fence: 1 }],
+    ["an old fence with a known batch", batch("b", 2, { fence: 0 }), { tag: "fenced", fence: 1 }],
+  ];
+
+  test("answers like section 1 of the rules", async () => {
+    const { disk: opened, journal } = start();
+
+    expect(await journal.claim("canvas")).toEqual({ history: "history", fence: 1, head: 0 });
+
+    for (const [name, asked, answer] of steps) {
+      expect(await journal.commit(asked), name).toEqual(answer);
+    }
+
+    expect(opened.read(1)).toEqual([bytes(2), bytes(3)]);
+    expect(await journal.read("canvas", "history", 1)).toEqual({
+      tag: "entries",
+      entries: [
+        { position: 2, entry: bytes(2) },
+        { position: 3, entry: bytes(3) },
+      ],
+    });
+    expect(await journal.read("canvas", "other", 0)).toEqual({
+      tag: "restored",
+      history: "history",
+    });
+  });
+
+  test("a second server gets the next fence, and the first one stores nothing more", async () => {
+    const { disk: opened, journal } = start();
+    const second = opened.open();
+
+    await journal.claim("canvas");
+    await journal.commit(batch("a", 0));
+
+    expect(await second.journal.claim("canvas")).toMatchObject({ fence: 2, head: 1 });
+    expect(await journal.commit(batch("a", 0))).toEqual({ tag: "fenced", fence: 2 });
+    expect(await journal.commit(batch("b", 1))).toEqual({ tag: "fenced", fence: 2 });
+    expect(await second.journal.commit(batch("b", 1, { fence: 2 }))).toMatchObject({ head: 2 });
+  });
+
+  test("a claim forgets nothing, and every server knows a client id", async () => {
+    const { disk: opened, clients } = start();
+
+    expect(await clients.knows("canvas", "id-1")).toBe(false);
+    await clients.remember("canvas", "id-1");
+    expect(await opened.open().clients.knows("canvas", "id-1")).toBe(true);
+  });
+});
+
+test("the fake journal refuses a canvas that nobody told it about", async () => {
+  const { journal } = openMemory("canvas").open();
+
+  await expect(journal.claim("another")).rejects.toThrow('the case has no canvas "another"');
+  await expect(journal.read("canvas", "history", 0)).rejects.toThrow("nobody has claimed");
+});
+
+const openWires: ReadonlyArray<[string, () => Promise<Wires>]> = [
+  ["the fake wire", async () => memoryWires()],
+  ["the real socket", socketWires],
+];
+
+test.each(openWires)("%s carries bytes both ways, in order", async (_, open) => {
+  const wires = await open();
+  const wire = wires.connect();
+
+  await wire.opened;
+  expect(
+    await Promise.all([
+      wire.carry("tab", bytes(1)),
+      wire.carry("tab", bytes()),
+      wire.carry("server", bytes(2, 3)),
+      wire.carry("tab", bytes(4)),
+    ]),
+  ).toEqual([bytes(1), bytes(), bytes(2, 3), bytes(4)]);
+  await wire.close("server");
+  await wires.knock();
+  await wires.close();
+});

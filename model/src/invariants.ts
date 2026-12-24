@@ -1,10 +1,10 @@
-import { encodeInput, quiet, readShown, readView, send } from "./core.ts";
+import { quiet, readShown, readView, send } from "./core.ts";
 import type { Core, CopyView, OpenCore } from "./core.ts";
 import { failureOf } from "./failure.ts";
 import type { Failure } from "./failure.ts";
-import { Fault, RefusalReason } from "./messages.ts";
+import { Fault, maxCount, RefusalReason } from "./messages.ts";
 import type { CanvasObject, SettledNumber } from "./messages.ts";
-import { entriesOf, Run } from "./run.ts";
+import { chunks, entriesOf, Run } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
 import { findDifference, same } from "./values.ts";
 import type { Part } from "./values.ts";
@@ -246,11 +246,13 @@ const checkReload = (open: () => Core, { steps, log }: Played): Failure | null =
 
   const { confirmed } = last.seen;
   const fresh = open();
-  const load = encodeInput({ case: "load", value: { after: 0, entries: log } });
-  const { fault } = send(fresh, load).output;
 
-  if (fault !== null) {
-    return wrong("no fault", fault);
+  for (const { bytes } of chunks(log, maxCount.entries)) {
+    const { fault } = send(fresh, bytes).output;
+
+    if (fault !== null) {
+      return wrong("no fault", fault);
+    }
   }
 
   const now = readView(fresh, "confirmed");
