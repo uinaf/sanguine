@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 
 import {
   type Answer,
@@ -27,6 +26,7 @@ import { findUnknown } from "@sanguine.build/schema-tool/strict/v1";
 import { boolean, is, number, string } from "valibot";
 import { expect } from "vite-plus/test";
 
+import { readBuilt } from "../../../tools/built.ts";
 import { ask, type Core, openCore } from "../src/core.ts";
 import "./whole.ts";
 
@@ -36,10 +36,10 @@ export type Plain = null | boolean | number | string | Uint8Array;
 
 type Fields = Readonly<Record<string, Plain>>;
 
+const chosen = process.env["SANGUINE_CORE"];
+
 const module = await WebAssembly.compile(
-  await readFile(
-    process.env["SANGUINE_CORE"] ?? join(import.meta.dirname, "../../../blood/dist/core.wasm"),
-  ),
+  await (chosen === undefined ? readBuilt("core.wasm") : readFile(chosen)),
 );
 
 /**

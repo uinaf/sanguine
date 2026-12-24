@@ -7,7 +7,7 @@ const wasm = "--emit cdylib --target wasm32-unknown-unknown";
 const input = [
   "**/*.blood",
   "vite.config.ts",
-  { pattern: "tools/{pinned,toolchain}.ts", base: "workspace" as const },
+  { pattern: "tools/{build,built,pinned,toolchain}.ts", base: "workspace" as const },
 ];
 
 /** The guard builds only the programs that hold a changed package, by the name of their package. */
@@ -17,7 +17,7 @@ export const programs: Record<string, { output: string; command: string }> = Obj
     ["schemacheck.root", "dist/schemacheck.wasm"],
   ].map(([entry = "", output = ""]) => [
     entry.replace(/\..*/u, ""),
-    { output, command: `${blood} build ${entry} ${wasm} -o ${output}` },
+    { output, command: `node ../tools/build.ts ${entry} ${wasm} -o ${output}` },
   ]),
 );
 

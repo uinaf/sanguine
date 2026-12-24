@@ -404,6 +404,13 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "old-builds-are-refused",
+    promise: "A test never loads a Blood file from another compiler or from older sources",
+    alsoIn: ["tools/built.ts"],
+    breaks: ["a-build-of-another-compiler-is-loaded", "a-build-of-older-sources-is-loaded"],
+    planned: [],
+  },
+  {
     id: "licenses-fit",
     promise: "We ship nothing with a license that we cannot ship",
     alsoIn: ["tools/license-policy.ts"],

@@ -8,7 +8,7 @@ import { expect, test, vi } from "vite-plus/test";
 import { programs } from "../../../blood/vite.config.ts";
 import { exit } from "../../../tools/exit.ts";
 import { parseBreak, readFolder, type Reading } from "../break.ts";
-import { requireUntouched, stampOf, withCopy } from "../copy.ts";
+import { fingerprint, requireUntouched, stampOf, withCopy } from "../copy.ts";
 import {
   checkNames,
   describePromises,
@@ -217,6 +217,31 @@ test("no stack is proof when Vitest renames the module that calls the tests", as
   expect(orderOfAll(call, [step])).toBe("in turn");
   expect(orderOfAll(call, [renameRunner(step)])).toBe("unknown");
   expect(orderOfAll(renameRunner(call), [step])).toBe("unknown runner");
+});
+
+test("a build is the same when only its stamp differs", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-print-"));
+
+  const printWith = async (name: string, text: string): Promise<string> => {
+    await writeFile(join(folder, name), text);
+
+    return fingerprint(folder);
+  };
+
+  const first = await printWith("core.wasm", "one");
+
+  const others = [
+    await printWith("core.wasm.stamp", "one"),
+    await printWith("stamp", "one"),
+    await printWith("core.wasm", "two"),
+  ];
+
+  await rm(folder, { recursive: true, force: true });
+  expect(others.map((print) => (print === first ? "the same" : "another"))).toEqual([
+    "the same",
+    "the same",
+    "another",
+  ]);
 });
 
 test("only the recorded values are a catch", () => {
