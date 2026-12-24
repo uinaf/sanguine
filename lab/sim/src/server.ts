@@ -248,7 +248,10 @@ export function newServer(number: number, setting: Setting): Server {
 
     if (proposals.some(isPoisoned)) {
       stage.saw("core stopped by an edit");
-      judge.coreStops(proposals.map(({ edit }) => edit.digest));
+      judge.coreStops(
+        process.name,
+        proposals.map(({ edit }) => edit.digest),
+      );
 
       return true;
     }
@@ -256,7 +259,10 @@ export function newServer(number: number, setting: Setting): Server {
     if (trap === "any" || (trap === "group" && proposals.length > 1)) {
       stage.saw(`core stopped by ${proposals.length > 1 ? "a group" : "chance"}`);
       trap = undefined;
-      judge.coreStops(proposals.map(({ edit }) => edit.digest));
+      judge.coreStops(
+        process.name,
+        proposals.map(({ edit }) => edit.digest),
+      );
 
       return true;
     }
