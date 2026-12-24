@@ -14,7 +14,7 @@ export type Measure<Reading> = (watched: Watched, run: () => Promise<void>) => P
 export type CheckReading<Reading> = (reading: Reading, isQuiet: boolean) => Difference | undefined;
 
 /** How long work that a step put off may still happen, on the simulated clock. */
-export const restMs = { counted: 600_000, timed: 30_000 };
+export const restMs = { counted: 600_000, timed: 12_000 };
 
 export const lastStep = "the server stops at the end";
 
