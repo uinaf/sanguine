@@ -8,7 +8,7 @@ Got: a clean run
 diff --git a/model/src/check-thread.ts b/model/src/check-thread.ts
 --- a/model/src/check-thread.ts
 +++ b/model/src/check-thread.ts
-@@ -113,7 +113,7 @@ export class Thread {
+@@ -142,7 +142,7 @@ export class Thread {
    }
  
    #hasEnded(code: number): void {

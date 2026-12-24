@@ -9,7 +9,7 @@ export interface ParallelResult extends Result {
   readonly troubles: ReadonlyArray<string>;
 }
 
-const longestEndMs = 30_000;
+const longestWaitMs = 30_000;
 
 /**
  * Gives what `check` gives. The first failure is the first one of the plan, not the fastest. Nothing
@@ -21,7 +21,7 @@ export const checkParallel = async (
   wrong: string | undefined,
   plan: Plan,
   jobs: number,
-  endWithinMs = longestEndMs,
+  waitMs = longestWaitMs,
 ): Promise<ParallelResult> => {
   const sources = sourcesOf(plan);
   const job: Job = { core, wrong, steps: plan.steps };
@@ -54,11 +54,11 @@ export const checkParallel = async (
       next += 1;
 
       if (source) {
-        take((await thread.ask(source)) ?? "never ran", at);
+        take((await thread.ask(source, waitMs)) ?? "never ran", at);
       }
     }
 
-    await thread.finish(endWithinMs);
+    await thread.finish(waitMs);
   };
 
   const threads: Array<Thread> = [];

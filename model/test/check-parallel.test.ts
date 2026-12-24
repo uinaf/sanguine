@@ -31,18 +31,19 @@ test("several threads give the first failure of the plan, and the same short seq
 
 test("a failure does not wait for the sequences behind it", async () => {
   const broken = join(import.meta.dirname, "broken-core.ts");
-  const { found, passed } = await checkParallel(broken, "hangs_behind_seed_one", plan, 3);
+  const { found, passed, troubles } = await checkParallel(broken, "hangs_behind_seed_one", plan, 3);
 
   expect(found?.source).toEqual({ tag: "seed", seed: 1 });
   expect(passed.seeds).toBe(0);
+  expect(troubles).toEqual([]);
 });
 
-const endOf = async (wrong: string, endWithinMs?: number): Promise<string> => {
+const endOf = async (wrong: string, waitMs?: number, sequences = 1): Promise<string> => {
   const core = join(import.meta.dirname, "late-core.ts");
-  const one = { ...plan, sequences: 1 };
+  const some = { ...plan, sequences };
 
   try {
-    await checkParallel(core, wrong, one, 1, endWithinMs);
+    await checkParallel(core, wrong, some, 1, waitMs);
 
     return "a clean run";
   } catch (error) {
@@ -65,6 +66,12 @@ test("a code that is not 0 after the last answer fails the run", async () => {
 test("a thread that hangs after its last answer fails the run", async () => {
   expect(await endOf("hangs", 200)).toBe(
     "thread 1 failed: it did not end within 200 ms. It still owed: a clean end",
+  );
+});
+
+test("a thread that hangs between two answers fails the run", async () => {
+  expect(await endOf("hangs", 200, 2)).toBe(
+    "thread 1 failed: it did not start Seed 2 within 200 ms. It still owed: a clean end",
   );
 });
 

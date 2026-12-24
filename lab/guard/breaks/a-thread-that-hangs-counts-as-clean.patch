@@ -8,14 +8,14 @@ Got: a clean run
 diff --git a/model/src/check-thread.ts b/model/src/check-thread.ts
 --- a/model/src/check-thread.ts
 +++ b/model/src/check-thread.ts
-@@ -99,9 +99,7 @@ export class Thread {
+@@ -121,9 +121,7 @@ export class Thread {
  
-     const tooLate = sleep(withinMs, "too late", { signal: waiting.signal }).catch(() => null);
+     this.#worker.postMessage(null);
  
--    if ((await Promise.race([this.#ended.promise, tooLate])) === "too late") {
+-    if (await this.#isTooLate(this.#ended.promise, withinMs)) {
 -      this.#fail(`it did not end within ${withinMs} ms`);
 -    }
-+    await Promise.race([this.#ended.promise, tooLate]);
- 
-     waiting.abort();
++    await this.#isTooLate(this.#ended.promise, withinMs);
    }
+ 
+   /** Ends the thread from outside. The code of this end says nothing, but an error still counts. */

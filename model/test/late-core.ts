@@ -10,7 +10,7 @@ let isPlanned = false;
 const later = (act: () => void): void => {
   if (!isPlanned) {
     isPlanned = true;
-    setTimeout(act, 0);
+    queueMicrotask(act);
   }
 };
 

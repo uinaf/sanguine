@@ -33,9 +33,11 @@ export class Thread {
   readonly #ended = Promise.withResolvers<null>();
   #owes = "its first answer";
   #isBusy = false;
+  #hasAnswered = false;
   #isStopped = false;
   #why: string | null = null;
   #take: (reply: Reply) => void = () => {};
+  #start: (started: null) => void = () => {};
 
   constructor(name: string, job: Job) {
     this.#name = name;
@@ -46,8 +48,10 @@ export class Thread {
 
       if ("started" in message) {
         this.#owes = nameOf(message.started);
+        this.#start(null);
       } else {
         this.#owes = "a clean end";
+        this.#hasAnswered = true;
         this.#take(message);
       }
     });
@@ -74,17 +78,34 @@ export class Thread {
     return this.#why && `${this.#name} failed: ${this.#why}. It still owed: ${this.#owes}`;
   }
 
-  /** Gives null when the thread ended before it started this one. */
-  async ask(source: Source): Promise<Reply | null> {
+  /**
+   * Gives null when the thread did not start this one: it ended, we stopped it, or it hangs after its last answer.
+   * How long the core needs to open, and to answer, has no limit here.
+   */
+  async ask(source: Source, startWithinMs: number): Promise<Reply | null> {
+    const started = Promise.withResolvers<null>();
+
     const answered = new Promise<Reply>((resolve) => {
       this.#take = resolve;
     });
 
+    this.#start = started.resolve;
     this.#worker.postMessage(source);
+
+    if (this.#hasAnswered && (await this.#isTooLate(started.promise, startWithinMs))) {
+      this.#fail(`it did not start ${nameOf(source)} within ${startWithinMs} ms`);
+
+      return null;
+    }
+
     const reply = await Promise.race([answered, this.#ended.promise]);
 
     if (reply) {
       return reply;
+    }
+
+    if (this.#isStopped) {
+      return null;
     }
 
     this.#fail("it ended too early");
@@ -94,22 +115,30 @@ export class Thread {
 
   /** Lets the thread end by itself. */
   async finish(withinMs: number): Promise<void> {
-    const waiting = new AbortController();
-    this.#worker.postMessage(null);
-
-    const tooLate = sleep(withinMs, "too late", { signal: waiting.signal }).catch(() => null);
-
-    if ((await Promise.race([this.#ended.promise, tooLate])) === "too late") {
-      this.#fail(`it did not end within ${withinMs} ms`);
+    if (this.#why !== null) {
+      return;
     }
 
-    waiting.abort();
+    this.#worker.postMessage(null);
+
+    if (await this.#isTooLate(this.#ended.promise, withinMs)) {
+      this.#fail(`it did not end within ${withinMs} ms`);
+    }
   }
 
   /** Ends the thread from outside. The code of this end says nothing, but an error still counts. */
   async stop(): Promise<void> {
     this.#isStopped = true;
     await this.#worker.terminate();
+  }
+
+  async #isTooLate(event: Promise<null>, withinMs: number): Promise<boolean> {
+    const waiting = new AbortController();
+    const late = sleep(withinMs, true, { signal: waiting.signal }).catch(() => false);
+    const first = await Promise.race([event, this.#ended.promise, late]);
+    waiting.abort();
+
+    return first === true;
   }
 
   #hasEnded(code: number): void {
