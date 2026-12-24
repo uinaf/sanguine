@@ -1,0 +1,17 @@
+Break: The codec in Blood takes the last of two values of one field
+Promise: messages-are-checked
+Rule: #23
+Test: tools/schema/test/refused.test.ts > Blood reads or refuses an edit with two client ids
+Expected: assertion 1, duplicate
+Got: it is read
+
+--- a/blood/schema/wire.blood
++++ b/blood/schema/wire.blood
+@@ -189,7 +189,6 @@ pub fn Reader.bytes(mut r: Reader, data: [u8], end: u64, min: u64, max: u64) ->
+ 
+ @inline
+ pub fn once(seen: u32, group: u32, bit: u32, start: u64) -> u32 fails { ReadRefused } {
+-    if (seen & group) != 0 { fail unreadable(.Duplicate, start) }
+     seen | bit
+ }
+ 

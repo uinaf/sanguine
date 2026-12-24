@@ -1,0 +1,403 @@
+import { placeCases } from "./fixed-places.ts";
+import { repeatedWrites } from "./generate.ts";
+import { objectSize } from "./document.ts";
+import { idLimit, maxCount, maxItems, maxSize } from "./messages.ts";
+import type { Change, Field, Proposal, Value } from "./messages.ts";
+import { aboveCounts } from "./raw.ts";
+import { badTurns } from "./run.ts";
+import type { Op } from "./run.ts";
+import { nothing, valueOf } from "./values.ts";
+
+const id = "o";
+const field: Field = { name: "x", value: valueOf({ case: "text", value: "v".repeat(2000) }) };
+
+const decide = (number: number, changes: ReadonlyArray<Change>): Op => ({
+  tag: "decide",
+  proposals: [
+    {
+      author: { id: "ann" },
+      oldestOpenEdit: 1,
+      edit: { clientId: "A", number, digest: new Uint8Array(32).with(31, number), changes },
+    },
+  ],
+});
+
+const create: Change = {
+  kind: { case: "create", value: { objectId: id, type: "t", fields: [field] } },
+};
+
+const missing: Change = {
+  kind: { case: "setField", value: { objectId: "missing", field: { name: "x", value: nothing } } },
+};
+
+const stored: Op = { tag: "stored", headOff: 0 };
+
+const reloaded: Op = { tag: "restart", landed: false, chunk: 0 };
+
+const wholeObject = (objectId: string, size: number): Change => {
+  const names = ["a", "b", "c", "d"];
+  const empty = names.map((name) => ({ name, value: nothing }));
+  const left = size - objectSize({ id: objectId, type: "t", fields: empty });
+  const share = Math.floor(left / names.length);
+
+  const fields = names.map((name, at) => {
+    const length = at === 0 ? left - share * (names.length - 1) : share;
+
+    return { name, value: valueOf({ case: "text", value: "x".repeat(length) }) };
+  });
+
+  return { kind: { case: "create", value: { objectId, type: "t", fields } } };
+};
+
+const remove = (objectId: string): Change => ({ kind: { case: "delete", value: { objectId } } });
+
+const { canvasObject, entry } = maxSize;
+
+const fullEntry = (name: string, over: number): ReadonlyArray<Change> => [
+  ...[1, 2, 3].map((at) => wholeObject(`${name}${at}`, canvasObject)),
+  wholeObject(`${name}4`, entry + over - 1024 - 3 * canvasObject),
+];
+
+const largeObject = (objectId: string): Change => {
+  const value = valueOf({ case: "data", value: new Uint8Array(65_000).fill(1) });
+  const fields = ["a", "b", "c", "d"].map((name) => ({ name, value }));
+
+  return { kind: { case: "create", value: { objectId, type: "t", fields } } };
+};
+
+const longText = (first: string): string => first.padEnd(idLimit, "-");
+
+const set = (objectId: string, name: string, size: number): Change => {
+  const value = valueOf({ case: "text", value: "x".repeat(size) });
+
+  return { kind: { case: "setField", value: { objectId, field: { name, value } } } };
+};
+
+const longNames = ["a", "b", "c", "d"].map(longText);
+
+const longObject = (first: string, size: number): Change => {
+  const objectId = longText(first);
+  const type = longText("t");
+  const empty = longNames.map((name) => ({ name, value: nothing }));
+  const left = size - objectSize({ id: objectId, type, fields: empty });
+  const share = Math.floor(left / 4);
+
+  const fields = longNames.map((name, at) => {
+    const length = at === 0 ? left - 3 * share : share;
+
+    return { name, value: valueOf({ case: "text", value: "x".repeat(length) }) };
+  });
+
+  return { kind: { case: "create", value: { objectId, type, fields } } };
+};
+
+const deletes = (over: number): ReadonlyArray<Op> => {
+  const names = ["1", "2", "3"];
+  const last = entry + over - 1024 - 3 * canvasObject;
+
+  return [
+    ...names.flatMap((name, at) => [decide(at + 1, [longObject(name, canvasObject)]), stored]),
+    decide(4, [longObject("4", last)]),
+    stored,
+    decide(
+      5,
+      [...names, "4"].map((name) => remove(longText(name))),
+    ),
+  ];
+};
+
+const writes = (over: number): ReadonlyArray<Op> => {
+  const size = 65_000;
+  const change = 256 + 2 * idLimit;
+  const twice = [...longNames, ...longNames].map((name) => set(longText("1"), name, size));
+  const left = entry - 1024 - twice.length * (change + 2 * size) - change;
+
+  return [
+    decide(1, [longObject("1", 1664 + 4 * size), longObject("2", 1664)]),
+    stored,
+    decide(2, [...twice, set(longText("2"), longText("e"), left + over)]),
+  ];
+};
+
+const groupLimit = 256;
+
+const refusedGroup = (client: number): Op => ({
+  tag: "decide",
+  proposals: Array.from({ length: groupLimit }, (_, at) => ({
+    author: { id: "ann" },
+    oldestOpenEdit: 1,
+    edit: {
+      clientId: `many${client}`,
+      number: at + 1,
+      digest: new Uint8Array(32).fill(client),
+      changes: [],
+    },
+  })),
+});
+
+const numbersOverPages: ReadonlyArray<Op> = [
+  ...Array.from({ length: 26 }, (_, client) => refusedGroup(client)),
+  ...[1, 2, 3, 4].flatMap((group) => {
+    const count = group === 4 ? 3 : 4;
+    const ids = Array.from({ length: count }, (_, at) => `${group}${at}`);
+
+    return [decide(group, ids.map(largeObject)), stored];
+  }),
+];
+
+const saved = 15;
+
+const aboveFloor = (number: number, changes: ReadonlyArray<Change>): Proposal =>
+  proposal(number, changes, {
+    oldestOpenEdit: 2,
+    digest: new Uint8Array(32).with(30, number >> 8).with(31, number & 255),
+  });
+
+const numbersAboveFloor = (): ReadonlyArray<Op> => {
+  const objects = numbers(2, saved).map((number) =>
+    aboveFloor(number, [wholeObject(`full${number}`, canvasObject)]),
+  );
+
+  const refused = numbers(2 + saved, 832).map((number) => aboveFloor(number, []));
+
+  return [
+    ...[0, 4, 8, 12].flatMap((from) => [group(objects.slice(from, from + 4)), stored]),
+    ...[0, 1, 2, 3].map((at) => group(refused.slice(at * groupLimit, (at + 1) * groupLimit))),
+  ];
+};
+
+const proposal = (
+  number: number,
+  changes: ReadonlyArray<Change>,
+  { oldestOpenEdit = 1, digest = new Uint8Array(32).with(31, number & 255) } = {},
+): Proposal => ({
+  author: { id: "ann" },
+  oldestOpenEdit,
+  edit: { clientId: "A", number, digest, changes },
+});
+
+const group = (proposals: ReadonlyArray<Proposal>): Op => ({ tag: "decide", proposals });
+
+const numbers = (from: number, count: number): ReadonlyArray<number> =>
+  Array.from({ length: count }, (_, at) => from + at);
+
+const largeHeads = (): ReadonlyArray<Op> => {
+  const makeGroup = (from: number): Op =>
+    group(
+      numbers(from, groupLimit).map((number) =>
+        proposal(number, [number === 1 ? create : setNothing]),
+      ),
+    );
+
+  return [
+    makeGroup(1),
+    stored,
+    makeGroup(1 + groupLimit),
+    { tag: "dropped", headOff: 0, answer: "forget" },
+    makeGroup(1 + groupLimit),
+    stored,
+  ];
+};
+
+const setNothing: Change = {
+  kind: { case: "setField", value: { objectId: id, field: { name: "y", value: nothing } } },
+};
+
+const digests = (): ReadonlyArray<Op> => {
+  const digest = new Uint8Array(32).fill(7);
+  const others = digest.map((_, at) => at);
+  const again = [...others].map((at) => proposal(1, [], { digest: digest.with(at, 8) }));
+  const first = proposal(1, [create], { digest });
+
+  return [group([first]), stored, group([...again, first])];
+};
+
+const manyNumbers: ReadonlyArray<Op> = [
+  ...numbers(0, 9).map((at) =>
+    group(numbers(1 + at * groupLimit, groupLimit).map((number) => proposal(number, []))),
+  ),
+  group([proposal(257, []), proposal(1000, [create]), proposal(9 * groupLimit + 1, [])]),
+  group([proposal(9 * groupLimit + 2, [], { oldestOpenEdit: 2000 }), proposal(1999, [])]),
+];
+
+const times = (count: number, change: Change): ReadonlyArray<Change> =>
+  Array.from({ length: count }, () => change);
+
+const setText: Change = {
+  kind: {
+    case: "setField",
+    value: { objectId: id, field: { name: "y", value: valueOf({ case: "text", value: "a" }) } },
+  },
+};
+
+const { changes: mostChanges, entries: mostEntries, fields: mostFields } = maxCount;
+
+const manyChanges = (): ReadonlyArray<Op> => [
+  group([proposal(1, [create, ...times(999, setNothing)])]),
+  stored,
+  group([proposal(2, times(mostChanges, setNothing))]),
+  stored,
+  reloaded,
+  group([proposal(3, times(mostChanges, setText))]),
+  group([proposal(4, [...times(mostChanges - 1, setText), missing])]),
+];
+
+const manyTogether = (): ReadonlyArray<Op> => {
+  const edits = Math.floor(maxItems.coreInput / (mostChanges + 1));
+  const rest = maxItems.coreInput - edits * (mostChanges + 1) - 1;
+
+  const all = [
+    ...numbers(2, edits).map((number) => proposal(number, times(mostChanges, setNothing))),
+    proposal(edits + 2, times(rest, setNothing)),
+  ];
+
+  return [
+    group([proposal(1, [create])]),
+    stored,
+    { tag: "preview", proposals: all },
+    group(all),
+    stored,
+    reloaded,
+  ];
+};
+
+const objectWithFields = (names: ReadonlyArray<string>): Change => ({
+  kind: {
+    case: "create",
+    value: { objectId: id, type: "t", fields: names.map((name) => ({ name, value: nothing })) },
+  },
+});
+
+const manyFields = (): ReadonlyArray<Op> => {
+  const names = numbers(0, mostFields).map((code) => String.fromCodePoint(code));
+  const longer = numbers(0, mostFields).map((at) => `n${at}`);
+
+  return [
+    group([proposal(1, [objectWithFields(longer)])]),
+    group([proposal(2, [objectWithFields([...longer.slice(1), "n1"])])]),
+    group([proposal(3, [objectWithFields(names)])]),
+    stored,
+    group([proposal(4, [remove(id)])]),
+    stored,
+    reloaded,
+  ];
+};
+
+const shortNames = numbers(0, 128).map((code) => String.fromCodePoint(code));
+
+const manyItems = (value: Value): ReadonlyArray<Op> => {
+  const count = 32;
+
+  const objects = shortNames.slice(0, count).map((objectId, at): Change => {
+    const left = maxItems.edit - count - at * shortNames.length;
+    const names = shortNames.slice(0, Math.max(0, Math.min(shortNames.length, left)));
+    const fields = names.map((name) => ({ name, value }));
+
+    return { kind: { case: "create", value: { objectId, type: "t", fields } } };
+  });
+
+  return [group([proposal(1, objects)])];
+};
+
+const manyEntries = (): ReadonlyArray<Op> => {
+  const groups = Math.ceil(mostEntries / groupLimit);
+
+  return [
+    ...numbers(0, groups).flatMap((at) => {
+      const from = 1 + at * groupLimit;
+      const count = Math.min(groupLimit, mostEntries + 1 - from);
+
+      const proposals = numbers(from, count).map((number) =>
+        proposal(number, [number === 1 ? create : setNothing], { oldestOpenEdit: number }),
+      );
+
+      return [group(proposals), stored];
+    }),
+    reloaded,
+  ];
+};
+
+const manyPages: ReadonlyArray<Op> = [1, 2, 3, 4, 5].flatMap((number) => [
+  decide(
+    number,
+    [1, 2, 3, 4].map((at) => largeObject(`${number}${at}`)),
+  ),
+  stored,
+]);
+
+const removeAll: Op = {
+  tag: "preview",
+  proposals: [1, 2, 3, 4, 5].map((number) =>
+    proposal(
+      number + 5,
+      [1, 2, 3, 4].map((at) => remove(`${number}${at}`)),
+    ),
+  ),
+};
+
+/** Sequences that the generator could miss. They are large, so they run last. */
+export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
+  ...placeCases,
+  "objects and entries at their limits and 1 above": [
+    decide(1, [wholeObject("full", canvasObject)]),
+    stored,
+    decide(2, [wholeObject("large", canvasObject + 1)]),
+    decide(3, [remove("full")]),
+    stored,
+    decide(4, fullEntry("e", 0)),
+    stored,
+    reloaded,
+    decide(5, fullEntry("f", 1)),
+  ],
+  "repeated writes, one below and one above the entry limit": [
+    decide(1, [create]),
+    stored,
+    decide(2, repeatedWrites(id, field, -1)),
+    stored,
+    decide(3, repeatedWrites(id, field, 0)),
+    stored,
+    decide(4, repeatedWrites(id, field, 1)),
+    decide(5, [...repeatedWrites(id, field, 1), missing]),
+  ],
+  "an entry of more bytes than the schema allows": [
+    { tag: "strange", what: "entry_of_too_many_bytes" },
+  ],
+  "an entry of deletes at the limit": [...deletes(0), stored, reloaded],
+  "an entry of deletes 1 above the limit": deletes(1),
+  "an entry of writes at the limit": [...writes(0), stored, reloaded],
+  "an entry of writes 1 above the limit": writes(1),
+  "digests that differ in one byte": digests(),
+  "groups that end above position 255": largeHeads(),
+  "one client with more settled numbers than a group has edits": manyNumbers,
+  "as many changes as an edit can have": manyChanges(),
+  "as many fields as an object can have": manyFields(),
+  "as many items as an entry can have": [...manyItems(nothing), stored, reloaded],
+  "as many items as an edit can have, too large": manyItems(valueOf({ case: "text", value: "a" })),
+  "as many items as an input can have": manyTogether(),
+  "1 above each limit on counts": aboveCounts.map((what): Op => ({ tag: "strange", what })),
+  "as many entries as a load can have": manyEntries(),
+  "settled numbers of one client on two pages": numbersOverPages,
+  "settled numbers of a client above floor 1 on two pages": numbersAboveFloor(),
+  "a view that no core can give in one page": [
+    ...manyPages,
+    ...badTurns.map((turn): Op => ({ tag: "read", copy: "confirmed", turn })),
+  ],
+  "a number below one already settled, for an object that is missing": [
+    decide(2, [create]),
+    stored,
+    decide(1, [missing]),
+  ],
+  "an object that was created and deleted in a group that got lost": [
+    decide(1, [
+      { kind: { case: "create", value: { objectId: "lost", type: "t", fields: [] } } },
+      remove("lost"),
+    ]),
+    reloaded,
+    decide(2, [set("lost", "x", 1)]),
+  ],
+  "a short copy read before a long one has ended": [
+    ...manyPages,
+    removeAll,
+    { tag: "read", copy: "confirmed", turn: "other_started" },
+  ],
+};

@@ -1,0 +1,20 @@
+// right: 8
+namespace example
+
+struct Card { x: u64, title: str }
+
+fn cards() -> std.BTreeMap<u64, Card> {
+    let all: std.BTreeMap<u64, Card> = std.BTreeMap.new()
+    all.insert(1, Card { x: 1, title: "a" })
+    all
+}
+
+fn Card.to(mut c: Card, x: u64) { c.x = x }
+
+pub fn case() -> u64 {
+    let all = cards()
+    let .Some(card) = all.get_cloned(1) else { return 0 }
+    card.to(8)
+    let .Some(now) = all.get_cloned(1) else { return 0 }
+    now.x
+}
