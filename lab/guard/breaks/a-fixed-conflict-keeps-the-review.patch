@@ -8,7 +8,7 @@ Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at ad3
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -203,7 +203,7 @@ async function listLater(
+@@ -202,7 +202,7 @@ async function listLater(
    const [tree = "", ...conflicts] = await mergeAgain(commit, main);
    const changed = await listChanged(tree, head);
  

@@ -2,13 +2,14 @@ Break: Nobody asks for a timed run of the code in packages/
 Promise: nothing-gets-slower-unseen
 Rule: #28
 Test: tools/test/timed.test.ts > packages/client/src/client.ts can cost time
-Expected: assertion 1, x
-Got: y
+Expected: assertion 1, [ "packages/client/src/client.ts", ]
+Got: []
 
 diff --git a/tools/timed-policy.ts b/tools/timed-policy.ts
 --- a/tools/timed-policy.ts
 +++ b/tools/timed-policy.ts
-@@ -1,6 +1,5 @@
+@@ -2,7 +2,6 @@ import { number, object, parseJson, pipe, record, safeParse, string } from "vali
+ 
  const costly = [
    /^blood\/(?:core|schema|wasm)\/.*\.blood$/u,
 -  /^packages\/[^/]+\/(?:gen|src)\//u,

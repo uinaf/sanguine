@@ -571,21 +571,22 @@ test("a report counts until a file changes that can cost time", async () => {
 });
 
 test("a number of the budget costs time only when it gets larger", async () => {
-  const budget = (syncs: number) => ({ "lab/bench/budget.json": JSON.stringify({ syncs }) });
+  const budget = (syncs: number) => ({
+    "lab/bench/budget.json": JSON.stringify({
+      workloads: { edit: { "move a card": { why: "new", counts: { syncs } } } },
+    }),
+  });
 
   await changeMain(budget(3));
   git("merge", "main");
 
-  for (const [syncs, isTold] of [
-    [2, false],
-    [4, true],
-  ] as const) {
-    comment(say(await commit(budget(syncs))));
-
-    const { output } = await checkTimed(`Review: ${page}`);
-
-    expect([syncs, output.includes("files changed that can cost time")]).toEqual([syncs, isTold]);
-  }
+  comment(say(await commit(budget(2))));
+  expect(await checkTimed(`Review: ${page}`)).toMatchObject({ code: 0 });
+  comment(say(await commit(budget(4))));
+  expect(await checkTimed(`Review: ${page}`)).toMatchObject({
+    code: 1,
+    output: expect.stringContaining('"lab/bench/budget.json"\n\nCompare the two builds'),
+  });
 });
 
 test("a guarded change after the review needs a new one", async () => {

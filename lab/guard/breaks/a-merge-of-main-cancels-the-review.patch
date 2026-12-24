@@ -8,7 +8,7 @@ Got: "code": 1, "output": "https://github.com/uinaf/sanguine/pull/7#issuecomment
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -200,7 +200,7 @@ async function listLater(
+@@ -199,7 +199,7 @@ async function listLater(
    head: string,
  ): Promise<{ tree: string; paths: Array<string> }> {
    const main = (await git("merge-base", base, head)).trim();

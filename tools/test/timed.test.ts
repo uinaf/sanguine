@@ -7,6 +7,9 @@ import { isCostly, readReport } from "../timed-policy.ts";
 const costs = (path: string, before = "", after = ""): Promise<boolean> =>
   isCostly(path, async () => ({ before, after }));
 
+const listCostly = async (path: string): Promise<Array<string>> =>
+  (await costs(path)) ? [path] : [];
+
 test.each([
   "blood/core/decide.blood",
   "blood/schema/v1.blood",
@@ -17,7 +20,7 @@ test.each([
   "proto/gen/v1.messages.ts",
   "proto/ts/wire.ts",
 ])("%s can cost time", async (path) => {
-  expect([path, await costs(path)]).toEqual([path, true]);
+  await expect(listCostly(path)).resolves.toEqual([path]);
 });
 
 test.each([
@@ -32,7 +35,7 @@ test.each([
   "proto/v1/sanguine.proto",
   "tools/schema/src/blood.ts",
 ])("%s costs nothing", async (path) => {
-  expect([path, await costs(path)]).toEqual([path, false]);
+  await expect(listCostly(path)).resolves.toEqual([]);
 });
 
 const toolchain = (blood: string, wasi: string, zizmor: string): string =>

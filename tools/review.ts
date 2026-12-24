@@ -193,7 +193,6 @@ const listChanged = async (from: string, to: string): Promise<Array<string>> =>
     .split("\0")
     .filter((path) => path !== "");
 
-/** What changed after a commit, without what a clean merge of main brings. */
 async function listLater(
   base: string,
   commit: string,
@@ -375,7 +374,9 @@ async function checkReport(
     return `${link.url} does not count: it timed ${report.new}, and these files changed after that: ${JSON.stringify(later)}`;
   }
 
-  console.log(`Timed ${report.new} against ${report.old}. The answer: ${report.answer}. ${link.url}`);
+  console.log(
+    `Timed ${report.new} against ${report.old}. The answer: ${report.answer}. ${link.url}`,
+  );
 
   return undefined;
 }
@@ -541,10 +542,9 @@ async function review(): Promise<number> {
     return fail(describeUnsigned(unsigned));
   }
 
-  const problems = [
-    await checkTime(pull, base, head),
-    await checkGuarded(pull, base, head),
-  ].filter((problem) => problem !== undefined);
+  const problems = [await checkTime(pull, base, head), await checkGuarded(pull, base, head)].filter(
+    (problem) => problem !== undefined,
+  );
 
   return problems.length === 0 ? exit.ok : fail(problems.join("\n\n"));
 }

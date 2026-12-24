@@ -1,3 +1,5 @@
+import { number, object, parseJson, pipe, record, safeParse, string } from "valibot";
+
 const costly = [
   /^blood\/(?:core|schema|wasm)\/.*\.blood$/u,
   /^packages\/[^/]+\/(?:gen|src)\//u,
@@ -11,29 +13,41 @@ const versions = new Map([
 
 const budget = "lab/bench/budget.json";
 
-function hasLargerNumber(before: unknown, after: unknown): boolean {
-  if (typeof before === "number" && typeof after === "number") {
-    return after > before;
-  }
+const Budget = pipe(
+  string(),
+  parseJson(),
+  object({
+    workloads: record(string(), record(string(), object({ counts: record(string(), number()) }))),
+  }),
+);
 
-  if (typeof before !== "object" || typeof after !== "object" || before === null) {
-    return false;
-  }
+function readCounts(text: string): Map<string, number> | undefined {
+  const { success, output } = safeParse(Budget, text);
 
-  const now = new Map(Object.entries(after ?? {}));
-
-  return Object.entries(before).some(([key, value]) => hasLargerNumber(value, now.get(key)));
+  return success
+    ? new Map(
+        Object.entries(output.workloads).flatMap(([workload, steps]) =>
+          Object.entries(steps).flatMap(([step, { counts }]) =>
+            Object.entries(counts).map(([name, count]) => [
+              JSON.stringify([workload, step, name]),
+              count,
+            ]),
+          ),
+        ),
+      )
+    : undefined;
 }
 
-function readJson(text: string): { value: unknown } | undefined {
-  try {
-    return { value: JSON.parse(text) };
-  } catch {
-    return undefined;
-  }
+function hasLargerNumber(before: string, after: string): boolean {
+  const [old, now] = [readCounts(before), readCounts(after)];
+
+  return (
+    old === undefined ||
+    now === undefined ||
+    [...old].some(([name, count]) => (now.get(name) ?? 0) > count)
+  );
 }
 
-/** Whether a change of this file can cost time or memory. It reads the content only if it must. */
 export async function isCostly(
   path: string,
   read: () => Promise<{ before: string; after: string }>,
@@ -48,9 +62,8 @@ export async function isCostly(
 
   if (path === budget) {
     const { before, after } = await read();
-    const [old, now] = [before, after].map(readJson);
 
-    return old === undefined || now === undefined || hasLargerNumber(old.value, now.value);
+    return hasLargerNumber(before, after);
   }
 
   return costly.some((pattern) => pattern.test(path));
@@ -58,7 +71,6 @@ export async function isCostly(
 
 export type Report = { old: string; new: string; answer: string };
 
-/** Reads what `lab/bench/time/main.ts` prints. A planted build says nothing about a change. */
 export function readReport(text: string): Report | undefined {
   const side = (name: string): string | undefined =>
     new RegExp(`^- \\*\\*${name}:\\*\\* (?<commit>[0-9a-f]{40}), `, "mu").exec(text)?.groups?.[
@@ -66,11 +78,14 @@ export function readReport(text: string): Report | undefined {
     ];
 
   const [old, now] = [side("old"), side("new")];
-  const answer = /^\*\*(?<answer>Not worse|Worse|Cannot tell)\.\*\*/mu.exec(text)?.groups?.["answer"];
 
-  return old === undefined || now === undefined || answer === undefined || old === now
+  const answer = /^\*\*(?<answer>Not worse|Worse|Cannot tell)\.\*\*/mu.exec(text)?.groups?.[
+    "answer"
+  ];
+
+  const saysNothing = old === now || /^- \*\*Planted in new:\*\*/mu.test(text);
+
+  return old === undefined || now === undefined || answer === undefined || saysNothing
     ? undefined
-    : /^- \*\*Planted in new:\*\*/mu.test(text)
-      ? undefined
-      : { old, new: now, answer };
+    : { old, new: now, answer };
 }

@@ -8,12 +8,12 @@ Got: y
 diff --git a/tools/timed-policy.ts b/tools/timed-policy.ts
 --- a/tools/timed-policy.ts
 +++ b/tools/timed-policy.ts
-@@ -13,7 +13,7 @@ const budget = "lab/bench/budget.json";
+@@ -44,7 +44,7 @@ function hasLargerNumber(before: string, after: string): boolean {
+   return (
+     old === undefined ||
+     now === undefined ||
+-    [...old].some(([name, count]) => (now.get(name) ?? 0) > count)
++    [...old].some(([name, count]) => (now.get(name) ?? 0) < count)
+   );
+ }
  
- function hasLargerNumber(before: unknown, after: unknown): boolean {
-   if (typeof before === "number" && typeof after === "number") {
--    return after > before;
-+    return after < before;
-   }
- 
-   if (typeof before !== "object" || typeof after !== "object" || before === null) {

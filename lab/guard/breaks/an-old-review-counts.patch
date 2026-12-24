@@ -8,7 +8,7 @@ Got: "code": 0, "output": "Reviewed by reviewer with gpt-6.3-astra-medium at 18b
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -285,7 +285,7 @@ async function checkReview(
+@@ -284,7 +284,7 @@ async function checkReview(
  
    const unreviewed = (await listLater(base, commit, head)).paths.filter((path) => isGuarded(path));
  
