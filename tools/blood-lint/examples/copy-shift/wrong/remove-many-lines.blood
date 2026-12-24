@@ -1,0 +1,14 @@
+namespace example
+
+type Slot = u64 where self < 100
+
+fn take(mut v: Vec<Slot>) -> u64 fails { std.NotFound } {
+    let first = v
+        .remove(0)?
+    first
+}
+
+pub fn case() -> u64 {
+    let v: Vec<Slot> = [3]
+    try { take(mut v)? } catch { _ => 9 }
+}

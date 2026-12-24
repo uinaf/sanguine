@@ -1,0 +1,13 @@
+// right: 8
+namespace example
+
+struct Cell { n: u64 }
+
+fn stop(cells: Vec<Cell>, k: u64) fails { Cell } { fail cells[k] }
+
+pub fn case() -> u64 {
+    let cells: Vec<Cell> = [Cell { n: 3 }, Cell { n: 4 }]
+    let k: u64 = 1
+    try { stop(cells, k)? } catch { c => { c.n = 8 } }
+    cells[k].n
+}

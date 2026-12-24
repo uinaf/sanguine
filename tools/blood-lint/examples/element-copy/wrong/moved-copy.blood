@@ -1,0 +1,12 @@
+// right: 2
+namespace example
+
+struct Cursor { at: u64 }
+
+pub fn case() -> u64 {
+    let all: Vec<Cursor> = [Cursor { at: 0 }]
+    let p = all[0]
+    let c = move p
+    c.at = 2
+    all[0].at
+}

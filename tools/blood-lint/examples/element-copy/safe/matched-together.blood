@@ -1,0 +1,12 @@
+// right: 7
+namespace example
+
+struct Cell { n: u64 }
+
+pub fn case() -> u64 {
+    let cells: Vec<Cell> = [Cell { n: 3 }, Cell { n: 4 }]
+    let k: u64 = 1
+    match (cells[0], cells[k]) {
+        (a, b) => a.n + b.n
+    }
+}

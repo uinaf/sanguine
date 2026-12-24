@@ -1,0 +1,9 @@
+namespace example
+
+fn drop_first<T>(mut v: Vec<T>) fails { std.NotFound } { let _ = v.remove(0)? }
+
+pub fn case() -> u64 {
+    let v: Vec<u64> = [2]
+    try { drop_first(mut v)? } catch { _ => return 9 }
+    v.len()
+}

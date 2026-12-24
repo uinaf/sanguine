@@ -1,0 +1,17 @@
+// right: 8
+namespace example
+
+struct Cell { n: u64 }
+
+struct Named { cell: Cell, at: u64 }
+
+pub fn case() -> u64 {
+    let cells: Vec<Cell> = [Cell { n: 3 }, Cell { n: 4 }]
+    let k: u64 = 1
+    let p = cells[k]
+    let named = Named { cell: move p, at: k }
+    match move named {
+        Named { cell: c, .. } => { c.n = 8 }
+    }
+    cells[k].n
+}

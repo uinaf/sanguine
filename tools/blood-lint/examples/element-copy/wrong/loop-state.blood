@@ -1,0 +1,17 @@
+// right: 8
+namespace example
+
+struct Cell { n: u64 }
+
+pub fn case() -> u64 {
+    let cells: Vec<Cell> = [Cell { n: 3 }, Cell { n: 4 }]
+    let k: u64 = 1
+    let _ = loop (c = Cell { n: 0 }, turn = 0u64) {
+        if turn == 1 {
+            c.n = 8
+            break 0u64
+        }
+        continue(cells[k], turn + 1)
+    }
+    cells[k].n
+}

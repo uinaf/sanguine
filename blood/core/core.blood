@@ -145,7 +145,7 @@ priv fn Core.read(mut c: Core, move before: Option<core.view.Reading>, asked: sc
     }
     let nothing = core.state.State.new(c.confirmed.head)
     let top = if layered { std.mem.replace(mut c.layer, move nothing) } else { move nothing }
-    let reading = match before {
+    let reading = match move before {
         .Some(going) if asked.page > 0 => move going
         _ => core.view.Reading.start(asked.copy, c.confirmed, top)
     }
@@ -165,7 +165,7 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
     }
     if input.has_unknown() { fail Failed { fault: .Unreadable } }
     let schema.v1.CoreInput { kind, .. } = move input
-    match kind {
+    match move kind {
         .Load(asked) => c.load(asked)?
         .Decide(asked) => c.decide(move asked)?
         .Stored(asked) => c.stored(asked.head)?
