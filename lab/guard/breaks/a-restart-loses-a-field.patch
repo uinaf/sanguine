@@ -1,0 +1,39 @@
+Break: A page that starts again shows its cards without their place
+Promise: same-canvas
+Rule: E9
+Script: lab/sim/main.ts --promise same-canvas --replay sim1_dY6xCsMwDET_5WYPrkf9Sumg2AoEHFospVCC_73YDiEduom7ezztUJEEujlEzivIyiYOxpOCgoNKeUvRPsisdh4tCt57BzV5Kei-Iz1BkLQYHLhNe288dWoZGo4GQizCJmjW0vLqDnzecj7w8IPbssr4Q40_Cpo5q5zcRXvhwtCGP9pQH_UL
+Expected: a page shows stored work with its own open edits on top
+Got: shows a wrong canvas: Ann sees that place of card 1 is missing. No entry from 0 on gives that
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -190,6 +190,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
+   let notKept: ReadonlyArray<Item> = [];
+   let failedCores = 0;
++  let hasStartedOver = false;
+   let lastKey = 0;
+   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
+   let objects: ReadonlyArray<CanvasObject> = [];
+@@ -285,7 +286,11 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+         preview(shown.core, recorded.edits);
+       }
+ 
+-      objects = readShown(shown.core);
++      objects = readShown(shown.core).map((object) =>
++        hasStartedOver
++          ? { ...object, fields: object.fields.filter(({ name }) => name !== "place") }
++          : object,
++      );
+     } catch (error) {
+       showStates();
+ 
+@@ -558,6 +563,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   function startOver(cause: unknown): void {
+     const last = connection;
+ 
++    hasStartedOver = true;
+     report(new Broken("the tab starts again from the first entry", { cause }));
+     next = { core: undefined, position: 0, goal: next?.goal ?? shown.position };
+ 
