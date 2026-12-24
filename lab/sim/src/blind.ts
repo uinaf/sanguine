@@ -30,6 +30,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "another promise",
     "a device that went back hears the answer to an older edit with the same number",
   ],
+  "each-batch-starts-at-1": [
+    "another promise",
+    "the key of the table refuses the second batch, so good edits are refused and none is lost",
+  ],
   "a-full-device-holds-back-a-save": [
     "another promise",
     "the page starts again for ever while the device is full, so it is never live",
@@ -68,10 +72,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no check",
     "the server decides a refused edit again, as it may do after a crash (E4)",
   ],
-  "a-number-that-trapped-takes-another-edit": [
+  "every-client-waits-the-same-time": [
     "not seen",
     "no check",
-    "the first edit is refused and the other one is stored, so both answers are true",
+    "each page alone is right (E8). packages/client/test/client.test.ts compares two of them",
   ],
   "a-closed-tab-tries-for-ever": [
     "not seen",
@@ -89,10 +93,6 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["a-late-unpacked-message-counts"],
     ["not seen", "no input", "no server compresses a message yet, so none takes time to open"],
-  ),
-  ...all(
-    ["a-stuck-tab-says-nothing"],
-    ["not seen", "no input", "no page fails five times in a row to get a core"],
   ),
   ...all(
     ["a-lost-claim-is-refused"],
@@ -128,12 +128,13 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "no disk fails while SQLite ends a transaction"],
   ),
   ...all(
-    ["the-disk-may-be-late"],
+    ["the-disk-may-be-late", "a-database-without-a-journal-is-used"],
     ["not seen", "no input", "the lab always opens SQLite with the right setting"],
   ),
   ...all(
     [
       ...["a-bad-entry-keeps-the-ones-before-it", "a-gap-in-the-log-is-not-seen"],
+      "a-log-without-its-end-looks-whole",
       ...["load-accepts-a-number-below-the-floor", "load-accepts-a-settled-number"],
       ...["load-accepts-any-format", "load-ignores-an-absent-writer"],
       ...["load-ignores-another-writer", "load-ignores-the-deleted-object"],
@@ -152,7 +153,9 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-preview-stops-after-1000-edits", "a-view-stops-after-1000-clients"],
       ...["a-view-stops-after-1000-objects", "the-client-after-a-long-one-loses-its-numbers"],
       ...["a-client-passes-over-a-large-message", "blood-reads-a-large-message"],
-      "the-largest-bytes-lose-their-last-one",
+      ...["the-largest-bytes-lose-their-last-one", "a-long-log-is-cut"],
+      ...["a-late-object-has-another-id", "a-page-has-too-many-saved-edits"],
+      "the-longest-bytes-count-one-less",
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
@@ -170,6 +173,32 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "each edit sets its own value, so that the judge can tell them apart"],
   ),
 
+  ...all(
+    [
+      "a-claim-reaches-other-canvases",
+      "a-commit-moves-other-canvases",
+      "a-read-mixes-two-canvases",
+    ],
+    ["not seen", "no input", "a story has one canvas"],
+  ),
+
+  "a-read-has-no-order": [
+    "not seen",
+    "no effect",
+    "SQLite reads a table by its key, so the entries come in order anyway",
+  ],
+  "a-new-owner-does-not-know-the-last-batch": [
+    "not seen",
+    "no effect",
+    "a room that claims again reads the log, and never sends the batch of the room before it",
+  ],
+  ...all(
+    [
+      ...["the-core-gives-out-its-codecs", "the-packed-core-has-one-more-entry"],
+      "a-path-alias-reaches-the-codec",
+    ],
+    ["not seen", "no effect", "it changes what a package gives out, and not what its code does"],
+  ),
   "load-keeps-the-preview": [
     "not seen",
     "no effect",

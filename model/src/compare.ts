@@ -2,20 +2,17 @@ import { quiet } from "./core.ts";
 import type { OpenCore } from "./core.ts";
 import { failureOf } from "./failure.ts";
 import type { Failure } from "./failure.ts";
-import type { ClientRecord } from "./messages.ts";
 import { openModel } from "./model.ts";
 import type { State } from "./model.ts";
 import { Run } from "./run.ts";
-import type { BadTurn, Op, Seen, Sent } from "./run.ts";
+import type { BadTurn, Op, PageWatcher, Seen, Sent } from "./run.ts";
 import { findDifference } from "./values.ts";
 
 /** Told what the model did, and for a reading out of turn whether the core had more pages. */
-export interface Watcher {
+export interface Watcher extends PageWatcher {
   readonly restarted: (op: Op, before: Run<ReturnType<typeof openModel>>) => void;
   readonly stepped: (op: Op, sent: Sent, before: State, seen: Seen) => void;
   readonly readOutOfTurn: (turn: BadTurn, more: boolean) => void;
-  /** The core split a client over two pages. */
-  readonly wentOn: (client: ClientRecord) => void;
 }
 
 export const compare = (
@@ -26,7 +23,7 @@ export const compare = (
   const attempt = {};
   const model = new Run(openModel);
   let opened: Run<ReturnType<OpenCore>> | null = null;
-  const core = () => (opened ??= new Run(() => open(attempt), watcher?.wentOn));
+  const core = () => (opened ??= new Run(() => open(attempt), watcher));
 
   for (const [step, op] of ops.entries()) {
     const check = (expected: Seen, got: () => Seen): Failure | null => {

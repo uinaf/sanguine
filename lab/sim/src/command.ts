@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { tryBreaks } from "./breaks.ts";
 import { findGaps } from "./cases.ts";
-import { known, knownKinds } from "./fixed.ts";
+import { known, knownKinds, mostKnown } from "./fixed.ts";
 import { openModule } from "./module.ts";
 import { type Found, play } from "./play.ts";
 import { shrink } from "./shrink.ts";
@@ -33,7 +33,8 @@ export type Values = {
   readonly part: string;
   readonly core?: string | undefined;
   readonly planted?: string | undefined;
-  readonly again: string;
+  /** The command that plays the story of a token again. */
+  readonly again: (token: string) => string;
 };
 
 function wholeNumber(
@@ -51,7 +52,7 @@ function wholeNumber(
 }
 
 async function report(
-  name: string | undefined,
+  { promise: name, lenient, partial }: Values,
   troubles: ReadonlyArray<Trouble>,
   isWhole: boolean,
 ): Promise<void> {
@@ -65,21 +66,25 @@ async function report(
     throw new CouldNotRun(`the judge does not know the promise "${name}"`);
   }
 
-  await reportVerdict(promise, troubles, isWhole);
+  await reportVerdict(promise, troubles, isWhole && !lenient && !partial);
 }
 
-async function replay(
-  options: Options,
-  token: string,
-  { trace, json, promise }: Values,
-): Promise<number> {
-  const story = fromToken(token);
-  const { troubles, digest, lines } = await runStory(story, { ...options, keepLines: trace });
+const sayNoted = (noted: number): string =>
+  `Only noted, because of --lenient: ${noted} forbidden calls or reported problems`;
 
-  await report(promise, troubles, troubles.length === 0);
+async function replay(options: Options, token: string, values: Values): Promise<number> {
+  const { trace, json, lenient } = values;
+  const story = fromToken(token);
+
+  const { troubles, digest, lines, noted } = await runStory(story, {
+    ...options,
+    keepLines: trace,
+  });
+
+  await report(values, troubles, troubles.length === 0);
 
   if (json) {
-    console.log(JSON.stringify({ token, troubles, digest }));
+    console.log(JSON.stringify({ token, troubles, digest, noted }));
 
     return codeOf(troubles);
   }
@@ -95,6 +100,10 @@ async function replay(
   );
   console.log(`Trace: ${digest}`);
 
+  if (lenient) {
+    console.log(sayNoted(noted));
+  }
+
   return codeOf(troubles);
 }
 
@@ -106,7 +115,7 @@ async function explain(
   trouble: Trouble,
   values: Values,
 ): Promise<void> {
-  const { quick, json, again: command } = values;
+  const { quick, json, again } = values;
   const tryStory = async (next: Story) => (await runStory(next, options)).troubles;
 
   if (words(await tryStory(story)) !== words(troubles)) {
@@ -118,7 +127,7 @@ async function explain(
 
   if (json) {
     console.log(
-      JSON.stringify({ name, token, first, trouble: small.trouble, replay: `${command} ${token}` }),
+      JSON.stringify({ name, token, first, trouble: small.trouble, replay: again(token) }),
     );
 
     return;
@@ -127,10 +136,10 @@ async function explain(
   console.log(`\nIn ${name}`);
   console.log(tellTrouble(small.trouble));
   console.log(tell(small.story));
-  console.log(`Replay: ${command} ${token}`);
+  console.log(`Replay: ${again(token)}`);
 
   if (first !== token) {
-    console.log(`The whole story: ${command} ${first}`);
+    console.log(`The whole story: ${again(first)}`);
   }
 }
 
@@ -154,6 +163,11 @@ async function playKnown(options: Options): Promise<number> {
   }
 
   const { found } = await play(options, { from: 1, stories: 500, servers: 2, all: true });
+
+  if (found.length > mostKnown) {
+    wrong += 1;
+    console.log(`${found.length} of 500 generated stories fail, and ${mostKnown} are too many`);
+  }
 
   for (const { name, story, troubles } of found) {
     for (const trouble of troubles.filter((each) => !knownKinds.has(kindOf(each)))) {
@@ -180,7 +194,7 @@ async function playStories(options: Options, values: Values): Promise<number> {
   };
 
   const start = performance.now();
-  const { counts, found, events, digest } = await play(options, plan);
+  const { counts, found, events, digest, noted } = await play(options, plan);
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
   const seen = found.flatMap((each) => each.troubles.map((trouble) => ({ each, trouble })));
   const kinds = Map.groupBy(seen, ({ trouble }) => kindOf(trouble));
@@ -198,10 +212,10 @@ async function playStories(options: Options, values: Values): Promise<number> {
   const code = codeOf(troubles);
   const whole = code === exitCodes.kept && gaps.length > 0 ? exitCodes.incomplete : code;
 
-  await report(values.promise, troubles, whole === exitCodes.kept);
+  await report(values, troubles, whole === exitCodes.kept);
 
   if (json) {
-    console.log(JSON.stringify({ ...plan, events, digest, found: found.length, gaps }));
+    console.log(JSON.stringify({ ...plan, events, digest, found: found.length, gaps, noted }));
 
     return whole;
   }
@@ -228,6 +242,10 @@ async function playStories(options: Options, values: Values): Promise<number> {
     `\n${plan.stories} stories from seed ${plan.from}, ${events} events, ${seconds} s. Stories with trouble: ${found.length}`,
   );
   console.log(`Trace: ${digest}`);
+
+  if (values.lenient) {
+    console.log(sayNoted(noted));
+  }
 
   return whole;
 }

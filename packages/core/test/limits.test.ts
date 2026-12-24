@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { maxSize, RefusalReason } from "@sanguine.build/proto/v1";
+import { type CanvasObject, maxSize, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import type { Field } from "../../../tools/schema/src/model.ts";
@@ -16,27 +16,34 @@ import {
 import { ask, type Core } from "../src/core.ts";
 import {
   brief,
+  bytesOf,
   create,
+  created,
   decide,
   digestOf,
   edit,
+  entry,
   fieldSet,
+  load,
   measure,
   newCore,
+  object,
   preview,
   read,
   readEntries,
   remove,
   set,
-  shown,
+  shownObjects,
   stored,
   view,
 } from "./words.ts";
 
-const { internal } = await readProtocols(join(import.meta.dirname, "../../.."));
+const { internal, versions } = await readProtocols(join(import.meta.dirname, "../../.."));
+const v1 = versions.find(({ version }) => version === "v1");
+const messages = [internal, v1].flatMap((protocol) => protocol?.schema.messages ?? []);
 
 function fieldOf(message: string, name: string): Field {
-  const found = internal?.schema.messages
+  const found = messages
     .find((each) => each.name === message)
     ?.fields.find((each) => each.name === name);
 
@@ -79,7 +86,7 @@ const wide = (length: number, at: number): string => String(at).padStart(length,
 const fitsOnePage = (whole: View): boolean =>
   encodeCoreOutput({ kind: { case: "view", value: whole } }).ok;
 
-function mostInOnePage(make: (count: number) => View): number {
+function mostOfThisSizeInOnePage(make: (count: number) => View): number {
   let fits = 0;
   let tooMany = 1024;
 
@@ -100,6 +107,13 @@ function mostInOnePage(make: (count: number) => View): number {
 
   return fits;
 }
+
+const wrongIn = (got: ReadonlyArray<CanvasObject>, ids: ReadonlyArray<string>): Array<string> =>
+  got.flatMap(({ id, type, fields }, at) => {
+    const word = `${id} ${type} ${fields.length}`;
+
+    return word === `${ids[at]} t${ids[at]} 0` ? [] : [word];
+  });
 
 const unfit = (core: Core): Array<string> =>
   measure(core, "confirmed").filter((page) => page !== "fits");
@@ -140,19 +154,20 @@ function inGroups(proposals: ReadonlyArray<Proposal>, send: (group: Array<Propos
 
 const deletedInOneEdit = 1000;
 
-test("the longest deleted ids, as many as one page can hold and 1 more", async () => {
+test("deleted ids of 64 bytes, as many as fit in one page and 1 more", async () => {
   const core = await newCore();
   const length = longestOf("View", "deleted_ids");
   const idsOf = (count: number) => numbers(0, count).map((at) => wide(length, at));
 
-  const most = mostInOnePage((count) => ({
-    head: 1,
+  const make = (count: number, edits: number): View => ({
+    head: edits,
     objects: [],
     deletedIds: idsOf(count),
-    clients: [{ clientId: "A", floor: 1, settled: [savedAt(1, 1)] }],
+    clients: [{ clientId: "A", floor: edits, settled: [savedAt(edits, edits)] }],
     more: false,
-  }));
+  });
 
+  const most = mostOfThisSizeInOnePage((count) => make(count, 1));
   let edits = 0;
 
   const drop = (ids: ReadonlyArray<string>): void => {
@@ -183,12 +198,12 @@ test("the longest deleted ids, as many as one page can hold and 1 more", async (
 
     const { whole } = view(core, "confirmed");
 
-    expect(whole.deletedIds).toEqual(ids.slice(0, count));
+    expect(whole).toEqual(make(count, edits));
     expect(fitsOnePage(whole)).toBe(count <= most);
   }
 });
 
-test("the largest records of clients, as many as one page can hold and 1 more", async () => {
+test("clients with an id of 64 bytes and 1 refusal, as many as fit in one page and 1 more", async () => {
   const core = await newCore();
   const length = longestOf("ClientRecord", "client_id");
 
@@ -207,7 +222,7 @@ test("the largest records of clients, as many as one page can hold and 1 more", 
     more: false,
   });
 
-  const most = mostInOnePage(make);
+  const most = mostOfThisSizeInOnePage(make);
   const records = recordsOf(most + 1);
   let done = 0;
 
@@ -253,7 +268,7 @@ function countNumbers(
   return { ended: false, counts };
 }
 
-test("a client in front of another one, with as many settled numbers as one page can hold and 1 more", async () => {
+test("a client in front of another one, with as many refusals as fit in one page and 1 more", async () => {
   const core = await newCore();
   const first = 2 ** 21;
 
@@ -262,13 +277,15 @@ test("a client in front of another one, with as many settled numbers as one page
     { clientId: "B", floor: 1, settled: numbers(first, 3).map((number) => refusedAt(number)) },
   ];
 
-  const most = mostInOnePage((count) => ({
+  const make = (count: number): View => ({
     head: 0,
     objects: [],
     deletedIds: [],
     clients: recordsOf(count),
     more: false,
-  }));
+  });
+
+  const most = mostOfThisSizeInOnePage(make);
 
   const settle = (clientId: string, from: number, count: number): void => {
     inGroups(
@@ -287,10 +304,53 @@ test("a client in front of another one, with as many settled numbers as one page
 
     const { whole } = view(core, "confirmed");
 
-    expect(whole.clients.map(({ settled }) => settled.map(({ number }) => number))).toEqual([
-      numbers(first, count),
-      numbers(first, 3),
-    ]);
+    expect(whole).toEqual(make(count));
+    expect(fitsOnePage(whole)).toBe(count <= most);
+  }
+});
+
+const entriesInOneLoad = mostOf("Entries", "entries");
+
+test("a client with as many saved edits as fit in one page, and 1 more", async () => {
+  const core = await newCore();
+  const first = 2 ** 49;
+
+  const make = (count: number): View => ({
+    head: count,
+    objects: [object("card", { x: [count, "ann"] })],
+    deletedIds: [],
+    clients: [
+      {
+        clientId: "A",
+        floor: 1,
+        settled: numbers(1, count).map((at) => savedAt(first + at, at)),
+      },
+    ],
+    more: false,
+  });
+
+  const most = mostOfThisSizeInOnePage(make);
+
+  const log = numbers(1, most + 1).map((at) =>
+    bytesOf(
+      entry(`A${first + at}/x`, "ann", [
+        at === 1 ? created("card", { x: at }) : fieldSet("card", "x", at, at - 1, "ann"),
+      ]),
+    ),
+  );
+
+  let done = 0;
+
+  for (const count of [most - 1, most, most + 1]) {
+    for (; done < count; done = Math.min(done + entriesInOneLoad, count)) {
+      ask(core, load(done, ...log.slice(done, Math.min(done + entriesInOneLoad, count))));
+    }
+
+    expect(unfit(core), `pages above the limit with ${count} saved edits`).toEqual([]);
+
+    const { whole } = view(core, "confirmed");
+
+    expect(whole).toEqual(make(count));
     expect(fitsOnePage(whole)).toBe(count <= most);
   }
 });
@@ -332,20 +392,25 @@ test("each field of an object with as many fields as it can have is found again"
   }
 });
 
-test("a preview with as many open edits as one input can hold", async () => {
+test("a preview with as many open edits of 1 change as one input can hold", async () => {
   const core = await newCore();
   const most = maxItems.coreInput / 2;
-  const all = numbers(1, most + 1).map((at) => edit(`A${at}/x`, "ann", [create(`o${at}`)]));
+  const ids = numbers(1, most + 1).map((at) => wide(5, at));
+  const all = ids.map((id, at) => edit(`A${at + 1}/x`, "ann", [create(id, {}, `t${id}`)]));
 
   for (const count of [most - 1, most]) {
     ask(core, preview(...all.slice(0, count)));
-    expect(Object.keys(shown(core)).length).toBe(count);
+
+    const seen = shownObjects(core);
+
+    expect(seen.length).toBe(count);
+    expect(wrongIn(seen, ids)).toEqual([]);
   }
 
   expect(() => ask(core, preview(...all))).toThrow("the schema refuses this input: too_many");
 });
 
-test("as many objects as one input can make, and 1 more", async () => {
+test("as many objects as 256 edits in one input can make, and 1 more", async () => {
   const most = maxItems.coreInput - groupLimit;
   const ids = numbers(0, most + 1).map((at) => wide(6, at));
 
@@ -356,7 +421,7 @@ test("as many objects as one input can make, and 1 more", async () => {
         "ann",
         ids
           .slice(Math.floor((at * count) / groupLimit), Math.floor(((at + 1) * count) / groupLimit))
-          .map((id) => create(id)),
+          .map((id) => create(id, {}, `t${id}`)),
       ),
     );
 
@@ -367,12 +432,16 @@ test("as many objects as one input can make, and 1 more", async () => {
   );
   save(core, ...editsOf(most));
 
-  const objectsOf = () => view(core, "confirmed").whole.objects.map(({ id }) => id);
+  const before = view(core, "confirmed").whole.objects;
 
-  expect(objectsOf().length).toBe(most);
-  expect(objectsOf()).toEqual(ids.slice(0, most));
-  save(core, edit("B1/x", "ann", [create(wide(6, most))]));
-  expect(objectsOf()).toEqual(ids);
+  expect(before.length).toBe(most);
+  expect(wrongIn(before, ids)).toEqual([]);
+  save(core, edit("B1/x", "ann", [create(wide(6, most), {}, `t${wide(6, most)}`)]));
+
+  const after = view(core, "confirmed").whole.objects;
+
+  expect(after.length).toBe(most + 1);
+  expect(wrongIn(after, ids)).toEqual([]);
 });
 
 const bytes = (length: number, last: number) => new Uint8Array(length).with(length - 1, last);
@@ -415,18 +484,29 @@ const filled = {
   c: "c".repeat(longestText),
 };
 
-const roomInName =
+const longestData = longestOf("Value", "data");
+
+const filledWithData = {
+  a: bytes(longestData, 1),
+  b: bytes(longestData, 1),
+  c: bytes(longestData, 1),
+};
+
+const roomAfter = (longest: number, nameBytes: number): number =>
   maxSize.canvasObject -
   (256 + "card".length + "card".length) -
-  3 * (256 + 1 + longestText) -
-  (256 + longestOf("Field", "name"));
+  3 * (256 + 1 + longest) -
+  (256 + nameBytes);
+
+const roomInName = roomAfter(longestText, longestOf("Field", "name"));
 
 const answersAroundTheLimit = async (
+  room: number,
   write: (last: string) => Array<Proposal>,
 ): Promise<Array<string>> => {
   const answers = [];
 
-  for (const length of [roomInName - 1, roomInName, roomInName + 1]) {
+  for (const length of [room - 1, room, room + 1]) {
     const core = await newCore();
     const [last, ...before] = write("d".repeat(length)).toReversed();
 
@@ -441,7 +521,7 @@ const answersAroundTheLimit = async (
 };
 
 test("a new object counts its field names in bytes", async () => {
-  const answers = await answersAroundTheLimit((last) => [
+  const answers = await answersAroundTheLimit(roomInName, (last) => [
     edit("A1/x", "ann", [create("card", { ...filled, [longestName]: last })]),
   ]);
 
@@ -453,7 +533,7 @@ test("a new object counts its field names in bytes", async () => {
 });
 
 test("a field that is added later counts its name in bytes", async () => {
-  const answers = await answersAroundTheLimit((last) => [
+  const answers = await answersAroundTheLimit(roomInName, (last) => [
     edit("A1/x", "ann", [create("card", filled)]),
     edit("A2/x", "ann", [set("card", longestName, last)]),
   ]);
@@ -462,5 +542,17 @@ test("a field that is added later counts its name in bytes", async () => {
     "1 to store after 1",
     "1 to store after 1",
     "A2 refused objectTooLarge",
+  ]);
+});
+
+test("bytes values as long as the limit count whole", async () => {
+  const answers = await answersAroundTheLimit(roomAfter(longestData, 1), (last) => [
+    edit("A1/x", "ann", [create("card", { ...filledWithData, d: last })]),
+  ]);
+
+  expect(answers).toEqual([
+    "1 to store after 0",
+    "1 to store after 0",
+    "A1 refused objectTooLarge",
   ]);
 });

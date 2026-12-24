@@ -33,6 +33,11 @@ const findings = {
     "every-edit-ends",
     "a page names no number as done that its device may still send",
   ],
+  "names an ended edit as open": [
+    "every-edit-ends",
+    "a page names the oldest edit that its device may still send",
+  ],
+  "one number for two edits": ["every-edit-ends", "a number belongs to one edit"],
   "a saved edit stays on the device": [
     "every-edit-ends",
     "the record of a closed tab goes when all its edits have ended",
@@ -66,6 +71,18 @@ const findings = {
   "never live again": [
     "same-canvas",
     "a page is live soon after its server and its network are well",
+  ],
+  "welcomed to an older canvas": [
+    "same-canvas",
+    "a welcome names every entry that its server knows",
+  ],
+  "asks for the wrong entries": [
+    "same-canvas",
+    "a page asks for what follows the entries that it has",
+  ],
+  "wrong about its core": [
+    "same-canvas",
+    "a page says that it gets no core after five failures in a row, and never before",
   ],
   "canvases differ": ["same-canvas", "each page shows what the log gives"],
   "went back": ["same-canvas", "a page never goes back to something older"],

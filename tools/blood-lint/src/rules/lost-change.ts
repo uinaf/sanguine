@@ -11,11 +11,22 @@ const atTheEnd = new Set(["Defer", "Errdefer"]);
 
 type Round = { node: Node; scope: Scope };
 
-type Use = { binding: Binding; at: number };
+type Branches = ReadonlyMap<Node, Node>;
 
-type Change = { binding: Binding; node: Node; round: Node | undefined };
+type Use = { binding: Binding; at: number; branches: Branches };
 
-type At = { scope: Scope; around: ReadonlyArray<Round>; isLate: boolean; isDropped: boolean };
+type Change = { binding: Binding; node: Node; round: Node | undefined; branches: Branches };
+
+type At = {
+  scope: Scope;
+  around: ReadonlyArray<Round>;
+  branches: Branches;
+  isLate: boolean;
+  isDropped: boolean;
+};
+
+const isBranch = (node: Node, child: Node): boolean =>
+  child.kind === "Arm" || (node.kind === "If" && ["then", "else"].includes(child.role));
 
 function dropsResult(node: Node, child: Node): boolean {
   return (
@@ -70,7 +81,7 @@ function changeIn(node: Node, at: At): Place | undefined {
 type Found = { uses: Array<Use>; changes: Array<Change>; targets: Set<Node> };
 
 function collect(node: Node, at: At, found: Found): void {
-  const { scope, around, isLate } = at;
+  const { scope, around, branches, isLate } = at;
   const place = changeIn(node, at);
 
   if (place !== undefined) {
@@ -78,7 +89,7 @@ function collect(node: Node, at: At, found: Found): void {
 
     found.targets.add(rootOf(place.node));
     found.changes.push({
-      ...{ binding, node },
+      ...{ binding, node, branches },
       round: around.find((round) => holds(round.scope, binding))?.node,
     });
   }
@@ -86,7 +97,7 @@ function collect(node: Node, at: At, found: Found): void {
   const binding = node.kind === "Path" ? find(scope, node.text) : undefined;
 
   if (binding !== undefined && !found.targets.has(node)) {
-    found.uses.push({ binding, at: isLate ? Number.POSITIVE_INFINITY : node.lo });
+    found.uses.push({ binding, at: isLate ? Number.POSITIVE_INFINITY : node.lo, branches });
   }
 
   const inner = rounds.has(node.kind) ? [...around, { node, scope }] : around;
@@ -97,6 +108,7 @@ function collect(node: Node, at: At, found: Found): void {
       {
         scope: scopeOf(node, child, scope),
         around: inner,
+        branches: isBranch(node, child) ? new Map([...branches, [node, child]]) : branches,
         isDropped: dropsResult(node, child),
         isLate: isLate || (atTheEnd.has(node.kind) && child.role === "action"),
       },
@@ -108,6 +120,17 @@ function collect(node: Node, at: At, found: Found): void {
 const isAfter = ({ at }: Use, { node, round }: Change): boolean =>
   at >= node.hi || (round !== undefined && at >= round.lo && at < round.hi);
 
+const canReach = (use: Use, { branches, round }: Change): boolean =>
+  [...branches].every(([node, branch]) => {
+    const other = use.branches.get(node);
+
+    return (
+      other === undefined ||
+      other === branch ||
+      (round !== undefined && node.lo >= round.lo && node.hi <= round.hi)
+    );
+  });
+
 export const lostChange: Rule = {
   id: "lost-change",
   issue: undefined,
@@ -118,12 +141,19 @@ export const lostChange: Rule = {
 
     const found: Found = { uses: [], changes: [], targets: new Set() };
 
-    collect(node, { scope, around: [], isLate: false, isDropped: false }, found);
+    collect(
+      node,
+      { scope, around: [], branches: new Map(), isLate: false, isDropped: false },
+      found,
+    );
 
     return found.changes
       .filter(
         (change) =>
-          !found.uses.some((use) => use.binding === change.binding && isAfter(use, change)),
+          !found.uses.some(
+            (use) =>
+              use.binding === change.binding && isAfter(use, change) && canReach(use, change),
+          ),
       )
       .map(({ binding: { name }, node: at }) => ({
         at,

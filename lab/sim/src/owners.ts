@@ -21,6 +21,7 @@ type Owner = {
   readonly claim: Claim;
   open: Open | undefined;
   knows: number;
+  surely: number;
 };
 
 export type Owners = {
@@ -42,12 +43,14 @@ export type Owners = {
   readonly left: (mail: Mail) => void;
 };
 
+const patienceMs = 1000;
+
 const canvasReasons: ReadonlySet<string> = new Set<Reason>([
   ...(["noChanges", "objectDeleted", "objectExists", "objectMissing", "fieldTwice"] as const),
 ]);
 
 export function watchOwners(
-  { fail, object, saw }: Stage,
+  { fail, object, saw, now: time }: Stage,
   { edits, entries, canvases, readNew, who, placeOf }: Books,
   people: People,
   canvas: string,
@@ -67,6 +70,7 @@ export function watchOwners(
   const triesBefore = new Map<string, number>();
   const trapped = new Set<string>();
   const floors = new Map<string, number>();
+  const refusedBy = new Map<string, Map<string, { digest: string; hasTrapped: boolean }>>();
   let newest: Claim | undefined;
   let lastStored: string | undefined;
 
@@ -208,7 +212,15 @@ export function watchOwners(
     const { kind } = decoded.value;
     const client = clientOf.get(line);
     const newestLine = lineOf.get(`${server} ${client}`);
-    const knows = owners.get(server)?.knows ?? 0;
+    const { knows, surely } = owners.get(server) ?? { knows: 0, surely: 0 };
+
+    const shows = (position: number) => {
+      const owner = owners.get(server);
+
+      if (owner !== undefined) {
+        owner.surely = Math.max(owner.surely, position);
+      }
+    };
 
     const early = (seen: string, position: number) => {
       fail("left before it was stored", seen, { tab, about: `entry ${position}` });
@@ -235,10 +247,22 @@ export function watchOwners(
             `${server} names position ${kind.value.position}, and it knows of ${knows} stored entries`,
             kind.value.position,
           );
+        } else if (kind.value.position < surely) {
+          fail(
+            "welcomed to an older canvas",
+            `${server} names position ${kind.value.position} to ${nameOf(tab)}, and it knows of ${surely} stored entries`,
+            { tab },
+          );
         }
 
+        shows(kind.value.position);
         break;
       case "entries":
+        expect(
+          kind.value.after === (reachOf.get(line) ?? 0),
+          `${server} sends the entries after ${kind.value.after} on ${line}, and it only sent those up to ${reachOf.get(line) ?? 0} (E9)`,
+        );
+
         for (const [index, entry] of kind.value.entries.entries()) {
           const position = kind.value.after + index + 1;
 
@@ -250,6 +274,7 @@ export function watchOwners(
           }
 
           reachOf.set(line, Math.max(position, reachOf.get(line) ?? 0));
+          shows(position);
         }
 
         break;
@@ -262,6 +287,16 @@ export function watchOwners(
           clientId === client && digest !== undefined,
           `${server} answers number ${editNumber} on ${line}, and nobody sent it there (E3)`,
         );
+
+        if (
+          outcome.case === "refused" &&
+          outcome.value.reason !== RefusalReason.numberReused &&
+          digest !== undefined
+        ) {
+          const hasTrapped = outcome.value.reason === RefusalReason.trapped;
+
+          refusedBy.get(server)?.set(keyOf(clientId, editNumber), { digest, hasTrapped });
+        }
 
         if (outcome.case === "saved") {
           const { position } = outcome.value;
@@ -326,7 +361,12 @@ export function watchOwners(
         `${server} gets fence ${claim.fence}, and ${newest?.fence} was given out before`,
       );
       newest = claim;
-      owners.set(server, { claim, open: undefined, knows: lastRead.get(server) ?? 0 });
+
+      const known = [...(refusedBy.get(server) ?? [])];
+      const read = lastRead.get(server) ?? 0;
+
+      refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
+      owners.set(server, { claim, open: undefined, knows: read, surely: read });
     },
     asksToRead: (server, wanted, history, after) => {
       const owner = owners.get(server);
@@ -343,6 +383,7 @@ export function watchOwners(
 
       if (owner !== undefined) {
         owner.knows = count;
+        owner.surely = count;
       }
     },
     remembers: (server, client) => {
@@ -352,6 +393,7 @@ export function watchOwners(
     sends: (server, batch) => {
       const owner = owners.get(server);
       const attempt: Attempt = { heard: undefined };
+      const sentAt = time();
 
       expect(owner !== undefined, `${server} commits and owns nothing`);
       expect(!stopped.has(server), `${server} commits after it was closed`);
@@ -361,6 +403,8 @@ export function watchOwners(
       }
 
       const { open, claim } = owner;
+
+      owner.surely = Math.max(owner.surely, batch.expectedHead);
 
       expect(
         batch.canvas === canvas &&
@@ -397,6 +441,19 @@ export function watchOwners(
       for (const bytes of batch.entries) {
         const entry = decodeEntry(bytes);
 
+        if (entry.ok) {
+          const { clientId, editNumber, digest } = entry.value;
+          const refused = refusedBy.get(server)?.get(keyOf(clientId, editNumber));
+
+          if (refused !== undefined && refused.digest !== hex(digest)) {
+            fail(
+              "one number for two edits",
+              `${server} refused number ${editNumber} of "${clientId}", and now it stores another edit as that number`,
+              { about: `number ${editNumber}` },
+            );
+          }
+        }
+
         if (entry.ok && now !== undefined) {
           const last = triesOf.get(hex(entry.value.digest));
 
@@ -418,7 +475,11 @@ export function watchOwners(
           }
 
           if (answer.tag === "stored") {
-            owner.knows = Math.max(owner.knows, batch.expectedHead + batch.entries.length);
+            const head = batch.expectedHead + batch.entries.length;
+
+            owner.knows = Math.max(owner.knows, head);
+            owner.surely =
+              time() - sentAt > patienceMs ? owner.surely : Math.max(owner.surely, head);
           }
         },
       };

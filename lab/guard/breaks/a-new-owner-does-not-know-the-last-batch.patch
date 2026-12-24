@@ -1,0 +1,19 @@
+Break: A claim forgets the last batch
+Promise: no-edit-twice
+Rule: rules 1
+Test: packages/journal/test/sqlite.test.ts > a new owner that sends the last batch again hears that it is stored
+Expected: assertion 2, "tag": "stored",
+Got: "tag": "conflict",
+
+diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -87,7 +87,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+ 
+   const claim = database.prepare(`
+     INSERT INTO canvas (id, history, fence, head) VALUES (?, ?, 1, 0)
+-    ON CONFLICT (id) DO UPDATE SET fence = fence + 1
++    ON CONFLICT (id) DO UPDATE SET fence = fence + 1, batch = NULL
+     RETURNING history, fence, head, batch
+   `);
+ 

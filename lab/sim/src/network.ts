@@ -47,7 +47,6 @@ type Line = {
   readonly sever: () => void;
   readonly isDead: () => boolean;
   isSilent: boolean;
-  excuses: number;
 };
 
 export type Network = {
@@ -65,8 +64,6 @@ export type Network = {
   readonly heal: () => void;
   /** Ends the connections that are of no use, except where a page must find that out itself. */
   readonly notice: (stateOf: (tab: number) => PageState) => void;
-  /** Uses up one excuse of the newest connection of a client. */
-  readonly excuses: (from: Pick<Caller, "tab" | "client">) => boolean;
 };
 
 export type PageState = { readonly isLive: boolean; readonly waitsForAnswer: boolean };
@@ -83,6 +80,7 @@ export type Mail = {
 export type Watch = {
   readonly leavesPage: (mail: Omit<Mail, "server">) => void;
   readonly arrives: (mail: Mail) => void;
+  /** Only while the tab has not closed the connection, since it hears nothing after that. */
   readonly isTold: (mail: Mail) => void;
   readonly left: (mail: Mail) => void;
 };
@@ -93,7 +91,6 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
   const slowed = new Map<number, { ms: number; until: number }>();
   const silenced = new Set<number>();
   const left = new Set<Line>();
-  const newest = new Map<string, Line>();
   let calls = 0;
   let isHealed = false;
 
@@ -119,6 +116,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     };
 
     let isDead = false;
+    let isClosing = false;
     let seat: Seat | undefined;
     let wire: Wire | undefined;
 
@@ -189,11 +187,15 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
         }
       } else if (process.isAlive && states.tab === "open") {
         stage.note(`${name}: down`, item.bytes);
-        watch.isTold({
-          ...{ tab, client, bytes: item.bytes },
-          line: name,
-          server: line.server.name,
-        });
+
+        if (!isClosing) {
+          watch.isTold({
+            ...{ tab, client, bytes: item.bytes },
+            line: name,
+            server: line.server.name,
+          });
+        }
+
         listener.received(item.bytes);
       }
     };
@@ -261,7 +263,6 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
 
       if (how !== undefined) {
         tampering.delete(`${way} ${tab}`);
-        line.excuses += way === "down" ? 1 : 0;
       }
 
       if (how === "drop" || how === "double") {
@@ -309,7 +310,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
         up: { last: 0, items: new Set(), held: undefined, isCut: false, isGreeted: false },
         down: { last: 0, items: new Set(), held: undefined, isCut: false, isGreeted: false },
       },
-      ...{ isSilent: false, excuses: 0, isDead: () => isDead && !isOver() },
+      ...{ isSilent: false, isDead: () => isDead && !isOver() },
       cut: (how) => {
         if (isDead || isOver()) {
           return;
@@ -403,7 +404,6 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     };
 
     lines.add(line);
-    newest.set(`${tab} ${client}`, line);
 
     if (address === undefined) {
       stage.saw("connection refused");
@@ -438,8 +438,6 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
         });
       });
     }
-
-    let isClosing = false;
 
     return {
       send: (bytes) => {
@@ -544,17 +542,6 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
           line.cut("clean");
         }
       }
-    },
-    excuses: ({ tab, client }) => {
-      const line = newest.get(`${tab} ${client}`);
-
-      if (line === undefined || line.excuses === 0) {
-        return false;
-      }
-
-      line.excuses -= 1;
-
-      return true;
     },
   };
 }

@@ -1,11 +1,10 @@
 import type { Item, Kept, Problem } from "@sanguine.build/client";
 import type { Page as Client, PagePicture } from "@sanguine.build/client/page";
-import { decodeClientMessage, type Edit as Asked, RefusalReason } from "@sanguine.build/proto/v1";
+import { type Edit as Asked, RefusalReason } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, hex, keyOf, type Said } from "./books.ts";
 import type { Records } from "./browser.ts";
 import { compare, decide, idIn, objectIn, sayCanvas, say, shown } from "./canvas.ts";
-import type { Mail } from "./network.ts";
 import type { Stage } from "./stage.ts";
 import { nameOf } from "./story.ts";
 
@@ -15,6 +14,8 @@ export type Watched = {
   readonly isBusy: () => boolean;
   /** Its core stopped, and it was not live with a new one since. Until then it draws nothing new. */
   readonly isWithoutCore: () => boolean;
+  /** How often in a row a new core did not open. */
+  readonly failedCores: () => number;
 };
 
 type Held = { readonly tab: string } & (
@@ -56,8 +57,15 @@ export type People = {
   /** The person takes an item off the list. */
   readonly drops: (tab: number, key: string) => (isDone: boolean) => void;
   readonly announces: (tab: number) => void;
-  readonly sends: (mail: Omit<Mail, "server">) => void;
+  /** The page is told how many entries it needs to be live. */
   readonly isWelcome: (tab: number, position: number) => void;
+  /** What the device has: the record of this page, and those of closed tabs. */
+  readonly recordsOf: (tab: number) => {
+    readonly own: Kept | undefined;
+    readonly closed: ReadonlyArray<Kept>;
+  };
+  /** The edit of this person that a record or a message holds. */
+  readonly own: (tab: number, held: Asked) => Edit | undefined;
   /** Was this page live? It takes no edit that the person makes before that. */
   readonly wasLive: (tab: number) => boolean;
   readonly editAt: (tab: number, client: string, number: number) => Edit | undefined;
@@ -118,6 +126,8 @@ const inOrder = (one: Edit, other: Edit): number =>
   (one.number ?? Infinity) - (other.number ?? Infinity) || one.id - other.id;
 
 const encoder = new TextEncoder();
+
+const coreFailures = 5;
 
 const lineOf = (edit: Edit | undefined): ReadonlyArray<Edit> =>
   edit === undefined ? [] : [edit, ...lineOf(edit.replaces)];
@@ -229,99 +239,24 @@ export function watchPeople(stage: Stage, books: Books): People {
         if (edit.choice === "done") {
           fail("a choice was lost", `the device still holds ${who(edit)}`, about(edit));
         }
-      } else if (edit.choice === "asked" && before.has(edit) && placeOf(edit) === undefined) {
+      } else if (
+        edit.choice === "asked" &&
+        before.has(edit) &&
+        (before.get(edit)?.state === "ended" || placeOf(edit) === undefined)
+      ) {
         edit.choice = "done";
       } else if (
+        before.has(edit) &&
         edit.state !== "gone" &&
         edit.choice === undefined &&
-        placeOf(edit) === undefined
+        !edit.isKnownSaved
       ) {
         fail(
           "the device lost an edit",
-          `${who(edit)} is ${edit.state}, and the device dropped it`,
+          `${who(edit)} is ${edit.state}, and the device dropped it before the page heard that it is saved`,
           about(edit),
         );
       }
-    }
-  }
-
-  function sends({ tab, client, bytes }: Omit<Mail, "server">): void {
-    const message = decodeClientMessage(bytes);
-
-    if (!message.ok) {
-      stage.object("misused", `${nameOf(tab)} sends a message that nobody can read`);
-
-      return;
-    }
-
-    const page = pageOf(tab);
-    const { kind, oldestOpenEdit } = message.value;
-
-    const closed = [...page.records].flatMap(([name, record]) =>
-      name === page.own ? [] : [record],
-    );
-
-    const mayUse = client === 1 ? [page.records.get(page.own)] : closed;
-
-    const user = kind.case === "hello" || kind.case === "edit" ? kind.value.clientId : undefined;
-    const record = user === "" ? undefined : mayUse.find((each) => each?.clientId === user);
-
-    const oldest = Math.min(
-      record?.nextNumber ?? Infinity,
-      ...(record?.edits ?? []).flatMap(({ edit, state }) =>
-        state === "saved" ? [] : [edit.number],
-      ),
-    );
-
-    if (oldestOpenEdit > oldest) {
-      fail(
-        "names an open edit as done",
-        `${nameOf(tab)} names ${oldestOpenEdit} as its oldest open edit, and its device may still send ${oldest}`,
-        { tab, about: `number ${oldest}` },
-      );
-    }
-
-    if (kind.case === "hello") {
-      const named = mayUse.flatMap((record) => record?.clientId ?? []);
-      const isNew = client === 1 && (kind.value.clientId === "" || named.every((id) => id === ""));
-
-      if (!isNew && !named.includes(kind.value.clientId)) {
-        stage.object(
-          "misused",
-          `${nameOf(tab)} says hello as "${kind.value.clientId}", and the device has nothing of that client (E6)`,
-        );
-      }
-    }
-
-    if (kind.case !== "edit") {
-      return;
-    }
-
-    const { number, digest, changes } = kind.value;
-
-    const edit = own(tab, kind.value);
-    const state = record?.edits.find((each) => each.edit.number === number)?.state;
-
-    if (edit === undefined) {
-      fail(
-        "the device holds another edit",
-        `${nameOf(tab)} sends "${say(changes)}" as number ${number}, with the digest ${hex(digest).slice(0, 8)}`,
-        { tab, about: `number ${number}` },
-      );
-    } else if (edit.wasLeft || edit.choice === "done") {
-      fail(
-        "sent without the person",
-        `${who(edit)} leaves the page, and ${edit.wasLeft ? "a closed tab never sent it" : "the person has dropped it or sent it again"}`,
-        about(edit),
-      );
-    } else if (state === undefined || state === "open") {
-      fail(
-        "sent before the device had it",
-        `${who(edit)} leaves the page, and the device has it as ${state ?? "nothing"}`,
-        about(edit),
-      );
-    } else {
-      edit.wasSent = true;
     }
   }
 
@@ -421,7 +356,7 @@ export function watchPeople(stage: Stage, books: Books): People {
     const now = onDevice(page, edit);
 
     if (now === undefined) {
-      return said.state === "keeping" || placeOf(edit) !== undefined;
+      return said.state === "keeping" || edit.isKnownSaved;
     }
 
     if (said.state === "saved" && page.behind.has(page.held.get(edit)?.tab ?? "")) {
@@ -736,7 +671,15 @@ export function watchPeople(stage: Stage, books: Books): People {
   }
 
   return {
-    ...{ keeps, sends },
+    ...{ keeps, own },
+    recordsOf: (tab) => {
+      const { own: name, records } = pageOf(tab);
+
+      return {
+        own: records.get(name),
+        closed: [...records].flatMap(([each, record]) => (each === name ? [] : [record])),
+      };
+    },
     opens: (tab) => {
       const page = pageOf(tab);
 
@@ -783,6 +726,7 @@ export function watchPeople(stage: Stage, books: Books): People {
         const now = held.get(edit);
 
         edit.drops = 0;
+        edit.isKnownSaved = false;
 
         if (
           edit.state === "saved" &&
@@ -848,6 +792,7 @@ export function watchPeople(stage: Stage, books: Books): People {
           edit.said = undefined;
           edit.choice = undefined;
           edit.isRestored = true;
+          edit.isKnownSaved = false;
           edit.wasSent = now.state !== "open" && now.state !== "left";
           edit.wasLeft = now.state === "left";
         } else {
@@ -907,7 +852,7 @@ export function watchPeople(stage: Stage, books: Books): People {
 
       return edit;
     },
-    look: (tab, { page: pageNow, isBusy, isWithoutCore }) => {
+    look: (tab, { page: pageNow, isBusy, isWithoutCore, failedCores }) => {
       const page = pageOf(tab);
       const picture = pageNow()?.picture();
 
@@ -929,6 +874,11 @@ export function watchPeople(stage: Stage, books: Books): People {
       }
 
       saw(`connection ${picture.connection}`);
+
+      if (picture.isStuck) {
+        saw("page says that it gets no core");
+      }
+
       page.wasLive ||= picture.connection === "live";
 
       if (page.isAnnounced || page.drawn === undefined) {
@@ -942,7 +892,8 @@ export function watchPeople(stage: Stage, books: Books): People {
       }
 
       const known = [
-        ...[text, entries.length, page.goal, isWithoutCore(), page.drawn === text],
+        ...[text, entries.length, page.goal, page.drawn === text],
+        ...[isBusy(), isWithoutCore(), failedCores()],
         ...editsOf(tab).map(
           ({ state, number, choice }) => `${number} ${state} ${choice === "done"}`,
         ),
@@ -960,6 +911,14 @@ export function watchPeople(stage: Stage, books: Books): People {
         fail(
           "live without a core",
           `${nameOf(tab)}'s core stopped, and the page goes on without one`,
+          { tab },
+        );
+      }
+
+      if (picture.isStuck !== failedCores() >= coreFailures) {
+        fail(
+          "wrong about its core",
+          `${nameOf(tab)}'s page says that it ${picture.isStuck ? "gets no core" : "goes on"}, and a new one failed ${failedCores()} times in a row`,
           { tab },
         );
       }

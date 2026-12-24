@@ -14,13 +14,28 @@ It needs the built core. `pnpm verify` builds it and runs the short run.
 
 ## When it finds something
 
-It makes the story as small as it can, and prints the promise, what it saw and a command that plays it again. The smaller story must still show the same failure: the same kind, about the same card, for the same person, with the same number of servers. The first story is printed too. A token holds the whole story, so it stays good when the generator changes.
+It makes the story as small as it can, and prints the promise, what it saw and a command that plays it again. The smaller story must still show the same failure: the same kind, about the same card, for the same person, with the same number of servers. The first story is printed too. The command works in the folder where you ran the simulator, with every option that changes the result. A token holds the whole story, so it stays good when the generator changes.
 
 A broken promise does not end a story. The run reports every failure, so a known one cannot hide a new one.
 
 Only exit code 20 says that a promise is broken. A crash, a timeout and a run that could not start have their own codes.
 
+`--lenient` goes on after a forbidden call or a reported problem, to show what breaks later. Its last line says how many it only noted.
+
 Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
+
+## The parts of the judge
+
+Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
+
+| File                         | Compares                                                                                  |
+| ---------------------------- | ----------------------------------------------------------------------------------------- |
+| [`books.ts`](src/books.ts)   | the log with what the people asked for                                                    |
+| [`owners.ts`](src/owners.ts) | what a server stores and says with its claim, the log and the answers of the journal      |
+| [`talks.ts`](src/talks.ts)   | what a client says with its device and with what it was told                              |
+| [`people.ts`](src/people.ts) | the device, the list and the picture of a page with the log and the choices of the person |
+
+[`test/judge.test.ts`](test/judge.test.ts) plays each finding once, without the product.
 
 ## Rules for a change here
 
@@ -28,10 +43,12 @@ Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 - The judge keeps its own copy of everything, made at the moment when it happened. It compares values, and never whether two things are the same object.
 - The judge looks after every event, also when the product says nothing.
 - An edit stays on the list of the page until it is saved, or until the person has sent it again or dropped it. The judge knows each choice of the person, and nothing else excuses a missing edit.
+- The device keeps a sent edit until its page heard that it is saved. That the log has it is not enough.
 - An edit that a closed tab never sent goes to a server only after the person chose to send it.
 - The page tells an end only after its device has it. One exception: while the device refuses to write, a "saved" may come first, because the next page asks the server again. A refusal may not.
 - When the server and the network are well, each page is live within 60 seconds, also when its device is full.
-- An excuse covers one message and what follows from it by the rules. Nobody is excused for the rest of a story.
+- Numbers of the judge's own: a page says that it gets no core after five failures in a row and never before, and no server gives up on an answer of the journal within a second.
+- An excuse covers one report. A lost, doubled or late message lets a page complain once, about exactly the entries that did not follow. A doubled welcome excuses nothing.
 - The product has no switch for the simulator. If you need one, change the interface of the loop instead.
 - A fake refuses a call that it does not expect. [`test/fakes.test.ts`](test/fakes.test.ts) runs the same cases with the real parts.
 - Take time, ids and random numbers only from the story. Anything else breaks the replay.
@@ -50,13 +67,22 @@ These are limits of the method. Another check must cover them.
 - Two open tabs of one person that share a device. Here each person has one page at a time, and it takes over what the closed tabs left. The browser tests open several.
 - A connection that loses its first message, or lets another one pass it. A WebSocket keeps the order, and the page cannot show its own edits before the welcome. The first message may arrive twice or late.
 - A step between two waits. The code of one loop runs until it waits, and no other loop runs in between.
+- Whether pages that lose one server come back at different moments. Each page alone is right. A test of the client loop compares two.
 - What no story does. A seed is a sample and proves nothing about the others. [`src/cases.ts`](src/cases.ts) says what must occur, and what cannot.
+
+These promises have another check:
+
+- `messages-are-checked` and `bad-log-is-refused`: the tests of the messages and of the core, with wrong and damaged bytes.
+- `removed-means-out`: the tests of the lab server, which refuse a page of another site. The rest of it is not built yet.
+- A canvas that opens read-only (R4), an early claim (O5), a sender that is blocked for a minute (R3) and each promise that only has `planned` breaks in [`promises.ts`](../guard/promises.ts) are not built yet. Each needs its stories here when it is.
 
 ## Known failures
 
 `--known` plays the stories that still fail. Each names the issue that it waits for in [`src/fixed.ts`](src/fixed.ts). It complains when one fails in another way, and also when one passes. Then move it to the fixed stories, and let the generated ones do the same thing: `isBuilt` in [`src/generate.ts`](src/generate.ts) holds back what is known to fail.
 
-It also plays 500 generated stories with two servers, and complains about a kind of failure that the list does not have. Two servers wait for [#38](https://github.com/uinaf/sanguine/issues/38) and [#120](https://github.com/uinaf/sanguine/issues/120).
+It also plays 500 generated stories with two servers. They wait for [#38](https://github.com/uinaf/sanguine/issues/38) and [#120](https://github.com/uinaf/sanguine/issues/120), and 16 of them fail today. It complains about a kind of failure that `knownKinds` does not have, and when more than 30 stories fail.
+
+So a new mistake can hide there when it needs two servers, looks like a known kind and breaks only a few stories: a page that is never live, an edit that never ends or is refused wrongly, or a canvas that differs. With one server nothing is excused. #38 closes only when `knownKinds` is empty.
 
 ## Deliberate breaks
 
@@ -70,4 +96,4 @@ The breaks of the simulator are scripts for the guard. Each plays one small stor
 Script: lab/sim/main.ts --promise same-canvas --replay <token>
 ```
 
-`--promise` writes the result file of the guard. Only the judge can fill it. After a crash, a timeout, a missing case or another broken promise there is no result.
+`--promise` writes the result file of the guard. Only the judge can fill it. After a crash, a timeout, a missing case or another broken promise there is no result. With `--lenient` or `--partial` it never says that a promise was kept.

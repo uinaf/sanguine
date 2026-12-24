@@ -16,6 +16,10 @@ const calm = (servers: number, last: number, steps: ReadonlyArray<Step>): Story 
   steps: [...steps],
 });
 
+const noCore = (at: number): Step => ({
+  ...{ do: "moment", at, tab: 1, when: "at a new core", how: "no core", skip: 0, lasts: 0 },
+});
+
 export type Fixed = { readonly name: string; readonly rule: string; readonly story: Story };
 
 /** Played before the generated stories: bugs that the simulator once found, and rare moments. */
@@ -248,6 +252,24 @@ export const fixed: ReadonlyArray<Fixed> = [
       edit(6000, "Ann", 1, "create", 1),
     ]),
   },
+  {
+    name: "a page that gets no core says so, and stops saying it when one opens",
+    rule: "E9",
+    story: calm(1, 1, [
+      ...Array.from({ length: 5 }, () => noCore(500)),
+      { do: "page core", at: 900, tab: 1 },
+      edit(1000, "Bo", 1, "create", 1),
+    ]),
+  },
+  {
+    name: "a number that stopped the core belongs to no other edit",
+    rule: "E3, R3",
+    story: calm(1, 1, [
+      { do: "old copy", at: 900, tab: 1, lasts: 3100 },
+      edit(1000, "Ann", 1, "trap", 1),
+      edit(7000, "Ann", 2, "create", 1),
+    ]),
+  },
 ];
 
 export type Known = Fixed & {
@@ -261,7 +283,7 @@ export const known: ReadonlyArray<Known> = [
   {
     name: "a page whose device stays full is never live after a refusal",
     rule: "E9",
-    issues: "#21",
+    issues: "#53",
     story: calm(1, 1, [
       edit(1000, "Ann", 1, "move", 1),
       { do: "full", at: 1016, tab: 1, times: 1, stays: true },
@@ -271,7 +293,7 @@ export const known: ReadonlyArray<Known> = [
   {
     name: "a page whose device stays full is never live with an edit that it has not sent",
     rule: "E9",
-    issues: "#21",
+    issues: "#53",
     story: calm(1, 1, [
       { do: "cut", at: 900, tab: 1, how: "clean" },
       edit(1000, "Ann", 1, "create", 1),
@@ -282,7 +304,7 @@ export const known: ReadonlyArray<Known> = [
   {
     name: "a saved edit of a closed tab comes back after the person saw it",
     rule: "E4",
-    issues: "#21",
+    issues: "#53",
     story: calm(1, 1, [
       edit(1000, "Ann", 1, "create", 1),
       { do: "close", at: 1011, tab: 1, lasts: 100, crashes: true, forGood: true },
@@ -296,7 +318,7 @@ export const known: ReadonlyArray<Known> = [
   {
     name: "nobody hears that an item left the list when the device is full",
     rule: "E4",
-    issues: "#21",
+    issues: "#53",
     story: calm(1, 1, [
       edit(1000, "Ann", 1, "move", 1),
       { do: "full", at: 3000, tab: 1, times: 2, stays: false },
@@ -383,6 +405,12 @@ export const known: ReadonlyArray<Known> = [
     ],
   },
 ];
+
+/**
+ * How many of the 500 generated stories with two servers may fail until then. 16 do. A list of
+ * seeds would break with each change of the timing.
+ */
+export const mostKnown = 30;
 
 /** The ways in which generated stories with two servers may fail until #38 and #120 are built. */
 export const knownKinds: ReadonlySet<string> = new Set([

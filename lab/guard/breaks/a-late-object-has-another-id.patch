@@ -1,0 +1,18 @@
+Break: The 49,999th object of a copy has another id
+Promise: same-canvas
+Rule: SPEC 8
+Test: packages/core/test/limits.test.ts > a preview with as many open edits of 1 change as one input can hold
+Expected: assertion 2, []
+Got: [ "wrong t49999 0", ]
+
+diff --git a/blood/core/view.blood b/blood/core/view.blood
+--- a/blood/core/view.blood
++++ b/blood/core/view.blood
+@@ -127,6 +127,7 @@ pub fn Reading.next(mut r: Reading, base: core.state.State, top: core.state.Stat
+     let objects: Vec<schema.v1.CanvasObject> = []
+     while r.next_object < r.objects.len() {
+         let object = object_of(base, top, r.objects[r.next_object])
++        if r.next_object == 49998 { object.id = "wrong" }
+         if object.size > left { break }
+         left -= object.size
+         objects.push(object.to_schema())

@@ -1,11 +1,21 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { array, object, parse, string } from "valibot";
 import { expect, test, vi } from "vite-plus/test";
 
-import { breaks, plants, sim } from "./run.ts";
+import { toToken } from "../src/story.ts";
+import { breaks, plants, sim, simIn } from "./run.ts";
+
+const doubledWelcome = toToken({
+  ...{ seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 8000 },
+  steps: [
+    { do: "message", at: 0, tab: 1, way: "down", how: "double" },
+    { do: "edit", at: 5000, tab: 1, act: "create", card: 1, id: 1 },
+  ],
+});
 
 const planted = (file: string) => ["--break", file, "--stories", "200", "--quick", "--partial"];
 
@@ -86,6 +96,24 @@ test.each([
     says: 'No verdict, crashed\n  Seen: server 1.2: the room "canvas" stopped, because a mistake in the room',
   },
   {
+    name: "the product throws after a message that the network doubled",
+    code: 3,
+    args: [
+      ...["--break", join(plants, "the-client-fails-to-send.patch")],
+      ...["--replay", doubledWelcome],
+    ],
+    says: "No verdict, crashed\n  Seen: Ann.1: an edit was not sent, because send queue crashed",
+  },
+  {
+    name: "a lenient run says that it only noted something",
+    code: 0,
+    args: [
+      ...["--break", join(plants, "the-client-fails-to-send.patch"), "--lenient"],
+      ...["--replay", doubledWelcome],
+    ],
+    says: "Only noted, because of --lenient: 1 forbidden calls or reported problems",
+  },
+  {
     name: "the product never comes back",
     code: 4,
     args: [...planted(join(plants, "the-room-never-ends.patch")), "--patience", "3"],
@@ -98,7 +126,7 @@ test.each([
       ...planted(join(plants, "the-room-never-ends.patch")),
       ...["--patience", "3", "--real", "--lenient"],
     ],
-    says: "the-room-never-ends.patch --real --lenient --replay sim1_",
+    says: "the-room-never-ends.patch --real --lenient --patience 3 --replay sim1_",
   },
   {
     name: "a server does what the rules forbid",
@@ -151,13 +179,41 @@ test("a planted lost edit is caught, made small and played again from its token"
   expect(sim("--replay", token).code).toBe(0);
 }, 60_000);
 
+test("the printed command works in the folder of the run, also with a space in a name", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "sanguine sim's "));
+  const patch = join(folder, "a patch.patch");
+
+  await copyFile(join(breaks, "an-unknown-answer-counts-as-saved.patch"), patch);
+
+  try {
+    for (const from of [folder, join(import.meta.dirname, "..")]) {
+      const { code, output } = simIn(from, "--break", patch, "--stories", "200", "--quick");
+      const command = /^Replay: (?<command>.*)$/mu.exec(output)?.groups?.["command"] ?? "";
+      const again = spawnSync("/bin/sh", ["-c", command], { cwd: from, encoding: "utf8" });
+
+      expect(code).toBe(20);
+      expect(again.status, `${command}\n${again.stderr}`).toBe(20);
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 60_000);
+
+const calmStory = toToken({
+  ...{ seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 2000 },
+  steps: [{ do: "edit", at: 1000, tab: 1, act: "create", card: 1, id: 1 }],
+});
+
+const patchOf = (folder: string, name: string) => ["--break", join(folder, `${name}.patch`)];
+
+const stories = (count: number) => ["--stories", String(count), "--quick"];
+
 test.each([
   {
     name: "the judge names the promise",
     ...{
-      patch: join(breaks, "an-unknown-answer-counts-as-saved.patch"),
       code: 20,
-      isComplete: false,
+      args: [...patchOf(breaks, "an-unknown-answer-counts-as-saved"), ...stories(300)],
     },
     result: {
       ...{ passed: false, promise: "saved-stays-saved" },
@@ -167,39 +223,44 @@ test.each([
   },
   {
     name: "every promise is kept",
-    ...{ patch: undefined, code: 0, isComplete: false },
+    ...{ code: 0, args: ["--replay", calmStory] },
     result: { passed: true, promise: "saved-stays-saved" },
   },
   {
+    name: "a lenient run keeps every promise",
+    ...{ code: 0, args: ["--replay", calmStory, "--lenient"], result: undefined },
+  },
+  {
+    name: "a run may miss cases",
+    ...{ code: 0, args: [...stories(3), "--partial"], result: undefined },
+  },
+  {
     name: "the judge names another promise",
-    ...{ patch: join(breaks, "a-deleted-id-comes-back.patch"), code: 20, isComplete: false },
+    ...{ code: 20, args: [...patchOf(breaks, "a-deleted-id-comes-back"), ...stories(300)] },
     result: undefined,
   },
   {
     name: "a case never occurred",
-    ...{ patch: undefined, code: 6, isComplete: true },
-    result: undefined,
+    ...{ code: 6, args: stories(3), result: undefined },
   },
   {
     name: "the product throws",
-    ...{ patch: join(plants, "the-room-throws.patch"), code: 3, isComplete: false },
-    result: undefined,
+    ...{
+      code: 3,
+      args: [...patchOf(plants, "the-room-throws"), ...stories(300)],
+      result: undefined,
+    },
   },
 ])(
   "the guard gets a result only from the judge: $name",
-  async ({ patch, code, result, isComplete }) => {
+  async ({ code, args, result }) => {
     const folder = await mkdtemp(join(tmpdir(), "sanguine-sim-"));
     const file = join(folder, "report.json");
 
     vi.stubEnv("GUARD_REPORT", file);
 
     try {
-      const seen = sim(
-        ...["--promise", "saved-stays-saved", "--stories", isComplete ? "3" : "300", "--quick"],
-        ...(isComplete ? [] : ["--partial"]),
-        ...(patch === undefined ? [] : ["--break", patch]),
-      );
-
+      const seen = sim("--promise", "saved-stays-saved", ...args);
       const written = await readFile(file, "utf8").catch(() => undefined);
 
       expect(seen.code).toBe(code);

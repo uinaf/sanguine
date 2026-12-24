@@ -7,7 +7,7 @@ import type { Judge } from "./judge.ts";
 import type { Address } from "./network.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
 import type { Disk } from "./storage.ts";
-import type { Step } from "./story.ts";
+import { poison, type Step } from "./story.ts";
 
 type Trouble = Extract<Step, { do: "journal" }>["how"];
 
@@ -41,8 +41,6 @@ export type Setting = {
   readonly newId: () => string;
   readonly lost: (process: Process, quietly: boolean) => void;
 };
-
-export const poison = "poison";
 
 const graceMs = 3000;
 

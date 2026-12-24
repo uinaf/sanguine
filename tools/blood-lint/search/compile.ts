@@ -4,7 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { array, function_ as callable, nullable, number, object, parse, string } from "valibot";
+import {
+  array,
+  boolean,
+  function_ as callable,
+  nullable,
+  number,
+  object,
+  parse,
+  string,
+} from "valibot";
 
 import { findProgram, newBuildPlace } from "../../blood.ts";
 import { thisCheckout } from "../../checkout.ts";
@@ -20,26 +29,37 @@ export type Outcome =
   | { tag: "refused"; reason: string }
   | { tag: "ran"; wasm: string; native: string | undefined };
 
-const longest = 20_000;
+const longestMs = 20_000;
 const run = promisify(execFile);
-const failure = object({ code: nullable(number()), stdout: string(), stderr: string() });
+
+const failure = object({
+  code: nullable(number()),
+  killed: boolean(),
+  stdout: string(),
+  stderr: string(),
+});
+
 const exported = object({ pick: callable() });
 const checked = object({ diagnostics: array(string()) });
 const { root } = thisCheckout();
 const { BLOOD_CC: wasmCompiler, ...shared } = toolEnvironment(root);
 
-type Shell = (args: Array<string>, extra?: Record<string, string>) => Promise<string>;
+type Shell = (
+  args: Array<string>,
+  extra?: Record<string, string>,
+  limitMs?: number,
+) => Promise<string>;
 
 function shellIn(folder: string): Shell {
   const blood = findProgram(root, tools.blood, "blood");
 
-  return async (args, extra = {}) => {
+  return async (args, extra = {}, limitMs = longestMs) => {
     const { env } = await newBuildPlace(folder);
 
     const { stdout } = await run(blood, args, {
       cwd: folder,
       env: { ...process.env, ...shared, ...env, ...extra },
-      timeout: longest,
+      timeout: limitMs,
       killSignal: "SIGKILL",
       maxBuffer: 2 ** 28,
     });
@@ -154,6 +174,7 @@ async function runNative(file: string): Promise<Map<string, string>> {
 async function attempt(
   cases: Array<Case>,
   native: boolean,
+  buildMs: number,
 ): Promise<{ outcomes: Map<string, Outcome>; again: Array<Array<Case>> }> {
   const folder = await mkdtemp(join(tmpdir(), "blood-search-"));
   const outcomes = new Map<string, Outcome>();
@@ -217,12 +238,17 @@ async function attempt(
       await shell(
         ["build", "all.pick", "--emit=cdylib", "--target=wasm32-unknown-unknown", "-o", "all.wasm"],
         { BLOOD_CC: wasmCompiler ?? "" },
+        buildMs,
       );
     } catch (error) {
-      const { stderr } = parse(failure, error);
+      const { killed, stderr } = parse(failure, error);
 
       if (left.length > 1) {
         return { outcomes, again: halves() };
+      }
+
+      if (killed) {
+        throw new CouldNotRun(`the build of ${first.id} took longer than ${buildMs} ms`);
       }
 
       outcomes.set(first.id, { tag: "refused", reason: `build: ${stderr.slice(0, 300)}` });
@@ -253,13 +279,17 @@ async function attempt(
 }
 
 /** Builds and runs all cases in one new package, without the ones that Blood refuses. */
-export async function runCases(cases: Array<Case>, native: boolean): Promise<Map<string, Outcome>> {
+export async function runCases(
+  cases: Array<Case>,
+  native: boolean,
+  buildMs = longestMs,
+): Promise<Map<string, Outcome>> {
   const outcomes = new Map<string, Outcome>();
   const waiting = [cases];
 
   for (let batch = waiting.pop(); batch !== undefined; batch = waiting.pop()) {
     if (batch.length > 0) {
-      const { outcomes: found, again } = await attempt(batch, native);
+      const { outcomes: found, again } = await attempt(batch, native, buildMs);
 
       for (const [id, outcome] of found) {
         outcomes.set(id, outcome);

@@ -1,0 +1,229 @@
+import {
+  type Answer,
+  decodeClientMessage,
+  decodeEntry,
+  decodeServerMessage,
+  type Edit as Asked,
+  type Entries,
+  type Hello,
+} from "@sanguine.build/proto/v1";
+
+import { type Books, hex } from "./books.ts";
+import { say } from "./canvas.ts";
+import { chainOf } from "./errors.ts";
+import type { Caller, Mail } from "./network.ts";
+import type { People } from "./people.ts";
+import type { Stage } from "./stage.ts";
+import { nameOf } from "./story.ts";
+
+type From = Pick<Caller, "tab" | "client">;
+
+type Speaker = {
+  readonly reached: Set<number>;
+  history: string;
+  position: number;
+  isLost: boolean;
+  complaint: string | undefined;
+};
+
+export type Talks = {
+  readonly opens: (tab: number) => void;
+  /** A message leaves a page. */
+  readonly sends: (mail: Omit<Mail, "server">) => void;
+  /** A message reaches a client that still listens. */
+  readonly hears: (mail: Mail) => void;
+  /** Did the network cause this report? Each disturbed message explains one. */
+  readonly explains: (from: From, error: Error) => boolean;
+};
+
+/** Compares what the clients say with what their device has and with what they were told. */
+export function watchTalks(stage: Stage, { who }: Books, people: People): Talks {
+  const { fail, object } = stage;
+  const speakers = new Map<string, Speaker>();
+
+  const speakerOf = ({ tab, client }: From): Speaker => {
+    const key = `${tab} ${client}`;
+
+    const speaker = speakers.get(key) ?? {
+      ...{ reached: new Set([0]), history: "", position: 0 },
+      ...{ isLost: false, complaint: undefined },
+    };
+
+    speakers.set(key, speaker);
+
+    return speaker;
+  };
+
+  function checkOldest({ tab, client }: From, user: string | undefined, named: number): void {
+    const { own, closed } = people.recordsOf(tab);
+    const mine = client === 1 ? own : closed.find(({ clientId }) => clientId === user);
+
+    const oldest = Math.min(
+      mine?.nextNumber ?? 1,
+      ...(mine?.edits ?? []).flatMap(({ edit, state }) => (state === "saved" ? [] : [edit.number])),
+    );
+
+    if (named !== oldest) {
+      fail(
+        named > oldest ? "names an open edit as done" : "names an ended edit as open",
+        `${nameOf(tab)} names ${named} as its oldest open edit, and on its device that is ${oldest}`,
+        { tab, about: `number ${Math.min(named, oldest)}` },
+      );
+    }
+  }
+
+  function greets(from: From, { clientId, historyId, position }: Hello): void {
+    const { tab, client } = from;
+    const { own, closed } = people.recordsOf(tab);
+    const speaker = speakerOf(from);
+
+    const named = (client === 1 ? [own] : closed).flatMap((record) => record?.clientId ?? []);
+    const isNew = client === 1 && (clientId === "" || named.every((id) => id === ""));
+
+    if (!isNew && !named.includes(clientId)) {
+      object(
+        "misused",
+        `${nameOf(tab)} says hello as "${clientId}", and the device has nothing of that client (E6)`,
+      );
+    }
+
+    const isKnown = historyId === speaker.history || (position === 0 && historyId === "");
+
+    if (!speaker.reached.has(position) || !isKnown) {
+      fail(
+        "asks for the wrong entries",
+        `${nameOf(tab)} has the entries up to ${position} of "${historyId}", it says. It was brought to ${[...speaker.reached].join(", ")} of "${speaker.history}"`,
+        { tab },
+      );
+    }
+
+    Object.assign(speaker, { position, isLost: false, complaint: undefined });
+  }
+
+  function sendsEdit({ tab, client }: From, sent: Asked): void {
+    const { number, digest, changes, clientId } = sent;
+    const { own, closed } = people.recordsOf(tab);
+    const edit = people.own(tab, sent);
+
+    const state = (client === 1 ? [own] : closed)
+      .find((record) => record?.clientId === clientId)
+      ?.edits.find((each) => each.edit.number === number)?.state;
+
+    const about = { tab, about: edit === undefined ? `number ${number}` : `edit ${edit.id}` };
+
+    if (edit === undefined) {
+      fail(
+        "the device holds another edit",
+        `${nameOf(tab)} sends "${say(changes)}" as number ${number}, with the digest ${hex(digest).slice(0, 8)}`,
+        about,
+      );
+    } else if (edit.wasLeft || edit.choice === "done") {
+      fail(
+        "sent without the person",
+        `${who(edit)} leaves the page, and ${edit.wasLeft ? "a closed tab never sent it" : "the person has dropped it or sent it again"}`,
+        about,
+      );
+    } else if (state === undefined || state === "open") {
+      fail(
+        "sent before the device had it",
+        `${who(edit)} leaves the page, and the device has it as ${state ?? "nothing"}`,
+        about,
+      );
+    } else {
+      edit.wasSent = true;
+    }
+  }
+
+  function hearsEntries({ tab }: From, speaker: Speaker, { after, entries }: Entries): void {
+    if (after !== speaker.position) {
+      speaker.isLost = true;
+      speaker.complaint = `the next entries follow ${after}, and this tab has ${speaker.position}`;
+
+      return;
+    }
+
+    speaker.position += entries.length;
+    speaker.reached.add(speaker.position);
+
+    for (const bytes of entries) {
+      const entry = decodeEntry(bytes);
+      const edit = entry.ok && people.editAt(tab, entry.value.clientId, entry.value.editNumber);
+
+      if (entry.ok && edit && edit.digest === hex(entry.value.digest)) {
+        edit.isKnownSaved = true;
+      }
+    }
+  }
+
+  function hearsAnswer({ tab }: From, { clientId, editNumber, outcome }: Answer): void {
+    const edit = people.editAt(tab, clientId, editNumber);
+
+    if (edit !== undefined && outcome.case === "saved") {
+      edit.isKnownSaved = true;
+    }
+  }
+
+  return {
+    opens: (tab) => {
+      for (const key of speakers.keys()) {
+        if (key.startsWith(`${tab} `)) {
+          speakers.delete(key);
+        }
+      }
+    },
+    sends: ({ tab, client, bytes }) => {
+      const message = decodeClientMessage(bytes);
+
+      if (!message.ok) {
+        object("misused", `${nameOf(tab)} sends a message that nobody can read`);
+
+        return;
+      }
+
+      const { kind, oldestOpenEdit } = message.value;
+      const isNamed = kind.case === "hello" || kind.case === "edit";
+
+      checkOldest({ tab, client }, isNamed ? kind.value.clientId : undefined, oldestOpenEdit);
+
+      if (kind.case === "hello") {
+        greets({ tab, client }, kind.value);
+      } else if (kind.case === "edit") {
+        sendsEdit({ tab, client }, kind.value);
+      }
+    },
+    hears: ({ tab, client, bytes }) => {
+      const message = decodeServerMessage(bytes);
+      const speaker = speakerOf({ tab, client });
+
+      if (!message.ok || speaker.isLost) {
+        return;
+      }
+
+      const { kind } = message.value;
+
+      if (kind.case === "welcome") {
+        speaker.history = kind.value.historyId;
+
+        if (client === 1) {
+          people.isWelcome(tab, kind.value.position);
+        }
+      } else if (kind.case === "entries") {
+        hearsEntries({ tab, client }, speaker, kind.value);
+      } else if (kind.case === "answer") {
+        hearsAnswer({ tab, client }, kind.value);
+      }
+    },
+    explains: (from, error) => {
+      const speaker = speakerOf(from);
+      const { complaint } = speaker;
+
+      if (!chainOf(error).some(({ message }) => message === complaint)) {
+        return false;
+      }
+
+      speaker.complaint = undefined;
+
+      return true;
+    },
+  };
+}

@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 
 import { CoreTrapped } from "@sanguine.build/core";
-import { decodeServerMessage } from "@sanguine.build/proto/v1";
 
 import { memoryBrowser, shippedBrowser } from "./browser.ts";
-import { chainOf, newJudge, sayError } from "./judge.ts";
+import { chainOf, sayError } from "./errors.ts";
+import { newJudge } from "./judge.ts";
 import { openNetwork, type PageState } from "./network.ts";
 import { canvas, newServer, Planted, type Server } from "./server.ts";
 import { newRun } from "./stage.ts";
@@ -46,6 +46,8 @@ export type Result = {
   readonly digest: string;
   readonly lines: ReadonlyArray<string>;
   readonly events: number;
+  /** What only a lenient run goes on after. */
+  readonly noted: number;
 };
 
 const placeOf = (error: Error): string =>
@@ -81,19 +83,12 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
 
   const judge = newJudge({
     ...{ stage, disk, canvas, tabs },
-    isExplained: (error, from) =>
-      chainOf(error).some(isPlanted) || (from !== undefined && network.excuses(from)),
+    isPlanted: (error) => chainOf(error).some(isPlanted),
   });
 
   const network = openNetwork(stage, wires, {
     ...{ left: judge.left, leavesPage: judge.leavesPage, arrives: judge.arrives },
-    isTold: ({ tab, client, bytes }) => {
-      const message = decodeServerMessage(bytes);
-
-      if (client === 1 && message.ok && message.value.kind.case === "welcome") {
-        judge.isWelcome(tab, message.value.kind.value.position);
-      }
-    },
+    isTold: judge.hears,
   });
 
   for (let number = 1; number <= story.servers; number += 1) {
@@ -293,5 +288,5 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     await wires.close();
   }
 
-  return { troubles: run.troubles(), events: run.events(), ...run.end() };
+  return { troubles: run.troubles(), events: run.events(), noted: run.noted(), ...run.end() };
 }

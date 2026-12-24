@@ -2,8 +2,8 @@ Break: A room that opens leaves out the newest entry of the log
 Promise: same-canvas
 Rule: O1
 Script: lab/sim/main.ts --promise same-canvas --replay sim1_ZY5LbsJAEAWvgt66Fx6bT-irRCw6nnZsMbaj6Y4RQtwdMQGElN17m6q6wFQjeE9oJY1gz79KcPkycE0wzYtmAwdCEvPXMHBT73aBYK4_Bv68IM5gaBwcBHFwHaqqKrDCGiI4bAjSOhhtVnHF3ZsjuLnSA3AcUnoC1gXwF1HUp14nMKRzzSvvddXO41iEcT5N4NBsN4RFpsF6NXAnyZTwrZOn8-O-TO-pH_9T18_UcV7eQw_XGw
-Expected: a page is live soon after its server and its network are well
-Got: never live again: Ann is offline
+Expected: a welcome names every entry that its server knows
+Got: welcomed to an older canvas: server 1.2 names position 1 to Ann, and it knows of 2 stored entries
 
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts

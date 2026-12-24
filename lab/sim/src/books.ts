@@ -6,7 +6,7 @@ import { type Change, decodeEntry, encodeEditContent, type Entry } from "@sangui
 import { type Canvas, decide, empty, marksOf, say, sayEntry } from "./canvas.ts";
 import type { Stage } from "./stage.ts";
 import type { Disk } from "./storage.ts";
-import { nameOf } from "./story.ts";
+import { nameOf, poison } from "./story.ts";
 
 type State = "asking" | "not taken" | "waiting" | "saved" | "refused" | "unknown" | "left" | "gone";
 
@@ -41,6 +41,8 @@ export type Edit = {
   choice: "asked" | "done" | undefined;
   /** What a page said last about it. */
   said: Said | undefined;
+  /** This page heard that it is stored, so its device may let go of it (E5). */
+  isKnownSaved: boolean;
   /** Reasons that a server gave this person for it. */
   readonly refusals: Set<number>;
   /** How many entries the log had when it first reached a server. */
@@ -84,6 +86,9 @@ function digestOf(changes: ReadonlyArray<Change>): string {
   return createHash("sha256").update(content.bytes).digest("hex");
 }
 
+const isPoison = ({ kind }: Change): boolean =>
+  kind.case === "setField" && kind.value.field.name === poison;
+
 const sayDigest = (digest: string): string => digest.slice(0, 8);
 
 export function openBooks({ fail }: Stage, disk: Disk): Books {
@@ -91,6 +96,7 @@ export function openBooks({ fail }: Stage, disk: Disk): Books {
   const entries: Array<{ entry: Entry; bytes: Uint8Array }> = [];
   const canvases: Array<Canvas> = [empty];
   const places = new Map<number, number>();
+  const numbers = new Map<string, { position: number; digest: string }>();
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
 
   function check(edit: Edit, entry: Entry, position: number): void {
@@ -110,6 +116,14 @@ export function openBooks({ fail }: Stage, disk: Disk): Books {
       fail(
         "refused but stored",
         `${who(edit)} was ${edit.state}, and now it is entry ${position}`,
+        about,
+      );
+    }
+
+    if (edit.changes.some(isPoison)) {
+      fail(
+        "stored a wrong edit",
+        `${who(edit)} is entry ${position}, and it stops the core`,
         about,
       );
     }
@@ -155,7 +169,7 @@ export function openBooks({ fail }: Stage, disk: Disk): Books {
         ...{ id, tab, changes: own, digest: digestOf(own), state: "asking", client: "" },
         ...{ number: undefined, wasSent: false, wasLeft: false, isRestored: false },
         drops: 0,
-        isForgotten: false,
+        ...{ isForgotten: false, isKnownSaved: false },
         ...{ askedAt: entries.length, replaces, choice: undefined, said: undefined },
         ...{ refusals: new Set(), arrivedAt: undefined },
       });
@@ -176,7 +190,19 @@ export function openBooks({ fail }: Stage, disk: Disk): Books {
         const marks = marksOf(entry);
         const [id = Number.NaN] = marks;
         const edit = edits.get(id);
+        const key = keyOf(entry.clientId, entry.editNumber);
+        const digest = hex(entry.digest);
+        const other = numbers.get(key);
 
+        if (other !== undefined && other.digest !== digest) {
+          fail(
+            "one number for two edits",
+            `entry ${other.position} and entry ${position} are both number ${entry.editNumber} of "${entry.clientId}"`,
+            { about: `number ${entry.editNumber}` },
+          );
+        }
+
+        numbers.set(key, other ?? { position, digest });
         entries.push({ entry, bytes: bytes.slice() });
 
         if (edit === undefined || marks.size !== 1) {

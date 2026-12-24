@@ -7,13 +7,13 @@ import { maxBytes } from "@sanguine.build/proto/v1";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
-import type { Batch, Journal } from "../src/journal.ts";
 import { openSqliteJournal } from "../src/sqlite.ts";
+import { bytes, type Claimed, claimed, read, testJournal, whatItReads } from "./suite.ts";
 
-const opened: Array<{ folder: string; databases: Array<DatabaseSync> }> = [];
+const files: Array<{ folder: string; databases: Array<DatabaseSync> }> = [];
 
 afterEach(() => {
-  for (const { folder, databases } of opened.splice(0)) {
+  for (const { folder, databases } of files.splice(0)) {
     for (const database of databases) {
       database.close();
     }
@@ -26,97 +26,29 @@ function newFile() {
   const folder = mkdtempSync(join(tmpdir(), "sanguine-journal-"));
   const databases: Array<DatabaseSync> = [];
 
-  opened.push({ folder, databases });
+  files.push({ folder, databases });
 
   return (mode = "WAL", synchronous = "FULL"): DatabaseSync => {
     const database = new DatabaseSync(join(folder, "canvas.db"));
 
     databases.push(database);
+    database.enableDefensive(mode !== "OFF");
     database.exec(`PRAGMA journal_mode = ${mode}; PRAGMA synchronous = ${synchronous}`);
 
     return database;
   };
 }
 
-const bytes = (...content: Array<number>): Uint8Array => new Uint8Array(content);
-
-async function claimed(): Promise<{ journal: Journal; batch: Batch; database: DatabaseSync }> {
+async function opened(): Promise<Claimed & { database: DatabaseSync }> {
   const database = newFile()();
-  const journal = openSqliteJournal(database, () => "history");
-  const { history, fence, head } = await journal.claim("canvas");
 
-  const batch = {
-    ...{ canvas: "canvas", history, fence, expectedHead: head },
-    ...{ batchId: "one", entries: [bytes(1), bytes(2)] },
-  };
-
-  return { journal, batch, database };
+  return { ...(await claimed(openSqliteJournal(database, () => "history"))), database };
 }
 
-const read = async (journal: Journal, after = 0) => journal.read("canvas", "history", after);
-
-test("a claim raises the fence and keeps the history", async () => {
-  const { journal, batch } = await claimed();
-
-  expect(batch).toMatchObject({ history: "history", fence: 1, expectedHead: 0 });
-  await journal.commit(batch);
-  expect(await journal.claim("canvas")).toEqual({ history: "history", fence: 2, head: 2 });
-  expect(await journal.claim("other")).toEqual({ history: "history", fence: 1, head: 0 });
-});
-
-test("a batch is stored once, also when it is sent again", async () => {
-  const { journal, batch } = await claimed();
-
-  expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
-  expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
-  expect(await read(journal)).toEqual({
-    tag: "entries",
-    entries: [
-      { position: 1, entry: bytes(1) },
-      { position: 2, entry: bytes(2) },
-    ],
-  });
-  expect(await read(journal, 1)).toEqual({
-    tag: "entries",
-    entries: [{ position: 2, entry: bytes(2) }],
-  });
-  expect(await read(journal, 2)).toEqual({ tag: "entries", entries: [] });
-});
-
-test("an old owner, another history and another head store nothing", async () => {
-  const { journal, batch } = await claimed();
-
-  await journal.commit(batch);
-  expect(
-    await journal.commit({ ...batch, batchId: "two", expectedHead: 3 }),
-    "a head that nobody stored",
-  ).toEqual({ tag: "conflict", head: 2 });
-  expect(await journal.commit({ ...batch, batchId: "two" }), "an older head").toEqual({
-    tag: "conflict",
-    head: 2,
-  });
-  await journal.claim("canvas");
-
-  const late = { ...batch, batchId: "two", expectedHead: 2 };
-
-  expect(await journal.commit(late), "an old owner").toEqual({ tag: "fenced", fence: 2 });
-  expect(await journal.commit(batch)).toEqual({ tag: "fenced", fence: 2 });
-  expect(
-    await journal.commit({ ...late, fence: 2, history: "older", entries: [bytes(9)] }),
-    "another history",
-  ).toEqual({
-    tag: "fenced",
-    fence: 2,
-  });
-  expect(await journal.commit({ ...late, canvas: "nobody's" })).toEqual({
-    tag: "fenced",
-    fence: 0,
-  });
-  expect(await read(journal)).toMatchObject({ entries: { length: 2 } });
-});
+testJournal(() => openSqliteJournal(newFile()(), () => "history"));
 
 test("a batch that fails leaves nothing behind and can be sent again", async () => {
-  const { journal, batch, database } = await claimed();
+  const { journal, batch, database } = await opened();
 
   database.exec(`
     CREATE TRIGGER full BEFORE INSERT ON entry WHEN NEW.position = 2
@@ -129,7 +61,7 @@ test("a batch that fails leaves nothing behind and can be sent again", async () 
 });
 
 test("a commit that fails at the end is unknown", async () => {
-  const { journal, batch, database } = await claimed();
+  const { journal, batch, database } = await opened();
 
   database.exec(`
     PRAGMA foreign_keys = ON;
@@ -159,7 +91,7 @@ test("another process that holds the database makes a commit fail, not vanish", 
 });
 
 test("the largest entry fits, and one above the limit of SQLite is too large", async () => {
-  const { journal, batch, database } = await claimed();
+  const { journal, batch, database } = await opened();
   const largest = new Uint8Array(maxBytes.entry).fill(7);
 
   expect(await journal.commit({ ...batch, entries: [largest] })).toEqual({
@@ -181,7 +113,7 @@ test("the largest entry fits, and one above the limit of SQLite is too large", a
 });
 
 test("a read says when the log starts later, has a gap or has another history", async () => {
-  const { journal, batch, database } = await claimed();
+  const { journal, batch, database } = await opened();
 
   await journal.commit({ ...batch, entries: [bytes(1), bytes(2), bytes(3)] });
   expect(await journal.read("canvas", "older", 0)).toEqual({ tag: "restored", history: "history" });
@@ -200,6 +132,22 @@ test("a read says when the log starts later, has a gap or has another history", 
   expect(await read(journal)).toEqual({ tag: "starts_at", position: 3 });
 });
 
+test("a log that lost its newest entry is not read as if it were whole", async () => {
+  const { journal, batch, database } = await opened();
+
+  await journal.commit(batch);
+  database.exec("DELETE FROM entry WHERE position = 2");
+  expect(await whatItReads(journal)).toBe('Error: the log of "canvas" has a gap after position 0');
+});
+
+test("a log is read in order, also when SQLite finds it with another index", async () => {
+  const { journal, batch, database } = await opened();
+
+  await journal.commit(batch);
+  database.exec("CREATE INDEX other ON entry (canvas, position DESC, entry)");
+  expect(await whatItReads(journal)).toBe("1: 1; 2: 2");
+});
+
 function startWith(database: DatabaseSync): string {
   try {
     openSqliteJournal(database, () => "history");
@@ -215,6 +163,7 @@ test.for([
   ["WAL", "OFF", "synchronous is 0"],
   ["DELETE", "NORMAL", "synchronous is 1"],
   ["MEMORY", "FULL", 'journal_mode is "memory"'],
+  ["OFF", "FULL", 'journal_mode is "off"'],
 ])("a journal in mode %s with synchronous %s does not start", ([mode, synchronous, message]) => {
   const database = newFile()(mode, synchronous);
 

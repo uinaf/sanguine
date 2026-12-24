@@ -41,6 +41,8 @@ export type Run = {
   readonly troubles: () => ReadonlyArray<Trouble>;
   readonly isStopped: () => boolean;
   readonly events: () => number;
+  /** How often a lenient run went on. */
+  readonly noted: () => number;
   /** Does the next thing. Gives false when nothing is left. */
   readonly step: () => Promise<boolean>;
   readonly calmDown: () => void;
@@ -66,6 +68,7 @@ export function newRun(
   let order = 0;
   const troubles = new Map<string, Trouble>();
   let isStopped = false;
+  let noted = 0;
   let isCalm = story.calm;
 
   const note: Stage["note"] = (line, bytes) => {
@@ -123,6 +126,7 @@ export function newRun(
     troubles: () => [...troubles.values()],
     isStopped: () => isStopped,
     events: () => order,
+    noted: () => noted,
     calmDown: () => {
       isCalm = true;
     },
@@ -151,6 +155,7 @@ export function newRun(
       },
       object: (tag, seen) => {
         if (isLenient) {
+          noted += 1;
           note(`${tag}: ${seen}`);
         } else {
           meet({ tag, seen });

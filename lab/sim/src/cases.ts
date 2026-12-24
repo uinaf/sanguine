@@ -82,6 +82,7 @@ const others: Cases<string> = allOften([
     "connection refused",
     "stranger",
     "slow reader",
+    "page says that it gets no core",
     ...["answer saved", "answer forgotten"],
   ],
   ...["message of a silent server", "page left with a silent server"],

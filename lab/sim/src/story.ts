@@ -32,6 +32,9 @@ export const acts = [
   "trap",
 ] as const;
 
+/** The name of the field that stops the core of a server. */
+export const poison = "poison";
+
 export const cuts = ["clean", "late", "half-open"] as const;
 export const tampers = ["drop", "double", "swap"] as const;
 
