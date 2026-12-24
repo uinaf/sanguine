@@ -7,7 +7,7 @@ Got: open
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -306,7 +306,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -316,7 +316,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      }
  
      for (const older of connections) {

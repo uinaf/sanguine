@@ -1,0 +1,17 @@
+Break: The journal starts when the largest entry does not fit in a row
+Promise: every-edit-ends
+Rule: J6
+Test: packages/journal/test/sqlite.test.ts > a journal starts only when the largest entry fits in a row
+Message: x
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -18,7 +18,7 @@ import type { Answer, Batch, Claim, Journal, Reading } from "./journal.ts";
+ 
+ const full = 2;
+ const tooBig = 18;
+-const rowBytes = 1024;
++const rowBytes = 0;
+ const journalModes = new Set(["wal", "delete", "truncate", "persist"]);
+ 
+ const Canvas = object({

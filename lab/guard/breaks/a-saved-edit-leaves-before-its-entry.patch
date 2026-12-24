@@ -7,7 +7,7 @@ Got: "position": 3,
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -360,7 +360,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -418,7 +418,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      }
  
      if (outcome.case === "saved") {

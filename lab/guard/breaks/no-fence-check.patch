@@ -7,7 +7,7 @@ Got: "head": 4, "tag": "stored",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -100,7 +100,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -103,7 +103,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
    function refusal(batch: Batch): Answer | undefined {
      const canvas = canvasOf(batch.canvas);
  
