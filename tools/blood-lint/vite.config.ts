@@ -28,7 +28,7 @@ export default defineConfig({
         dependsOn: ["build"],
       },
       verify: {
-        command: ["node src/main.ts ../../blood", "node search/main.ts --seed 301710 --count 160"],
+        command: ["node src/main.ts ../../blood", "node search/main.ts --seed 401900 --count 160"],
         cache: false,
         dependsOn: ["build"],
       },

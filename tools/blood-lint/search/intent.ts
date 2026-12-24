@@ -65,7 +65,6 @@ enum Bad { Never }
 fn check() fails { Bad } { if [1u64].len() == 0u64 { fail Bad.Never } }
 `;
 
-/** Blood refuses a program with a bad function, so a program gets only the functions that it calls. */
 const functions: Record<string, (type: string) => string> = {
   set: () => `fn set(mut c: Cell) { c.n = ${changed}u64 }`,
   put: () => `fn Cell.put(mut c: Cell) { c.n = ${changed}u64 }`,
@@ -167,7 +166,10 @@ export function generateIntent({ below, chance, pick }: Random, gap: () => strin
       close: "}, _ => {} }",
       next: name(y),
     }),
-    (given, y) => ({ open: `let ${y}: ${type} = ${spare}\n${y} =${space()}${given}`, next: name(y) }),
+    (given, y) => ({
+      open: `let ${y}: ${type} = ${spare}\n${y} =${space()}${given}`,
+      next: name(y),
+    }),
     (given, y) => ({
       open: `let ${y}: ${type} = ${spare}\nlet _ = std.mem.replace(mut ${y}, ${given})`,
       next: name(y),
@@ -237,7 +239,10 @@ export function generateIntent({ below, chance, pick }: Random, gap: () => strin
   const origin = pick(places);
   let held = origin.held;
 
-  let home = { each: "many[k]", found: "(maybe ?? own)", kept: "(ages.get_cloned(k) ?? own)" }[held.text] ?? held.text;
+  let home =
+    { each: "many[k]", found: "(maybe ?? own)", kept: "(ages.get_cloned(k) ?? own)" }[held.text] ??
+    held.text;
+
   let isInner = false;
   let isWanted = false;
   const lines = origin.open === undefined ? [] : [origin.open];

@@ -654,8 +654,8 @@ export function generate(random: Random): Program {
 
       turns.push(counter);
 
-      const [inner] = scoped(names, depth);
-      const body = [...inner, write(names, depth - 1)];
+      const [first, inner] = scoped(names, depth);
+      const body = [...first, write(inner, depth - 1)];
 
       turns.pop();
 
