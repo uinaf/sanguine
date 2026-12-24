@@ -67,8 +67,7 @@ export type Books = {
   readonly checkAll: () => void;
 };
 
-export const hex = (bytes: Uint8Array = new Uint8Array()): string =>
-  Buffer.from(bytes).toString("hex");
+export const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
 
 export const isEqual = (one: Uint8Array, other: Uint8Array | undefined): boolean =>
   other !== undefined && Buffer.compare(one, other) === 0;
@@ -97,7 +96,7 @@ export function openBooks({ fail }: Stage, disk: Disk): Books {
   const entries: Array<{ entry: Entry; bytes: Uint8Array }> = [];
   const canvases: Array<Canvas> = [empty];
   const places = new Map<number, number>();
-  const numbers = new Map<string, number>();
+  const numbers = new Map<string, { position: number; digest: string }>();
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
 
   function check(edit: Edit, entry: Entry, position: number): void {
@@ -192,17 +191,18 @@ export function openBooks({ fail }: Stage, disk: Disk): Books {
         const [id = Number.NaN] = marks;
         const edit = edits.get(id);
         const key = keyOf(entry.clientId, entry.editNumber);
+        const digest = hex(entry.digest);
         const other = numbers.get(key);
 
-        if (other !== undefined && hex(entry.digest) !== hex(entries[other - 1]?.entry.digest)) {
+        if (other !== undefined && other.digest !== digest) {
           fail(
             "one number for two edits",
-            `entry ${other} and entry ${position} are both number ${entry.editNumber} of "${entry.clientId}"`,
+            `entry ${other.position} and entry ${position} are both number ${entry.editNumber} of "${entry.clientId}"`,
             { about: `number ${entry.editNumber}` },
           );
         }
 
-        numbers.set(key, other ?? position);
+        numbers.set(key, other ?? { position, digest });
         entries.push({ entry, bytes: bytes.slice() });
 
         if (edit === undefined || marks.size !== 1) {
