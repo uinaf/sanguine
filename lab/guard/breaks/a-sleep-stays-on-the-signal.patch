@@ -1,0 +1,18 @@
+Break: The clock of the app gets the signal that lives as long as the tab
+Promise: what-is-gone-is-forgotten
+Rule: #2
+Test: packages/client/test/memory.test.ts > an open page keeps nothing of a look for closed tabs
+Expected: assertion 2, 0
+Got: 4
+
+--- a/packages/client/src/clock.ts
++++ b/packages/client/src/clock.ts
+@@ -19,7 +19,7 @@
+     stopped.addEventListener("abort", stop, { once: true });
+ 
+     try {
+-      await clock.sleep(ms, over.signal);
++      await clock.sleep(ms, stopped);
+     } finally {
+       stopped.removeEventListener("abort", stop);
+     }
