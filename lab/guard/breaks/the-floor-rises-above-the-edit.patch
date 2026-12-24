@@ -1,0 +1,18 @@
+Break: The floor can rise above the number of the edit
+Promise: no-edit-twice
+Rule: E4, SPEC 4
+Test: packages/core/test/refusals.test.ts > the floor forgets every number below it, never above the edit's own number
+Expected: assertion 5, [0]: 6,
+Got: 900,
+
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -68,7 +68,7 @@ pub fn decide(base: core.state.State, mut top: core.state.State, asked: schema.v
+     let id = asked.edit.client_id.clone()
+     let number = asked.edit.number
+     let digest = core.state.digest_from(asked.edit.digest)
+-    let floor = if asked.oldest_open_edit < number { asked.oldest_open_edit } else { number }
++    let floor = asked.oldest_open_edit
+     if number < core.state.floor_of(base, top, id) { return Decided { outcome: .Forgotten, entry: .None } }
+     if core.state.settled_of(base, top, id, number) is .Some(first) {
+         if first.digest != digest { return Decided { outcome: .Refused(.NumberReused), entry: .None } }
