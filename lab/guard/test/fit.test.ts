@@ -106,11 +106,9 @@ test("a clone without the whole history is refused", async () => {
   git("clone", "--quiet", "--depth", "1", `file://${root}`, "shallow");
 
   const shallow = join(root, "shallow");
-  const answer = await fitAgain(shallow, [patch]).then(
-    ([found]) => found?.tag,
-    (error: Error) => error.message.split(",")[0],
-  );
 
-  expect(answer).toBe("this clone does not have the whole history");
+  const answer = await fitAgain(shallow, [patch]).then(([found]) => found?.tag, String);
+
+  expect(answer?.split(",")[0]).toBe("CouldNotRun: this clone does not have the whole history");
   expect(await readFile(patch, "utf8")).toBe(before);
 });

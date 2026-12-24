@@ -2,7 +2,7 @@ Break: A break is judged in a clone without the whole history
 Promise: a-break-keeps-its-place
 Rule: #29
 Test: lab/guard/test/fit.test.ts > a clone without the whole history is refused
-Expected: assertion 1, this clone does not have the whole history
+Expected: assertion 1, CouldNotRun: this clone does not have the whole history
 Got: ask
 
 diff --git a/lab/guard/fit.ts b/lab/guard/fit.ts
