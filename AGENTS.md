@@ -4,13 +4,13 @@ Sanguine is infrastructure for canvases that people and agents edit together. [T
 
 ## Run
 
-You need two things: Node, in the version of [`.node-version`](.node-version), and [pnpm](https://pnpm.io/installation). Everything else is pinned and installed inside the checkout, `vp` too.
+You need two things: Node, in the version of [`.node-version`](.node-version), and [pnpm](https://pnpm.io/installation). Everything else is pinned and installed inside the checkout, `vp` too. In a new clone, run `pnpm run setup` before any command that begins with `node`.
 
 | Command             | What it does                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------------- |
 | `pnpm verify`       | Installs what is missing and runs every check. CI runs the same, split over three jobs          |
 | `pnpm run review N` | Checks that pull request N has the review it needs. CI runs it too                              |
-| `pnpm guard`        | Plants every deliberate break and demands that its check catches it. CI runs it beside `verify` |
+| `pnpm guard`        | Plants every deliberate break, and its check has to catch it. About 15 minutes. CI runs it, too |
 | `pnpm lab`          | Builds Blood and starts the lab. It stops with the process that started it                      |
 | `pnpm panel`        | Starts the lab with [a panel](lab/panel/README.md) that breaks it and replays a saved session   |
 | `pnpm run teardown` | Stops the lab of this checkout, also after a crash. It keeps its files                          |
@@ -22,11 +22,11 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 - Run one Blood command at a time in a checkout, and none beside `pnpm verify`. `check`, `lint` and `test --engine vm` share a store, where two at once can refuse each other with "superseded". Chain new Blood tasks with `dependsOn` in [`blood/vite.config.ts`](blood/vite.config.ts).
 - Always use `pnpm blood`. Plain Blood can [link old code after an edit](https://github.com/anomalyco/blood/issues/2519), and [an old store changes the file](https://github.com/anomalyco/blood/issues/3240). So every other command gets a new store and takes it away at the end. `--db` is refused.
 - Tests refuse a Blood file from another compiler or from other sources, and name the command that builds it again.
-- Our tools exit with 0 for good, 1 for a problem that they found, and 2 when they could not run. A 2 proves nothing.
+- Our tools exit with 0 for good, 1 for a problem that they found, 20 for a promise that a check found broken, and 2 when they could not run. A 2 proves nothing. `pnpm verify` ends with 1 for all of them, because `vp run` does when it runs several tasks, so read the message.
 
 ## Prove
 
-- `pnpm verify` must be green. It finds every `*.test.ts` file by itself. A package that needs more adds a `verify` script to its `package.json`.
+- `pnpm verify` must be green. It finds every `*.test.ts` file by itself. A package that needs more adds a `verify` script to its `package.json`. The tests that it skips are long ones: the wide run of [the model](model/README.md) plays most of them, and `SCHEMA_FUZZ_SCALE=2` the rest.
 - A check counts only after you have seen it fail for the expected reason. Say what you broke and quote the message.
 - When a browser test fails, `.sanguine/evidence/` keeps what each tab saw, what went over the wire and what the file had. CI keeps it as `browser-evidence`.
 - Take expected results from the rules, a specification or real input and output, never from the code under test.
@@ -81,7 +81,7 @@ Docs, tests, the page and the rest of `tools/` need none. Compare with today's `
 - Such a pull request needs a line `Review: LINK` in its text, with the link to the comment of that reviewer. The last line of the text is the signature of the author's agent with its model, or "Written by a person".
 - The comment of the reviewer has one line `Reviewed: FULL_COMMIT_ID` and one line `Verdict: ready` or `Verdict: changes needed`. Its last line is the signature of the reviewer's agent with its model. Only the newest linked review decides. After "changes needed", link a newer one that says ready. If the findings need no change, answer them in a newer comment with the line `Settles: LINK_OF_THE_REVIEW`, and put `Settled: LINK_OF_THE_ANSWER` under the `Review:` line.
 - A clean merge of `main` keeps the review. A later change of a guarded file, or a conflict that you fix in one, cancels it. So does a rebase or any rewrite that removes the reviewed commit, even with the same content: merge `main` instead, or ask for a new review.
-- [`tools/review-policy.ts`](tools/review-policy.ts) lists the guarded files. Put a budget, a limit, or how long and how often something waits or tries again, in a file or folder named `budget`, and access code in one named `access`: those are guarded everywhere. No check finds a limit that stands elsewhere, so a reviewer looks for one. Add any other such file to the list.
+- [`tools/review-policy.ts`](tools/review-policy.ts) lists the guarded files. Put a budget, a limit, or how long and how often something waits or tries again, in a file or folder named `budget`, and access code in one named `access`: those are guarded everywhere. The code that hosts the frames of artifacts goes into `packages/frames`, which is guarded as a whole. No check finds a limit that stands elsewhere, so a reviewer looks for one. Add any other such file to the list.
 - `verify` proves that such a comment was there when it ran. It does not prove who wrote it, because agents share one account. It runs again when the text of the pull request changes, but not when a comment does. For about a minute after such an edit, GitHub still shows the old result, so wait for the new run. A pull request can also change the check itself. So whoever merges opens the link and reads every change to CI.
 - Never force-push, skip a check or weaken one to make it pass.
 - The repository is public. Keep host names, private paths, costs and credentials out of it.

@@ -379,6 +379,13 @@ async function review(): Promise<number> {
     );
   }
 
+  await git("cat-file", "-e", `${head}^{commit}`).catch((cause: unknown) => {
+    throw new CouldNotRun(
+      `this clone does not have ${head}, the head of the pull request. Run: git fetch origin pull/${pull.number}/head`,
+      { cause },
+    );
+  });
+
   const base = `refs/remotes/origin/${pull.base.ref}`;
   const own = (await git("rev-list", `${base}..${head}`)).split("\n").filter((sha) => sha !== "");
   const commits = await listCommits(pull.number, new Set(own));

@@ -264,6 +264,13 @@ async function attempt(
       await writePackage(folder, running, true);
       await shell(["build", "all.main", "-o", "native"], {
         BLOOD_CC: process.env["BLOOD_CC"] ?? "",
+      }).catch((cause: unknown) => {
+        const { killed, stderr } = parse(failure, cause);
+
+        throw new CouldNotRun(
+          `the native build ${killed ? `took longer than ${longestMs} ms` : `failed: ${stderr.trim()}`}`,
+          { cause },
+        );
       });
       onHost = await runNative(join(folder, "native"));
     }

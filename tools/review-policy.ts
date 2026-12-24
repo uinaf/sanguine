@@ -1,6 +1,6 @@
 const guarded = [
   /^docs\/rules\.md$/u,
-  /^model\//u,
+  /^(?:model|packages\/frames)\//u,
   /^proto\/(?:.*\/)?[^/]+\.proto$/u,
   /^lab\/(?:bench|guard|sim)\//u,
   /(?:^|\/)(?:access|budgets?)(?:[/.]|$)/u,
