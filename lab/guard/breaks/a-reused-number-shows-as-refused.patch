@@ -2,12 +2,12 @@ Break: The client shows a reused number as refused
 Promise: every-edit-ends
 Rule: E3
 Test: packages/client/test/client.test.ts > a refused edit leaves the picture at once, and a reused number says nothing
-Expected: assertion 4, "state": "unknown",
+Expected: assertion 3, "state": "unknown",
 Got: "reason": 1, "state": "refused",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -456,7 +456,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -489,7 +489,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      if (outcome.case === "saved") {
        edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));

@@ -146,6 +146,29 @@ test("a move that a closed tab sent says saved only when its entry is there", as
   expect(listOf(page)).toEqual([]);
 });
 
+test("a saved move of a closed tab leaves the device once it has room", async () => {
+  const edit = move("A", 1, 1);
+  const store = storeOf({ one: recordOf("A", { edits: [{ edit, state: "sent" }] }) });
+  const page = await livePage(store);
+  const other = await page.line(1);
+
+  const mine = bytesOf({
+    ...entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]),
+    digest: edit.digest,
+  });
+
+  store.isFull = true;
+  greet(other, "A", mine);
+  await settle();
+  expect(listOf(page)).toEqual(["A/1 saved"]);
+  expect(recordsIn(store), "while the device is full").toEqual({ one: "A/1 sent", own: "" });
+  store.isFull = false;
+  page.clock.pass(lookMs);
+  await settle();
+  expect(recordsIn(store)).toEqual({ own: "" });
+  expect(listOf(page)).toEqual(["A/1 saved"]);
+});
+
 test("a page says that a closed tab left work until the device took it over", async () => {
   const store = storeOf({});
   const device = newDevice(undefined, store);
