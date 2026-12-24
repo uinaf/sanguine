@@ -48,7 +48,11 @@ Two parts are smaller than the finished product will be:
 
 After each step, every tab must show the canvas that [`canvas.ts`](canvas.ts) works out without the core: each object and each field once, with its writer, in the order that [section 8 of `SPEC.md`](../../model/SPEC.md) promises. Each page must say the position at which its edit is saved. At the end, the bench reads the log through the journal, as the next server would. It must hold each edit once, at its position and with its author, and give the same canvas. If not, the bench gives no numbers.
 
-Two mistakes stay unseen here. The lab server gives every tab the same author, so nobody sees that one tab got the author of another. And a journal that stores a wrong position and reads it back as the right one looks right.
+Three mistakes stay unseen here:
+
+- One tab gets the author of another. The lab server gives every tab the same author.
+- A journal stores a wrong position and reads it back as the right one.
+- The answer "saved" names the position of another edit. The client takes the position from the entry in the log and ignores the one in the answer. [The simulator](../sim/README.md) reads the answer itself and catches this.
 
 ## Counts
 
