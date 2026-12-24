@@ -7,7 +7,7 @@ Got: "edit 1",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -290,17 +290,15 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -324,17 +324,15 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      }
  
      edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));

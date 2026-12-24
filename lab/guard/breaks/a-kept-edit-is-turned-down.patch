@@ -7,10 +7,10 @@ Got: "CoreTrapped: planted"
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -457,7 +457,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-       throw new Broken("the device did not keep the edit", { cause: error });
-     }
+@@ -493,7 +493,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
+     keeping = keeping.filter(({ key }) => key !== item.key);
+     notKept = notKept.filter(({ key }) => key !== replaces);
 -    showKept();
 +    show();
    }

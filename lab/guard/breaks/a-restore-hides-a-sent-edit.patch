@@ -3,16 +3,19 @@ Promise: every-edit-ends
 Rule: E12
 Test: packages/client/test/client.test.ts > another history makes a sent edit unknown, never refused
 Expected: assertion 5, [0]: "state": "unknown",
-Got: "state": "not sent",
+Got: "reason": "not sent", "state": "refused",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -343,7 +343,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -373,10 +373,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
    function endAll(): void {
-     for (const { edit, state } of edits) {
--      end(edit.number, { state: state === "open" ? "not sent" : "unknown" });
-+      end(edit.number, { state: "not sent" });
+     for (const each of edits) {
+-      end(
+-        each,
+-        each.state === "open" ? { state: "refused", reason: "not sent" } : { state: "unknown" },
+-      );
++      end(each, { state: "refused", reason: "not sent" });
      }
    }
  

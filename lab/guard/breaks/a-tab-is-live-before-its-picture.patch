@@ -7,7 +7,7 @@ Got: "live",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -622,7 +622,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -662,7 +662,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      return connection.state === "live" &&
        next === undefined &&
