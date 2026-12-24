@@ -10,7 +10,6 @@ const costly = [
 const readTools = (text: string): Array<string> =>
   [...text.matchAll(/^const (?:blood|wasi)Version = "[^"]*"/gmu)].map(([line]) => line);
 
-/** What `ws`, and all that a package in `packages/` needs, resolve to in `pnpm-lock.yaml`. */
 const readLocked = (text: string): Array<string> =>
   [
     ...text.matchAll(/^ {2}(?<importer>\S+):\n {4}dependencies:\n(?<entries>(?: {6}.*\n)+)/gmu),
@@ -19,9 +18,9 @@ const readLocked = (text: string): Array<string> =>
       ...entries.matchAll(
         /^ {6}(?<name>\S+):\n {8}specifier: .*\n {8}version: (?<version>[^(\n]+)/gmu,
       ),
-    ]
-      .filter(({ groups }) => groups?.["name"] === "ws" || importer.startsWith("packages/"))
-      .map(({ groups }) => `${importer} ${groups?.["name"]} ${groups?.["version"]}`),
+    ].flatMap(({ groups: { name = "", version = "" } = {} }) =>
+      name === "ws" || importer.startsWith("packages/") ? [`${importer} ${name} ${version}`] : [],
+    ),
   );
 
 const Budget = pipe(
@@ -47,10 +46,9 @@ function readCounts(text: string): Map<string, { name: string; count: number }> 
   );
 }
 
-/** A count of a new step is compared with each count of its name that went away. */
 function hasLargerCount(before: string, after: string): boolean {
   const [old, now] = [readCounts(before), readCounts(after)];
-  const gone = [...old].filter(([key]) => !now.has(key)).map(([, count]) => count);
+  const gone = [...old].flatMap(([key, count]) => (now.has(key) ? [] : [count]));
 
   return [...now].some(([key, { name, count }]) => {
     const same = old.get(key);

@@ -55,7 +55,6 @@ const Pull = object({
 type Change = {
   pull: number;
   body: string;
-  /** Where the branch left main. */
   main: string;
   head: string;
   own: ReadonlySet<string>;
@@ -109,7 +108,10 @@ async function ask<Schema extends GenericSchema>(
   return parse(schema, await response.json());
 }
 
-async function listCommits(pull: number, own: ReadonlySet<string>): Promise<InferOutput<typeof Commits>> {
+async function listCommits(
+  pull: number,
+  own: ReadonlySet<string>,
+): Promise<InferOutput<typeof Commits>> {
   if (own.size > listLimit) {
     throw new CouldNotRun(
       `this pull request has ${own.size} commits, and GitHub lists only the first ${listLimit}, so nobody can see if all are signed. Put the change on a new branch with fewer commits, and open a new pull request`,
@@ -219,9 +221,7 @@ async function listCostly(
   paths: ReadonlyArray<string>,
 ): Promise<Array<string>> {
   const found = await Promise.all(
-    paths.map((path) =>
-      isCostly(path, () => Promise.all([readAt(from, path), readAt(to, path)])),
-    ),
+    paths.map((path) => isCostly(path, () => Promise.all([readAt(from, path), readAt(to, path)]))),
   );
 
   return paths.filter((_, at) => found[at]);
@@ -289,10 +289,7 @@ async function checkReview(
   return { model, commit };
 }
 
-async function checkNewest(
-  entries: Array<Entry>,
-  change: Change,
-): Promise<string | undefined> {
+async function checkNewest(entries: Array<Entry>, change: Change): Promise<string | undefined> {
   const found: Array<{ entry: Entry; post: Post }> = [];
 
   for (const entry of entries) {

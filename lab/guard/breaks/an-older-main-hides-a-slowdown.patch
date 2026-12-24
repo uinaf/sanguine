@@ -2,8 +2,8 @@ Break: A report may compare with an older main, and a gain that landed since hid
 Promise: nothing-gets-slower-unseen
 Rule: #28
 Test: tools/test/review.test.ts > the old build has the measured files of the place where the branch left main
-Expected: assertion 1, x
-Got: y
+Expected: assertion 1, "code": 1, "output": StringContaining "where the timed commit left main: [\"packages/room/src/room.ts\"]",
+Got: "code": 0, "output": "**Not worse.** Timed 257e6555195166b7d0b98f9d476cec91472295e1 against 0f2eaeb61662e4f6803222c03d365edbce642bc7: https://github.com/uinaf/sanguine/pull/7#issuecomment-1 No guarded … sha256:540d572545de81cf
 
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts

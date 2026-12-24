@@ -95,10 +95,15 @@ const side = (name: Side["name"], revision: string, plant?: Side["plant"]): Side
   run: () => Promise.reject(new Error("nobody runs here")),
 });
 
+const slower = {
+  ...{ workload: "edit", step: "move a card", reading: "timeMs", old: 1, new: 2 },
+  ...{ change: 1, lowest: 1, highest: 1, margin: 10, lost: 16, below: 0, blocks: 16 },
+} as const;
+
 const write = (now: Side, answer: Report["judged"]["answer"] = "not worse"): string =>
   writeReport({
     ...{ sides: [side("old", one), now], bench: two, blocks: 16, tookMs: 60_000 },
-    judged: { answer, compared: [] },
+    judged: { answer, compared: [{ ...slower, answer }] },
     attempt: { number: 1, earlier: [] },
     raw: { file: "raw.json", digest: "d1ge57" },
   });

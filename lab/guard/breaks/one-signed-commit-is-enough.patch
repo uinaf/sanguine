@@ -8,8 +8,8 @@ Got: "code": 0, "output": "No guarded file changed, so this needs no review from
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -539,7 +539,7 @@ async function review(): Promise<number> {
-   const commits = await listCommits(pull.number, new Set(own));
+@@ -533,7 +533,7 @@ async function review(): Promise<number> {
+   const commits = await listCommits(pull.number, own);
    const unsigned = commits.filter(({ commit }) => !commit.verification.verified);
  
 -  if (unsigned.length > 0) {
