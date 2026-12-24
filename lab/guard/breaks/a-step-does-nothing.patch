@@ -7,7 +7,7 @@ Got: every count is 0
 
 --- a/lab/bench/workloads.ts
 +++ b/lab/bench/workloads.ts
-@@ -275,10 +275,7 @@ const restart = define({
+@@ -289,10 +289,7 @@ const restart = define({
      { name: "stop the server", run: (world) => world.stopServer() },
      {
        name: "it starts again, and two people come back",

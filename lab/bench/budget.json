@@ -2,12 +2,13 @@
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
-        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 84,
           "messages to the tabs": 1,
           "bytes to the tabs": 91,
+          "writes to the devices": 1,
           "disk syncs": 3,
           "database rows written": 1,
           "allocations in the server's core": 1113,
@@ -15,12 +16,13 @@
         }
       },
       "a new person opens 200 objects": {
-        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
           "messages to the tabs": 2,
           "bytes to the tabs": 28930,
+          "writes to the devices": 2,
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
@@ -28,12 +30,13 @@
         }
       },
       "the server stops at the end": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 2,
           "bytes to the tabs": 8,
+          "writes to the devices": 0,
           "disk syncs": 2,
           "database rows written": 0,
           "allocations in the server's core": 0,
@@ -50,12 +53,13 @@
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 11104,
           "messages to the tabs": 150,
           "bytes to the tabs": 26108,
+          "writes to the devices": 200,
           "disk syncs": 50,
           "database rows written": 100,
           "allocations in the server's core": 2608,
@@ -63,12 +67,13 @@
         }
       },
       "move 100 objects, one by one": {
-        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 100,
           "bytes to the server": 13380,
           "messages to the tabs": 300,
           "bytes to the tabs": 41468,
+          "writes to the devices": 400,
           "disk syncs": 100,
           "database rows written": 200,
           "allocations in the server's core": 4600,
@@ -76,12 +81,13 @@
         }
       },
       "write 50 texts, one by one": {
-        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 16801,
           "messages to the tabs": 150,
           "bytes to the tabs": 42448,
+          "writes to the devices": 200,
           "disk syncs": 50,
           "database rows written": 100,
           "allocations in the server's core": 2507,
@@ -89,12 +95,13 @@
         }
       },
       "delete 20 objects, one by one": {
-        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 20,
           "bytes to the server": 1880,
           "messages to the tabs": 60,
           "bytes to the tabs": 21016,
+          "writes to the devices": 80,
           "disk syncs": 20,
           "database rows written": 40,
           "allocations in the server's core": 991,
@@ -102,12 +109,13 @@
         }
       },
       "change 40 objects in one edit": {
-        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 1171,
           "messages to the tabs": 3,
           "bytes to the tabs": 3802,
+          "writes to the devices": 4,
           "disk syncs": 1,
           "database rows written": 2,
           "allocations in the server's core": 162,
@@ -115,12 +123,13 @@
         }
       },
       "the server stops at the end": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 2,
           "bytes to the tabs": 8,
+          "writes to the devices": 0,
           "disk syncs": 2,
           "database rows written": 0,
           "allocations in the server's core": 0,
@@ -137,12 +146,13 @@
     },
     "batch": {
       "move 1 object, and 8 in the batch after it": {
-        "why": "edits of several tabs that share a batch, and refusals on 400 and on 10,000 objects",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 1199,
           "messages to the tabs": 17,
           "bytes to the tabs": 6870,
+          "writes to the devices": 26,
           "disk syncs": 2,
           "database rows written": 11,
           "allocations in the server's core": 288,
@@ -150,12 +160,13 @@
         }
       },
       "move 1 object, and 64 in the batch after it": {
-        "why": "edits of several tabs that share a batch, and refusals on 400 and on 10,000 objects",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 65,
           "bytes to the server": 8664,
           "messages to the tabs": 73,
           "bytes to the tabs": 49486,
+          "writes to the devices": 138,
           "disk syncs": 2,
           "database rows written": 67,
           "allocations in the server's core": 1475,
@@ -163,25 +174,55 @@
         }
       },
       "refuse 10 edits on 400 objects": {
-        "why": "edits of several tabs that share a batch, and refusals on 400 and on 10,000 objects",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1772,
           "messages to the tabs": 10,
           "bytes to the tabs": 460,
+          "writes to the devices": 40,
           "disk syncs": 0,
           "database rows written": 0,
           "allocations in the server's core": 246,
           "allocations in the tabs' cores": 41030
         }
       },
+      "move 1 object, and 2 in the batch after it": {
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "counts": {
+          "messages to the server": 3,
+          "bytes to the server": 403,
+          "messages to the tabs": 11,
+          "bytes to the tabs": 2334,
+          "writes to the devices": 14,
+          "disk syncs": 2,
+          "database rows written": 5,
+          "allocations in the server's core": 121,
+          "allocations in the tabs' cores": 23251
+        }
+      },
+      "move 1 object, and 6 around 3 refusals in the batch after it": {
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "counts": {
+          "messages to the server": 10,
+          "bytes to the server": 1334,
+          "messages to the tabs": 21,
+          "bytes to the tabs": 5527,
+          "writes to the devices": 37,
+          "disk syncs": 2,
+          "database rows written": 9,
+          "allocations in the server's core": 247,
+          "allocations in the tabs' cores": 51377
+        }
+      },
       "the server stops at the end": {
-        "why": "edits of several tabs that share a batch, and refusals on 400 and on 10,000 objects",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 4,
           "bytes to the tabs": 16,
+          "writes to the devices": 0,
           "disk syncs": 2,
           "database rows written": 0,
           "allocations in the server's core": 0,
@@ -198,12 +239,13 @@
     },
     "idle": {
       "nobody does anything for an hour": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 0,
           "bytes to the tabs": 0,
+          "writes to the devices": 0,
           "disk syncs": 0,
           "database rows written": 0,
           "allocations in the server's core": 0,
@@ -211,12 +253,13 @@
         }
       },
       "the server stops at the end": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 2,
           "bytes to the tabs": 8,
+          "writes to the devices": 0,
           "disk syncs": 2,
           "database rows written": 0,
           "allocations in the server's core": 0,
@@ -233,12 +276,13 @@
     },
     "restart": {
       "stop the server": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 2,
           "bytes to the tabs": 8,
+          "writes to the devices": 0,
           "disk syncs": 2,
           "database rows written": 0,
           "allocations in the server's core": 0,
@@ -246,12 +290,13 @@
         }
       },
       "it starts again, and two people come back": {
-        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 168,
           "messages to the tabs": 2,
           "bytes to the tabs": 182,
+          "writes to the devices": 2,
           "disk syncs": 3,
           "database rows written": 1,
           "allocations in the server's core": 1889,
@@ -259,12 +304,13 @@
         }
       },
       "move one object": {
-        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 133,
           "messages to the tabs": 3,
           "bytes to the tabs": 412,
+          "writes to the devices": 4,
           "disk syncs": 1,
           "database rows written": 2,
           "allocations in the server's core": 50,
@@ -272,12 +318,13 @@
         }
       },
       "the server stops at the end": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 2,
           "bytes to the tabs": 8,
+          "writes to the devices": 0,
           "disk syncs": 2,
           "database rows written": 0,
           "allocations in the server's core": 0,
@@ -294,12 +341,13 @@
     },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 25,
           "bytes to the server": 1431400,
           "messages to the tabs": 75,
           "bytes to the tabs": 2864796,
+          "writes to the devices": 100,
           "disk syncs": 25,
           "database rows written": 50,
           "allocations in the server's core": 80570,
@@ -307,12 +355,13 @@
         }
       },
       "move 10 objects, one by one": {
-        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1336,
           "messages to the tabs": 30,
           "bytes to the tabs": 4136,
+          "writes to the devices": 40,
           "disk syncs": 10,
           "database rows written": 20,
           "allocations in the server's core": 468,
@@ -320,12 +369,13 @@
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
           "messages to the tabs": 2,
           "bytes to the tabs": 1433558,
+          "writes to the devices": 2,
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
@@ -333,12 +383,13 @@
         }
       },
       "restart the server, and three people come back": {
-        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 252,
           "messages to the tabs": 6,
           "bytes to the tabs": 285,
+          "writes to the devices": 3,
           "disk syncs": 5,
           "database rows written": 1,
           "allocations in the server's core": 53731,
@@ -346,12 +397,13 @@
         }
       },
       "refuse 10 edits on 10,000 objects": {
-        "why": "edits of several tabs that share a batch, and refusals on 400 and on 10,000 objects",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1779,
           "messages to the tabs": 10,
           "bytes to the tabs": 460,
+          "writes to the devices": 40,
           "disk syncs": 0,
           "database rows written": 0,
           "allocations in the server's core": 246,
@@ -359,12 +411,13 @@
         }
       },
       "the server stops at the end": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 3,
           "bytes to the tabs": 12,
+          "writes to the devices": 0,
           "disk syncs": 2,
           "database rows written": 0,
           "allocations in the server's core": 0,
