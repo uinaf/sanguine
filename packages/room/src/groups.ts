@@ -1,11 +1,7 @@
-import { maxBytes, maxItems, type Proposal } from "@sanguine.build/core";
+import type { Proposal } from "@sanguine.build/core";
 import { itemsInEdit } from "@sanguine.build/proto/v1";
 
-const limits = { proposals: 256, items: maxItems.coreInput, bytes: maxBytes.coreInput };
-const maxEntries = 10_000;
-const maxEntriesBytes = 4 * 1024 * 1024;
-
-const proposalBytes = 256;
+import { limits, maxEntries, maxEntriesBytes, proposalBytes } from "./budget.ts";
 
 export type Waiting = { proposal: Proposal; bytes: number };
 

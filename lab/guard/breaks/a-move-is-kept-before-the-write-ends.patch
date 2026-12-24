@@ -5,9 +5,10 @@ Test: lab/test/browser.test.ts > a question stays when its answer cannot be kept
 Expected: assertion 5, "card": "80 80", "question": "This tab could not keep a move to 280 180. The card is at 80 80", "status": "Needs your answer",
 Got: "card": "280 180", "question": "", "status": "Saved",
 
+diff --git a/lab/page/device.ts b/lab/page/device.ts
 --- a/lab/page/device.ts
 +++ b/lab/page/device.ts
-@@ -129,7 +129,9 @@ const deviceOf = (store: IDBDatabase, name: string): Device => ({
+@@ -128,7 +128,9 @@ const deviceOf = (store: IDBDatabase, name: string): Device => ({
        writing.addEventListener("abort", () => {
          reject(new Error("the device did not keep the record", { cause: writing.error }));
        });

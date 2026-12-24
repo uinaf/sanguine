@@ -8,7 +8,7 @@ Got: "the first edits: the core cannot take it: too_many", "the first edits: the
 diff --git a/packages/room/src/groups.ts b/packages/room/src/groups.ts
 --- a/packages/room/src/groups.ts
 +++ b/packages/room/src/groups.ts
-@@ -14,7 +14,7 @@ export function takeGroup<T extends Waiting>(waiting: Array<T>): Array<T> {
+@@ -10,7 +10,7 @@ export function takeGroup<T extends Waiting>(waiting: Array<T>): Array<T> {
    let [count, items, bytes] = [0, 0, 0];
  
    for (const next of waiting) {

@@ -4,6 +4,8 @@ import type { Journal } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import type { Clients } from "@sanguine.build/room";
 
+import { busyMs, writeBusyMs } from "./budget.ts";
+
 export type Storage = { journal: Journal; clients: Clients; close: () => void };
 
 /**
@@ -14,7 +16,7 @@ export function openStorage(file: string, newId: () => string): Storage {
   const database = new DatabaseSync(file);
 
   database.exec(`
-    PRAGMA busy_timeout = 5000;
+    PRAGMA busy_timeout = ${busyMs};
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = FULL;
     PRAGMA fullfsync = ON;
@@ -29,7 +31,7 @@ export function openStorage(file: string, newId: () => string): Storage {
       id TEXT NOT NULL,
       PRIMARY KEY (canvas, id)
     ) STRICT;
-    PRAGMA busy_timeout = 0;
+    PRAGMA busy_timeout = ${writeBusyMs};
   `);
 
   const remember = database.prepare("INSERT OR IGNORE INTO client (canvas, id) VALUES (?, ?)");
