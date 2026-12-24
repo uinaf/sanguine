@@ -2,7 +2,9 @@ import {
   apartIn,
   hidesUnknown,
   hidesUnknownKind,
+  isOptional,
   keyOf,
+  lookedInto,
   maskOf,
   maxBytesOf,
   mustAppear,
@@ -19,12 +21,9 @@ import {
   type Message,
   type Schema,
 } from "./model.ts";
-import { camel, oneofName } from "./names.ts";
+import { camel, docs, oneofName } from "./names.ts";
 
 const lowerFirst = (name: string): string => name.charAt(0).toLowerCase() + name.slice(1);
-
-const docs = (comment: string | undefined, indent = ""): string =>
-  comment === undefined ? "" : `${indent}/** ${comment.replaceAll("\n", ` `)} */\n`;
 
 const typeName = (type: FieldType): string => {
   switch (type.kind) {
@@ -42,9 +41,6 @@ const typeName = (type: FieldType): string => {
       return type.name;
   }
 };
-
-const isOptional = ({ type, maxCount }: Field): boolean =>
-  maxCount === undefined && type.kind === "message" && !type.required;
 
 const fieldTypeName = (field: Field): string =>
   field.maxCount === undefined ? typeName(field.type) : `readonly ${typeName(field.type)}[]`;
@@ -522,8 +518,10 @@ const limitsOf = (schema: Schema): string => {
   ].join("\n");
 };
 
-export const typescript = (schema: Schema, source: string): string =>
-  [
+export const typescript = (schema: Schema, source: string): string => {
+  const looked = lookedInto(schema);
+
+  return [
     `// Generated from ${source} by tools/schema. Do not edit.`,
     "",
     "import {",
@@ -547,9 +545,10 @@ export const typescript = (schema: Schema, source: string): string =>
     ...schema.messages.map(interfaceOf),
     ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
     ...schema.messages.flatMap((message) => [
-      ...(message.dropsUnknown ? [] : [unknownOf(schema, message, false)]),
+      ...(looked.has(message.name) ? [unknownOf(schema, message, false)] : []),
       ...(hidesUnknownKind(schema, message) ? [unknownOf(schema, message, true)] : []),
     ]),
     ...countedIn(schema).map((message) => itemsOf(schema, message)),
     ...schema.messages.map(rootOf).filter((text) => text !== ""),
   ].join("\n");
+};

@@ -1,0 +1,19 @@
+Break: An exception for development also covers something that we ship
+Promise: licenses-fit
+Rule: #20
+Test: tools/test/licenses.test.ts > in a real workspace > allows an exception for development and refuses it in something we ship
+Expected: assertion 4, "code": 1, "output": StringContaining "for something we ship",
+Got: "code": 0, "output": "6 dependencies have a license that we allow ",
+
+diff --git a/tools/license-policy.ts b/tools/license-policy.ts
+--- a/tools/license-policy.ts
++++ b/tools/license-policy.ts
+@@ -63,7 +63,7 @@ export function findBadLicenses(dependencies: Array<Dependency>): Array<Dependen
+ 
+     return !(
+       (expression !== undefined && isAllowed(expression)) ||
+-      (!shipped &&
++      ((!shipped || name !== "") &&
+         developmentExceptions.some(
+           (rule) => rule.license === license && rule.packages.includes(name),
+         ))

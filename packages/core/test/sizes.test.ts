@@ -96,6 +96,17 @@ test("the size of a text is its number of bytes", async () => {
   });
 });
 
+const withBytes = (size: number): Change =>
+  create("card", { ...fields(0), d: new Uint8Array(size) });
+
+test("the size of a bytes value is its number of bytes", async () => {
+  const core = await newCore();
+  expect(brief(core, decide(edit("A1/x", "ann", [withBytes(room + 1)])))).toBe(
+    "A1 refused objectTooLarge",
+  );
+  expect(brief(core, decide(edit("A2/x", "ann", [withBytes(room)])))).toBe("1 to store after 0");
+});
+
 const eightSets = 1024 + 8 * 261 + 15 * longest;
 const left = maxSize.entry - eightSets - 261;
 

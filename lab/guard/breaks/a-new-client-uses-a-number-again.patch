@@ -2,12 +2,12 @@ Break: Under a new client id, the tab counts its edits from 1 again
 Promise: every-edit-ends
 Rule: E3
 Test: packages/client/test/client.test.ts > another client id makes a sent edit unknown, never refused
-Expected: assertion 22, 3
+Expected: assertion 4, 3
 Got: 1
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -300,6 +300,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -392,6 +392,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      if (isOtherClient || isOtherHistory) {
        endAll();

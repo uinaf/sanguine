@@ -87,11 +87,11 @@ test("an old owner, another history and another head store nothing", async () =>
   const { journal, batch } = await claimed();
 
   await journal.commit(batch);
+  expect(
+    await journal.commit({ ...batch, batchId: "two", expectedHead: 3 }),
+    "a head that nobody stored",
+  ).toEqual({ tag: "conflict", head: 2 });
   expect(await journal.commit({ ...batch, batchId: "two" }), "an older head").toEqual({
-    tag: "conflict",
-    head: 2,
-  });
-  expect(await journal.commit({ ...batch, batchId: "two", expectedHead: 3 })).toEqual({
     tag: "conflict",
     head: 2,
   });
@@ -187,7 +187,16 @@ test("a read says when the log starts later, has a gap or has another history", 
   expect(await journal.read("canvas", "older", 0)).toEqual({ tag: "restored", history: "history" });
   database.exec("DELETE FROM entry WHERE position = 2");
   await expect(read(journal)).rejects.toThrow("has a gap after position 0");
-  database.exec("DELETE FROM entry WHERE position = 1");
+  database.exec("UPDATE canvas SET head = 2");
+
+  const answer = await read(journal).then(
+    ({ tag, ...rest }) =>
+      `${tag} at ${"entries" in rest ? rest.entries.map(({ position }) => position).join() : ""}`,
+    String,
+  );
+
+  expect(answer, "as many rows as the head says").toContain("has a gap");
+  database.exec("UPDATE canvas SET head = 3; DELETE FROM entry WHERE position = 1");
   expect(await read(journal)).toEqual({ tag: "starts_at", position: 3 });
 });
 
@@ -212,9 +221,20 @@ test.for([
   expect(startWith(database)).toContain(message);
 });
 
-test("a journal that cannot hold the largest entry does not start", () => {
+test("a journal starts only when the largest entry fits in a row", async () => {
   const database = newFile()();
 
-  database.limits.length = maxBytes.entry;
-  expect(() => openSqliteJournal(database, () => "history")).toThrow("cannot store an entry");
+  database.limits.length = maxBytes.entry + 1;
+  expect(startWith(database)).toContain("cannot store an entry");
+  database.limits.length = maxBytes.entry + 1024;
+
+  const journal = openSqliteJournal(database, () => "history");
+  const { history, fence, head } = await journal.claim("canvas");
+
+  expect(
+    await journal.commit({
+      ...{ canvas: "canvas", history, fence, expectedHead: head, batchId: "one" },
+      entries: [new Uint8Array(maxBytes.entry)],
+    }),
+  ).toEqual({ tag: "stored", head: 1 });
 });

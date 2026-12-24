@@ -9,7 +9,7 @@ const ignoredByGit = readFileSync(join(import.meta.dirname, ".gitignore"), "utf8
   .filter((line) => line !== "")
   .map((line) => (line.endsWith("/") ? `**/${line}**` : `**/${line}`));
 
-const generated = ["proto/gen/**", "tools/schema/strict/v*.ts"];
+const generated = ["proto/gen/**", "proto/effect/gen/**", "tools/schema/strict/v*.ts"];
 
 export default defineConfig({
   run: {
@@ -18,7 +18,11 @@ export default defineConfig({
       test: {
         command: "vp test run",
         cache: false,
-        dependsOn: ["@sanguine.build/blood#build"],
+        dependsOn: [
+          "@sanguine.build/blood#build",
+          "@sanguine.build/blood-lint#build",
+          "@sanguine.build/guard#build",
+        ],
       },
       licenses: { command: "node tools/licenses.ts", cache: false },
       workflows: {
@@ -37,9 +41,18 @@ export default defineConfig({
     },
   },
   test: {
+    ...(process.env["GUARD_REPORT"] === undefined ? null : { runner: "./lab/guard/runner.ts" }),
     include: ["**/*.test.ts"],
     exclude: ignoredByGit,
     passWithNoTests: false,
+    reporters: [
+      "default",
+      ...(process.env["GITHUB_ACTIONS"] === undefined ? [] : ["github-actions"]),
+      "./tools/slowest.ts",
+    ],
+    testTimeout: 120_000,
+    hookTimeout: 120_000,
+    expect: { poll: { timeout: 30_000 } },
   },
   fmt: { ignorePatterns: [...ignoredByGit, "docs/rules.md", "pnpm-lock.yaml", ...generated] },
   lint: {

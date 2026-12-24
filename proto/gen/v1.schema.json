@@ -1,0 +1,2118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Generated from proto/v1/sanguine.proto by tools/schema. Do not edit.",
+  "title": "sanguine.v1",
+  "description": "The messages as JSON, one definition for each. Whoever takes JSON from others must also write the message with the codec, which has the last word. JSON Schema cannot count bytes of UTF-8, the size of the binary form, or the items of all lists together. It counts characters, which are never more than the bytes, so it refuses nothing that the codec takes. It also cannot see half of a surrogate pair in a text, or whether unknown holds real fields. Bytes are base64 with padding, in the one spelling that an encoder writes. Numbers are whole and at most 9007199254740991 away from 0. A JSON parser that rounds does it before this check. Minus zero is taken and becomes 0. A key that is not listed is refused, because the binary form could not carry it on.",
+  "$defs": {
+    "Nothing": {
+      "description": "A field that someone set to nothing. A field that nobody wrote is not listed at all.",
+      "type": "object",
+      "properties": {
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "Value": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "nothing"
+                },
+                "value": {
+                  "$ref": "#/$defs/Nothing"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "flag"
+                },
+                "value": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "whole"
+                },
+                "value": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false,
+              "description": "Lengths are whole numbers of 1/64 pixel."
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "text"
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false,
+              "description": "At most 65536 bytes in UTF-8."
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "data"
+                },
+                "value": {
+                  "type": "string",
+                  "contentEncoding": "base64",
+                  "maxLength": 87384,
+                  "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 87380
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "==$"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false,
+              "description": "At most 65536 bytes."
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "unknown"
+                }
+              },
+              "required": [
+                "case"
+              ],
+              "additionalProperties": false,
+              "description": "None, or one that only a newer peer knows."
+            }
+          ],
+          "description": "No case means a kind that this peer does not know. It is kept and passed on."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "Author": {
+      "description": "The person or agent that an edit comes from. The server sets it, never the client.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "1 to 128 bytes in UTF-8."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "Field": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "value": {
+          "$ref": "#/$defs/Value"
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "StoredField": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "value": {
+          "$ref": "#/$defs/Value"
+        },
+        "writer": {
+          "$ref": "#/$defs/Author"
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "writer"
+      ],
+      "additionalProperties": false
+    },
+    "CanvasObject": {
+      "description": "An object as the canvas holds it. Fields are sorted by the bytes of their names. Its size limit holds for every edit and also for every entry that is loaded.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StoredField"
+          },
+          "maxItems": 1015
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "fields"
+      ],
+      "additionalProperties": false
+    },
+    "Create": {
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Field"
+          },
+          "maxItems": 1015
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "type",
+        "fields"
+      ],
+      "additionalProperties": false
+    },
+    "SetField": {
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "field": {
+          "$ref": "#/$defs/Field"
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "field"
+      ],
+      "additionalProperties": false
+    },
+    "Delete": {
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId"
+      ],
+      "additionalProperties": false
+    },
+    "Change": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "create"
+                },
+                "value": {
+                  "$ref": "#/$defs/Create"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "setField"
+                },
+                "value": {
+                  "$ref": "#/$defs/SetField"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "delete"
+                },
+                "value": {
+                  "$ref": "#/$defs/Delete"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "unknown"
+                }
+              },
+              "required": [
+                "case"
+              ],
+              "additionalProperties": false,
+              "description": "None, or one that only a newer peer knows."
+            }
+          ]
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "Edit": {
+      "description": "Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. At most 1048576 bytes in the binary form. At most 4075 items in all its lists together.",
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "Each client counts from 1."
+        },
+        "digest": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=$",
+          "description": "SHA-256 of the bytes that the client's encoder wrote for EditContent. The client computes it once, stores it with the edit and sends the same 32 bytes on every resend. The server never computes it again. It only compares. 32 bytes."
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Change"
+          },
+          "maxItems": 4060
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "clientId",
+        "number",
+        "digest",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "EditContent": {
+      "description": "What the client hashes for the digest of an edit. It is never sent. At most 1048576 bytes in the binary form. At most 4075 items in all its lists together.",
+      "type": "object",
+      "properties": {
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Change"
+          },
+          "maxItems": 4060
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "FieldSet": {
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "field": {
+          "$ref": "#/$defs/Field"
+        },
+        "replaced": {
+          "$ref": "#/$defs/Value"
+        },
+        "replacedWriter": {
+          "$ref": "#/$defs/Author",
+          "description": "Absent when nobody had written the field."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "field",
+        "replaced"
+      ],
+      "additionalProperties": false
+    },
+    "Deleted": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "$ref": "#/$defs/CanvasObject"
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "additionalProperties": false
+    },
+    "StoredChange": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "created"
+                },
+                "value": {
+                  "$ref": "#/$defs/Create"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "fieldSet"
+                },
+                "value": {
+                  "$ref": "#/$defs/FieldSet"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "deleted"
+                },
+                "value": {
+                  "$ref": "#/$defs/Deleted"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "unknown"
+                }
+              },
+              "required": [
+                "case"
+              ],
+              "additionalProperties": false,
+              "description": "None, or one that only a newer peer knows."
+            }
+          ],
+          "description": "No case means a change that this peer does not know. It must not apply the entry."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "Entry": {
+      "description": "One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. At most 8388608 bytes in the binary form. At most 4075 items in all its lists together.",
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "Version of the meaning of an entry. This file is 1."
+        },
+        "author": {
+          "$ref": "#/$defs/Author"
+        },
+        "clientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "editNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=$",
+          "description": "32 bytes."
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StoredChange"
+          },
+          "maxItems": 4060
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "format",
+        "author",
+        "clientId",
+        "editNumber",
+        "digest",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "Entries": {
+      "description": "Entries in order. The first one has position after + 1, and there are no gaps. Positions are not sent, so whoever packs rows of the journal must check first that they are consecutive.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "minLength": 4,
+            "maxLength": 11184812,
+            "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 11184808
+              },
+              {
+                "type": "string",
+                "pattern": "=$"
+              }
+            ]
+          },
+          "maxItems": 10000,
+          "description": "Each item is an encoded Entry, so that a host can store and send it without reading it. 1 to 8388608 bytes in each item. after and the number of items are together at most 9007199254740991."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "after",
+        "entries"
+      ],
+      "additionalProperties": false
+    },
+    "Saved": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "position"
+      ],
+      "additionalProperties": false
+    },
+    "Forgotten": {
+      "description": "The number is below the client's floor, so its first answer is gone.",
+      "type": "object",
+      "properties": {
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "Refused": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "const": 1,
+              "title": "numberReused"
+            },
+            {
+              "const": 2,
+              "title": "noChanges"
+            },
+            {
+              "const": 3,
+              "title": "canvasFull"
+            },
+            {
+              "const": 4,
+              "title": "objectDeleted"
+            },
+            {
+              "const": 5,
+              "title": "objectExists"
+            },
+            {
+              "const": 6,
+              "title": "objectMissing"
+            },
+            {
+              "const": 7,
+              "title": "fieldTwice"
+            },
+            {
+              "const": 8,
+              "title": "objectTooLarge"
+            },
+            {
+              "const": 9,
+              "title": "editTooLarge"
+            },
+            {
+              "const": 10,
+              "title": "unavailable"
+            },
+            {
+              "const": 11,
+              "title": "tooLarge"
+            },
+            {
+              "const": 12,
+              "title": "trapped",
+              "description": "The core stopped on this edit. Only the host gives this reason."
+            },
+            {
+              "const": 13,
+              "title": "unknownKind",
+              "description": "A change or value of a kind that the server does not know."
+            },
+            {
+              "type": "integer",
+              "minimum": 14,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "Answer": {
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "editNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "saved"
+                },
+                "value": {
+                  "$ref": "#/$defs/Saved"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "refused"
+                },
+                "value": {
+                  "$ref": "#/$defs/Refused"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "forgotten"
+                },
+                "value": {
+                  "$ref": "#/$defs/Forgotten"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "unknown"
+                }
+              },
+              "required": [
+                "case"
+              ],
+              "additionalProperties": false,
+              "description": "None, or one that only a newer peer knows."
+            }
+          ]
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "clientId",
+        "editNumber",
+        "outcome"
+      ],
+      "additionalProperties": false
+    },
+    "Proposal": {
+      "description": "An edit with what the host knows about its sender.",
+      "type": "object",
+      "properties": {
+        "author": {
+          "$ref": "#/$defs/Author"
+        },
+        "oldestOpenEdit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "edit": {
+          "$ref": "#/$defs/Edit"
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "author",
+        "oldestOpenEdit",
+        "edit"
+      ],
+      "additionalProperties": false
+    },
+    "Decide": {
+      "type": "object",
+      "properties": {
+        "proposals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Proposal"
+          },
+          "maxItems": 256
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "proposals"
+      ],
+      "additionalProperties": false
+    },
+    "Stored": {
+      "type": "object",
+      "properties": {
+        "head": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The head that the open group reaches."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "head"
+      ],
+      "additionalProperties": false
+    },
+    "Dropped": {
+      "type": "object",
+      "properties": {
+        "head": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The head that the open group would have reached."
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "const": 1,
+              "title": "forget"
+            },
+            {
+              "const": 2,
+              "title": "unavailable"
+            },
+            {
+              "const": 3,
+              "title": "tooLarge"
+            },
+            {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "head",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "ShowOpenEdits": {
+      "description": "All open edits of one tab, to show and not to settle. Its size limit and the item limit of CoreInput are the limits on unsaved work in one tab: a client refuses a new local edit that would not fit here any more, and says so. At most 33554432 bytes in the binary form.",
+      "type": "object",
+      "properties": {
+        "proposals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Proposal"
+          },
+          "maxItems": 100000
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "proposals"
+      ],
+      "additionalProperties": false
+    },
+    "Read": {
+      "description": "Asks for one page of a copy. Page 0 starts a reading, also while another one goes on. While a page says more, the host asks for the next number of the same copy. Any other page number or copy is the fault READ_INTERRUPTED. Every input other than read ends the reading, also one that gives a fault, and so does a read that gives a fault.  All pages of one reading, put together in order, are the copy. Where the core cuts it is free, but a page that says more always goes on: it has an object, a deleted id, a client that was not there yet, or the next settled number of one. An object is never cut. An empty copy has one empty page.",
+      "type": "object",
+      "properties": {
+        "copy": {
+          "anyOf": [
+            {
+              "const": 1,
+              "title": "confirmed"
+            },
+            {
+              "const": 2,
+              "title": "decided"
+            },
+            {
+              "const": 3,
+              "title": "shown"
+            },
+            {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "copy",
+        "page"
+      ],
+      "additionalProperties": false
+    },
+    "CoreInput": {
+      "description": "The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries.  Its items are the proposals and everything that counts for the edits in them, or the entries to load. Any edit fits alone. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 1 KiB for each item, so any input takes less than 196 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 130 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. At most 33555456 bytes in the binary form. At most 100000 items in all its lists together.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "load"
+                },
+                "value": {
+                  "$ref": "#/$defs/Entries"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "decide"
+                },
+                "value": {
+                  "$ref": "#/$defs/Decide"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "stored"
+                },
+                "value": {
+                  "$ref": "#/$defs/Stored"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "dropped"
+                },
+                "value": {
+                  "$ref": "#/$defs/Dropped"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "preview"
+                },
+                "value": {
+                  "$ref": "#/$defs/ShowOpenEdits"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "read"
+                },
+                "value": {
+                  "$ref": "#/$defs/Read"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "unknown"
+                }
+              },
+              "required": [
+                "case"
+              ],
+              "additionalProperties": false,
+              "description": "None, or one that only a newer peer knows."
+            }
+          ]
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "Done": {
+      "description": "The core did what the input asked and has nothing to say, also after a Decide without proposals.",
+      "type": "object",
+      "properties": {
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "Batch": {
+      "description": "Entries to store in one commit. The answers wait for Stored.",
+      "type": "object",
+      "properties": {
+        "expectedHead": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "minLength": 4,
+            "maxLength": 11184812,
+            "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 11184808
+              },
+              {
+                "type": "string",
+                "pattern": "=$"
+              }
+            ]
+          },
+          "maxItems": 256,
+          "description": "Each item is an encoded Entry. 1 to 8388608 bytes in each item. expectedHead and the number of items are together at most 9007199254740991."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "expectedHead",
+        "entries"
+      ],
+      "additionalProperties": false
+    },
+    "Released": {
+      "description": "Always has at least one answer.",
+      "type": "object",
+      "properties": {
+        "answers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Answer"
+          },
+          "maxItems": 256
+        },
+        "toSend": {
+          "$ref": "#/$defs/Entries",
+          "description": "Absent when nothing new was confirmed."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "answers"
+      ],
+      "additionalProperties": false
+    },
+    "SettledNumber": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "digest": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^[A-Za-z0-9+/]{40}[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=$",
+          "description": "32 bytes."
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "saved"
+                },
+                "value": {
+                  "$ref": "#/$defs/Saved"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "refused"
+                },
+                "value": {
+                  "$ref": "#/$defs/Refused"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "unknown"
+                }
+              },
+              "required": [
+                "case"
+              ],
+              "additionalProperties": false,
+              "description": "None, or one that only a newer peer knows."
+            }
+          ]
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "number",
+        "digest",
+        "outcome"
+      ],
+      "additionalProperties": false
+    },
+    "ClientRecord": {
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "floor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "settled": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SettledNumber"
+          },
+          "maxItems": 1000000
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "clientId",
+        "floor",
+        "settled"
+      ],
+      "additionalProperties": false
+    },
+    "View": {
+      "description": "One page of the confirmed or the decided copy: the objects, then the deleted ids, then the clients, each in the order of model/SPEC.md. Every page has the head. A client whose settled numbers do not fit comes again on the next page, with the same floor and the numbers that follow. An object of the largest size always fits. At most 4194304 bytes in the binary form.",
+      "type": "object",
+      "properties": {
+        "head": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CanvasObject"
+          },
+          "maxItems": 1000000
+        },
+        "deletedIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 2000000,
+          "description": "1 to 64 bytes in UTF-8 in each item."
+        },
+        "clients": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClientRecord"
+          },
+          "maxItems": 1000000
+        },
+        "more": {
+          "type": "boolean"
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "head",
+        "objects",
+        "deletedIds",
+        "clients",
+        "more"
+      ],
+      "additionalProperties": false
+    },
+    "Shown": {
+      "description": "One page of the shown copy. An object of the largest size always fits. At most 4194304 bytes in the binary form.",
+      "type": "object",
+      "properties": {
+        "objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CanvasObject"
+          },
+          "maxItems": 1000000
+        },
+        "more": {
+          "type": "boolean"
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objects",
+        "more"
+      ],
+      "additionalProperties": false
+    },
+    "CoreOutput": {
+      "description": "At most 301989888 bytes in the binary form.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "done"
+                },
+                "value": {
+                  "$ref": "#/$defs/Done"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "toStore"
+                },
+                "value": {
+                  "$ref": "#/$defs/Batch"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "released"
+                },
+                "value": {
+                  "$ref": "#/$defs/Released"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "view"
+                },
+                "value": {
+                  "$ref": "#/$defs/View"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "shown"
+                },
+                "value": {
+                  "$ref": "#/$defs/Shown"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "fault"
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "const": 1,
+                      "title": "batchOpen"
+                    },
+                    {
+                      "const": 2,
+                      "title": "wrongPosition"
+                    },
+                    {
+                      "const": 3,
+                      "title": "badEntry",
+                      "description": "An entry that cannot be read, has an unknown kind, does not fit the copy, or makes an object or an entry larger than its size limit."
+                    },
+                    {
+                      "const": 4,
+                      "title": "noBatch"
+                    },
+                    {
+                      "const": 5,
+                      "title": "wrongHead",
+                      "description": "Stored or Dropped names another head than the open group has."
+                    },
+                    {
+                      "const": 6,
+                      "title": "unreadable",
+                      "description": "The bytes are not a CoreInput, or something in it is unknown outside of an edit and an entry."
+                    },
+                    {
+                      "const": 7,
+                      "title": "readInterrupted",
+                      "description": "The page does not follow the last one. See Read."
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 8,
+                      "maximum": 2147483647,
+                      "description": "A number that only a newer peer knows."
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "unknown"
+                }
+              },
+              "required": [
+                "case"
+              ],
+              "additionalProperties": false,
+              "description": "None, or one that only a newer peer knows."
+            }
+          ]
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "Hello": {
+      "type": "object",
+      "properties": {
+        "protocol": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "The protocol that the client speaks. This file is 1."
+        },
+        "clientId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Empty on a first visit. The server then gives one out. At most 64 bytes in UTF-8."
+        },
+        "historyId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Empty when the client has no entries yet. At most 64 bytes in UTF-8."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Last entry that the client has."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "protocol",
+        "clientId",
+        "historyId",
+        "position"
+      ],
+      "additionalProperties": false
+    },
+    "DragPreview": {
+      "description": "What a drag shows before it is an edit. It is never stored.",
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Field"
+          },
+          "maxItems": 1015,
+          "description": "Empty when the drag is over."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "fields"
+      ],
+      "additionalProperties": false
+    },
+    "ClientMessage": {
+      "description": "At most 1052672 bytes in the binary form.",
+      "type": "object",
+      "properties": {
+        "oldestOpenEdit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The lowest number without an answer, or the next number when all have one."
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "hello"
+                },
+                "value": {
+                  "$ref": "#/$defs/Hello"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "edit"
+                },
+                "value": {
+                  "$ref": "#/$defs/Edit"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "drag"
+                },
+                "value": {
+                  "$ref": "#/$defs/DragPreview"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "unknown"
+                }
+              },
+              "required": [
+                "case"
+              ],
+              "additionalProperties": false,
+              "description": "None, or one that only a newer peer knows."
+            }
+          ]
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "oldestOpenEdit",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "Welcome": {
+      "type": "object",
+      "properties": {
+        "you": {
+          "$ref": "#/$defs/Author"
+        },
+        "clientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "historyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Newest confirmed entry. The client is live once it has it."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "you",
+        "clientId",
+        "historyId",
+        "position"
+      ],
+      "additionalProperties": false
+    },
+    "PeerDrag": {
+      "type": "object",
+      "properties": {
+        "author": {
+          "$ref": "#/$defs/Author"
+        },
+        "clientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "drag": {
+          "$ref": "#/$defs/DragPreview"
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "author",
+        "clientId",
+        "drag"
+      ],
+      "additionalProperties": false
+    },
+    "Reconnect": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "const": 1,
+              "title": "steppedDown"
+            },
+            {
+              "const": 2,
+              "title": "tooSlow"
+            },
+            {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "Compressed": {
+      "description": "Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here.",
+      "type": "object",
+      "properties": {
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16777216,
+          "description": "Exact size after decompression."
+        },
+        "deflate": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "minLength": 4,
+          "maxLength": 22369624,
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 22369620
+            },
+            {
+              "type": "string",
+              "pattern": "==$"
+            }
+          ],
+          "description": "Raw DEFLATE of an encoded ServerMessage that is not compressed itself. 1 to 16777216 bytes."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "size",
+        "deflate"
+      ],
+      "additionalProperties": false
+    },
+    "ServerMessage": {
+      "description": "At most 16777216 bytes in the binary form.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "welcome"
+                },
+                "value": {
+                  "$ref": "#/$defs/Welcome"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "entries"
+                },
+                "value": {
+                  "$ref": "#/$defs/Entries"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "answer"
+                },
+                "value": {
+                  "$ref": "#/$defs/Answer"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "reconnect"
+                },
+                "value": {
+                  "$ref": "#/$defs/Reconnect"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "drag"
+                },
+                "value": {
+                  "$ref": "#/$defs/PeerDrag"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "compressed"
+                },
+                "value": {
+                  "$ref": "#/$defs/Compressed"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "unknown"
+                }
+              },
+              "required": [
+                "case"
+              ],
+              "additionalProperties": false,
+              "description": "None, or one that only a newer peer knows."
+            }
+          ]
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

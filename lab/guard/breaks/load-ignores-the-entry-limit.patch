@@ -2,7 +2,7 @@ Break: `load` accepts an entry above the limit
 Promise: bad-log-is-refused
 Rule: SPEC 6
 Test: packages/core/test/sizes.test.ts > a stored entry with too many new objects is never applied
-Expected: assertion 2, fault badEntry
+Expected: assertion 1, fault badEntry
 Got: nothing
 
 --- a/blood/core/load.blood

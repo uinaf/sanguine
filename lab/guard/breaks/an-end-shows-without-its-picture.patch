@@ -1,0 +1,18 @@
+Break: An edit shows as ended while the picture still has it
+Promise: a-guess-stays-a-guess
+Rule: E5
+Test: packages/client/test/client.test.ts > an edit and its picture end together without a core, by a refusal
+Expected: assertion 2, refused with x at 0
+Got: refused with x at 64
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -232,7 +232,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+ 
+   function showStates(): void {
+     const open = new Set(recorded.edits.map(({ edit }) => keyOf(edit)));
+-    const waiting = visible.edits.filter(({ edit }) => !open.has(keyOf(edit)));
++    const waiting = visible.edits.filter(({ edit }) => open.size < 0 && !open.has(keyOf(edit)));
+     const held = new Set(waiting.map(({ edit }) => keyOf(edit)));
+ 
+     visible = {

@@ -2,12 +2,12 @@ Break: The size of an entry leaves out the replaced value
 Promise: bad-log-is-refused
 Rule: SPEC 6
 Test: packages/core/test/sizes.test.ts > a stored entry above a limit is never applied
-Expected: assertion 5, fault badEntry
+Expected: assertion 2, fault badEntry
 Got: nothing
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -198,7 +198,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Document, author: str, id: s
+@@ -199,7 +199,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Document, author: str, id: s
      let before = replaced.value.size()
      object.size = object.size + after - before
      within(object.size)?

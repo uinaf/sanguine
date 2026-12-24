@@ -68,7 +68,7 @@ const holding = (schema: Schema, outer: Message, field: Field, inner: Plain): Pl
   return { ...value, [camel(field.name)]: field.maxCount === undefined ? inner : [inner] };
 };
 
-const waysTo = (
+export const waysTo = (
   schema: Schema,
   name: string,
 ): ReadonlyArray<{ readonly root: string; readonly build: Build }> => {

@@ -1,6 +1,7 @@
-import { type EditState, openClient, type Picture } from "@sanguine.build/client";
+import type { Item } from "@sanguine.build/client";
+import { openPage, type PagePicture } from "@sanguine.build/client/page";
 import { openCore } from "@sanguine.build/core";
-import type { CanvasObject, Change } from "@sanguine.build/proto/v1";
+import type { CanvasObject, Change, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { openDevice } from "./device.ts";
@@ -13,24 +14,38 @@ const find = (id: string): HTMLElement =>
 
 const card = find("card");
 const status = find("status");
+const question = find("question");
+const questionText = find("question-text");
+const answers = find("answers");
+const restart = find("restart");
 
 type Place = { x: number; y: number };
 
-let dragged: Place | undefined;
-let lastMove: number | undefined;
-let isCreating = false;
+const report = (problem: Error) => {
+  console.error(problem);
+};
 
-function fieldOf({ fields }: CanvasObject, name: string): number {
+function numberIn(fields: ReadonlyArray<Field>, name: string): number | undefined {
   const kind = fields.find((field) => field.name === name)?.value.kind;
 
-  return kind?.case === "whole" ? kind.value : 0;
+  return kind?.case === "whole" ? kind.value : undefined;
 }
 
-const placeOf = ({ objects }: Picture): Place | undefined => {
+const placeOf = (objects: ReadonlyArray<CanvasObject>): Place | undefined => {
   const found = objects.find(({ id }) => id === "card");
 
-  return found && { x: fieldOf(found, "x"), y: fieldOf(found, "y") };
+  return found && { x: numberIn(found.fields, "x") ?? 0, y: numberIn(found.fields, "y") ?? 0 };
 };
+
+function placeIn(changes: ReadonlyArray<Change>): Place | undefined {
+  const fields = changes.flatMap(({ kind }) =>
+    kind.case === "setField" ? [kind.value.field] : [],
+  );
+
+  const [x, y] = [numberIn(fields, "x"), numberIn(fields, "y")];
+
+  return x === undefined || y === undefined ? undefined : { x, y };
+}
 
 const set = (name: keyof Place, value: number): Change => ({
   kind: {
@@ -53,147 +68,287 @@ const create: Change = {
   },
 };
 
-const words: Record<EditState, string> = {
-  open: "Not saved yet",
-  sent: "Saving",
-  saved: "Saved",
-  refused: "Not saved. The server refused it",
-  unknown: "Nobody knows if this is saved",
-  "not sent": "Not saved",
-};
+const isCreation = ({ changes }: Item): boolean =>
+  changes.some(({ kind }) => kind.case === "create");
 
-function describe({ connection }: Picture, state: EditState | undefined): string {
-  const move = state === undefined ? "Nothing to save" : words[state];
+const words = ({ x, y }: Place): string => `${x / unit} ${y / unit}`;
 
-  return connection === "live" ? move : `${state === "sent" ? words.open : move}. No connection`;
+function ask(item: Item, place: Place | undefined): string {
+  const target = placeIn(item.changes);
+  const move = target === undefined ? "a change" : `a move to ${words(target)}`;
+  const isElsewhere = target && place && words(target) !== words(place);
+
+  return `${say(item, isCreation(item) ? "the card" : move)}${isElsewhere ? `. The card is at ${words(place)}` : ""}`;
+}
+
+function say(item: Item, what: string): string {
+  switch (item.state) {
+    case "left":
+      return `A closed tab has ${what} that was not saved`;
+    case "unknown":
+      return `Nobody knows if ${what} was saved`;
+    case "refused":
+      switch (item.reason) {
+        case "not kept":
+          return `This tab could not keep ${what}`;
+        case "not sent":
+          return `Nobody sent ${what}`;
+        default:
+          return `The server refused ${what}`;
+      }
+
+    default:
+      return "";
+  }
+}
+
+const isQuestion = ({ state }: Item): boolean => ["left", "unknown", "refused"].includes(state);
+
+const questionIn = ({ list }: PagePicture, place: Place | undefined): Item | undefined =>
+  list.find((item) => isQuestion(item) && !(isCreation(item) && place));
+
+function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): string {
+  const { isStuck, list, hasMore } = picture;
+  const has = (step: string) => list.some((item) => item.state === "waiting" && item.step === step);
+
+  if (isStuck) {
+    return "This page cannot show the canvas any more";
+  }
+
+  if (isAsked || has("keeping")) {
+    const warning = has("keeping") ? ". Do not close this tab" : "";
+
+    return `${isAsked ? "Needs your answer" : "Not saved yet"}${warning}`;
+  }
+
+  if (has("kept")) {
+    return "Not saved yet";
+  }
+
+  if (has("sent")) {
+    return "Saving";
+  }
+
+  if (isDragged) {
+    return "Moving";
+  }
+
+  if (hasMore) {
+    return "Checking the work of a closed tab";
+  }
+
+  return list.every(isCreation) ? "Nothing to save" : "Saved";
 }
 
 const { protocol, host } = globalThis.location;
-const module = await WebAssembly.compileStreaming(fetch("/core.wasm"));
 
-const client = await openClient(
-  {
-    openCore: () => openCore(module),
-    device: await openDevice(),
-    clock: {
-      sleep: (ms, stopped) =>
-        new Promise((resolve) => {
-          const timer = setTimeout(resolve, ms);
+async function open(kept: Awaited<ReturnType<typeof openDevice>>, onChange: () => void) {
+  const module = await WebAssembly.compileStreaming(fetch("/core.wasm"));
 
-          stopped.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(timer);
-              resolve();
-            },
-            { once: true },
-          );
-        }),
+  return openPage(
+    {
+      openCore: () => openCore(module),
+      ...kept,
+      clock: {
+        sleep: (ms, stopped) =>
+          new Promise((resolve) => {
+            const timer = setTimeout(resolve, ms);
+
+            stopped.addEventListener(
+              "abort",
+              () => {
+                clearTimeout(timer);
+                resolve();
+              },
+              { once: true },
+            );
+          }),
+      },
+      connect: ({ opened, received, closed }) => {
+        const socket = new WebSocket(`${protocol === "https:" ? "wss" : "ws"}://${host}/canvas`);
+
+        socket.binaryType = "arraybuffer";
+        socket.addEventListener("open", opened);
+        socket.addEventListener("close", closed);
+        socket.addEventListener("message", ({ data }) => {
+          received(new Uint8Array(parse(instance(ArrayBuffer), data)));
+        });
+
+        return {
+          send: (message) => {
+            socket.send(new Uint8Array(message));
+          },
+          close: () => {
+            socket.close();
+          },
+        };
+      },
+      digest: async (content) =>
+        new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
+      random: Math.random,
+      report,
     },
-    connect: ({ opened, received, closed }) => {
-      const socket = new WebSocket(`${protocol === "https:" ? "wss" : "ws"}://${host}/canvas`);
-
-      socket.binaryType = "arraybuffer";
-      socket.addEventListener("open", opened);
-      socket.addEventListener("close", closed);
-      socket.addEventListener("message", ({ data }) => {
-        received(new Uint8Array(parse(instance(ArrayBuffer), data)));
-      });
-
-      return {
-        send: (message) => {
-          socket.send(new Uint8Array(message));
-        },
-        close: () => {
-          socket.close();
-        },
-      };
-    },
-    digest: async (content) =>
-      new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
-    random: Math.random,
-    report: (problem) => {
-      console.error(problem);
-    },
-  },
-  () => {
-    requestAnimationFrame(draw);
-  },
-);
-
-function draw(): void {
-  const picture = client.picture();
-  const place = dragged ?? placeOf(picture);
-
-  card.hidden = place === undefined;
-
-  if (place !== undefined) {
-    card.style.translate = `${place.x / unit}px ${place.y / unit}px`;
-  }
-
-  const state = lastMove === undefined ? picture.open.at(-1)?.state : client.edit(lastMove)?.state;
-
-  status.textContent = describe(picture, state);
-
-  if (picture.connection === "live" && place === undefined && !isCreating) {
-    isCreating = true;
-    void client.change([create]);
-  }
+    onChange,
+  );
 }
 
-card.addEventListener("pointerdown", (down) => {
-  const from = placeOf(client.picture());
+function run(client: Awaited<ReturnType<typeof open>>): () => void {
+  let drag: Place | undefined;
+  let askedKey: string | undefined;
 
-  if (from === undefined) {
-    return;
+  const shownPlace = ({ list, objects }: PagePicture): Place | undefined =>
+    drag ??
+    list
+      .filter((item) => item.state === "waiting" && item.step === "keeping")
+      .map(({ changes }) => placeIn(changes))
+      .findLast((place) => place !== undefined) ??
+    placeOf(objects);
+
+  function settleCard({ connection, list, objects }: PagePicture): void {
+    const creations = list.filter(isCreation);
+
+    if (placeOf(objects) !== undefined) {
+      for (const { key } of creations.filter(({ state }) => state !== "waiting")) {
+        client.seen(key).catch(report);
+      }
+    } else if (connection === "live" && creations.length === 0) {
+      client.change([create]).catch(report);
+    }
   }
 
-  const move = ({ clientX, clientY }: PointerEvent) => {
-    dragged = {
-      x: from.x + Math.round((clientX - down.clientX) * unit),
-      y: from.y + Math.round((clientY - down.clientY) * unit),
-    };
+  function newButton(text: string, answer: () => Promise<void>): HTMLElement {
+    const button = document.createElement("button");
+
+    button.type = "button";
+    button.textContent = text;
+    button.addEventListener("click", ({ detail }) => {
+      if (detail < 2) {
+        answer().catch(report);
+        draw();
+      }
+    });
+
+    return button;
+  }
+
+  function answersTo({ key, changes }: Item): Array<HTMLElement> {
+    const target = placeIn(changes);
+
+    return [
+      newButton(target === undefined ? "Try again" : `Move it to ${words(target)}`, async () => {
+        await client.change(changes, key);
+      }),
+      newButton("Drop it", () => client.seen(key)),
+    ];
+  }
+
+  function draw(): void {
+    settleCard(client.picture());
+
+    const picture = client.picture();
+    const place = shownPlace(picture);
+
+    card.hidden = place === undefined;
+
+    if (place !== undefined) {
+      card.style.translate = `${place.x / unit}px ${place.y / unit}px`;
+    }
+
+    const asked = questionIn(picture, place);
+    const text = describe(picture, asked !== undefined, drag !== undefined);
+    const isLive = picture.connection === "live";
+
+    status.textContent = isLive || picture.isStuck ? text : `${text}. No connection`;
+    restart.hidden = !picture.isStuck;
+    question.hidden = asked === undefined;
+    questionText.textContent = asked === undefined ? "" : ask(asked, place);
+
+    if (asked?.key !== askedKey) {
+      askedKey = asked?.key;
+      answers.replaceChildren(...(asked === undefined ? [] : answersTo(asked)));
+    }
+  }
+
+  const moveTo = ({ x, y }: Place) => {
+    client.change([set("x", x), set("y", y)]).catch(report);
     draw();
   };
 
-  const over = new AbortController();
-  const { signal } = over;
+  card.addEventListener("pointerdown", (down) => {
+    const picture = client.picture();
+    const from = shownPlace(picture);
 
-  card.setPointerCapture(down.pointerId);
-  card.addEventListener("pointermove", move, { signal });
-  card.addEventListener(
-    "pointercancel",
-    () => {
-      over.abort();
-      dragged = undefined;
+    if (from === undefined || drag !== undefined) {
+      return;
+    }
+
+    for (const { key } of picture.list.filter(({ state }) => state === "saved")) {
+      client.seen(key).catch(report);
+    }
+
+    const move = ({ clientX, clientY }: PointerEvent) => {
+      drag = {
+        x: from.x + Math.round((clientX - down.clientX) * unit),
+        y: from.y + Math.round((clientY - down.clientY) * unit),
+      };
       draw();
-    },
-    { signal },
-  );
-  card.addEventListener(
-    "pointerup",
-    () => {
-      const to = dragged;
+    };
 
-      over.abort();
+    const over = new AbortController();
+    const { signal } = over;
 
-      if (to !== undefined) {
-        void drop(to);
-      }
-    },
-    { signal },
-  );
-});
+    card.setPointerCapture(down.pointerId);
+    card.addEventListener("pointermove", move, { signal });
+    card.addEventListener(
+      "pointercancel",
+      () => {
+        over.abort();
+        drag = undefined;
+        draw();
+      },
+      { signal },
+    );
+    card.addEventListener(
+      "pointerup",
+      () => {
+        const to = drag;
 
-async function drop({ x, y }: Place): Promise<void> {
-  try {
-    lastMove = await client.change([set("x", x), set("y", y)]);
-  } catch (error) {
-    console.error(error);
-  }
+        over.abort();
+        drag = undefined;
 
-  dragged = undefined;
-  draw();
+        if (to !== undefined) {
+          moveTo(to);
+        }
+      },
+      { signal },
+    );
+  });
+
+  return draw;
 }
 
-draw();
+restart.addEventListener("click", () => {
+  globalThis.location.reload();
+});
+
+let draw = () => {};
+
+let problem = "The browser does not let this page keep your work";
+
+try {
+  const kept = await openDevice();
+
+  problem = "This page cannot start";
+  draw = run(
+    await open(kept, () => {
+      requestAnimationFrame(() => {
+        draw();
+      });
+    }),
+  );
+  draw();
+} catch (error) {
+  console.error(error);
+  status.textContent = problem;
+  restart.hidden = false;
+}

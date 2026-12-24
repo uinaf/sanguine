@@ -2,12 +2,12 @@ Break: The fields of an object stay in the order of the edit
 Promise: same-canvas
 Rule: SPEC 6
 Test: packages/core/test/copies.test.ts > an entry with a deleted object with its fields in another order does not fit, and nothing before it stays
-Expected: assertion 5, fault badEntry
+Expected: assertion 2, fault badEntry
 Got: nothing
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -165,7 +165,6 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Document, author: str, ch
+@@ -166,7 +166,6 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Document, author: str, ch
          let value = value_from(field.value)
          fields.push(WrittenField { name: field.name.clone(), value: move value, writer: author.clone() })
      }

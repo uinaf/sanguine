@@ -2,17 +2,19 @@ Break: The client keeps showing a refused edit
 Promise: a-guess-stays-a-guess
 Rule: E5
 Test: packages/client/test/client.test.ts > a refused edit leaves the picture at once, and a reused number says nothing
-Expected: assertion 17, card: "x": 0,
+Expected: assertion 3, card: "x": 0,
 Got: "x": 64,
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -362,7 +362,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -457,7 +457,9 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      if (outcome.case === "saved") {
        edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
      } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {
--      end(editNumber, { state: "refused", reason: outcome.value.reason });
-+      ends.set(editNumber, { state: "refused", reason: outcome.value.reason });
+-      end(mine, { state: "refused", reason: outcome.value.reason });
++      const { reason } = outcome.value;
++
++      unseen = [...unseen, { edit: mine.edit, how: { state: "refused", reason } }];
      } else {
-       end(editNumber, { state: "unknown" });
+       end(mine, { state: "unknown" });
      }

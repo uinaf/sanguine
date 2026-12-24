@@ -9,7 +9,7 @@ const proposalBytes = 256;
 export type Waiting = { proposal: Proposal; bytes: number };
 
 /** Takes the edits of the next group out of the list, in order and at least one. */
-export function takeGroup(waiting: Array<Waiting>): Array<Proposal> {
+export function takeGroup<T extends Waiting>(waiting: Array<T>): Array<T> {
   let [count, items, bytes] = [0, 0, 0];
 
   for (const next of waiting) {
@@ -25,7 +25,7 @@ export function takeGroup(waiting: Array<Waiting>): Array<Proposal> {
     count += 1;
   }
 
-  return waiting.splice(0, count).map(({ proposal }) => proposal);
+  return waiting.splice(0, count);
 }
 
 /** Cuts a list of entries into pieces that fit in one message. */

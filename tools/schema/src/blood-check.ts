@@ -1,5 +1,6 @@
+import { isOptional, typeName } from "./blood.ts";
 import { hidesUnknownKind, type Slot, slotsOf } from "./layout.ts";
-import type { Field, FieldType, Message, Schema } from "./model.ts";
+import type { FieldType, Message, Schema } from "./model.ts";
 import { oneofName, pascal, snake } from "./names.ts";
 
 const describeValue = (type: FieldType, value: string): Array<string> => {
@@ -23,8 +24,6 @@ const describeValue = (type: FieldType, value: string): Array<string> => {
 
 const indent = (lines: ReadonlyArray<string>, depth: number): Array<string> =>
   lines.map((line) => `${"    ".repeat(depth)}${line}`);
-
-const isOptional = ({ type }: Field): boolean => type.kind === "message" && !type.required;
 
 const describeSlot = (slot: Slot): Array<string> => {
   if (slot.kind === "oneof") {
@@ -141,7 +140,7 @@ const takeSlot = (message: Message, slot: Slot): Array<string> => {
   if (maxCount !== undefined) {
     return [
       `    let count_${name} = schemacheck.take_u32(data, mut at)`,
-      `    let ${name}_: Vec<${bloodType(type)}> = []`,
+      `    let ${name}_: Vec<${typeName(type, "schema.VERSION.")}> = []`,
       `    for _ in 0..count_${name} {`,
       `        let value = ${takeOne(type)}`,
       `        ${name}_.push(move value)`,
@@ -151,7 +150,7 @@ const takeSlot = (message: Message, slot: Slot): Array<string> => {
 
   if (isOptional(slot.field)) {
     return [
-      `    let ${name}_: Option<${bloodType(type)}> = .None`,
+      `    let ${name}_: Option<${typeName(type, "schema.VERSION.")}> = .None`,
       "    if schemacheck.take_u32(data, mut at) == 1 {",
       `        let value = ${takeOne(type)}`,
       `        ${name}_ = .Some(move value)`,
@@ -160,24 +159,6 @@ const takeSlot = (message: Message, slot: Slot): Array<string> => {
   }
 
   return [`    let ${name}_ = ${takeOne(type)}`];
-};
-
-const bloodType = (type: FieldType): string => {
-  switch (type.kind) {
-    case "flag":
-      return "bool";
-    case "unsigned":
-      return `u${type.bits}`;
-    case "signed":
-      return "i64";
-    case "text":
-      return "str";
-    case "bytes":
-      return "Vec<u8>";
-    case "enum":
-    case "message":
-      return `schema.VERSION.${type.name}`;
-  }
 };
 
 const take = (version: string, message: Message): string => {
@@ -239,7 +220,7 @@ export const bloodCheck = (schema: Schema, source: string, version: string): str
     "        }",
     "    } catch {",
     "        schema.wire.ReadRefused { reason, at } => schemacheck.put_read_refused(mut out, schema.wire.ReadRefused { reason, at }),",
-    "        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field }),",
+    "        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field: move field }),",
     "    }",
     "}\n",
     "/// Builds a message that may break the limits, and writes it.",
@@ -252,7 +233,7 @@ export const bloodCheck = (schema: Schema, source: string, version: string): str
     "            _ => (),",
     "        }",
     "    } catch {",
-    "        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field }),",
+    "        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field: move field }),",
     "    }",
     "}\n",
   ]

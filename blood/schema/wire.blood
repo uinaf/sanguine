@@ -80,8 +80,29 @@ priv fn Reader.byte(mut r: Reader, data: [u8], end: u64) -> u8 fails { ReadRefus
     data[at]
 }
 
-/// Any varint of at most 64 bits.
+/// `to_vec` of the standard library copies one byte at a time.
+priv fn copied(bytes: [u8]) -> Vec<u8> {
+    let copy: Vec<u8> = Vec.with_capacity<u8>(bytes.len())
+    copy.push_bytes(bytes)
+    copy
+}
+
+/// Any varint of at most 64 bits. Most of them are one byte.
+@inline
 priv fn Reader.bits(mut r: Reader, data: [u8], end: u64) -> u64 fails { ReadRefused } {
+    let at = r.at
+    if at < end {
+        let only = data[at]
+        if only < 128 {
+            r.at = at + 1
+            return only.to_u64()
+        }
+    }
+    r.long_bits(data, end)?
+}
+
+@inline(never)
+priv fn Reader.long_bits(mut r: Reader, data: [u8], end: u64) -> u64 fails { ReadRefused } {
     let start = r.at
     let first = r.byte(data, end)?
     if first < 128 { return first.to_u64() }
@@ -163,7 +184,7 @@ pub fn Reader.bytes(mut r: Reader, data: [u8], end: u64, min: u64, max: u64) -> 
     let start = r.at
     let stop = start + length
     r.at = stop
-    data[start..stop].to_vec()
+    copied(data[start..stop])
 }
 
 @inline
@@ -289,7 +310,7 @@ pub fn Writer.used(w: Writer) -> u64 { w.data.len() - w.at }
 pub fn Writer.finish(w: Writer) -> Vec<u8> {
     let start = w.at
     let end = w.data.len()
-    w.data.view_range(start, end).to_vec()
+    copied(w.data.view_range(start, end))
 }
 
 /// Gives the next part a smaller budget. Hand the answer to `widen` afterwards.
@@ -329,53 +350,65 @@ priv fn Writer.back(mut w: Writer, size: u64) -> u64 fails { WriteRefused } {
     at
 }
 
-priv fn Writer.varint(mut w: Writer, value: u64) fails { WriteRefused } {
+@inline
+priv fn varint_size(value: u64) -> u64 {
     let size: u64 = 1
     let rest = value >> 7
     while rest > 0 {
         size += 1
         rest = rest >> 7
     }
-    let at = w.back(size)?
-    let left = value
-    for _ in 1..size {
-        w.data.set(at, ((left & 127) | 128).to_u8())
-        left = left >> 7
-        at += 1
-    }
-    w.data.set(at, left.to_u8())
+    size
 }
 
+/// Writes a varint at `at` and returns the place after it.
 @inline
-priv fn Writer.key(mut w: Writer, key: u32) fails { WriteRefused } { w.varint(key.to_u64())? }
+priv fn put(mut out: [u8], at: u64, value: u64) -> u64 {
+    let next = at
+    let left = value
+    while left > 127 {
+        out[next] = ((left & 127) | 128).to_u8()
+        left = left >> 7
+        next += 1
+    }
+    out[next] = left.to_u8()
+    next + 1
+}
+
+/// Writes a key and the number after it, and leaves room for `more` bytes behind them. Returns
+/// where that room starts.
+@inline
+priv fn Writer.pair(mut w: Writer, key: u32, value: u64, more: u64) -> u64 fails { WriteRefused } {
+    let front = key.to_u64()
+    let size = varint_size(front) + varint_size(value)
+    let at = w.back(size + more)?
+    let out = w.data.slice_mut(at, at + size)
+    let next = put(mut out, 0, front)
+    at + put(mut out, next, value)
+}
 
 pub fn Writer.flag(mut w: Writer, key: u32, value: bool) fails { WriteRefused } {
-    w.varint(if value { 1 } else { 0 })?
-    w.key(key)?
+    let _ = w.pair(key, if value { 1 } else { 0 }, 0)?
 }
 
 pub fn Writer.unsigned(mut w: Writer, key: u32, value: u64, min: u64, max: u64, field: str) fails { WriteRefused } {
     if value < min || value > max { fail unwritable(.OutOfRange, field) }
-    w.varint(value)?
-    w.key(key)?
+    let _ = w.pair(key, value, 0)?
 }
 
 pub fn Writer.signed(mut w: Writer, key: u32, value: i64, field: str) fails { WriteRefused } {
     let limit = MAX_NUMBER.to_i64()
     if value > limit || value < -limit { fail unwritable(.OutOfRange, field) }
     let bits = if value < 0 { ((-1 - value).to_u64() << 1) | 1 } else { value.to_u64() << 1 }
-    w.varint(bits)?
-    w.key(key)?
+    let _ = w.pair(key, bits, 0)?
 }
 
 pub fn Writer.bytes(mut w: Writer, key: u32, value: [u8], min: u64, max: u64, field: str) fails { WriteRefused } {
     let size = value.len()
     if size > max { fail unwritable(.TooLong, field) }
     if size < min { fail unwritable(.TooShort, field) }
-    let at = w.back(size)?
-    w.data.copy_from_slice(at, value, 0, size)
-    w.varint(size)?
-    w.key(key)?
+    let start = w.pair(key, size, size)?
+    w.data.copy_from_slice(start, value, 0, size)
 }
 
 pub fn Writer.text(mut w: Writer, key: u32, value: str, min: u64, max: u64, field: str) fails { WriteRefused } {
@@ -385,8 +418,7 @@ pub fn Writer.text(mut w: Writer, key: u32, value: str, min: u64, max: u64, fiel
 /// Closes a nested message that began when `before` bytes were written.
 pub fn Writer.message(mut w: Writer, key: u32, before: u64) fails { WriteRefused } {
     let size = w.used() - before
-    w.varint(size)?
-    w.key(key)?
+    let _ = w.pair(key, size, 0)?
 }
 
 pub fn Writer.count(mut w: Writer, length: u64, max: u64, field: str) fails { WriteRefused } {
@@ -412,9 +444,10 @@ pub fn Writer.release(mut w: Writer, move outer: Option<Items>) {
     }
 }
 
+/// A `from` that is itself too large is refused where it is written, under its own name.
 @inline
 pub fn followed(from: u64, count: u64, field: str) fails { WriteRefused } {
-    if from > MAX_NUMBER || count > MAX_NUMBER - from { fail unwritable(.OutOfRange, field) }
+    if from <= MAX_NUMBER && count > MAX_NUMBER - from { fail unwritable(.OutOfRange, field) }
 }
 
 priv fn check_unknown(value: [u8], known: u32) fails { ReadRefused } {
@@ -427,9 +460,14 @@ priv fn check_unknown(value: [u8], known: u32) fails { ReadRefused } {
     }
 }
 
+@inline
 pub fn Writer.unknown(mut w: Writer, value: [u8], known: u32, field: str) fails { WriteRefused } {
+    if value.len() > 0 { w.newer(value, known, field)? }
+}
+
+@inline(never)
+priv fn Writer.newer(mut w: Writer, value: [u8], known: u32, field: str) fails { WriteRefused } {
     let size = value.len()
-    if size == 0 { return }
     try { check_unknown(value, known)? } catch {
         ReadRefused { .. } => fail unwritable(.BadUnknown, field)
     }

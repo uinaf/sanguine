@@ -1,92 +1,194 @@
 import type { Device, Kept } from "@sanguine.build/client";
-import { decodeEdit, encodeEdit } from "@sanguine.build/proto/v1";
-import { array, number, object, parse, picklist, string } from "valibot";
+import type { ClosedTabs } from "@sanguine.build/client/page";
+import { decodeEdit, type Edit, encodeEdit } from "@sanguine.build/proto/v1";
+import {
+  array,
+  type InferOutput,
+  instance,
+  is,
+  literal,
+  number,
+  object,
+  optional,
+  parse,
+  picklist,
+  string,
+  union,
+  variant,
+} from "valibot";
 
 const reloadMs = 1000;
+const answerMs = 5000;
 
 const Stored = object({
   clientId: string(),
   historyId: string(),
   nextNumber: number(),
-  edits: array(object({ edit: string(), state: picklist(["open", "sent", "saved"]) })),
+  edits: array(object({ edit: instance(Uint8Array), state: picklist(["open", "sent", "saved"]) })),
+  unseen: array(
+    object({
+      edit: instance(Uint8Array),
+      how: variant("state", [
+        object({ state: literal("refused"), reason: union([literal("not sent"), number()]) }),
+        object({ state: literal("unknown") }),
+        object({ state: literal("left") }),
+      ]),
+    }),
+  ),
 });
 
-const toText = (bytes: Uint8Array): string =>
-  btoa(Array.from(bytes, (byte) => String.fromCodePoint(byte)).join(""));
+type Stored = InferOutput<typeof Stored>;
 
-const toBytes = (text: string): Uint8Array =>
-  Uint8Array.from(atob(text), (letter) => letter.codePointAt(0) ?? 0);
+function toBytes(edit: Edit): Uint8Array<ArrayBuffer> {
+  const encoded = encodeEdit(edit);
 
-function write({ edits, ...rest }: Kept): string {
-  return JSON.stringify({
-    ...rest,
-    edits: edits.map(({ edit, state }) => {
-      const encoded = encodeEdit(edit);
+  if (!encoded.ok) {
+    throw new Error(`an edit cannot be kept: ${encoded.refusal.field}`);
+  }
 
-      if (!encoded.ok) {
-        throw new Error(`an edit cannot be kept: ${encoded.refusal.field}`);
-      }
+  return new Uint8Array(encoded.bytes);
+}
 
-      return { edit: toText(encoded.bytes), state };
-    }),
+function toEdit(bytes: Uint8Array): Edit {
+  const decoded = decodeEdit(bytes);
+
+  if (!decoded.ok) {
+    throw new Error(`a kept edit cannot be read: ${decoded.refusal.reason}`);
+  }
+
+  return decoded.value;
+}
+
+const write = ({ edits, unseen, ...rest }: Kept): Stored => ({
+  ...rest,
+  edits: edits.map(({ edit, state }) => ({ edit: toBytes(edit), state })),
+  unseen: unseen.map(({ edit, how }) => ({ edit: toBytes(edit), how })),
+});
+
+const read = ({ edits, unseen, ...rest }: Stored): Kept => ({
+  ...rest,
+  edits: edits.map(({ edit, state }) => ({ edit: toEdit(edit), state })),
+  unseen: unseen.map(({ edit, how }) => ({ edit: toEdit(edit), how })),
+});
+
+const lockOf = (name: string): string => `sanguine tab ${name}`;
+
+const answerOf = <T>(request: IDBRequest<T>): Promise<T> =>
+  new Promise((resolve, reject) => {
+    setTimeout(() => {
+      reject(new Error("the device takes too long to answer"));
+    }, answerMs);
+    request.addEventListener("success", () => {
+      resolve(request.result);
+    });
+    request.addEventListener("error", () => {
+      reject(new Error("the device does not answer", { cause: request.error }));
+    });
   });
+
+function openStore(): Promise<IDBDatabase> {
+  const request = indexedDB.open("sanguine", 1);
+
+  request.addEventListener("upgradeneeded", () => {
+    request.result.createObjectStore("tabs");
+  });
+
+  return answerOf(request);
 }
 
-function read(text: string): Kept {
-  const { edits, ...rest } = parse(Stored, JSON.parse(text));
+const reading = (store: IDBDatabase): IDBObjectStore =>
+  store.transaction("tabs", "readonly").objectStore("tabs");
 
-  return {
-    ...rest,
-    edits: edits.map(({ edit, state }) => {
-      const decoded = decodeEdit(toBytes(edit));
-
-      if (!decoded.ok) {
-        throw new Error(`a kept edit cannot be read: ${decoded.refusal.reason}`);
-      }
-
-      return { edit: decoded.value, state };
-    }),
-  };
-}
-
-function holds(name: string): Promise<boolean> {
-  return new Promise((resolve) => {
+const holds = (name: string, how: LockOptions): Promise<boolean> =>
+  new Promise((resolve) => {
     navigator.locks
-      .request(name, { signal: AbortSignal.timeout(reloadMs) }, () => {
-        resolve(true);
+      .request(lockOf(name), how, (lock) => {
+        resolve(lock !== null);
 
-        return new Promise(() => {});
+        return lock === null ? undefined : new Promise(() => {});
       })
       .catch(() => {
         resolve(false);
       });
   });
-}
 
-/**
- * What this tab keeps through a reload. A browser copies it into a duplicated tab, and two tabs
- * never share a client id. So only the tab that holds the lock goes on with it (E1).
- */
-export async function openDevice(): Promise<Device> {
-  const known = sessionStorage.getItem("tab");
-  const isMine = known !== null && (await holds(known));
+const deviceOf = (store: IDBDatabase, name: string): Device => ({
+  load: async () => {
+    const record = parse(optional(Stored), await answerOf(reading(store).get(name)));
 
-  if (!isMine) {
-    const name = crypto.randomUUID();
+    return record && read(record);
+  },
+  keep: (kept, closed) =>
+    new Promise((resolve, reject) => {
+      const writing = store.transaction("tabs", "readwrite", { durability: "strict" });
+      const tabs = writing.objectStore("tabs");
 
-    sessionStorage.clear();
-    sessionStorage.setItem("tab", name);
-    await holds(name);
+      writing.addEventListener("complete", () => {
+        resolve();
+      });
+      writing.addEventListener("abort", () => {
+        reject(new Error("the device did not keep the record", { cause: writing.error }));
+      });
+      tabs.put(write(kept), name);
+
+      if (closed?.kept !== undefined) {
+        tabs.put(write(closed.kept), closed.name);
+      } else if (closed !== undefined) {
+        tabs.delete(closed.name);
+      }
+    }),
+});
+
+const namesIn = async (store: IDBDatabase): Promise<Array<string>> =>
+  parse(array(string()), await answerOf(reading(store).getAllKeys()));
+
+async function claimName(): Promise<string> {
+  const last = sessionStorage.getItem("tab");
+  const [navigation] = performance.getEntriesByType("navigation");
+  const isAgain = is(object({ type: literal("reload") }), navigation);
+
+  if (last !== null && isAgain && (await holds(last, { signal: AbortSignal.timeout(reloadMs) }))) {
+    return last;
   }
 
-  return {
-    load: async () => {
-      const text = sessionStorage.getItem("kept");
+  const name = crypto.randomUUID();
 
-      return text === null ? undefined : read(text);
-    },
-    keep: async (kept) => {
-      sessionStorage.setItem("kept", write(kept));
+  if (!(await holds(name, {}))) {
+    throw new Error("this page cannot hold its record alone");
+  }
+
+  sessionStorage.setItem("tab", name);
+
+  return name;
+}
+
+export async function openDevice(): Promise<{ device: Device; closedTabs: ClosedTabs }> {
+  const store = await openStore();
+  const own = await claimName();
+
+  return {
+    device: deviceOf(store, own),
+    closedTabs: {
+      areWaiting: async () => {
+        const { held = [] } = await navigator.locks.query();
+        const open = new Set(held.map(({ name }) => name));
+
+        const closed = (await namesIn(store)).filter((name) => !open.has(lockOf(name)));
+        const records = await Promise.all(closed.map((name) => deviceOf(store, name).load()));
+
+        return records.some(
+          (kept) => kept !== undefined && kept.edits.length + kept.unseen.length > 0,
+        );
+      },
+      take: async () => {
+        for (const name of await namesIn(store)) {
+          if (await holds(name, { ifAvailable: true })) {
+            return { name, device: deviceOf(store, name) };
+          }
+        }
+
+        return undefined;
+      },
     },
   };
 }

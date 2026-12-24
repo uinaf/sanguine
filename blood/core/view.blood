@@ -85,14 +85,17 @@ priv fn Reading.client(mut r: Reading, base: core.state.State, top: core.state.S
     left -= CLIENT_SIZE
     let id = r.clients[r.next_client].clone()
     let known = std.mem.replace(mut r.numbers, Option<Vec<u64>>.None)
-    let numbers = match known {
+    let numbers = match move known {
         .Some(numbers) => move numbers
         .None => core.state.numbers_of(base, top, id)
     }
     let settled: Vec<schema.v1.SettledNumber> = []
     while r.next_number < numbers.len() && left >= SETTLED_SIZE {
         let number = numbers[r.next_number]
-        let .Some(found) = core.state.settled_of(base, top, id, number) else { break }
+        let .Some(found) = core.state.settled_of(base, top, id, number) else {
+            assert false
+            break
+        }
         let digest = found.digest[0..32].to_vec()
         let outcome = outcome_of(found.outcome)
         settled.push(schema.v1.SettledNumber { number, digest: move digest, outcome: move outcome })

@@ -18,7 +18,7 @@ import {
 
 const protocol = 1;
 
-export const patience = { answerMs: 10_000, longestPauseMs: 2000 };
+export const patience = { answerMs: 10_000, longestPauseMs: 2000, coreTries: 5 };
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
@@ -26,19 +26,34 @@ export const patience = { answerMs: 10_000, longestPauseMs: 2000 };
  */
 export type OpenEdit = { edit: Edit; state: "open" | "sent" | "saved" };
 
+/** Nobody saved it, or nobody knows. `left` and `not sent` never reached a server. */
+export type Problem =
+  | { state: "refused"; reason: RefusalReason | "not sent" }
+  | { state: "unknown" }
+  | { state: "left" };
+
+export type UnseenEdit = { edit: Edit; how: Problem };
+
 /** What the device keeps, so that no edit is lost when the page closes. */
 export type Kept = {
   clientId: string;
   historyId: string;
   nextNumber: number;
   edits: ReadonlyArray<OpenEdit>;
+  /** They ended without being saved, and the person has not decided about them yet. */
+  unseen: ReadonlyArray<UnseenEdit>;
 };
 
 export interface Device {
   readonly load: () => Promise<Kept | undefined>;
-  /** Resolves when the device has it. No edit is sent before that. */
-  readonly keep: (kept: Kept) => Promise<void>;
+  /**
+   * Resolves when the device has it. No edit is sent before that. The record of a closed tab changes
+   * in the same write, or goes away when it has no `kept`.
+   */
+  readonly keep: (kept: Kept, closed?: ClosedRecord) => Promise<void>;
 }
+
+export type ClosedRecord = { name: string; kept: Kept | undefined };
 
 export type Clock = {
   /** Ends early when `stopped` does. */
@@ -68,30 +83,41 @@ export type Tab = {
   readonly report: (problem: Error) => void;
 };
 
-/** `unknown`: it may already be saved. `not sent`: it was never sent, so it is not saved. */
-export type EditEnd =
-  | { state: "saved"; position: number }
-  | { state: "refused"; reason: RefusalReason }
+/**
+ * One edit that is not settled, or whose end the person has not seen yet. A `waiting` edit is safe
+ * from a closed tab once it is `kept`.
+ */
+export type Item = { key: string; changes: ReadonlyArray<Change> } & (
+  | { state: "waiting"; step: "keeping" | "kept" | "sent" }
+  | { state: "saved"; position: number | undefined }
+  | { state: "refused"; reason: RefusalReason | "not sent" | "not kept" }
   | { state: "unknown" }
-  | { state: "not sent" };
-
-export type EditState = OpenEdit["state"] | EditEnd["state"];
+  | { state: "left" }
+);
 
 export type Picture = {
-  /** `live` once the tab has every entry that the server had when it said welcome. */
+  /** `live` once the picture has every entry that the server had when it said welcome. */
   connection: "offline" | "hello" | "live";
+  /** The core stopped, and a new one did not open several times. The objects can be old. */
+  isStuck: boolean;
   objects: ReadonlyArray<CanvasObject>;
-  /** Numbers without an end, in order. */
-  open: ReadonlyArray<{ number: number; state: OpenEdit["state"] }>;
+  /** Everything that the person may still have to know about. */
+  list: ReadonlyArray<Item>;
 };
 
 export interface Client {
   readonly picture: () => Picture;
-  /** Gives the number of the edit once it shows and the device has it. */
-  readonly change: (changes: ReadonlyArray<Change>) => Promise<number>;
-  /** How one edit of this session ended, or how far it is. */
-  readonly edit: (number: number) => EditEnd | { state: OpenEdit["state"] } | undefined;
-  readonly close: () => void;
+  /**
+   * Gives the number of the edit once it shows and the device has it. It can take the place of an
+   * item of the list, in the same write.
+   */
+  readonly change: (changes: ReadonlyArray<Change>, replaces?: string) => Promise<number>;
+  /** Takes an ended edit off the list, because the person has seen it. */
+  readonly seen: (key: string) => Promise<void>;
+  /** Takes over what a closed tab left, in one write with the record of that tab. */
+  readonly adopt: (unseen: ReadonlyArray<UnseenEdit>, closed: ClosedRecord) => Promise<void>;
+  /** Resolves when nothing writes to the device any more. */
+  readonly close: () => Promise<void>;
 }
 
 class Broken extends Error {
@@ -111,6 +137,20 @@ type NextCopy = { core: Core | undefined; position: number; goal: number };
 
 const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
   one.length === other.length && one.every((byte, index) => byte === other[index]);
+
+export const keyOf = ({ clientId, number }: Edit): string => `${clientId}/${number}`;
+
+const isNot =
+  (key: string) =>
+  ({ edit }: { edit: Edit }): boolean =>
+    keyOf(edit) !== key;
+
+const itemOf = ({ edit, state }: OpenEdit): Item => ({
+  ...{ key: keyOf(edit), changes: edit.changes },
+  ...(state === "saved"
+    ? { state, position: undefined }
+    : { state: "waiting", step: state === "open" ? "kept" : "sent" }),
+});
 
 function readShown(core: Core): Array<CanvasObject> {
   const found: Array<CanvasObject> = [];
@@ -134,8 +174,6 @@ function readShown(core: Core): Array<CanvasObject> {
 export async function openClient(tab: Tab, onChange: () => void): Promise<Client> {
   const { openCore, device, clock, connect, digest, random, report } = tab;
   const kept = await device.load();
-  const ends = new Map<number, EditEnd>();
-  const unrecordedEnds = new Map<number, EditEnd>();
   const stopped = new AbortController();
 
   let shown: Copy = { core: await openCore(), position: 0 };
@@ -145,7 +183,14 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   let historyId = kept?.historyId ?? "";
   let nextNumber = kept?.nextNumber ?? 1;
   let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
-  let recorded = edits;
+  let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
+  let saved: ReadonlyArray<{ edit: Edit; position: number }> = [];
+  let recorded = { edits, unseen, saved };
+  let visible = { ...recorded, position: 0 };
+  let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
+  let notKept: ReadonlyArray<Item> = [];
+  let failedCores = 0;
+  let lastKey = 0;
   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let objects: ReadonlyArray<CanvasObject> = [];
   let connection: Connection | undefined;
@@ -166,15 +211,38 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     queueMicrotask(onChange);
   };
 
-  async function keep(): Promise<void> {
-    await device.keep({ clientId, historyId, nextNumber, edits });
-    recorded = edits;
+  async function openNextCore(): Promise<Core> {
+    try {
+      const core = await openCore();
 
-    for (const [number, how] of unrecordedEnds) {
-      ends.set(number, how);
+      failedCores = 0;
+
+      return core;
+    } catch (error) {
+      failedCores += 1;
+      announce();
+      throw error;
     }
+  }
 
-    unrecordedEnds.clear();
+  async function keep(closed?: ClosedRecord): Promise<void> {
+    await device.keep({ clientId, historyId, nextNumber, edits, unseen }, closed);
+    recorded = { edits, unseen, saved };
+  }
+
+  function showStates(): void {
+    const open = new Set(recorded.edits.map(({ edit }) => keyOf(edit)));
+    const waiting = visible.edits.filter(({ edit }) => !open.has(keyOf(edit)));
+    const held = new Set(waiting.map(({ edit }) => keyOf(edit)));
+
+    visible = {
+      ...visible,
+      edits: [...waiting, ...recorded.edits].toSorted(
+        (one, other) => one.edit.number - other.edit.number,
+      ),
+      unseen: recorded.unseen.filter(({ edit }) => !held.has(keyOf(edit))),
+      saved: recorded.saved.filter(({ edit }) => !held.has(keyOf(edit))),
+    };
     announce();
   }
 
@@ -214,16 +282,21 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     try {
       if (author !== "") {
-        preview(shown.core, recorded);
+        preview(shown.core, recorded.edits);
       }
 
       objects = readShown(shown.core);
     } catch (error) {
+      showStates();
+
       if (next === undefined) {
         throw error;
       }
+
+      return;
     }
 
+    visible = { ...recorded, position: shown.position };
     announce();
   }
 
@@ -252,6 +325,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));
     await keep();
+    showStates();
 
     if (connection !== now) {
       return;
@@ -277,14 +351,32 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
   }
 
-  function end(number: number, how: EditEnd): void {
-    unrecordedEnds.set(number, how);
-    edits = edits.filter(({ edit }) => edit.number !== number);
+  async function catchUp(now: Connection): Promise<void> {
+    const isBehind = () => connection === now && (next ?? shown).position < now.newest;
+
+    while (isBehind()) {
+      const { position } = next ?? shown;
+
+      await waitFor(now, () => isBehind() && (next ?? shown).position === position);
+    }
+  }
+
+  function end({ edit }: OpenEdit, how: Problem | { state: "saved"; position: number }): void {
+    if (how.state === "saved") {
+      saved = [...saved, { edit, position: how.position }];
+    } else {
+      unseen = [...unseen, { edit, how }];
+    }
+
+    edits = edits.filter((other) => other.edit !== edit);
   }
 
   function endAll(): void {
-    for (const { edit, state } of edits) {
-      end(edit.number, { state: state === "open" ? "not sent" : "unknown" });
+    for (const each of edits) {
+      end(
+        each,
+        each.state === "open" ? { state: "refused", reason: "not sent" } : { state: "unknown" },
+      );
     }
   }
 
@@ -293,8 +385,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     const isOtherHistory = historyId !== "" && historyId !== value.historyId;
 
     if (isOtherHistory) {
-      next = { core: await openCore(), position: 0, goal: value.position };
-      ends.clear();
+      next = { core: await openNextCore(), position: 0, goal: value.position };
+      saved = [];
       landed = [];
     }
 
@@ -306,6 +398,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     author = value.you.id;
     now.state = "live";
     now.newest = value.position;
+    void catchUp(now);
     await keep();
     show();
     await sendEdits(
@@ -335,14 +428,16 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       const entry = decodeEntry(bytes);
 
       if (entry.ok && entry.value.clientId === clientId) {
-        const { editNumber, digest: saved } = entry.value;
+        const { editNumber, digest: stored } = entry.value;
         const mine = edits.find(({ edit }) => edit.number === editNumber);
 
-        if (mine !== undefined && isSame(mine.edit.digest, saved)) {
+        if (mine !== undefined && isSame(mine.edit.digest, stored)) {
           const position = after + index + 1;
 
-          end(editNumber, { state: "saved", position });
+          end(mine, { state: "saved", position });
           landed = [...landed, { edit: mine.edit, position }];
+        } else if (mine !== undefined) {
+          end(mine, { state: "unknown" });
         }
       }
     }
@@ -362,20 +457,20 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     if (outcome.case === "saved") {
       edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
     } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {
-      end(editNumber, { state: "refused", reason: outcome.value.reason });
+      end(mine, { state: "refused", reason: outcome.value.reason });
     } else {
-      end(editNumber, { state: "unknown" });
+      end(mine, { state: "unknown" });
     }
 
     await keep();
     show();
   }
 
-  async function add(number: number, more: ReadonlyArray<OpenEdit>): Promise<void> {
-    const before = edits;
+  async function add(newest: OpenEdit, item: Item, replaces: string | undefined): Promise<void> {
+    const before = { edits, unseen };
 
     try {
-      preview(shown.core, more);
+      preview(shown.core, [...edits, newest]);
     } catch (error) {
       if (next === undefined && Error.isError(error) && error.name === "CoreTrapped") {
         startOver(error);
@@ -384,17 +479,20 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       throw new Broken("the core does not take the edit", { cause: error });
     }
 
-    edits = more;
-    nextNumber = number + 1;
+    edits = [...edits, newest];
+    unseen = unseen.filter(({ edit }) => keyOf(edit) !== replaces);
+    nextNumber = newest.edit.number + 1;
 
     try {
       await keep();
     } catch (error) {
-      edits = before;
+      ({ edits, unseen } = before);
       showKept();
       throw new Broken("the device did not keep the edit", { cause: error });
     }
 
+    keeping = keeping.filter(({ key }) => key !== item.key);
+    notKept = notKept.filter(({ key }) => key !== replaces);
     showKept();
   }
 
@@ -417,7 +515,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
   }
 
-  async function take(now: Connection, kind: ServerMessageKind): Promise<void> {
+  async function obey(now: Connection, kind: ServerMessageKind): Promise<void> {
     switch (kind.case) {
       case "welcome":
         await welcome(now, kind.value);
@@ -451,7 +549,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
         throw new Broken(`a message from the server cannot be read: ${message.refusal.reason}`);
       }
 
-      await take(now, message.value.kind);
+      await obey(now, message.value.kind);
     } catch (error) {
       startOver(error);
     }
@@ -482,7 +580,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
   async function dialLater(): Promise<void> {
     await clock.sleep(random() * patience.longestPauseMs, stopped.signal);
-    await inTurn(dial);
+
+    if (!stopped.signal.aborted) {
+      await inTurn(dial);
+    }
   }
 
   function greet(now: Connection): void {
@@ -505,7 +606,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   async function dial(): Promise<void> {
     try {
       if (next !== undefined && next.core === undefined) {
-        next = { ...next, core: await openCore() };
+        next = { ...next, core: await openNextCore() };
       }
     } catch (error) {
       report(new Broken("there is no new core", { cause: error }));
@@ -559,40 +660,115 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       return "offline";
     }
 
-    return connection.state === "live" && next === undefined && shown.position >= connection.newest
+    return connection.state === "live" &&
+      next === undefined &&
+      visible.position >= connection.newest
       ? "live"
       : "hello";
+  }
+
+  function listAll(): Array<Item> {
+    const hidden = new Set([
+      ...keeping.map(({ replaces }) => replaces),
+      ...notKept.map(({ key }) => key),
+    ]);
+
+    return [
+      ...visible.unseen
+        .map(({ edit, how }): Item => ({ key: keyOf(edit), changes: edit.changes, ...how }))
+        .filter(({ key }) => !hidden.has(key)),
+      ...notKept.filter(({ key }) => keeping.every(({ replaces }) => replaces !== key)),
+      ...visible.saved.map(({ edit, position }): Item => {
+        return { key: keyOf(edit), changes: edit.changes, state: "saved", position };
+      }),
+      ...visible.edits.map(itemOf),
+      ...keeping,
+    ];
+  }
+
+  async function take(item: Item, replaces: string | undefined): Promise<number> {
+    if (author === "") {
+      throw new Broken("the canvas has not loaded yet");
+    }
+
+    const { changes } = item;
+    const content = encodeEditContent({ changes });
+
+    if (!content.ok) {
+      throw new Broken(`the change is not allowed: ${content.refusal.field}`);
+    }
+
+    const number = nextNumber;
+    const edit = { clientId, number, digest: await digest(content.bytes), changes };
+
+    await add({ edit, state: "open" }, item, replaces);
+    await sendNew(number);
+
+    return number;
+  }
+
+  async function putAside(aside: ReadonlyArray<UnseenEdit>, closed?: ClosedRecord): Promise<void> {
+    const before = unseen;
+
+    unseen = aside;
+
+    try {
+      await keep(closed);
+    } catch (error) {
+      unseen = before;
+      throw new Broken("the device did not take the change of the list", { cause: error });
+    }
+
+    showStates();
   }
 
   return {
     picture: () => ({
       connection: connectionState(),
+      isStuck: failedCores >= patience.coreTries,
       objects,
-      open: recorded.map(({ edit, state }) => ({ number: edit.number, state })),
+      list: listAll(),
     }),
-    edit: (number) =>
-      ends.get(number) ??
-      recorded.filter(({ edit }) => edit.number === number).map(({ state }) => ({ state }))[0],
-    change: (changes) =>
+    change: async (changes, replaces) => {
+      const key = `new/${(lastKey += 1)}`;
+      const item = { key, changes, state: "waiting", step: "keeping", replaces } as const;
+
+      keeping = [...keeping, item];
+      announce();
+
+      try {
+        return await inTurn(() => take(item, replaces));
+      } catch (error) {
+        const failed = replaces ?? key;
+
+        keeping = keeping.filter((other) => other !== item);
+        notKept = [
+          ...notKept.filter((other) => other.key !== failed),
+          { key: failed, changes, state: "refused", reason: "not kept" },
+        ];
+        announce();
+        throw error;
+      }
+    },
+    seen: (key) =>
       inTurn(async () => {
-        if (author === "") {
-          throw new Broken("the canvas has not loaded yet");
+        const isOther = isNot(key);
+
+        if (listAll().every((item) => item.key !== key)) {
+          return;
         }
 
-        const content = encodeEditContent({ changes });
+        notKept = notKept.filter((item) => item.key !== key);
+        saved = saved.filter(isOther);
+        recorded = { ...recorded, saved: recorded.saved.filter(isOther) };
 
-        if (!content.ok) {
-          throw new Broken(`the change is not allowed: ${content.refusal.field}`);
+        if (unseen.every(isOther)) {
+          showStates();
+        } else {
+          await putAside(unseen.filter(isOther));
         }
-
-        const number = nextNumber;
-        const edit = { clientId, number, digest: await digest(content.bytes), changes };
-
-        await add(number, [...edits, { edit, state: "open" }]);
-        await sendNew(number);
-
-        return number;
       }),
+    adopt: (more, closed) => inTurn(() => putAside([...unseen, ...more], closed)),
     close: () => {
       stopped.abort();
 
@@ -601,6 +777,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       connection = undefined;
       last?.over.abort();
       last?.socket?.close();
+
+      return turns;
     },
   };
 }
