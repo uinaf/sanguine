@@ -35,8 +35,11 @@ const stored: InputOp = { tag: "stored", headOff: 0 };
 
 const reloaded: Op = { tag: "restart", landed: false, chunk: 0 };
 
-const wholeObject = (objectId: string, size: number): Change => {
-  const names = ["a", "b", "c", "名"];
+const wholeObject = (
+  objectId: string,
+  size: number,
+  names: ReadonlyArray<string> = ["a", "b", "c", "名"],
+): Change => {
   const empty = names.map((name) => ({ name, value: nothing }));
   const left = size - objectSize({ id: objectId, type: "t", fields: empty });
   const share = Math.floor(left / names.length);
@@ -395,7 +398,7 @@ const fillObject = (): ReadonlyArray<Op> => {
   const wideText = size - sizeOf(newWideField);
 
   return [
-    decide(1, [wholeObject(id, canvasObject - size)]),
+    decide(1, [wholeObject(id, canvasObject - size, ["a", "b", "c", "d"])]),
     stored,
     decide(2, [set(id, newField, text + 1)]),
     decide(3, [set(id, newWideField, wideText + 1)]),

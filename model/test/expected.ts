@@ -2,10 +2,9 @@ import { array, is, number, object, string } from "valibot";
 
 import type { Damage } from "../src/damage.ts";
 import { entrySize, objectSize, viewObjects } from "../src/document.ts";
-import type { Document } from "../src/document.ts";
 import type { Failure } from "../src/failure.ts";
 import { Fault, maxSize, RefusalReason } from "../src/messages.ts";
-import type { Answer, CanvasObject, Change, Proposal, StoredChange } from "../src/messages.ts";
+import type { Answer, CanvasObject, Proposal, StoredChange } from "../src/messages.ts";
 import type { BadTurn, InputOp, Op } from "../src/run.ts";
 import { hasUnknownKind, hasUnknownPart } from "../src/unknown.ts";
 import { byBytes, same, textSize } from "../src/values.ts";
@@ -20,6 +19,7 @@ import {
   loadedEntries,
   namesIn,
   reasonOf,
+  refusedIn,
   settledDigest,
   sizeOfGoodPart,
   storedOf,
@@ -157,28 +157,42 @@ const betweenPages = "each input between two pages";
 const eachDamage = "each damage of an entry, loaded into a new core";
 const lateDamage = "a damaged field at the end of a long object that is deleted";
 
-const fitsWithoutName = ({ kind }: Change, { objects }: Document): boolean => {
-  if (kind.case !== "setField") {
+const fitsWithoutName = (edit: EditMoment): boolean => {
+  const refused = refusedIn(edit);
+
+  if (reasonOf(edit) !== objectTooLarge || refused?.change.kind.case !== "setField") {
     return false;
   }
 
-  const { objectId, field } = kind.value;
-  const object = objects.get(objectId);
+  const { objectId, field } = refused.change.kind.value;
+  const object = refused.document.objects.get(objectId);
 
   if (!object || object.fields.has(field.name)) {
     return false;
   }
 
   const old = [...object.fields].map(([name, { value }]) => ({ name, value }));
-  const size = objectSize({ id: objectId, type: object.type, fields: [...old, field] });
+  const whole = { id: objectId, type: object.type, fields: [...old, field] };
 
-  return size > maxSize.canvasObject && size - textSize(field.name) <= maxSize.canvasObject;
+  return (
+    objectSize(whole) - textSize(field.name) <= maxSize.canvasObject &&
+    !/\P{ASCII}/u.test(JSON.stringify(whole))
+  );
 };
 
-const comesBack = someEntry("got", (edit) => isNew(edit) && reasonOf(edit) === objectDeleted);
+const comesBack =
+  (isLoaded: boolean): Mismatch["when"] =>
+  (moment, failure) =>
+    someEntry("got", (edit) => {
+      const kind = refusedIn(edit)?.change.kind;
 
-const hasLoaded = ({ earlier }: Moment): boolean =>
-  earlier.some(({ tag }) => tag === "restart" || tag === "load");
+      return (
+        isNew(edit) &&
+        reasonOf(edit) === objectDeleted &&
+        kind?.case === "create" &&
+        moment.loadedDeletes.has(kind.value.objectId) === isLoaded
+      );
+    })(moment, failure);
 
 const keepsReading = (by: InputOp["tag"]): Mismatch => ({
   op: "interrupt",
@@ -485,14 +499,14 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: "output.toStore",
     expected: null,
     fixed: "a deleted id that is created again",
-    when: (moment, failure) => !hasLoaded(moment) && comesBack(moment, failure),
+    when: comesBack(false),
   },
   loaded_id_returns: {
     op: "decide",
     where: "output.toStore",
     expected: null,
     fixed: "a deleted id that is created again",
-    when: (moment, failure) => hasLoaded(moment) && comesBack(moment, failure),
+    when: comesBack(true),
   },
   deleted_id_loaded: loadsDamaged("created_deleted_id", "a deleted id that is created again"),
   same_value_skipped: {
@@ -664,12 +678,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: "output.toStore",
     expected: null,
     fixed: "a new field that fills an object, and one that is 1 above",
-    when: someEntry(
-      "got",
-      (edit) =>
-        reasonOf(edit) === objectTooLarge &&
-        changesOf(edit).some((change) => fitsWithoutName(change, edit.before.document)),
-    ),
+    when: someEntry("got", fitsWithoutName),
   },
   unknown_before_no_changes: {
     op: "decide",
