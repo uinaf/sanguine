@@ -2,7 +2,7 @@
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
-        "why": "The server starts and people come back in one step, so that this step holds the work of the return",
+        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 84,
@@ -10,12 +10,12 @@
           "bytes to the tabs": 91,
           "disk syncs": 3,
           "database rows written": 1,
-          "allocations in the server's core": 1114,
-          "allocations in the tabs' cores": 1031
+          "allocations in the server's core": 1113,
+          "allocations in the tabs' cores": 1028
         }
       },
       "a new person opens 200 objects": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
@@ -24,7 +24,7 @@
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 2123
+          "allocations in the tabs' cores": 2114
         }
       },
       "the server stops at the end": {
@@ -50,7 +50,7 @@
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 11104,
@@ -58,12 +58,12 @@
           "bytes to the tabs": 26108,
           "disk syncs": 50,
           "database rows written": 100,
-          "allocations in the server's core": 2908,
-          "allocations in the tabs' cores": 104209
+          "allocations in the server's core": 2608,
+          "allocations in the tabs' cores": 103992
         }
       },
       "move 100 objects, one by one": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
         "counts": {
           "messages to the server": 100,
           "bytes to the server": 13380,
@@ -71,12 +71,12 @@
           "bytes to the tabs": 41468,
           "disk syncs": 100,
           "database rows written": 200,
-          "allocations in the server's core": 5100,
-          "allocations in the tabs' cores": 242000
+          "allocations in the server's core": 4600,
+          "allocations in the tabs' cores": 240621
         }
       },
       "write 50 texts, one by one": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 16801,
@@ -84,12 +84,12 @@
           "bytes to the tabs": 42448,
           "disk syncs": 50,
           "database rows written": 100,
-          "allocations in the server's core": 2907,
-          "allocations in the tabs' cores": 117564
+          "allocations in the server's core": 2507,
+          "allocations in the tabs' cores": 117074
         }
       },
       "delete 20 objects, one by one": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
         "counts": {
           "messages to the server": 20,
           "bytes to the server": 1880,
@@ -97,12 +97,12 @@
           "bytes to the tabs": 21016,
           "disk syncs": 20,
           "database rows written": 40,
-          "allocations in the server's core": 1165,
-          "allocations in the tabs' cores": 44917
+          "allocations in the server's core": 991,
+          "allocations in the tabs' cores": 44440
         }
       },
       "change 40 objects in one edit": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 1171,
@@ -110,8 +110,8 @@
           "bytes to the tabs": 3802,
           "disk syncs": 1,
           "database rows written": 2,
-          "allocations in the server's core": 176,
-          "allocations in the tabs' cores": 2675
+          "allocations in the server's core": 162,
+          "allocations in the tabs' cores": 2659
         }
       },
       "the server stops at the end": {
@@ -185,7 +185,7 @@
         }
       },
       "it starts again, and two people come back": {
-        "why": "The server starts and people come back in one step, so that this step holds the work of the return",
+        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 168,
@@ -193,12 +193,12 @@
           "bytes to the tabs": 182,
           "disk syncs": 3,
           "database rows written": 1,
-          "allocations in the server's core": 1890,
-          "allocations in the tabs' cores": 1028
+          "allocations in the server's core": 1889,
+          "allocations in the tabs' cores": 992
         }
       },
       "move one object": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 133,
@@ -206,8 +206,8 @@
           "bytes to the tabs": 412,
           "disk syncs": 1,
           "database rows written": 2,
-          "allocations in the server's core": 55,
-          "allocations in the tabs' cores": 1746
+          "allocations in the server's core": 50,
+          "allocations in the tabs' cores": 1692
         }
       },
       "the server stops at the end": {
@@ -233,7 +233,7 @@
     },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
         "counts": {
           "messages to the server": 25,
           "bytes to the server": 1431400,
@@ -241,12 +241,12 @@
           "bytes to the tabs": 2864796,
           "disk syncs": 25,
           "database rows written": 50,
-          "allocations in the server's core": 80521,
-          "allocations in the tabs' cores": 2136870
+          "allocations in the server's core": 80570,
+          "allocations in the tabs' cores": 2136518
         }
       },
       "move 10 objects, one by one": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1336,
@@ -254,12 +254,12 @@
           "bytes to the tabs": 4136,
           "disk syncs": 10,
           "database rows written": 20,
-          "allocations in the server's core": 517,
-          "allocations in the tabs' cores": 1356536
+          "allocations in the server's core": 468,
+          "allocations in the tabs' cores": 1352010
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
@@ -268,11 +268,11 @@
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 103854
+          "allocations in the tabs' cores": 103841
         }
       },
       "restart the server, and three people come back": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "the core writes its messages in one place that it uses again, and gives back more than 4 KiB",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 252,
@@ -280,8 +280,8 @@
           "bytes to the tabs": 285,
           "disk syncs": 5,
           "database rows written": 1,
-          "allocations in the server's core": 53732,
-          "allocations in the tabs' cores": 142680
+          "allocations in the server's core": 53731,
+          "allocations in the tabs' cores": 142317
         }
       },
       "the server stops at the end": {

@@ -81,14 +81,14 @@ test("a profile without the codec, or with few samples, gives no share", () => {
 
 const required = [
   ...["read_core_input", "read_decide", "read_proposal", "read_author", "Edit.has_unknown"],
-  ...["Entry.encode", "CoreOutput.encode", "write_entry", "write_core_output", "write_value"],
+  ...["write_entry", "write_core_output", "write_value"],
   ...["read_create", "read_field", "read_value", "write_create", "write_field", "write_field_set"],
   ...["read_delete", "write_deleted", "write_canvas_object", "write_stored_field"],
 ].map((name) => `blood$schema_schema.v1.${name}`);
 
 const helpers = [
   ...["Reader.text", "Reader.bytes", "Reader.length", "copied"],
-  ...["Writer.text", "Writer.bytes", "Writer.pair", "Writer.grow"],
+  ...["Writer.text", "Writer.bytes", "Writer.pair", "Writer.grow", "Writer.start"],
 ].map((name) => `blood$schema_schema.wire.${name}`);
 
 const freed = ["Edit", "Entry", "Field", "Create", "CanvasObject", "StoredField"];

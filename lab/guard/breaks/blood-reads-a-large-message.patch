@@ -7,7 +7,7 @@ Got: it is read
 
 --- a/blood/schema/wire.blood
 +++ b/blood/schema/wire.blood
-@@ -68,7 +68,6 @@ priv fn unwritable(reason: Reason, field: str) -> WriteRefused { WriteRefused {
+@@ -69,7 +69,6 @@ priv fn unwritable(reason: Reason, field: str) -> WriteRefused { WriteRefused {
  pub struct Reader { pub at: u64, priv items: u64, priv keeps_unknown: bool }
  
  pub fn Reader.start(data: [u8], max_bytes: u64, keeps_unknown: bool) -> Reader fails { ReadRefused } {
