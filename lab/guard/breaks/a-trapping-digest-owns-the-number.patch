@@ -1,0 +1,19 @@
+Break: A trapped edit takes the number of an edit that is stored
+Promise: every-edit-ends
+Rule: R3
+Test: packages/room/test/room.test.ts > after a trap, a number still belongs to the edit that is stored under it
+Expected: assertion 1, x
+Got: y
+
+diff --git a/packages/room/src/traps.ts b/packages/room/src/traps.ts
+--- a/packages/room/src/traps.ts
++++ b/packages/room/src/traps.ts
+@@ -55,7 +55,7 @@ export function answerFromLog(
+       entry.value.clientId === edit.clientId &&
+       entry.value.editNumber === edit.number
+     ) {
+-      return entry.value.digest.join() === digest
++      return trapped === digest
+         ? { case: "saved", value: { position: index + 1 } }
+         : reused;
+     }

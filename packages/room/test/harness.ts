@@ -150,6 +150,8 @@ export function openWorld(changed?: Partial<Host>): World {
 export type Tab = {
   /** What the tab heard, in the words of the specification. */
   heard: Array<string>;
+  /** Where each saved edit is in the log, such as `A1 at 1`, as often as the tab heard it. */
+  savedAt: Array<string>;
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
   sayBytes: (bytes: Uint8Array) => void;
   edit: (proposal: Proposal) => void;
@@ -192,6 +194,7 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
 export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab {
   let isBroken = false;
   const heard: Array<string> = [];
+  const savedAt: Array<string> = [];
   let connection: "open" | "closed" = "open";
 
   const seat = rooms.join(canvas, {
@@ -208,7 +211,15 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
         throw new Error("the room sent a message that the schema refuses");
       }
 
+      const { kind } = message.value;
+
       heard.push(...wordsOf(message.value));
+
+      if (kind.case === "answer" && kind.value.outcome.case === "saved") {
+        const { clientId, editNumber, outcome } = kind.value;
+
+        savedAt.push(`${clientId}${editNumber} at ${outcome.value.position}`);
+      }
     },
     close: () => {
       connection = "closed";
@@ -227,6 +238,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
 
   return {
     heard,
+    savedAt,
     say,
     sayBytes: seat.receive,
     edit: ({ edit, oldestOpenEdit }) => {
@@ -264,14 +276,18 @@ export async function joined(
   return tab;
 }
 
-/** Waits for a line, or for the end of the connection. The test then compares everything it heard. */
-export async function hears({ heard, connection }: Tab, line: string): Promise<void> {
+/** Waits up to a deadline. The test then checks what it wants, so that a failure shows what is there. */
+export async function eventually(isDone: () => boolean | Promise<boolean>): Promise<void> {
   const deadline = performance.now() + 5000;
 
-  while (!heard.includes(line) && connection() === "open" && performance.now() < deadline) {
+  while (!(await isDone()) && performance.now() < deadline) {
     await setImmediate();
   }
 }
+
+/** Waits for a line, or for the end of the connection. */
+export const hears = ({ heard, connection }: Tab, line: string): Promise<void> =>
+  eventually(() => heard.includes(line) || connection() === "closed");
 
 export async function until(heard: ReadonlyArray<string>, line: string): Promise<void> {
   const deadline = performance.now() + 2000;

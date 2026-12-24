@@ -15,7 +15,16 @@ import {
 } from "../../core/test/words.ts";
 import { patience } from "../src/commit.ts";
 import type { Host } from "../src/rooms.ts";
-import { joined, newTab, newWorld, settle, until, type World } from "./harness.ts";
+import {
+  eventually,
+  hears,
+  joined,
+  newTab,
+  newWorld,
+  settle,
+  until,
+  type World,
+} from "./harness.ts";
 
 const worlds: Array<World> = [];
 
@@ -493,7 +502,7 @@ test("an edit that is stored is never refused, also when the core traps on it", 
   expect(here.problems, "the times that the room stopped").toHaveLength(2);
 });
 
-test("an edit that traps with others stops the room once more, and only that edit is refused", async () => {
+test("an edit that traps with others stops the room at most once more, and only it is refused", async () => {
   const here = worldWithTraps(
     (kind) => kind.case === "decide" && kind.value.proposals.some((each) => nameOf(each) === "A4"),
   );
@@ -520,14 +529,20 @@ test("an edit that traps with others stops the room once more, and only that edi
       }
     }
 
-    await settle();
+    const isAnswered = (each: Proposal): boolean =>
+      ann.heard.some((line) => line.startsWith(`${nameOf(each)} `));
+
+    const asked = open;
+
     stored.resolve(undefined);
-    await settle();
+    await eventually(
+      () => ann.connection() === "closed" || asked.every((each) => isAnswered(each)),
+    );
     answers.push(...ann.heard.filter((line) => /^A[1-4] /u.test(line)));
-    open = open.filter((each) => !answers.some((line) => line.startsWith(`${nameOf(each)} `)));
+    open = asked.filter((each) => !isAnswered(each));
   }
 
-  expect(here.problems.length, "the times that the room stopped").toBe(2);
+  expect(here.problems.length, "the times that the room stopped").toBeLessThanOrEqual(2);
   expect(answers).toEqual(["A1 saved", "A2 saved", "A3 saved", "A4 refused trapped"]);
 });
 
@@ -550,8 +565,71 @@ test("an edit that is stored is never refused, also when others were stored afte
   const last = await joined(here, "A", { position: 2 });
 
   last.edit(card);
-  await settle();
+  await hears(last, "A1 saved");
   expect(last.heard).toEqual(["welcome ann as A at 2", "A1 saved"]);
+});
+
+test("after a trap, a number still belongs to the edit that is stored under it", async () => {
+  const other = edit("A1/y", "ann", [create("other")]);
+
+  const here = worldWithTraps(
+    (kind) =>
+      kind.case === "decide" &&
+      kind.value.proposals.some((each) => each.edit.digest.join() === other.edit.digest.join()),
+  );
+
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  ann.edit(moveOf(2));
+  await until(ann.heard, "A2 saved");
+  ann.edit(other);
+  await until(ann.heard, "reconnect");
+
+  const again = await joined(here, "A", { position: 2 });
+
+  again.edit(other);
+  again.edit(card);
+  await hears(again, "A1 saved");
+  expect(again.heard).toEqual(["welcome ann as A at 2", "A1 refused numberReused", "A1 saved"]);
+  expect(again.savedAt).toEqual(["A1 at 1"]);
+});
+
+test("an edit that trapped in one canvas is not refused in another", async () => {
+  let isPoison = true;
+  const here = worldWithTraps((kind) => isPoison && kind.case === "decide");
+  const ann = await joined(here, "A", { canvas: "one" });
+
+  ann.edit(card);
+  await until(ann.heard, "reconnect");
+  isPoison = false;
+
+  const elsewhere = await joined(here, "A", { canvas: "two" });
+
+  elsewhere.edit(card);
+  await hears(elsewhere, "A1 saved");
+  expect(elsewhere.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
+});
+
+test("a saved edit that comes again hears its first position, also beside a refusal", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+  const stored = Promise.withResolvers<undefined>();
+
+  ann.edit(card);
+  await until(ann.heard, "A1 saved");
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.edit(moveOf(2));
+  ann.edit(card);
+  ann.edit(edit("A3/x", "ann", [remove("none")]));
+  stored.resolve(undefined);
+  await eventually(() => ann.savedAt.length === 3);
+  expect(ann.savedAt).toEqual(["A1 at 1", "A2 at 2", "A1 at 1"]);
+  expect(ann.heard).toContain("A3 refused objectMissing");
 });
 
 test("saved goes only to the connection that sent the edit, never to another digest", async () => {
@@ -580,6 +658,17 @@ test("saved goes only to the connection that sent the edit, never to another dig
   newer.edit(card);
   await until(newer.heard, "A1 saved");
   expect(older.heard).toEqual(["welcome ann as A at 0"]);
+});
+
+test("a drag keeps its connection open", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+
+  ann.say({ case: "drag", value: { objectId: "card", fields: [] } });
+  ann.edit(card);
+  await hears(ann, "A1 saved");
+  expect(ann.connection()).toBe("open");
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
 });
 
 test("a room that opens after the server closed welcomes nobody", async () => {

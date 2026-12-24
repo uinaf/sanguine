@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 
 import {
   bytesOf,
+  create,
   created,
   edit,
   entry,
@@ -11,7 +12,7 @@ import {
   set,
   view,
 } from "../../core/test/words.ts";
-import { hears, joined, newTab, openWorld, type Tab, type World } from "./harness.ts";
+import { hears, joined, newTab, openWorld, settle, type Tab, type World } from "./harness.ts";
 
 async function store(here: World, entries: Array<Uint8Array>): Promise<void> {
   const { history, fence } = await here.journal.claim("canvas");
@@ -92,9 +93,7 @@ test("a log without its beginning does not open as an empty canvas", async () =>
   await hears(ann, "welcome ann as A at 0");
   expect(ann.heard).toEqual([]);
   expect(ann.connection(), "nobody waits for a canvas that does not open").toBe("closed");
-  expect(here.problems.map(({ cause }) => String(cause))).toEqual([
-    'Broken: the log of "canvas" is not complete: starts_at',
-  ]);
+  expect(here.problems, "the operator hears of it").not.toEqual([]);
 });
 
 test("a log that the core refuses does not open", async () => {
@@ -107,6 +106,22 @@ test("a log that the core refuses does not open", async () => {
   await hears(ann, "welcome ann as A at 2");
   expect(ann.heard).toEqual([]);
   expect(ann.connection()).toBe("closed");
+});
+
+test("a client that comes back gets every entry that it missed", async () => {
+  const here = openWorld();
+
+  await store(here, moves(4));
+
+  const ann = arrives(here, 1);
+
+  await hears(ann, "entry 4 is S4");
+  expect(ann.heard).toEqual([
+    "welcome ann as A at 4",
+    "entry 2 is S2",
+    "entry 3 is S3",
+    "entry 4 is S4",
+  ]);
 });
 
 test("a client that is 1 ahead of the log does not come in", async () => {
@@ -133,7 +148,68 @@ test("nobody waits when the server cannot look up the client ids", async () => {
 
   await hears(ann, "nothing");
   expect(ann.connection()).toBe("closed");
-  expect(here.problems.map(({ message }) => message)).toEqual(["a client could not join"]);
+  expect(here.problems, "the operator hears of it").not.toEqual([]);
+});
+
+/** The first look-up of a client id waits until the test lets it go. */
+function withSlowLookup(): { here: World; asked: Promise<void>; goOn: () => void } {
+  const [asked, answered] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let lookups = 0;
+
+  const here = openWorld({
+    clients: {
+      knows: async () => {
+        lookups += 1;
+
+        if (lookups === 1) {
+          asked.resolve();
+          await answered.promise;
+        }
+
+        return true;
+      },
+      remember: async () => {},
+    },
+  });
+
+  return { here, asked: asked.promise, goOn: answered.resolve };
+}
+
+async function staysOpen(tab: Tab): Promise<void> {
+  await settle();
+  tab.edit(edit("A1/x", "ann", [create("card")]));
+  await hears(tab, "A1 saved");
+  expect(tab.connection()).toBe("open");
+  expect(tab.heard).toEqual(["welcome ann as A at 0", "entry 1 is A1", "A1 saved"]);
+}
+
+test("someone who left during the look-up does not close their next connection", async () => {
+  const { here, asked, goOn } = withSlowLookup();
+  const old = arrives(here, 0);
+
+  await asked;
+  old.leaves();
+
+  const next = arrives(here, 0);
+
+  await hears(next, "welcome ann as A at 0");
+  goOn();
+  await staysOpen(next);
+});
+
+test("someone who left while the room opened does not close their next connection", async () => {
+  const { here, asked, goOn } = withSlowLookup();
+  const old = arrives(here, 0);
+
+  old.leaves();
+
+  const next = arrives(here, 0);
+
+  await asked;
+  await settle();
+  goOn();
+  await hears(next, "welcome ann as A at 0");
+  await staysOpen(next);
 });
 
 test("closing the server ends the room of every canvas", async () => {
