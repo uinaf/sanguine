@@ -1,7 +1,7 @@
 import { type Change, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { patience as clientPatience } from "../../../packages/client/src/budget.ts";
+import { lookMs, patience as clientPatience } from "../../../packages/client/src/budget.ts";
 import { patience as roomPatience } from "../../../packages/room/src/budget.ts";
 import { countAll } from "../counts.ts";
 import { restMs } from "../play.ts";
@@ -246,6 +246,7 @@ test("a quiet step without any time has no numbers", { timeout: 60_000 }, async 
 
 test("a timed step waits 2 seconds longer than the longest wait of the client and the room", () => {
   const waits = [
+    lookMs,
     clientPatience.answerMs,
     clientPatience.longestPauseMs,
     roomPatience.answerMs,
