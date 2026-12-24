@@ -54,7 +54,7 @@ function wrongWith(edit: string, told: Told, stored: Stored | undefined) {
 export function openWitness(file: string): Witness {
   const saved = new Map<string, ReadonlyArray<Told>>();
   const refused = new Set<string>();
-  const waiting = new Set<string>();
+  const waiting = new Map<string, Content>();
 
   return {
     listen: () => {
@@ -69,16 +69,17 @@ export function openWitness(file: string): Witness {
           }
 
           sent.set(left.edit, left.content);
-
-          if (!saved.has(left.edit) && !refused.has(left.edit)) {
-            waiting.add(left.edit);
-          }
+          waiting.set(left.edit, left.content);
         },
         arrived: (message, client) => {
           const news = newsIn(message).filter(({ clientId }) => clientId === client);
 
           for (const { edit, end, entry } of news) {
-            waiting.delete(edit);
+            const about = entry ? readEntry(entry).content : sent.get(edit);
+
+            if (isDeepStrictEqual(about, waiting.get(edit))) {
+              waiting.delete(edit);
+            }
 
             if (end === "refused") {
               refused.add(edit);
@@ -96,7 +97,11 @@ export function openWitness(file: string): Witness {
     },
     facts: () => {
       const stored = readFile(file);
-      const inFile = new Set([...stored.values()].map(({ edit }) => edit));
+
+      const isStored = ([edit, content]: readonly [string, Content]): boolean =>
+        [...stored.values()].some(
+          (one) => one.edit === edit && isDeepStrictEqual(one.content, content),
+        );
 
       const named = (wrong: "missing" | "changed"): Array<string> =>
         [...saved].flatMap(([edit, all]) =>
@@ -107,7 +112,7 @@ export function openWitness(file: string): Witness {
 
       return {
         ...{ confirmed: saved.size, waiting: waiting.size, refused: refused.size },
-        waitingInFile: [...waiting].filter((edit) => inFile.has(edit)).length,
+        waitingInFile: [...waiting].filter(isStored).length,
         inFile: stored.size,
         missing: named("missing"),
         changed: named("changed"),

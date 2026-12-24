@@ -42,6 +42,7 @@ const calm: Weather = {
 export function openWire(serverPort: number, listen: () => Ear): Wire {
   const lines = new Set<() => void>();
   const door = new WebSocketServer({ noServer: true, maxPayload: maxBytes.clientMessage });
+  const unheard = new Map<string, WebSocket>();
   let weather = calm;
 
   const cut = (): void => {
@@ -64,16 +65,25 @@ export function openWire(serverPort: number, listen: () => Ear): Wire {
     return true;
   }
 
-  function isAnswerLost(message: Uint8Array, client: string | undefined): boolean {
-    if (weather.losses.answer === 0 || !newsIn(message).some((news) => news.clientId === client)) {
-      return false;
+  function loseAnswerTo(message: Uint8Array, browser: WebSocket): void {
+    const left = editIn(message);
+
+    if (left !== undefined && weather.losses.answer > 0) {
+      lose("answer", -1);
+      unheard.set(left.edit, browser);
     }
+  }
+
+  function isAnswerLost(message: Uint8Array, browser: WebSocket): boolean {
+    const lost = newsIn(message).filter(({ edit }) => unheard.get(edit) === browser);
 
     if (kindOf(message) === "answer") {
-      lose("answer", -1);
+      for (const { edit } of lost) {
+        unheard.delete(edit);
+      }
     }
 
-    return true;
+    return lost.length > 0;
   }
 
   function pass(
@@ -131,7 +141,13 @@ export function openWire(serverPort: number, listen: () => Ear): Wire {
     pass(browser, server, (message) => {
       ear.left(message);
 
-      return !isEditLost(message);
+      if (isEditLost(message)) {
+        return false;
+      }
+
+      loseAnswerTo(message, browser);
+
+      return true;
     });
     pass(
       server,
@@ -139,7 +155,7 @@ export function openWire(serverPort: number, listen: () => Ear): Wire {
       (message) => {
         client ??= clientIn(message);
 
-        return !isAnswerLost(message, client);
+        return !isAnswerLost(message, browser);
       },
       (message) => {
         ear.arrived(message, client);
@@ -163,6 +179,7 @@ export function openWire(serverPort: number, listen: () => Ear): Wire {
     },
     calmDown: () => {
       weather = calm;
+      unheard.clear();
     },
     connect: (request, socket, head) => {
       if (weather.isOffline) {

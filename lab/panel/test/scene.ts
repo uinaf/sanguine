@@ -20,14 +20,17 @@ const deadlineMs = 25_000;
 
 export const main = join(import.meta.dirname, "../main.ts");
 
-type Heard = { readonly at: number; readonly what: string };
+type Heard = { readonly at: number; readonly what: string; readonly edit?: number | undefined };
+
+export type Place = { readonly x: number; readonly y: number };
 
 /** The sample app in a tab, and what its socket did, seen by the browser. */
 export type App = {
   readonly page: Page;
   readonly heard: ReadonlyArray<Heard>;
   readonly shows: (status: string) => Promise<void>;
-  readonly drags: () => Promise<void>;
+  /** Gives the place where the card must stand after that. */
+  readonly drags: () => Promise<Place>;
 };
 
 export type Scene = {
@@ -52,8 +55,8 @@ async function openApp(browser: Browser, address: string): Promise<App> {
   const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
   const heard: Array<Heard> = [];
 
-  const note = (what: string): void => {
-    heard.push({ at: performance.now(), what });
+  const note = (what: string, edit?: number): void => {
+    heard.push({ at: performance.now(), what, edit });
   };
 
   page.on("websocket", (socket) => {
@@ -63,13 +66,15 @@ async function openApp(browser: Browser, address: string): Promise<App> {
     });
     socket.on("framesent", ({ payload }) => {
       const message = decodeClientMessage(bytesOf(payload));
+      const kind = message.ok ? message.value.kind : undefined;
 
-      note(`sent ${message.ok ? message.value.kind.case : "?"}`);
+      note(`sent ${kind?.case}`, kind?.case === "edit" ? kind.value.number : undefined);
     });
     socket.on("framereceived", ({ payload }) => {
       const message = decodeServerMessage(bytesOf(payload));
+      const kind = message.ok ? message.value.kind : undefined;
 
-      note(`got ${message.ok ? message.value.kind.case : "?"}`);
+      note(`got ${kind?.case}`, kind?.case === "answer" ? kind.value.editNumber : undefined);
     });
   });
 
@@ -93,6 +98,8 @@ async function openApp(browser: Browser, address: string): Promise<App> {
       await page.mouse.down();
       await page.mouse.move(box.x + 50, box.y + 30, { steps: 3 });
       await page.mouse.up();
+
+      return { x: box.x + 40, y: box.y + 20 };
     },
   };
 }

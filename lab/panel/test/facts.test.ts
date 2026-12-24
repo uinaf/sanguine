@@ -118,15 +118,15 @@ function factsOf(steps: ReadonlyArray<Step>, rows: ReadonlyArray<Uint8Array>) {
     ears[connection]?.[does](message, clientId);
   }
 
-  const { missing, changed, unseen } = witness.facts();
+  const { missing, changed, unseen, waiting, waitingInFile } = witness.facts();
 
-  return { missing, changed, unseen };
+  return { missing, changed, unseen, waiting, waitingInFile };
 }
 
 const good = entryOf(5, 3);
 const otherDigest = entryOf(5, 3, { digest: new Uint8Array(32).fill(2) });
 const otherClient = entryOf(5, 3, { clientId: "bo" });
-const calm = { missing: [], changed: [], unseen: 0 };
+const calm = { missing: [], changed: [], unseen: 0, waiting: 0, waitingInFile: 0 };
 
 test.for([
   ["the same entry", [good], {}],
@@ -207,4 +207,17 @@ test.for<[string, ReadonlyArray<Step>]>([
 ])("a device that was set back tries the number again, and %s", ([, steps]) => {
   expect(factsOf(steps, [good])).toEqual(calm);
   expect(factsOf(steps, [otherDigest])).toEqual({ ...calm, changed: ["ann/1"] });
+});
+
+test("a second try waits for its own answer, also when the first one is in the file", () => {
+  const steps: ReadonlyArray<Step> = [
+    ["left", edit],
+    ["arrived", answer],
+    ["left", secondTry, 1],
+    ["arrived", entriesOf(good), 1],
+  ];
+
+  expect(factsOf(steps, [good])).toEqual({ ...calm, waiting: 1 });
+  expect(factsOf([...steps, ["arrived", refusal, 1]], [good])).toEqual(calm);
+  expect(factsOf([["left", edit]], [good])).toEqual({ ...calm, waiting: 1, waitingInFile: 1 });
 });

@@ -45,7 +45,7 @@ export const commands: ReadonlyArray<Command> = [
   {
     name: "lose-answer",
     label: "Lose the next answer",
-    says: "The edit is stored. The browser never hears that.",
+    says: "The next edit is stored. The browser never hears that.",
     run: ({ wire }) => {
       wire.loseNext("answer");
     },
