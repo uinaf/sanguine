@@ -8,6 +8,15 @@ Got: "status": "Loading",
 diff --git a/lab/page/device.ts b/lab/page/device.ts
 --- a/lab/page/device.ts
 +++ b/lab/page/device.ts
+@@ -17,7 +17,7 @@ import {
+   variant,
+ } from "valibot";
+ 
+-import { answerMs, reloadMs } from "../budget.ts";
++import { reloadMs } from "../budget.ts";
+ 
+ const Stored = object({
+   clientId: string(),
 @@ -74,9 +74,6 @@ const lockOf = (name: string): string => `sanguine tab ${name}`;
  
  const answerOf = <T>(request: IDBRequest<T>): Promise<T> =>
