@@ -25,16 +25,16 @@ export const checkParallel = async (
 ): Promise<ParallelResult> => {
   const sources = sourcesOf(plan);
   const job: Job = { core, wrong, steps: plan.steps };
-  const replies: Array<Reply> = [];
+  const replies: Array<Reply | "never ran"> = [];
   const failed = Promise.withResolvers<void>();
   let next = 0;
   let end = sources.length;
   let ready = 0;
 
-  const take = (reply: Reply, at: number): void => {
+  const take = (reply: Reply | "never ran", at: number): void => {
     replies[at] = reply;
 
-    if (reply.broken !== null || reply.found) {
+    if (reply === "never ran" || reply.broken !== null || reply.found) {
       end = Math.min(end, at);
     }
 
@@ -54,7 +54,7 @@ export const checkParallel = async (
       next += 1;
 
       if (source) {
-        take(await thread.ask(source), at);
+        take((await thread.ask(source)) ?? "never ran", at);
       }
     }
 
@@ -86,11 +86,15 @@ export const checkParallel = async (
   return { ...result, troubles };
 };
 
-const resultOf = (replies: ReadonlyArray<Reply>): Result => {
+const resultOf = (replies: ReadonlyArray<Reply | "never ran">): Result => {
   const coverage = new Coverage();
   const passed = { seeds: 0, fixed: 0 };
 
   for (const reply of replies) {
+    if (reply === "never ran") {
+      break;
+    }
+
     if (reply.broken !== null) {
       throw new CheckerBroken(reply.source, reply.broken);
     }

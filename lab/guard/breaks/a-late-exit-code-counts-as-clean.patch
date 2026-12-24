@@ -8,12 +8,12 @@ Got: a clean run
 diff --git a/model/src/check-thread.ts b/model/src/check-thread.ts
 --- a/model/src/check-thread.ts
 +++ b/model/src/check-thread.ts
-@@ -98,7 +98,7 @@ export class Thread {
+@@ -113,7 +113,7 @@ export class Thread {
    }
  
    #hasEnded(code: number): void {
--    if (!this.#isStopped && (code !== 0 || this.#owes !== cleanEnd)) {
-+    if (!this.#isStopped && this.#owes !== cleanEnd) {
+-    if (!this.#isStopped && (code !== 0 || this.#isBusy)) {
++    if (!this.#isStopped && this.#isBusy) {
        this.#fail(`it ended with code ${code}`);
      }
  

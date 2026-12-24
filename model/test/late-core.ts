@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { threadId } from "node:worker_threads";
 
 import type { Core } from "../src/core.ts";
@@ -24,7 +24,7 @@ const pause = (): void => {
 
 let hasSeedOne: boolean | undefined;
 
-const waitsForTheOther = (file: string): Core => {
+const waitsForTheOther = (file: string, isGood: boolean): Core => {
   const core = openFixture();
 
   return {
@@ -32,12 +32,7 @@ const waitsForTheOther = (file: string): Core => {
       hasSeedOne ??= Buffer.compare(input, firstInputOf(1)) === 0;
 
       if (!hasSeedOne) {
-        later(() => {
-          process.once("exit", () => {
-            writeFileSync(file, "");
-          });
-          throwLate();
-        });
+        later(throwLate);
 
         return core.step(input);
       }
@@ -46,16 +41,18 @@ const waitsForTheOther = (file: string): Core => {
         pause();
       }
 
-      return new Uint8Array();
+      return isGood ? core.step(input) : new Uint8Array();
     },
   };
 };
 
 /** Answers well, and breaks its thread after the last answer. */
-export const openCore = (how = ""): Core => {
+export const openCore = (wrong = ""): Core => {
   if (threadId === 0) {
     throw new Error("this core must not run in the main thread");
   }
+
+  const [how = "", file = ""] = wrong.split(" until ");
 
   switch (how) {
     case "throws":
@@ -71,8 +68,11 @@ export const openCore = (how = ""): Core => {
         }
       });
       break;
+    case "is good":
+    case "differs":
+      return waitsForTheOther(file, how === "is good");
     default:
-      return waitsForTheOther(how);
+      throw new Error(`there is no mistake ${how}`);
   }
 
   return openFixture();

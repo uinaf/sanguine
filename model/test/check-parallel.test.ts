@@ -1,8 +1,6 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect, onTestFinished, test } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 
 import { check } from "../src/check.ts";
 import { checkParallel } from "../src/check-parallel.ts";
@@ -70,21 +68,9 @@ test("a thread that hangs after its last answer fails the run", async () => {
   );
 });
 
-test("a difference does not hide that another thread broke before", async () => {
-  const folder = await mkdtemp(join(tmpdir(), "sanguine-late-"));
-  onTestFinished(() => rm(folder, { recursive: true }));
-  const core = join(import.meta.dirname, "late-core.ts");
-  const two = { ...plan, sequences: 2 };
-  const { found, troubles } = await checkParallel(core, join(folder, "has-thrown"), two, 2);
-
-  expect(found?.source).toEqual({ tag: "seed", seed: 1 });
-  expect(troubles).toEqual(["thread 2 failed: too late to be seen. It still owed: a clean end"]);
-});
-
 test.for([
   ["broken-core.ts", "cannot_open", "this core cannot open"],
   ["broken-core.ts", "ends_the_thread", "it ended with code 0. It still owed: Seed 1"],
-  ["no-such-core.ts", undefined, "Cannot find module"],
 ] as const)("a thread that breaks names its sequence: %s, %s", async ([name, wrong, message]) => {
   await expect(
     checkParallel(join(import.meta.dirname, name), wrong, plan, 3),
@@ -92,4 +78,10 @@ test.for([
     source: { tag: "seed", seed: 1 },
     message: expect.stringContaining(message),
   });
+});
+
+test("a core that is not there fails the run", async () => {
+  const missing = join(import.meta.dirname, "no-such-core.ts");
+
+  await expect(checkParallel(missing, undefined, plan, 3)).rejects.toThrow("Cannot find module");
 });

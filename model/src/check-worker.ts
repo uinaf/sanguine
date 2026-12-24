@@ -4,7 +4,7 @@ import { number, object, parse, string, undefinedable } from "valibot";
 
 import { checkSources } from "./check.ts";
 import type { Source } from "./check.ts";
-import type { Job, Reply } from "./check-thread.ts";
+import type { Job, Message, Reply } from "./check-thread.ts";
 import { loadCore } from "./load.ts";
 
 const Settings = object({ core: string(), wrong: undefinedable(string()), steps: number() });
@@ -22,9 +22,14 @@ const answer = (source: Source): Reply => {
   }
 };
 
+const send = (message: Message): void => {
+  parentPort?.postMessage(message);
+};
+
 parentPort?.on("message", (source: Source | null) => {
   if (source) {
-    parentPort?.postMessage(answer(source));
+    send({ started: source });
+    send(answer(source));
   } else {
     parentPort?.close();
   }

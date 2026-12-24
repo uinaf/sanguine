@@ -12,6 +12,9 @@ export interface Job {
   readonly steps: number;
 }
 
+/** What a thread sends. It says when it starts, so nobody blames a sequence that never ran. */
+export type Message = { readonly started: Source } | Reply;
+
 export type Reply =
   | { readonly source: Source; readonly broken: string }
   | {
@@ -22,20 +25,32 @@ export type Reply =
     };
 
 const file = join(import.meta.dirname, "check-worker.ts");
-const cleanEnd = "a clean end";
 
 /** A thread from its start to its end. It is good only when it answers everything and ends by itself. */
 export class Thread {
   readonly #name: string;
   readonly #worker: Worker;
   readonly #ended = Promise.withResolvers<null>();
-  #owes = cleanEnd;
+  #owes = "its first answer";
+  #isBusy = false;
   #isStopped = false;
-  #trouble: string | null = null;
+  #why: string | null = null;
+  #take: (reply: Reply) => void = () => {};
 
   constructor(name: string, job: Job) {
     this.#name = name;
     this.#worker = new Worker(file, { workerData: job });
+
+    this.#worker.on("message", (message: Message) => {
+      this.#isBusy = "started" in message;
+
+      if ("started" in message) {
+        this.#owes = nameOf(message.started);
+      } else {
+        this.#owes = "a clean end";
+        this.#take(message);
+      }
+    });
 
     this.#worker.on("error", (error) => {
       this.#fail(error instanceof Error ? error.message : String(error));
@@ -51,30 +66,30 @@ export class Thread {
     });
   }
 
-  /** The first thing that went wrong, and what the thread still owed then. */
+  /**
+   * The first thing that went wrong, and what the thread still owes. An error can overtake an answer
+   * on the way, so this is certain only after the end.
+   */
   get trouble(): string | null {
-    return this.#trouble;
+    return this.#why && `${this.#name} failed: ${this.#why}. It still owed: ${this.#owes}`;
   }
 
-  async ask(source: Source): Promise<Reply> {
-    this.#owes = nameOf(source);
-
+  /** Gives null when the thread ended before it started this one. */
+  async ask(source: Source): Promise<Reply | null> {
     const answered = new Promise<Reply>((resolve) => {
-      this.#worker.once("message", resolve);
+      this.#take = resolve;
     });
 
     this.#worker.postMessage(source);
     const reply = await Promise.race([answered, this.#ended.promise]);
 
-    if (!reply) {
-      this.#fail("it had ended before");
-
-      return { source, broken: this.#trouble ?? "" };
+    if (reply) {
+      return reply;
     }
 
-    this.#owes = cleanEnd;
+    this.#fail("it ended too early");
 
-    return reply;
+    return this.#isBusy ? { source, broken: this.trouble ?? "" } : null;
   }
 
   /** Lets the thread end by itself. */
@@ -98,7 +113,7 @@ export class Thread {
   }
 
   #hasEnded(code: number): void {
-    if (!this.#isStopped && (code !== 0 || this.#owes !== cleanEnd)) {
+    if (!this.#isStopped && (code !== 0 || this.#isBusy)) {
       this.#fail(`it ended with code ${code}`);
     }
 
@@ -106,6 +121,6 @@ export class Thread {
   }
 
   #fail(why: string): void {
-    this.#trouble ??= `${this.#name} failed: ${why}. It still owed: ${this.#owes}`;
+    this.#why ??= why;
   }
 }

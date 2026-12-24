@@ -8,7 +8,7 @@ Got: a clean run
 diff --git a/model/src/check-thread.ts b/model/src/check-thread.ts
 --- a/model/src/check-thread.ts
 +++ b/model/src/check-thread.ts
-@@ -84,9 +84,7 @@ export class Thread {
+@@ -99,9 +99,7 @@ export class Thread {
  
      const tooLate = sleep(withinMs, "too late", { signal: waiting.signal }).catch(() => null);
  
