@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
+import type { Compared } from "../../lab/bench/time/judge.ts";
 import { type Report, writeReport } from "../../lab/bench/time/report.ts";
 import type { Side } from "../../lab/bench/time/sides.ts";
 import { isCostly, readReport } from "../timed-policy.ts";
@@ -95,10 +96,10 @@ const side = (name: Side["name"], revision: string, plant?: Side["plant"]): Side
   run: () => Promise.reject(new Error("nobody runs here")),
 });
 
-const slower = {
+const slower: Omit<Compared, "answer"> = {
   ...{ workload: "edit", step: "move a card", reading: "timeMs", old: 1, new: 2 },
   ...{ change: 1, lowest: 1, highest: 1, margin: 10, lost: 16, below: 0, blocks: 16 },
-} as const;
+};
 
 const write = (now: Side, answer: Report["judged"]["answer"] = "not worse"): string =>
   writeReport({
