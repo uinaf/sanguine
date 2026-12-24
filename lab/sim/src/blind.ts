@@ -38,6 +38,14 @@ export const blind: Readonly<Record<string, Blind>> = {
     "another promise",
     "the page starts again for ever while the device is full, so it is never live",
   ],
+  "an-answer-holds-an-older-one": [
+    "another promise",
+    "the bytes of an older answer come along, so the room sends entries that are not stored",
+  ],
+  "a-lost-move-is-not-announced": [
+    "another promise",
+    "the person still looks at the picture from before, and that shows first",
+  ],
   "an-older-connection-goes-on": [
     "stopped",
     "the judge sees the forbidden message (E7). The page ignores it, so no promise breaks",
@@ -103,7 +111,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "a page gets a second client id only when a server forgot the first"],
   ),
   ...all(
-    ["no-history-check", "a-restore-hides-a-sent-edit", "a-shorter-history-never-shows"],
+    [
+      ...["no-history-check", "a-restore-hides-a-sent-edit", "a-shorter-history-never-shows"],
+      ...["a-lost-card-stays-after-a-restore", "a-restore-calls-a-saved-edit-refused"],
+    ],
     ["not seen", "no input", "nothing restores a canvas yet (E11)"],
   ),
   ...all(
@@ -140,6 +151,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["load-ignores-another-writer", "load-ignores-the-deleted-object"],
       ...["load-ignores-the-entry-limit", "load-ignores-the-replaced-value"],
       ...["a-log-without-its-beginning-opens-empty", "a-refused-log-is-served"],
+      "a-refused-entry-is-passed-over",
     ],
     ["not seen", "no input", "the log of a story is never damaged"],
   ),
@@ -164,7 +176,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
   ...all(
-    ["an-unknown-kind-is-not-refused", "an-unknown-part-of-an-input-is-ignored"],
+    [
+      ...["an-unknown-kind-is-not-refused", "an-unknown-part-of-an-input-is-ignored"],
+      "a-newer-message-ends-the-connection",
+    ],
     ["not seen", "no input", "the page and the server have the same version"],
   ),
 
@@ -217,6 +232,46 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "it needs an edit that traps under the number of a stored one"],
   ),
 
+  ...all(
+    ["a-lost-answer-is-not-noticed", "an-answer-saves-the-edits-before-it"],
+    [
+      "not seen",
+      "no input",
+      "no page hears an answer while an earlier edit still waits for its own",
+    ],
+  ),
+  ...all(
+    ["an-older-own-move-is-on-top"],
+    [
+      "not seen",
+      "no input",
+      "it needs a newer move that is stored first, while the log loads again",
+    ],
+  ),
+  ...all(
+    ["a-new-client-id-is-not-on-the-device"],
+    ["not seen", "no input", "it needs a full device when a page with edits gets a new client id"],
+  ),
+  ...all(
+    ["a-page-mistake-ends-the-connection"],
+    ["not seen", "no input", "the page of a story makes no mistake"],
+  ),
+  ...all(
+    ["a-tab-that-reloads-loses-its-questions"],
+    ["not seen", "no input", "each person has one tab, so no other one looks while it loads again"],
+  ),
+  ...all(
+    ["one-closed-tab-holds-back-another"],
+    ["not seen", "no input", "it needs two closed tabs, and only one of them still waits"],
+  ),
+  ...all(
+    ["a-closed-tab-still-writes", "a-late-write-brings-a-record-back"],
+    ["not seen", "no check", "the page takes over a little earlier, and no late write follows"],
+  ),
+  ...all(
+    ["a-tab-stays-with-an-ended-room"],
+    ["not seen", "no check", "the server ends the connection itself after it asks for a new one"],
+  ),
   ...all(
     ["a-new-connection-looks-like-its-old-one"],
     ["not seen", "no check", "the page connects again and gets in a little later"],
