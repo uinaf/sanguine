@@ -1,7 +1,7 @@
 Break: A view has only the first 1,000 objects
 Promise: same-canvas
 Rule: SPEC 8
-Test: packages/core/test/limits.test.ts > as many objects as one input can make, and 1 more
+Test: packages/core/test/limits.test.ts > as many objects as 256 edits in one input can make, and 1 more
 Expected: assertion 2, 99744
 Got: 1000
 
