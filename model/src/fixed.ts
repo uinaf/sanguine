@@ -451,6 +451,8 @@ const deletedOverPages: ReadonlyArray<Op> = [
   ...nearlyFullPage,
 ];
 
+export const slowestCase = "clients that do not fit on the page of the last object";
+
 /** Sequences that the generator could miss. They are large, so they run last. */
 export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...placeCases,
@@ -501,7 +503,7 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     ...readingsInterrupted,
   ],
   "deleted ids on two pages": deletedOverPages,
-  "clients that do not fit on the page of the last object": pageSizes,
+  [slowestCase]: pageSizes,
   "a new field that fills an object, and one that is 1 above": fillObject(),
   "a number below one already settled, for an object that is missing": [
     decide(2, [create]),

@@ -6,6 +6,7 @@ import { CheckerBroken, sourcesOf } from "./check.ts";
 import type { Found, Plan, Result, Source } from "./check.ts";
 import { Coverage } from "./coverage.ts";
 import type { Totals } from "./coverage.ts";
+import { slowestCase } from "./fixed.ts";
 
 export interface Job {
   readonly core: string;
@@ -26,7 +27,8 @@ const file = join(import.meta.dirname, "check-worker.ts");
 
 /**
  * Gives what `check` gives. The first failure is the first one of the plan, not the fastest. Nothing
- * waits for the sequences behind it, because one can take minutes to get shorter.
+ * waits for the sequences behind it, because one can take minutes to get shorter. One thread starts
+ * with the slowest case, which would otherwise run alone at the end.
  */
 export const checkParallel = async (
   core: string,
@@ -38,7 +40,12 @@ export const checkParallel = async (
   const job: Job = { core, wrong, steps: plan.steps };
   const replies: Array<Reply> = [];
   const decided = Promise.withResolvers<void>();
-  let next = 0;
+  const slowest = sources.findIndex(isSlowestCase);
+  const all = [...sources.keys()];
+
+  const order =
+    jobs > 1 ? all.toSorted((a, b) => Number(b === slowest) - Number(a === slowest)) : all;
+
   let end = sources.length;
   let ready = 0;
 
@@ -61,12 +68,10 @@ export const checkParallel = async (
   const work = async (worker: Worker): Promise<void> => {
     const ended = once(worker, "exit");
 
-    while (next < end) {
-      const at = next;
+    for (let at = order.shift(); at !== undefined; at = order.shift()) {
       const source = sources[at];
-      next += 1;
 
-      if (source) {
+      if (source && at < end) {
         take(await ask(worker, ended, source), at);
       }
     }
@@ -84,6 +89,9 @@ export const checkParallel = async (
 
   return resultOf(replies);
 };
+
+const isSlowestCase = (source: Source): boolean =>
+  source.tag === "fixed" && source.name === slowestCase;
 
 const ask = async (worker: Worker, ended: Promise<unknown>, source: Source): Promise<Reply> => {
   const answered = once(worker, "message").then(([reply]: ReadonlyArray<Reply>) => reply);
