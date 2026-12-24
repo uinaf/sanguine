@@ -5,13 +5,14 @@ Test: lab/test/storage.test.ts > the storage waits for another program that hold
 Expected: assertion 1, the storage opens
 Got: Error: database is locked
 
+diff --git a/lab/storage.ts b/lab/storage.ts
 --- a/lab/storage.ts
 +++ b/lab/storage.ts
-@@ -14,7 +14,6 @@ export function openStorage(file: string, newId: () => string): Storage {
+@@ -16,7 +16,6 @@ export function openStorage(file: string, newId: () => string): Storage {
    const database = new DatabaseSync(file);
  
    database.exec(`
--    PRAGMA busy_timeout = 5000;
+-    PRAGMA busy_timeout = ${busyMs};
      PRAGMA journal_mode = WAL;
      PRAGMA synchronous = FULL;
      PRAGMA fullfsync = ON;

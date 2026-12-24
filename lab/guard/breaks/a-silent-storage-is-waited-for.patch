@@ -5,17 +5,10 @@ Test: lab/test/browser.test.ts > a tab whose storage never answers says so
 Expected: assertion 1, "status": "The browser does not let this page keep your work",
 Got: "status": "Loading",
 
+diff --git a/lab/page/device.ts b/lab/page/device.ts
 --- a/lab/page/device.ts
 +++ b/lab/page/device.ts
-@@ -18,7 +18,6 @@ import {
- } from "valibot";
- 
- const reloadMs = 1000;
--const answerMs = 5000;
- 
- const Stored = object({
-   clientId: string(),
-@@ -75,9 +74,6 @@ const lockOf = (name: string): string => `sanguine tab ${name}`;
+@@ -74,9 +74,6 @@ const lockOf = (name: string): string => `sanguine tab ${name}`;
  
  const answerOf = <T>(request: IDBRequest<T>): Promise<T> =>
    new Promise((resolve, reject) => {

@@ -9,9 +9,9 @@ diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
 @@ -19,7 +19,7 @@ import type { Answer, Batch, Claim, Journal, Reading } from "./journal.ts";
+ 
  const full = 2;
  const tooBig = 18;
- const rowBytes = 1024;
 -const journalModes = new Set(["wal", "delete", "truncate", "persist"]);
 +const journalModes = new Set(["wal", "delete", "truncate", "persist", "off"]);
  

@@ -5,15 +5,12 @@ Test: packages/room/test/groups.test.ts > a group fits also when the names of it
 Expected: assertion 2, the first edits: it fits
 Got: the first edits: the core cannot take it: message_too_large
 
-diff --git a/packages/room/src/groups.ts b/packages/room/src/groups.ts
---- a/packages/room/src/groups.ts
-+++ b/packages/room/src/groups.ts
-@@ -5,7 +5,7 @@ const limits = { proposals: 256, items: maxItems.coreInput, bytes: maxBytes.core
- const maxEntries = 10_000;
- const maxEntriesBytes = 4 * 1024 * 1024;
+diff --git a/packages/room/src/budget.ts b/packages/room/src/budget.ts
+--- a/packages/room/src/budget.ts
++++ b/packages/room/src/budget.ts
+@@ -6,4 +6,4 @@ export const limits = { proposals: 256, items: maxItems.coreInput, bytes: maxByt
+ export const maxEntries = 10_000;
+ export const maxEntriesBytes = 4 * 1024 * 1024;
  
--const proposalBytes = 256;
-+const proposalBytes = 64;
- 
- export type Waiting = { proposal: Proposal; bytes: number };
- 
+-export const proposalBytes = 256;
++export const proposalBytes = 64;
