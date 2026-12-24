@@ -2,17 +2,25 @@ Break: The room confirms before it stores
 Promise: saved-stays-saved
 Rule: R2
 Test: packages/room/test/room.test.ts > nobody hears anything before the batch is stored
-Expected: assertion 6, (nothing)
+Expected: assertion 4, (nothing)
 Got: entry 1 is A1,A1 saved,entry 1 is A1
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -225,6 +225,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -235,6 +235,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      const { expectedHead, entries } = output.value;
      const head = expectedHead + entries.length;
  
-+    releaseFrom(ask(core, { case: "stored", value: { head } }));
++    releaseFrom(ask(core, { case: "stored", value: { head } }), group);
 +
      const outcome = await store(
        journal,
        {
+@@ -254,7 +256,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+ 
+     switch (outcome.tag) {
+       case "stored":
+-        releaseFrom(ask(core, { case: "stored", value: { head: outcome.head } }), group);
+         state = "serving";
+         break;
+       case "stepped down":

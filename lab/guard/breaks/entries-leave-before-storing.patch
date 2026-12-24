@@ -2,12 +2,12 @@ Break: New entries leave the server before they are stored
 Promise: saved-stays-saved
 Rule: R2
 Test: packages/room/test/room.test.ts > nobody hears anything before the batch is stored
-Expected: assertion 5, (nothing)
+Expected: assertion 4, (nothing)
 Got: entry 1 is A1,entry 1 is A1
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -225,6 +225,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -235,6 +235,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      const { expectedHead, entries } = output.value;
      const head = expectedHead + entries.length;
  

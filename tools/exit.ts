@@ -1,4 +1,4 @@
-export const exit = { ok: 0, failed: 1, couldNotRun: 2 } as const;
+export const exit = { ok: 0, failed: 1, couldNotRun: 2, promiseBroken: 20 } as const;
 
 export class CouldNotRun extends Error {
   override name = CouldNotRun.name;

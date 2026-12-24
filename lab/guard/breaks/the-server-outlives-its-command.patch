@@ -1,0 +1,15 @@
+Break: The lab server goes on after its command is gone
+Promise: the-lab-cleans-up
+Rule: #20
+Test: tools/test/lab.test.ts > the server stops by itself after the lab command was killed
+Expected: assertion 3, it is gone
+Got: it still answers
+
+diff --git a/lab/server.ts b/lab/server.ts
+--- a/lab/server.ts
++++ b/lab/server.ts
+@@ -112,4 +112,3 @@ function stop(): void {
+ 
+ process.once("SIGTERM", stop);
+ 
+-process.stdin.resume().once("end", stop);

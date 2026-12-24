@@ -69,11 +69,15 @@ afterEach(async () => {
 
 test("two checkouts run side by side, and teardown stops only its own", async () => {
   const [first, second] = [await makeCheckout(), await makeCheckout()];
+
+  expect(describeCheckout(first, undefined).port).not.toBe(
+    describeCheckout(second, undefined).port,
+  );
+
   const [firstLab, secondLab] = [start(first, "lab.ts"), start(second, "lab.ts")];
   const firstPort = await untilReady(first, firstLab);
   const secondPort = await untilReady(second, secondLab);
 
-  expect(firstPort).not.toBe(secondPort);
   expect(await (await fetch(labAddress(firstPort))).text()).toContain(
     "<title>Sanguine lab</title>",
   );
@@ -113,10 +117,15 @@ test("the server stops by itself after the lab command was killed", async () => 
   const root = await makeCheckout();
   const lab = start(root, "lab.ts");
   const port = await untilReady(root, lab);
+  const { id } = describeCheckout(root, undefined);
 
   lab.child.kill("SIGKILL");
-  await expect.poll(() => askHealth(port), { timeout: 5000 }).toBeUndefined();
-});
+  await expect
+    .poll(async () => ((await askHealth(port)) === id ? "it still answers" : "it is gone"), {
+      timeout: 5000,
+    })
+    .toBe("it is gone");
+}, 20_000);
 
 test("teardown stops a server that kept running after the lab command was killed", async () => {
   const root = await makeCheckout(`

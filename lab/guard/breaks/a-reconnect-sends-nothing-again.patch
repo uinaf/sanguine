@@ -2,12 +2,12 @@ Break: The client does not send its open edits again
 Promise: every-edit-ends
 Rule: E5, E8
 Test: packages/client/test/client.test.ts > a lost connection sends the same edits again, and names the oldest open one
-Expected: assertion 24, [1]: "edit 2",
+Expected: assertion 6, [1]: "edit 2",
 Got: (nothing)
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -310,7 +310,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -371,7 +371,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      show();
      await sendEdits(
        now,

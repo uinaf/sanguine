@@ -2,12 +2,12 @@ Break: A settled number is lost between two pages
 Promise: no-edit-twice
 Rule: E4, SPEC 8
 Test: packages/core/test/copies.test.ts > a large copy comes in pages, whole and in order
-Expected: assertion 599, []
+Expected: assertion 7, []
 Got: [ 47963, 97962, ]
 
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood
-@@ -104,6 +104,7 @@ priv fn Reading.client(mut r: Reading, base: core.state.State, top: core.state.S
+@@ -107,6 +107,7 @@ priv fn Reading.client(mut r: Reading, base: core.state.State, top: core.state.S
          r.next_number = 0
      } else {
          r.numbers = .Some(move numbers)

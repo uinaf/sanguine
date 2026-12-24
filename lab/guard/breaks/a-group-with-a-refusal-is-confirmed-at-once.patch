@@ -2,7 +2,7 @@ Break: A group with a refusal is confirmed before it is stored
 Promise: saved-stays-saved
 Rule: R2, SPEC 3
 Test: packages/core/test/examples.test.ts > a group with a refusal and a repeat
-Expected: assertion 2, "after": 0, "toStore": [ { "author": { "id": "ann", }, "changes": [ { "kind": { "case": "created", "value": { "fields": [ { "name": "x", "value": { "kind": { "case": "whole", "value": 64, }, }, }, ], … sha256:071b3d999552ccbc
+Expected: assertion 1, "after": 0, "toStore": [ { "author": { "id": "ann", }, "changes": [ { "kind": { "case": "created", "value": { "fields": [ { "name": "x", "value": { "kind": { "case": "whole", "value": 64, }, }, }, ], … sha256:071b3d999552ccbc
 Got: "answers": [ "A1 saved at 1", "B1 saved at 2", "A2 refused objectExists", "A1 saved at 1",
 
 --- a/blood/core/core.blood

@@ -245,6 +245,28 @@ test("kill -9 at any moment loses no edit and saves none twice", async () => {
   expect(ann.shows()).toEqual({ card: { x: count } });
 }, 90_000);
 
+test("a text message closes its connection, and the server goes on", async () => {
+  const lab = await newLab();
+
+  await lab.start();
+
+  const origin = `http://127.0.0.1:${lab.port}`;
+  const socket = new WebSocket(`ws://127.0.0.1:${lab.port}/canvas`, { origin });
+
+  await new Promise((resolve) => {
+    socket.once("open", () => {
+      socket.send("hello");
+    });
+    socket.once("close", resolve);
+  });
+  expect(
+    await fetch(`${origin}/health`).then(
+      () => "it answers",
+      () => "it is gone",
+    ),
+  ).toBe("it answers");
+}, 30_000);
+
 test("another site cannot open the canvas", async () => {
   const lab = await newLab();
 
