@@ -94,9 +94,13 @@ test("each part of a break moves by its own distance", async () => {
 
   expect(await fit(code)).toBe("0 fit, 1 moved, 0 need a person");
 
-  const said = git("apply", "--verbose", patch);
+  expect((await readFile(patch, "utf8")).match(/^@@ .*? @@/gmu)).toEqual([
+    "@@ -2,7 +2,7 @@",
+    "@@ -13,7 +13,7 @@",
+  ]);
 
-  expect(said).not.toContain("offset");
+  git("apply", patch);
+
   expect(await readFile(join(root, "code.ts"), "utf8")).toBe(turn(code));
   expect(await fit(far + body("one"))).toBe("its parts have another order in code.ts now");
 });
