@@ -1,32 +1,34 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 
+import {
+  type CoreInputKind,
+  type CoreOutputKind,
+  decodeCoreOutput,
+  DropReason,
+  encodeCoreInput,
+  Fault,
+  maxBytes,
+  type Proposal,
+  StateCopy,
+  type View,
+} from "../gen/core.ts";
 import {
   type Answer,
   type CanvasObject,
   type Change,
-  type CoreInputKind,
-  type CoreOutputKind,
-  decodeCoreOutput,
   decodeEntry,
-  DropReason,
-  encodeCoreInput,
   encodeEntry,
   type Entry,
-  Fault,
   type Field,
-  maxBytes,
-  type Proposal,
   RefusalReason,
-  StateCopy,
   type StoredChange,
   type Value,
-  type View,
 } from "@sanguine.build/proto/v1";
-import { findUnknown } from "@sanguine.build/schema-tool/strict/v1";
+import { findUnknown } from "@sanguine.build/schema-tool/strict/core";
 import { boolean, is, number, string } from "valibot";
 import { expect } from "vite-plus/test";
 
+import { readBuilt } from "../../../tools/built.ts";
 import { ask, type Core, openCore } from "../src/core.ts";
 import "./whole.ts";
 
@@ -36,10 +38,16 @@ export type Plain = null | boolean | number | string | Uint8Array;
 
 type Fields = Readonly<Record<string, Plain>>;
 
+const chosen = process.env["SANGUINE_CORE"];
+
+if (chosen !== undefined) {
+  process.stderr.write(
+    `SANGUINE_CORE: these tests run on ${chosen}, not on the core of the code\n`,
+  );
+}
+
 const module = await WebAssembly.compile(
-  await readFile(
-    process.env["SANGUINE_CORE"] ?? join(import.meta.dirname, "../../../blood/dist/core.wasm"),
-  ),
+  await (chosen === undefined ? readBuilt("core") : readFile(chosen)),
 );
 
 /**

@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { test } from "vite-plus/test";
-import protobuf from "protobufjs";
 import {
   type Author,
   type Change,
@@ -23,18 +20,10 @@ import {
   type ValueKind,
   type WriteRefusal,
 } from "../../../proto/gen/v1.ts";
-import { readSchema } from "../src/model.ts";
 import { below, seeded } from "./random.ts";
 import { roots } from "./roots.ts";
 import { makeMessage, messageOf, refusalOf } from "./values.ts";
-
-const source = readFileSync(
-  resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"),
-  "utf8",
-);
-
-const schema = readSchema(source);
-const other = protobuf.parse(source, new protobuf.Root()).root;
+import { inOtherLibrary, schema } from "./schema.ts";
 
 const digest = new Uint8Array(32).fill(7);
 const bytes = (...values: ReadonlyArray<number>): Uint8Array => Uint8Array.from(values);
@@ -62,7 +51,7 @@ test("every root has a codec in this test", () => {
 
 for (const [name, { recode }] of roots) {
   test(`${name}: another protobuf library writes the same bytes`, () => {
-    const type = other.lookupType(`sanguine.v1.${name}`);
+    const type = inOtherLibrary(name);
     const random = seeded(23);
 
     for (let round = 0; round < 2000; round += 1) {
@@ -76,7 +65,7 @@ for (const [name, { recode }] of roots) {
   });
 
   test(`${name}: damaged bytes give a value that is stable, or a refusal`, () => {
-    const type = other.lookupType(`sanguine.v1.${name}`);
+    const type = inOtherLibrary(name);
     const random = seeded(24);
     let refused = 0;
 

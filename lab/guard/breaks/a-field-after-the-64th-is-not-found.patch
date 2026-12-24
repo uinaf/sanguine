@@ -1,0 +1,18 @@
+Break: A set does not find a field after the 64th and adds it again
+Promise: same-canvas
+Rule: SPEC 5
+Test: packages/core/test/limits.test.ts > each field of an object with as many fields as it can have is found again
+Expected: assertion 2, 1014
+Got: 0
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -86,7 +86,7 @@ priv fn WrittenField.size(field: WrittenField) -> u64 {
+ /// Where the field is, or where it would have to be.
+ priv fn Object.find(object: Object, name: str) -> (bool, u64) {
+     let low: u64 = 0
+-    let high = object.fields.len()
++    let high: u64 = if object.fields.len() > 64 { 64 } else { object.fields.len() }
+     while low < high {
+         let middle = low + (high - low) / 2
+         match object.fields[middle].name.cmp(name) {

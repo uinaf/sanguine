@@ -1,20 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { test } from "vite-plus/test";
-import { readSchema } from "../src/model.ts";
 import { loadBlood } from "./blood.ts";
 import { spareOf } from "./cost.ts";
 import { heaviestEntry, heavy, load, MEBIBYTE, most, PEAK, PER_ITEM } from "./heavy.ts";
 import { times } from "./shapes.ts";
 import { messageOf } from "./values.ts";
+import { schema, sources } from "./schema.ts";
 
-const source = readFileSync(
-  resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"),
-  "utf8",
-);
-
-const schema = readSchema(source);
 const SLOW = { timeout: 60_000 };
 
 for (const { what, peak, make } of heavy) {
@@ -73,6 +65,6 @@ test("the schema names a peak that the rules cannot pass", () => {
   assert.ok(load < PEAK.load * MEBIBYTE, `${load / MEBIBYTE} MiB`);
 
   for (const peak of [PEAK.coreInput, PEAK.entry, PEAK.load]) {
-    assert.ok(source.includes(`less than ${peak} MiB`), `${peak} MiB`);
+    assert.ok(sources.join().includes(`less than ${peak} MiB`), `${peak} MiB`);
   }
 });

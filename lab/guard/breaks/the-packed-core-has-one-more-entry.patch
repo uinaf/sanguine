@@ -1,0 +1,23 @@
+Break: The published package of the core has an entry that its source does not show
+Promise: the-core-keeps-its-messages
+Rule: #23
+Test: tools/schema/test/packed.test.ts > a user of the packed packages/core gets only what is on this list
+Expected: assertion 1, exports: (nothing)
+Got: "./codec": "./gen/core.ts",
+
+diff --git a/packages/core/package.json b/packages/core/package.json
+--- a/packages/core/package.json
++++ b/packages/core/package.json
+@@ -3,6 +3,12 @@
+   "version": "0.0.0",
+   "private": true,
+   "license": "MIT",
++  "publishConfig": {
++    "exports": {
++      ".": "./src/core.ts",
++      "./codec": "./gen/core.ts"
++    }
++  },
+   "files": [
+     "gen",
+     "src"

@@ -22,7 +22,9 @@ const limitMs = 180_000;
 
 /** Pinned to one commit. Without it, the parser of the lint must come from the network. */
 export const compilerSource = ".cache/blood-lint";
-const bloodLibrary = /\/toolchain\/blood-[^/]+\/std-store\/(?:[^/]+\/)*backing\.pack$/u;
+
+const bloodLibrary =
+  /\/toolchain\/blood-[^/]+\/std-store\/(?:[^/]+\/)*(?:backing|intern|memo)\.pack$/u;
 
 export type Base = {
   folder: string;
@@ -56,25 +58,29 @@ export async function stampOf(folders: Array<string>): Promise<Map<string, strin
 
   for (const folder of folders) {
     for (const path of ["", ...(await readdir(folder, { recursive: true }))]) {
-      const { mode, size, mtimeNs, ctimeNs, ino } = await lstat(join(folder, path), {
-        bigint: true,
-      });
+      const file = join(folder, path);
+      const { mode, size, mtimeNs, ctimeNs, ino } = await lstat(file, { bigint: true });
 
-      const changed = bloodLibrary.test(join(folder, path)) ? mtimeNs : ctimeNs;
+      const changed = bloodLibrary.test(file)
+        ? createHash("sha256")
+            .update(await readFile(file))
+            .digest("hex")
+        : ctimeNs;
 
-      stamp.set(join(folder, path), [mode, size, mtimeNs, changed, ino].join(" "));
+      stamp.set(file, [mode, size, mtimeNs, changed, ino].join(" "));
     }
   }
 
   return stamp;
 }
 
+/** Without the stamps, because they change with the sources even when the built file is the same. */
 export async function fingerprint(folder: string): Promise<string> {
   const files = await readdir(folder, { recursive: true, withFileTypes: true });
   const hash = createHash("sha256");
 
   for (const file of files
-    .filter((each) => each.isFile())
+    .filter((each) => each.isFile() && !each.name.endsWith(".stamp"))
     .map((each) => join(each.parentPath, each.name))
     .toSorted()) {
     hash.update(`${relative(folder, file)}\0`).update(await readFile(file));

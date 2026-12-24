@@ -1,0 +1,170 @@
+syntax = "proto3";
+
+// What the core and the host around it say to each other. This file is internal: both ends always
+// come from the same build, so it is never frozen and can change at any time. Nothing in it is stored
+// or sent over the network. It refers to the protocol, and the protocol never refers to it.
+package sanguine.core;
+
+import "limits.proto";
+import "v1/sanguine.proto";
+
+// An edit with what the host knows about its sender.
+message Proposal {
+  sanguine.v1.Author author = 1 [(sanguine.limits.field) = {required: true}];
+  uint64 oldest_open_edit = 2 [(sanguine.limits.field) = {min: 1}];
+  sanguine.v1.Edit edit = 3 [(sanguine.limits.field) = {required: true}];
+}
+
+message Decide {
+  repeated Proposal proposals = 1 [(sanguine.limits.field) = {max_count: 256}];
+}
+
+message Stored {
+  // The head that the open group reaches.
+  uint64 head = 1 [(sanguine.limits.field) = {min: 1}];
+}
+
+enum DropReason {
+  DROP_REASON_UNSPECIFIED = 0;
+  DROP_REASON_FORGET = 1;
+  DROP_REASON_UNAVAILABLE = 2;
+  DROP_REASON_TOO_LARGE = 3;
+}
+
+message Dropped {
+  // The head that the open group would have reached.
+  uint64 head = 1 [(sanguine.limits.field) = {min: 1}];
+  DropReason reason = 2 [(sanguine.limits.field) = {min: 1}];
+}
+
+// All open edits of one tab, to show and not to settle. Its size limit and the item limit of
+// CoreInput are the limits on unsaved work in one tab: a client refuses a new local edit that would
+// not fit here any more, and says so.
+message ShowOpenEdits {
+  option (sanguine.limits.message) = {max_bytes: 33554432};
+  repeated Proposal proposals = 1 [(sanguine.limits.field) = {max_count: 100000}];
+}
+
+enum StateCopy {
+  STATE_COPY_UNSPECIFIED = 0;
+  STATE_COPY_CONFIRMED = 1;
+  STATE_COPY_DECIDED = 2;
+  STATE_COPY_SHOWN = 3;
+}
+
+// Asks for one page of a copy. Page 0 starts a reading, also while another one goes on. While a page
+// says more, the host asks for the next number of the same copy. Any other page number or copy is
+// the fault READ_INTERRUPTED. Every input other than read ends the reading, also one that gives a
+// fault, and so does a read that gives a fault.
+//
+// All pages of one reading, put together in order, are the copy. Where the core cuts it is free, but
+// a page that says more always goes on: it has an object, a deleted id, a client that was not there
+// yet, or the next settled number of one. An object is never cut. An empty copy has one empty page.
+message Read {
+  StateCopy copy = 1 [(sanguine.limits.field) = {min: 1}];
+  uint32 page = 2;
+}
+
+// The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
+// is refused alone, and the encoded entries.
+//
+// Its items are the proposals and everything that counts for the edits in them, or the entries to
+// load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
+// this.
+//
+// Reading an input takes at most three times its bytes and 1 KiB for each item, so any input
+// takes less than 196 MiB. That does not count what the core reads from the entries of a load.
+//
+// A whole load takes less than 130 MiB, but only if the core frees each entry before it reads the
+// next one. All entries at once can need more than 4 GiB.
+message CoreInput {
+  option (sanguine.limits.message) = {root: true, max_bytes: 33555456, max_depth: 10, max_items: 100000};
+  oneof kind {
+    sanguine.v1.Entries load = 1;
+    Decide decide = 2;
+    Stored stored = 3;
+    Dropped dropped = 4;
+    ShowOpenEdits preview = 5;
+    Read read = 6;
+  }
+}
+
+enum Fault {
+  FAULT_UNSPECIFIED = 0;
+  FAULT_BATCH_OPEN = 1;
+  FAULT_WRONG_POSITION = 2;
+  // An entry that cannot be read, has an unknown kind, does not fit the copy, or makes an object or
+  // an entry larger than its size limit.
+  FAULT_BAD_ENTRY = 3;
+  FAULT_NO_BATCH = 4;
+  // Stored or Dropped names another head than the open group has.
+  FAULT_WRONG_HEAD = 5;
+  // The bytes are not a CoreInput, or something in it is unknown outside of an edit and an entry.
+  FAULT_UNREADABLE = 6;
+  // The page does not follow the last one. See Read.
+  FAULT_READ_INTERRUPTED = 7;
+}
+
+// The core did what the input asked and has nothing to say, also after a Decide without proposals.
+message Done {}
+
+// Entries to store in one commit. The answers wait for Stored.
+message Batch {
+  uint64 expected_head = 1;
+  // Each item is an encoded Entry.
+  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 256, counts_from: "expected_head", encodes: "sanguine.v1.Entry"}];
+}
+
+// Always has at least one answer.
+message Released {
+  repeated sanguine.v1.Answer answers = 1 [(sanguine.limits.field) = {max_count: 256}];
+  // Absent when nothing new was confirmed.
+  sanguine.v1.Entries to_send = 2;
+}
+
+message SettledNumber {
+  uint64 number = 1 [(sanguine.limits.field) = {min: 1}];
+  bytes digest = 2 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
+  oneof outcome {
+    sanguine.v1.Saved saved = 3;
+    sanguine.v1.Refused refused = 4;
+  }
+}
+
+message ClientRecord {
+  string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  uint64 floor = 2 [(sanguine.limits.field) = {min: 1}];
+  repeated SettledNumber settled = 3 [(sanguine.limits.field) = {max_count: 1000000}];
+}
+
+// One page of the confirmed or the decided copy: the objects, then the deleted ids, then the clients,
+// each in the order of model/SPEC.md. Every page has the head. A client whose settled numbers do not
+// fit comes again on the next page, with the same floor and the numbers that follow. An object of the
+// largest size always fits.
+message View {
+  option (sanguine.limits.message) = {max_bytes: 4194304};
+  uint64 head = 1;
+  repeated sanguine.v1.CanvasObject objects = 2 [(sanguine.limits.field) = {max_count: 1000000}];
+  repeated string deleted_ids = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 2000000}];
+  repeated ClientRecord clients = 4 [(sanguine.limits.field) = {max_count: 1000000}];
+  bool more = 5;
+}
+
+// One page of the shown copy. An object of the largest size always fits.
+message Shown {
+  option (sanguine.limits.message) = {max_bytes: 4194304};
+  repeated sanguine.v1.CanvasObject objects = 1 [(sanguine.limits.field) = {max_count: 1000000}];
+  bool more = 2;
+}
+
+message CoreOutput {
+  option (sanguine.limits.message) = {root: true, max_bytes: 301989888, max_depth: 8};
+  oneof kind {
+    Done done = 1;
+    Batch to_store = 2;
+    Released released = 3;
+    View view = 4;
+    Shown shown = 5;
+    Fault fault = 6 [(sanguine.limits.field) = {min: 1}];
+  }
+}

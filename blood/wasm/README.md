@@ -1,6 +1,6 @@
 # The core as WebAssembly
 
-`vp run @sanguine.build/blood#build` writes `blood/dist/core.wasm`. The module imports nothing. What each input does is in [`model/SPEC.md`](../../model/SPEC.md), and the messages are in [the schema](../../proto/v1/sanguine.proto).
+`vp run @sanguine.build/blood#build` writes `blood/dist/core.wasm`. The module imports nothing. What each input does is in [`model/SPEC.md`](../../model/SPEC.md), and the messages are in [the internal schema](../../proto/internal/core.proto).
 
 From TypeScript, use [`@sanguine.build/core`](../../packages/core/src/core.ts). It does everything on this page.
 

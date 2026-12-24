@@ -1,0 +1,21 @@
+import { expect, test } from "vite-plus/test";
+
+import type { Inside } from "../orders.ts";
+import { addUp } from "../server.ts";
+
+const ended: Inside = {
+  ...{ allocations: 10, peakKiB: 500, rows: 3, clockMs: 1000 },
+  load: { cpuMs: 200, keptKiB: 0, peakKiB: 9000 },
+};
+
+const next: Inside = {
+  ...{ allocations: 5, peakKiB: 400, rows: 1, clockMs: 2000, nextMs: 7 },
+  load: { cpuMs: 50, keptKiB: 3000, peakKiB: 8000 },
+};
+
+test("a server that restarts keeps its sums and the higher of its two peaks", () => {
+  expect(addUp(ended, next)).toEqual({
+    ...{ allocations: 15, peakKiB: 500, rows: 4, clockMs: 2000, nextMs: 7 },
+    load: { cpuMs: 250, keptKiB: 3000, peakKiB: 9000 },
+  });
+});

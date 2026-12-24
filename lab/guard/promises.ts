@@ -12,7 +12,7 @@ export type Promised = {
 
 const shipped = [
   /^blood\/(?!schema-check\/)(?:.+\/)?(?!(?:package|workspace)\.blood$)[^/]+\.blood$/u,
-  /^packages\/[^/]+\/src\//u,
+  /^packages\/[^/]+\/(?:gen|src)\//u,
   /^proto\/(?:gen|ts)\//u,
 ];
 
@@ -50,6 +50,7 @@ export const promises: Array<Promised> = [
       "a-reused-number-raises-the-floor",
       "a-second-group-loses-the-floor",
       "a-stored-batch-is-not-known-again",
+      "a-view-stops-after-1000-clients",
       "an-edit-for-another-client-is-taken",
       "an-older-connection-goes-on",
       "an-unknown-client-id-is-believed",
@@ -58,6 +59,7 @@ export const promises: Array<Promised> = [
       "load-accepts-a-settled-number",
       "no-head-check",
       "only-one-number-is-forgotten",
+      "the-client-after-a-long-one-loses-its-numbers",
       "the-floor-rises-above-the-edit",
     ],
     planned: [
@@ -140,6 +142,8 @@ export const promises: Array<Promised> = [
     breaks: [
       "a-field-twice-is-allowed",
       "a-later-field-loses-its-name",
+      "a-new-name-counts-characters",
+      "an-added-name-counts-characters",
       "an-entry-at-the-limit-is-refused",
       "an-object-at-the-limit-is-refused",
       "an-unknown-kind-is-not-refused",
@@ -214,10 +218,14 @@ export const promises: Array<Promised> = [
     promise: "Everyone sees the same canvas",
     alsoIn: ["lab/page/page.ts"],
     breaks: [
+      "a-field-after-the-64th-is-not-found",
       "a-move-swaps-its-numbers",
       "a-new-entry-has-an-unknown-field",
+      "a-page-has-too-many-clients",
+      "a-page-has-too-many-deleted-ids",
       "a-page-is-too-large",
       "a-page-without-a-core-says-nothing",
+      "a-preview-stops-after-1000-edits",
       "a-reading-changes-its-copy",
       "a-refusal-overtakes-an-entry",
       "a-saved-edit-leaves-before-its-entry",
@@ -228,10 +236,12 @@ export const promises: Array<Promised> = [
       "a-tab-is-live-before-its-picture",
       "a-tab-that-loads-again-is-empty",
       "a-tab-without-a-core-gives-up",
+      "a-view-stops-after-1000-objects",
       "an-own-saved-card-disappears",
       "deleted-objects-are-listed",
       "entries-reach-only-the-writer",
       "fields-are-not-sorted",
+      "the-largest-bytes-lose-their-last-one",
       "the-same-value-keeps-the-old-writer",
     ],
     planned: [{ name: "a-client-skips-an-entry", what: "Skip one entry", rule: "E9", issue: 25 }],
@@ -374,6 +384,22 @@ export const promises: Array<Promised> = [
     ],
   },
   {
+    id: "the-core-keeps-its-messages",
+    promise: "No release and no other package gets the messages between the core and its host",
+    alsoIn: [
+      "packages/client/tsconfig.json",
+      "packages/core/package.json",
+      "tools/schema/src/protocol.ts",
+    ],
+    breaks: [
+      "a-path-alias-reaches-the-codec",
+      "the-core-gives-out-its-codecs",
+      "the-limits-import-anything",
+      "the-packed-core-has-one-more-entry",
+    ],
+    planned: [],
+  },
+  {
     id: "messages-are-checked",
     promise: "A damaged or oversized message is refused",
     alsoIn: ["lab/server.ts"],
@@ -392,7 +418,7 @@ export const promises: Array<Promised> = [
   },
   {
     id: "a-frozen-protocol-stays",
-    promise: "A protocol that is frozen never changes",
+    promise: "A frozen protocol changes only in comments and white space",
     alsoIn: ["tools/schema/src/frozen.ts"],
     breaks: ["a-frozen-protocol-changes"],
     planned: [],
@@ -421,6 +447,7 @@ export const promises: Array<Promised> = [
       "a-tab-comes-back-too-early",
       "a-view-misses-an-object",
       "an-idle-room-writes",
+      "no-disk-sync-after-a-commit",
       "one-more-allocation",
       "one-more-disk-sync",
       "one-more-message",
@@ -442,6 +469,17 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "old-builds-are-refused",
+    promise: "A test never loads a Blood file from another compiler or from older sources",
+    alsoIn: ["tools/build.ts", "tools/built.ts"],
+    breaks: [
+      "a-build-of-another-compiler-is-loaded",
+      "a-build-of-older-sources-is-loaded",
+      "a-build-stamps-what-it-did-not-build",
+    ],
+    planned: [],
+  },
+  {
     id: "licenses-fit",
     promise: "We ship nothing with a license that we cannot ship",
     alsoIn: ["tools/license-policy.ts"],
@@ -450,9 +488,9 @@ export const promises: Array<Promised> = [
   },
   {
     id: "builds-are-new",
-    promise: "A build never holds the code from before an edit",
-    alsoIn: ["tools/pinned.ts"],
-    breaks: ["a-build-is-warm"],
+    promise: "A build holds the code as it is now, and nothing from before an edit",
+    alsoIn: ["tools/blood.ts", "tools/blood-lint/search/compile.ts"],
+    breaks: ["a-build-is-warm", "a-build-uses-the-old-store", "a-search-runs-old-code"],
     planned: [],
   },
   {

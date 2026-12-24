@@ -1,4 +1,4 @@
-import { findUnknown } from "@sanguine.build/schema-tool/strict/v1";
+import { findUnknown } from "@sanguine.build/schema-tool/strict/core";
 
 import { CoreStopped, RuleBroken } from "./failure.ts";
 import { decodeCoreOutput, decodeEntry, encodeCoreInput, StateCopy } from "./messages.ts";

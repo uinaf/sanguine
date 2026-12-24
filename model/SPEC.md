@@ -24,7 +24,7 @@ Change this page first, then the core and the model.
 
 Two values are equal only when they have the same kind and the same content. Nothing, no, 0, empty text and empty bytes are five different values.
 
-[The schema](../proto/v1/sanguine.proto) sets the limits on lengths, counts and number ranges, and says how each message travels. This page repeats none of it. The core gives a correct answer for every message inside these limits and never traps on one.
+[The schema](../proto/v1/sanguine.proto) and [the file of the core messages](../proto/internal/core.proto) set the limits on lengths, counts and number ranges, and say how each message travels. This page repeats none of it. The core gives a correct answer for every message inside these limits and never traps on one.
 
 A missing writer is a missing part of the message, never an empty id.
 

@@ -1,4 +1,4 @@
-Break: The codec in Blood takes the last of two values of one field
+Break: The codec in Blood accepts a duplicate client id
 Promise: messages-are-checked
 Rule: #23
 Test: tools/schema/test/refused.test.ts > Blood reads or refuses an edit with two client ids

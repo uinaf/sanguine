@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
+import { readBuilt } from "../../../tools/built.ts";
 import { newServer, type Server } from "../server.ts";
 import { countSyncs } from "../syncs.ts";
 import { newTabs } from "../tabs.ts";
@@ -23,8 +24,7 @@ afterEach(async () => {
 });
 
 test("a tab that loses the server says so and does not wait for ever", async () => {
-  const core = await readFile(join(import.meta.dirname, "../../../blood/dist/core.wasm"));
-  const tabs = newTabs(server.port, await WebAssembly.compile(core));
+  const tabs = newTabs(server.port, await WebAssembly.compile(await readBuilt("core")));
 
   try {
     await tabs.open();
