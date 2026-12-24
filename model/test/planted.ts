@@ -93,10 +93,13 @@ const expectCaught = (wrong: WrongAnswer): void => {
   expect(ops.length, text).toBeLessThanOrEqual(longest);
 };
 
+/** In seed 93, a resend stood beside the edit that a break stored. */
+const pairSeeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 93];
+
 const takenFor = (wrong: WrongAnswer): ReadonlyArray<string> => {
   const taken = new Set<string>();
 
-  for (let seed = 1; seed <= 10; seed += 1) {
+  for (const seed of pairSeeds) {
     const ops = generate(seed, 60);
     const failure = compare(() => openCore(wrong), ops);
 

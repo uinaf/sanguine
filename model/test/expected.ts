@@ -5,7 +5,7 @@ import { Fault, maxSize, RefusalReason } from "../src/messages.ts";
 import type { Answer, CanvasObject, Proposal, StoredChange } from "../src/messages.ts";
 import type { BadTurn, Op } from "../src/run.ts";
 import { hasUnknownKind, hasUnknownPart } from "../src/unknown.ts";
-import { byBytes, same } from "../src/values.ts";
+import { byBytes, isList, isRecord, same } from "../src/values.ts";
 import type { Part } from "../src/values.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
 import {
@@ -45,6 +45,26 @@ const someEdit =
   (test: (edit: EditMoment) => boolean): Mismatch["when"] =>
   ({ edits }) =>
     edits.some(test);
+
+const hasEntryOf = (part: Part, { proposal: { edit } }: EditMoment): boolean => {
+  const entries = isRecord(part) ? part["entries"] : undefined;
+
+  return (
+    isList(entries) &&
+    entries.some(
+      (entry) =>
+        isRecord(entry) &&
+        entry["clientId"] === edit.clientId &&
+        entry["editNumber"] === edit.number,
+    )
+  );
+};
+
+/** The edit that the core stored, or did not store, must be the one that the break is about. */
+const someEntry =
+  (side: "expected" | "got", test: (edit: EditMoment) => boolean): Mismatch["when"] =>
+  ({ edits }, failure) =>
+    edits.some((edit) => hasEntryOf(failure[side], edit) && test(edit));
 
 const someStored = (test: (change: StoredChange) => boolean): Mismatch["when"] =>
   someEdit((edit) => storedOf(edit).some(test));
@@ -246,7 +266,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: "output.toStore",
     got: null,
     fixed: atLimits,
-    when: someEdit(({ before, proposal }) =>
+    when: someEntry("expected", ({ before, proposal }) =>
       proposal.edit.changes.some(
         ({ kind }) =>
           kind.case === "delete" &&
@@ -259,14 +279,14 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: "output.toStore",
     got: null,
     fixed: atLimits,
-    when: someEdit((edit) => entrySize(storedOf(edit)) === maxSize.entry),
+    when: someEntry("expected", (edit) => entrySize(storedOf(edit)) === maxSize.entry),
   },
   thousand_changes_refused: {
     op: "decide",
     where: "output.toStore",
     got: null,
     fixed: "as many changes as an edit can have",
-    when: someEdit((edit) => storedOf(edit).length >= 1000),
+    when: someEntry("expected", (edit) => storedOf(edit).length >= 1000),
   },
   size_before_changes: {
     op: "decide",
@@ -282,7 +302,8 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     op: "decide",
     where: "output.toStore",
     expected: null,
-    when: someEdit(
+    when: someEntry(
+      "got",
       (edit) =>
         reasonOf(edit) === objectTooLarge && /\P{ASCII}/u.test(JSON.stringify(changesOf(edit))),
     ),
@@ -292,7 +313,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: "output.toStore",
     expected: null,
     fixed: "an entry of writes 1 above the limit",
-    when: someEdit((edit) => {
+    when: someEntry("got", (edit) => {
       const all = unlimited(edit);
 
       return (
@@ -385,19 +406,13 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     op: "decide",
     where: "output.toStore",
     expected: null,
-    when: someEdit((edit) => isNew(edit) && hasStrangeField(edit.proposal)),
+    when: someEntry("got", (edit) => isNew(edit) && hasStrangeField(edit.proposal)),
   },
   deleted_id_returns: {
     op: "decide",
     where: "output.toStore",
     expected: null,
-    when: someEdit(
-      ({ before, proposal }) =>
-        !hasUnknownPart(proposal.edit) &&
-        proposal.edit.changes.some(
-          ({ kind }) => kind.case === "create" && before.document.deleted.has(kind.value.objectId),
-        ),
-    ),
+    when: someEntry("got", (edit) => reasonOf(edit) === objectDeleted),
   },
   same_value_skipped: {
     op: "decide",
