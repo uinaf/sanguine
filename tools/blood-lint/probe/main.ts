@@ -47,10 +47,12 @@ await runMain(async () => {
   }
 
   const outcomes = await runCases(found, true).catch((cause: unknown) => {
-    throw new CouldNotRun(
-      "cannot build the examples. Install the pinned tools with: pnpm run setup",
-      { cause },
-    );
+    throw Error.isError(cause) && cause.name === CouldNotRun.name
+      ? cause
+      : new CouldNotRun(
+          "cannot build the examples. Install the pinned tools with: pnpm run setup",
+          { cause },
+        );
   });
 
   const lines = found.map(({ id, name, right }) => ({
