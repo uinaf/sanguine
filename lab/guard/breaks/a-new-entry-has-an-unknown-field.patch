@@ -7,17 +7,12 @@ Got: [ { "number": 127, "path": "CoreOutput.toStore.entries[0]", "what": "field"
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -27,12 +27,16 @@ struct Failed { fault: schema.v1.Fault }
- priv fn done() -> schema.v1.CoreOutputKind { .Done(schema.v1.Done {}) }
- 
- priv fn encoded(entry: schema.v1.Entry) -> Vec<u8> {
--    try { schema.v1.Entry.encode(entry)? } catch {
-+    let bytes = try { schema.v1.Entry.encode(entry)? } catch {
-         schema.wire.WriteRefused { .. } => {
-             assert false
-             []
-         }
+@@ -37,7 +37,11 @@ priv fn encoded(entry: schema.v1.Entry, mut space: schema.wire.Space) -> Vec<u8>
+     try { schema.v1.Entry.encode_into(entry, mut space)? } catch {
+         schema.wire.WriteRefused { .. } => assert false
      }
+-    space.to_bytes()
++    let bytes = space.to_bytes()
 +    bytes.push(248)
 +    bytes.push(7)
 +    bytes.push(1)

@@ -1280,9 +1280,16 @@ pub fn CoreOutput.has_unknown_kind(m: CoreOutput) -> bool {
 const CORE_INPUT_BYTES: u64 = 33555456
 
 pub fn CoreInput.encode(message: CoreInput) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(CORE_INPUT_BYTES, "CoreInput")
+    let space = schema.wire.Space.new()
+    message.encode_into(mut space)?
+    space.to_bytes()
+}
+
+/// Leaves the bytes in `space`, which the next message can use again.
+pub fn CoreInput.encode_into(message: CoreInput, mut space: schema.wire.Space) fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.start(mut space, CORE_INPUT_BYTES, "CoreInput")
     write_core_input(message, mut w)?
-    w.finish()
+    (move w).finish(mut space)
 }
 
 pub fn CoreInput.decode(data: [u8]) -> CoreInput fails { schema.wire.ReadRefused } {
@@ -1294,9 +1301,16 @@ pub fn CoreInput.decode(data: [u8]) -> CoreInput fails { schema.wire.ReadRefused
 const CORE_OUTPUT_BYTES: u64 = 301989888
 
 pub fn CoreOutput.encode(message: CoreOutput) -> Vec<u8> fails { schema.wire.WriteRefused } {
-    let w = schema.wire.Writer.new(CORE_OUTPUT_BYTES, "CoreOutput")
+    let space = schema.wire.Space.new()
+    message.encode_into(mut space)?
+    space.to_bytes()
+}
+
+/// Leaves the bytes in `space`, which the next message can use again.
+pub fn CoreOutput.encode_into(message: CoreOutput, mut space: schema.wire.Space) fails { schema.wire.WriteRefused } {
+    let w = schema.wire.Writer.start(mut space, CORE_OUTPUT_BYTES, "CoreOutput")
     write_core_output(message, mut w)?
-    w.finish()
+    (move w).finish(mut space)
 }
 
 pub fn CoreOutput.decode(data: [u8]) -> CoreOutput fails { schema.wire.ReadRefused } {

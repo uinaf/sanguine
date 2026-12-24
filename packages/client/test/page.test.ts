@@ -1,7 +1,7 @@
 import { type Edit, RefusalReason, type ServerMessageKind } from "@sanguine.build/proto/v1";
 import { expect, test, vi } from "vite-plus/test";
 
-import { bytesOf, entry, fieldSet, set } from "../../core/test/words.ts";
+import { bytesOf, created, entry, fieldSet, set } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { lookMs, patience } from "../src/budget.ts";
 import type { Kept } from "../src/client.ts";
@@ -288,4 +288,41 @@ test("the developer hears of a closed tab that cannot be taken over", async () =
   device.isFull = false;
   page.clock.pass(lookMs);
   await sees(() => listOf(page), ["A/1 left"]);
+});
+
+test("a page takes over a closed tab only when nothing writes its record any more", async () => {
+  const store = storeOf({
+    one: recordOf("A", { edits: [{ edit: move("A", 1, 1), state: "sent" }] }),
+  });
+
+  const page = await livePage(store);
+  const closed = await page.line(1);
+  const write = Promise.withResolvers<void>();
+  const isWriting = Promise.withResolvers<void>();
+  let writes = 0;
+
+  greet(closed, "A");
+  await sees(() => wordsOf(closed), ["hello", "edit 1"]);
+  await looks(page);
+  store.before = async (name, step) => {
+    if (name === "one" && step === "load") {
+      await isWriting.promise;
+    } else if (name === "one") {
+      writes += 1;
+
+      if (writes === 2) {
+        isWriting.resolve();
+        await write.promise;
+      }
+    }
+  };
+
+  closed.tell(turnedDown("A", 1));
+  closed.tell(entries(1, bytesOf(entry("S2/s", "ann", [created("second")]))));
+  await sees(() => writes, 2);
+  await looks(page);
+  write.resolve();
+  await sees(() => listOf(page), ["A/1 refused"]);
+  await looks(page);
+  expect(recordsIn(store)).toEqual({ own: "A/1 refused" });
 });

@@ -7,7 +7,7 @@ Got: {}
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -77,7 +77,7 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
+@@ -82,7 +82,7 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
              core.load.BadEntry {} => fail Failed { fault: .BadEntry }
          }
      }

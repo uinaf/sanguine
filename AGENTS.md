@@ -8,7 +8,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 
 | Command             | What it does                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------------- |
-| `pnpm verify`       | Installs what is missing and runs every check. CI runs the same                                 |
+| `pnpm verify`       | Installs what is missing and runs every check. CI runs the same, split over three jobs          |
 | `pnpm run review N` | Checks that pull request N has the review it needs. CI runs it too                              |
 | `pnpm guard`        | Plants every deliberate break and demands that its check catches it. CI runs it beside `verify` |
 | `pnpm lab`          | Builds Blood and starts the lab. It stops with the process that started it                      |

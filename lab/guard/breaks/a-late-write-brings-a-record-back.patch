@@ -1,0 +1,18 @@
+Break: A page takes over a closed tab while that tab still writes its record
+Promise: no-edit-twice
+Rule: E1
+Test: packages/client/test/page.test.ts > a page takes over a closed tab only when nothing writes its record any more
+Expected: assertion 7, (nothing)
+Got: "one": "A/1 refused",
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -70,7 +70,7 @@ export async function openPage(
+     helper.isEnding = true;
+ 
+     try {
+-      await client.close();
++      void client.close();
+ 
+       const { unseen } = (await closed.device.load()) ?? kept;
+ 
