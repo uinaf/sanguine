@@ -2,7 +2,7 @@ Break: The client sends an edit while the device still writes that it is sent
 Promise: every-edit-ends
 Rule: E2
 Test: packages/client/test/client.test.ts > an edit is sent only after the device has written that it is sent
-Expected: assertion 4, [1]: (nothing)
+Expected: assertion 3, [1]: (nothing)
 Got: "edit 1",
 
 --- a/packages/client/src/client.ts
