@@ -1,7 +1,7 @@
 import { expect, test } from "vite-plus/test";
 
 import { lossesOf, mistakeOf, placesOf } from "./fields.ts";
-import { lossTrial, mistakeTrial, sweep } from "./sensitive.ts";
+import { lossTrial, mistakeTrial, sources, sweep } from "./sensitive.ts";
 
 const invisible: ReadonlyArray<readonly [RegExp, string]> = [
   [/^CoreOutput\b.*: unknown, not seen$/u, "a correct core writes nothing unknown"],
@@ -35,7 +35,11 @@ const trials = [...losses, ...mistakes];
 /** Two files share the trials, because files run at the same time. */
 export const testFields = (half: 0 | 1): void => {
   const mine = trials.filter((_, at) => at % 2 === half);
-  const resultOf = sweep(mine);
+  const { takeNext, resultOf } = sweep(mine);
+
+  test.for(sources)("the changes that nothing noticed yet meet: $name", () => {
+    expect(takeNext).not.toThrow();
+  });
 
   test.for(mine)("verify notices $name", ({ name }) => {
     expect(resultOf(name)).toBe("noticed");

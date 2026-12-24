@@ -63,6 +63,11 @@ const someEntry =
   ({ edits }, failure) =>
     edits.some((edit) => hasEntryOf(failure[side], edit) && test(edit));
 
+const deletedIn = (proposals: ReadonlyArray<Proposal>): ReadonlyArray<string> =>
+  proposals.flatMap(({ edit }) =>
+    edit.changes.flatMap(({ kind }) => (kind.case === "delete" ? [kind.value.objectId] : [])),
+  );
+
 const someStored = (test: (change: StoredChange) => boolean): Mismatch["when"] =>
   someEdit((edit) => storedOf(edit).some(test));
 
@@ -265,13 +270,14 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: "output.toStore",
     got: null,
     fixed: atLimits,
-    when: someEntry("expected", ({ before, proposal }) =>
-      proposal.edit.changes.some(
-        ({ kind }) =>
-          kind.case === "delete" &&
-          heldSize(before.document, kind.value.objectId) > maxSize.canvasObject - 1024,
-      ),
-    ),
+    when: (moment, failure) =>
+      someEntry("expected", ({ before, proposal }) =>
+        deletedIn([proposal]).some(
+          (id) =>
+            heldSize(before.document, id) > maxSize.canvasObject - 1024 &&
+            !moment.earlier.some((op) => "proposals" in op && deletedIn(op.proposals).includes(id)),
+        ),
+      )(moment, failure),
   },
   entry_limit_off_by_one: {
     op: "decide",

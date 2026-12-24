@@ -103,15 +103,23 @@ const recordOf = (ops: ReadonlyArray<Op>): Sequence => {
   return { ops, messages: { CoreInput: inputs.all(), CoreOutput: known.all() }, outputs };
 };
 
-const sequences = function* sequences(): Generator<ReadonlyArray<Op>> {
-  yield* Object.values(placeCases);
+interface Source {
+  readonly name: string;
+  readonly makeOps: () => ReadonlyArray<Op>;
+}
 
-  for (const seed of isWide ? range(1, 200) : verifySeeds) {
-    yield generate(seed, 60);
-  }
+const fromCases = (cases: Readonly<Record<string, ReadonlyArray<Op>>>): ReadonlyArray<Source> =>
+  Object.entries(cases).map(([name, ops]) => ({ name, makeOps: () => ops }));
 
-  yield* Object.values(fixedCases);
-};
+/** What `verify` compares, and nothing else. The wide run takes other seeds. Small ones go first. */
+export const sources: ReadonlyArray<Source> = [
+  ...fromCases(placeCases),
+  ...(isWide ? range(1, 200) : verifySeeds).map((seed) => ({
+    name: `seed ${seed}`,
+    makeOps: () => generate(seed, 60),
+  })),
+  ...fromCases(fixedCases).filter(({ name }) => !(name in placeCases)),
+];
 
 type Result = "noticed" | "missed" | "quiet" | "unseen";
 
@@ -120,40 +128,53 @@ export interface Trial {
   readonly run: (sequence: Sequence) => Result;
 }
 
-/**
- * Gives the result of a trial by its name. It takes one sequence after the other for all trials
- * that are still open, because all of them together do not fit into memory.
- */
-export const sweep = (trials: ReadonlyArray<Trial>): ((name: string) => Result | undefined) => {
-  const results = new Map<string, Result>();
-  const left = sequences();
+interface Sweep {
+  readonly takeNext: () => void;
+  readonly resultOf: (name: string) => Result | undefined;
+}
 
-  const isOpen = (name: string): boolean => {
+/**
+ * Takes one source after the other for all trials that are still open, because all of them together
+ * do not fit into memory. A result that is asked for too early takes the sources that it needs.
+ */
+export const sweep = (trials: ReadonlyArray<Trial>): Sweep => {
+  const results = new Map<string, Result>();
+  const left = [...sources];
+
+  const isOpen = ({ name }: Trial): boolean => {
     const result = results.get(name);
 
     return result !== "noticed" && result !== "missed";
   };
 
-  return (name) => {
-    while (isOpen(name)) {
-      const next = left.next();
+  const takeNext = (): void => {
+    const source = left.shift();
+    const open = trials.filter(isOpen);
 
-      if (next.done) {
-        break;
-      }
-
-      const sequence = recordOf(next.value);
-
-      for (const trial of trials.filter((one) => isOpen(one.name))) {
-        const result = trial.run(sequence);
-
-        if (result !== "unseen" || !results.has(trial.name)) {
-          results.set(trial.name, result);
-        }
-      }
+    if (!source || open.length === 0) {
+      return;
     }
 
-    return results.get(name);
+    const sequence = recordOf(source.makeOps());
+
+    for (const trial of open) {
+      const result = trial.run(sequence);
+
+      if (result !== "unseen" || !results.has(trial.name)) {
+        results.set(trial.name, result);
+      }
+    }
+  };
+
+  return {
+    takeNext,
+    resultOf: (name) => {
+      while (left.length > 0 && trials.some((trial) => trial.name === name && isOpen(trial))) {
+        takeNext();
+      }
+
+      return results.get(name);
+    },
   };
 };
 
