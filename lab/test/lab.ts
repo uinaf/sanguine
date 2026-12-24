@@ -10,9 +10,7 @@ import type { Entry } from "@sanguine.build/proto/v1";
 import { array, instance, object, parse, string } from "valibot";
 
 import { readEntries } from "../../packages/core/test/words.ts";
-import { reservePort } from "../port.ts";
-
-const startLimitMs = 15_000;
+import { reservePort } from "../bench/port.ts";
 
 type Step = () => Promise<void> | void;
 
@@ -37,9 +35,9 @@ export type Lab = {
 };
 
 /** The real server in its own process, with its own empty storage. */
-export async function newLab(): Promise<Lab> {
+export async function newLab(startLimitMs = 15_000): Promise<Lab> {
   const storage = await mkdtemp(join(tmpdir(), "sanguine-server-"));
-  const port = await reservePort();
+  const { port, free } = await reservePort();
   const checkout = basename(storage);
   let server: ChildProcess | undefined;
 
@@ -56,6 +54,7 @@ export async function newLab(): Promise<Lab> {
 
   later(async () => {
     await kill();
+    free();
     await rm(storage, { recursive: true, force: true });
   });
 
@@ -72,13 +71,15 @@ export async function newLab(): Promise<Lab> {
         },
       });
 
-      const asked = () => fetch(`http://127.0.0.1:${port}/health`).then((answer) => answer.text());
-      const deadline = Date.now() + startLimitMs;
+      const late = AbortSignal.timeout(startLimitMs);
+
+      const asked = () =>
+        fetch(`http://127.0.0.1:${port}/health`, { signal: late }).then((answer) => answer.text());
 
       server = child;
 
       while ((await asked().catch(() => undefined)) !== checkout) {
-        if (child.exitCode !== null || Date.now() > deadline) {
+        if (child.exitCode !== null || late.aborted) {
           throw new Error(`the lab did not start on port ${port}`);
         }
 
