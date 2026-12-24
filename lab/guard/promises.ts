@@ -72,6 +72,7 @@ export const promises: Array<Promised> = [
       "a-group-that-traps-is-refused-whole",
       "a-kept-edit-is-turned-down",
       "a-large-group-is-refused-whole",
+      "a-late-unpacked-message-counts",
       "a-lost-claim-is-refused",
       "a-new-client-uses-a-number-again",
       "a-number-that-trapped-takes-another-edit",

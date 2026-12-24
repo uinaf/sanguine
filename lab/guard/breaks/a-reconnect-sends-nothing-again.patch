@@ -7,7 +7,7 @@ Got: (nothing)
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -403,7 +403,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -402,7 +402,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      show();
      await sendEdits(
        now,

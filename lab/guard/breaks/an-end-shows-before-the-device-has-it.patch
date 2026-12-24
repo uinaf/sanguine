@@ -7,7 +7,7 @@ Got: "position": 2, "state": "saved",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -678,7 +678,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -676,7 +676,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
          .map(({ edit, how }): Item => ({ key: keyOf(edit), changes: edit.changes, ...how }))
          .filter(({ key }) => !hidden.has(key)),
        ...notKept.filter(({ key }) => keeping.every(({ replaces }) => replaces !== key)),

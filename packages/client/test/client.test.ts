@@ -1,5 +1,11 @@
+import { deflateRawSync } from "node:zlib";
+
 import { CoreTrapped } from "@sanguine.build/core";
-import { RefusalReason, type ServerMessageKind } from "@sanguine.build/proto/v1";
+import {
+  encodeServerMessage,
+  RefusalReason,
+  type ServerMessageKind,
+} from "@sanguine.build/proto/v1";
 import { expect, test, vi } from "vite-plus/test";
 
 import { bytesOf, create, created, entry, fieldSet, newCore, set } from "../../core/test/words.ts";
@@ -21,6 +27,19 @@ import {
   welcome,
   wordsOf,
 } from "./harness.ts";
+
+function compressed(kind: ServerMessageKind): ServerMessageKind {
+  const message = encodeServerMessage({ kind });
+
+  if (!message.ok) {
+    throw new Error(`the test made a wrong message: ${message.refusal.field}`);
+  }
+
+  return {
+    case: "compressed",
+    value: { size: message.bytes.length, deflate: new Uint8Array(deflateRawSync(message.bytes)) },
+  };
+}
 
 test("a new client asks for an id, and changes nothing before it has one", async () => {
   const tab = await newTab();
@@ -501,6 +520,40 @@ test.for([
   expect(unseen(client)).toMatchObject([{ key: "A/1" }, { key: "A/2" }]);
   expect(shows()).toEqual({ ...left, new: {} });
   expect(wordsOf(again)).toEqual(["hello", "edit 3"]);
+});
+
+const second = bytesOf(entry("S2/s", "ann", [created("second")]));
+const third = bytesOf(entry("S3/s", "ann", [created("third")]));
+
+test("a compressed message counts like any other, and the next one waits for it", async () => {
+  const { client, server, shows } = await liveTab();
+
+  server.tell(compressed(entries(1, second)));
+  server.tell(entries(2, third));
+  await client.change([set("card", "x", 64)]);
+  expect(shows()).toEqual({ card: { x: 64 }, second: {}, third: {} });
+  expect(server.state).toBe("open");
+});
+
+test("a message changes nothing when its connection drops while it is unpacked", async () => {
+  const { client, server, shows } = await liveTab();
+
+  server.tell(compressed(entries(1, second)));
+  await Promise.resolve();
+  await Promise.resolve();
+  server.cut();
+  await client.change([set("card", "x", 64)]);
+  expect(shows()).toEqual({ card: { x: 64 } });
+});
+
+test("a compressed message that is broken starts again from the first entry", async () => {
+  const { client, problems, server, shows } = await liveTab();
+
+  server.tell({ case: "compressed", value: { size: 9, deflate: new Uint8Array([255, 255]) } });
+  await client.change([set("card", "x", 64)]);
+  expect(server.state).toBe("closed");
+  expect(problems.join()).toContain("bad_deflate");
+  expect(shows()).toEqual({ card: { x: 64 } });
 });
 
 test("a gap or a message that makes no sense starts again from the first entry", async () => {
