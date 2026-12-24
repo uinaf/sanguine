@@ -1,0 +1,16 @@
+// right: 0
+namespace example
+
+fn push_len(mut v: Vec<u64>) -> u64 {
+    v.push(7)
+    v.len()
+}
+
+fn length(v: Vec<u64>, _added: u64) -> u64 { v.len() }
+
+struct Two { a: Vec<u64>, b: Vec<u64> }
+
+pub fn case() -> u64 {
+    let t = Two { a: [], b: [] }
+    length(t.a, push_len(mut t.b))
+}

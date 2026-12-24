@@ -1,0 +1,18 @@
+// right: 24
+namespace example
+
+struct Cell { n: u64 }
+
+pub fn case() -> u64 {
+    let pair = ([1u64, 2u64], Cell { n: 3 })
+    pair.0[1] = 8
+    let bags = [Cell { n: 5 }]
+    bags[0].n = 7
+    let none: Option<Cell> = .None
+    let sum: u64 = 0
+    sum = pair.0[1]
+    sum += bags[0].n
+    let last: u64 = 0
+    last = (none ?? Cell { n: 9 }).n
+    sum + last
+}
