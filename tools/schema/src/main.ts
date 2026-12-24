@@ -2,7 +2,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { blood } from "./blood.ts";
 import { bloodCheck } from "./blood-check.ts";
+import { effect } from "./effect.ts";
 import { checkFrozen, freeze } from "./frozen.ts";
+import { jsonSchema } from "./json-schema.ts";
 import { checkSigns, readProtocols } from "./protocol.ts";
 import { checkReleases } from "./releases.ts";
 import { strict } from "./strict.ts";
@@ -17,6 +19,8 @@ const outputs = async (): Promise<ReadonlyMap<string, string>> => {
   for (const { version, source, schema } of await readProtocols(root)) {
     files.set(`proto/gen/${version}.ts`, typescript(schema, source));
     files.set(`tools/schema/strict/${version}.ts`, strict(schema, source));
+    files.set(`proto/gen/${version}.schema.json`, jsonSchema(schema, source));
+    files.set(`proto/effect/gen/${version}.ts`, effect(schema, source, version));
     files.set(`blood/schema/${version}.blood`, blood(schema, source, version));
     files.set(`blood/schema-check/${version}.blood`, bloodCheck(schema, source, version));
   }
