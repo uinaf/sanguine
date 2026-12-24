@@ -284,8 +284,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     expected: null,
     when: someEdit(
       (edit) =>
-        reasonOf(edit) === objectTooLarge &&
-        /\P{ASCII}/u.test(JSON.stringify(changesOf(edit))),
+        reasonOf(edit) === objectTooLarge && /\P{ASCII}/u.test(JSON.stringify(changesOf(edit))),
     ),
   },
   names_have_no_size: {
