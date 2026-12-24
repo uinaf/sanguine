@@ -8,13 +8,15 @@ import { type Content, editIn, newsIn, readEntry } from "./messages.ts";
 import type { Sight } from "./schemas.ts";
 import type { Ear } from "./wire.ts";
 
-export type Witness = Ear & { readonly facts: () => Sight["facts"] };
+export type Witness = { readonly listen: () => Ear; readonly facts: () => Sight["facts"] };
 
-type Told = { readonly position: number; readonly entry: Uint8Array | undefined };
+type Told = { readonly position: number; readonly knows: Content | Uint8Array | undefined };
+
+type Stored = ReturnType<typeof readEntry> & { readonly entry: Uint8Array };
 
 const Rows = array(object({ position: number(), entry: instance(Uint8Array) }));
 
-function readFile(file: string): ReadonlyMap<number, Uint8Array> {
+function readFile(file: string): ReadonlyMap<number, Stored> {
   if (!existsSync(file)) {
     return new Map();
   }
@@ -29,91 +31,87 @@ function readFile(file: string): ReadonlyMap<number, Uint8Array> {
       ? database.prepare("SELECT position, entry FROM entry WHERE canvas = 'lab'").all()
       : [];
 
-    return new Map(parse(Rows, rows).map(({ position, entry }) => [position, entry]));
+    return new Map(
+      parse(Rows, rows).map(({ position, entry }) => [position, { ...readEntry(entry), entry }]),
+    );
   } finally {
     database.close();
   }
 }
 
+function wrongWith(edit: string, told: Told, stored: Stored | undefined) {
+  if (stored?.edit !== edit) {
+    return "missing";
+  }
+
+  const { knows } = told;
+  const same = ArrayBuffer.isView(knows) ? stored.entry : stored.content;
+
+  return knows === undefined || isDeepStrictEqual(knows, same) ? undefined : "changed";
+}
+
 /** Knows only what passed the wire and what the file holds. It never asks the product. */
 export function openWitness(file: string): Witness {
-  const sent = new Map<string, Array<Content>>();
-  const saved = new Map<string, Told>();
+  const saved = new Map<string, ReadonlyArray<Told>>();
   const refused = new Set<string>();
   const waiting = new Set<string>();
 
-  function wrongIn(edit: string, told: Told, stored: Uint8Array | undefined) {
-    const found = stored && readEntry(stored);
-
-    if (found?.edit !== edit) {
-      return "missing";
-    }
-
-    const versions = sent.get(edit);
-    const isSent = versions?.some((content) => isDeepStrictEqual(content, found.content)) ?? true;
-    const isHeard = told.entry === undefined || isDeepStrictEqual(told.entry, stored);
-
-    return isSent && isHeard ? undefined : "changed";
-  }
-
   return {
-    left: (message) => {
-      const left = editIn(message);
+    listen: () => {
+      const sent = new Map<string, Content>();
 
-      if (left === undefined) {
-        return;
-      }
+      return {
+        left: (message) => {
+          const left = editIn(message);
 
-      const { edit, content } = left;
-      const versions = sent.get(edit) ?? [];
+          if (left === undefined) {
+            return;
+          }
 
-      if (!versions.some((version) => isDeepStrictEqual(version, content))) {
-        sent.set(edit, [...versions, content]);
-      }
+          sent.set(left.edit, left.content);
 
-      if (!saved.has(edit) && !refused.has(edit)) {
-        waiting.add(edit);
-      }
-    },
-    arrived: (message, client) => {
-      for (const { clientId, edit, end, entry } of newsIn(message)) {
-        if (clientId !== client) {
-          continue;
-        }
+          if (!saved.has(left.edit) && !refused.has(left.edit)) {
+            waiting.add(left.edit);
+          }
+        },
+        arrived: (message, client) => {
+          const news = newsIn(message).filter(({ clientId }) => clientId === client);
 
-        waiting.delete(edit);
+          for (const { edit, end, entry } of news) {
+            waiting.delete(edit);
 
-        if (end === "refused") {
-          refused.add(edit);
-        } else if (end !== "forgotten") {
-          const first = saved.get(edit);
+            if (end === "refused") {
+              refused.add(edit);
+            } else if (end !== "forgotten") {
+              const told = { position: end.position, knows: entry ?? sent.get(edit) };
+              const before = saved.get(edit) ?? [];
 
-          saved.set(edit, {
-            position: first?.position ?? end.position,
-            entry: first?.entry ?? entry,
-          });
-        }
-      }
+              if (!before.some((one) => isDeepStrictEqual(one, told))) {
+                saved.set(edit, [...before, told]);
+              }
+            }
+          }
+        },
+      };
     },
     facts: () => {
-      const entries = readFile(file);
-      const inFile = new Set([...entries.values()].map((entry) => readEntry(entry).edit));
+      const stored = readFile(file);
+      const inFile = new Set([...stored.values()].map(({ edit }) => edit));
 
-      const wrong = [...saved].map(([edit, told]) => ({
-        edit,
-        is: wrongIn(edit, told, entries.get(told.position)),
-      }));
-
-      const named = (is: "missing" | "changed"): Array<string> =>
-        wrong.flatMap((each) => (each.is === is ? [each.edit] : []));
+      const named = (wrong: "missing" | "changed"): Array<string> =>
+        [...saved].flatMap(([edit, all]) =>
+          all.some((told) => wrongWith(edit, told, stored.get(told.position)) === wrong)
+            ? [edit]
+            : [],
+        );
 
       return {
         ...{ confirmed: saved.size, waiting: waiting.size, refused: refused.size },
         waitingInFile: [...waiting].filter((edit) => inFile.has(edit)).length,
-        inFile: entries.size,
+        inFile: stored.size,
         missing: named("missing"),
         changed: named("changed"),
-        unseen: [...saved].filter(([edit, { entry }]) => entry === undefined && !sent.has(edit))
+        unseen: [...saved.values()].filter((all) => all.every(({ knows }) => knows === undefined))
           .length,
       };
     },

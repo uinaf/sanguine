@@ -4,11 +4,13 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import {
+  type AnswerOutcome,
   type Change,
   encodeClientMessage,
   encodeEntry,
   encodeServerMessage,
   type Entry,
+  RefusalReason,
   type Value,
 } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished, test } from "vite-plus/test";
@@ -61,23 +63,37 @@ const edit = bytesOf(
   }),
 );
 
-const answer = bytesOf(
-  encodeServerMessage({
+const secondTry = bytesOf(
+  encodeClientMessage({
+    oldestOpenEdit: 1,
     kind: {
-      case: "answer",
-      value: { clientId, editNumber: 1, outcome: { case: "saved", value: { position: 1 } } },
+      case: "edit",
+      value: { clientId, number: 1, digest: new Uint8Array(32).fill(2), changes: [setX(9)] },
     },
   }),
 );
 
-const entries = bytesOf(
-  encodeServerMessage({ kind: { case: "entries", value: { after: 0, entries: [entryOf(5, 3)] } } }),
-);
+const answerWith = (outcome: AnswerOutcome): Uint8Array =>
+  bytesOf(
+    encodeServerMessage({
+      kind: { case: "answer", value: { clientId, editNumber: 1, outcome } },
+    }),
+  );
 
-function factsOf(
-  { left = [], arrived }: { left?: Array<Uint8Array>; arrived: Array<Uint8Array> },
-  rows: ReadonlyArray<Uint8Array>,
-) {
+const savedAt = (position: number): Uint8Array =>
+  answerWith({ case: "saved", value: { position } });
+
+const entriesOf = (entry: Uint8Array): Uint8Array =>
+  bytesOf(
+    encodeServerMessage({ kind: { case: "entries", value: { after: 0, entries: [entry] } } }),
+  );
+
+const answer = savedAt(1);
+const refusal = answerWith({ case: "refused", value: { reason: RefusalReason.numberReused } });
+
+type Step = readonly [does: "left" | "arrived", message: Uint8Array, connection?: number];
+
+function factsOf(steps: ReadonlyArray<Step>, rows: ReadonlyArray<Uint8Array>) {
   const folder = mkdtempSync(join(tmpdir(), "sanguine-facts-"));
 
   onTestFinished(() => {
@@ -96,12 +112,10 @@ function factsOf(
 
   database.close();
 
-  for (const message of left) {
-    witness.left(message);
-  }
+  const ears = [witness.listen(), witness.listen()];
 
-  for (const message of arrived) {
-    witness.arrived(message, clientId);
+  for (const [does, message, connection = 0] of steps) {
+    ears[connection]?.[does](message, clientId);
   }
 
   const { missing, changed, unseen } = witness.facts();
@@ -122,35 +136,75 @@ test.for([
   ["another digest", [otherDigest], { changed: ["ann/1"] }],
   ["other changes under the same digest", [entryOf(6, 3)], { changed: ["ann/1"] }],
 ] as const)("an edit that the panel saw leave, and the file has %s", ([, rows, wrong]) => {
-  expect(factsOf({ left: [edit], arrived: [answer] }, rows)).toEqual({ ...calm, ...wrong });
+  const steps: ReadonlyArray<Step> = [
+    ["left", edit],
+    ["arrived", answer],
+  ];
+
+  expect(factsOf(steps, rows)).toEqual({ ...calm, ...wrong });
 });
 
 test("an entry that a browser got must stay as it was, also what the server added", () => {
-  const seen = { arrived: [answer, entries] };
+  const steps: ReadonlyArray<Step> = [["arrived", entriesOf(good)]];
 
-  expect(factsOf(seen, [good])).toEqual(calm);
-  expect(factsOf(seen, [entryOf(5, 4)])).toEqual({ ...calm, changed: ["ann/1"] });
+  expect(factsOf(steps, [good])).toEqual(calm);
+  expect(factsOf(steps, [entryOf(5, 4)])).toEqual({ ...calm, changed: ["ann/1"] });
 });
 
-test("an edit that the panel did not see leave is compared only by its number", () => {
-  const seen = { arrived: [answer] };
+test("without the edit and the entry, only the client, number and position are compared", () => {
+  const steps: ReadonlyArray<Step> = [["arrived", answer]];
 
-  expect(factsOf(seen, [entryOf(6, 3)])).toEqual({ ...calm, unseen: 1 });
-  expect(factsOf(seen, [])).toEqual({ ...calm, missing: ["ann/1"], unseen: 1 });
+  expect(factsOf(steps, [entryOf(6, 3)])).toEqual({ ...calm, unseen: 1 });
+  expect(factsOf(steps, [])).toEqual({ ...calm, missing: ["ann/1"], unseen: 1 });
+  expect(factsOf([...steps, ["arrived", entriesOf(good)]], [good])).toEqual(calm);
 });
 
-test("a second answer with another position does not hide the first one", () => {
-  const later = bytesOf(
-    encodeServerMessage({
-      kind: {
-        case: "answer",
-        value: { clientId, editNumber: 1, outcome: { case: "saved", value: { position: 2 } } },
-      },
-    }),
-  );
+test.for<[string, Uint8Array, object]>([
+  ["another position", savedAt(2), { missing: ["ann/1"] }],
+  ["other content", entriesOf(entryOf(6, 3)), { changed: ["ann/1"] }],
+])("two confirmations cannot both hold when one names %s", ([, other, wrong]) => {
+  const rows = [good, otherClient];
 
-  expect(factsOf({ left: [edit], arrived: [answer, later] }, [otherClient, good])).toEqual({
-    ...calm,
-    missing: ["ann/1"],
-  });
+  for (const both of [
+    [answer, other],
+    [other, answer],
+    [entriesOf(good), other],
+    [other, entriesOf(good)],
+  ]) {
+    const steps = both.map((message): Step => ["arrived", message]);
+
+    expect(factsOf([["left", edit], ...steps], rows)).toEqual({ ...calm, ...wrong });
+  }
+});
+
+test.for<[string, ReadonlyArray<Step>]>([
+  [
+    "the panel saw only the entry",
+    [
+      ["arrived", entriesOf(good)],
+      ["left", secondTry, 1],
+      ["arrived", refusal, 1],
+    ],
+  ],
+  [
+    "the panel saw the edit",
+    [
+      ["left", edit],
+      ["arrived", answer],
+      ["left", secondTry, 1],
+      ["arrived", refusal, 1],
+    ],
+  ],
+  [
+    "the first answer is late",
+    [
+      ["left", edit],
+      ["left", secondTry, 1],
+      ["arrived", answer],
+      ["arrived", refusal, 1],
+    ],
+  ],
+])("a device that was set back tries the number again, and %s", ([, steps]) => {
+  expect(factsOf(steps, [good])).toEqual(calm);
+  expect(factsOf(steps, [otherDigest])).toEqual({ ...calm, changed: ["ann/1"] });
 });

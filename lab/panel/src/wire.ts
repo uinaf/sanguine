@@ -13,6 +13,7 @@ export type Weather = Sight["weather"];
 
 type Kind = keyof Weather["losses"];
 
+/** Hears one connection. */
 export type Ear = {
   /** A message left a browser. It may still get lost. */
   readonly left: (message: Uint8Array) => void;
@@ -38,7 +39,7 @@ const calm: Weather = {
 };
 
 /** Stands between the browser and the lab server, and passes whole messages on. */
-export function openWire(serverPort: number, ear: Ear): Wire {
+export function openWire(serverPort: number, listen: () => Ear): Wire {
   const lines = new Set<() => void>();
   const door = new WebSocketServer({ noServer: true, maxPayload: maxBytes.clientMessage });
   let weather = calm;
@@ -124,6 +125,7 @@ export function openWire(serverPort: number, ear: Ear): Wire {
   }
 
   function join(browser: WebSocket, server: WebSocket): void {
+    const ear = listen();
     let client: string | undefined;
 
     pass(browser, server, (message) => {

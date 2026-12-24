@@ -34,7 +34,7 @@ export async function openPanel(options: PanelOptions): Promise<Panel> {
   const files = await bundlePanel();
   const server = await openLabServer(checkout, storage);
   const witness = openWitness(server.file);
-  const lab: Lab = { server, wire: openWire(server.port, witness) };
+  const lab: Lab = { server, wire: openWire(server.port, witness.listen) };
   const hosts = new Set([`${host}:${port}`, `localhost:${port}`]);
   let film: { id: string; film: Film } | undefined;
   let films = 0;

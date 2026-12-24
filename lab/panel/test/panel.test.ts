@@ -224,15 +224,19 @@ test("the replay moves only while it plays", { timeout: limitMs }, () =>
     await page.clock.pauseAt(Date.now() + 60_000);
     await stays();
 
-    for (const [name, stop] of [
-      ["Pause", () => press("Pause")],
-      ["Back", () => press("Back")],
-      ["Next", () => press("Next")],
-      ["Moment", () => page.getByLabel("Moment").press("ArrowRight")],
+    for (const [name, step, stop] of [
+      ["Pause", 0, () => press("Pause")],
+      ["Back", -1, () => press("Back")],
+      ["Next", 1, () => press("Next")],
+      ["Moment", 1, () => page.getByLabel("Moment").press("ArrowRight")],
     ] as const) {
       await press("Play");
       await goesOn();
+
+      const before = await momentNow();
+
       await stop();
+      expect(await momentNow(), `the moment after ${name}`).toBe(before + step);
       expect(await page.locator("#play").textContent(), `after ${name}`).toBe("Play");
       await stays();
     }
