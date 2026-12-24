@@ -2,12 +2,12 @@ Break: A person sees how an edit ended before the device has it
 Promise: every-edit-ends
 Rule: E4, E5
 Test: packages/client/test/client.test.ts > nobody hears how an edit ended before the device has it
-Expected: assertion 2, "state": "sent",
+Expected: assertion 1, "state": "sent",
 Got: "position": 2, "state": "saved",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -678,7 +678,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -711,7 +711,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
          .map(({ edit, how }): Item => ({ key: keyOf(edit), changes: edit.changes, ...how }))
          .filter(({ key }) => !hidden.has(key)),
        ...notKept.filter(({ key }) => keeping.every(({ replaces }) => replaces !== key)),
