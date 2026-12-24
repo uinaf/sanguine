@@ -3,16 +3,20 @@
 A small, slow core in TypeScript, written from [SPEC.md](./SPEC.md). It never ships. `compare` sends the same inputs to it and to another core, and compares every output and all three copies after every input.
 
 ```sh
-node model/src/main.ts --core <file> --seed 1 --sequences 300
+pnpm run prelab                                                # builds the Blood core
+node model/src/main.ts --core model/src/blood.ts               # 300 sequences and every fixed case
+node model/src/main.ts --core model/src/blood.ts --seed 5000001 --sequences 3000
 ```
 
-`<file>` is a module that exports `openCore(): Core`, where `Core` has one function, `step(input: Uint8Array): Uint8Array`. The run exits with 1 for a difference and also for a case that never occurred, because it proves nothing about that case. It prints the first failing seed, the shortest sequence that still gives the same wrong value, and a command that replays it. If a shorter one gives another wrong value at the same place, it prints that one too, because it can be another mistake.
+`pnpm verify` runs the first 100 sequences and every fixed case against [the Blood core](./src/blood.ts). Run a long one with new seeds after each change of the core.
+
+`--core` takes a module that exports `openCore(): Core`, where `Core` has one function, `step(input: Uint8Array): Uint8Array`. The run exits with 1 for a difference and also for a case that never occurred, because it proves nothing about that case. It prints the first failing seed, the shortest sequence that still gives the same wrong value, and a command that replays it. If a shorter one gives another wrong value at the same place, it prints that one too, because it can be another mistake.
 
 The last lines say how many sequences and fixed cases passed. Name the commit of this folder and the commit of the core when you report a run.
 
 A core that never ends an input also never ends the run. Give the run a time limit from outside.
 
-**The Blood core is not wired in yet.** `verify` only compares the model with the fixture in [`test/fixture-core.ts`](./test/fixture-core.ts). The run against Blood joins `verify` when that core is on `main`.
+The tests of this folder use another core, the fixture in [`test/fixture-core.ts`](./test/fixture-core.ts). It can give wrong answers on purpose, and each one must be caught.
 
 ## When it finds a difference
 

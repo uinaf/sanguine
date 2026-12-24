@@ -1,0 +1,29 @@
+Break: The break also changes a tool that we do not ship
+Promise: the-sample-works
+Rule: #29
+Test: lab/guard/test/sample.test.ts > the sample multiplies two numbers in TypeScript
+Expected: assertion 1, 6
+Got: 5
+Expect: could not run
+
+diff --git a/lab/guard/sample/sample.ts b/lab/guard/sample/sample.ts
+--- a/lab/guard/sample/sample.ts
++++ b/lab/guard/sample/sample.ts
+@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
+ export function multiply(left: number, right: number): number {
+   const first = left;
+ 
+-  return first * right;
++  return first + right;
+ }
+ 
+ export function multiplyAgain(left: number, right: number): number {
+diff --git a/tools/exit.ts b/tools/exit.ts
+--- a/tools/exit.ts
++++ b/tools/exit.ts
+@@ -1,4 +1,4 @@
+-export const exit = { ok: 0, failed: 1, couldNotRun: 2, promiseBroken: 20 } as const;
++export const exit = { ok: 0x0, failed: 1, couldNotRun: 2, promiseBroken: 20 } as const;
+ 
+ export class CouldNotRun extends Error {
+   override name = CouldNotRun.name;

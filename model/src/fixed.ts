@@ -152,7 +152,6 @@ const aboveFloor = (number: number, changes: ReadonlyArray<Change>): Proposal =>
     digest: new Uint8Array(32).with(30, number >> 8).with(31, number & 255),
   });
 
-/** 15 full objects leave little room on a page, so the numbers of their client need another one. */
 const numbersAboveFloor = (): ReadonlyArray<Op> => {
   const objects = numbers(2, saved).map((number) =>
     aboveFloor(number, [wholeObject(`full${number}`, canvasObject)]),

@@ -6,14 +6,14 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "compare": "node src/main.ts --core src/blood.ts",
-    "verify": "node src/main.ts --core src/blood.ts --sequences 100"
+    "compare": "node src/main.ts --core src/blood.ts"
   },
   "dependencies": {
     "@sanguine.build/proto": "workspace:*",
     "valibot": "catalog:"
   },
   "devDependencies": {
-    "@sanguine.build/schema-tool": "workspace:*"
+    "@sanguine.build/schema-tool": "workspace:*",
+    "vite-plus": "catalog:"
   }
 }
