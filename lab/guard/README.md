@@ -86,7 +86,7 @@ For the core, `Script: model/src/guard.ts PROMISE SEED` compares it with [the mo
 
 Each copy has its own home and temporary folder, and no variable that begins with `SANGUINE_`. Only the installed packages, the compilers and the browser are shared. The guard takes away the right to write to its copy of the first two, and stops with 2 if any shared file changed.
 
-Root can write anywhere, so as root the guard runs one job and refuses more. On a machine where you are root, run it as a normal user:
+Root can write anywhere, so as root the guard runs one job and refuses more. On a machine where you are root, run it as a normal user, in a clone that this user can reach. `/root` is closed to it, `/srv` is not:
 
 ```sh
 useradd --create-home guard && chown -R guard . && su guard -c "pnpm install --force && pnpm guard"
