@@ -34,20 +34,24 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 
 `pnpm verify` runs all of them except the guard, which CI runs beside it. While you work, run the one that fits.
 
-| You change                                     | Proven by                                                                         | Run                                             |
-| ---------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------- |
-| Messages: `proto/`, `tools/schema/`            | Random, damaged and oversized messages through the codec                          | `pnpm exec vp test tools/schema`                |
-| The lab, setup, doctor, licenses: `tools/`     | The real commands in temporary checkouts                                          | `pnpm exec vp test tools/test`                  |
-| Reviews and signatures: `tools/review.ts`      | A real Git repository and a stand-in for GitHub                                   | `pnpm exec vp test tools/test/review`           |
-| A check, or code that a deliberate break names | [The guard](lab/guard/README.md) plants each break                                | `pnpm guard`                                    |
-| The core: `blood/`                             | Examples from [its page](model/SPEC.md), and [a model](model/README.md) beside it | `pnpm exec vp run @sanguine.build/model#verify` |
-| What a person sees                             | A real browser and SQLite                                                         | Not built: #21                                  |
-| Reconnects, kills, late answers                | Generated runs from one seed                                                      | Not built: #25                                  |
-| Rules about two events at once                 | A model of the states                                                             | Not built: #35                                  |
-| Work: messages, syncs, rows, allocations       | [Counts](lab/bench/README.md) of five workloads                                   | `pnpm exec vp run @sanguine.build/bench#verify` |
-| Speed and memory                               | Two builds that take turns                                                        | `node lab/bench/time/main.ts main`              |
+| You change                                       | Proven by                                                                         | Run                                                                                     |
+| ------------------------------------------------ | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Messages: `proto/`, `tools/schema/`              | Random, damaged and oversized messages through the codec                          | `pnpm exec vp test tools/schema`                                                        |
+| The lab, setup, doctor, licenses: `tools/`       | The real commands in temporary checkouts                                          | `pnpm exec vp test tools/test`                                                          |
+| Reviews and signatures: `tools/review.ts`        | A real Git repository and a stand-in for GitHub                                   | `pnpm exec vp test tools/test/review.test.ts`                                           |
+| A check, or code that a deliberate break names   | [The guard](lab/guard/README.md) plants each break                                | `pnpm guard`                                                                            |
+| The rules of the Blood lint: `tools/blood-lint/` | Small Blood files with each forbidden form                                        | `pnpm exec vp test tools/blood-lint`                                                    |
+| The core: `blood/`                               | Examples from [its page](model/SPEC.md), and [a model](model/README.md) beside it | `pnpm exec vp test packages/core`, then `pnpm exec vp run @sanguine.build/model#verify` |
+| The room: `packages/room/`                       | The shipped room with the real core, a SQLite file and a clock of the test        | `pnpm exec vp test packages/room`                                                       |
+| The client: `packages/client/`                   | The shipped client with the real core and a clock of the test                     | `pnpm exec vp test packages/client`                                                     |
+| A journal: `packages/journal/`                   | One suite that every journal must pass, on real SQLite files                      | `pnpm exec vp test packages/journal`                                                    |
+| What a person sees                               | A real browser, a real server and SQLite                                          | `pnpm exec vp test lab/test`                                                            |
+| Reconnects, kills, late answers                  | [Generated stories](lab/sim/README.md), each from one seed                        | `node lab/sim/main.ts`                                                                  |
+| Rules about two events at once                   | A model of the states                                                             | Not built: #35                                                                          |
+| Work: messages, syncs, rows, allocations         | [Counts](lab/bench/README.md) of five workloads                                   | `pnpm exec vp run @sanguine.build/bench#verify`                                         |
+| Speed and memory                                 | Two builds that take turns                                                        | `node lab/bench/time/main.ts main`                                                      |
 
-`pnpm guard --list` shows every promise, the deliberate break for it, and what is not built. Add a row or a break with the check that you add.
+`pnpm guard --list` shows every promise, the deliberate break for it, and what is not built. Add a break with the check that you add. A test refuses a break when no command here names the file of its check, or a folder or package around it. It does not see that a wider row hides a missing one, or that a package has no `verify`.
 
 ### Which change needs a timed run
 
@@ -62,9 +66,9 @@ Docs, tests, the page and the rest of `tools/` need none. Compare with today's `
 
 ### What the lab covers
 
-| Exercised                                                                                                                                       | Replaced                                     | Not tested                                                                              |
-| ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------- |
-| The pinned Blood compiler and its WebAssembly file. Processes, ports and files of two checkouts. The TypeScript codec. The core, beside a model | Downloads in the setup tests: a local server | A browser page, SQLite, a cut network, power loss, Linux on ARM, a fresh clone on a Mac |
+| Exercised                                                                                                                                                                                                                                                       | Replaced                                                                                                         | Not tested                                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| The pinned Blood compiler and its WebAssembly file. Processes, ports and files of two checkouts. The TypeScript codec. The core, beside a model. Real tabs of one browser, a real server, `kill -9` and SQLite. The shipped loops on bad days, in the simulator | Downloads in the setup tests: a local server. In the simulator: the clock, the network, the disk and each device | Another browser, a cut network between real computers, power loss, Linux on ARM, a fresh clone on a Mac |
 
 ## Deliver
 
