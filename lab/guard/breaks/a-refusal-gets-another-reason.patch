@@ -8,7 +8,7 @@ Got: an answer that nobody gave: the page says that edit 1 of Ann is refused (un
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -489,7 +489,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -488,7 +488,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      if (outcome.case === "saved") {
        edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
      } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {

@@ -1,15 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+
+import { openModule } from "../src/module.ts";
 
 const root = join(import.meta.dirname, "../../..");
 
 export const plants = join(import.meta.dirname, "plants");
 export const breaks = join(root, "lab/guard/breaks");
 
-export const module = await WebAssembly.compile(
-  await readFile(process.env["SANGUINE_CORE"] ?? join(root, "blood/dist/core.wasm")),
-);
+export const module = await openModule();
 
 /** The command of the simulator, as a person runs it. */
 export function sim(...args: ReadonlyArray<string>): { code: number | null; output: string } {

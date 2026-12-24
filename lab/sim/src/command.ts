@@ -1,10 +1,10 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { tryBreaks } from "./breaks.ts";
 import { findGaps } from "./cases.ts";
 import { known, knownKinds } from "./fixed.ts";
+import { openModule } from "./module.ts";
 import { type Found, play } from "./play.ts";
 import { shrink } from "./shrink.ts";
 import { fromToken, type Story, tell, toToken } from "./story.ts";
@@ -31,7 +31,8 @@ export type Values = {
   readonly known: boolean;
   readonly breaks: boolean;
   readonly part: string;
-  readonly core: string;
+  readonly core?: string | undefined;
+  readonly planted?: string | undefined;
   readonly again: string;
 };
 
@@ -47,16 +48,6 @@ function wholeNumber(
   }
 
   return number;
-}
-
-async function openModule(core: string): Promise<WebAssembly.Module> {
-  const bytes = await readFile(core).catch((cause: unknown) => {
-    throw new CouldNotRun(`there is no core at ${core}. Run: pnpm verify`, { cause });
-  });
-
-  return WebAssembly.compile(bytes).catch((cause: unknown) => {
-    throw new CouldNotRun(`${core} is not a core`, { cause });
-  });
 }
 
 async function report(
@@ -255,7 +246,7 @@ export async function runCommand(values: Values, onStart: (story: Story) => void
   }
 
   const options = {
-    module: await openModule(values.core),
+    module: await openModule({ given: values.core, planted: values.planted }),
     real: values.real,
     lenient: values.lenient,
     onStart,

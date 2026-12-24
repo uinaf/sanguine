@@ -38,6 +38,12 @@ test.each([
     says: "could not run: there is no core at nowhere.wasm",
   },
   {
+    name: "another core is named",
+    code: 0,
+    args: ["--core", "blood/dist/core.wasm", "--stories", "1", "--partial"],
+    says: "--core: the stories run on blood/dist/core.wasm, not on the core of the code",
+  },
+  {
     name: "a file is not a core",
     code: 2,
     args: ["--core", "package.json"],

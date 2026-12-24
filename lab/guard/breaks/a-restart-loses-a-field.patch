@@ -8,7 +8,7 @@ Got: shows a wrong canvas: Ann sees that place of card 1 is missing. No entry fr
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -190,6 +190,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -189,6 +189,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
    let notKept: ReadonlyArray<Item> = [];
    let failedCores = 0;
@@ -16,7 +16,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
    let lastKey = 0;
    let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
    let objects: ReadonlyArray<CanvasObject> = [];
-@@ -317,7 +318,11 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -316,7 +317,11 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
          preview(shown.core, recorded.edits);
        }
  
@@ -29,7 +29,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
      } catch (error) {
        showStates();
  
-@@ -589,6 +594,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -588,6 +593,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    function startOver(cause: unknown): void {
      const last = connection;
  

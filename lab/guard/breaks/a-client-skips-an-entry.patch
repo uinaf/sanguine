@@ -8,7 +8,7 @@ Got: canvases differ: Bo sees: card card 5 { mark: edit 6 by Cem, place: edit 6 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -443,7 +443,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -442,7 +442,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      const copy = next ?? shown;
  
      if (after !== copy.position) {

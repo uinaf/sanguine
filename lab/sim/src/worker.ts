@@ -24,7 +24,7 @@ async function work(): Promise<number> {
     const { runCommand } = await import("./command.ts");
 
     return await runCommand(
-      { ...values, core: values.core ?? planted.core, again: commandFor(values) },
+      { ...values, planted: planted.core, again: commandFor(values) },
       (story) => {
         parentPort?.postMessage({ story });
       },
