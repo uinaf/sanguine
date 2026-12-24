@@ -102,6 +102,7 @@ const connections: Record<Frame["people"][number]["connection"], string> = {
   offline: "No connection",
   hello: "Connecting",
   live: "Live",
+  stuck: "This page cannot show the canvas any more",
   closed: "The page is closed",
 };
 
@@ -177,17 +178,20 @@ function goOn(): void {
 }
 
 function showFilm(next: Film): void {
-  const { title, promise, expected, seen } = next.verdict;
+  const { title, reasons } = next.verdict;
 
   film = next;
   pause();
   token.value = next.token;
   moment.max = String(next.frames.length - 1);
   setText(find("verdict", HTMLElement), title);
-  fill(find("reason", HTMLElement), [
-    ...(promise === undefined || expected === undefined ? [] : [["Expected", expected] as const]),
-    ...(seen === undefined ? [] : [["Seen", seen] as const]),
-  ]);
+  fill(
+    find("reason", HTMLElement),
+    reasons.flatMap(({ expected, seen }) => [
+      ...(expected === undefined ? [] : [["Expected", expected] as const]),
+      ["Seen", seen] as const,
+    ]),
+  );
   find("story", HTMLElement).replaceChildren(
     ...next.frames.flatMap(({ at: when, happened }) =>
       happened.map((line) => make("li", `${(when / 1000).toFixed(3)} s: ${line}`)),

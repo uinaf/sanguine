@@ -16,7 +16,7 @@ function readFile(file: string): ReadonlyMap<number, string> {
     return new Map();
   }
 
-  const database = new DatabaseSync(file, { readOnly: true });
+  const database = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
 
   try {
     const hasEntries =

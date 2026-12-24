@@ -2,17 +2,17 @@ Break: The device forgets the content of an edit whose end nobody knows
 Promise: every-edit-ends
 Rule: E5
 Test: packages/client/test/client.test.ts > a number that another edit took is never saved, and the person keeps the content
-Expected: assertion 5, [ { "edit": { "changes": [ { "kind": { "case": "setField", "value": { "field": { "name": "x", "value": { "kind": { "case": "whole", "value": 64, }, }, }, "objectId": "card", }, }, }, ], "number": 1, } … sha256:eedb8aeca0cdc129
-Got: []
+Expected: assertion 1, { "state": "unknown", }
+Got: undefined
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -331,7 +331,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-   function end(number: number, how: EditEnd): void {
-     const { state } = how;
+@@ -396,7 +396,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   function end({ edit }: OpenEdit, how: Problem | { state: "saved"; position: number }): void {
+     if (how.state === "saved") {
+       saved = [...saved, { edit, position: how.position }];
+-    } else {
++    } else if (how.state !== "unknown") {
+       unseen = [...unseen, { edit, how }];
+     }
  
--    if (state === "unknown" || state === "not sent") {
-+    if (state === "not sent") {
-       unresolved = [
-         ...unresolved,
-         ...edits.filter(({ edit }) => edit.number === number).map(({ edit }) => ({ edit, state })),

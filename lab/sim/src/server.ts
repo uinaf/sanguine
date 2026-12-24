@@ -44,6 +44,8 @@ export type Setting = {
 
 export const poison = "poison";
 
+const graceMs = 3000;
+
 const isPoisoned = ({ edit }: Proposal): boolean =>
   edit.changes.some(({ kind }) => kind.case === "setField" && kind.value.field.name === poison);
 
@@ -66,6 +68,29 @@ export function newServer(number: number, setting: Setting): Server {
   let trap: Trap | undefined;
   let life = 0;
 
+  function end(kill: Kill): boolean {
+    if (!kill.gently || rooms === undefined) {
+      die(kill);
+
+      return true;
+    }
+
+    const closing = process;
+
+    planned = undefined;
+    stage.saw(`stopped ${kill.when}`);
+    judge.stops(process.name);
+    rooms.close();
+    rooms = undefined;
+    stage.after(graceMs, `${closing.name}: its time is over`, () => {
+      if (process === closing) {
+        die(kill);
+      }
+    });
+
+    return false;
+  }
+
   function die(kill: Kill): void {
     if (!process.isAlive) {
       return;
@@ -76,7 +101,7 @@ export function newServer(number: number, setting: Setting): Server {
     planned = undefined;
     trap = undefined;
     stage.note(`${process.name} is dead`);
-    stage.saw(`killed ${kill.when}`);
+    stage.saw(kill.gently ? "server died after it closed" : `killed ${kill.when}`);
     stage.saw(kill.vanishes ? "server vanished" : "server refused after its death");
     lost(process, kill.vanishes);
     stage.after(kill.down, `server ${number} comes back`, start);
@@ -87,9 +112,7 @@ export function newServer(number: number, setting: Setting): Server {
       return false;
     }
 
-    die(planned);
-
-    return true;
+    return end(planned);
   };
 
   const takeTrouble = (fits: (trouble: Trouble) => boolean): Trouble | undefined => {
@@ -156,7 +179,7 @@ export function newServer(number: number, setting: Setting): Server {
             return;
           }
 
-          const isLate = !attempt.isAwaited();
+          const isLate = attempt.isOld();
 
           stage.saw(`answer${isLate ? " late" : ""}: ${tagOf(heard)}`);
           attempt.hears(heard);
@@ -188,8 +211,11 @@ export function newServer(number: number, setting: Setting): Server {
           : stage.delay("commit");
 
       stage.after(travel, `${me.name}: ${batch.batchId} reaches the journal`, () => {
+        const before = judge.stored();
+
         stage.wait(
           journal.commit(batch).then((answer) => {
+            judge.reached(batch, before, answer);
             stage.note(`the journal says ${JSON.stringify(answer)}`);
             stage.saw(`journal said ${tagOf(answer)}`);
 
@@ -224,6 +250,7 @@ export function newServer(number: number, setting: Setting): Server {
 
     if (proposals.some(isPoisoned)) {
       stage.saw("core stopped by an edit");
+      judge.coreStops(proposals.map(({ edit }) => edit.digest));
 
       return true;
     }
@@ -231,6 +258,7 @@ export function newServer(number: number, setting: Setting): Server {
     if (trap === "any" || (trap === "group" && proposals.length > 1)) {
       stage.saw(`core stopped by ${proposals.length > 1 ? "a group" : "chance"}`);
       trap = undefined;
+      judge.coreStops(proposals.map(({ edit }) => edit.digest));
 
       return true;
     }
@@ -283,10 +311,18 @@ export function newServer(number: number, setting: Setting): Server {
         });
       },
       read: (wanted, history, after) => {
-        judge.reads(me.name, wanted, history, after);
+        judge.asksToRead(me.name, wanted, history, after);
         dieIf("at the read");
 
-        return ask("read", "read fails", () => journal.read(wanted, history, after));
+        return ask("read", "read fails", async () => {
+          const reading = await journal.read(wanted, history, after);
+
+          if (reading.tag === "entries") {
+            judge.hasRead(me.name, after + reading.entries.length);
+          }
+
+          return reading;
+        });
       },
       commit: (batch) => commit(journal, me, batch),
     };
@@ -326,7 +362,7 @@ export function newServer(number: number, setting: Setting): Server {
     start,
     kill: (kill) => {
       if (kill.when === "now") {
-        die(kill);
+        end(kill);
       } else {
         planned = kill;
       }

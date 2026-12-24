@@ -6,7 +6,11 @@ import type { Story } from "./story.ts";
 import type { Trouble } from "./verdict.ts";
 import { type Options, runStory } from "./world.ts";
 
-export type Found = { readonly name: string; readonly story: Story; readonly trouble: Trouble };
+export type Found = {
+  readonly name: string;
+  readonly story: Story;
+  readonly troubles: ReadonlyArray<Trouble>;
+};
 
 export type Played = {
   readonly counts: ReadonlyMap<string, number>;
@@ -26,7 +30,9 @@ export type Plan = {
 
 function* storiesOf({ from, stories, servers }: Plan): Generator<{ name: string; story: Story }> {
   if (servers === 1) {
-    yield* fixed;
+    for (const { name, rule, story } of fixed) {
+      yield { name: `${name} (${rule})`, story };
+    }
   }
 
   for (let seed = from; seed < from + stories; seed += 1) {
@@ -47,8 +53,8 @@ export async function play(options: Options, plan: Plan): Promise<Played> {
     events += result.events;
     digest.update(result.digest);
 
-    if (result.trouble !== undefined) {
-      found.push({ name, story, trouble: result.trouble });
+    if (result.troubles.length > 0) {
+      found.push({ name, story, troubles: result.troubles });
 
       if (!all) {
         break;

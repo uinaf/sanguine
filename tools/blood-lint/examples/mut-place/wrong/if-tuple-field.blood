@@ -1,0 +1,14 @@
+// right: 8
+// also: element-copy
+namespace example
+
+struct Cell { n: u64 }
+
+fn set(mut c: Cell) { c.n = 8 }
+
+pub fn case() -> u64 {
+    let cells: Vec<Cell> = [Cell { n: 3 }, Cell { n: 4 }]
+    let k: u64 = 1
+    set(mut if k == 1 { (cells[k], k).0 } else { (cells[0], k).0 })
+    cells[k].n
+}

@@ -12,8 +12,8 @@ test("stories of one server keep every promise", async () => {
   const { found } = await play({ module }, { from: 1, stories: 300, servers: 1 });
 
   const words = found.map(
-    ({ name, story, trouble }) =>
-      `${name}: ${tellTrouble(trouble)}\n${tell(story)}\n${toToken(story)}`,
+    ({ name, story, troubles }) =>
+      `${name}: ${troubles.map(tellTrouble).join("\n")}\n${tell(story)}\n${toToken(story)}`,
   );
 
   expect(found, words.join("\n")).toEqual([]);
@@ -46,6 +46,24 @@ test("the fakes and the real parts agree in stories from a seed", async () => {
     expect(real.digest, `seed ${seed}`).toBe(fake.digest);
   }
 }, 60_000);
+
+test("somebody who looks at each moment changes nothing", async () => {
+  const story = newStory(7, 1);
+  const moments: Array<{ at: number; stored: number }> = [];
+
+  const { digest } = await runStory(story, {
+    module,
+    onLook: ({ at, stored }) => {
+      moments.push({ at, stored });
+    },
+  });
+
+  expect(digest).toBe((await runStory(story, { module })).digest);
+  expect(moments.at(-1)?.stored).toBeGreaterThan(0);
+  expect(moments.map(({ at }) => at)).toEqual(
+    moments.map(({ at }) => at).toSorted((one, other) => one - other),
+  );
+});
 
 test("a token holds the whole story", () => {
   const story = newStory(7, 2);

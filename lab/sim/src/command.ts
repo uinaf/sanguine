@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { tryBreaks } from "./breaks.ts";
 import { findGaps } from "./cases.ts";
-import { known } from "./fixed.ts";
+import { known, knownKinds } from "./fixed.ts";
 import { type Found, play } from "./play.ts";
 import { shrink } from "./shrink.ts";
 import { fromToken, type Story, tell, toToken } from "./story.ts";
@@ -30,6 +30,7 @@ export type Values = {
   readonly json: boolean;
   readonly known: boolean;
   readonly breaks: boolean;
+  readonly part: string;
   readonly break: ReadonlyArray<string>;
   readonly core: string;
 };
@@ -56,7 +57,11 @@ async function openModule(core: string): Promise<WebAssembly.Module> {
   return WebAssembly.compile(bytes);
 }
 
-async function report(name: string | undefined, troubles: ReadonlyArray<Trouble>): Promise<void> {
+async function report(
+  name: string | undefined,
+  troubles: ReadonlyArray<Trouble>,
+  isWhole: boolean,
+): Promise<void> {
   if (name === undefined) {
     return;
   }
@@ -67,7 +72,7 @@ async function report(name: string | undefined, troubles: ReadonlyArray<Trouble>
     throw new CouldNotRun(`the judge does not know the promise "${name}"`);
   }
 
-  await reportVerdict(promise, troubles);
+  await reportVerdict(promise, troubles, isWhole);
 }
 
 async function replay(
@@ -76,14 +81,14 @@ async function replay(
   { trace, json, promise }: Values,
 ): Promise<number> {
   const story = fromToken(token);
-  const { trouble, digest, lines } = await runStory(story, { ...options, keepLines: trace });
+  const { troubles, digest, lines } = await runStory(story, { ...options, keepLines: trace });
 
-  await report(promise, trouble === undefined ? [] : [trouble]);
+  await report(promise, troubles, troubles.length === 0);
 
   if (json) {
-    console.log(JSON.stringify({ token, trouble: trouble ?? null, digest }));
+    console.log(JSON.stringify({ token, troubles, digest }));
 
-    return codeOf(trouble === undefined ? [] : [trouble]);
+    return codeOf(troubles);
   }
 
   console.log(tell(story));
@@ -92,38 +97,44 @@ async function replay(
     console.log(`\n${lines.join("")}`);
   }
 
-  console.log(`\n${trouble === undefined ? "Every promise was kept" : tellTrouble(trouble)}`);
+  console.log(
+    `\n${troubles.length === 0 ? "Every promise was kept" : troubles.map(tellTrouble).join("\n")}`,
+  );
   console.log(`Trace: ${digest}`);
 
-  return codeOf(trouble === undefined ? [] : [trouble]);
+  return codeOf(troubles);
 }
+
+const words = (list: ReadonlyArray<Trouble>): string => list.map(tellTrouble).join("\n");
 
 async function explain(
   options: Options,
-  { name, story, trouble }: Found,
+  { name, story, troubles }: Found,
+  trouble: Trouble,
   values: Values,
 ): Promise<void> {
   const { real, lenient, quick, json } = values;
-  const tryStory = async (next: Story) => (await runStory(next, options)).trouble;
+  const tryStory = async (next: Story) => (await runStory(next, options)).troubles;
 
-  if ((await tryStory(story))?.seen !== trouble.seen) {
+  if (words(await tryStory(story)) !== words(troubles)) {
     throw new CouldNotRun(`${name} broke once and not again, so a run is not repeatable`);
   }
 
   const small = quick ? { story, trouble } : await shrink(story, trouble, tryStory);
-
-  const token = toToken(small.story);
+  const [token, first] = [toToken(small.story), toToken(story)];
 
   const command = [
     "node lab/sim/main.ts",
     ...values.break.map((patch) => `--break ${relative(process.cwd(), patch)}`),
     ...(real ? ["--real"] : []),
     ...(lenient ? ["--lenient"] : []),
-    `--replay ${token}`,
+    "--replay",
   ].join(" ");
 
   if (json) {
-    console.log(JSON.stringify({ name, token, trouble: small.trouble, replay: command }));
+    console.log(
+      JSON.stringify({ name, token, first, trouble: small.trouble, replay: `${command} ${token}` }),
+    );
 
     return;
   }
@@ -131,28 +142,44 @@ async function explain(
   console.log(`\nIn ${name}`);
   console.log(tellTrouble(small.trouble));
   console.log(tell(small.story));
-  console.log(`Replay: ${command}`);
+  console.log(`Replay: ${command} ${token}`);
+
+  if (first !== token) {
+    console.log(`The whole story: ${command} ${first}`);
+  }
 }
 
 async function playKnown(options: Options): Promise<number> {
   let wrong = 0;
 
-  for (const { name, issues, what, seen, story } of known) {
-    const { trouble } = await runStory(story, options);
+  for (const { name, issues, seen, story } of known) {
+    const { troubles } = await runStory(story, options);
+    const now = troubles.map((trouble) => `${kindOf(trouble)}: ${trouble.seen}`);
 
-    if (trouble?.tag === "broken" && trouble.what === what && trouble.seen === seen) {
+    if (now.join("\n") === seen.join("\n")) {
       console.log(`still fails: ${name} (${issues})`);
     } else {
       wrong += 1;
       console.log(
-        trouble === undefined
+        now.length === 0
           ? `passes now: ${name} (${issues})\n  Move it to the fixed cases in lab/sim/src/fixed.ts`
-          : `fails with another message: ${name} (${issues})\n  ${tellTrouble(trouble)}`,
+          : `fails in another way: ${name} (${issues})\n  ${now.join("\n  ")}`,
       );
     }
   }
 
-  console.log(`\nKnown failures: ${known.length}. Not as listed: ${wrong}`);
+  const { found } = await play(options, { from: 1, stories: 500, servers: 2, all: true });
+
+  for (const { name, story, troubles } of found) {
+    for (const trouble of troubles.filter((each) => !knownKinds.has(kindOf(each)))) {
+      wrong += 1;
+      console.log(`a new kind of failure: ${name}\n${tellTrouble(trouble)}\n${toToken(story)}`);
+    }
+  }
+
+  console.log(
+    `\nKnown failures: ${known.length}. Generated: ${found.length}. Not as listed: ${wrong}`,
+  );
 
   return wrong > 0 ? exitCodes.incomplete : exitCodes.kept;
 }
@@ -170,24 +197,23 @@ async function playStories(options: Options, values: Values): Promise<number> {
   const start = performance.now();
   const { counts, found, events, digest } = await play(options, plan);
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
-  const kinds = Map.groupBy(found, ({ trouble }) => kindOf(trouble));
+  const seen = found.flatMap((each) => each.troubles.map((trouble) => ({ each, trouble })));
+  const kinds = Map.groupBy(seen, ({ trouble }) => kindOf(trouble));
 
   for (const [, [first]] of kinds) {
     if (first !== undefined) {
-      await explain(options, first, values);
+      await explain(options, first.each, first.trouble, values);
     }
   }
-
-  await report(
-    values.promise,
-    found.map(({ trouble }) => trouble),
-  );
 
   const gaps =
     found.length > 0 || values.partial || plan.servers > 1 ? [] : findGaps(counts, plan.stories);
 
-  const code = codeOf(found.map(({ trouble }) => trouble));
+  const troubles = seen.map(({ trouble }) => trouble);
+  const code = codeOf(troubles);
   const whole = code === exitCodes.kept && gaps.length > 0 ? exitCodes.incomplete : code;
+
+  await report(values.promise, troubles, whole === exitCodes.kept);
 
   if (json) {
     console.log(JSON.stringify({ ...plan, events, digest, found: found.length, gaps }));
@@ -208,7 +234,9 @@ async function playStories(options: Options, values: Values): Promise<number> {
   }
 
   for (const [what, list] of kinds) {
-    console.log(`\n${what}: ${list.length} stories, such as ${list[0]?.name}`);
+    console.log(
+      `\n${what}: ${new Set(list.map(({ each }) => each)).size} stories, such as ${list[0]?.each.name}`,
+    );
   }
 
   console.log(
@@ -221,7 +249,15 @@ async function playStories(options: Options, values: Values): Promise<number> {
 
 export async function runCommand(values: Values, onStart: (story: Story) => void): Promise<number> {
   if (values.breaks) {
-    return tryBreaks(root);
+    const [part = 0, parts = 0] = /^\d+\/\d+$/u.test(values.part)
+      ? values.part.split("/").map(Number)
+      : [];
+
+    if (part >= parts) {
+      throw new CouldNotRun(`--part needs an index from 0 and a total, such as 0/3`);
+    }
+
+    return tryBreaks(root, { part, parts });
   }
 
   const options = {

@@ -2,7 +2,14 @@ import { createHash, type Hash } from "node:crypto";
 
 import { luckOf } from "./random.ts";
 import type { Story } from "./story.ts";
-import { broken, tellTrouble, type Trouble, type What } from "./verdict.ts";
+import {
+  broken,
+  nameOfTrouble,
+  tellTrouble,
+  type Trouble,
+  type What,
+  type Where,
+} from "./verdict.ts";
 
 /** The only clock, the only source of chance and the only record of a run. */
 export type Stage = {
@@ -18,8 +25,8 @@ export type Stage = {
   readonly delay: (name: string) => number;
   readonly note: (line: string, bytes?: Uint8Array) => void;
   readonly saw: (what: string) => void;
-  /** A broken promise. Only the judge says this. */
-  readonly fail: (what: What, seen: string) => void;
+  /** A broken promise. Only the judge says this. The story goes on, so that it hides no other one. */
+  readonly fail: (what: What, seen: string, where?: Where) => void;
   /** The story ends without a verdict. */
   readonly stop: (tag: Exclude<Trouble["tag"], "broken">, seen: string) => void;
   /** Like `stop`, but a lenient run goes on, to see which promise breaks. */
@@ -30,7 +37,9 @@ type Event = { at: number; order: number; what: string; act: () => void };
 
 export type Run = {
   readonly stage: Stage;
-  readonly trouble: () => Trouble | undefined;
+  /** Each one once, in the order in which they were seen. */
+  readonly troubles: () => ReadonlyArray<Trouble>;
+  readonly isStopped: () => boolean;
   readonly events: () => number;
   /** Does the next thing. Gives false when nothing is left. */
   readonly step: () => Promise<boolean>;
@@ -55,7 +64,8 @@ export function newRun(
   let work: Array<Promise<unknown>> = [];
   let now = 0;
   let order = 0;
-  let trouble: Trouble | undefined;
+  const troubles = new Map<string, Trouble>();
+  let isStopped = false;
   let isCalm = story.calm;
 
   const note: Stage["note"] = (line, bytes) => {
@@ -73,10 +83,14 @@ export function newRun(
   };
 
   const meet = (next: Trouble) => {
-    if (trouble === undefined) {
-      trouble = next;
+    const name = nameOfTrouble(next);
+
+    if (!isStopped && !troubles.has(name)) {
+      troubles.set(name, next);
       note(tellTrouble(next));
     }
+
+    isStopped ||= next.tag !== "broken";
   };
 
   const luck: Stage["luck"] = (name) => {
@@ -106,7 +120,8 @@ export function newRun(
   };
 
   return {
-    trouble: () => trouble,
+    troubles: () => [...troubles.values()],
+    isStopped: () => isStopped,
     events: () => order,
     calmDown: () => {
       isCalm = true;
@@ -128,8 +143,8 @@ export function newRun(
       saw: (what) => {
         counts.set(what, (counts.get(what) ?? 0) + 1);
       },
-      fail: (what, seen) => {
-        meet(broken(what, seen));
+      fail: (what, seen, where) => {
+        meet(broken(what, seen, where));
       },
       stop: (tag, seen) => {
         meet({ tag, seen });

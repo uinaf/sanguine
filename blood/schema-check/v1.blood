@@ -1626,7 +1626,7 @@ pub fn recode(root: u32, mode: u32, data: [u8], mut out: std.bytes.Bytes) {
         }
     } catch {
         schema.wire.ReadRefused { reason, at } => schemacheck.put_read_refused(mut out, schema.wire.ReadRefused { reason, at }),
-        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field }),
+        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field: move field }),
     }
 }
 
@@ -1644,6 +1644,6 @@ pub fn encode(root: u32, data: [u8], mut out: std.bytes.Bytes) {
             _ => (),
         }
     } catch {
-        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field }),
+        schema.wire.WriteRefused { reason, field } => schemacheck.put_write_refused(mut out, schema.wire.WriteRefused { reason, field: move field }),
     }
 }

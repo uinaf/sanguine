@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { decodeClientMessage, decodeServerMessage } from "@sanguine.build/proto/v1";
 import { type Browser, chromium, type Page } from "playwright";
 import { number, object, parse } from "valibot";
-import { expect } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 
 import { thisCheckout } from "../../../tools/checkout.ts";
 import { type Command, commands } from "../src/commands.ts";
@@ -43,19 +43,9 @@ export type Scene = {
   readonly isServerUp: () => Promise<boolean>;
 };
 
-export const eventually = (check: () => Promise<void> | void, timeout = deadlineMs) =>
-  expect.poll(
-    async () => {
-      try {
-        await check();
-
-        return "good";
-      } catch (error) {
-        return error instanceof Error ? error.message : String(error);
-      }
-    },
-    { timeout, interval: 50 },
-  );
+/** Does not need the running test, so several can wait at the same time. */
+export const eventually = (check: () => Promise<void> | void): Promise<void> =>
+  vi.waitFor(check, { timeout: deadlineMs, interval: 50 });
 
 async function freePort(): Promise<number> {
   const probe = createServer().listen(0, "127.0.0.1");
@@ -104,7 +94,7 @@ async function openApp(browser: Browser, address: string): Promise<App> {
     shows: async (status) => {
       await eventually(async () => {
         expect(await page.locator("#status").textContent(), "the status").toBe(status);
-      }).toBe("good");
+      });
     },
     drags: async () => {
       const box = await page.locator("#card").boundingBox();
@@ -156,7 +146,7 @@ export async function withPanel(
         return stdout;
       },
       entries: () => {
-        const database = new DatabaseSync(file, { readOnly: true });
+        const database = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
 
         try {
           return parse(

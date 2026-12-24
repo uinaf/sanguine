@@ -9,7 +9,7 @@ import { array, instance, object, parse } from "valibot";
 
 import { openStorage } from "../../storage.ts";
 
-const history = "history-1";
+const history = "history";
 
 export type Disk = {
   /** One for each server process. */
@@ -107,7 +107,7 @@ export function openSqlite(name: string): Disk {
   const folder = mkdtempSync(join(tmpdir(), "sanguine-sim-"));
   const file = join(folder, "lab.db");
   const opened = [openStorage(file, () => history)];
-  const reader = new DatabaseSync(file, { readOnly: true });
+  const reader = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
 
   const select = reader.prepare(
     "SELECT entry FROM entry WHERE canvas = ? AND position > ? ORDER BY position",

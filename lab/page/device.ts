@@ -1,26 +1,39 @@
 import type { Device, Kept } from "@sanguine.build/client";
+import type { ClosedTabs } from "@sanguine.build/client/page";
 import { decodeEdit, type Edit, encodeEdit } from "@sanguine.build/proto/v1";
 import {
   array,
   type InferOutput,
   instance,
+  is,
+  literal,
   number,
   object,
   optional,
   parse,
   picklist,
   string,
+  union,
+  variant,
 } from "valibot";
 
 const reloadMs = 1000;
+const answerMs = 5000;
 
 const Stored = object({
   clientId: string(),
   historyId: string(),
   nextNumber: number(),
   edits: array(object({ edit: instance(Uint8Array), state: picklist(["open", "sent", "saved"]) })),
-  unresolved: array(
-    object({ edit: instance(Uint8Array), state: picklist(["unknown", "not sent"]) }),
+  unseen: array(
+    object({
+      edit: instance(Uint8Array),
+      how: variant("state", [
+        object({ state: literal("refused"), reason: union([literal("not sent"), number()]) }),
+        object({ state: literal("unknown") }),
+        object({ state: literal("left") }),
+      ]),
+    }),
   ),
 });
 
@@ -46,20 +59,25 @@ function toEdit(bytes: Uint8Array): Edit {
   return decoded.value;
 }
 
-const write = ({ edits, unresolved, ...rest }: Kept): Stored => ({
+const write = ({ edits, unseen, ...rest }: Kept): Stored => ({
   ...rest,
   edits: edits.map(({ edit, state }) => ({ edit: toBytes(edit), state })),
-  unresolved: unresolved.map(({ edit, state }) => ({ edit: toBytes(edit), state })),
+  unseen: unseen.map(({ edit, how }) => ({ edit: toBytes(edit), how })),
 });
 
-const read = ({ edits, unresolved, ...rest }: Stored): Kept => ({
+const read = ({ edits, unseen, ...rest }: Stored): Kept => ({
   ...rest,
   edits: edits.map(({ edit, state }) => ({ edit: toEdit(edit), state })),
-  unresolved: unresolved.map(({ edit, state }) => ({ edit: toEdit(edit), state })),
+  unseen: unseen.map(({ edit, how }) => ({ edit: toEdit(edit), how })),
 });
+
+const lockOf = (name: string): string => `sanguine tab ${name}`;
 
 const answerOf = <T>(request: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
+    setTimeout(() => {
+      reject(new Error("the device takes too long to answer"));
+    }, answerMs);
     request.addEventListener("success", () => {
       resolve(request.result);
     });
@@ -78,26 +96,13 @@ function openStore(): Promise<IDBDatabase> {
   return answerOf(request);
 }
 
-const put = (store: IDBDatabase, name: string, record: Stored): Promise<void> =>
-  new Promise((resolve, reject) => {
-    const writing = store.transaction("tabs", "readwrite", { durability: "strict" });
-
-    writing.addEventListener("complete", () => {
-      resolve();
-    });
-    writing.addEventListener("abort", () => {
-      reject(new Error("the device did not keep the record", { cause: writing.error }));
-    });
-    writing.objectStore("tabs").put(record, name);
-  });
-
 const reading = (store: IDBDatabase): IDBObjectStore =>
   store.transaction("tabs", "readonly").objectStore("tabs");
 
 const holds = (name: string, how: LockOptions): Promise<boolean> =>
   new Promise((resolve) => {
     navigator.locks
-      .request(`sanguine tab ${name}`, how, (lock) => {
+      .request(lockOf(name), how, (lock) => {
         resolve(lock !== null);
 
         return lock === null ? undefined : new Promise(() => {});
@@ -107,56 +112,83 @@ const holds = (name: string, how: LockOptions): Promise<boolean> =>
       });
   });
 
-async function namesOf(store: IDBDatabase): Promise<Array<string>> {
-  const names = parse(array(string()), await answerOf(reading(store).getAllKeys()));
+const deviceOf = (store: IDBDatabase, name: string): Device => ({
+  load: async () => {
+    const record = parse(optional(Stored), await answerOf(reading(store).get(name)));
 
-  const tabs = await Promise.all(
-    names.map(async (name) => {
-      const { edits, unresolved } = parse(Stored, await answerOf(reading(store).get(name)));
+    return record && read(record);
+  },
+  keep: (kept, closed) =>
+    new Promise((resolve, reject) => {
+      const writing = store.transaction("tabs", "readwrite", { durability: "strict" });
+      const tabs = writing.objectStore("tabs");
 
-      return { name, work: edits.length + unresolved.length };
+      writing.addEventListener("complete", () => {
+        resolve();
+      });
+      writing.addEventListener("abort", () => {
+        reject(new Error("the device did not keep the record", { cause: writing.error }));
+      });
+      tabs.put(write(kept), name);
+
+      if (closed?.kept !== undefined) {
+        tabs.put(write(closed.kept), closed.name);
+      } else if (closed !== undefined) {
+        tabs.delete(closed.name);
+      }
     }),
-  );
+});
 
-  return tabs.toSorted((one, other) => other.work - one.work).map(({ name }) => name);
-}
+const namesIn = async (store: IDBDatabase): Promise<Array<string>> =>
+  parse(array(string()), await answerOf(reading(store).getAllKeys()));
 
-async function claimName(store: IDBDatabase): Promise<string> {
+async function claimName(): Promise<string> {
   const last = sessionStorage.getItem("tab");
+  const [navigation] = performance.getEntriesByType("navigation");
+  const isAgain = is(object({ type: literal("reload") }), navigation);
 
-  if (last !== null && (await holds(last, { signal: AbortSignal.timeout(reloadMs) }))) {
+  if (last !== null && isAgain && (await holds(last, { signal: AbortSignal.timeout(reloadMs) }))) {
     return last;
-  }
-
-  for (const name of await namesOf(store)) {
-    if (await holds(name, { ifAvailable: true })) {
-      return name;
-    }
   }
 
   const name = crypto.randomUUID();
 
-  await holds(name, {});
+  if (!(await holds(name, {}))) {
+    throw new Error("this page cannot hold its record alone");
+  }
+
+  sessionStorage.setItem("tab", name);
 
   return name;
 }
 
-/**
- * What a tab keeps, also after it closes. A new tab goes on as a closed one, with its client id and
- * its unsent edits. Only the tab that holds the lock may read or write the record (E1).
- */
-export async function openDevice(): Promise<Device> {
+export async function openDevice(): Promise<{ device: Device; closedTabs: ClosedTabs }> {
   const store = await openStore();
-  const name = await claimName(store);
-
-  sessionStorage.setItem("tab", name);
+  const own = await claimName();
 
   return {
-    load: async () => {
-      const record = parse(optional(Stored), await answerOf(reading(store).get(name)));
+    device: deviceOf(store, own),
+    closedTabs: {
+      areWaiting: async () => {
+        const { held = [] } = await navigator.locks.query();
+        const open = new Set(held.map(({ name }) => name));
 
-      return record && read(record);
+        const closed = (await namesIn(store)).filter((name) => !open.has(lockOf(name)));
+        const records = await Promise.all(closed.map((name) => deviceOf(store, name).load()));
+
+        return records.some(
+          (kept) => kept !== undefined && kept.edits.length + kept.unseen.length > 0,
+        );
+      },
+      take: async () => {
+        for (const name of await namesIn(store)) {
+          if (await holds(name, { ifAvailable: true })) {
+            return { name, device: deviceOf(store, name) };
+          }
+        }
+
+        return undefined;
+      },
     },
-    keep: (kept) => put(store, name, write(kept)),
   };
 }

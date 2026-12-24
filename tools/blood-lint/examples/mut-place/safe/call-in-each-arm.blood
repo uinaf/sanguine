@@ -1,0 +1,15 @@
+// right: 1
+namespace example
+
+fn fill(mut into: Vec<u64>) { into.push(1) }
+
+pub fn case() -> u64 {
+    let left = true
+    let a: Vec<u64> = []
+    let b: Vec<u64> = []
+    match left {
+        true => fill(mut a),
+        false => fill(mut b),
+    }
+    a.len()
+}

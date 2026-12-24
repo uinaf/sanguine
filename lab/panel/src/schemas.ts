@@ -46,7 +46,7 @@ export const Film = object({
       people: array(
         object({
           name: string(),
-          connection: picklist(["offline", "hello", "live", "closed"]),
+          connection: picklist(["offline", "hello", "live", "stuck", "closed"]),
           cards: array(object({ id: string(), fields: array(string()) })),
           edits: array(string()),
         }),
@@ -57,9 +57,7 @@ export const Film = object({
   digest: string(),
   verdict: object({
     title: string(),
-    promise: optional(string()),
-    expected: optional(string()),
-    seen: optional(string()),
+    reasons: array(object({ expected: optional(string()), seen: string() })),
   }),
 });
 

@@ -3,10 +3,10 @@ import { readdir, readFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { basename, join } from "node:path";
 
-import { literal, number, object, safeParse, string, union } from "valibot";
+import { array, literal, number, object, safeParse, string, union } from "valibot";
 
 import { CouldNotRun } from "../../../tools/exit.ts";
-import { blind } from "./blind.ts";
+import { blind, type Why } from "./blind.ts";
 import { exitCodes } from "./verdict.ts";
 
 const Line = object({
@@ -16,6 +16,8 @@ const Line = object({
   ]),
 });
 
+const End = object({ digest: string(), gaps: array(string()) });
+
 const Failure = object({ code: number() });
 
 type Break = {
@@ -23,20 +25,26 @@ type Break = {
   readonly file: string;
   readonly promise: string;
   readonly isReal: boolean;
+  readonly isRun: boolean;
 };
 
 /**
  * `caught`: the judge named the promise that the break names. Nothing else counts. `stopped`: a
  * loop did something forbidden or crashed, and no promise broke when the stories went on.
+ * `case missing`: every promise was kept, and a case that occurs without the break did not.
  */
-export type Seen = "caught" | "another promise" | "stopped" | "not seen";
+export type Seen = "caught" | "another promise" | "stopped" | "case missing" | "not seen";
 
-type Tried = { readonly tag: Seen | "could not run"; readonly why: string };
+type Tried = {
+  readonly tag: Seen | "could not run";
+  readonly says: string;
+  readonly isSame: boolean;
+};
 
 async function readBreaks(folder: string): Promise<Array<Break>> {
   const names = (await readdir(folder)).filter((name) => name.endsWith(".patch")).toSorted();
 
-  return Promise.all(
+  const breaks = await Promise.all(
     names.map(async (name) => {
       const file = join(folder, name);
       const text = await readFile(file, "utf8");
@@ -48,10 +56,13 @@ async function readBreaks(folder: string): Promise<Array<Break>> {
 
       return {
         ...{ name: basename(name, ".patch"), file, promise },
-        isReal: /^\+\+\+ b\/(?:packages\/journal|lab\/storage)/mu.test(text),
+        isReal: /^\+\+\+ b\/packages\/journal\//mu.test(text),
+        isRun: /^\+\+\+ b\/(?:blood|packages)\//mu.test(text),
       };
     }),
   );
+
+  return breaks.filter(({ isRun }) => isRun);
 }
 
 function run(
@@ -69,83 +80,132 @@ function run(
   });
 }
 
-async function play({ file, isReal }: Break, ...more: ReadonlyArray<string>) {
+async function play(isReal: boolean, ...more: ReadonlyArray<string>) {
   const { code, output, problem } = await run([
     join(import.meta.dirname, "../main.ts"),
-    ...["--break", file, "--json", "--all", "--quick", "--partial"],
-    ...(isReal ? ["--real", "--stories", "300"] : ["--stories", "2000"]),
+    ...["--json", "--all", "--quick"],
+    ...(isReal ? ["--real", "--stories", "1000"] : ["--stories", "2000"]),
     ...more,
   ]);
 
-  const troubles = output
+  const lines = output
     .split("\n")
-    .filter((line) => line.startsWith("{"))
-    .flatMap((line) => {
-      const read = safeParse(Line, JSON.parse(line));
+    .flatMap((line): Array<unknown> => (line.startsWith("{") ? [JSON.parse(line)] : []));
 
-      return read.success ? [read.output.trouble] : [];
-    });
+  const troubles = lines.flatMap((line) => {
+    const read = safeParse(Line, line);
 
-  return { code, problem: problem.trim(), troubles };
+    return read.success ? [read.output.trouble] : [];
+  });
+
+  const end = safeParse(End, lines.at(-1));
+
+  return {
+    ...{ code, problem: problem.trim(), troubles },
+    ...(end.success ? end.output : { digest: "", gaps: [] }),
+  };
 }
 
-async function tryBreak(planted: Break): Promise<Tried> {
-  const { code, problem, troubles } = await play(planted, "--lenient");
-  const broken = troubles.flatMap((trouble) => ("promise" in trouble ? [trouble] : []));
+type Run = Awaited<ReturnType<typeof play>>;
 
-  if (code === exitCodes["could not run"]) {
-    return { tag: "could not run", why: problem };
+async function tryBreak(planted: Break, usual: Run): Promise<Tried> {
+  const plant = ["--break", planted.file];
+  const whole = await play(planted.isReal, ...plant);
+  const isSame = whole.digest === usual.digest;
+
+  if (whole.code === exitCodes["could not run"]) {
+    return { tag: "could not run", says: whole.problem, isSame };
   }
 
-  if (broken.some(({ promise }) => promise === planted.promise)) {
-    return { tag: "caught", why: planted.promise };
+  const brokenIn = ({ troubles }: Run) =>
+    troubles.flatMap((trouble) => ("promise" in trouble ? [trouble] : []));
+
+  const [stop] = whole.troubles.flatMap((trouble) => ("seen" in trouble ? [trouble] : []));
+  let broken = brokenIn(whole);
+
+  if (stop !== undefined && broken.every(({ promise }) => promise !== planted.promise)) {
+    broken = [...broken, ...brokenIn(await play(planted.isReal, ...plant, "--lenient"))];
+  }
+
+  const mine = broken.find(({ promise }) => promise === planted.promise);
+
+  if (mine !== undefined) {
+    return { tag: "caught", says: `${mine.promise} (${mine.what})`, isSame };
   }
 
   if (broken.length > 0) {
-    return {
-      tag: "another promise",
-      why: broken.map(({ promise, what }) => `${promise} (${what})`).join(", "),
-    };
+    const says = new Set(broken.map(({ promise, what }) => `${promise} (${what})`));
+
+    return { tag: "another promise", says: [...says].join(", "), isSame };
   }
 
-  const strict = await play(planted);
-  const [stop] = strict.troubles.flatMap((trouble) => ("seen" in trouble ? [trouble] : []));
+  if (stop !== undefined) {
+    return { tag: "stopped", says: `${stop.tag}: ${stop.seen}`, isSame };
+  }
 
-  return stop === undefined
-    ? { tag: "not seen", why: "every promise was kept" }
-    : { tag: "stopped", why: `${stop.tag}: ${stop.seen}` };
+  const gaps = whole.gaps.filter((gap) => !usual.gaps.includes(gap));
+
+  return gaps.length > 0
+    ? { tag: "case missing", says: gaps.join(", "), isSame }
+    : { tag: "not seen", says: "every promise was kept", isSame };
+}
+
+function findLie(why: Why, { isSame }: Tried): string | undefined {
+  if ((why === "no input" || why === "no effect") && !isSame) {
+    return "but the break changed what was sent, stored or told";
+  }
+
+  return why === "no check" && isSame ? "but the break changed nothing in any story" : undefined;
 }
 
 /** Says for each deliberate break of the repository whether the judge catches it. */
-export async function tryBreaks(root: string): Promise<number> {
-  const folders = [join(root, "lab/guard/breaks"), join(root, "lab/sim/breaks")];
-  const waiting = (await Promise.all(folders.map(readBreaks))).flat();
+export async function tryBreaks(
+  root: string,
+  { part, parts }: { readonly part: number; readonly parts: number },
+): Promise<number> {
+  const all = await readBreaks(join(root, "lab/guard/breaks"));
+  const waiting = all.filter((_, index) => index % parts === part);
   const reasons = new Map(Object.entries(blind));
   const seen = new Map<string, Tried>();
-  const names = new Set(waiting.map(({ name }) => name));
+  const names = new Set(all.map(({ name }) => name));
+  const [fakes, real] = await Promise.all([play(false), play(true)]);
+
+  if (fakes.troubles.length + real.troubles.length > 0 || fakes.digest === "") {
+    console.log("a story fails without a break. Run: node lab/sim/main.ts");
+
+    return exitCodes["could not run"];
+  }
 
   async function work(): Promise<void> {
     for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
-      const tried = await tryBreak(next);
+      const tried = await tryBreak(next, next.isReal ? real : fakes);
 
       seen.set(next.name, tried);
-      console.log(`${tried.tag}: ${next.name}\n  ${tried.why.split("\n")[0]}`);
+      console.log(
+        `${tried.tag}: ${next.name}${tried.isSame ? " (nothing changed)" : ""}\n  ${tried.says.split("\n")[0]}`,
+      );
     }
   }
 
   await Promise.all(Array.from({ length: availableParallelism() }, work));
 
   const wrong = [
-    ...[...seen].flatMap(([name, { tag, why }]) => {
-      const [listed = "caught", because = ""] = reasons.get(name) ?? [];
+    ...[...seen].flatMap(([name, tried]) => {
+      const reason = reasons.get(name);
+      const listed = reason?.[0] ?? "caught";
+      const why = reason?.length === 3 ? reason[1] : undefined;
 
-      if (tag === listed) {
-        return [];
+      if (tried.tag === "could not run") {
+        return [`could not run: ${name}: ${tried.says}`];
       }
 
-      return tag === "could not run"
-        ? [`could not run: ${name}: ${why}`]
-        : [`${name}: ${tag}. lab/sim/src/blind.ts says: ${listed} ${because}`.trimEnd()];
+      if (tried.tag !== listed) {
+        return [`${name}: ${tried.tag}. lab/sim/src/blind.ts says: ${listed}`];
+      }
+
+      const lie = why === undefined ? undefined : findLie(why, tried);
+
+      return lie === undefined ? [] : [`${name}: lab/sim/src/blind.ts says "${why}", ${lie}`];
     }),
     ...[...reasons.keys()].flatMap((name) =>
       names.has(name) ? [] : [`lab/sim/src/blind.ts names a break that does not exist: ${name}`],

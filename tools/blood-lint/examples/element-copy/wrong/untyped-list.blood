@@ -1,0 +1,9 @@
+// right: 8
+namespace example
+
+pub fn case() -> u64 {
+    let rows = [[3u64, 1u64], [4u64, 1u64]]
+    let row = rows[1]
+    row[0] = 8
+    rows[1][0]
+}

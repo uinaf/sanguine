@@ -1,7 +1,9 @@
 import type { Step, Story } from "./story.ts";
-import { kindOf, type Trouble } from "./verdict.ts";
+import { nameOfTrouble, type Trouble } from "./verdict.ts";
 
 export type Shrunk = { readonly story: Story; readonly trouble: Trouble; readonly runs: number };
+
+type Simpler = { readonly story: Story; readonly tabAs?: (tab: number) => number | undefined };
 
 const rounded = (ms: number, to: number): number => Math.round(ms / to) * to;
 
@@ -20,6 +22,10 @@ function* simplerSteps(step: Step): Generator<Step> {
 
       break;
     case "kill":
+      if (step.gently) {
+        yield { ...step, gently: false };
+      }
+
       if (step.vanishes) {
         yield { ...step, vanishes: false };
       }
@@ -29,14 +35,39 @@ function* simplerSteps(step: Step): Generator<Step> {
       }
 
       break;
+    case "close":
+      if (step.forGood) {
+        yield { ...step, forGood: false };
+      }
+
+      break;
     case "moment":
       if (step.skip > 0) {
         yield { ...step, skip: 0 };
       }
 
       break;
-    case "journal":
+    case "decide":
+      if (step.item > 0) {
+        yield { ...step, item: step.item - 1 };
+      }
+
+      if (step.how === "send") {
+        yield { ...step, how: "drop" };
+      }
+
+      break;
     case "full":
+      if (step.stays) {
+        yield { ...step, stays: false };
+      }
+
+      if (step.times > 1) {
+        yield { ...step, times: 1 };
+      }
+
+      break;
+    case "journal":
       if (step.times > 1) {
         yield { ...step, times: 1 };
       }
@@ -60,47 +91,38 @@ const withoutTab = (story: Story, gone: number): Story => ({
   }),
 });
 
-const withoutServer = (story: Story): Story => ({
-  ...story,
-  ...{ servers: 1, last: 1 },
-  steps: story.steps
-    .filter(({ do: what }) => what !== "route")
-    .map((step) => ("server" in step ? { ...step, server: 1 } : step)),
-});
-
 const closed = (story: Story): Story => ({
   ...story,
   lasts: Math.max(story.lasts, ...story.steps.map(({ at }) => at + 1)),
 });
 
-function* simplerStories(story: Story): Generator<Story> {
+function* simplerStories(story: Story): Generator<Simpler> {
   const { steps } = story;
 
   for (let size = steps.length >> 1; size > 0; size >>= 1) {
     for (let at = 0; at < steps.length; at += size) {
-      yield { ...story, steps: steps.toSpliced(at, size) };
+      yield { story: { ...story, steps: steps.toSpliced(at, size) } };
     }
   }
 
   if (!story.calm) {
-    yield { ...story, calm: true };
+    yield { story: { ...story, calm: true } };
   }
 
   for (let tab = 1; tab <= story.tabs && story.tabs > 1; tab += 1) {
-    yield withoutTab(story, tab);
-  }
-
-  if (story.servers > 1) {
-    yield withoutServer(story);
+    yield {
+      story: withoutTab(story, tab),
+      tabAs: (each) => (each === tab ? undefined : moved(each, tab)),
+    };
   }
 
   if (story.last > 1) {
-    yield { ...story, last: 1 };
+    yield { story: { ...story, last: 1 } };
   }
 
   for (const [at, step] of steps.entries()) {
     for (const simpler of simplerSteps(step)) {
-      yield { ...story, steps: steps.with(at, simpler) };
+      yield { story: { ...story, steps: steps.with(at, simpler) } };
     }
   }
 
@@ -108,7 +130,7 @@ function* simplerStories(story: Story): Generator<Story> {
 
   for (const lasts of [soonest, rounded(story.lasts, 1000)]) {
     if (lasts >= soonest && lasts < story.lasts) {
-      yield { ...story, lasts };
+      yield { story: { ...story, lasts } };
     }
   }
 
@@ -116,27 +138,42 @@ function* simplerStories(story: Story): Generator<Story> {
     const next = steps.map((step) => ({ ...step, at: rounded(step.at, to) }));
 
     if (next.some(({ at }, index) => at !== steps[index]?.at)) {
-      yield { ...story, steps: next };
+      yield { story: { ...story, steps: next } };
     }
 
     for (const [at, step] of steps.entries()) {
       if (rounded(step.at, to) !== step.at) {
         yield {
-          ...story,
-          steps: steps
-            .with(at, { ...step, at: rounded(step.at, to) })
-            .toSorted((one, other) => one.at - other.at),
+          story: {
+            ...story,
+            steps: steps
+              .with(at, { ...step, at: rounded(step.at, to) })
+              .toSorted((one, other) => one.at - other.at),
+          },
         };
       }
     }
   }
 }
 
-/** Leaves things out for as long as the same promise breaks. */
+function sameIn(trouble: Trouble, { tabAs = (tab) => tab }: Simpler): string | undefined {
+  if (trouble.tag !== "broken" || trouble.tab === undefined) {
+    return nameOfTrouble(trouble);
+  }
+
+  const tab = tabAs(trouble.tab);
+
+  return tab === undefined ? undefined : nameOfTrouble({ ...trouble, tab });
+}
+
+/**
+ * Leaves things out for as long as the same failure stays: the same kind, about the same thing,
+ * for the same person, with the same number of servers.
+ */
 export async function shrink(
   story: Story,
   trouble: Trouble,
-  tryStory: (story: Story) => Promise<Trouble | undefined>,
+  tryStory: (story: Story) => Promise<ReadonlyArray<Trouble>>,
   most = 1500,
 ): Promise<Shrunk> {
   let best = { story, trouble };
@@ -146,12 +183,19 @@ export async function shrink(
   while (isBetter && runs < most) {
     isBetter = false;
 
-    for (const next of simplerStories(best.story).map(closed)) {
+    for (const simpler of simplerStories(best.story)) {
+      const name = sameIn(best.trouble, simpler);
+      const next = closed(simpler.story);
+
+      if (name === undefined) {
+        continue;
+      }
+
       runs += 1;
 
-      const found = await tryStory(next);
+      const found = (await tryStory(next)).find((each) => nameOfTrouble(each) === name);
 
-      if (found !== undefined && kindOf(found) === kindOf(trouble)) {
+      if (found !== undefined) {
         best = { story: next, trouble: found };
         isBetter = true;
         break;

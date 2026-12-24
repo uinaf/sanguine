@@ -12,6 +12,7 @@
     "@sanguine.build/journal": "workspace:*",
     "@sanguine.build/proto": "workspace:*",
     "@sanguine.build/room": "workspace:*",
+    "fake-indexeddb": "6.2.9",
     "valibot": "catalog:",
     "ws": "8.23.4"
   },

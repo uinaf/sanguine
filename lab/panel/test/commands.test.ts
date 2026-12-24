@@ -22,10 +22,10 @@ async function opensLive(scene: Scene): Promise<App> {
   await app.shows("Nothing to save");
   await eventually(() => {
     expect(scene.entries(), "entries after the first card").toBe(1);
-  }).toBe("good");
+  });
   await eventually(() => {
     expect(times(app, "got answer"), "answers after the first card").toBe(1);
-  }).toBe("good");
+  });
 
   return app;
 }
@@ -38,7 +38,7 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
     expect(await scene.isServerUp(), "the server answers").toBe(false);
     await eventually(() => {
       expect(times(app, "closed"), "closed sockets").toBeGreaterThan(0);
-    }).toBe("good");
+    });
     expect(scene.entries()).toBe(1);
   },
   start: async (scene, act) => {
@@ -59,7 +59,7 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
     await app.drags();
     await eventually(() => {
       expect(times(app, "got answer"), "answers").toBe(2);
-    }).toBe("good");
+    });
     expect(
       lastAt(app, "got answer") - lastAt(app, "sent edit"),
       "milliseconds to the answer",
@@ -72,7 +72,7 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
     await app.drags();
     await eventually(() => {
       expect(times(app, "sent edit"), "edits that the browser sent").toBe(2);
-    }).toBe("good");
+    });
     await sleep(quietMs);
     expect(scene.entries(), "entries while the edit is lost").toBe(1);
     await app.shows("Saved");
@@ -85,7 +85,7 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
     await app.drags();
     await eventually(() => {
       expect(scene.entries(), "entries").toBe(2);
-    }).toBe("good");
+    });
     await sleep(quietMs);
     expect(times(app, "got answer"), "answers that the browser got").toBe(1);
     await app.shows("Saving");
@@ -99,7 +99,7 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
     await eventually(() => {
       expect(times(app, "closed"), "closed sockets").toBe(1);
       expect(times(app, "got welcome"), "welcomes").toBe(2);
-    }).toBe("good");
+    });
     expect(await scene.isServerUp()).toBe(true);
   },
   offline: async (scene, act) => {
@@ -108,7 +108,7 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
     await act();
     await eventually(() => {
       expect(times(app, "closed"), "closed sockets").toBeGreaterThan(0);
-    }).toBe("good");
+    });
     await app.drags();
     await sleep(quietMs);
     expect(times(app, "got welcome"), "welcomes while offline").toBe(1);
@@ -129,12 +129,12 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
     await app.drags();
     await eventually(() => {
       expect(scene.entries()).toBe(3);
-    }).toBe("good");
+    });
     await eventually(() => {
       expect(lastAt(app, "got answer"), "the last answer").toBeGreaterThan(
         lastAt(app, "sent edit"),
       );
-    }).toBe("good");
+    });
     expect(
       lastAt(app, "got answer") - lastAt(app, "sent edit"),
       "milliseconds to the answer",
@@ -160,7 +160,7 @@ test("each command has a scenario", () => {
   expect(Object.keys(whenDead)).toEqual(names);
 });
 
-describe.each(Object.entries(scenarios))("%s", (name, play) => {
+describe.concurrent.each(Object.entries(scenarios))("%s", (name, play) => {
   test("works from the page", { timeout: limitMs }, () =>
     withPanel((scene) => play(scene, () => scene.presses(name))),
   );

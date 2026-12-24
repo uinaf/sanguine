@@ -1,0 +1,13 @@
+// right: 9
+namespace example
+
+struct Cell { n: u64 }
+
+fn grow(mut n: u64) { n += 8 }
+
+pub fn case() -> u64 {
+    let cells: Vec<Cell> = [Cell { n: 3 }, Cell { n: 4 }]
+    let k: u64 = 1
+    grow(mut if cells.len() == 2 { (k, 0u64).0 } else { (0u64, k).0 })
+    k
+}

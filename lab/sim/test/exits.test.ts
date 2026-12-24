@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { array, object, parse, string } from "valibot";
 import { expect, test, vi } from "vite-plus/test";
 
-import { breaks, guardBreaks, plants, sim } from "./run.ts";
+import { breaks, plants, sim } from "./run.ts";
 
 const planted = (file: string) => ["--break", file, "--stories", "200", "--quick", "--partial"];
 
@@ -21,6 +21,15 @@ test.each([
     code: 20,
     args: planted(join(breaks, "an-unknown-answer-counts-as-saved.patch")),
     says: "Broken promise saved-stays-saved: left before it was stored",
+  },
+  {
+    name: "a new tab does not go on with the edits of a closed one",
+    code: 20,
+    args: [
+      ...["--break", join(plants, "a-closed-tab-takes-its-edits-along.patch"), "--real"],
+      ...["--stories", "1", "--quick", "--partial"],
+    ],
+    says: "Broken promise every-edit-ends: the page forgot an edit",
   },
   {
     name: "there is no core",
@@ -71,10 +80,10 @@ test.each([
     says: "No verdict, timed out\n  Seen: one story ran longer than 3 s",
   },
   {
-    name: "a loop calls the journal in a wrong way",
+    name: "a server does what the rules forbid",
     code: 5,
-    args: planted(join(guardBreaks, "a-resend-gets-a-new-batch-id.patch")),
-    says: "after one attempt, and must send the same batch again",
+    args: planted(join(breaks, "an-older-connection-goes-on.patch")),
+    says: "No verdict, misused\n  Seen: server 1.1 still talks on line",
   },
   {
     name: "a case never occurs",
@@ -107,7 +116,7 @@ test("a planted lost edit is caught, made small and played again from its token"
   expect(code).toBe(20);
   expect(trouble).toMatchObject({ tag: "broken", promise: "saved-stays-saved" });
   expect(replay).toBe(
-    `node lab/sim/main.ts --break lab/sim/breaks/an-unknown-answer-counts-as-saved.patch --replay ${token}`,
+    `node lab/sim/main.ts --break lab/guard/breaks/an-unknown-answer-counts-as-saved.patch --replay ${token}`,
   );
 
   const again = sim(...plant, "--replay", token);
@@ -124,7 +133,11 @@ test("a planted lost edit is caught, made small and played again from its token"
 test.each([
   {
     name: "the judge names the promise",
-    ...{ patch: join(breaks, "an-unknown-answer-counts-as-saved.patch"), code: 20 },
+    ...{
+      patch: join(breaks, "an-unknown-answer-counts-as-saved.patch"),
+      code: 20,
+      isComplete: false,
+    },
     result: {
       ...{ passed: false, promise: "saved-stays-saved" },
       expected: "a server sends only what the log holds",
@@ -133,22 +146,27 @@ test.each([
   },
   {
     name: "every promise is kept",
-    ...{ patch: undefined, code: 0 },
+    ...{ patch: undefined, code: 0, isComplete: false },
     result: { passed: true, promise: "saved-stays-saved" },
   },
   {
     name: "the judge names another promise",
-    ...{ patch: join(guardBreaks, "a-deleted-id-comes-back.patch"), code: 20 },
+    ...{ patch: join(breaks, "a-deleted-id-comes-back.patch"), code: 20, isComplete: false },
+    result: undefined,
+  },
+  {
+    name: "a case never occurred",
+    ...{ patch: undefined, code: 6, isComplete: true },
     result: undefined,
   },
   {
     name: "the product throws",
-    ...{ patch: join(plants, "the-room-throws.patch"), code: 3 },
+    ...{ patch: join(plants, "the-room-throws.patch"), code: 3, isComplete: false },
     result: undefined,
   },
 ])(
   "the guard gets a result only from the judge: $name",
-  async ({ patch, code, result }) => {
+  async ({ patch, code, result, isComplete }) => {
     const folder = await mkdtemp(join(tmpdir(), "sanguine-sim-"));
     const file = join(folder, "report.json");
 
@@ -156,7 +174,8 @@ test.each([
 
     try {
       const seen = sim(
-        ...["--promise", "saved-stays-saved", "--stories", "300", "--quick", "--partial"],
+        ...["--promise", "saved-stays-saved", "--stories", isComplete ? "3" : "300", "--quick"],
+        ...(isComplete ? [] : ["--partial"]),
         ...(patch === undefined ? [] : ["--break", patch]),
       );
 

@@ -7,7 +7,7 @@ import { memoryWires, socketWires, type Wires } from "../src/wire.ts";
 const bytes = (...content: Array<number>): Uint8Array => new Uint8Array(content);
 
 const batch = (id: string, expectedHead: number, more: Partial<Batch> = {}): Batch => ({
-  ...{ canvas: "canvas", history: "history-1", fence: 1, expectedHead, batchId: id },
+  ...{ canvas: "canvas", history: "history", fence: 1, expectedHead, batchId: id },
   entries: [bytes(expectedHead + 1)],
   ...more,
 });
@@ -44,14 +44,14 @@ describe.each([
   test("answers like section 1 of the rules", async () => {
     const { disk: opened, journal } = start();
 
-    expect(await journal.claim("canvas")).toEqual({ history: "history-1", fence: 1, head: 0 });
+    expect(await journal.claim("canvas")).toEqual({ history: "history", fence: 1, head: 0 });
 
     for (const [name, asked, answer] of steps) {
       expect(await journal.commit(asked), name).toEqual(answer);
     }
 
     expect(opened.read(1)).toEqual([bytes(2), bytes(3)]);
-    expect(await journal.read("canvas", "history-1", 1)).toEqual({
+    expect(await journal.read("canvas", "history", 1)).toEqual({
       tag: "entries",
       entries: [
         { position: 2, entry: bytes(2) },
@@ -60,7 +60,7 @@ describe.each([
     });
     expect(await journal.read("canvas", "other", 0)).toEqual({
       tag: "restored",
-      history: "history-1",
+      history: "history",
     });
   });
 
@@ -90,7 +90,7 @@ test("the fake journal refuses a canvas that nobody told it about", async () => 
   const { journal } = openMemory("canvas").open();
 
   await expect(journal.claim("another")).rejects.toThrow('the case has no canvas "another"');
-  await expect(journal.read("canvas", "history-1", 0)).rejects.toThrow("nobody has claimed");
+  await expect(journal.read("canvas", "history", 0)).rejects.toThrow("nobody has claimed");
 });
 
 const openWires: ReadonlyArray<[string, () => Promise<Wires>]> = [

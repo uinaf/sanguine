@@ -1,92 +1,15 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { type Client, type Device, type Kept, openClient } from "@sanguine.build/client";
-import { array, instance, number, object, parse } from "valibot";
+import { instance, parse } from "valibot";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { WebSocket } from "ws";
 
-import { create, newCore, plainFields, readEntries, set } from "../../packages/core/test/words.ts";
+import { edit as editOf, openEdits } from "../../packages/client/test/harness.ts";
+import { create, newCore, plainFields, set } from "../../packages/core/test/words.ts";
+import { cleanUp, type Lab, later, namesIn, newLab } from "./lab.ts";
 
-const undo: Array<() => Promise<void> | void> = [];
-
-afterEach(async () => {
-  for (const step of undo.splice(0).toReversed()) {
-    await step();
-  }
-});
-
-async function freePort(): Promise<number> {
-  const probe = createServer().listen(0, "127.0.0.1");
-
-  await once(probe, "listening");
-
-  const { port } = parse(object({ port: number() }), probe.address());
-
-  probe.close();
-  await once(probe, "close");
-
-  return port;
-}
-
-type Lab = { port: number; storage: string; start: () => Promise<ChildProcess> };
-
-async function newLab(): Promise<Lab> {
-  const storage = await mkdtemp(join(tmpdir(), "sanguine-server-"));
-  const port = await freePort();
-
-  undo.push(() => rm(storage, { recursive: true, force: true }));
-
-  const start = async (): Promise<ChildProcess> => {
-    const child = spawn(process.execPath, [join(import.meta.dirname, "../server.ts")], {
-      stdio: ["pipe", "inherit", "inherit"],
-      env: {
-        ...process.env,
-        SANGUINE_CHECKOUT: "test",
-        SANGUINE_PORT: String(port),
-        SANGUINE_STORAGE: storage,
-      },
-    });
-
-    undo.push(async () => {
-      if (child.exitCode === null && child.signalCode === null) {
-        child.kill("SIGKILL");
-        await once(child, "exit");
-      }
-    });
-    await vi.waitFor(() => fetch(`http://127.0.0.1:${port}/health`), {
-      timeout: 15_000,
-      interval: 50,
-    });
-
-    return child;
-  };
-
-  return { port, storage, start };
-}
-
-function storedIn({ storage }: Lab): Array<string> {
-  const database = new DatabaseSync(join(storage, "lab.db"), { readOnly: true });
-
-  try {
-    const rows = parse(
-      array(object({ entry: instance(Uint8Array) })),
-      database.prepare("SELECT entry FROM entry ORDER BY position").all(),
-    );
-
-    return readEntries(rows.map(({ entry }) => entry)).map(
-      ({ clientId, editNumber }) => `${clientId}/${editNumber}`,
-    );
-  } finally {
-    database.close();
-  }
-}
+afterEach(cleanUp);
 
 type Tab = {
   client: Client;
@@ -149,7 +72,7 @@ async function openTab(
   );
 
   opened.push(client);
-  undo.push(client.close);
+  later(client.close);
   await vi.waitFor(() => {
     expect(client.picture().connection).toBe("live");
   });
@@ -162,7 +85,7 @@ async function openTab(
 
 test("a move reaches the other tab, is stored before it says saved, and survives kill -9", async () => {
   const lab = await newLab();
-  const server = await lab.start();
+  await lab.start();
   const early: Array<string> = [];
 
   const ann = await openTab(lab, ({ client, device }) => {
@@ -170,8 +93,8 @@ test("a move reaches the other tab, is stored before it says saved, and survives
 
     for (const number of [1, 2, 3]) {
       if (
-        client.edit(number)?.state === "saved" &&
-        !storedIn(lab).includes(`${clientId}/${number}`)
+        editOf(client, number)?.state === "saved" &&
+        !namesIn(lab).includes(`${clientId}/${number}`)
       ) {
         early.push(`edit ${number} says saved, and the file does not have it`);
       }
@@ -186,18 +109,17 @@ test("a move reaches the other tab, is stored before it says saved, and survives
     expect(bob.shows()).toEqual({ card: { x: 640, y: 320 } });
   });
   await vi.waitFor(() => {
-    expect(ann.client.edit(2)).toEqual({ state: "saved", position: 2 });
+    expect(editOf(ann.client, 2)).toEqual({ state: "saved", position: 2 });
   });
   expect(early).toEqual([]);
 
-  server.kill("SIGKILL");
-  await once(server, "exit");
+  await lab.kill();
   await vi.waitFor(() => {
     expect(ann.client.picture().connection).toBe("offline");
   });
   await ann.client.change([set("card", "x", 1280)]);
   expect(ann.shows()).toEqual({ card: { x: 1280, y: 320 } });
-  expect(ann.client.edit(3)).toEqual({ state: "open" });
+  expect(editOf(ann.client, 3)).toEqual({ state: "open" });
   await lab.start();
 
   const late = await openTab(lab);
@@ -205,15 +127,15 @@ test("a move reaches the other tab, is stored before it says saved, and survives
   await vi.waitFor(() => {
     expect(late.shows()).toEqual({ card: { x: 1280, y: 320 } });
     expect(bob.shows()).toEqual({ card: { x: 1280, y: 320 } });
-    expect(ann.client.edit(3)).toEqual({ state: "saved", position: 3 });
+    expect(editOf(ann.client, 3)).toEqual({ state: "saved", position: 3 });
   });
   expect(early).toEqual([]);
-  expect(storedIn(lab)).toHaveLength(3);
+  expect(namesIn(lab)).toHaveLength(3);
 }, 60_000);
 
 test("kill -9 at any moment loses no edit and saves none twice", async () => {
   const lab = await newLab();
-  let server = await lab.start();
+  await lab.start();
   const ann = await openTab(lab);
   const count = 60;
 
@@ -224,22 +146,21 @@ test("kill -9 at any moment loses no edit and saves none twice", async () => {
 
     if (edit % 12 === 0) {
       await sleep(edit % 5);
-      server.kill("SIGKILL");
-      await once(server, "exit");
-      server = await lab.start();
+      await lab.kill();
+      await lab.start();
     }
   }
 
   await vi.waitFor(
     () => {
-      expect(ann.client.picture().open).toEqual([]);
+      expect(openEdits(ann.client)).toEqual([]);
     },
     { timeout: 20_000 },
   );
 
   const clientId = ann.device.kept?.clientId;
 
-  expect(storedIn(lab)).toEqual(
+  expect(namesIn(lab)).toEqual(
     Array.from({ length: count + 1 }, (_, index) => `${clientId}/${index + 1}`),
   );
   expect(ann.shows()).toEqual({ card: { x: count } });
