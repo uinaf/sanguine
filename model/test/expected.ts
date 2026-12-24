@@ -5,7 +5,7 @@ import { entrySize, viewObjects } from "../src/document.ts";
 import type { Failure } from "../src/failure.ts";
 import { Fault, maxSize, RefusalReason } from "../src/messages.ts";
 import type { Answer, CanvasObject, Proposal, StoredChange } from "../src/messages.ts";
-import type { BadTurn, Op } from "../src/run.ts";
+import type { BadTurn, InputOp, Op } from "../src/run.ts";
 import { hasUnknownKind, hasUnknownPart } from "../src/unknown.ts";
 import { byBytes, same } from "../src/values.ts";
 import type { Part } from "../src/values.ts";
@@ -129,9 +129,44 @@ const outcome = "output.answers[].outcome";
 const atLimits = "objects and entries at their limits and 1 above";
 const { badEntry, readInterrupted, unreadable, wrongHead, wrongPosition } = Fault;
 
-const { editTooLarge, numberReused, objectDeleted, objectMissing, objectTooLarge } = RefusalReason;
+const {
+  editTooLarge,
+  noChanges,
+  numberReused,
+  objectDeleted,
+  objectMissing,
+  objectTooLarge,
+  unknownKind,
+} = RefusalReason;
 
 const strangePart = { what: "field", number: 100 };
+
+const betweenPages = "each input between two pages";
+const eachDamage = "each damage of an entry, loaded into a new core";
+const lateDamage = "a damaged field at the end of a long object that is deleted";
+
+const comesBack = someEntry("got", (edit) => isNew(edit) && reasonOf(edit) === objectDeleted);
+
+const hasLoaded = ({ earlier }: Moment): boolean =>
+  earlier.some(({ tag }) => tag === "restart" || tag === "load");
+
+const keepsReading = (by: InputOp["tag"]): Mismatch => ({
+  op: "interrupt",
+  where: "pages.confirmed: no page after the reading has ended",
+  expected: readInterrupted,
+  got: "a page",
+  fixed: betweenPages,
+  when: ({ op }) => op.tag === "interrupt" && op.by.tag === by,
+});
+
+const loadsDamaged = (damage: Damage, fixed: string): Mismatch => ({
+  op: "load",
+  where: "output.fault",
+  expected: badEntry,
+  got: null,
+  fixed,
+  when: damagedBy(damage),
+});
 
 /** Taken from SPEC.md. The comment names the section that the core breaks there. */
 export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
@@ -417,8 +452,17 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     op: "decide",
     where: "output.toStore",
     expected: null,
-    when: someEntry("got", (edit) => isNew(edit) && reasonOf(edit) === objectDeleted),
+    fixed: "a deleted id that is created again",
+    when: (moment, failure) => !hasLoaded(moment) && comesBack(moment, failure),
   },
+  loaded_id_returns: {
+    op: "decide",
+    where: "output.toStore",
+    expected: null,
+    fixed: "a deleted id that is created again",
+    when: (moment, failure) => hasLoaded(moment) && comesBack(moment, failure),
+  },
+  deleted_id_loaded: loadsDamaged("created_deleted_id", "a deleted id that is created again"),
   same_value_skipped: {
     op: "decide",
     where: "decided.objects[].fields[].writer.id",
@@ -549,6 +593,61 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     when: (moment, { got }) =>
       objectsAfter(moment).length > 3 && got !== objectsAfter(moment)[0]?.id,
   },
+  decide_keeps_reading: keepsReading("decide"),
+  preview_keeps_reading: keepsReading("preview"),
+  load_keeps_reading: keepsReading("load"),
+  stored_keeps_reading: keepsReading("stored"),
+  dropped_keeps_reading: keepsReading("dropped"),
+  wrong_page_keeps_reading: {
+    op: "read",
+    where: "output.fault",
+    expected: readInterrupted,
+    got: null,
+    fixed: betweenPages,
+    when: turn("after_a_wrong_page"),
+  },
+  same_page_twice: {
+    op: "read",
+    where: "output.fault",
+    expected: readInterrupted,
+    got: null,
+    fixed: betweenPages,
+    when: turn("page_again"),
+  },
+  deleted_id_lost: {
+    op: "decide",
+    where: "decided.deletedIds.length",
+    when: (_, { expected, got }) => Number(got) < Number(expected),
+  },
+  late_name_not_checked: loadsDamaged("last_field_renamed", eachDamage),
+  added_field_not_checked: loadsDamaged("last_field_added", eachDamage),
+  late_value_not_checked: loadsDamaged("last_field_content", lateDamage),
+  new_name_has_no_size: {
+    op: "decide",
+    where: "output.toStore",
+    expected: null,
+    fixed: "a new field that fills an object, and one that is 1 above",
+    when: someEntry(
+      "got",
+      (edit) =>
+        reasonOf(edit) === objectTooLarge &&
+        changesOf(edit).some(
+          ({ kind }) =>
+            kind.case === "setField" &&
+            !edit.before.document.objects
+              .get(kind.value.objectId)
+              ?.fields.has(kind.value.field.name),
+        ),
+    ),
+  },
+  unknown_before_no_changes: {
+    op: "decide",
+    where: `${outcome}.value.reason`,
+    expected: noChanges,
+    got: unknownKind,
+    fixed: "an unknown part in each place of an edit",
+    when: someEdit((edit) => changesOf(edit).length === 0 && hasUnknownPart(edit.proposal.edit)),
+  },
 };
 
 /**
@@ -561,4 +660,5 @@ export const alsoBreaks: Partial<Record<WrongAnswer, ReadonlyArray<WrongAnswer>>
   limits_not_loaded: ["load_limit_off_by_one"],
   entry_not_checked: ["entry_writer_not_checked"],
   shared_between_cores: ["read_ends_preview"],
+  deleted_id_returns: ["loaded_id_returns"],
 };

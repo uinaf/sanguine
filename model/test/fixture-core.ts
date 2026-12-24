@@ -84,6 +84,21 @@ export const wrongAnswers = {
   first_page_alone_empty: "gives an empty page when only the first page is read",
   page_never_ends: "gives the first page again and always says more",
   page_repeats_object: "gives the last object of a page again on the next one",
+  decide_keeps_reading: "gives the next page after decide",
+  preview_keeps_reading: "gives the next page after preview",
+  load_keeps_reading: "gives the next page after load",
+  stored_keeps_reading: "gives the next page after stored",
+  dropped_keeps_reading: "gives the next page after dropped",
+  wrong_page_keeps_reading: "gives the next page after a page that did not follow",
+  same_page_twice: "gives the last page again when it is asked again",
+  deleted_id_lost: "leaves out a deleted id at the end of a page",
+  late_name_not_checked: "does not compare the field names of a deleted object in a loaded entry",
+  added_field_not_checked: "takes a deleted object with one field too many in a loaded entry",
+  late_value_not_checked: "compares only the first value of a deleted object in a loaded entry",
+  new_name_has_no_size: "leaves the name of a new field out of the size of an object",
+  loaded_id_returns: "lets an id come back when its delete was loaded",
+  deleted_id_loaded: "loads an entry that creates a deleted id",
+  unknown_before_no_changes: "refuses an empty edit for its unknown field",
 } as const;
 
 export type WrongAnswer = keyof typeof wrongAnswers;
@@ -142,6 +157,8 @@ class FixtureCore implements Core {
   #reading: { copy: number; page: number; lists: Lists } | null = null;
 
   readonly #deletedAnywhere: Set<string>;
+  readonly #loadedDeleted = new Set<string>();
+  #isLoading = false;
 
   constructor(wrong: WrongAnswer | undefined, attempt: object) {
     this.#wrong = wrong;
@@ -187,7 +204,9 @@ class FixtureCore implements Core {
 
     this.#lastRead = null;
 
-    if (this.#wrong !== "interrupted_read_goes_on") {
+    const isKept = kind !== null && this.#wrong === `${kind.case}_keeps_reading`;
+
+    if (this.#wrong !== "interrupted_read_goes_on" && !isKept) {
       this.#reading = null;
     }
 
@@ -437,6 +456,10 @@ class FixtureCore implements Core {
     edit: Proposal["edit"],
     entries: Array<Uint8Array>,
   ): Settled["outcome"] {
+    if (this.#wrong === "unknown_before_no_changes" && edit.unknown) {
+      return refused(RefusalReason.unknownKind);
+    }
+
     if (edit.changes.length === 0) {
       return refused(RefusalReason.noChanges);
     }
@@ -520,7 +543,12 @@ class FixtureCore implements Core {
     const object = sheet.objects.get(objectId);
 
     if (sheet.deleted.has(objectId)) {
-      const isBack = this.#wrong === "deleted_id_returns" && kind.case === "create" && !object;
+      const canReturn =
+        this.#wrong === "deleted_id_returns" ||
+        (this.#wrong === "loaded_id_returns" && this.#loadedDeleted.has(objectId)) ||
+        (this.#wrong === "deleted_id_loaded" && this.#isLoading);
+
+      const isBack = canReturn && kind.case === "create" && !object;
 
       if (!isBack) {
         return { refusal: RefusalReason.objectDeleted };
@@ -595,7 +623,10 @@ class FixtureCore implements Core {
     const isRemoved = this.#wrong === "nothing_removes_field" && value.kind.case === "nothing";
     const fields = isRemoved ? others : sorted([...others, { name, value, writer }]);
 
-    if (this.#size(objectId, object.type, fields) > maxSize.canvasObject) {
+    const isNameless = this.#wrong === "new_name_has_no_size" && !old;
+    const size = this.#size(objectId, object.type, fields) - (isNameless ? name.length : 0);
+
+    if (size > maxSize.canvasObject) {
       return { refusal: RefusalReason.objectTooLarge };
     }
 
@@ -617,6 +648,32 @@ class FixtureCore implements Core {
         },
       },
     };
+  }
+
+  #isSameChange(again: StoredChange, stored: StoredChange): boolean {
+    if (again.kind.case !== "deleted" || stored.kind.case !== "deleted") {
+      return this.#plain(again) === this.#plain(stored);
+    }
+
+    const held = again.kind.value.object.fields;
+    const { object } = stored.kind.value;
+
+    const fields = object.fields.flatMap((field, at) => {
+      const own = held[at];
+
+      if (!own) {
+        return this.#wrong === "added_field_not_checked" ? [] : [field];
+      }
+
+      const name = this.#wrong === "late_name_not_checked" ? own.name : field.name;
+      const isLate = this.#wrong === "late_value_not_checked" && at > 0;
+
+      return [{ ...field, name, value: isLate ? own.value : field.value }];
+    });
+
+    const value = { ...stored.kind.value, object: { ...object, fields } };
+
+    return this.#plain(again) === this.#plain({ ...stored, kind: { case: "deleted", value } });
   }
 
   #plain(stored: StoredChange): string {
@@ -729,14 +786,22 @@ class FixtureCore implements Core {
         return false;
       }
 
+      this.#isLoading = true;
       const again = this.#change(draft, author.id, change, sheet);
+      this.#isLoading = false;
 
       if ("refusal" in again) {
         return false;
       }
 
-      if (this.#wrong !== "entry_not_checked" && this.#plain(again) !== this.#plain(stored)) {
+      if (this.#wrong !== "entry_not_checked" && !this.#isSameChange(again, stored)) {
         return false;
+      }
+    }
+
+    for (const { kind } of changes) {
+      if (kind.case === "deleted") {
+        this.#loadedDeleted.add(kind.value.object.id);
       }
     }
 
@@ -764,7 +829,11 @@ class FixtureCore implements Core {
       return fault(Fault.unreadable);
     }
 
-    if (page > 0 && (last?.copy !== copy || last.page + 1 !== page)) {
+    const isTwice = this.#wrong === "same_page_twice" && last?.page === page;
+
+    if (page > 0 && (last?.copy !== copy || (last.page + 1 !== page && !isTwice))) {
+      this.#reading = this.#wrong === "wrong_page_keeps_reading" ? last : null;
+
       return fault(Fault.readInterrupted);
     }
 
@@ -791,6 +860,10 @@ class FixtureCore implements Core {
     }
 
     const before = objects.length + ids.length;
+
+    const isCut =
+      this.#wrong === "deleted_id_lost" && more && end > objects.length && end <= before;
+
     const inTwo = inPage(records, before);
     const next = records[end - before]?.clientId;
 
@@ -805,7 +878,7 @@ class FixtureCore implements Core {
       value: {
         head: sheet.head,
         objects: found,
-        deletedIds: inPage(ids, objects.length),
+        deletedIds: inPage(ids, objects.length).slice(0, isCut ? -1 : undefined),
         clients: this.#wrong === "client_twice_on_page" ? inTwo : clients,
         more,
       },
