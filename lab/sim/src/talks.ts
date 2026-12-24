@@ -22,6 +22,7 @@ type Speaker = {
   readonly reached: Set<number>;
   history: string;
   position: number;
+  last: number;
   isLost: boolean;
   complaint: string | undefined;
 };
@@ -45,7 +46,7 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
     const key = `${tab} ${client}`;
 
     const speaker = speakers.get(key) ?? {
-      ...{ reached: new Set([0]), history: "", position: 0 },
+      ...{ reached: new Set([0]), history: "", position: 0, last: 0 },
       ...{ isLost: false, complaint: undefined },
     };
 
@@ -97,7 +98,7 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
       );
     }
 
-    Object.assign(speaker, { position, isLost: false, complaint: undefined });
+    Object.assign(speaker, { position, last: 0, isLost: false, complaint: undefined });
   }
 
   function sendsEdit({ tab, client }: From, sent: Asked): void {
@@ -105,9 +106,17 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
     const { own, closed } = people.recordsOf(tab);
     const edit = people.own(tab, sent);
 
-    const state = (client === 1 ? [own] : closed)
-      .find((record) => record?.clientId === clientId)
-      ?.edits.find((each) => each.edit.number === number)?.state;
+    const open = (client === 1 ? [own] : closed).find(
+      (record) => record?.clientId === clientId,
+    )?.edits;
+
+    const state = open?.find((each) => each.edit.number === number)?.state;
+    const speaker = speakerOf({ tab, client });
+
+    const isSkipped = open?.some(
+      (each) =>
+        each.state !== "saved" && each.edit.number > speaker.last && each.edit.number < number,
+    );
 
     const about = { tab, about: edit === undefined ? `number ${number}` : `edit ${edit.id}` };
 
@@ -132,6 +141,16 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
     } else {
       edit.wasSent = true;
     }
+
+    if (isSkipped === true) {
+      fail(
+        "sent out of order",
+        `${nameOf(tab)} sends number ${number} after number ${speaker.last}, and an edit between them is still open`,
+        about,
+      );
+    }
+
+    speaker.last = Math.max(speaker.last, number);
   }
 
   function hearsEntries({ tab }: From, speaker: Speaker, { after, entries }: Entries): void {

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 
 import { cleanUp, clientsIn, lockFile, loseFile, storedIn } from "./lab.ts";
-import { blockStorage, evidence, placesIn, withPeople } from "./people.ts";
+import { blockStorage, evidence, hearNothing, placesIn, withPeople } from "./people.ts";
 
 afterEach(cleanUp);
 
@@ -244,6 +244,38 @@ test("a move that a closed tab sent keeps its end", { timeout: limitMs }, ({ tas
     await bob.reloads();
     await bob.sees({ card: "280 180", status: "Nothing to save", question: "" });
   }),
+);
+
+test(
+  "a question waits for its answer until the page has read the canvas",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const question = "The server refused a move to 280 180. The card is at 80 80";
+      const ann = await opensTab("ann");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+
+      const unlock = lockFile(lab);
+
+      await ann.drags(200, 100);
+      await ann.sees({ card: "80 80", status: "Needs your answer", question });
+      unlock();
+      expect(await ann.answering(), "a page that has read the canvas").toBe("can answer");
+      await ann.closes();
+
+      const bob = await opensTab("bob", hearNothing);
+
+      await bob.sees({ card: "nowhere", status: "Needs your answer. No connection" });
+      expect(await bob.answering(), "a page that has read nothing").toBe("waits");
+      await bob.closes();
+
+      const cat = await opensTab("cat");
+
+      await cat.sees({ card: "80 80", status: "Needs your answer", question });
+      await cat.clicks("Drop it");
+      await cat.sees({ card: "80 80", status: "Nothing to save", question: "" });
+    }),
 );
 
 test.for(["mouse", "keyboard"] as const)(

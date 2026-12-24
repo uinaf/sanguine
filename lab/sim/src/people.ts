@@ -96,6 +96,9 @@ const stepOf = ({ state, position }: Said): number =>
 
 const isEnd = (said: Said): boolean => stepOf(said) === steps.length;
 
+const isProblem = ({ state }: Said): boolean =>
+  state === "refused" || state === "unknown" || state === "left";
+
 const saidIn = (item: Item): Said => {
   switch (item.state) {
     case "waiting":
@@ -167,6 +170,15 @@ export function watchPeople(stage: Stage, books: Books): People {
   const editsOf = (tab: number): Array<Edit> =>
     [...edits.values()].filter((edit) => edit.tab === tab);
 
+  const twinOf = (edit: Edit): Edit | undefined =>
+    [...edits.values()].find(
+      (other) =>
+        other !== edit &&
+        other.client === edit.client &&
+        other.number === edit.number &&
+        other.digest === edit.digest,
+    );
+
   function own(tab: number, held: Asked): Edit | undefined {
     const { mine } = pageOf(tab);
     const key = keyOf(held.clientId, held.number);
@@ -183,6 +195,7 @@ export function watchPeople(stage: Stage, books: Books): People {
     if (next !== undefined) {
       next.number = held.number;
       next.client = held.clientId;
+      next.refusals = twinOf(next)?.refusals ?? next.refusals;
       mine.set(key, next);
       sharers.set(key, (sharers.get(key) ?? new Set()).add(next.digest));
     }
@@ -242,7 +255,7 @@ export function watchPeople(stage: Stage, books: Books): People {
       } else if (
         edit.choice === "asked" &&
         before.has(edit) &&
-        (before.get(edit)?.state === "ended" || placeOf(edit) === undefined)
+        ((before.get(edit)?.state === "ended" && !edit.isKnownSaved) || placeOf(edit) === undefined)
       ) {
         edit.choice = "done";
       } else if (
@@ -318,7 +331,7 @@ export function watchPeople(stage: Stage, books: Books): People {
     const place = placeOf(edit);
     const lie = lieAbout(edit, said);
 
-    if (place !== undefined && said.state === "refused") {
+    if (place !== undefined && said.state === "refused" && !edit.isRestored) {
       fail(
         "refused but stored",
         `the page says that ${who(edit)} is refused, and it is entry ${place}`,
@@ -441,7 +454,12 @@ export function watchPeople(stage: Stage, books: Books): People {
       ? `it has ${who(edit)} twice`
       : `that is not ${who(edit)}, which is ${edit.state} with ${edit.number === undefined ? "no number yet" : `number ${edit.number}`}`;
 
-  function hearList(tab: number, page: Page, { list, hasMore }: PagePicture): Map<Edit, Item> {
+  function hearList(
+    tab: number,
+    page: Page,
+    { list, hasMore, connection }: PagePicture,
+  ): Map<Edit, Item> {
+    const isLive = connection === "live";
     const all = editsOf(tab);
     const items = new Map<Edit, Item>();
     const listed = new Map<string, Edit>();
@@ -511,8 +529,24 @@ export function watchPeople(stage: Stage, books: Books): People {
           about(edit),
         );
       } else if (isKnown && sayEnd(before) === sayEnd(said)) {
+        if (isLive && isProblem(said) && (placeOf(edit) ?? Infinity) <= page.goal) {
+          fail(
+            "refused but stored",
+            `the page has read entry ${placeOf(edit)}, and still says that ${who(edit)} is ${sayEnd(said)}`,
+            about(edit),
+          );
+        }
+
         continue;
-      } else if (isKnown && (isEnd(before) || stepOf(said) < stepOf(before))) {
+      } else if (
+        isKnown &&
+        !(
+          isProblem(before) &&
+          said.state === "saved" &&
+          (edit.isRestored || before.state === "unknown")
+        ) &&
+        (isEnd(before) || stepOf(said) < stepOf(before))
+      ) {
         fail(
           "an end changed",
           `${who(edit)} was ${sayEnd(before)}, and now it is ${sayEnd(said)}`,
@@ -784,10 +818,16 @@ export function watchPeople(stage: Stage, books: Books): People {
         }
       }
 
-      for (const [key, edit] of page.mine) {
+      const all = [...new Set([...page.mine.values(), ...editsOf(tab)])];
+
+      page.mine.clear();
+
+      for (const edit of all.filter(({ number }) => number !== undefined)) {
+        const key = keyOf(edit.client, edit.number ?? 0);
         const now = back.get(key);
 
-        if (now !== undefined && isSame(edit, now.edit)) {
+        if (now !== undefined && isSame(edit, now.edit) && !page.mine.has(key)) {
+          page.mine.set(key, edit);
           edit.state = "waiting";
           edit.said = undefined;
           edit.choice = undefined;
@@ -796,7 +836,6 @@ export function watchPeople(stage: Stage, books: Books): People {
           edit.wasSent = now.state !== "open" && now.state !== "left";
           edit.wasLeft = now.state === "left";
         } else {
-          page.mine.delete(key);
           edit.state = "gone";
         }
       }

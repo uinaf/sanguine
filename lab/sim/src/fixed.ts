@@ -270,6 +270,48 @@ export const fixed: ReadonlyArray<Fixed> = [
       edit(7000, "Ann", 2, "create", 1),
     ]),
   },
+  {
+    name: "a device that goes back twice does not call a stored edit refused",
+    rule: "E4",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "move", 1),
+      { do: "old copy", at: 1012, tab: 1, lasts: 4500 },
+      edit(1100, "Ann", 2, "create", 1),
+      { do: "kill", at: 3100, server: 1, when: "now", down: 2458, vanishes: false, gently: false },
+      { do: "old copy", at: 5100, tab: 1, lasts: 5600 },
+    ]),
+  },
+  {
+    name: "a group that is split keeps its place before the edits that came later",
+    rule: "E3",
+    story: calm(1, 1, [
+      { do: "journal", at: 999, server: 1, how: "not stored, answer unknown", times: 1 },
+      { do: "journal", at: 999, server: 1, how: "group too large", times: 5 },
+      edit(1000, "Ann", 1, "create", 1),
+      edit(1010, "Bo", 2, "create", 2),
+      edit(1020, "Ann", 3, "move", 1),
+      edit(1200, "Bo", 4, "move", 2),
+    ]),
+  },
+  {
+    name: "edits of two people that wait are tried in the order in which they came",
+    rule: "E3",
+    story: calm(1, 1, [
+      { do: "journal", at: 999, server: 1, how: "stored, answer late", times: 1 },
+      edit(1000, "Ann", 1, "create", 1),
+      edit(1040, "Ann", 2, "create", 2),
+      edit(1080, "Bo", 3, "move", 2),
+    ]),
+  },
+  {
+    name: "a page sends its open edits again in their own order",
+    rule: "E3",
+    story: calm(1, 1, [
+      { do: "kill", at: 900, server: 1, when: "now", down: 3000, vanishes: false, gently: false },
+      edit(1000, "Ann", 1, "create", 1),
+      edit(1100, "Ann", 2, "move", 1),
+    ]),
+  },
 ];
 
 export type Known = Fixed & {

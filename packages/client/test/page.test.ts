@@ -1,4 +1,4 @@
-import type { Edit } from "@sanguine.build/proto/v1";
+import { type Edit, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { bytesOf, entry, fieldSet, set } from "../../core/test/words.ts";
@@ -167,6 +167,48 @@ test("a saved move of a closed tab leaves the device once it has room", async ()
   await settle();
   expect(recordsIn(store)).toEqual({ own: "" });
   expect(listOf(page)).toEqual(["A/1 saved"]);
+});
+
+test("a page reads the log again for what a closed tab calls refused", async () => {
+  const edit = move("A", 1, 1);
+
+  const mine = bytesOf({
+    ...entry("A1/x", "ann", [fieldSet("card", "x", 1, 0, "ann")]),
+    digest: edit.digest,
+  });
+
+  const store = storeOf({});
+  const page = await newPage(store);
+
+  greet(await page.line(0), "N", mine);
+  await settle();
+  store.records.set(
+    "one",
+    recordOf("A", {
+      unseen: [{ edit, how: { state: "refused", reason: RefusalReason.objectMissing } }],
+    }),
+  );
+
+  for (const _ of [1, 2]) {
+    page.clock.pass(lookMs);
+    await settle();
+  }
+
+  expect(listOf(page)).toEqual(["A/1 refused"]);
+  page.clock.pass(patience.longestPauseMs);
+  await settle();
+  expect(
+    page.lines.flatMap(({ said }) => said.map(({ kind }) => kind)),
+    "what the page says on its connections",
+  ).toMatchObject([
+    { case: "hello", value: { position: 0 } },
+    { case: "hello", value: { clientId: "N", position: 0 } },
+  ]);
+  greet(await page.line(1), "N", mine);
+  await settle();
+  expect(listOf(page)).toEqual(["A/1 saved"]);
+  expect(recordsIn(store)).toEqual({ own: "" });
+  expect(page.shows()).toEqual({ card: { x: 1 } });
 });
 
 test("a page says that a closed tab left work until the device took it over", async () => {

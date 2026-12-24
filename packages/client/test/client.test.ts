@@ -384,6 +384,48 @@ test("a number that another edit took is never saved, and the person keeps the c
   expect(again.device.kept?.unseen).toMatchObject([{ edit: { number: 2 } }]);
 });
 
+test("an entry outranks a refusal that the device remembers, but only for the same edit", async () => {
+  const mine = entry("A1/x", "ann", [fieldSet("card", "x", 9, 0, "ann")]);
+  const refusal = { state: "refused", reason: RefusalReason.objectMissing } as const;
+
+  const refusedEdit = (clientId: string, number: number, digest: Uint8Array) => ({
+    ...{ how: refusal },
+    edit: { clientId, number, digest, changes: [set("card", "x", 9)] },
+  });
+
+  const { client, device, line } = await newTab(
+    newDevice({
+      ...{ clientId: "A", historyId: "history", nextNumber: 4, edits: [] },
+      unseen: [
+        refusedEdit("A", 1, mine.digest),
+        refusedEdit("A", 2, new Uint8Array(32).fill(1)),
+        refusedEdit("B", 1, mine.digest),
+      ],
+    }),
+  );
+
+  const server = await line(0);
+
+  server.tell(welcome(3));
+  server.tell(
+    entries(
+      ...[0, card, bytesOf(mine)],
+      bytesOf(entry("A2/x", "ann", [fieldSet("card", "x", 8, 9, "ann")])),
+    ),
+  );
+  await settle();
+  expect(client.picture().list.map(({ key, state }) => `${key} ${state}`)).toEqual([
+    "A/2 refused",
+    "B/1 refused",
+    "A/1 saved",
+  ]);
+  expect(client.picture().list.at(-1)).toMatchObject({ key: "A/1", position: 2 });
+  expect(device.kept?.unseen.map(({ edit }) => `${edit.clientId}/${edit.number}`)).toEqual([
+    "A/2",
+    "B/1",
+  ]);
+});
+
 test("a server that stops before the newest entry is left, but not while entries arrive", async () => {
   const { client, clock, line, shows } = await newTab();
   const silent = await line(0);

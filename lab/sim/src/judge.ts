@@ -12,8 +12,7 @@ import { type Talks, watchTalks } from "./talks.ts";
 /** Knows what was asked for, stored, sent and shown, each from its own copy. */
 export type Judge = Omit<
   People,
-  | ("look" | "mustBeLive" | "finish" | "editAt" | "wasLive" | "listedAs")
-  | ("own" | "recordsOf" | "isWelcome")
+  ("look" | "mustBeLive" | "finish" | "editAt" | "listedAs") | ("own" | "recordsOf" | "isWelcome")
 > &
   Pick<Talks, "hears"> &
   Omit<Owners, "arrived"> & {

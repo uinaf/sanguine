@@ -195,6 +195,7 @@ async function open(kept: Awaited<ReturnType<typeof openDevice>>, onChange: () =
 function run(client: Awaited<ReturnType<typeof open>>): () => void {
   let drag: Place | undefined;
   let askedKey: string | undefined;
+  let wasLive = false;
 
   const shownPlace = ({ list, objects }: PagePicture): Place | undefined =>
     drag ??
@@ -258,6 +259,8 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     const text = describe(picture, asked !== undefined, drag !== undefined);
     const isLive = picture.connection === "live";
 
+    wasLive ||= isLive;
+    answers.inert = !wasLive;
     status.textContent = isLive || picture.isStuck ? text : `${text}. No connection`;
     restart.hidden = !picture.isStuck;
     question.hidden = asked === undefined;
