@@ -412,6 +412,24 @@ export const promises: Array<Promised> = [
     breaks: ["a-build-is-warm"],
     planned: [],
   },
+  {
+    id: "nobody-reviews-alone",
+    promise: "A change to a guarded file has a review by another model family",
+    alsoIn: ["tools/review.ts", "tools/review-policy.ts"],
+    breaks: [
+      "a-budget-grows-alone",
+      "a-fixed-conflict-keeps-the-review",
+      "a-merge-of-main-cancels-the-review",
+      "a-quoted-signature-counts",
+      "a-review-with-findings-counts",
+      "an-author-reviews-alone",
+      "an-old-review-counts",
+      "an-older-head-is-checked",
+      "an-older-review-decides",
+      "any-comment-settles-a-review",
+    ],
+    planned: [],
+  },
 ];
 
 export const theSample = "the-sample-works";

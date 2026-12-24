@@ -1,0 +1,596 @@
+import { execFile, execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { number, object, parse } from "valibot";
+import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+
+import { isGuarded, readLinks } from "../review-policy.ts";
+
+const day = "2026-01-01T00:00:00Z";
+const script = join(import.meta.dirname, "../review.ts");
+const page = "https://github.com/uinaf/sanguine/pull/7#issuecomment-1";
+const laterPage = page.replace(/1$/u, "2");
+const claude = "<sub>Written by an AI agent (OpenCode, claude-opus-5-6)</sub>";
+const gpt = "<sub>Written by an AI agent (OpenCode, gpt-6.3-astra-medium)</sub>";
+
+function say(seen: string, verdict = "ready", signature = gpt): string {
+  return `Reviewed: ${seen}\nVerdict: ${verdict}\n\nWhat I read\n\n---\n\n${signature}\n`;
+}
+
+let root = "";
+let server: Server;
+let summary = "";
+let answers: Map<string, { status: number; body: unknown }>;
+
+function git(...args: Array<string>): string {
+  return execFileSync(
+    "git",
+    [
+      ...[
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+      ],
+      ...["-c", "core.hooksPath=/dev/null", ...args],
+    ],
+    {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, GIT_AUTHOR_DATE: day, GIT_COMMITTER_DATE: day },
+    },
+  ).trim();
+}
+
+async function commit(files: Record<string, string>): Promise<string> {
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), content);
+  }
+
+  git("add", "--all");
+  git("commit", "--message", "change");
+
+  return git("rev-parse", "HEAD");
+}
+
+function describePull(text: string): void {
+  answers.set("/repos/uinaf/sanguine/pulls/7", {
+    status: 200,
+    body: {
+      number: 7,
+      body: text,
+      base: { ref: "main" },
+      head: { sha: git("rev-parse", "HEAD") },
+    },
+  });
+}
+
+function comment(
+  text: string,
+  changes: { author_association?: string; html_url?: string; created_at?: string } = {},
+  id = 1,
+): void {
+  answers.set(`/repos/uinaf/sanguine/issues/comments/${id}`, {
+    status: 200,
+    body: {
+      body: text,
+      user: { login: "reviewer" },
+      author_association: "MEMBER",
+      html_url: page,
+      created_at: `2026-01-0${id}T00:00:00Z`,
+      ...changes,
+    },
+  });
+}
+
+async function check(
+  pull = "7",
+  env: Record<string, string> = {},
+): Promise<{ code: number; output: string }> {
+  const { port } = parse(object({ port: number() }), server.address());
+
+  return new Promise((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [script, pull, root],
+      {
+        env: {
+          ...process.env,
+          GITHUB_API_URL: `http://127.0.0.1:${port}`,
+          GITHUB_REPOSITORY: "uinaf/sanguine",
+          GITHUB_STEP_SUMMARY: summary,
+          REVIEW_HEAD: git("rev-parse", "HEAD"),
+          ...env,
+        },
+      },
+      (_, out, problems) => {
+        resolve({ code: child.exitCode ?? -1, output: out + problems });
+      },
+    );
+  });
+}
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "sanguine-review-"));
+  summary = join(root, ".git-summary");
+  answers = new Map();
+  server = createServer((request, response) => {
+    const answer = answers.get(request.url ?? "") ?? { status: 404, body: {} };
+
+    response.statusCode = answer.status;
+    response.end(JSON.stringify(answer.body));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  git("init", "--initial-branch", "main");
+  await commit({ "docs/rules.md": "- R1. One\n- R2. Two\n", "README.md": "Hello\n" });
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("checkout", "-b", "lane");
+});
+
+afterEach(async () => {
+  server.close();
+  await rm(root, { recursive: true, force: true });
+});
+
+test("a change without guarded files needs no review", async () => {
+  await commit({ "README.md": "Hello you\n" });
+  describePull(claude);
+  expect(await check()).toMatchObject({ code: 0 });
+});
+
+test("a guarded change without a link is refused, and the file is named", async () => {
+  await commit({ "docs/rules.md": "- R1. One\n" });
+  describePull(claude);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining('"docs/rules.md"'),
+  });
+});
+
+test("a guarded file that only moved away needs a review", async () => {
+  git("mv", "docs/rules.md", "old.md");
+  await commit({});
+  describePull(claude);
+  expect(await check()).toMatchObject({ code: 1 });
+});
+
+test("a review by another model family of the last guarded change counts", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(say(seen).replaceAll("\n", "\r\n"));
+  describePull(`What it does\r\n\r\nReview: ${page}\r\n\r\n${claude}`);
+  expect(await check()).toMatchObject({
+    code: 0,
+    output: expect.stringContaining(`Reviewed by reviewer with gpt-6.3-astra-medium at ${seen}`),
+  });
+});
+
+async function changeMain(files: Record<string, string>): Promise<void> {
+  git("checkout", "main");
+  await commit(files);
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("checkout", "lane");
+}
+
+function rules(changes: Record<number, string> = {}): string {
+  return Array.from({ length: 12 }, (_, at) => `${changes[at] ?? `- R${at}. Rule`}\n`).join("");
+}
+
+function link(seen: string): void {
+  comment(say(seen));
+  describePull(`Review: ${page}\n${claude}`);
+}
+
+const keptReview = { code: 0, output: expect.stringContaining("Reviewed by reviewer") };
+
+const staleReview = {
+  code: 1,
+  output: expect.stringContaining("guarded files changed after that"),
+};
+
+test("a clean merge of main with other guarded changes keeps the review", async () => {
+  await changeMain({ "docs/rules.md": rules() });
+  git("merge", "main");
+
+  const seen = await commit({ "docs/rules.md": rules({ 6: "- R6. Ours" }) });
+
+  await changeMain({
+    "docs/rules.md": rules({ 0: "- R0. Theirs\n- New", 4: "- R4. Theirs" }),
+    "model/SPEC.md": "new on main\n",
+  });
+  git("merge", "--no-edit", "main");
+  link(seen);
+  expect(await check()).toMatchObject(keptReview);
+});
+
+test("main that moved on without a merge keeps the review", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. Ours\n" });
+
+  await changeMain({ "docs/rules.md": "- R1. Theirs\n" });
+  link(seen);
+  expect(await check()).toMatchObject(keptReview);
+});
+
+test.each([
+  ["both sides", "- R1. Both\n"],
+  ["our side", "- R1. Ours\n"],
+])("a conflict in a guarded file that is fixed with %s needs a new review", async (_, fixed) => {
+  const seen = await commit({ "docs/rules.md": "- R1. Ours\n" });
+
+  await changeMain({ "docs/rules.md": "- R1. Theirs\n" });
+  expect(() => git("merge", "main")).toThrow("Command failed");
+  await commit({ "docs/rules.md": fixed });
+  link(seen);
+  expect(await check()).toMatchObject(staleReview);
+});
+
+test("a guarded file that main deleted and we kept needs a new review", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. Ours\n" });
+
+  git("checkout", "main");
+  git("rm", "docs/rules.md");
+  await changeMain({ "README.md": "No more rules\n" });
+  expect(() => git("merge", "main")).toThrow("Command failed");
+  await commit({ "docs/rules.md": "- R1. Ours\n" });
+  link(seen);
+  expect(await check()).toMatchObject(staleReview);
+});
+
+test("a conflict in another file keeps the review", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. Ours\n", "README.md": "Ours\n" });
+
+  await changeMain({ "README.md": "Theirs\n" });
+  expect(() => git("merge", "main")).toThrow("Command failed");
+  await commit({ "README.md": "Both\n" });
+  link(seen);
+  expect(await check()).toMatchObject(keptReview);
+});
+
+test("a merge of main that also edits a guarded file needs a new review", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. Ours\n" });
+
+  await changeMain({ "model/SPEC.md": "new on main\n" });
+  git("merge", "--no-commit", "--no-ff", "main");
+  await commit({ "model/SPEC.md": "not what main says\n" });
+  link(seen);
+  expect(await check()).toMatchObject(staleReview);
+});
+
+test("a commit after the review that changes only another file keeps the review", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  await commit({ "README.md": "Hello you\n", "packages/core/src/core.ts": "export {};\n" });
+  link(seen);
+  expect(await check()).toMatchObject(keptReview);
+});
+
+test("the same line at another place needs a new review", async () => {
+  await changeMain({ "docs/rules.md": rules() });
+  git("merge", "main");
+
+  const seen = await commit({ "docs/rules.md": rules({ 2: "- R2. Rule\n- Except on Sunday" }) });
+
+  await commit({ "docs/rules.md": rules({ 9: "- R9. Rule\n- Except on Sunday" }) });
+  link(seen);
+  expect(await check()).toMatchObject(staleReview);
+});
+
+test("a review of a commit that is no longer in the branch does not count", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  git("reset", "--hard", "main");
+  await commit({ "docs/rules.md": "- R1. One\n", "README.md": "Again\n" });
+  link(seen);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("After a rebase, ask for a new review"),
+  });
+});
+
+test("a guarded change after the review needs a new one", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  await commit({ "docs/rules.md": "- R1. Zero\n" });
+  comment(say(seen));
+  describePull(`Review: ${page}\n${claude}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("guarded files changed after that"),
+  });
+});
+
+test.each([
+  [
+    "of the same model family",
+    claude.replace("opus-5-6", "sonnet-5-6"),
+    {},
+    "is of the same model family as the author",
+  ],
+  ["without a signature", "Looks good", {}, "is not the signature of an AI agent"],
+  ["of an unknown family", gpt.replace("gpt", "other"), {}, "is not in tools/review-policy.ts"],
+  ["by an outsider", gpt, { author_association: "CONTRIBUTOR" }, "is not a member"],
+  [
+    "on another pull request",
+    gpt,
+    { html_url: page.replace("/7#", "/8#") },
+    "this pull request has no such comment",
+  ],
+])("a review %s does not count", async (_, signature, changes, problem) => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(say(seen, "ready", signature), changes);
+  describePull(`Review: ${page}\n${claude}`);
+  expect(await check()).toMatchObject({ code: 1, output: expect.stringContaining(problem) });
+});
+
+test("a review of a commit that is not in the pull request does not count", async () => {
+  await commit({ "docs/rules.md": "- R1. One\n" });
+  describePull(`Review: ${page}\n${claude}`);
+  comment(say(git("rev-parse", "main")));
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("is no commit of this pull request"),
+  });
+});
+
+test.each<[string, (seen: string) => string, string]>([
+  ["no Reviewed line", (seen) => `I read ${seen}\nVerdict: ready\n${gpt}`, 'one line "Reviewed'],
+  ["two Reviewed lines", (seen) => `Reviewed: ${seen}\n${say(seen)}`, 'one line "Reviewed'],
+  ["a short id", (seen) => say(seen.slice(0, 12)), 'one line "Reviewed'],
+  ["a quoted Reviewed line", (seen) => say(seen).replace("Rev", "> Rev"), 'one line "Reviewed'],
+  ["no verdict", (seen) => `Reviewed: ${seen}\n${gpt}`, 'one line "Verdict'],
+  ["two verdicts", (seen) => `Verdict: ready\n${say(seen)}`, 'one line "Verdict'],
+  ["another verdict", (seen) => say(seen, "ready, I think"), 'one line "Verdict'],
+  ["a quoted signature", (seen) => say(seen, "ready", `> ${gpt}`), "is not the signature"],
+  ["words after the signature", (seen) => `${say(seen)}\nNot mine`, "is not the signature"],
+  ["a hidden signature", (seen) => say(seen, "ready", `<!--\n${gpt}`), "is not the signature"],
+])("a comment with %s does not count", async (_, write, problem) => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(write(seen));
+  describePull(`Review: ${page}\n${claude}`);
+  expect(await check()).toMatchObject({ code: 1, output: expect.stringContaining(problem) });
+});
+
+test("a review that needs changes does not count until a newer one is ready", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+  const both = `Review: ${page}\nReview: ${laterPage}\n${claude}`;
+
+  comment(say(seen, "changes needed"));
+  describePull(`Review: ${page}\n${claude}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining('it says "changes needed"'),
+  });
+  describePull(both);
+  comment(say(seen), {}, 2);
+  expect(await check()).toMatchObject({ code: 0 });
+  comment(say(seen));
+  comment(say(seen, "changes needed"), {}, 2);
+  expect(await check()).toMatchObject({ code: 1 });
+});
+
+test.each<[string, (seen: string) => string, string]>([
+  ["has words after its signature", (seen) => `${say(seen)}\nNot mine`, "is not the signature"],
+  ["has two verdicts", (seen) => `Verdict: ready\n${say(seen)}`, 'one line "Verdict'],
+  ["is of the author's family", (seen) => say(seen, "ready", claude), "same model family"],
+  ["read another commit", () => say("0".repeat(40)), "is no commit of this pull request"],
+])("an older ready review does not count when the newest one %s", async (_, write, problem) => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(say(seen));
+  comment(write(seen), {}, 2);
+
+  for (const links of [
+    [page, laterPage],
+    [laterPage, page],
+  ]) {
+    describePull(`${links.map((each) => `Review: ${each}`).join("\n")}\n${claude}`);
+    expect(await check()).toMatchObject({ code: 1, output: expect.stringContaining(problem) });
+  }
+});
+
+test("an older ready review does not count when a linked one is gone or has the same time", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(say(seen));
+  describePull(`Review: ${page}\nReview: ${laterPage}\n${claude}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("no such comment"),
+  });
+  comment(say(seen, "changes needed"), { created_at: day }, 2);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("have the same time"),
+  });
+});
+
+test("a review that needs changes counts after a newer answer that names it", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+  const answer = `Settles: ${page}\n\nBoth findings are accepted as they are`;
+
+  comment(say(seen, "changes needed"));
+  describePull(`Review: ${page}\r\nSettled: ${laterPage}\r\n\r\n${claude}`);
+  comment(answer, {}, 2);
+  expect(await check()).toMatchObject(keptReview);
+  await commit({ "docs/rules.md": "- R1. Zero\n" });
+  describePull(`Review: ${page}\nSettled: ${laterPage}\n${claude}`);
+  expect(await check()).toMatchObject(staleReview);
+});
+
+test.each<[string, (seen: string) => string, { author_association?: string; created_at?: string }]>(
+  [
+    ["that names no review", () => "Drafting a response now.", {}],
+    ["to another review", () => `Settles: ${laterPage}`, {}],
+    ["with two reviews", () => `Settles: ${page}\nSettles: ${laterPage}`, {}],
+    ["that is a review", (seen) => `Settles: ${page}\n${say(seen, "changes needed")}`, {}],
+    ["with a verdict", () => `Settles: ${page}\nVerdict: ready`, {}],
+    ["of an outsider", () => `Settles: ${page}`, { author_association: "NONE" }],
+    ["that is older", () => `Settles: ${page}`, { created_at: "2025-12-31T00:00:00Z" }],
+  ],
+)("an answer %s settles nothing", async (_, write, changes) => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(say(seen, "changes needed"));
+  comment(write(seen), changes, 2);
+  describePull(`Review: ${page}\nSettled: ${laterPage}\n${claude}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining('it says "changes needed"'),
+  });
+});
+
+test("it could not run when GitHub still names an older head", async () => {
+  await commit({ "README.md": "Only this\n" });
+  describePull(claude);
+
+  const newest = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  expect(await check("7", { REVIEW_HEAD: newest })).toMatchObject({
+    code: 2,
+    output: expect.stringContaining(`this run is for ${newest}`),
+  });
+});
+
+test("the summary of the job has the reason, and an example that counts as it is", async () => {
+  await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment("Looks good");
+  describePull(`Review: ${page}\n${claude}`);
+  expect(await check()).toMatchObject({ code: 1 });
+
+  const text = await readFile(summary, "utf8");
+
+  expect(text).toContain("is not the signature of an AI agent");
+  expect(text).toContain('"docs/rules.md"');
+
+  const [, ofReviewer = "", ofAuthor = ""] =
+    /its last line:\n\n(.*?)\n\nCopy .*? of its author:\n\n(.*?)\n~~~~/su.exec(text) ?? [];
+
+  comment(ofReviewer);
+  describePull(ofAuthor.replace("NUMBER", "1"));
+  expect(await check()).toMatchObject(keptReview);
+  await check("");
+  expect(await readFile(summary, "utf8")).toContain("could not run: only a run for a pull request");
+});
+
+test("the text of the pull request must say who wrote it", async () => {
+  const seen = await commit({ "docs/rules.md": "- R1. One\n" });
+
+  comment(say(seen));
+  describePull(`Review: ${page}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("does not say who wrote it"),
+  });
+  describePull(`${claude}\n\nReview: ${page}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("does not say who wrote it"),
+  });
+  describePull(`Review: ${page}\n\nWritten by a person`);
+  expect(await check()).toMatchObject({ code: 0 });
+});
+
+test("a deleted review does not count", async () => {
+  await commit({ "docs/rules.md": "- R1. One\n" });
+  describePull(`Review: ${page}\n${claude}`);
+  expect(await check()).toMatchObject({
+    code: 1,
+    output: expect.stringContaining("no such comment"),
+  });
+});
+
+test("it could not run without an answer, a pull request or the commits", async () => {
+  await commit({ "docs/rules.md": "- R1. One\n" });
+  expect(await check("")).toMatchObject({ code: 2 });
+  expect(await check()).toMatchObject({ code: 2 });
+  answers.set("/repos/uinaf/sanguine/pulls/7", { status: 500, body: {} });
+  expect(await check()).toMatchObject({ code: 2 });
+  describePull(claude);
+  git("update-ref", "-d", "refs/remotes/origin/main");
+  expect(await check()).toMatchObject({
+    code: 2,
+    output: expect.stringContaining("whole history"),
+  });
+});
+
+function read(text: string): Array<string> {
+  return readLinks(text, "uinaf/sanguine", 7).map(({ review }) => review.url);
+}
+
+test("only a visible link to this pull request is read", () => {
+  expect(read(`Review: ${page}`)).toEqual([page]);
+  expect(read(`<!-- Review: ${page} -->`)).toEqual([]);
+  expect(read(`<!--\nReview: ${page}\n`)).toEqual([]);
+  expect(read(`Review: ${page.replace("/7#", "/8#")}`)).toEqual([]);
+  expect(read(`Review: ${page.replace("github.com", "github.com.example")}`)).toEqual([]);
+});
+
+test.each([
+  "docs/rules.md",
+  "model/SPEC.md",
+  "model/.hidden/plan.ts",
+  "lab/guard/breaks/a.patch",
+  "lab/guard/.hidden",
+  "lab/sim/src/judge.ts",
+  "lab/sim/package.json",
+  "lab/budget.json",
+  "lab/bench/budgets/messages.json",
+  "lab/bench/budget",
+  "lab/bench/main.ts",
+  "packages/canvas/src/budget.ts",
+  "packages/room/test/budget.test.ts",
+  "proto/limits.proto",
+  "proto/v1/sanguine.proto",
+  "proto/frozen/v1/limits.proto",
+  "packages/access/src/pass.ts",
+  "blood/core/access.blood",
+  "packages/room/src/access",
+  "packages/room/test/access.test.ts",
+  ".github/workflows/release.yml",
+  ".gitignore",
+  "package.json",
+  "pnpm-workspace.yaml",
+  "vite.config.ts",
+  "blood/vite.config.ts",
+  "tools/a-new-tool.ts",
+  "tools/licenses.ts",
+  "tools/blood-lint/src/rule.ts",
+  "tools/schema/src/main.ts",
+  "tools/schema/src/releases.ts",
+  "tools/schema/src/model.ts",
+  "tools/schema/test/heavy.ts",
+  "tools/schema/test/memory.test.ts",
+  "tools/lab-budget.ts",
+  "tools/lab-process.ts",
+  "tools/test/licenses.test.ts",
+])("%s is guarded", (path) => {
+  expect([path].filter(isGuarded)).toEqual([path]);
+});
+
+test.each([
+  "README.md",
+  "pnpm-lock.yaml",
+  "packages/core/package.json",
+  "packages/core/src/core.ts",
+  "packages/core/test/sizes.test.ts",
+  "packages/room/src/accessible.ts",
+  "blood/core/document.blood",
+  "proto/gen/v1.ts",
+  "lab/page/page.ts",
+  "tools/schema/src/blood.ts",
+  "tools/lab.ts",
+])("%s is not guarded", (path) => {
+  expect([path].filter(isGuarded)).toEqual([]);
+});
