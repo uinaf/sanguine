@@ -1,0 +1,20 @@
+Break: The journal asks the disk once more when a batch has more than one edit
+Promise: work-is-counted
+Rule: J6, #27
+Script: lab/bench/main.ts check batch
+Expected: batch, move 1 object, and 8 in the batch after it: disk syncs 2
+Got: batch, move 1 object, and 8 in the batch after it: disk syncs 3
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -148,6 +148,10 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+ 
+     try {
+       database.exec("COMMIT");
++
++      if (batch.entries.length > 1) {
++        database.exec(`PRAGMA user_version = ${batch.expectedHead + 1}`);
++      }
+     } catch {
+       if (database.isTransaction) {
+         database.exec("ROLLBACK");
