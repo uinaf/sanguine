@@ -84,6 +84,7 @@ export const promises: Array<Promised> = [
       "a-group-that-traps-is-refused-whole",
       "a-kept-edit-is-turned-down",
       "a-large-group-is-refused-whole",
+      "a-late-unpacked-message-counts",
       "a-loaded-number-has-another-position",
       "a-lost-claim-is-refused",
       "a-lost-drop-stays-on-the-screen",
@@ -383,7 +384,12 @@ export const promises: Array<Promised> = [
     id: "no-unsafe-blood",
     promise: "Blood code that compiles to a wrong answer does not get in",
     alsoIn: ["tools/blood-lint/src/"],
-    breaks: ["a-package-in-dist-is-skipped", "a-silent-copy-is-allowed"],
+    breaks: [
+      "a-lost-change-is-allowed",
+      "a-package-in-dist-is-skipped",
+      "a-part-of-a-copy-is-changed",
+      "a-silent-copy-is-allowed",
+    ],
     planned: [],
   },
   {

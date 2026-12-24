@@ -1,6 +1,6 @@
 import { canName, copiesIn, copiesOf, hasCopyType, partsOf, resultsOf, rootOf } from "../fresh.ts";
-import { type FunctionDeclaration, hasView, isCopy, readType } from "../knowledge.ts";
-import { type Write, writesOf } from "../places.ts";
+import { type FunctionDeclaration, hasView, isCopy, isScalar, readType } from "../knowledge.ts";
+import { type Place, type Write, writesOf } from "../places.ts";
 import type { Problem, Rule } from "../rule.ts";
 import { type Scope, scopeOf, type Source } from "../scope.ts";
 import { kid, kidsOf, type Node } from "../tree.ts";
@@ -91,13 +91,24 @@ function adviceFor(copies: Array<Source>, scope: Scope, show: Show): string {
     : `${change} If you want a copy, write \`.clone()\` on the original.`;
 }
 
+function isPlainChange(node: Node, { binding, steps }: Place, scope: Scope): boolean {
+  const { type, origin, copies } = binding;
+
+  return (
+    isScalar(type) ||
+    (isCopy(scope.knowledge, type) === "yes" &&
+      ((node.kind === "Assign" && steps.length === 0) ||
+        (origin === "copy" && copies.every((source) => isCall(rootOf(source.node))))))
+  );
+}
+
 function changedCopy(node: Node, write: Write, show: Show): Array<Problem> {
   const { place, scope } = write;
 
   if (
     place === undefined ||
     ["own", "lent", "is"].includes(place.binding.origin) ||
-    isCopy(scope.knowledge, place.binding.type) === "yes"
+    isPlainChange(node, place, scope)
   ) {
     return [];
   }
