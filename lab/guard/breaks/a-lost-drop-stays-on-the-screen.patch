@@ -9,7 +9,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 index 01eda7f..a9b4ed5 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -789,7 +789,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -791,7 +791,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        } catch (error) {
          const failed = replaces ?? key;
  

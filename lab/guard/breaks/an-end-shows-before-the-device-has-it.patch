@@ -6,15 +6,15 @@ Expected: assertion 1, "state": "sent",
 Got: "position": 2, "state": "saved",
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index 01eda7f..81bbaaf 100644
+index a205406..918b11d 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
 @@ -726,7 +726,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
          .map(({ edit, how }): Item => ({ key: keyOf(edit), changes: edit.changes, ...how }))
          .filter(({ key }) => !hidden.has(key)),
        ...notKept.filter(({ key }) => keeping.every(({ replaces }) => replaces !== key)),
--      ...visible.saved.map(({ edit, position }): Item => {
-+      ...saved.map(({ edit, position }): Item => {
-         return { key: keyOf(edit), changes: edit.changes, state: "saved", position };
-       }),
-       ...visible.edits.map(itemOf),
+-      ...visible.saved
++      ...saved
+         .map(({ edit, position }): Item => {
+           return { key: keyOf(edit), changes: edit.changes, state: "saved", position };
+         })

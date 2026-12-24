@@ -9,7 +9,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 index 01eda7f..ffa9927 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -794,7 +794,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -796,7 +796,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
            ...notKept.filter((other) => other.key !== failed),
            { key: failed, changes, state: "refused", reason: "not kept" },
          ];
