@@ -2,7 +2,7 @@ Break: The room reads the log before it claims
 Promise: saved-stays-saved
 Rule: O1
 Test: packages/room/test/room.test.ts > a room knows an entry that the old owner stored just before it lost its claim
-Expected: assertion 3, A1 saved
+Expected: assertion 2, A1 saved
 Got: welcome ann as A at 0, A1 refused objectMissing
 
 --- a/packages/room/src/room.ts

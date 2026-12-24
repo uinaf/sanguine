@@ -2,7 +2,7 @@ Break: The client keeps showing a refused edit
 Promise: a-guess-stays-a-guess
 Rule: E5
 Test: packages/client/test/client.test.ts > a refused edit leaves the picture at once, and a reused number says nothing
-Expected: assertion 17, card: "x": 0,
+Expected: assertion 4, card: "x": 0,
 Got: "x": 64,
 
 --- a/packages/client/src/client.ts
