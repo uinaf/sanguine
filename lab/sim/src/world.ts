@@ -27,6 +27,14 @@ export type Options = {
   /** Go on after a forbidden call and after a problem that the product reported. */
   readonly lenient?: boolean;
   readonly onStart?: ((story: Story) => void) | undefined;
+  /** After each event. It only looks, so the run stays the same. */
+  readonly onLook?: (now: Look) => void;
+};
+
+export type Look = {
+  readonly at: number;
+  readonly tabs: ReadonlyMap<number, Tab>;
+  readonly stored: number;
 };
 
 export type Result = {
@@ -212,6 +220,8 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       for (const server of servers.values()) {
         stage.saw(`room ${server.state()}`);
       }
+
+      options.onLook?.({ at: stage.now(), tabs, stored: disk.read(0).length });
 
       if (run.events() > mostEvents) {
         stage.stop("timed out", `the story is not over after ${run.events()} events`);
