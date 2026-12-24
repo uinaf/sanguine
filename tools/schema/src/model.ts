@@ -1,4 +1,5 @@
 import protobuf from "protobufjs";
+import { SchemaError, tokensOf } from "./tokens.ts";
 import {
   array,
   boolean,
@@ -41,6 +42,8 @@ export interface Field {
   readonly type: FieldType;
   readonly maxCount: number | undefined;
   readonly countsFrom: string | undefined;
+  readonly encodes: string | undefined;
+  readonly deflated: boolean;
   readonly oneof: string | undefined;
   readonly comment: string | undefined;
 }
@@ -77,11 +80,10 @@ export interface Enum {
 
 export interface Schema {
   readonly package: string;
+  readonly imports: ReadonlyArray<string>;
   readonly messages: ReadonlyArray<Message>;
   readonly enums: ReadonlyArray<Enum>;
 }
-
-export class SchemaError extends Error {}
 
 const refuse = (where: string, why: string): never => {
   throw new SchemaError(`${where}: ${why}`);
@@ -174,7 +176,12 @@ const scalarLimits = (type: string, repeated: boolean): ReadonlyArray<string> =>
   const count = repeated ? ["max_count", "counts_from"] : [];
 
   if (type === "string" || type === "bytes") {
-    return ["min_bytes", "max_bytes", ...count];
+    return [
+      "min_bytes",
+      "max_bytes",
+      ...count,
+      ...(type === "bytes" ? ["encodes", "deflated"] : []),
+    ];
   }
 
   if (type === "uint32" || type === "uint64") {
@@ -288,10 +295,20 @@ const readField = (
   const type = readType(where, field, limits, names);
   const maxCount = numberLimit(where, limits, "max_count");
   const countsFrom = limits.get("counts_from");
+  const encodes = limits.get("encodes");
+  const deflated = flagLimit(where, limits, "deflated");
   const oneof = field.partOf?.name;
 
   if (countsFrom !== undefined && !is(string(), countsFrom)) {
     return refuse(where, "counts_from must be the name of a field");
+  }
+
+  if (encodes !== undefined && !(is(string(), encodes) && names.messages.has(encodes))) {
+    return refuse(where, "encodes must be the name of a message");
+  }
+
+  if (deflated && encodes === undefined) {
+    return refuse(where, "deflated needs encodes");
   }
 
   if (field.repeated) {
@@ -314,6 +331,8 @@ const readField = (
     type,
     maxCount,
     countsFrom,
+    encodes,
+    deflated,
     oneof,
     comment: comment(field.comment),
   };
@@ -485,7 +504,9 @@ export const readSchema = (source: string): Schema => {
 
   const packageName = parsed.package ?? refuse("file", "needs a package");
 
-  if (!/^\s*syntax\s*=\s*"proto3"\s*;/u.test(source)) {
+  const [syntax, equals, proto3, end] = tokensOf(source).map(({ text }) => text);
+
+  if (`${syntax}${equals}${proto3}${end}` !== 'syntax="proto3";') {
     refuse("file", "must start with proto3 syntax");
   }
 
@@ -517,10 +538,21 @@ export const readSchema = (source: string): Schema => {
   checkDepth(messages);
 
   for (const message of messages) {
+    for (const { name, encodes } of message.fields) {
+      if (
+        encodes !== undefined &&
+        messages.find((found) => found.name === encodes)?.root === undefined
+      ) {
+        refuse(`${message.name}.${name}`, `encodes ${encodes}, which is not a root`);
+      }
+    }
+
     if (message.maxItems !== undefined && !holdsItems(messages, message)) {
       refuse(message.name, "has max_items but no list");
     }
   }
 
-  return { package: packageName, messages, enums: enums.map(readEnum) };
+  const imports = [...(parsed.imports ?? []), ...(parsed.weakImports ?? [])];
+
+  return { package: packageName, imports, messages, enums: enums.map(readEnum) };
 };
