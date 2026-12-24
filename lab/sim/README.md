@@ -61,7 +61,7 @@ It also plays 500 generated stories with two servers, and complains about a kind
 
 `--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. `--part 0/4` does the first quarter.
 
-A break counts as caught only when the judge names the promise that the break names. [`src/blind.ts`](src/blind.ts) lists the others with one of three reasons: a check is missing here, no story makes the input that it needs, or nobody could notice it. `--breaks` compares every message, write and answer with a run without the break. If something changed, only the first reason is allowed. If nothing changed, it is not.
+A break counts as caught only when the judge names the promise that the break names. [`src/blind.ts`](src/blind.ts) lists the others with one of three reasons: a check is missing here, no story makes the input that it needs, or nobody could notice it. `--breaks` compares every message, write, answer and picture with a run without the break. If something changed, only the first reason is allowed. If nothing changed, it is not.
 
 The breaks of the simulator are scripts for the guard. Each plays one small story:
 

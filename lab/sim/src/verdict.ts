@@ -29,6 +29,14 @@ const findings = {
     "every-edit-ends",
     "an edit that a closed tab never sent waits for the person",
   ],
+  "names an open edit as done": [
+    "every-edit-ends",
+    "a page names no number as done that its device may still send",
+  ],
+  "a saved edit stays on the device": [
+    "every-edit-ends",
+    "the record of a closed tab goes when all its edits have ended",
+  ],
   "a choice was lost": ["every-edit-ends", "an edit that the person settled stays away"],
   "sent before the device had it": [
     "every-edit-ends",

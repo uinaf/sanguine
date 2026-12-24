@@ -22,6 +22,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "another promise",
     "a device that went back hears the answer to an older edit with the same number",
   ],
+  "a-full-device-holds-back-a-save": [
+    "another promise",
+    "the page starts again for ever while the device is full, so it is never live",
+  ],
   "an-older-connection-goes-on": [
     "stopped",
     "the judge sees the forbidden message (E7). The page ignores it, so no promise breaks",
@@ -56,12 +60,24 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no check",
     "the server decides a refused edit again, as it may do after a crash (E4)",
   ],
+  "a-number-that-trapped-takes-another-edit": [
+    "not seen",
+    "no check",
+    "the first edit is refused and the other one is stored, so both answers are true",
+  ],
   "a-closed-tab-tries-for-ever": [
     "not seen",
     "no check",
     "the closed tab only opens more cores, and no promise is about that",
   ],
 
+  ...all(
+    ["an-own-saved-card-disappears"],
+    [
+      ...(["not seen", "no input"] as const),
+      "it needs a number that was used twice, a lost message and a full device at one moment",
+    ],
+  ),
   ...all(
     ["a-late-unpacked-message-counts"],
     ["not seen", "no input", "no server compresses a message yet, so none takes time to open"],
@@ -77,10 +93,6 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["a-new-client-uses-a-number-again"],
     ["not seen", "no input", "a page gets a second client id only when a server forgot the first"],
-  ),
-  ...all(
-    ["a-number-that-trapped-takes-another-edit"],
-    ["not seen", "no input", "no device goes back to the number of an edit that stopped a core"],
   ),
   ...all(
     ["no-history-check", "a-restore-hides-a-sent-edit", "a-shorter-history-never-shows"],

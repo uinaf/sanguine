@@ -35,6 +35,7 @@ type Page = {
   isAnnounced: boolean;
   drawn: string | undefined;
   judged: string;
+  seen: string;
   shown: Set<Edit>;
   saved: Set<Edit>;
   told: Set<Edit>;
@@ -116,6 +117,8 @@ const sizeOf = (differences: ReturnType<typeof compare>): number =>
 const inOrder = (one: Edit, other: Edit): number =>
   (one.number ?? Infinity) - (other.number ?? Infinity) || one.id - other.id;
 
+const encoder = new TextEncoder();
+
 const lineOf = (edit: Edit | undefined): ReadonlyArray<Edit> =>
   edit === undefined ? [] : [edit, ...lineOf(edit.replaces)];
 
@@ -135,7 +138,14 @@ export function watchPeople(stage: Stage, books: Books): People {
     const next: Page = {
       ...{ own: "", records: new Map(), held: new Map(), mine: new Map(), listed: new Map() },
       ...{ position: 0, goal: 0, isBlank: true, wasLive: false, isAnnounced: false },
-      ...{ drawn: undefined, judged: "", shown: new Set(), saved: new Set(), told: new Set() },
+      ...{
+        drawn: undefined,
+        judged: "",
+        seen: "",
+        shown: new Set(),
+        saved: new Set(),
+        told: new Set(),
+      },
       behind: new Set(),
     };
 
@@ -253,6 +263,24 @@ export function watchPeople(stage: Stage, books: Books): People {
 
     const mayUse = client === 1 ? [page.records.get(page.own)] : closed;
 
+    const user = kind.case === "hello" || kind.case === "edit" ? kind.value.clientId : undefined;
+    const record = user === "" ? undefined : mayUse.find((each) => each?.clientId === user);
+
+    const oldest = Math.min(
+      record?.nextNumber ?? Infinity,
+      ...(record?.edits ?? []).flatMap(({ edit, state }) =>
+        state === "saved" ? [] : [edit.number],
+      ),
+    );
+
+    if (oldestOpenEdit > oldest) {
+      fail(
+        "names an open edit as done",
+        `${nameOf(tab)} names ${oldestOpenEdit} as its oldest open edit, and its device may still send ${oldest}`,
+        { tab, about: `number ${oldest}` },
+      );
+    }
+
     if (kind.case === "hello") {
       const named = mayUse.flatMap((record) => record?.clientId ?? []);
       const isNew = client === 1 && (kind.value.clientId === "" || named.every((id) => id === ""));
@@ -269,21 +297,7 @@ export function watchPeople(stage: Stage, books: Books): People {
       return;
     }
 
-    const { number, clientId, digest, changes } = kind.value;
-    const record = mayUse.find((each) => each?.clientId === clientId);
-
-    const oldest = Math.min(
-      ...(record?.edits ?? []).flatMap(({ edit, state }) =>
-        state === "saved" ? [] : [edit.number],
-      ),
-    );
-
-    if (oldestOpenEdit > oldest) {
-      stage.object(
-        "misused",
-        `${nameOf(tab)} names ${oldestOpenEdit} as its oldest open edit, and ${oldest} is open (E4)`,
-      );
-    }
+    const { number, digest, changes } = kind.value;
 
     const edit = own(tab, kind.value);
     const state = record?.edits.find((each) => each.edit.number === number)?.state;
@@ -897,6 +911,11 @@ export function watchPeople(stage: Stage, books: Books): People {
         ),
       ].join("\n");
 
+      if (text !== page.seen) {
+        page.seen = text;
+        stage.note(`${nameOf(tab)}'s page is ${picture.connection}`, encoder.encode(text));
+      }
+
       saw(`connection ${picture.connection}`);
       page.wasLive ||= picture.connection === "live";
 
@@ -947,8 +966,18 @@ export function watchPeople(stage: Stage, books: Books): People {
     },
     finish: (tab, { page: pageNow }) => {
       const picture = pageNow()?.picture();
-      const { listed } = pageOf(tab);
+      const { held, listed, own: name } = pageOf(tab);
       const last = canvases.at(-1);
+
+      for (const [edit, now] of held) {
+        if (now.tab !== name && now.state !== "ended" && placeOf(edit) !== undefined) {
+          fail(
+            "a saved edit stays on the device",
+            `the record of a closed tab still has ${who(edit)} as ${now.state}`,
+            about(edit),
+          );
+        }
+      }
 
       for (const edit of editsOf(tab)) {
         if (edit.state === "asking" || edit.state === "waiting") {

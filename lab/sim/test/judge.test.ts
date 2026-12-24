@@ -469,6 +469,34 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
       ]),
     );
   },
+  "a saved edit stays on the device": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.judge.closes(1);
+    now.judge.opens(1);
+    now.stores(entryOf(1, "create"));
+    now.judge.finds(1, "a new tab", new Map([["own", now.recordOf({})]]));
+    now.gives();
+    now.draws({ objects: [card("card 1", "edit 1")], list: [] });
+    now.judge.finish();
+
+    return ["never ended", "the page forgot an edit"];
+  },
+  "names an open edit as done": (now) => {
+    now.asks(1, "create");
+    now.judge.leavesPage({
+      ...{ tab: 1, client: 1, line: "line" },
+      bytes: must(
+        encodeClientMessage({
+          oldestOpenEdit: 2,
+          kind: {
+            case: "hello",
+            value: { protocol: 1, clientId: "id", historyId: "history", position: 0 },
+          },
+        }),
+      ),
+    });
+  },
   "a choice was lost": (now) => {
     now.asks(1, "move");
     now.sends(1);

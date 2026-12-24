@@ -50,6 +50,24 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a page whose device is full goes on when it hears saved without the entry",
+    rule: "E5",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "message", at: 1023, tab: 1, way: "down", how: "drop" },
+      { do: "full", at: 1028, tab: 1, times: 1, stays: true },
+    ]),
+  },
+  {
+    name: "the saved edit of a closed tab leaves the device once it has room",
+    rule: "E5",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "close", at: 1012, tab: 1, lasts: 100, crashes: true, forGood: true },
+      { do: "full", at: 1200, tab: 1, times: 2, stays: false },
+    ]),
+  },
+  {
     name: "a page that starts again takes an edit, loses its connection and is live again",
     rule: "E9",
     story: calm(1, 1, [
