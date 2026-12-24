@@ -1,0 +1,19 @@
+Break: Blood builds from its store after an edit
+Promise: builds-are-new
+Rule: #20
+Test: tools/test/blood.test.ts > a rebuild after an edit never runs the old code
+Expected: assertion 2, 16n
+Got: 11n
+
+diff --git a/tools/pinned.ts b/tools/pinned.ts
+--- a/tools/pinned.ts
++++ b/tools/pinned.ts
+@@ -41,7 +41,7 @@ await runMain(async () => {
+     env: {
+       ...process.env,
+       ...toolEnvironment(root),
+-      ...(linksCode(args) ? { BLOOD_QUERY_V2_COLD: "1" } : null),
++      ...(linksCode(args) ? { BLOOD_QUERY_V2_COLD: "0" } : null),
+     },
+   });
+ 

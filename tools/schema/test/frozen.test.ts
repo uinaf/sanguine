@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "vite-plus/test";
 import { readSchema } from "../src/model.ts";
 import { firstChange, tokensOf } from "../src/tokens.ts";
+import { below, pick, seeded } from "./random.ts";
 
 const root = resolve(import.meta.dirname, "../../..");
 const V1 = "proto/v1/sanguine.proto";
@@ -94,19 +95,49 @@ class Workspace {
   }
 }
 
-const inWorkspace = async (work: (at: Workspace) => Promise<void>): Promise<void> => {
-  const folder = await mkdtemp(join(tmpdir(), "sanguine-frozen-"));
+const LIMITS_FILE = `syntax = "proto3";
+package sanguine.limits;
+import "google/protobuf/descriptor.proto";
+message MessageLimits {
+  uint32 max_bytes = 1;
+  uint32 max_items = 6;
+}
+extend google.protobuf.MessageOptions {
+  MessageLimits message = 50000;
+}
+`;
 
-  try {
-    await cp(join(root, "proto/v1"), join(folder, "proto/v1"), { recursive: true });
-    await cp(join(root, LIMITS), join(folder, LIMITS));
-    const at = new Workspace(folder);
-    await at.git("init", "-q");
-    await work(at);
-  } finally {
-    await rm(folder, { recursive: true });
+const NOTE = `// A small protocol that no other work changes.
+syntax = "proto3";
+package sanguine.v1;
+
+import "limits.proto";
+
+message Note {
+  option (sanguine.limits.message) = {root: true, max_bytes: 4096, max_depth: 2, max_items: 20};
+  string id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  // Not zero.
+  uint64 number = 2 [(sanguine.limits.field) = {min: 1, max: 1000}];
+  repeated Line lines = 3 [(sanguine.limits.field) = {max_count: 10}];
+  Color color = 4;
+  oneof end {
+    bool open = 5;
+    Line last = 6;
   }
-};
+}
+
+message Line {
+  string text = 1 [(sanguine.limits.field) = {max_bytes: 100}];
+  Mark mark = 2 [(sanguine.limits.field) = {required: true}];
+}
+
+message Mark {}
+
+enum Color {
+  COLOR_UNSPECIFIED = 0;
+  COLOR_RED = 1;
+}
+`;
 
 const V2 = `syntax = "proto3";
 package sanguine.v2;
@@ -116,64 +147,70 @@ message Note {
 }
 `;
 
+const inWorkspace = async (work: (at: Workspace) => Promise<void>): Promise<void> => {
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-frozen-"));
+
+  try {
+    const at = new Workspace(folder);
+    await at.write(LIMITS, LIMITS_FILE);
+    await at.write(V1, NOTE);
+    await at.git("init", "-q");
+    await at.git("remote", "add", "origin", folder);
+    await work(at);
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+};
+
 const changes: ReadonlyArray<readonly [string, string, string, string, string]> = [
+  ["a new number of an option", LIMITS, "max_items = 6", "max_items = 8", "has 8 and had 6"],
+  ["a raised limit", V1, "max_count: 10", "max_count: 11", "has 11 and had 10"],
+  ["a lowered limit", V1, "max_count: 10", "max_count: 9", "has 9 and had 10"],
+  ["a removed limit", V1, ", max_items: 20", "", "has } and had ,"],
+  ["another type", V1, "bool open", "sint64 open", "has sint64 and had bool"],
+  ["another name", V1, "string text", "string words", "has words and had text"],
   [
-    "a new number of an option in limits.proto",
-    LIMITS,
-    "uint32 max_items = 6;",
-    "uint32 max_items = 8;",
-    "has 8 and had 6",
-  ],
-  [
-    "another name of an enum value that differs only in case",
+    "a name that differs only in case",
     V1,
-    "DROP_REASON_FORGET",
-    "DROP_REASON_Forget",
-    "has DROP_REASON_Forget and had DROP_REASON_FORGET",
+    "COLOR_RED",
+    "COLOR_Red",
+    "has COLOR_Red and had COLOR_RED",
   ],
+  ["a field more", V1, "message Mark {", "message Mark { bool more = 1;", "has bool and had }"],
   [
     "a reserved number",
     V1,
-    "message Done {}",
-    "message Done { reserved 7; }",
+    "message Mark {",
+    "message Mark { reserved 7;",
     "has reserved and had }",
   ],
   [
     "an option of the file",
     V1,
-    'import "limits.proto";',
-    'import "limits.proto";\noption java_package = "a";',
+    "message Note {",
+    'option java_package = "a"; message Note {',
     "has option and had message",
   ],
   [
     "an option of an enum",
     V1,
-    "enum DropReason {",
-    "enum DropReason { option deprecated = true;",
-    "has option and had DROP_REASON_UNSPECIFIED",
+    "enum Color {",
+    "enum Color { option deprecated = true;",
+    "has option and had COLOR_UNSPECIFIED",
   ],
   [
     "an option of an enum value",
     V1,
-    "DROP_REASON_FORGET = 1;",
-    "DROP_REASON_FORGET = 1 [deprecated = true];",
+    "COLOR_RED = 1;",
+    "COLOR_RED = 1 [deprecated = true];",
     "has [ and had ;",
   ],
-  ["a raised limit", V1, "max_items: 100000", "max_items: 100001", "has 100001 and had 100000"],
-  ["a lowered limit", V1, "max_items: 100000", "max_items: 99999", "has 99999 and had 100000"],
   [
     "another order",
     V1,
-    '  uint64 expected_head = 1;\n  // Each item is an encoded Entry.\n  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 256, counts_from: "expected_head", encodes: "Entry"}];',
-    '  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 256, counts_from: "expected_head", encodes: "Entry"}];\n  uint64 expected_head = 1;',
-    "has repeated and had uint64",
-  ],
-  [
-    "a field more",
-    V1,
-    "message Author {",
-    "message Author { bool more = 2;",
-    "has bool and had string",
+    "  Color color = 4;\n  oneof end {\n    bool open = 5;\n    Line last = 6;\n  }\n",
+    "  oneof end {\n    bool open = 5;\n    Line last = 6;\n  }\n  Color color = 4;\n",
+    "has oneof and had Color",
   ],
 ];
 
@@ -196,21 +233,45 @@ test.concurrent("a frozen protocol accepts comments and white space everywhere",
   await inWorkspace(async (at) => {
     await at.freeze();
 
-    for (const path of [V1, LIMITS]) {
-      const tokens = tokensOf(await readFile(join(at.folder, path), "utf8"));
-
-      const names = tokens
-        .map((token) => token.text)
-        .join(" ")
-        .replaceAll(" . ", ".");
-
-      const text = names.split(" ").join(` /* "a */\t// b's\n`);
-      await at.write(path, `// license\n${text}/* end */`);
+    for (const [path, source] of [
+      [V1, NOTE],
+      [LIMITS, LIMITS_FILE],
+    ] as const) {
+      const words = tokensOf(source).map(({ text }) => text);
+      const lines = words.join(" ").replaceAll(" . ", ".").split(" ");
+      await at.write(path, `// license\r\n${lines.join(" // \"a */\r\n\t// b's\n")}\n// end`);
     }
 
     assert.deepEqual(await at.check(), { code: 0, said: NO_RELEASE, failed: "" });
   });
 });
+
+for (const [what, comment] of [
+  ["that readers end differently", "/*/ bool more = 1; /**/"],
+  ["that is harmless", "/* empty */"],
+] as const) {
+  test.concurrent(`a block comment ${what} is refused, frozen or not`, SLOW, async () => {
+    await inWorkspace(async (at) => {
+      await at.freeze();
+
+      for (const path of [V1, LIMITS, COPY]) {
+        const source = path === LIMITS ? LIMITS_FILE : NOTE;
+        await at.write(path, source.replace("\n}", `\n${comment}}`));
+
+        for (const command of ["generate", "check"]) {
+          const { code, failed } = await at.tool(command);
+          assert.equal(code, 1);
+          assert.match(failed, /proto\/\S+\.proto: .*line \d+: write comments with \/\//u);
+          assert.ok(failed.includes(path), failed);
+        }
+
+        await at.write(path, source);
+      }
+
+      assert.deepEqual(await at.check(), { code: 0, said: NO_RELEASE, failed: "" });
+    });
+  });
+}
 
 const parts: ReadonlyArray<readonly [string, (at: Workspace) => Promise<void>, RegExp]> = [
   [
@@ -267,11 +328,11 @@ test.concurrent(
   SLOW,
   async () => {
     await inWorkspace(async (at) => {
-      await at.edit(V1, "max_items: 100000", "max_items: 99999");
+      await at.edit(V1, "max_items: 20", "max_items: 19");
       assert.equal((await at.check()).code, 0);
 
       await at.freeze();
-      await at.edit(V1, "max_items: 99999", "max_items: 100000");
+      await at.edit(V1, "max_items: 19", "max_items: 20");
       await at.freeze();
       assert.equal((await at.check()).code, 1);
     });
@@ -343,10 +404,10 @@ const released: ReadonlyArray<readonly [string, (at: Workspace) => Promise<void>
   [
     "a change in the protocol and in its frozen copy",
     async (at) => {
-      await at.edit(V1, "max_items: 100000", "max_items: 100001");
-      await at.edit(COPY, "max_items: 100000", "max_items: 100001");
+      await at.edit(V1, "max_items: 20", "max_items: 21");
+      await at.edit(COPY, "max_items: 20", "max_items: 21");
     },
-    /^proto\/frozen\/v1\/v1\/sanguine\.proto was released in refs\/tags\/v1\.0\.0: line \d+ has 100001 and had 100000\n/u,
+    /^refs\/tags\/v1\.0\.0 released proto\/frozen\/v1\/v1\/sanguine\.proto: line \d+ has 21 and had 20\n/u,
   ],
   [
     "a protocol that is deleted with its frozen copy",
@@ -354,7 +415,7 @@ const released: ReadonlyArray<readonly [string, (at: Workspace) => Promise<void>
       await rm(join(at.folder, "proto/v1"), { recursive: true });
       await rm(join(at.folder, "proto/frozen"), { recursive: true });
     },
-    /^proto\/frozen\/v1\/limits\.proto was released in refs\/tags\/v1\.0\.0: it is gone\nproto\/frozen\/v1\/v1\/sanguine\.proto was released/u,
+    /^refs\/tags\/v1\.0\.0 released proto\/frozen\/v1\/limits\.proto: it is not there\nrefs\/tags\/v1\.0\.0 released proto\/frozen\/v1\/v1\/sanguine\.proto: it is not there\n/u,
   ],
   [
     "a protocol that is renamed with its frozen copy",
@@ -365,7 +426,7 @@ const released: ReadonlyArray<readonly [string, (at: Workspace) => Promise<void>
       await at.edit("proto/v2/sanguine.proto", "sanguine.v1", "sanguine.v2");
       await at.edit("proto/frozen/v2/v2/sanguine.proto", "sanguine.v1", "sanguine.v2");
     },
-    /^proto\/frozen\/v1\/limits\.proto was released in refs\/tags\/v1\.0\.0: it is gone\n/u,
+    /^refs\/tags\/v1\.0\.0 released proto\/frozen\/v1\/limits\.proto: it is not there\n/u,
   ],
 ];
 
@@ -398,7 +459,7 @@ test.concurrent(
       assert.equal(code, 1);
       assert.match(
         failed,
-        /limits\.proto was released in refs\/tags\/@sanguine\.build\/client@0\.1\.0: it is gone/u,
+        /^refs\/tags\/@sanguine\.build\/client@0\.1\.0 released proto\/frozen\/v1\/limits\.proto: it is not there\n/u,
       );
 
       await at.freeze();
@@ -407,37 +468,135 @@ test.concurrent(
   },
 );
 
-test.concurrent("a tag on something without a protocol fails", SLOW, async () => {
+test.concurrent(
+  "a release with an open v2 fails until v2 is frozen as released",
+  SLOW,
+  async () => {
+    await inWorkspace(async (at) => {
+      await at.freeze();
+      await at.write("proto/v2/sanguine.proto", V2);
+      await at.release("v1.0.0");
+
+      assert.equal(
+        (await at.check()).failed,
+        `refs/tags/v1.0.0 released proto/frozen/v2/limits.proto: it is not there\nrefs/tags/v1.0.0 released proto/frozen/v2/v2/sanguine.proto: it is not there\n${HINT}`,
+      );
+
+      await at.edit("proto/v2/sanguine.proto", "max_bytes: 9", "max_bytes: 8");
+      await at.freeze();
+
+      assert.equal(
+        (await at.check()).failed,
+        `refs/tags/v1.0.0 released proto/frozen/v2/v2/sanguine.proto: line 5 has 8 and had 9\n${HINT}`,
+      );
+
+      await rm(join(at.folder, "proto/frozen/v2"), { recursive: true });
+      await at.edit("proto/v2/sanguine.proto", "max_bytes: 8", "max_bytes: 9");
+      await at.freeze();
+      assert.equal((await at.check()).failed, "");
+    });
+  },
+);
+
+const badTags: ReadonlyArray<readonly [string, (at: Workspace) => Promise<void>, RegExp]> = [
+  [
+    "only a frozen limits.proto",
+    async (at) => {
+      await at.write("proto/frozen/v1/limits.proto", LIMITS_FILE);
+      await at.release("v1.0.0");
+      await at.edit(V1, "max_items: 20", "max_items: 21");
+      await at.freeze();
+      await at.write(COPY, NOTE.replace("max_items: 20", "max_items: 21"));
+    },
+    /^refs\/tags\/v1\.0\.0 released proto\/frozen\/v1\/v1\/sanguine\.proto: line 8 has 21 and had 20\nPut/u,
+  ],
+  [
+    "a frozen copy that differs from its live file",
+    async (at) => {
+      await at.freeze();
+      await at.edit(V1, "max_items: 20", "max_items: 21");
+      await at.release("v1.0.0");
+      await at.edit(COPY, "max_items: 20", "max_items: 21");
+    },
+    /^refs\/tags\/v1\.0\.0 released proto\/frozen\/v1\/v1\/sanguine\.proto beside another live file: line 8 has 21 and had 20\nPut/u,
+  ],
+  [
+    "a frozen copy without its live file",
+    async (at) => {
+      await at.freeze();
+      await rm(join(at.folder, V1));
+      await at.release("v1.0.0");
+      await at.write(V1, NOTE);
+    },
+    /^refs\/tags\/v1\.0\.0 released proto\/frozen\/v1\/v1\/sanguine\.proto beside another live file: it is not there\nPut/u,
+  ],
+  [
+    "a protocol without its limits",
+    async (at) => {
+      await at.freeze();
+      await rm(join(at.folder, LIMITS));
+      await rm(join(at.folder, "proto/frozen/v1/limits.proto"));
+      await at.release("v1.0.0");
+      await at.write(LIMITS, LIMITS_FILE);
+      await at.write("proto/frozen/v1/limits.proto", LIMITS_FILE);
+    },
+    /^refs\/tags\/v1\.0\.0 released v1 without proto\/limits\.proto\nPut/u,
+  ],
+];
+
+for (const [what, make, why] of badTags) {
+  test.concurrent(`a release with ${what} fails`, SLOW, async () => {
+    await inWorkspace(async (at) => {
+      await make(at);
+      assert.match((await at.check()).failed, why);
+    });
+  });
+}
+
+test.concurrent("a tag without a protocol passes and says so", SLOW, async () => {
   await inWorkspace(async (at) => {
-    await rm(join(at.folder, "proto"), { recursive: true });
-    await at.release("early");
-    await cp(join(root, "proto/v1"), join(at.folder, "proto/v1"), { recursive: true });
-    await cp(join(root, LIMITS), join(at.folder, LIMITS));
-    assert.equal((await at.check()).failed, `refs/tags/early holds no protocol\n${HINT}`);
+    await at.git("commit", "-q", "--allow-empty", "-m", "start");
+    await at.git("tag", "bookmark");
+
+    const said = "refs/tags/bookmark has no protocol, so there is nothing to compare.\n";
+    assert.deepEqual(await at.check(), { code: 0, said: `${said}${NO_RELEASE}`, failed: "" });
   });
 });
 
-test.concurrent("CI fails when it did not fetch a tag of origin", SLOW, async () => {
+test.concurrent("a missing tag of origin fails in CI and warns elsewhere", SLOW, async () => {
   await inWorkspace(async (origin) => {
     await origin.freeze();
     await origin.release("v1.0.0");
 
     await inWorkspace(async (at) => {
+      const missing = "refs/tags/v1.0.0 of origin is not in this checkout, so fetch the tags\n";
+      const warning = "Warning: this check may have missed a release.\n";
       const inCi = { GITHUB_ACTIONS: "true" };
-      await at.git("remote", "add", "origin", origin.folder);
+      await at.git("remote", "set-url", "origin", origin.folder);
       await at.freeze();
+
+      assert.deepEqual(await at.check(), {
+        code: 0,
+        said: NO_RELEASE,
+        failed: `${warning}${missing}`,
+      });
+
       assert.deepEqual(await at.check(inCi), {
         code: 1,
         said: NO_RELEASE,
-        failed: `refs/tags/v1.0.0 of origin is not in this checkout, so fetch the tags\n${HINT}`,
+        failed: `${missing}${HINT}`,
       });
 
       await at.git("fetch", "-q", "--depth=1", "origin", "+refs/tags/*:refs/tags/*");
       const said = "Compared the frozen protocols with 1 releases.\n";
       assert.deepEqual(await at.check(inCi), { code: 0, said, failed: "" });
+      assert.deepEqual(await at.check(), { code: 0, said, failed: "" });
 
       await rm(join(origin.folder, ".git"), { recursive: true });
-      assert.notEqual((await at.check(inCi)).code, 0);
+      const offline = await at.check();
+      assert.equal(offline.code, 0);
+      assert.ok(offline.failed.startsWith(`${warning}Could not ask origin for its tags: `));
+      assert.equal((await at.check(inCi)).code, 1);
     });
   });
 });
@@ -476,29 +635,98 @@ for (const path of [V1, LIMITS]) {
   });
 }
 
-test.concurrent("a comment sign in a string is text, and a quote in a comment is not", () => {
-  const texts = tokensOf('a = "// \\" /*"; // "\n\'*/\' /* \' */ b').map(({ text }) => text);
+test("a comment sign in a string is text, and a quote in a comment is not", () => {
+  const texts = tokensOf(`a = "// \\" /*"; // "\n'*/' // '\nb`).map(({ text }) => text);
   assert.deepEqual(texts, ["a", "=", String.raw`"// \" /*"`, ";", "'*/'", "b"]);
 });
 
-for (const source of ['a "b', "a 'b\nc'", "a /* b", 'a "b\\']) {
-  test.concurrent(`${JSON.stringify(source)} is not read to its end`, () => {
-    assert.throws(() => tokensOf(source), /a string or a comment does not end/u);
+const odd: ReadonlyArray<readonly [string, RegExp]> = [
+  ['a "b', /a string does not end/u],
+  ["a 'b\nc'", /a string does not end/u],
+  ['a "b\\', /a string does not end/u],
+  ['a "b\\\nc" d "e"', /a string does not end/u],
+  ["a /* b */", /write comments with \/\//u],
+  ["a// b", /the generator reads this in another way/u],
+  ["a\u00a0b", /the generator reads this in another way/u],
+  ["\ufeffa", /the generator reads this in another way/u],
+  ["a\u2028b", /the generator reads this in another way/u],
+];
+
+for (const [source, why] of odd) {
+  test(`${JSON.stringify(source)} is refused`, () => {
+    assert.throws(() => tokensOf(source), why);
   });
 }
 
-test.concurrent("comments can come before the syntax", () => {
-  const source =
-    '// license\n/* 1 */ syntax /* 2 */ = "proto3"; package a; message A { option (sanguine.limits.message) = {root: true, max_bytes: 1, max_depth: 1}; }';
+test("comments can come before the syntax", () => {
+  assert.equal(readSchema(NOTE).package, "sanguine.v1");
+  const why = /must start with proto3 syntax/u;
+  assert.throws(() => readSchema(NOTE.replace("proto3", "proto2")), why);
+  assert.throws(() => readSchema(NOTE.replace('syntax = "proto3";', "")), why);
+});
 
-  assert.equal(readSchema(source).package, "a");
-  assert.throws(
-    () => readSchema(source.replace("proto3", "proto2")),
-    /must start with proto3 syntax/u,
-  );
-  assert.throws(
-    () => readSchema(source.replace(/syntax.*?;/u, "")),
-    /must start with proto3 syntax/u,
+const meaning = (source: string): string =>
+  JSON.stringify(readSchema(source)).replaceAll(/,"comment":"(?:\\.|[^"\\])*"/gu, "");
+
+const PIECES = [
+  "/",
+  ...String.raw`*"'\;{}[]=.,-+#`.split(""),
+  ..."\r\n\t \v\f\u00a0\u2028\ufeff".split(""),
+  "//",
+  "/*",
+  "*/",
+  "/*/",
+  "/**/",
+  "// x\n",
+  "x",
+  "7",
+  "bool more = 7;",
+  "\\\n",
+] as const;
+
+test("what the freeze takes for the same protocol, the generator does too", SLOW, () => {
+  const random = seeded(23);
+  const seen = { same: 0, changed: 0, refused: 0, unread: 0 };
+  const same = meaning(NOTE);
+
+  for (let round = 0; round < 40_000; round += 1) {
+    let source = NOTE;
+
+    for (let count = 1 + below(random, 4); count > 0; count -= 1) {
+      const at = below(random, source.length + 1);
+      source = `${source.slice(0, at)}${pick(random, PIECES)}${source.slice(at)}`;
+    }
+
+    let change: string | undefined;
+
+    try {
+      change = firstChange(NOTE, source);
+    } catch {
+      seen.refused += 1;
+      continue;
+    }
+
+    if (change !== undefined) {
+      seen.changed += 1;
+      continue;
+    }
+
+    let read: string;
+
+    try {
+      read = meaning(source);
+    } catch {
+      seen.unread += 1;
+      continue;
+    }
+
+    seen.same += 1;
+    assert.equal(read, same, JSON.stringify(source));
+  }
+
+  assert.ok(
+    Math.min(seen.same, seen.changed, seen.refused) > 1000 && seen.unread < seen.same / 5,
+    JSON.stringify(seen),
   );
 });
 
@@ -516,13 +744,13 @@ test.concurrent("every release is compared, not only the first one", SLOW, async
 
     await at.freeze();
     await at.release("v1.0.0");
-    await change("max_items: 100000", "max_items: 100001");
+    await change("max_items: 20", "max_items: 21");
     await at.release("v1.0.1");
-    await change("max_items: 100001", "max_items: 100000");
+    await change("max_items: 21", "max_items: 20");
 
     assert.match(
       (await at.check()).failed,
-      /^proto\/frozen\/v1\/v1\/sanguine\.proto was released in refs\/tags\/v1\.0\.1: line \d+ has 100000 and had 100001\nPut/u,
+      /^refs\/tags\/v1\.0\.1 released proto\/frozen\/v1\/v1\/sanguine\.proto: line \d+ has 20 and had 21\nPut/u,
     );
   });
 });

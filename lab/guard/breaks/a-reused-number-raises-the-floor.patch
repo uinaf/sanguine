@@ -1,0 +1,20 @@
+Break: An edit with a reused number raises the floor
+Promise: no-edit-twice
+Rule: E3, SPEC 4
+Test: packages/core/test/refusals.test.ts > only the same number and digest get the first answer again
+Expected: assertion 1, answers[3]: "A1 refused objectExists",
+Got: "A1 forgotten",
+
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -71,7 +71,9 @@ pub fn decide(base: core.state.State, mut top: core.state.State, asked: schema.v
+     let floor = if asked.oldest_open_edit < number { asked.oldest_open_edit } else { number }
+     if number < core.state.floor_of(base, top, id) { return Decided { outcome: .Forgotten, entry: .None } }
+     if core.state.settled_of(base, top, id, number) is .Some(first) {
+-        if first.digest != digest { return Decided { outcome: .Refused(.NumberReused), entry: .None } }
++        if first.digest != digest {
++            top.raise_floor(base, id, floor)
++            return Decided { outcome: .Refused(.NumberReused), entry: .None } }
+         top.raise_floor(base, id, floor)
+         return Decided { outcome: first.outcome, entry: .None }
+     }
