@@ -621,6 +621,12 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       if (question.startsWith("This tab could not keep")) {
         endAsked(who, question);
       }
+
+      if ((await page.locator("#status").textContent())?.includes("Do not close this tab")) {
+        const kept = moves.filter((move) => move.who !== who || move.sent !== undefined);
+
+        moves.splice(0, Infinity, ...kept);
+      }
     };
 
     return {

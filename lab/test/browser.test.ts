@@ -198,6 +198,22 @@ test("a dropped move does not take an equal move along", { timeout: limitMs }, (
   }),
 );
 
+test("a move that a reload lost does not count", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.digestsWait();
+    await ann.drags(0, 0);
+    await ann.sees({ card: "80 80", status: "Not saved yet. Do not close this tab" });
+    await ann.reloads();
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.drags(0, 0);
+    await ann.sees({ card: "80 80", status: "Saved" });
+    expect(placesIn(lab), "the places in the file").toEqual(["80 80", "80 80"]);
+  }),
+);
+
 test("a move is saved also after the file was lost", { timeout: limitMs }, ({ task }) =>
   withPeople(task.name, async ({ lab, opensTab }) => {
     const ann = await opensTab("ann");
