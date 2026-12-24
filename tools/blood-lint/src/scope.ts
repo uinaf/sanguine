@@ -9,7 +9,7 @@ import {
   unknown,
   variantFields,
 } from "./knowledge.ts";
-import { copiesIn } from "./fresh.ts";
+import { copiesIn, isNamedCopy } from "./fresh.ts";
 import { kid, kidsOf, type Node } from "./tree.ts";
 import { elementType, typeOf } from "./types.ts";
 
@@ -33,6 +33,8 @@ export type Binding = {
   type: Type;
   origin: Origin;
   copies: Array<Source>;
+  /** The value comes from a call that copies by its name, such as `.get_cloned(k)`. */
+  isNamedCopy: boolean;
 };
 
 export type Place = { knowledge: Knowledge; home: Home; names: Names };
@@ -130,9 +132,15 @@ function patternBindings(
   origin: Origin,
   scope: Scope,
   copies: Array<Source> = [],
+  value?: Node,
 ): Array<Binding> {
+  const isNamed = value !== undefined && isNamedCopy(value, scope);
+
   return kidsOf(node, "pattern").flatMap((pattern) =>
-    namesIn(pattern, type, scope).map((named) => ({ ...named, origin, copies })),
+    namesIn(pattern, type, scope).map((named) => ({
+      ...{ ...named, origin, copies },
+      isNamedCopy: isNamed,
+    })),
   );
 }
 
@@ -151,7 +159,9 @@ function testBindings(node: Node | undefined, scope: Scope): Array<Binding> {
 
   const value = kid(node, "value");
 
-  return patternBindings(node, typeOf(value, scope), taken(value, scope) ? "own" : "is", scope);
+  const origin = taken(value, scope) ? "own" : "is";
+
+  return patternBindings(node, typeOf(value, scope), origin, scope, [], value);
 }
 
 function paramBindings(node: Node, scope: Scope): Array<Binding> {
@@ -160,6 +170,7 @@ function paramBindings(node: Node, scope: Scope): Array<Binding> {
     type: readType(scope.knowledge, scope.home, kid(param, "type")),
     origin: givenBy.get(param.access) ?? "own",
     copies: [],
+    isNamedCopy: false,
   }));
 }
 
@@ -210,6 +221,7 @@ function bindingsFor(node: Node, child: Node, scope: Scope): Array<Binding> {
           type: written(node, scope),
           origin: copies.length === 0 ? "own" : "copy",
           copies,
+          isNamedCopy: isNamedCopy(value, scope),
         },
       ];
     }
@@ -227,6 +239,7 @@ function bindingsFor(node: Node, child: Node, scope: Scope): Array<Binding> {
         copies.length === 0 ? "own" : "copy",
         scope,
         copies,
+        value,
       );
     }
 
@@ -244,6 +257,7 @@ function bindingsFor(node: Node, child: Node, scope: Scope): Array<Binding> {
               type: written(state, scope),
               origin: copies.length === 0 ? "own" : "copy",
               copies,
+              isNamedCopy: start !== undefined && isNamedCopy(start, scope),
             };
           })
         : [];
@@ -268,7 +282,7 @@ function armBindings(match: Node, arm: Node, scope: Scope): Array<Binding> {
   const copies = copiesIn(value, scope);
   const origin = copies.length === 0 ? "own" : "copy";
 
-  return patternBindings(arm, typeOf(value, scope), origin, scope, copies);
+  return patternBindings(arm, typeOf(value, scope), origin, scope, copies, value);
 }
 
 export function scopeOf(node: Node, child: Node, scope: Scope): Scope {
