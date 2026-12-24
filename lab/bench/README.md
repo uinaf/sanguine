@@ -65,7 +65,7 @@ node lab/bench/time/main.ts HEAD HEAD                                     # must
 node lab/bench/time/main.ts HEAD HEAD --plant lab/bench/plants/slow-core.patch
 ```
 
-It takes committed code only. Run it on a quiet Linux machine with 4 cores, with nothing else beside it. A Crabbox lease is quiet enough. Put the printed report into the pull request. It names the machine by its kind.
+It takes committed code only. Run it on a quiet Linux machine with 4 cores, with nothing else beside it. A small rented cloud machine was steady enough. Put the printed report into the pull request. It names the machine by its kind.
 
 ### How it measures
 
