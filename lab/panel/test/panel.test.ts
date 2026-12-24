@@ -358,11 +358,11 @@ test("shows the canvas of each person at the end", { timeout: limitMs }, () =>
     await page.locator("#film").waitFor({ timeout: 60_000 });
     await page.getByLabel("Moment").press("End");
 
-    const cards = "card 1 (mark: edit 1, place: edit 2)card 2 (mark: edit 3, place: edit 3)";
+    const cards = "card 1 (mark: edit 2, place: edit 2)card 2 (mark: edit 3, place: edit 3)";
 
     expect(await page.locator(".person").allTextContents()).toEqual([
-      `AnnLive${cards}`,
-      `BoLive${cards}`,
+      `AnnLive${cards}edit id-1/1: saved as entry 1edit id-1/2: saved as entry 2`,
+      `BoLive${cards}edit id-2/1: saved as entry 3`,
     ]);
   }),
 );
