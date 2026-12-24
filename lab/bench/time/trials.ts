@@ -88,7 +88,9 @@ function plant(block: Block, { step, readings }: Slower, slowdown: number): Bloc
 
         if (step === undefined || step === name) {
           for (const each of readings) {
-            next[each] = Math.ceil(next[each] * unitsIn(each) * (1 + slowdown)) / unitsIn(each);
+            const units = unitsIn(each);
+
+            next[each] = Math.ceil(Math.round(next[each] * units) * (1 + slowdown)) / units;
           }
         }
 

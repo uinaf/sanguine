@@ -204,6 +204,9 @@ test("readings that are not complete give no answer", () => {
   }
 
   expect(() => judge(new Map(), { blocks: usualBlocks, steps: new Map() })).toThrow("all of them");
+  expect(() => judge(new Map([["edit", []]]), { ...expected, blocks: 0 })).toThrow(
+    "a run cannot have 0 blocks",
+  );
 });
 
 const oneEdit = (old: Partial<Reading>, now: Partial<Reading>): Map<string, Array<Block>> => {

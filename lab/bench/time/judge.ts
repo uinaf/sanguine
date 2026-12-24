@@ -195,6 +195,10 @@ function refuse(what: string): never {
 
 /** Refuses readings that miss anything of what a complete run holds. */
 export function requireComplete(measured: Measured, { blocks, steps }: Expected): void {
+  if (!Number.isSafeInteger(blocks) || blocks < 1) {
+    refuse(`a run cannot have ${blocks} blocks`);
+  }
+
   const workloads = differs(new Set(measured.keys()), new Set(steps.keys()));
 
   if (steps.size === 0 || workloads.length > 0) {

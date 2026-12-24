@@ -58,3 +58,28 @@ test.each(plants)("$what: without noise, the margin is always worse", (plant) =>
   expect(ask(plant, plant.margin, withoutNoise).worse).toBe(1);
   expect(ask(plant, plant.margin / 2, withoutNoise)["not worse"]).toBe(1);
 });
+
+const eachBlockAlone = withoutNoise.flatMap((run) => {
+  const blocks = unpack(run);
+  const { length } = [...blocks.values()][0] ?? [];
+
+  return Array.from({ length }, (_, at) =>
+    pack(new Map([...blocks].map(([workload, given]) => [workload, given.slice(at, at + 1)])), {
+      machine: run.machine,
+      revision: `${run.revision}, block ${at}`,
+    }),
+  );
+});
+
+test.each(plants)("$what: the margin is worse on every single block", (plant) => {
+  const random = newRandom();
+
+  const passes = eachBlockAlone.filter((block) => {
+    const trial = { plant, slowdown: plant.margin, trials: 10, blocks: usualBlocks };
+
+    return tryOut([block], trial, random).worse < trial.trials;
+  });
+
+  expect(eachBlockAlone.length).toBeGreaterThan(noise.length);
+  expect(passes.map(({ revision }) => revision)).toEqual([]);
+});
