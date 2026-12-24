@@ -66,7 +66,7 @@ When a change touches one of these, time it against `main` before it merges. [Th
 
 Post the report as a comment, and put a line `Timed: LINK` into the text of the pull request. If the change needs no run, write `Not timed, because REASON` instead. `pnpm run review` asks for one of the two, with [the same list](tools/timed-policy.ts). The old build of the report must have the code of the place where your branch left `main`. A later change of such a file makes the report old. A clean merge of `main` keeps it, also when `main` changed such a file, so nobody has timed the two together. The check shows the answer in the summary of the job and does not judge it: whoever merges reads the report or the reason.
 
-Docs, tests, the lab page and the rest of `tools/` need none. Compare with today's `main`. An older commit may not run with the present bench, and then the run says so instead of giving an answer. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
+Docs, tests, the lab page and the rest of `tools/` need none. Merge today's `main` first and compare with it. An older commit may not run with the present bench, and then the run says so instead of giving an answer. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
 
 ### What the lab covers
 

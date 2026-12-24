@@ -391,7 +391,7 @@ async function checkTime(change: Change): Promise<string | undefined> {
     return describeUntimed(
       slower,
       `The text of the pull request has ${links.length} lines "Timed:" with a link to one of its own comments, and ${hasReason ? "a" : "no"} line "Not timed, because". It needs exactly one of the two`,
-      pull,
+      change,
     );
   }
 
@@ -399,7 +399,7 @@ async function checkTime(change: Change): Promise<string | undefined> {
 
   return problem === undefined
     ? undefined
-    : describeUntimed(slower, `${link?.url} does not count: ${problem}`, pull);
+    : describeUntimed(slower, `${link?.url} does not count: ${problem}`, change);
 }
 
 async function summarize(markdown: string): Promise<void> {
@@ -442,13 +442,17 @@ function describeNeed(paths: Array<string>, problem: string, url: string, head: 
   ].join("\n");
 }
 
-function describeUntimed(paths: Array<string>, problem: string, pull: number): string {
+function describeUntimed(
+  paths: Array<string>,
+  problem: string,
+  { pull, main }: Change,
+): string {
   return [
     problem,
     `${paths.length} files changed that can cost time or memory:`,
     ...paths.map((path) => `  ${JSON.stringify(path)}`),
     "",
-    "Compare the two builds on a quiet machine: node lab/bench/time/main.ts main",
+    `Compare the two builds on a quiet machine: node lab/bench/time/main.ts ${main}`,
     "Post the report as a comment, and put a line with its link into the text of the pull request:",
     "",
     `Timed: https://github.com/${repository}/pull/${pull}#issuecomment-NUMBER`,

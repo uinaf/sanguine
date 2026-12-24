@@ -534,7 +534,7 @@ test("a change that can cost time needs a report or a reason", async () => {
 
   expect(await checkTimed("It is not slower")).toMatchObject({
     code: 1,
-    output: expect.stringContaining(`"${room}"`),
+    output: expect.stringContaining(`"${room}"\n\nCompare the two builds on a quiet machine: node lab/bench/time/main.ts ${main}\n`),
   });
   expect(await checkTimed("Not timed, because it only renames a type")).toMatchObject({ code: 0 });
   expect(await checkTimed("Not timed, because ...")).toMatchObject({ code: 1 });
