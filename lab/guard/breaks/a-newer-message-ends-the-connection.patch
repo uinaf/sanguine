@@ -1,0 +1,20 @@
+Break: The client starts again when it gets a message of a newer server
+Promise: same-canvas
+Rule: #23
+Test: packages/client/test/server.test.ts > a message of a kind that only a newer server knows is passed over
+Expected: assertion 1, live with card and second
+Got: offline with card
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -562,8 +562,9 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+         hangUp(now);
+         break;
+       case "drag":
+-      case "unknown":
+         break;
++      case "unknown":
++        throw new Broken("this message is unknown");
+     }
+   }
+ 

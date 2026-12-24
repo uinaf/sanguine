@@ -1,0 +1,18 @@
+Break: A tab goes on under a new client id that its device does not have
+Promise: no-edit-twice
+Rule: E1, E12
+Test: packages/client/test/server.test.ts > a tab is not live under a new client id that the device did not take
+Expected: assertion 3, [0]: "offline with card",
+Got: "live with card",
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -234,7 +234,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+     const isSameClient = onDevice.clientId === clientId && onDevice.historyId === historyId;
+ 
+     return (
+-      (isSameClient || onDevice.edits.length === 0) &&
++      (isSameClient || onDevice.edits.length >= 0) &&
+       onDevice.unseen === unseen &&
+       edits.every(({ edit, state }) =>
+         onDevice.edits.some(

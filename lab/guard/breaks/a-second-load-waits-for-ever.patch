@@ -1,0 +1,18 @@
+Break: A tab that loads again does not leave a server that goes silent
+Promise: same-canvas
+Rule: E8, E9
+Test: packages/client/test/server.test.ts > a server that goes silent is left, also while the tab loads again
+Expected: assertion 4, closed
+Got: open
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -383,7 +383,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   }
+ 
+   async function catchUp(now: Connection): Promise<void> {
+-    const isBehind = () => connection === now && (next ?? shown).position < now.newest;
++    const isBehind = () => connection === now && shown.position < now.newest;
+ 
+     while (isBehind()) {
+       const { position } = next ?? shown;
