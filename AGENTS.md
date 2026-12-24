@@ -42,7 +42,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | Reviews and signatures: `tools/review.ts`        | A real Git repository and a stand-in for GitHub                                   | `pnpm exec vp test tools/test/review.test.ts`                                           |
 | A check, or code that a deliberate break names   | [The guard](lab/guard/README.md) plants each break                                | `pnpm guard`                                                                            |
 | The rules of the Blood lint: `tools/blood-lint/` | Small Blood files with each forbidden form                                        | `pnpm exec vp test tools/blood-lint`                                                    |
-| The core: `blood/`                               | Examples from [its page](model/SPEC.md), and [a model](model/README.md) beside it | `pnpm exec vp test packages/core`, then `pnpm exec vp run @sanguine.build/model#verify` |
+| The core: `blood/`                               | Examples from [`SPEC.md`](model/SPEC.md) and [a model](model/README.md) beside it | `pnpm exec vp test packages/core`, then `pnpm exec vp run @sanguine.build/model#verify` |
 | The room: `packages/room/`                       | The shipped room with the real core, a SQLite file and a clock of the test        | `pnpm exec vp test packages/room`                                                       |
 | The client: `packages/client/`                   | The shipped client with the real core and a clock of the test                     | `pnpm exec vp test packages/client`                                                     |
 | A journal: `packages/journal/`                   | One suite that every journal must pass, on real SQLite files                      | `pnpm exec vp test packages/journal`                                                    |
@@ -64,7 +64,7 @@ When a change touches one of these, time it against `main` before it merges, and
 - The version of Blood, of its WASI toolchain or of `ws`.
 - Any number in [`budget.json`](lab/bench/budget.json) that gets larger.
 
-Docs, tests, the page and the rest of `tools/` need none. Compare with today's `main`. An older commit may not run with the present bench, and then the run says so instead of giving an answer. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
+Docs, tests, the lab page and the rest of `tools/` need none. Compare with today's `main`. An older commit may not run with the present bench, and then the run says so instead of giving an answer. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
 
 ### What the lab covers
 
@@ -77,7 +77,7 @@ Docs, tests, the page and the rest of `tools/` need none. Compare with today's `
 - One issue, one branch, one pull request. Short [Conventional Commits](https://www.conventionalcommits.org), signed. Squash merge.
 - GitHub merges a pull request only when it accepts the signature of every commit. `verify` fails early and names the others. Then put the same content into a signed commit on a new branch from `main`, and open a new pull request.
 - Merge your own pull request when `verify` is green, the deliberate breaks still fail and every review finding is fixed or answered.
-- Do not merge your own change to the model, the rules, deliberate breaks, limits, budgets, CI, access or release code, or to a check that guards them. A reviewer from another model family reads it, and the lead merges it.
+- Do not merge your own change to the model, the rules, deliberate breaks, limits, budgets, CI, access or release code, or to a check that guards them. A reviewer from another model family reads it, and the lead merges it. The lead is the agent that plans and coordinates the work.
 - Such a pull request needs a line `Review: LINK` in its text, with the link to the comment of that reviewer. The last line of the text is the signature of the author's agent with its model, or "Written by a person".
 - The comment of the reviewer has one line `Reviewed: FULL_COMMIT_ID` and one line `Verdict: ready` or `Verdict: changes needed`. Its last line is the signature of the reviewer's agent with its model. Only the newest linked review decides. After "changes needed", link a newer one that says ready. If the findings need no change, answer them in a newer comment with the line `Settles: LINK_OF_THE_REVIEW`, and put `Settled: LINK_OF_THE_ANSWER` under the `Review:` line.
 - A clean merge of `main` keeps the review. A later change of a guarded file, or a conflict that you fix in one, cancels it. So does a rebase or any rewrite that removes the reviewed commit, even with the same content: merge `main` instead, or ask for a new review.

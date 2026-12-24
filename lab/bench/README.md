@@ -43,7 +43,7 @@ Two parts are smaller than the finished product will be:
 - 10,000 objects is the target for the largest canvas. Each one is a small card. When a limit for a canvas exists, use the limit.
 - There are no snapshots yet. After a restart, the server reads its whole log.
 
-After each step, every tab must show the canvas that [`canvas.ts`](canvas.ts) works out without the core: each object and each field once, in the order that [section 8 of the core's page](../../model/SPEC.md) promises. At the end, the stored entries must give it too, each edit once and in order. If not, the bench gives no numbers.
+After each step, every tab must show the canvas that [`canvas.ts`](canvas.ts) works out without the core: each object and each field once, in the order that [section 8 of `SPEC.md`](../../model/SPEC.md) promises. At the end, the stored entries must give it too, each edit once and in order. If not, the bench gives no numbers.
 
 ## Counts
 
@@ -55,7 +55,7 @@ After each step, every tab must show the canvas that [`canvas.ts`](canvas.ts) wo
 | Allocations in a core | [`allocations.ts`](allocations.ts) adds a counter to a copy of `core.wasm`. A list that grows in place is not a new block, so a change in one step can move a later step by a few |
 | Peak memory of a core | The size of its WebAssembly memory, which never shrinks. There are two for each workload, the highest of the server, also over a restart, and the highest of a tab                |
 
-Not counted, because the numbers differ from run to run or from machine to machine: time, processor work, and the memory and allocations of JavaScript. The bench does not count the page either, only its client.
+Not counted, because the numbers differ from run to run or from machine to machine: time, processor work, and the memory and allocations of JavaScript. The bench does not count the lab page either, only its client.
 
 ## Time two builds against each other
 
