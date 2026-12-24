@@ -1,0 +1,18 @@
+Break: Entries missing at the end of the log are not seen
+Promise: saved-stays-saved
+Rule: J4
+Test: packages/journal/test/sqlite.test.ts > a log that lost its newest entry is not read as if it were whole
+Expected: assertion 1, Error: the log of "canvas" has a gap after position 0
+Got: 1: 1
+
+diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -178,7 +178,6 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+     }
+ 
+     const isWhole =
+-      entries.length === Math.max(0, canvas.head - after) &&
+       entries.every(({ position }, index) => position === after + index + 1);
+ 
+     if (!isWhole) {

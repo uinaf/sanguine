@@ -2,7 +2,7 @@ Break: Every client waits the longest pause, so all come back at once
 Promise: same-canvas
 Rule: E8
 Test: packages/client/test/client.test.ts > two tabs that lose one server do not come back at the same moment
-Expected: assertion 1, 2,
+Expected: assertion 1, [0]: 2,
 Got: 1,
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts

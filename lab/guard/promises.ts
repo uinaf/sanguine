@@ -22,8 +22,12 @@ export const promises: Array<Promised> = [
     promise: "A saved edit is never lost",
     alsoIn: ["lab/page/page.ts", "lab/storage.ts"],
     breaks: [
+      "a-commit-moves-other-canvases",
+      "a-database-without-a-journal-is-used",
       "a-digest-of-nothing",
       "a-group-with-a-refusal-is-confirmed-at-once",
+      "a-log-without-its-end-looks-whole",
+      "a-long-log-is-cut",
       "a-person-sees-saved-too-early",
       "a-reader-stops-the-server",
       "a-restart-empties-the-file",
@@ -48,6 +52,7 @@ export const promises: Array<Promised> = [
     breaks: [
       "a-copied-tab-takes-the-same-client-id",
       "a-new-client-id-is-not-stored",
+      "a-new-owner-does-not-know-the-last-batch",
       "a-page-loses-a-number",
       "a-repeat-does-not-raise-the-floor",
       "a-resend-gets-a-new-batch-id",
@@ -80,6 +85,7 @@ export const promises: Array<Promised> = [
     promise: "Every edit ends as saved or refused, or as unknown after a restore, and that is true",
     alsoIn: ["lab/page/device.ts", "lab/page/page.ts"],
     breaks: [
+      "a-claim-reaches-other-canvases",
       "a-cut-turns-saved-into-refused",
       "a-closed-tab-sends-an-old-move",
       "a-closed-tab-takes-its-edits-along",
@@ -243,6 +249,7 @@ export const promises: Array<Promised> = [
       "a-page-is-too-large",
       "a-page-without-a-core-says-nothing",
       "a-preview-stops-after-1000-edits",
+      "a-read-mixes-two-canvases",
       "a-reading-changes-its-copy",
       "a-refusal-overtakes-an-entry",
       "a-restart-loses-a-field",

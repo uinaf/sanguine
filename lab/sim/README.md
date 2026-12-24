@@ -24,6 +24,19 @@ Only exit code 20 says that a promise is broken. A crash, a timeout and a run th
 
 Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 
+## The parts of the judge
+
+Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
+
+| File | Compares |
+| --- | --- |
+| [`books.ts`](src/books.ts) | the log with what the people asked for |
+| [`owners.ts`](src/owners.ts) | what a server stores and says with its claim, the log and the answers of the journal |
+| [`talks.ts`](src/talks.ts) | what a client says with its device and with what it was told |
+| [`people.ts`](src/people.ts) | the device, the list and the picture of a page with the log and the choices of the person |
+
+[`test/judge.test.ts`](test/judge.test.ts) plays each finding once, without the product.
+
 ## Rules for a change here
 
 - The judge reads the stored log, the bytes of each message, each write of a device and each picture. It never asks the product what is right, and takes no limit and no timeout from it.
