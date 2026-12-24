@@ -1,0 +1,18 @@
+Break: Edits of someone who left are thrown away
+Promise: every-edit-ends
+Rule: #37
+Test: packages/room/test/trouble.test.ts > an edit that arrived is stored, also when its sender left before its turn
+Expected: assertion 2, [1]: "A2",
+Got: (nothing)
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -116,6 +116,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+   function drop(connection: Connection): void {
+     connection.state = "offline";
+     connections.delete(connection);
++    waiting.splice(0, waiting.length, ...waiting.filter(({ from }) => from !== connection));
+     connection.peer.close();
+   }
+ 

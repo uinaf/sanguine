@@ -1,0 +1,19 @@
+Break: The frame of a proposal counts as 64 bytes
+Promise: every-edit-ends
+Rule: #37
+Test: packages/room/test/groups.test.ts > a group fits also when the names of its authors are as long as they can be
+Expected: assertion 2, the first edits: it fits
+Got: the first edits: the core cannot take it: message_too_large
+
+diff --git a/packages/room/src/groups.ts b/packages/room/src/groups.ts
+--- a/packages/room/src/groups.ts
++++ b/packages/room/src/groups.ts
+@@ -5,7 +5,7 @@ const limits = { proposals: 256, items: maxItems.coreInput, bytes: maxBytes.core
+ const maxEntries = 10_000;
+ const maxEntriesBytes = 4 * 1024 * 1024;
+ 
+-const proposalBytes = 256;
++const proposalBytes = 64;
+ 
+ export type Waiting = { proposal: Proposal; bytes: number };
+ 
