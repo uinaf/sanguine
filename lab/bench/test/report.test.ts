@@ -43,8 +43,9 @@ test("each attempt at the same comparison is kept and counted", async () => {
 });
 
 const side = (name: Side["name"], revision: string, plant?: Side["plant"]): Side => ({
-  ...{ name, revision, core: "c0de", plant },
+  ...{ name, revision, core: "c0de", blood: "0.0.1", plant },
   play: () => Promise.reject(new Error("nobody plays here")),
+  run: () => Promise.reject(new Error("nobody runs here")),
 });
 
 const write = (sides: ReadonlyArray<Side>): string =>

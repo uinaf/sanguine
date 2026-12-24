@@ -2,7 +2,6 @@ import { rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { parseArgs } from "node:util";
 
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
@@ -21,6 +20,7 @@ import {
   type Side,
   takeBench,
 } from "./sides.ts";
+import { readArguments, takeTurns } from "./turns.ts";
 
 const usage = `use: node lab/bench/time/main.ts OLD [NEW] [--plant PATCH] [--blocks NUMBER]
   OLD, NEW   revisions. NEW is HEAD when it is missing
@@ -43,23 +43,6 @@ async function playRight(side: Side, workload: string): Promise<Steps> {
   throw side.name === "new" ? new WrongCanvas(why) : new CouldNotRun(why);
 }
 
-async function playBlock(
-  old: Side,
-  now: Side,
-  workload: string,
-  oldFirst: boolean,
-): Promise<Block> {
-  const [outer, inner] = oldFirst ? [old, now] : [now, old];
-  const first = await playRight(outer, workload);
-  const second = await playRight(inner, workload);
-  const third = await playRight(inner, workload);
-  const fourth = await playRight(outer, workload);
-
-  return oldFirst
-    ? { old: [first, fourth], new: [second, third] }
-    : { old: [second, third], new: [first, fourth] };
-}
-
 type Measuring = { old: Side; new: Side; workloads: ReadonlyArray<string>; blocks: number };
 
 async function measure({
@@ -77,7 +60,9 @@ async function measure({
 
   for (let index = 0; index < blocks; index += 1) {
     for (const [name, done] of measured) {
-      done.push(await playBlock(old, now, name, index % 2 === 0));
+      const play = (side: Side) => () => playRight(side, name);
+
+      done.push(await takeTurns(play(old), play(now), index % 2 === 0));
     }
 
     console.error(`Block ${index + 1} of ${blocks} is done`);
@@ -86,33 +71,17 @@ async function measure({
   return measured;
 }
 
-function readBlocks(given: string | undefined): number {
-  const blocks = given === undefined ? usualBlocks : Number(given);
-
-  if (!Number.isSafeInteger(blocks) || blocks < usualBlocks || blocks % 2 !== 0) {
-    throw new CouldNotRun(usage);
-  }
-
-  return blocks;
-}
-
 await runMain(async () => {
-  const { positionals, values } = parseArgs({
-    allowPositionals: true,
-    options: { plant: { type: "string" }, blocks: { type: "string" } },
-  });
-
-  const [oldName, newName = "HEAD", ...rest] = positionals;
+  const { revisions, plant: patch, blocks } = readArguments(usage);
+  const [oldName, newName = "HEAD", ...rest] = revisions;
 
   if (oldName === undefined || rest.length > 0) {
     throw new CouldNotRun(usage);
   }
 
-  const blocks = readBlocks(values.blocks);
-
   await requireCommitted();
 
-  const plant = values.plant === undefined ? undefined : await readPlant(resolve(values.plant));
+  const plant = patch === undefined ? undefined : await readPlant(resolve(patch));
   const bench = await findRevision("HEAD");
   const steps = await readExpectedSteps(bench);
 

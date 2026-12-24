@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { access, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-import { parse } from "valibot";
+import { object, parse, string } from "valibot";
 
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
@@ -16,6 +16,7 @@ export const root = join(import.meta.dirname, "../../..");
 const bench = "lab/bench";
 const buildLimitMs = 300_000;
 const roundLimitMs = 120_000;
+const Pinned = object({ version: string() });
 const own = new Set(["package.json", "node_modules"]);
 
 /** A change of the new build only, to see that the bench finds it. */
@@ -26,8 +27,12 @@ export type Side = {
   readonly revision: string;
   /** The SHA-256 of its `core.wasm`. */
   readonly core: string;
+  /** The version of Blood that built it. */
+  readonly blood: string;
   readonly plant: Plant | undefined;
   readonly play: (workload: string) => Promise<Round>;
+  /** Runs a script of the bench in this build, and returns the last line that it prints. */
+  readonly run: (script: string, ...args: Array<string>) => Promise<string>;
 };
 
 async function must(command: string, args: Array<string>, cwd: string): Promise<string> {
@@ -148,22 +153,32 @@ export async function makeSide(
     .update(await readFile(join(folder, "blood/dist/core.wasm")))
     .digest("hex");
 
-  return {
-    ...{ name, revision, core, plant },
-    play: async (workload) => {
-      const { ok, tooSlow, output } = await run(
-        process.execPath,
-        [join(bench, "time/round.ts"), workload],
-        { cwd: folder, limitMs: roundLimitMs },
+  const { version } = parse(
+    Pinned,
+    /toolchain: "(?<version>[^"]+)"/u.exec(
+      await readFile(join(folder, "blood/workspace.blood"), "utf8"),
+    )?.groups,
+  );
+
+  const runScript: Side["run"] = async (script, ...args) => {
+    const { ok, tooSlow, output } = await run(process.execPath, [join(bench, script), ...args], {
+      cwd: folder,
+      limitMs: roundLimitMs,
+    });
+
+    if (!ok) {
+      throw new CouldNotRun(
+        `the ${name} build does not finish "${[script, ...args].join(" ")}"${tooSlow ? " in time" : ""}: ${output}`,
       );
+    }
 
-      if (!ok) {
-        throw new CouldNotRun(
-          `the ${name} build does not finish "${workload}"${tooSlow ? " in time" : ""}: ${output}`,
-        );
-      }
+    return output.split("\n").at(-1) ?? "";
+  };
 
-      return parse(Round, JSON.parse(output.split("\n").at(-1) ?? ""));
-    },
+  return {
+    ...{ name, revision, core, blood: version, plant },
+    run: runScript,
+    play: async (workload) =>
+      parse(Round, JSON.parse(await runScript("time/round.ts", workload))),
   };
 }

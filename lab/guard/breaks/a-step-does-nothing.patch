@@ -7,7 +7,7 @@ Got: every count is 0
 
 --- a/lab/bench/workloads.ts
 +++ b/lab/bench/workloads.ts
-@@ -210,10 +210,7 @@
+@@ -26,9 +26,9 @@ const words = ["canvas", "agent", "person", "card", "saved", "hold", "undo", "é
      { name: "stop the server", run: (world) => world.stopServer() },
      {
        name: "it starts again, and two people come back",
