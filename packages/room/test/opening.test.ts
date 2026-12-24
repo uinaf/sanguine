@@ -68,10 +68,6 @@ test("a log that needs two messages opens whole and takes the next edit", async 
   const ann = arrives(here, 10_000);
 
   await hears(ann, "welcome ann as A at 10001");
-  expect(
-    cores.map((core) => view(core, "confirmed").whole.head),
-    "the core has the whole log",
-  ).toEqual([10_001]);
   ann.edit(edit("A1/x", "ann", [set("card", "x", 0)]));
   await hears(ann, "A1 saved");
   expect(ann.heard).toEqual([
@@ -80,6 +76,10 @@ test("a log that needs two messages opens whole and takes the next edit", async 
     "entry 10002 is A1",
     "A1 saved",
   ]);
+  expect(
+    cores.map((core) => view(core, "confirmed").whole.head),
+    "the core has the whole log and the edit",
+  ).toEqual([10_002]);
 });
 
 test("a log without its beginning does not open as an empty canvas", async () => {

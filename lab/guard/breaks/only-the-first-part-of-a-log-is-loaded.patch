@@ -2,8 +2,8 @@ Break: Only the first piece of a long log is loaded
 Promise: saved-stays-saved
 Rule: J4
 Test: packages/room/test/opening.test.ts > a log that needs two messages opens whole and takes the next edit
-Expected: assertion 41, [0]: 10001,
-Got: 10000,
+Expected: assertion 41, [2]: "entry 10002 is A1", "A1 saved",
+Got: "reconnect",
 
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
