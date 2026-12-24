@@ -802,6 +802,49 @@ test("a drop that fails does not stop a later one of the same edit", () => {
   expect(whats(now)).toEqual([]);
 });
 
+test("a drop that worked counts, also when sending the same edit again failed", () => {
+  const now = court();
+  const { judge } = now;
+
+  now.asks(1, "create");
+
+  const [open] = now.recordOf({}).edits;
+
+  if (open === undefined) {
+    throw new Error("the device does not have the edit");
+  }
+
+  const old = new Map([["own", now.recordOf({ edits: [open] })]]);
+  const left = { edit: open.edit, how: { state: "left" } } as const;
+  const item = { key: "id/1", changes: open.edit.changes, state: "left" } as const;
+
+  const keepsUnseen = (unseen: Kept["unseen"]) => {
+    judge.keeps(1, new Map([["new", now.recordOf({ edits: [], unseen })]]));
+  };
+
+  now.sends(1);
+  now.stores(entryOf(1, "create"));
+  judge.closes(1);
+  judge.goesBack(1, old);
+  judge.opens(1);
+  judge.finds(1, "new", old);
+  keepsUnseen([left]);
+  now.draws({ connection: "hello", objects: [], list: [item] });
+
+  const settle = judge.drops(1, "id/1");
+
+  judge.asks(1, 2, changesOf("create", 1, 2), "id/1");
+  keepsUnseen([]);
+  settle(true);
+  judge.doesNotTake(2, new Error("not kept"));
+  judge.closes(1);
+  judge.opens(1);
+  judge.finds(1, "new", new Map([["new", now.recordOf({ edits: [], unseen: [] })]]));
+  now.draws({ list: [] });
+
+  expect(whats(now)).toEqual([]);
+});
+
 test("an edit that nobody could drop stays on the device", () => {
   const now = court();
 

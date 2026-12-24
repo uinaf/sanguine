@@ -30,6 +30,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "another promise",
     "a device that went back hears the answer to an older edit with the same number",
   ],
+  "each-batch-starts-at-1": [
+    "another promise",
+    "the key of the table refuses the second batch, so good edits are refused and none is lost",
+  ],
   "a-full-device-holds-back-a-save": [
     "another promise",
     "the page starts again for ever while the device is full, so it is never live",
@@ -178,6 +182,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "a story has one canvas"],
   ),
 
+  "a-read-has-no-order": [
+    "not seen",
+    "no effect",
+    "SQLite reads a table by its key, so the entries come in order anyway",
+  ],
   "a-new-owner-does-not-know-the-last-batch": [
     "not seen",
     "no effect",

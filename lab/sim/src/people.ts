@@ -239,7 +239,11 @@ export function watchPeople(stage: Stage, books: Books): People {
         if (edit.choice === "done") {
           fail("a choice was lost", `the device still holds ${who(edit)}`, about(edit));
         }
-      } else if (edit.choice === "asked" && before.has(edit) && placeOf(edit) === undefined) {
+      } else if (
+        edit.choice === "asked" &&
+        before.has(edit) &&
+        (before.get(edit)?.state === "ended" || placeOf(edit) === undefined)
+      ) {
         edit.choice = "done";
       } else if (
         before.has(edit) &&
