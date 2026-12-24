@@ -1,0 +1,18 @@
+// right: 5
+namespace example
+
+@derive(Copy)
+struct Point { x: u64 }
+
+enum Shape { Dot(Point, u64) }
+
+fn set(mut p: Point) -> u64 {
+    p.x = 100
+    1
+}
+
+pub fn case() -> u64 {
+    let p = Point { x: 5 }
+    let shape = Shape.Dot(p, set(mut p))
+    match shape { .Dot(at, _) => at.x }
+}
