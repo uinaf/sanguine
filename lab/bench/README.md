@@ -193,8 +193,8 @@ We changed the core and compared the change in this check with what it should be
 
 These are estimates from 10 rounds on one machine: it said "over" in 99 of 100 drawn runs when an edit took about 1.1 µs more than its limit, or 1.8 µs with 16 fields. Another machine or another hour moves this too.
 
-- **A slower codec below that** does not fail this check. It says "cannot tell" at most.
-- **The comparison of two builds above does not catch it either.** One create alone takes almost 4 ms there, so a microsecond more is far below its margin.
+- **Smaller slowdowns** can still give "over", but the check catches them less reliably.
+- **The comparison of two builds above does not catch them.** One create alone takes almost 4 ms there, so a microsecond more is far below its margin.
 - **One more allocation** does fail `pnpm verify`, because the counts are exact.
 
 ## Use the workloads for something else
