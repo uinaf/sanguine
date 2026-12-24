@@ -2,8 +2,8 @@ Break: An edit itself does not count as an item
 Promise: every-edit-ends
 Rule: #37
 Test: packages/room/test/groups.test.ts > a group never has more items than the core can take
-Expected: assertion 2, [1]: "24 of 25, it fits", "24 of 25, it fits",
-Got: "25 of 25, the core cannot take it: too_many", "25 of 25, the core cannot take it: too_many",
+Expected: assertion 2, [1]: "the first edits: it fits", "the first edits: it fits",
+Got: "the first edits: the core cannot take it: too_many", "the first edits: the core cannot take it: too_many",
 
 diff --git a/packages/room/src/groups.ts b/packages/room/src/groups.ts
 --- a/packages/room/src/groups.ts

@@ -2,7 +2,7 @@ Break: A log that the core refuses is not noticed
 Promise: bad-log-is-refused
 Rule: J4
 Test: packages/room/test/opening.test.ts > a log that the core refuses does not open
-Expected: assertion 1, []
+Expected: assertion 2, []
 Got: [ "welcome ann as A at 2", "entry 1 is S1", "entry 2 is S3", ]
 
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts

@@ -2,8 +2,8 @@ Break: An edit that may be stored is refused when the room lost its claim
 Promise: every-edit-ends
 Rule: rules 1
 Test: packages/room/test/trouble.test.ts > an edit whose answer was lost is not refused when the journal then says fenced
-Expected: assertion 1, x
-Got: y
+Expected: assertion 2, [1]: "reconnect",
+Got: "A1 refused unavailable",
 
 diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
 --- a/packages/room/src/commit.ts

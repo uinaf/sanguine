@@ -12,7 +12,6 @@ const tooLarge: Answer = { tag: "failed", reason: "too_large" };
 const hasSentGroup = (here: World): boolean =>
   here.batches.some(({ entries }) => entries.length > 1);
 
-/** Lets time pass until the tab hears the line or loses its connection. */
 const passUntil = (here: World, tab: Tab, line: string): Promise<void> =>
   eventually(async () => {
     await settle();

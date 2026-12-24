@@ -2,7 +2,7 @@ Break: Someone waits for ever for a room that does not open
 Promise: same-canvas
 Rule: E8
 Test: packages/room/test/opening.test.ts > a log without its beginning does not open as an empty canvas
-Expected: assertion 2, closed
+Expected: assertion 3, closed
 Got: open
 
 diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts

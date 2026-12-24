@@ -542,7 +542,11 @@ test("an edit that traps with others stops the room at most once more, and only 
     open = asked.filter((each) => !isAnswered(each));
   }
 
-  expect(here.problems.length, "the times that the room stopped").toBeLessThanOrEqual(2);
+  const stops = here.problems.length;
+
+  expect(stops <= 2 ? "at most twice" : `${stops} times`, "how often the room stopped").toBe(
+    "at most twice",
+  );
   expect(answers).toEqual(["A1 saved", "A2 saved", "A3 saved", "A4 refused trapped"]);
 });
 

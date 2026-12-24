@@ -151,7 +151,6 @@ test("nobody waits when the server cannot look up the client ids", async () => {
   expect(here.problems, "the operator hears of it").not.toEqual([]);
 });
 
-/** The first look-up of a client id waits until the test lets it go. */
 function withSlowLookup(): { here: World; asked: Promise<void>; goOn: () => void } {
   const [asked, answered] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   let lookups = 0;
