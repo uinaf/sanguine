@@ -100,30 +100,7 @@ A coin gives 13 of 16 or more in 1.1% of cases. So a reading whose middle block 
 
 ### How often it is right
 
-`node lab/bench/time/trial.ts` puts known slowdowns into real noise and asks the judge 4,000 times for each row. `take` accepts only complete self-checks: their steps and blocks must match the budget of the commit that measured them. The noise is [`time/noise.json`](time/noise.json): one self-check from each of five rented machines. Each block also counts with its two sides changed, so the true difference is zero.
-
-| Planted                              |    By | Not worse | Cannot tell | Worse |
-| ------------------------------------ | ----: | --------: | ----------: | ----: |
-| Nothing                              |    0% |     92.3% |        7.8% |    0% |
-| Time and CPU of a whole workload     |    5% |     82.3% |       17.6% |  0.1% |
-| Time and CPU of a whole workload     |   10% |      0.3% |       36.4% | 63.2% |
-| Time and CPU of a whole workload     |   30% |        0% |          0% |  100% |
-| Time and CPU of one step under 30 ms | 12.5% |     81.7% |       18.2% |  0.1% |
-| Time and CPU of one step under 30 ms |   25% |      0.3% |       29.2% | 70.5% |
-| Time and CPU of one step under 30 ms |   30% |        0% |        1.3% | 98.7% |
-| Peak memory of a whole workload      |    5% |     91.7% |        8.3% |    0% |
-| Peak memory of a whole workload      |   10% |      0.7% |       46.3% | 53.1% |
-| Peak memory of a whole workload      |   30% |        0% |          0% |  100% |
-| Kept memory of a whole workload      |  0.5% |     92.3% |        7.8% |    0% |
-| Kept memory of a whole workload      |    1% |      0.1% |       22.4% | 77.5% |
-| Kept memory of a whole workload      |   30% |        0% |          0% |  100% |
-
-- **Nothing planted:** 1 run in 13 cannot tell, most often because of the time of the idle hour. More blocks help.
-- **Ten real self-checks** after these rules were fixed, two on each of five machines, were all "not worse".
-- **At the margin:** it passes in 0.7% of the trials at most. It is called worse or it cannot tell.
-- **At half the margin:** it is allowed, and it can still end with "cannot tell".
-
-A test asks the same with fewer trials, so a change of the rules or the margins that breaks this fails.
+We once put known slowdowns into the real noise of five rented machines, 4,000 times for each. Nothing planted was never called worse and could not tell in 1 run of 13, a slowdown at the margin passed in 0.7% of the runs at most, and 30% on a whole workload was always found.
 
 ### Attempts
 

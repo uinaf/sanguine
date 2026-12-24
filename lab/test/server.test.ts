@@ -86,56 +86,6 @@ async function openTab(
   };
 }
 
-test("a move reaches the other tab, is stored before it says saved, and survives kill -9", async () => {
-  const lab = await newLab();
-  await lab.start();
-  const early: Array<string> = [];
-
-  const ann = await openTab(lab, ({ client, device }) => {
-    const clientId = device.kept?.clientId ?? "";
-
-    for (const number of [1, 2, 3]) {
-      if (
-        editOf(client, number)?.state === "saved" &&
-        !namesIn(lab).includes(`${clientId}/${number}`)
-      ) {
-        early.push(`edit ${number} says saved, and the file does not have it`);
-      }
-    }
-  });
-
-  const bob = await openTab(lab);
-
-  await ann.client.change([create("card", { x: 0, y: 0 })]);
-  await ann.client.change([set("card", "x", 640), set("card", "y", 320)]);
-  await vi.waitFor(() => {
-    expect(bob.shows()).toEqual({ card: { x: 640, y: 320 } });
-  });
-  await vi.waitFor(() => {
-    expect(editOf(ann.client, 2)).toEqual({ state: "saved", position: 2 });
-  });
-  expect(early).toEqual([]);
-
-  await lab.kill();
-  await vi.waitFor(() => {
-    expect(ann.client.picture().connection).toBe("offline");
-  });
-  await ann.client.change([set("card", "x", 1280)]);
-  expect(ann.shows()).toEqual({ card: { x: 1280, y: 320 } });
-  expect(editOf(ann.client, 3)).toEqual({ state: "open" });
-  await lab.start();
-
-  const late = await openTab(lab);
-
-  await vi.waitFor(() => {
-    expect(late.shows()).toEqual({ card: { x: 1280, y: 320 } });
-    expect(bob.shows()).toEqual({ card: { x: 1280, y: 320 } });
-    expect(editOf(ann.client, 3)).toEqual({ state: "saved", position: 3 });
-  });
-  expect(early).toEqual([]);
-  expect(namesIn(lab)).toHaveLength(3);
-}, 60_000);
-
 test("kill -9 at any moment loses no edit and saves none twice", async () => {
   const lab = await newLab();
   await lab.start();

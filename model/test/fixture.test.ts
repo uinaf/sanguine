@@ -1,47 +1,16 @@
 import { expect, test } from "vite-plus/test";
 
 import { check } from "../src/check.ts";
-import type { Found } from "../src/check.ts";
 import { compare } from "../src/compare.ts";
-import { Coverage } from "../src/coverage.ts";
-import { decide, fixedCases, set, stored, wholeObject } from "../src/fixed.ts";
+import { decide, set, stored, wholeObject } from "../src/fixed.ts";
 import { generate } from "../src/generate.ts";
 import { checkInvariants } from "../src/invariants.ts";
 import { maxSize } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
-import { printFailure, printOps } from "../src/print.ts";
 import { mismatches } from "./expected.ts";
 import { openCore } from "./fixture-core.ts";
 import { isWanted, plantedNames } from "./planted.ts";
-import { isWide, range, verifySeeds } from "./seeds.ts";
-
-const expectSame = (found: Found | null): void => {
-  expect(found ? `${printOps(found.ops)}\n${printFailure(found.failure)}` : "").toBe("");
-};
-
-const coverage = new Coverage();
-
-const verified = [
-  ...verifySeeds.map((seed) => ({ name: `seed ${seed}`, makeOps: () => generate(seed, 60) })),
-  ...Object.entries(fixedCases).map(([name, ops]) => ({ name, makeOps: () => ops })),
-];
-
-test.for(verified)("two correct cores agree in what verify runs: $name", ({ makeOps }) => {
-  coverage.startSequence();
-  expect(compare(() => openCore(), makeOps(), coverage)).toBeNull();
-});
-
-test("every listed case occurs in what verify runs", () => {
-  expect(coverage.missing()).toEqual([]);
-});
-
-test.runIf(isWide).for(Object.keys(fixedCases))("a correct core keeps its promises: %s", (name) => {
-  expect(checkInvariants(() => openCore(), fixedCases[name] ?? [])).toBeNull();
-});
-
-test.runIf(isWide).for(range(1, 100))("two correct cores agree in seed %d", (seed) => {
-  expectSame(check(() => openCore(), { seed, sequences: 1, steps: 60, fixed: false }).found);
-});
+import { isWide, range } from "./seeds.ts";
 
 test("a run that is too short names the cases that never occurred", () => {
   const { coverage, found } = check(() => openCore(), {

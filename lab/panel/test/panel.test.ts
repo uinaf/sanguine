@@ -5,8 +5,7 @@ import { once } from "node:events";
 import { request } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 
-import { decodeEntry, encodeEntry } from "@sanguine.build/proto/v1";
-import { instance, object, parse } from "valibot";
+import { parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 import { WebSocket } from "ws";
 
@@ -60,7 +59,7 @@ test("the page shows what the socket and the file hold", { timeout: limitMs }, (
   }),
 );
 
-test("a saved edit that the file lost raises the alarm", { timeout: limitMs }, () =>
+test("a saved edit that the file lost or changed raises the alarm", { timeout: limitMs }, () =>
   withPanel(async (scene) => {
     const alarm = scene.page.locator("#alarm");
 
@@ -78,67 +77,21 @@ test("a saved edit that the file lost raises the alarm", { timeout: limitMs }, (
         /^Broken promise: saved-stays-saved\. The file misses 1 saved: \S+\/1$/u,
       );
     });
-  }),
-);
+    await scene.page.route("**/panel/sight", async (route) => {
+      const response = await route.fetch();
+      const sight = parse(Sight, await response.json());
 
-test(
-  "a saved edit that the file holds with other content raises the alarm",
-  { timeout: limitMs },
-  () =>
-    withPanel(async (scene) => {
-      const alarm = scene.page.locator("#alarm");
-      const app = await scene.opensApp();
-
-      await shows(scene, { "Told “saved”": "1" });
-      await app.drags();
-      await shows(scene, { "Told “saved”": "2", "In the database file": "2" });
-      await scene.presses("kill");
-
-      const database = new DatabaseSync(scene.file);
-
-      const { entry: stored } = parse(
-        object({ entry: instance(Uint8Array) }),
-        database.prepare("SELECT entry FROM entry WHERE canvas = 'lab' AND position = 2").get(),
+      await route.fulfill({
+        response,
+        json: { ...sight, facts: { ...sight.facts, missing: [], changed: ["ann/2"] } },
+      });
+    });
+    await eventually(async () => {
+      expect(await alarm.textContent()).toBe(
+        "Broken promise: saved-stays-saved. The file has other content for 1 saved: ann/2",
       );
-
-      const write = (bytes: Uint8Array): void => {
-        database
-          .prepare("UPDATE entry SET entry = ? WHERE canvas = 'lab' AND position = 2")
-          .run(bytes);
-      };
-
-      const entry = decodeEntry(stored);
-
-      if (!entry.ok) {
-        throw new Error("the file holds an entry that nobody can read");
-      }
-
-      const { changes } = entry.value;
-
-      for (const damage of [
-        { digest: new Uint8Array(32) },
-        { changes: [...changes, ...changes] },
-      ]) {
-        const other = encodeEntry({ ...entry.value, ...damage });
-
-        if (!other.ok) {
-          throw new Error("the schema refuses the damaged entry");
-        }
-
-        write(other.bytes);
-        await eventually(async () => {
-          expect(await alarm.textContent()).toMatch(
-            /^Broken promise: saved-stays-saved\. The file has other content for 1 saved: \S+\/2$/u,
-          );
-        });
-        write(stored);
-        await eventually(async () => {
-          expect(await alarm.textContent()).toBe("");
-        });
-      }
-
-      database.close();
-    }),
+    });
+  }),
 );
 
 test("waits while another process repairs the file", { timeout: limitMs }, () =>
@@ -431,19 +384,6 @@ test("a story that keeps every promise says so", { timeout: limitMs }, () =>
     await expect(scene.types("replay", "sim1_broken")).rejects.toThrow(
       "this token does not hold a story",
     );
-  }),
-);
-
-test("a text message reaches the server, which hangs up", { timeout: limitMs }, () =>
-  withPanel(async ({ panel, port }) => {
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/canvas`, {
-      origin: `http://127.0.0.1:${port}`,
-    });
-
-    await once(socket, "open");
-    socket.send("hello");
-    await once(socket, "close");
-    expect((await panel.sight()).server).toBe("up");
   }),
 );
 

@@ -97,11 +97,3 @@ export function writesIn(node: Node, scope: Scope): Array<Write> {
 
   return found;
 }
-
-/** Whether a change to the result of this call can reach only a temporary view. */
-export function returnsNew(node: Node, scope: Scope): boolean {
-  const root = rootOf(node);
-  const found = calledFunctions(root, scope);
-
-  return found === "constructor" || (found.length > 0 && found.every(({ result }) => !result.view));
-}
