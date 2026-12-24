@@ -138,7 +138,10 @@ async function tryBreak(planted: Break, usual: Run): Promise<Tried> {
   let broken = brokenIn(whole);
 
   if (stop !== undefined && broken.every(({ promise }) => promise !== planted.promise)) {
-    broken = [...broken, ...brokenIn(await play(planted.isReal, ...plant, "--lenient"))];
+    broken = [
+      ...broken,
+      ...brokenIn(await play(planted.isReal, ...plant, "--lenient", "--stories", "10")),
+    ];
   }
 
   const mine = broken.find(({ promise }) => promise === planted.promise);
