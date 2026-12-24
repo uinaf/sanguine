@@ -1,0 +1,17 @@
+Break: `load` accepts a number below the floor
+Promise: no-edit-twice
+Rule: E4, SPEC 6
+Test: packages/core/test/copies.test.ts > a number that was refused or is below the floor does not load
+Expected: assertion 2, fault badEntry
+Got: nothing
+
+--- a/blood/core/load.blood
++++ b/blood/core/load.blood
+@@ -37,7 +37,6 @@ pub fn apply(base: core.state.State, mut top: core.state.State, bytes: Vec<u8>)
+         schema.wire.ReadRefused { .. } => fail BadEntry {}
+     }
+     fits(entry.format == 1 && entry.changes.len() > 0 && !entry.has_unknown_kind())?
+-    fits(entry.edit_number >= core.state.floor_of(base, top, entry.client_id))?
+     fits(core.state.settled_of(base, top, entry.client_id, entry.edit_number) is .None)?
+     let d = core.document.Draft.new()
+     for each in entry.changes {

@@ -1,0 +1,17 @@
+Break: `load` accepts a number that is settled
+Promise: no-edit-twice
+Rule: E3, SPEC 6
+Test: packages/core/test/copies.test.ts > an entry with a number that is saved does not fit, and nothing before it stays
+Expected: assertion 2, fault badEntry
+Got: nothing
+
+--- a/blood/core/load.blood
++++ b/blood/core/load.blood
+@@ -38,7 +38,6 @@ pub fn apply(base: core.state.State, mut top: core.state.State, bytes: Vec<u8>)
+     }
+     fits(entry.format == 1 && entry.changes.len() > 0 && !entry.has_unknown_kind())?
+     fits(entry.edit_number >= core.state.floor_of(base, top, entry.client_id))?
+-    fits(core.state.settled_of(base, top, entry.client_id, entry.edit_number) is .None)?
+     let d = core.document.Draft.new()
+     for each in entry.changes {
+         try { change(mut d, base, top, entry.author.id, each)? } catch {

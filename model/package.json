@@ -6,7 +6,8 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "compare": "node src/main.ts"
+    "compare": "node src/main.ts --core src/blood.ts",
+    "verify": "node src/main.ts --core src/blood.ts --sequences 100"
   },
   "dependencies": {
     "@sanguine.build/proto": "workspace:*",

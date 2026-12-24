@@ -146,18 +146,19 @@ const numbersOverPages: ReadonlyArray<Op> = [
 
 const saved = 15;
 
-const numbersAboveFloor = (): ReadonlyArray<Op> => {
-  const make = (number: number, changes: ReadonlyArray<Change>): Proposal =>
-    proposal(number, changes, {
-      oldestOpenEdit: 2,
-      digest: new Uint8Array(32).with(30, number >> 8).with(31, number & 255),
-    });
+const aboveFloor = (number: number, changes: ReadonlyArray<Change>): Proposal =>
+  proposal(number, changes, {
+    oldestOpenEdit: 2,
+    digest: new Uint8Array(32).with(30, number >> 8).with(31, number & 255),
+  });
 
+/** 15 full objects leave little room on a page, so the numbers of their client need another one. */
+const numbersAboveFloor = (): ReadonlyArray<Op> => {
   const objects = numbers(2, saved).map((number) =>
-    make(number, [wholeObject(`full${number}`, canvasObject)]),
+    aboveFloor(number, [wholeObject(`full${number}`, canvasObject)]),
   );
 
-  const refused = numbers(2 + saved, 832).map((number) => make(number, []));
+  const refused = numbers(2 + saved, 832).map((number) => aboveFloor(number, []));
 
   return [
     ...[0, 4, 8, 12].flatMap((from) => [group(objects.slice(from, from + 4)), stored]),
