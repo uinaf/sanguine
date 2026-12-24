@@ -40,7 +40,7 @@ export type Person = {
   digestsWait: () => Promise<void>;
   digestsGoOn: (howMany: number) => Promise<void>;
   /** Each write to the device ends as it does on a full disk, or works again. */
-  deviceIs: (state: "full" | "empty") => Promise<void>;
+  fillsDevice: () => Promise<void>;
 };
 
 export type EmptyTab = { opensLab: () => Promise<Person> };
@@ -106,25 +106,13 @@ function holdDigests(): void {
 }
 
 function fillDevice(): void {
-  const put = IDBObjectStore.prototype.put;
-  let isFull = false;
+  IDBObjectStore.prototype.put = function endWrite() {
+    const request = this.count();
 
-  IDBObjectStore.prototype.put = function putOrFail(...given) {
-    const request = put.apply(this, given);
-
-    if (isFull) {
-      this.transaction.abort();
-    }
+    this.transaction.abort();
 
     return request;
   };
-
-  addEventListener("device full", () => {
-    isFull = true;
-  });
-  addEventListener("device empty", () => {
-    isFull = false;
-  });
 }
 
 const placed = ({ kind }: StoredChange): Array<[string, number]> => {
@@ -304,7 +292,6 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     });
     await page.addInitScript(watch);
     await page.addInitScript(holdDigests);
-    await page.addInitScript(fillDevice);
   }
 
   const origin = `http://127.0.0.1:${lab.port}`;
@@ -363,7 +350,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
           await tell("one digest");
         }
       },
-      deviceIs: (state) => tell(`device ${state}`),
+      fillsDevice: () => page.evaluate(fillDevice),
       sees: (wanted) => sees(who, wanted),
       drags: async (right, down) => {
         await grabs(right, down);

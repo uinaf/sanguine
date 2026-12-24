@@ -115,10 +115,11 @@ test("a drop that the device cannot keep goes back", { timeout: limitMs }, ({ ta
     await ann.sees({ card: "80 80", status: "Nothing to save" });
     await ann.drags(200, 100);
     await ann.sees({ card: "280 180", status: "Saved" });
-    await ann.deviceIs("full");
+    await ann.fillsDevice();
     await ann.drags(50, 0);
     await ann.sees({ card: "280 180", status: "Not saved. This tab could not keep it" });
-    await ann.deviceIs("empty");
+    await ann.reloads();
+    await ann.sees({ card: "280 180", status: "Nothing to save" });
     await ann.drags(10, 20);
     await ann.sees({ card: "290 200", status: "Saved" });
   }),
