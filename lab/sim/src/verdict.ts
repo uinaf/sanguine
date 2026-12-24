@@ -135,7 +135,7 @@ export const exitCodes = {
   crashed: 3,
   "timed out": 4,
   misused: 5,
-  /** The stories are good, but the run is not complete: a case never occurred. */
+  /** No promise broke, but the run proves nothing: a case never occurred, or it only noted a crash. */
   incomplete: 6,
 } as const;
 

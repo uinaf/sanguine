@@ -10,7 +10,7 @@ node lab/sim/main.ts --real --stories 100  # real SQLite, a real socket, the dev
 node lab/sim/main.ts --help                # every option and exit code
 ```
 
-It needs the built core. `pnpm verify` builds it and runs the short run.
+It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays 24,000 new stories each day, and keeps the output with the token when one fails.
 
 ## When it finds something
 
@@ -20,7 +20,7 @@ A broken promise does not end a story. The run reports every failure, so a known
 
 Only exit code 20 says that a promise is broken. A crash, a timeout and a run that could not start have their own codes.
 
-`--lenient` goes on after a forbidden call or a reported problem, to show what breaks later. Its last line says how many it only noted.
+`--lenient` goes on after a forbidden call or a reported problem, to show what breaks later. It is for a diagnosis: it says how many it only noted, and never that a promise was kept. When it noted something, it ends with 6.
 
 Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 
@@ -87,7 +87,7 @@ So a new mistake can hide there when it needs two servers, looks like a known ki
 
 ## Deliberate breaks
 
-`--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. `--part 0/4` does the first quarter. It leaves out the breaks of `work-is-counted`, which [`lab/bench`](../bench) counts.
+`--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. The daily workflow does, in four jobs. `--part 0/4` does the first quarter. It leaves out the breaks of `work-is-counted`, which [`lab/bench`](../bench) counts.
 
 A break counts as caught only when the judge names the promise that the break names. [`src/blind.ts`](src/blind.ts) lists the others with one of three reasons: a check is missing here, no story makes the input that it needs, or nobody could notice it. `--breaks` compares every message, write, answer and picture with a run without the break. If something changed, only the first reason is allowed. If nothing changed, it is not.
 

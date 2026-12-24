@@ -69,8 +69,14 @@ async function report(
   await reportVerdict(promise, troubles, isWhole && !lenient && !partial);
 }
 
-const sayNoted = (noted: number): string =>
-  `Only noted, because of --lenient: ${noted} forbidden calls or reported problems`;
+const sayLenient = (broken: number, noted: number): string =>
+  [
+    `Diagnosis with --lenient, no verdict. Broken promises: ${broken}.`,
+    `Only noted: ${noted} forbidden calls or reported problems.`,
+  ].join(" ");
+
+const codeOfRun = (code: number, noted: number): number =>
+  code === exitCodes.kept && noted > 0 ? exitCodes.incomplete : code;
 
 async function replay(options: Options, token: string, values: Values): Promise<number> {
   const { trace, json, lenient } = values;
@@ -86,7 +92,7 @@ async function replay(options: Options, token: string, values: Values): Promise<
   if (json) {
     console.log(JSON.stringify({ token, troubles, digest, noted }));
 
-    return codeOf(troubles);
+    return codeOfRun(codeOf(troubles), noted);
   }
 
   console.log(tell(story));
@@ -95,16 +101,13 @@ async function replay(options: Options, token: string, values: Values): Promise<
     console.log(`\n${lines.join("")}`);
   }
 
-  console.log(
-    `\n${troubles.length === 0 ? "Every promise was kept" : troubles.map(tellTrouble).join("\n")}`,
-  );
+  const end = lenient ? sayLenient(troubles.length, noted) : "Every promise was kept";
+  const seen = troubles.map(tellTrouble);
+
+  console.log(`\n${[...seen, ...(lenient || seen.length === 0 ? [end] : [])].join("\n")}`);
   console.log(`Trace: ${digest}`);
 
-  if (lenient) {
-    console.log(sayNoted(noted));
-  }
-
-  return codeOf(troubles);
+  return codeOfRun(codeOf(troubles), noted);
 }
 
 const words = (list: ReadonlyArray<Trouble>): string => list.map(tellTrouble).join("\n");
@@ -210,7 +213,7 @@ async function playStories(options: Options, values: Values): Promise<number> {
 
   const troubles = seen.map(({ trouble }) => trouble);
   const code = codeOf(troubles);
-  const whole = code === exitCodes.kept && gaps.length > 0 ? exitCodes.incomplete : code;
+  const whole = codeOfRun(code, noted + gaps.length);
 
   await report(values, troubles, whole === exitCodes.kept);
 
@@ -244,7 +247,7 @@ async function playStories(options: Options, values: Values): Promise<number> {
   console.log(`Trace: ${digest}`);
 
   if (values.lenient) {
-    console.log(sayNoted(noted));
+    console.log(sayLenient(troubles.length, noted));
   }
 
   return whole;
