@@ -135,6 +135,67 @@
         }
       }
     },
+    "batch": {
+      "move 1 object, and 8 in the batch after it": {
+        "why": "edits of several tabs that share a batch, and refusals on 400 and on 10,000 objects",
+        "counts": {
+          "messages to the server": 9,
+          "bytes to the server": 1199,
+          "messages to the tabs": 17,
+          "bytes to the tabs": 6870,
+          "disk syncs": 2,
+          "database rows written": 11,
+          "allocations in the server's core": 288,
+          "allocations in the tabs' cores": 35146
+        }
+      },
+      "move 1 object, and 64 in the batch after it": {
+        "why": "edits of several tabs that share a batch, and refusals on 400 and on 10,000 objects",
+        "counts": {
+          "messages to the server": 65,
+          "bytes to the server": 8664,
+          "messages to the tabs": 73,
+          "bytes to the tabs": 49486,
+          "disk syncs": 2,
+          "database rows written": 67,
+          "allocations in the server's core": 1475,
+          "allocations in the tabs' cores": 173928
+        }
+      },
+      "refuse 10 edits on 400 objects": {
+        "why": "edits of several tabs that share a batch, and refusals on 400 and on 10,000 objects",
+        "counts": {
+          "messages to the server": 10,
+          "bytes to the server": 1772,
+          "messages to the tabs": 10,
+          "bytes to the tabs": 460,
+          "disk syncs": 0,
+          "database rows written": 0,
+          "allocations in the server's core": 246,
+          "allocations in the tabs' cores": 41030
+        }
+      },
+      "the server stops at the end": {
+        "why": "edits of several tabs that share a batch, and refusals on 400 and on 10,000 objects",
+        "counts": {
+          "messages to the server": 0,
+          "bytes to the server": 0,
+          "messages to the tabs": 4,
+          "bytes to the tabs": 16,
+          "disk syncs": 2,
+          "database rows written": 0,
+          "allocations in the server's core": 0,
+          "allocations in the tabs' cores": 0
+        }
+      },
+      "the whole workload": {
+        "why": "edits of several tabs that share a batch, and refusals on 400 and on 10,000 objects",
+        "counts": {
+          "peak KiB of the server's core": 1856,
+          "peak KiB of the largest tab's core": 2560
+        }
+      }
+    },
     "idle": {
       "nobody does anything for an hour": {
         "why": "The first budget, measured on the first room and tab",
@@ -282,6 +343,19 @@
           "database rows written": 1,
           "allocations in the server's core": 53731,
           "allocations in the tabs' cores": 142317
+        }
+      },
+      "refuse 10 edits on 10,000 objects": {
+        "why": "edits of several tabs that share a batch, and refusals on 400 and on 10,000 objects",
+        "counts": {
+          "messages to the server": 10,
+          "bytes to the server": 1779,
+          "messages to the tabs": 10,
+          "bytes to the tabs": 460,
+          "disk syncs": 0,
+          "database rows written": 0,
+          "allocations in the server's core": 246,
+          "allocations in the tabs' cores": 1002450
         }
       },
       "the server stops at the end": {

@@ -265,12 +265,13 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   };
 }
 
-/** A tab whose client id the server already gave out, so that a test can name it. */
-export async function joined(
+type Arrival = { author?: string; position?: number; canvas?: string };
+
+async function arrives(
   world: World,
   clientId: string,
-  { author = "ann", position = 0, canvas = "canvas" } = {},
-): Promise<Tab> {
+  { author = "ann", position = 0, canvas = "canvas" }: Arrival,
+): Promise<{ tab: Tab; requireWelcome: () => void }> {
   const tab = newTab(world, author, canvas);
 
   world.clients.add(clientId);
@@ -279,11 +280,36 @@ export async function joined(
     value: { protocol: 1, clientId, historyId: position === 0 ? "" : "history", position },
   });
   await happens(() => tab.heard.length > 0);
-  expect(tab.heard.join(", ")).toContain(`as ${clientId} at`);
 
-  if (tab.heard[0]?.startsWith(`welcome ${author} as ${clientId} at `) !== true) {
-    throw new Error(`the first line does not welcome ${author} as ${clientId}`);
-  }
+  return {
+    tab,
+    requireWelcome: () => {
+      if (tab.heard[0]?.startsWith(`welcome ${author} as ${clientId} at `) !== true) {
+        throw new Error(`the first line does not welcome ${author} as ${clientId}`);
+      }
+    },
+  };
+}
+
+/** A tab whose client id the server already gave out, so that a test can name it. */
+export async function joined(world: World, clientId: string, how: Arrival = {}): Promise<Tab> {
+  const { tab, requireWelcome } = await arrives(world, clientId, how);
+
+  expect(tab.heard.join(", ")).toContain(`as ${clientId} at`);
+  requireWelcome();
+
+  return tab;
+}
+
+/** The same without an assertion, because the guard keeps a proof of each one in memory. */
+export async function joinedUnproven(
+  world: World,
+  clientId: string,
+  how: Arrival = {},
+): Promise<Tab> {
+  const { tab, requireWelcome } = await arrives(world, clientId, how);
+
+  requireWelcome();
 
   return tab;
 }
