@@ -163,7 +163,9 @@ export async function withCopy<Value>(
     return await work({
       root,
       env: {
-        ...process.env,
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(([name]) => !name.startsWith("SANGUINE_")),
+        ),
         HOME: home,
         TMPDIR: temporary,
         XDG_CACHE_HOME: join(home, ".cache"),
