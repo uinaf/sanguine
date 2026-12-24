@@ -2,7 +2,7 @@ Break: The server confirms before it stores, seen in the browser
 Promise: saved-stays-saved
 Rule: R2
 Test: lab/test/browser.test.ts > a tab says saved only when the file has the move
-Expected: "file": "280 180",
+Expected: assertion 3, "file": "280 180",
 Got: "file": "80 80",
 
 --- a/packages/room/src/room.ts

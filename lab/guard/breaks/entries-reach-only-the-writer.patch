@@ -2,7 +2,7 @@ Break: New entries go only to the tab that wrote them
 Promise: same-canvas
 Rule: rules 1
 Test: lab/test/browser.test.ts > a move in one tab appears in the other
-Expected: "card": "280 180",
+Expected: assertion 4, "card": "280 180",
 Got: "card": "80 80",
 
 --- a/packages/room/src/room.ts

@@ -2,7 +2,7 @@ Break: The journal does not know its last batch again
 Promise: no-edit-twice
 Rule: rules 1
 Test: packages/journal/test/sqlite.test.ts > a batch is stored once, also when it is sent again
-Expected: "tag": "stored",
+Expected: assertion 2, "tag": "stored",
 Got: "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts

@@ -2,7 +2,7 @@ Break: Every edit of a group that trapped is refused
 Promise: every-edit-ends
 Rule: R3
 Test: packages/room/test/room.test.ts > edits that trapped together are decided one at a time
-Expected: A3 saved
+Expected: assertion 7, A3 saved
 Got: welcome ann as A at 1, A2 refused trapped, A3 refused trapped
 
 --- a/packages/room/src/traps.ts
