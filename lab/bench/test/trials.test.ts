@@ -1,0 +1,46 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { parse } from "valibot";
+import { expect, test } from "vite-plus/test";
+
+import { usualBlocks } from "../time/judge.ts";
+import { Noise } from "../time/noise.ts";
+import { newRandom, planted, plants, type Tally, tryOut } from "../time/trials.ts";
+
+const file = join(import.meta.dirname, "../time/noise.json");
+const noise = parse(Noise, JSON.parse(await readFile(file, "utf8")));
+
+function ask(plant: (typeof plants)[number], slowdown: number): Tally {
+  const trials = 200;
+
+  const tally = tryOut(noise, { plant, slowdown, trials, blocks: usualBlocks }, newRandom());
+
+  return {
+    worse: tally.worse / trials,
+    "not worse": tally["not worse"] / trials,
+    "cannot tell": tally["cannot tell"] / trials,
+  };
+}
+
+test("the same build twice is hardly ever unsure, and never worse", { timeout: 60_000 }, () => {
+  const [plant] = plants;
+
+  if (plant === undefined) {
+    throw new Error("there is no plant");
+  }
+
+  const { worse, "not worse": notWorse } = ask(plant, 0);
+
+  expect(worse).toBe(0);
+  expect(notWorse).toBeGreaterThan(0.9);
+});
+
+test.each(plants)(
+  "$what: the margin does not pass, and 30% is found",
+  { timeout: 60_000 },
+  (plant) => {
+    expect(ask(plant, plant.margin)["not worse"]).toBeLessThan(0.03);
+    expect(ask(plant, planted).worse).toBeGreaterThan(0.95);
+  },
+);

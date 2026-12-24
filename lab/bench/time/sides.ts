@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { access, cp, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { access, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 import { parse } from "valibot";
@@ -8,20 +8,25 @@ import { parse } from "valibot";
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
 import { run } from "../../guard/run.ts";
+import { Budget } from "../budget.ts";
+import { type Expected, wholeWorkload } from "./judge.ts";
 import { Round } from "./reading.ts";
 
-const root = join(import.meta.dirname, "../../..");
+export const root = join(import.meta.dirname, "../../..");
 const bench = "lab/bench";
 const buildLimitMs = 300_000;
 const roundLimitMs = 120_000;
 const own = new Set(["package.json", "node_modules"]);
+
+/** A change of the new build only, to see that the bench finds it. */
+export type Plant = { name: string; content: string; digest: string };
 
 export type Side = {
   readonly name: "old" | "new";
   readonly revision: string;
   /** The SHA-256 of its `core.wasm`. */
   readonly core: string;
-  readonly plant: string | undefined;
+  readonly plant: Plant | undefined;
   readonly play: (workload: string) => Promise<Round>;
 };
 
@@ -38,7 +43,47 @@ async function must(command: string, args: Array<string>, cwd: string): Promise<
 export const findRevision = (name: string): Promise<string> =>
   must("git", ["rev-parse", "--verify", "--end-of-options", `${name}^{commit}`], root);
 
-async function putThisBench(folder: string): Promise<void> {
+/** The bench and the judge must come from one commit, or a report cannot say what measured it. */
+export async function requireCommitted(): Promise<void> {
+  const changed = await must("git", ["status", "--porcelain", "--untracked-files=all"], root);
+
+  if (changed !== "") {
+    throw new CouldNotRun(`commit these first, or move them away:\n${changed}`);
+  }
+}
+
+/** The workloads and steps that the budget of a revision names. The check in CI keeps it true. */
+export async function readExpectedSteps(revision: string): Promise<Expected["steps"]> {
+  const content = await must("git", ["show", `${revision}:${bench}/budget.json`], root);
+
+  return new Map(
+    Object.entries(parse(Budget, JSON.parse(content)).workloads).map(([name, steps]) => [
+      name,
+      new Set(Object.keys(steps).filter((step) => step !== wholeWorkload)),
+    ]),
+  );
+}
+
+export async function readPlant(path: string): Promise<Plant> {
+  const content = await readFile(path, "utf8").catch((cause: unknown) => {
+    throw new CouldNotRun(`cannot read ${path}`, { cause });
+  });
+
+  return {
+    ...{ name: basename(path), content },
+    digest: createHash("sha256").update(content).digest("hex"),
+  };
+}
+
+async function unpack(revision: string, paths: Array<string>, folder: string): Promise<void> {
+  const archive = `${folder}.tar`;
+
+  await mkdir(folder);
+  await must("git", ["archive", "--output", archive, revision, "--", ...paths], root);
+  await must("tar", ["-xf", archive, "-C", folder], root);
+}
+
+async function putBench(from: string, folder: string): Promise<void> {
   const theirs = join(folder, bench);
 
   await access(join(theirs, "package.json")).catch((cause: unknown) => {
@@ -53,28 +98,37 @@ async function putThisBench(folder: string): Promise<void> {
     }
   }
 
-  for (const name of await readdir(join(root, bench))) {
+  for (const name of await readdir(from)) {
     if (!own.has(name)) {
-      await cp(join(root, bench, name), join(theirs, name), { recursive: true });
+      await cp(join(from, name), join(theirs, name), { recursive: true });
     }
   }
+}
+
+/** Unpacks the bench of one revision, for both sides. */
+export async function takeBench(revision: string, parent: string): Promise<string> {
+  const folder = join(parent, "bench");
+
+  await unpack(revision, [bench], folder);
+
+  return join(folder, bench);
 }
 
 /** Builds one revision in its own folder, with its own install and without any cache. */
 export async function makeSide(
   { name, revision, plant }: Pick<Side, "name" | "revision" | "plant">,
-  parent: string,
+  { parent, benchFolder }: { parent: string; benchFolder: string },
 ): Promise<Side> {
   const folder = join(parent, name);
-  const archive = join(parent, `${name}.tar`);
 
-  await mkdir(folder);
-  await must("git", ["archive", "--output", archive, revision], root);
-  await must("tar", ["-xf", archive, "-C", folder], root);
-  await putThisBench(folder);
+  await unpack(revision, ["."], folder);
+  await putBench(benchFolder, folder);
 
   if (plant !== undefined) {
-    await must("git", ["apply", plant], folder);
+    const patch = join(parent, "plant.patch");
+
+    await writeFile(patch, plant.content);
+    await must("git", ["apply", patch], folder);
   }
 
   await cp(join(cacheFolder(root), "toolchain"), join(cacheFolder(folder), "toolchain"), {
@@ -95,8 +149,7 @@ export async function makeSide(
     .digest("hex");
 
   return {
-    ...{ name, revision, core },
-    plant: plant === undefined ? undefined : basename(plant),
+    ...{ name, revision, core, plant },
     play: async (workload) => {
       const { ok, tooSlow, output } = await run(
         process.execPath,

@@ -1,6 +1,7 @@
 import { arch, cpus, platform, totalmem } from "node:os";
 
-import { type Compared, type Judged, wholeWorkload } from "./judge.ts";
+import type { Kept } from "./attempts.ts";
+import { type Compared, type Judged, margins, mostBlocks, wholeWorkload } from "./judge.ts";
 import type { Name } from "./reading.ts";
 import type { Side } from "./sides.ts";
 
@@ -29,6 +30,8 @@ function signed(part: number): string {
   return size === "0.0" ? "0.0%" : `${part < 0 ? "−" : "+"}${size}%`;
 }
 
+const percent = (part: number): string => `${Math.round(part * 100)}%`;
+
 const amount = (reading: Name, value: number): string =>
   reading.endsWith("Ms") ? `${value.toFixed(1)} ms` : `${(value / kibPerMib).toFixed(1)} MiB`;
 
@@ -36,11 +39,11 @@ const row = (one: Compared): string =>
   [
     "",
     ...[one.workload, one.step, titles[one.reading]],
-    ...[amount(one.reading, one.old), amount(one.reading, one.new)],
-    one.verdict === "same" ? signed(one.change) : `**${signed(one.change)}, ${one.verdict}**`,
+    ...[amount(one.reading, one.old), amount(one.reading, one.new), signed(one.change)],
     `${signed(one.lowest)} to ${signed(one.highest)}`,
     `${one.lost} of ${one.blocks}`,
-    signed(one.visible),
+    `${one.below} of ${one.blocks}`,
+    one.answer === "not worse" ? one.answer : `**${one.answer}**`,
     "",
   ]
     .join(" | ")
@@ -48,46 +51,85 @@ const row = (one: Compared): string =>
 
 const table = (rows: ReadonlyArray<Compared>): string =>
   [
-    "| Workload | Step | Reading | Old | New | Change | Range | Lost | Sees from |",
-    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    "| Workload | Step | Reading | Old | New | Change | Range | Blocks lost | Blocks below the margin | Answer |",
+    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ...rows.map(row),
   ].join("\n");
 
-const say = ({ workload, step, reading, change, lost, blocks }: Compared): string =>
-  `${workload}, ${step}: ${titles[reading]} ${signed(change)}, lost ${lost} of ${blocks}`;
+const say = (one: Compared): string =>
+  `- ${one.workload}, ${one.step}: ${titles[one.reading]} ${signed(one.change)}, lost ${one.lost} of ${one.blocks} blocks, below the margin of ${percent(one.margin)} in ${one.below}`;
 
-export function verdictOf(judged: Judged): string {
-  const { tag, compared } = judged;
+const marginsOf = (where: keyof typeof margins): string =>
+  `${percent(margins[where].timeMs)} time and CPU, ${percent(margins[where].serverPeakKiB)} peak memory, ${percent(margins[where].serverKeptKiB)} kept memory`;
 
-  if (tag === "restless") {
-    return [
-      "No verdict: this machine is too restless. It could only see",
-      ...judged.restless.map(
-        ({ workload, reading, visible }) =>
-          `- a slowdown from ${signed(visible)} in "${workload}", ${titles[reading]}`,
-      ),
-    ].join("\n");
+export function writeAnswer({ answer, compared }: Judged, blocks: number): string {
+  const list = (wanted: Compared["answer"], title: string): Array<string> => {
+    const found = compared.filter((one) => one.answer === wanted);
+
+    return found.length === 0 ? [] : [title, ...found.map(say)];
+  };
+
+  if (answer === "not worse") {
+    return "**Not worse.** Each whole workload and each step stayed below its margin.";
   }
 
-  const worse = compared.filter(({ verdict }) => verdict === "worse");
-
-  return tag === "worse"
-    ? ["The new build is worse:", ...worse.map((one) => `- ${say(one)}`)].join("\n")
-    : "The new build is not worse";
+  return [
+    ...list("worse", "**Worse.** The new build uses more in:"),
+    ...list(
+      "cannot tell",
+      answer === "worse"
+        ? "\nIt cannot tell for:"
+        : "**Cannot tell.** The blocks do not agree on whether the new build stays below the margin in:",
+    ),
+    ...(answer === "worse"
+      ? []
+      : [`\nTry more blocks, with nothing else on the machine: \`--blocks ${blocks * 2}\``]),
+  ].join("\n");
 }
 
 const describe = ({ name, revision, core, plant }: Side): string =>
-  `- **${name}:** ${revision}${plant === undefined ? "" : ` with ${plant}`}, core.wasm ${core}`;
+  `- **${name}:** ${revision}, core.wasm ${core}${plant === undefined ? "" : `\n- **Planted in new:** ${plant.name}, SHA-256 ${plant.digest}`}`;
 
-export function writeReport(sides: ReadonlyArray<Side>, judged: Judged, tookMs: number): string {
+const isSelfCheck = (sides: ReadonlyArray<Side>): boolean =>
+  sides.every(({ revision, plant }) => revision === sides[0]?.revision && plant === undefined);
+
+export type Report = {
+  sides: ReadonlyArray<Side>;
+  bench: string;
+  blocks: number;
+  judged: Judged;
+  attempt: Pick<Kept, "number" | "earlier">;
+  raw: { file: string; digest: string };
+  tookMs: number;
+};
+
+export function writeReport({
+  sides,
+  bench,
+  blocks,
+  judged,
+  attempt,
+  raw,
+  tookMs,
+}: Report): string {
   const whole = judged.compared.filter(({ step }) => step === wholeWorkload);
   const steps = judged.compared.filter(({ step }) => step !== wholeWorkload);
+  const { number, earlier } = attempt;
 
-  return `${verdictOf(judged)}
+  return `${isSelfCheck(sides) ? "Self-check: both sides are the same revision, so this says nothing about a change.\n\n" : ""}${writeAnswer(judged, blocks)}
 
 ${sides.map(describe).join("\n")}
+- **Bench:** ${bench}
+- **Attempt:** ${number} at this comparison in this checkout${earlier.length === 0 ? "" : `. Before it: ${earlier.join(", ")}`}
+- **Raw readings:** ${raw.file}, SHA-256 ${raw.digest}
 - **Machine:** ${machineKind()}
-- **Rounds:** ${judged.compared[0]?.blocks ?? 0} blocks of two rounds for each build, in ${Math.round(tookMs / 60_000)} minutes
+- **Blocks:** ${blocks}, each with two rounds of each build, in ${Math.round(tookMs / 60_000)} minutes
+- **Margin for a whole workload:** ${marginsOf("whole")}
+- **Margin for a step:** ${marginsOf("step")}
+
+"Not worse" needs ${mostBlocks(blocks)} blocks below the margin. "Worse" needs ${mostBlocks(blocks)} blocks lost, and a change of the margin or more. Everything else is "cannot tell".
+
+Old and New are the medians of all rounds. Change compares the two builds inside each block and takes the middle block, so it can differ from New against Old.
 
 ${table(whole)}
 

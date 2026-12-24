@@ -1,0 +1,67 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+
+import { parse } from "valibot";
+
+import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
+import { Attempt } from "./attempts.ts";
+import { usualBlocks } from "./judge.ts";
+import { Noise, pack } from "./noise.ts";
+import { writeTable } from "./trials.ts";
+
+const file = join(import.meta.dirname, "noise.json");
+
+const usage = `use one of these:
+  node lab/bench/time/trial.ts [--trials NUMBER] [--blocks NUMBER]
+                                            how often the judge gives each answer
+  node lab/bench/time/trial.ts take FILE... take the readings of these self-checks as the noise`;
+
+async function take(files: ReadonlyArray<string>): Promise<number> {
+  const noise = await Promise.all(
+    files.map(async (name) => {
+      const { comparison, machine, readings } = parse(
+        Attempt,
+        JSON.parse(await readFile(name, "utf8")),
+      );
+
+      if (comparison.old !== comparison.new || comparison.plant !== undefined) {
+        throw new CouldNotRun(`${name} compares two different builds, so it is not only noise`);
+      }
+
+      return pack(new Map(Object.entries(readings)), { machine, revision: comparison.new });
+    }),
+  );
+
+  await writeFile(file, `${JSON.stringify(noise)}\n`);
+
+  return exit.ok;
+}
+
+await runMain(async () => {
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: {
+      trials: { type: "string", default: "4000" },
+      blocks: { type: "string", default: String(usualBlocks) },
+    },
+  });
+
+  const [command, ...files] = positionals;
+
+  if (command === "take" && files.length > 0) {
+    return take(files);
+  }
+
+  const [trials, blocks] = [Number(values.trials), Number(values.blocks)];
+
+  if (command !== undefined || !(trials > 0) || !(blocks >= usualBlocks)) {
+    throw new CouldNotRun(usage);
+  }
+
+  console.log(
+    writeTable(parse(Noise, JSON.parse(await readFile(file, "utf8"))), { trials, blocks }),
+  );
+
+  return exit.ok;
+});
