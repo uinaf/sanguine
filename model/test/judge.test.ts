@@ -15,6 +15,7 @@ import { shrink } from "../src/shrink.ts";
 import { same, valueOf } from "../src/values.ts";
 import { openCore } from "./fixture-core.ts";
 import { findPlanted, plantedNames } from "./planted.ts";
+import { isWide } from "./seeds.ts";
 
 const stoppedCore: OpenCore = () => ({
   step: () => {
@@ -138,26 +139,31 @@ test.for(plantedNames)("a core that always stops is not taken for %s", (wrong) =
   expect(() => findPlanted(stoppedCore, wrong)).toThrow("stopped instead of a wrong answer");
 });
 
-test("a correct core gives none of the planted mismatches", { timeout: 60_000 }, () => {
+test("a correct core gives none of the planted mismatches", () => {
   expect(() => findPlanted(() => openCore(), "one_value")).toThrow("only: none");
 });
 
-test("any changed byte in any output is noticed", { timeout: 120_000 }, () => {
+test("any changed byte in any output is noticed", () => {
   const random = new Random(22);
+  const tries = isWide ? 600 : 200;
+  const counts = new Map<number, number>();
   let noticed = 0;
 
-  for (let at = 0; at < 600; at += 1) {
-    const ops = generate(1 + (at % 40), 25);
-    let outputs = 0;
+  for (let at = 0; at < tries; at += 1) {
+    const seed = 1 + (at % 40);
+    const ops = generate(seed, 25);
 
-    const counted = withOutput((output, count) => {
-      outputs = count;
+    if (!counts.has(seed)) {
+      const counted = withOutput((output, count) => {
+        counts.set(seed, count);
 
-      return output;
-    });
+        return output;
+      });
 
-    expect(compare(counted, ops)).toBeNull();
-    const target = random.between(1, outputs);
+      expect(compare(counted, ops)).toBeNull();
+    }
+
+    const target = random.between(1, counts.get(seed) ?? 0);
     let isSameMessage = false;
 
     const changed = withOutput((output, count) => {
@@ -176,12 +182,12 @@ test("any changed byte in any output is noticed", { timeout: 120_000 }, () => {
     const failure = compare(changed, ops);
 
     if (!isSameMessage) {
-      expect(failure, `output ${target} of seed ${1 + (at % 40)}`).not.toBeNull();
+      expect(failure, `output ${target} of seed ${seed}`).not.toBeNull();
       noticed += 1;
     }
   }
 
-  expect(noticed).toBeGreaterThan(500);
+  expect(noticed).toBeGreaterThan(tries * 0.8);
 });
 
 test("a text is cut between characters, and the failure stays", () => {
@@ -267,20 +273,11 @@ test("the first values stay, and other values at the same place are named as suc
     return write({ kind: { case: "toStore", value: { ...output.kind.value, entries } } });
   });
 
-  for (let seed = 1; seed <= 200; seed += 1) {
-    const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
+  const { found } = check(open, { seed: 5, sequences: 1, steps: 60, fixed: false });
 
-    if (found?.first.expected !== 128 || found.first.got !== 129) {
-      continue;
-    }
-
-    expect(found.failure).toMatchObject({ expected: 128, got: 129 });
-    expect(found.shorter?.failure).toMatchObject({ expected: 1, got: 99 });
-
-    return;
-  }
-
-  throw new Error("no sequence failed first with 128");
+  expect(found?.first).toMatchObject({ expected: 128, got: 129 });
+  expect(found?.failure).toMatchObject({ expected: 128, got: 129 });
+  expect(found?.shorter?.failure).toMatchObject({ expected: 1, got: 99 });
 });
 
 test("a range with a seed that repeats another one is refused", () => {

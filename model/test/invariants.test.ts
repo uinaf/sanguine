@@ -20,29 +20,29 @@ const breaks: Readonly<Record<keyof typeof invariants, WrongAnswer>> = {
   deletable: "full_object_stays",
 };
 
+const seeds: Readonly<Record<keyof typeof invariants, number>> = {
+  equalCopies: 3,
+  stillConfirmed: 9,
+  repeatable: 1,
+  reload: 3,
+  lightPreview: 1,
+  lightRead: 1,
+  shownResets: 58,
+  lastPreview: 39,
+  savedOnce: 23,
+  createdOnce: 10,
+  pageOrder: 8,
+  deletable: 60,
+};
+
 const names = Object.keys(invariants).filter((name): name is keyof typeof invariants =>
   Object.hasOwn(invariants, name),
 );
 
-test.for(names)("%s is checked without the model", { timeout: 120_000 }, (name) => {
-  const wrong = breaks[name];
-  const broken = new Set<string>();
+test.for(names)("%s is checked without the model", (name) => {
+  const ops = generate(seeds[name], 60);
+  const failure = checkInvariants(() => openCore(breaks[name]), ops);
 
-  for (let seed = 1; seed <= 100; seed += 1) {
-    const ops = generate(seed, 60);
-    const failure = checkInvariants(() => openCore(wrong), ops);
-
-    if (!failure) {
-      continue;
-    }
-
-    expect(checkInvariants(() => openCore(), ops)).toBeNull();
-    broken.add(failure.where.split(":", 1)[0] ?? "");
-
-    if (broken.has(invariants[name])) {
-      return;
-    }
-  }
-
-  throw new Error(`${wrong} broke only: ${[...broken].join(", ") || "nothing"}`);
+  expect(failure?.where.split(":", 1)[0]).toBe(invariants[name]);
+  expect(checkInvariants(() => openCore(), ops)).toBeNull();
 });

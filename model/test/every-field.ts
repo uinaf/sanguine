@@ -2,6 +2,7 @@ import { expect, test } from "vite-plus/test";
 
 import { lossesOf, mistakeOf, placesOf } from "./fields.ts";
 import type { Place } from "./fields.ts";
+import { mistakeSeeds } from "./seeds.ts";
 import { noticed, withMistake } from "./sensitive.ts";
 
 const invisible: Readonly<Record<string, string>> = {
@@ -15,7 +16,7 @@ const half = <T>(all: ReadonlyArray<T>, wanted: 0 | 1): ReadonlyArray<T> =>
   all.filter((_, at) => at % 2 === wanted);
 
 const mistakenIn = (place: Place): string => {
-  for (let seed = 1; seed <= 200; seed += 1) {
+  for (const seed of mistakeSeeds) {
     const failure = withMistake(place, mistakeOf(place), seed);
 
     if (failure !== null) {
@@ -34,20 +35,12 @@ export const testFields = (wanted: 0 | 1): void => {
     )
     .filter(({ name }) => !(name in invisible));
 
-  test.for(half(losses, wanted))(
-    "a core is caught that takes $name",
-    { timeout: 120_000 },
-    ({ place, loss }) => {
-      const result = noticed(place, loss, 200);
-      expect(result === "never" || result === "unseen" ? result : "noticed").toBe("noticed");
-    },
-  );
+  test.for(half(losses, wanted))("a core is caught that takes $name", ({ place, loss }) => {
+    const result = noticed(place, loss);
+    expect(result === "never" || result === "unseen" ? result : "noticed").toBe("noticed");
+  });
 
-  test.for(half(placesOf("CoreOutput"), wanted))(
-    "a mistake is noticed in $name",
-    { timeout: 120_000 },
-    (place) => {
-      expect(mistakenIn(place)).toBe("noticed");
-    },
-  );
+  test.for(half(placesOf("CoreOutput"), wanted))("a mistake is noticed in $name", (place) => {
+    expect(mistakenIn(place)).toBe("noticed");
+  });
 };

@@ -8,7 +8,13 @@ node model/src/main.ts --core model/src/blood.ts               # 300 sequences a
 node model/src/main.ts --core model/src/blood.ts --seed 5000001 --sequences 3000
 ```
 
-`pnpm verify` runs the first 100 sequences and every fixed case against [the Blood core](./src/blood.ts). Run a long one with new seeds after each change of the core.
+`pnpm verify` runs 34 sequences, the shortest range below seed 4,000 in which every listed case occurs, and every fixed case against [the Blood core](./src/blood.ts). Its tests only use [seeds that are known to hit](./test/seeds.ts). When the generator changes, choose new ones there and a new range in [`vite.config.ts`](./vite.config.ts).
+
+The wide run takes 4,000 new sequences each day and gives the planted breaks their full range. [A workflow](../.github/workflows/daily.yml) runs it once a day. Run it yourself after each change of the core:
+
+```sh
+pnpm exec vp run @sanguine.build/model#wide
+```
 
 `--core` takes a module that exports `openCore(): Core`, where `Core` has one function, `step(input: Uint8Array): Uint8Array`. The run exits with 1 for a difference and also for a case that never occurred, because it proves nothing about that case. It prints the first failing seed, the shortest sequence that still gives the same wrong value, and a command that replays it. If a shorter one gives another wrong value at the same place, it prints that one too, because it can be another mistake.
 

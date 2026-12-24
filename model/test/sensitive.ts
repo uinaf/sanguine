@@ -7,7 +7,23 @@ import { openModel } from "../src/model.ts";
 import { Random } from "../src/random.ts";
 import type { Op } from "../src/run.ts";
 import type { Change, Place } from "./fields.ts";
+import { lossSeeds } from "./seeds.ts";
 import { changeAt, parse, write } from "./tree.ts";
+import type { Nodes } from "./tree.ts";
+
+const partsOf = (name: string): ((bytes: Uint8Array) => Nodes) => {
+  const known = new WeakMap<Uint8Array, Nodes>();
+
+  return (bytes) => {
+    const nodes = known.get(bytes) ?? parse(bytes, name);
+    known.set(bytes, nodes);
+
+    return nodes;
+  };
+};
+
+const inputParts = partsOf("CoreInput");
+const outputParts = partsOf("CoreOutput");
 
 const lossyCore =
   ({ path }: Place, { change }: Change): OpenCore =>
@@ -29,7 +45,7 @@ const changedInput = (
   }
 
   try {
-    return write(changeAt(parse(input, "CoreInput"), path, change));
+    return write(changeAt(inputParts(input), path, change));
   } catch {
     return input;
   }
@@ -39,24 +55,28 @@ interface Sequence {
   readonly name: string;
   readonly ops: ReadonlyArray<Op>;
   readonly inputs: ReadonlyArray<Uint8Array>;
+  readonly outputs: ReadonlyArray<Uint8Array>;
 }
 
-const inputsOf = (ops: ReadonlyArray<Op>): ReadonlyArray<Uint8Array> => {
+const recordOf = (ops: ReadonlyArray<Op>): Pick<Sequence, "inputs" | "outputs"> => {
   const inputs = new Map<string, Uint8Array>();
+  const outputs: Array<Uint8Array> = [];
 
   compare(() => {
     const core = openModel();
 
     return {
       step: (input) => {
+        const output = core.step(input);
         inputs.set(Buffer.from(input).toString("latin1"), input);
+        outputs.push(output);
 
-        return core.step(input);
+        return output;
       },
     };
   }, ops);
 
-  return [...inputs.values()];
+  return { inputs: [...inputs.values()], outputs };
 };
 
 const largeHeads = "groups that end above position 255";
@@ -70,7 +90,7 @@ const sequenceOf = (name: string, makeOps: () => ReadonlyArray<Op>): Sequence =>
   }
 
   const ops = makeOps();
-  const sequence = { name, ops, inputs: inputsOf(ops) };
+  const sequence = { name, ops, ...recordOf(ops) };
   made.set(name, sequence);
 
   return sequence;
@@ -81,22 +101,18 @@ export interface Noticed {
   readonly failure: Failure;
 }
 
-const sequences = function* sequences(seeds: number): Generator<Sequence> {
-  for (let seed = 1; seed <= seeds; seed += 1) {
+const sequences = function* sequences(): Generator<Sequence> {
+  for (const seed of lossSeeds) {
     yield sequenceOf(`seed ${seed}`, () => generate(seed, 60));
   }
 
   yield sequenceOf(largeHeads, () => fixedCases[largeHeads] ?? []);
 };
 
-export const noticed = (
-  place: Place,
-  loss: Change,
-  seeds: number,
-): Noticed | "never" | "unseen" => {
+export const noticed = (place: Place, loss: Change): Noticed | "never" | "unseen" => {
   let isSeen = false;
 
-  for (const { name, ops, inputs } of sequences(seeds)) {
+  for (const { name, ops, inputs } of sequences()) {
     const isChanged = inputs.some(
       (input) => Buffer.compare(input, changedInput(input, place.path, loss.change)) !== 0,
     );
@@ -122,28 +138,38 @@ export const withMistake = (
   change: Change["change"],
   seed: number,
 ): Failure | "no failure" | null => {
-  const { ops } = sequenceOf(`seed ${seed}`, () => generate(seed, 60));
+  const { ops, outputs } = sequenceOf(`seed ${seed}`, () => generate(seed, 60));
   let count = 0;
 
-  const run = (target: number): Failure | null => {
-    count = 0;
+  for (const output of outputs) {
+    changedOnce(output, path, change, () => {
+      count += 1;
 
-    return compare(() => {
-      const core = openModel();
+      return false;
+    });
+  }
 
-      return {
-        step: (input) => {
-          const output = core.step(input);
+  if (count === 0) {
+    return null;
+  }
 
-          return changedOnce(output, path, change, () => (count += 1) === target);
-        },
-      };
-    }, ops);
-  };
+  const target = new Random(seed).between(1, count);
+  count = 0;
 
-  run(0);
+  const failure = compare(() => {
+    const core = openModel();
 
-  return count === 0 ? null : (run(new Random(seed).between(1, count)) ?? "no failure");
+    return {
+      step: (input) =>
+        changedOnce(core.step(input), path, change, () => {
+          count += 1;
+
+          return count === target;
+        }),
+    };
+  }, ops);
+
+  return failure ?? "no failure";
 };
 
 const changedOnce = (
@@ -154,7 +180,7 @@ const changedOnce = (
 ): Uint8Array => {
   let isChanged = false;
 
-  const nodes = changeAt(parse(output, "CoreOutput"), path, (old) => {
+  const nodes = changeAt(outputParts(output), path, (old) => {
     const next = change(old);
     const isOther = Buffer.compare(write(next), write(old)) !== 0;
 

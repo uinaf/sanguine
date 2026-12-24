@@ -1,3 +1,5 @@
+import { array, is, number, object, string } from "valibot";
+
 import type { Damage } from "../src/damage.ts";
 import { entrySize, viewObjects } from "../src/document.ts";
 import type { Failure } from "../src/failure.ts";
@@ -45,6 +47,21 @@ const someEdit =
   (test: (edit: EditMoment) => boolean): Mismatch["when"] =>
   ({ edits }) =>
     edits.some(test);
+
+const WithEntries = object({
+  entries: array(object({ clientId: string(), editNumber: number() })),
+});
+
+const hasEntryOf = (part: Part, { proposal: { edit } }: EditMoment): boolean =>
+  is(WithEntries, part) &&
+  part.entries.some(
+    ({ clientId, editNumber }) => clientId === edit.clientId && editNumber === edit.number,
+  );
+
+const someEntry =
+  (side: "expected" | "got", test: (edit: EditMoment) => boolean): Mismatch["when"] =>
+  ({ edits }, failure) =>
+    edits.some((edit) => hasEntryOf(failure[side], edit) && test(edit));
 
 const someStored = (test: (change: StoredChange) => boolean): Mismatch["when"] =>
   someEdit((edit) => storedOf(edit).some(test));
@@ -156,6 +173,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: `${outcome}.value.reason`,
     expected: objectMissing,
     got: numberReused,
+    fixed: "a number below one already settled, for an object that is missing",
     when: someEdit((edit) => isNew(edit) && edit.proposal.edit.number < highestSettled(edit)),
   },
   reused_raises_floor: {
@@ -231,6 +249,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: `${outcome}.value.reason`,
     expected: objectMissing,
     got: objectDeleted,
+    fixed: "an object that was created and deleted in a group that got lost",
     when: ({ edits: [edit, ...others] }) =>
       edit !== undefined &&
       others.length === 0 &&
@@ -246,7 +265,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: "output.toStore",
     got: null,
     fixed: atLimits,
-    when: someEdit(({ before, proposal }) =>
+    when: someEntry("expected", ({ before, proposal }) =>
       proposal.edit.changes.some(
         ({ kind }) =>
           kind.case === "delete" &&
@@ -259,14 +278,14 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: "output.toStore",
     got: null,
     fixed: atLimits,
-    when: someEdit((edit) => entrySize(storedOf(edit)) === maxSize.entry),
+    when: someEntry("expected", (edit) => entrySize(storedOf(edit)) === maxSize.entry),
   },
   thousand_changes_refused: {
     op: "decide",
     where: "output.toStore",
     got: null,
     fixed: "as many changes as an edit can have",
-    when: someEdit((edit) => storedOf(edit).length >= 1000),
+    when: someEntry("expected", (edit) => storedOf(edit).length >= 1000),
   },
   size_before_changes: {
     op: "decide",
@@ -282,7 +301,8 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     op: "decide",
     where: "output.toStore",
     expected: null,
-    when: someEdit(
+    when: someEntry(
+      "got",
       (edit) =>
         reasonOf(edit) === objectTooLarge && /\P{ASCII}/u.test(JSON.stringify(changesOf(edit))),
     ),
@@ -292,7 +312,7 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     where: "output.toStore",
     expected: null,
     fixed: "an entry of writes 1 above the limit",
-    when: someEdit((edit) => {
+    when: someEntry("got", (edit) => {
       const all = unlimited(edit);
 
       return (
@@ -385,19 +405,13 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     op: "decide",
     where: "output.toStore",
     expected: null,
-    when: someEdit((edit) => isNew(edit) && hasStrangeField(edit.proposal)),
+    when: someEntry("got", (edit) => isNew(edit) && hasStrangeField(edit.proposal)),
   },
   deleted_id_returns: {
     op: "decide",
     where: "output.toStore",
     expected: null,
-    when: someEdit(
-      ({ before, proposal }) =>
-        !hasUnknownPart(proposal.edit) &&
-        proposal.edit.changes.some(
-          ({ kind }) => kind.case === "create" && before.document.deleted.has(kind.value.objectId),
-        ),
-    ),
+    when: someEntry("got", (edit) => isNew(edit) && reasonOf(edit) === objectDeleted),
   },
   same_value_skipped: {
     op: "decide",
@@ -505,7 +519,9 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
   },
   reading_not_restarted: {
     op: "read",
-    where: "pages.shown: more only when a part is left",
+    where: "pages.shown: the same in each reading: length",
+    expected: 1,
+    fixed: "a short copy read before a long one has ended",
     when: turn("other_started"),
   },
   interrupted_read_goes_on: {

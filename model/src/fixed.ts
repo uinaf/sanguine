@@ -324,6 +324,16 @@ const manyPages: ReadonlyArray<Op> = [1, 2, 3, 4, 5].flatMap((number) => [
   stored,
 ]);
 
+const removeAll: Op = {
+  tag: "preview",
+  proposals: [1, 2, 3, 4, 5].map((number) =>
+    proposal(
+      number + 5,
+      [1, 2, 3, 4].map((at) => remove(`${number}${at}`)),
+    ),
+  ),
+};
+
 /** Sequences that the generator could miss. They are large, so they run last. */
 export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "objects and entries at their limits and 1 above": [
@@ -369,5 +379,23 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "a view that no core can give in one page": [
     ...manyPages,
     ...badTurns.map((turn): Op => ({ tag: "read", copy: "confirmed", turn })),
+  ],
+  "a number below one already settled, for an object that is missing": [
+    decide(2, [create]),
+    stored,
+    decide(1, [missing]),
+  ],
+  "an object that was created and deleted in a group that got lost": [
+    decide(1, [
+      { kind: { case: "create", value: { objectId: "lost", type: "t", fields: [] } } },
+      remove("lost"),
+    ]),
+    reloaded,
+    decide(2, [set("lost", "x", 1)]),
+  ],
+  "a short copy read before a long one has ended": [
+    ...manyPages,
+    removeAll,
+    { tag: "read", copy: "confirmed", turn: "other_started" },
   ],
 };

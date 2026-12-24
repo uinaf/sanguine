@@ -16,6 +16,7 @@ import type { Mismatch } from "./expected.ts";
 import { isWrongAnswer, openCore, wrongAnswers } from "./fixture-core.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
 import { lastMoment } from "./moment.ts";
+import { isWide, plantedSeeds } from "./seeds.ts";
 
 const longest = 8;
 
@@ -40,7 +41,7 @@ const sequencesFor = function* sequencesFor({ fixed }: Mismatch): Generator<Read
     return;
   }
 
-  for (let seed = 1; seed <= 100; seed += 1) {
+  for (const seed of plantedSeeds) {
     yield generate(seed, 60);
   }
 };
@@ -67,7 +68,9 @@ export const findPlanted = (open: OpenCore, wrong: WrongAnswer): Shrunk => {
         return found && isWanted(some, found, wanted) ? found : null;
       };
 
-      return shrink(ops, failure, again, { work: 400_000 });
+      return shrink(ops, failure, again, {
+        work: wanted.fixed === undefined || isWide ? 400_000 : 20_000,
+      });
     }
 
     if (failure) {
@@ -83,6 +86,7 @@ export const plantedNames = Object.keys(wrongAnswers).filter(isWrongAnswer);
 const expectCaught = (wrong: WrongAnswer): void => {
   const { ops, failure, trouble } = findPlanted(() => openCore(wrong), wrong);
   expect(trouble).toBeNull();
+  expect(compare(() => openCore(), ops)).toBeNull();
 
   if (wrong === "shared_between_cores") {
     return;
@@ -96,8 +100,9 @@ const expectCaught = (wrong: WrongAnswer): void => {
 const takenFor = (wrong: WrongAnswer): ReadonlyArray<string> => {
   const taken = new Set<string>();
 
-  for (let seed = 1; seed <= 10; seed += 1) {
-    const ops = generate(seed, 60);
+  const own = mismatches[wrong].fixed === undefined ? [] : [...sequencesFor(mismatches[wrong])];
+
+  for (const ops of [...plantedSeeds.map((seed) => generate(seed, 60)), ...own]) {
     const failure = compare(() => openCore(wrong), ops);
 
     for (const other of failure ? plantedNames : []) {
@@ -116,9 +121,9 @@ const takenFor = (wrong: WrongAnswer): ReadonlyArray<string> => {
 export const testHalf = (half: 0 | 1): void => {
   const names = plantedNames.filter((_, at) => at % 2 === half);
 
-  test.for(names)("%s gives its own mismatch", { timeout: 120_000 }, expectCaught);
+  test.for(names)("%s gives its own mismatch", expectCaught);
 
-  test.for(names)("%s is not taken for another break", { timeout: 120_000 }, (wrong) => {
+  test.for(names)("%s is not taken for another break", (wrong) => {
     expect(takenFor(wrong)).toEqual([]);
   });
 };
