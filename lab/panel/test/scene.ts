@@ -1,7 +1,5 @@
 import { execFile } from "node:child_process";
-import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,6 +11,7 @@ import { number, object, parse } from "valibot";
 import { expect, vi } from "vite-plus/test";
 
 import { thisCheckout } from "../../../tools/checkout.ts";
+import { reservePort } from "../../bench/port.ts";
 import { type Command, commands } from "../src/commands.ts";
 import { openPanel, type Panel } from "../src/panel.ts";
 
@@ -46,19 +45,6 @@ export type Scene = {
 /** Does not need the running test, so several can wait at the same time. */
 export const eventually = (check: () => Promise<void> | void): Promise<void> =>
   vi.waitFor(check, { timeout: deadlineMs, interval: 50 });
-
-async function freePort(): Promise<number> {
-  const probe = createServer().listen(0, "127.0.0.1");
-
-  await once(probe, "listening");
-
-  const { port } = parse(object({ port: number() }), probe.address());
-
-  probe.close();
-  await once(probe, "close");
-
-  return port;
-}
 
 const bytesOf = (payload: string | Buffer): Uint8Array => new Uint8Array(Buffer.from(payload));
 
@@ -117,7 +103,7 @@ export async function withPanel(
   table: ReadonlyArray<Command> = commands,
 ): Promise<void> {
   const storage = await mkdtemp(join(tmpdir(), "sanguine-panel-"));
-  const port = await freePort();
+  const { port, free } = await reservePort();
   const file = join(storage, "lab.db");
   const checkout = thisCheckout().id;
   const panel = await openPanel({ checkout, port, storage, commands: table });
@@ -167,5 +153,6 @@ export async function withPanel(
     await browser.close();
     await panel.close();
     await rm(storage, { recursive: true, force: true });
+    free();
   }
 }

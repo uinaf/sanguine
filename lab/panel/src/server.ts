@@ -1,14 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir } from "node:fs/promises";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { number, object, parse } from "valibot";
-
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { askHealth } from "../../../tools/lab-process.ts";
+import { reservePort } from "../../bench/port.ts";
 
 const startLimitMs = 30_000;
 const pollMs = 50;
@@ -21,33 +19,36 @@ export type LabServer = {
   readonly start: () => Promise<void>;
   /** `kill -9`: the server gets no moment to finish anything. */
   readonly kill: () => Promise<void>;
+  readonly close: () => Promise<void>;
 };
-
-async function freePort(): Promise<number> {
-  const probe = createServer().listen(0, "127.0.0.1");
-
-  await once(probe, "listening");
-
-  const { port } = parse(object({ port: number() }), probe.address());
-
-  probe.close();
-  await once(probe, "close");
-
-  return port;
-}
 
 const hasEnded = (child: ChildProcess): boolean =>
   child.exitCode !== null || child.signalCode !== null;
 
 /** The shipped lab server in its own process, behind a port that only the panel knows. */
 export async function openLabServer(checkout: string, storage: string): Promise<LabServer> {
-  const port = await freePort();
+  const { port, free } = await reservePort();
   let running: ChildProcess | undefined;
 
   const isUp = async (): Promise<boolean> => (await askHealth(port)) === checkout;
 
+  const kill = async (): Promise<void> => {
+    const child = running;
+
+    running = undefined;
+
+    if (child !== undefined && !hasEnded(child)) {
+      child.kill("SIGKILL");
+      await once(child, "exit");
+    }
+  };
+
   return {
-    ...{ port, isUp, file: join(storage, "lab.db") },
+    ...{ port, isUp, kill, file: join(storage, "lab.db") },
+    close: async () => {
+      await kill();
+      free();
+    },
     start: async () => {
       if (running !== undefined && !hasEnded(running)) {
         return;
@@ -75,16 +76,6 @@ export async function openLabServer(checkout: string, storage: string): Promise<
         }
 
         await sleep(pollMs);
-      }
-    },
-    kill: async () => {
-      const child = running;
-
-      running = undefined;
-
-      if (child !== undefined && !hasEnded(child)) {
-        child.kill("SIGKILL");
-        await once(child, "exit");
       }
     },
   };

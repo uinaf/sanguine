@@ -162,7 +162,7 @@ export async function openPanel(options: PanelOptions): Promise<Panel> {
     await server.start();
   } catch (error) {
     door.close();
-    await server.kill();
+    await server.close();
 
     throw error;
   }
@@ -171,7 +171,7 @@ export async function openPanel(options: PanelOptions): Promise<Panel> {
     sight,
     address: `http://${host}:${port}`,
     close: async () => {
-      await inTurn(() => server.kill());
+      await inTurn(() => server.close());
       lab.wire.cut();
       door.close();
       door.closeAllConnections();
