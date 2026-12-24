@@ -4,6 +4,31 @@ These rules are binding for the core, the server and the clients. Code, tests an
 
 Every rule needs a test that has failed with the rule removed. Changing a rule needs a model run that passes and a second reviewer.
 
+Not every rule is built yet, and not every built rule has such a test yet. Each needs one before the first release. `pnpm guard --list` ends with the rules that no deliberate break tests yet. [The list of promises](../lab/guard/promises.ts) names the breaks that are planned, each with its issue.
+
+## Words
+
+| Word | Meaning |
+|---|---|
+| Canvas | One shared document. It has its own log |
+| Core | The code that decides edits, on the server and in each client. It knows no clock, network or disk. It is written in [Blood](https://github.com/anomalyco/blood), a language that compiles to WebAssembly |
+| Client | One open editor with its own client id, such as a tab (E1) |
+| Room | One canvas in the memory of its server, with the two copies of R1 |
+| Claim | What makes one server the **owner** of a canvas, for a limited time (O2). A newer claim takes it over |
+| Fence | The number of a claim. Each new claim gets a higher one, so the journal can refuse an older owner |
+| Edit | What a client asks to change |
+| Entry | What the log keeps: the result of a saved edit, or something else that must last, such as a stop (S1) |
+| Group | Edits that the core decides together |
+| Batch | The entries that the journal stores in one transaction, such as those of one group |
+| Log | All entries of a canvas in order. The newest part is the **hot log**, and the older part is the **history** (P4). Where a rule names the log and history, log means the hot log |
+| History id | Names one version of the whole log. Restoring a backup creates a new one (E11) |
+| Journal | The code that stores and reads the log in a database, with the calls of section 1 |
+| Trap | The core stops in the middle of an input. That core is lost (R3) |
+| Hold | The short right of a person to an object, or to lines of text, that they are changing. No agent changes them meanwhile |
+| Run | One piece of work of an agent. It can be stopped (S8) and undone (section 7) |
+| Pass | The signed permission to use a canvas, with an end time (S6) |
+| "In the test", "in the model" | Our experiments before this repository, with small test cores, models and real databases. They are not public, so nobody can check their numbers here |
+
 ## 1. Journal
 
 ```ts
@@ -161,7 +186,7 @@ type Answer =
 
 ## 10. Not proven yet
 
-- The real core. The models and test cores passed, and nothing here ran on Sanguine code.
+- All rules together on Sanguine code. The first models and test cores passed. The real core now runs beside [the model](../model/README.md), and the real server and client loops run in [the simulator](../lab/sim/README.md), but only with the rules that are built.
 - Power loss. The tests killed processes. No disk lost power.
 - Undoing an undo, two undos, undo inside shared text.
 - Snapshots, history, cutting, forgetting and restore: P1 to P9, E10 to E13 and J4. [#35](https://github.com/uinaf/sanguine/issues/35) models them before they are written.
