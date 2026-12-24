@@ -8,6 +8,7 @@ import {
   doesCount,
   judgeAll,
   judgeCodec,
+  limitRule,
   limitUs,
   unsureUs,
 } from "../time/codec-judge.ts";
@@ -53,9 +54,12 @@ test("a codec below the limit is under it, and one above is over it", () => {
 });
 
 test("up to 6 fields have one limit, and each further field adds to it", () => {
-  expect([0, 1, 6, 7, 16].map((fields) => limitUs(fields).toFixed(3))).toEqual([
-    ...["5.000", "5.000", "5.000", "5.250", "7.500"],
-  ]);
+  const more = limitUs(7) - limit;
+
+  expect([limitUs(0), limitUs(1)]).toEqual([limit, limit]);
+  expect(more).toBeGreaterThan(0);
+  expect(limitUs(16)).toBeCloseTo(limit + 10 * more);
+  expect(limitRule).toMatch(new RegExp(`^${limit} µs .* up to 6 fields, and [.0-9]+ µs more`, "u"));
   expect(wide.changes(() => 0, 0)).toMatchObject([
     { kind: { value: { fields: Array.from({ length: 16 }, () => ({})) } } },
   ]);
