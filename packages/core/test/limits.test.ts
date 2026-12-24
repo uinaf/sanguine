@@ -1,12 +1,11 @@
 import { join } from "node:path";
 
-import { maxSize, RefusalReason } from "@sanguine.build/proto/v1";
+import { type CanvasObject, maxSize, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import type { Field } from "../../../tools/schema/src/model.ts";
 import { readProtocols } from "../../../tools/schema/src/protocol.ts";
 import {
-  type CanvasObject,
   type ClientRecord,
   encodeCoreOutput,
   maxItems,
@@ -39,10 +38,12 @@ import {
   view,
 } from "./words.ts";
 
-const { internal } = await readProtocols(join(import.meta.dirname, "../../.."));
+const { internal, versions } = await readProtocols(join(import.meta.dirname, "../../.."));
+const v1 = versions.find(({ version }) => version === "v1");
+const messages = [internal, v1].flatMap((protocol) => protocol?.schema.messages ?? []);
 
 function fieldOf(message: string, name: string): Field {
-  const found = internal?.schema.messages
+  const found = messages
     .find((each) => each.name === message)
     ?.fields.find((each) => each.name === name);
 
