@@ -1,11 +1,5 @@
-import {
-  type Field,
-  type FieldType,
-  type Message,
-  type Oneof,
-  type Schema,
-  SchemaError,
-} from "./model.ts";
+import type { Field, FieldType, Message, Oneof, Schema } from "./model.ts";
+import { SchemaError } from "./tokens.ts";
 
 export type Slot =
   | { readonly kind: "field"; readonly field: Field }
