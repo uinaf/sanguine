@@ -1,0 +1,9 @@
+// right: 8
+namespace example
+
+pub fn case() -> u64 {
+    let digests: Vec<[u64; 2]> = [[1, 1]]
+    let digest = digests[0]
+    digest[0] = 8
+    digests[0][0]
+}
