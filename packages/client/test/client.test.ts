@@ -794,6 +794,21 @@ test("a tab with a full device shows the canvas, and takes no edit", async () =>
   expect(device.kept).toMatchObject({ clientId: "A", edits: [{ state: "sent" }] });
 });
 
+test("a tab names no number as done that its device would give out again", async () => {
+  const { client, clock, device, line, server } = await liveTab();
+
+  device.isFull = true;
+  await expect(client.change([set("card", "x", 64)])).rejects.toThrow("the device did not keep");
+  await expect(client.change([set("card", "x", 65)])).rejects.toThrow("the device did not keep");
+  server.cut();
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  expect(again.said[0]?.oldestOpenEdit).toBe(1);
+  expect(device.kept).toMatchObject({ nextNumber: 1, edits: [] });
+});
+
 test("a tab that cannot open a new core or a connection tries again", async () => {
   let isFull = false;
   let tries = 0;

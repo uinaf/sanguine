@@ -185,7 +185,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   let unseen: ReadonlyArray<UnseenEdit> = kept?.unseen ?? [];
   let saved: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let recorded = { edits, unseen, saved };
-  let onDevice = { clientId, historyId, edits, unseen };
+  let onDevice = { clientId, historyId, nextNumber, edits, unseen };
   let visible = { ...recorded, position: 0 };
   let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
   let notKept: ReadonlyArray<Item> = [];
@@ -227,7 +227,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
   async function keep(closed?: ClosedRecord): Promise<void> {
     await device.keep({ clientId, historyId, nextNumber, edits, unseen }, closed);
-    onDevice = { clientId, historyId, edits, unseen };
+    onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
   }
 
@@ -279,7 +279,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   const oldestOpenEdit = (): number =>
-    onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? nextNumber;
+    onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
 
   function preview(core: Core, list: ReadonlyArray<OpenEdit>): void {
     const onTop = new Map(
