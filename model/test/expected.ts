@@ -145,6 +145,11 @@ const betweenPages = "each input between two pages";
 const eachDamage = "each damage of an entry, loaded into a new core";
 const lateDamage = "a damaged field at the end of a long object that is deleted";
 
+const comesBack = someEntry("got", (edit) => isNew(edit) && reasonOf(edit) === objectDeleted);
+
+const hasLoaded = ({ earlier }: Moment): boolean =>
+  earlier.some(({ tag }) => tag === "restart" || tag === "load");
+
 const keepsReading = (by: InputOp["tag"]): Mismatch => ({
   op: "interrupt",
   where: "pages.confirmed: no page after the reading has ended",
@@ -447,8 +452,17 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     op: "decide",
     where: "output.toStore",
     expected: null,
-    when: someEntry("got", (edit) => isNew(edit) && reasonOf(edit) === objectDeleted),
+    fixed: "a deleted id that is created again",
+    when: (moment, failure) => !hasLoaded(moment) && comesBack(moment, failure),
   },
+  loaded_id_returns: {
+    op: "decide",
+    where: "output.toStore",
+    expected: null,
+    fixed: "a deleted id that is created again",
+    when: (moment, failure) => hasLoaded(moment) && comesBack(moment, failure),
+  },
+  deleted_id_loaded: loadsDamaged("created_deleted_id", "a deleted id that is created again"),
   same_value_skipped: {
     op: "decide",
     where: "decided.objects[].fields[].writer.id",
@@ -646,4 +660,5 @@ export const alsoBreaks: Partial<Record<WrongAnswer, ReadonlyArray<WrongAnswer>>
   limits_not_loaded: ["load_limit_off_by_one"],
   entry_not_checked: ["entry_writer_not_checked"],
   shared_between_cores: ["read_ends_preview"],
+  deleted_id_returns: ["loaded_id_returns"],
 };

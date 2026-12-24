@@ -44,7 +44,7 @@ export const lateDamages = [
 /** The generator takes only these, so its seeds keep their sequences. */
 export const generatedDamages = ["none", ...wholeEntry, ...oneChange] as const;
 
-export const damages = [...generatedDamages, ...lateDamages] as const;
+export const damages = [...generatedDamages, ...lateDamages, "created_deleted_id"] as const;
 
 export type Damage = (typeof damages)[number];
 
@@ -74,6 +74,8 @@ const damageEntry = (entry: Entry, before: Entry | undefined, kind: Damage): Ent
       return before
         ? { ...entry, clientId: before.clientId, editNumber: before.editNumber }
         : entry;
+    case "created_deleted_id":
+      return createDeleted(entry, before);
     case "format":
       return { ...entry, format: 2 };
     case "unknown_field":
@@ -92,6 +94,22 @@ const damageEntry = (entry: Entry, before: Entry | undefined, kind: Damage): Ent
       return { ...entry, changes };
     }
   }
+};
+
+const createDeleted = (entry: Entry, before: Entry | undefined): Entry => {
+  const [objectId] = (before?.changes ?? []).flatMap(({ kind }) =>
+    kind.case === "deleted" ? [kind.value.object.id] : [],
+  );
+
+  const changes = entry.changes.map((change): StoredChange => {
+    const { kind } = change;
+
+    return kind.case === "created" && objectId !== undefined
+      ? { kind: { case: "created", value: { ...kind.value, objectId } } }
+      : change;
+  });
+
+  return { ...entry, changes };
 };
 
 const damageChange = ({ kind }: StoredChange, damaged: ChangeDamage): StoredChange | null => {

@@ -147,6 +147,33 @@ const longObject: ReadonlyArray<Proposal> = [
   proposal(2, [remove("o")]),
 ];
 
+const again = (number: number, id = "gone"): ReadonlyArray<Proposal> => [
+  proposal(number, [create(id, "t", [])]),
+];
+
+const deletedAgain: ReadonlyArray<Proposal> = [
+  proposal(20, [create("other", "t", [])]),
+  proposal(21, [remove("other")]),
+  proposal(22, [create("third", "t", [])]),
+];
+
+const comesBack: ReadonlyArray<Op> = [
+  decide(again(1)),
+  stored,
+  decide([proposal(2, [remove("gone")])]),
+  stored,
+  decide(again(3)),
+  preview(again(4)),
+  interrupt("confirmed", decide(again(5))),
+  { tag: "restart", landed: false, chunk: 0 },
+  decide(again(6)),
+  preview(again(7)),
+  interrupt("confirmed", decide(again(8))),
+  load({ proposals: deletedAgain, damage: "created_deleted_id" }),
+  load({ proposals: deletedAgain }),
+  decide(again(23, "other")),
+];
+
 export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "a text that other rules would change, in every place": texts,
   "an unknown part in each place of an edit": unknownParts,
@@ -156,6 +183,7 @@ export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
       .map((damage, at) => load({ proposals: toDamage(at + 1), damage })),
     load({}),
   ],
+  "a deleted id that is created again": comesBack,
   "each input between two pages": [
     decide([
       proposal(

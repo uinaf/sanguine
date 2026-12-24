@@ -2,7 +2,7 @@ import type { Watcher } from "./compare.ts";
 import { damages } from "./damage.ts";
 import { applyChanges, entrySize, objectSize } from "./document.ts";
 import { decodeEntry, DropReason, Fault, lastNumber, maxSize, RefusalReason } from "./messages.ts";
-import type { CanvasObject, Proposal, StoredChange, Value } from "./messages.ts";
+import type { CanvasObject, Change, Proposal, StoredChange, Value } from "./messages.ts";
 import { applyFitting, clientOf, decideEdit } from "./model.ts";
 import type { Copy } from "./model.ts";
 import { badTurns, strangeInputs } from "./run.ts";
@@ -113,6 +113,8 @@ const cases = [
   "set one field twice in an edit",
   "delete",
   "create and delete in one edit",
+  "create of an id that an earlier group deleted",
+  "create of an id that was loaded as deleted",
   "refused after a good change",
   "refusal of a change wins over the entry size",
   "value flag",
@@ -175,8 +177,10 @@ export class Coverage implements Watcher {
   changes = 0;
   #isPreviewed = false;
   #lastHead = 0;
+  readonly #loadedDeleted = new Set<string>();
 
   startSequence(): void {
+    this.#loadedDeleted.clear();
     this.#isPreviewed = false;
     this.#lastHead = 0;
   }
@@ -390,6 +394,10 @@ export class Coverage implements Watcher {
         this.#saw("load that ends a preview", this.#isPreviewed);
         this.#saw("empty load that ends a preview", this.#isPreviewed && length === 0);
 
+        for (const id of decided.deletedIds.filter((one) => !copy.document.deleted.has(one))) {
+          this.#loadedDeleted.add(id);
+        }
+
         if (op.tag === "load" && isDamaged) {
           this.#saw(`load damaged: ${op.damage}`);
         } else {
@@ -424,6 +432,16 @@ export class Coverage implements Watcher {
     }
   }
 
+  #sawDeletedAgain({ document }: Copy, changes: ReadonlyArray<Change>): void {
+    for (const { kind } of changes) {
+      if (kind.case === "create" && document.deleted.has(kind.value.objectId)) {
+        const isLoaded = this.#loadedDeleted.has(kind.value.objectId);
+        this.#saw("create of an id that was loaded as deleted", isLoaded);
+        this.#saw("create of an id that an earlier group deleted", !isLoaded);
+      }
+    }
+  }
+
   #sawEdits(start: Copy, proposals: ReadonlyArray<Proposal>, isHeld: boolean): void {
     let copy = start;
     const inGroup = new Map<string, Proposal>();
@@ -438,7 +456,12 @@ export class Coverage implements Watcher {
       const isRaised = clientOf(decided.copy, clientId).floor > floor;
       const key = JSON.stringify([clientId, number]);
       const twin = inGroup.get(key);
-      const isRefused = decided.answer.outcome.case === "refused";
+      const { outcome } = decided.answer;
+      const isRefused = outcome.case === "refused";
+
+      if (isRefused && outcome.value.reason === RefusalReason.objectDeleted) {
+        this.#sawDeletedAgain(start, edit.changes);
+      }
 
       this.changes += edit.changes.length;
       this.#saw("refusal held back with an entry", isHeld && isRefused);

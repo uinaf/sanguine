@@ -96,6 +96,8 @@ export const wrongAnswers = {
   added_field_not_checked: "takes a deleted object with one field too many in a loaded entry",
   late_value_not_checked: "compares only the first value of a deleted object in a loaded entry",
   new_name_has_no_size: "leaves the name of a new field out of the size of an object",
+  loaded_id_returns: "lets an id come back when its delete was loaded",
+  deleted_id_loaded: "loads an entry that creates a deleted id",
   unknown_before_no_changes: "refuses an empty edit for its unknown field",
 } as const;
 
@@ -155,6 +157,8 @@ class FixtureCore implements Core {
   #reading: { copy: number; page: number; lists: Lists } | null = null;
 
   readonly #deletedAnywhere: Set<string>;
+  readonly #loadedDeleted = new Set<string>();
+  #isLoading = false;
 
   constructor(wrong: WrongAnswer | undefined, attempt: object) {
     this.#wrong = wrong;
@@ -539,7 +543,12 @@ class FixtureCore implements Core {
     const object = sheet.objects.get(objectId);
 
     if (sheet.deleted.has(objectId)) {
-      const isBack = this.#wrong === "deleted_id_returns" && kind.case === "create" && !object;
+      const canReturn =
+        this.#wrong === "deleted_id_returns" ||
+        (this.#wrong === "loaded_id_returns" && this.#loadedDeleted.has(objectId)) ||
+        (this.#wrong === "deleted_id_loaded" && this.#isLoading);
+
+      const isBack = canReturn && kind.case === "create" && !object;
 
       if (!isBack) {
         return { refusal: RefusalReason.objectDeleted };
@@ -777,7 +786,9 @@ class FixtureCore implements Core {
         return false;
       }
 
+      this.#isLoading = true;
       const again = this.#change(draft, author.id, change, sheet);
+      this.#isLoading = false;
 
       if ("refusal" in again) {
         return false;
@@ -785,6 +796,12 @@ class FixtureCore implements Core {
 
       if (this.#wrong !== "entry_not_checked" && !this.#isSameChange(again, stored)) {
         return false;
+      }
+    }
+
+    for (const { kind } of changes) {
+      if (kind.case === "deleted") {
+        this.#loadedDeleted.add(kind.value.object.id);
       }
     }
 
