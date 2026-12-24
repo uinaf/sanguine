@@ -1,0 +1,19 @@
+Break: The package of the core exports everything of its generated file
+Promise: the-core-keeps-its-messages
+Rule: #23
+Test: tools/schema/test/packed.test.ts > the package of the core gives out no codec of its messages
+Expected: assertion 1, [2]: "StateCopy", "ask", "maxBytes", "maxItems", "openCore",
+Got: "Fault", "StateCopy", "ask", "decodeCoreInput", "decodeCoreOutput", "encodeCoreInput", "encodeCoreOutput", "hasUnknownBatch", "hasUnknownClientRecord", "hasUnknownCoreInput", "hasUnknownCoreOutput", " … sha256:ee6921a4195af715
+
+diff --git a/packages/core/src/core.ts b/packages/core/src/core.ts
+--- a/packages/core/src/core.ts
++++ b/packages/core/src/core.ts
+@@ -6,7 +6,7 @@
+ } from "../gen/core.ts";
+ import { bigint, function_ as callable, instance, object, parse } from "valibot";
+ 
+-export { DropReason, maxBytes, maxItems, StateCopy } from "../gen/core.ts";
++export * from "../gen/core.ts";
+ 
+ export type { CoreInputKind, CoreOutputKind, Proposal, Released } from "../gen/core.ts";
+ 

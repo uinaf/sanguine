@@ -194,7 +194,7 @@ export const followShipped = (folder: string): Shipped => {
       .filter(({ folder: at }) => path.startsWith(`${at}/`))
       .toSorted((a, b) => b.folder.length - a.folder.length)[0];
 
-  const visit = (path: string, trail: ReadonlyArray<string>): void => {
+  const visit = (path: string, trail: ReadonlyArray<string>, from: Package | undefined): void => {
     const steps = [...trail, relative(root, path)];
     const refuse = (why: string): void => void problems.push(`${steps.join(" > ")}: ${why}`);
 
@@ -209,6 +209,14 @@ export const followShipped = (folder: string): Shipped => {
 
     if (NEVER_SHIPS.test(at) || at.startsWith("..")) {
       refuse("never ships");
+
+      return;
+    }
+
+    const owner = ownerOf(at);
+
+    if (owner !== from) {
+      refuse("is a file of another package");
 
       return;
     }
@@ -235,11 +243,9 @@ export const followShipped = (folder: string): Shipped => {
       refuse(`cannot be followed, it has ${what}`);
     }
 
-    const owner = ownerOf(at);
-
     for (const specifier of followed) {
       if (/^\.\.?(?:\/|$)/u.test(specifier)) {
-        visit(resolve(dirname(real), specifier), steps);
+        visit(resolve(dirname(real), specifier), steps, owner);
         continue;
       }
 
@@ -258,7 +264,8 @@ export const followShipped = (folder: string): Shipped => {
     }
   };
 
-  for (const { folder: at, open, entries, dependencies, atInstall } of shipped) {
+  for (const one of shipped) {
+    const { folder: at, open, entries, dependencies, atInstall } = one;
     const manifestAt = `${at}/package.json`;
 
     if (open.length === 0) {
@@ -276,7 +283,7 @@ export const followShipped = (folder: string): Shipped => {
     }
 
     for (const entry of entries) {
-      visit(resolve(root, at, entry), [manifestAt]);
+      visit(resolve(root, at, entry), [manifestAt], one);
     }
   }
 

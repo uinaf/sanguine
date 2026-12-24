@@ -1,42 +1,46 @@
+import { maxBytes as coreBytes, maxItems as coreItems } from "../../packages/core/gen/core.ts";
+import { maxBytes as bytes, maxItems as items } from "@sanguine.build/proto/v1";
+
 export {
   decodeCoreInput,
   decodeCoreOutput,
-  decodeEntry,
   DropReason,
   encodeCoreInput,
   encodeCoreOutput,
-  encodeEntry,
   Fault,
-  maxBytes,
-  maxItems,
-  maxSize,
-  RefusalReason,
   StateCopy,
-} from "@sanguine.build/proto/v1";
+} from "../../packages/core/gen/core.ts";
 
 export type {
-  Answer,
-  CanvasObject,
-  Change,
   ClientRecord,
   CoreInput,
   CoreInputKind,
   CoreOutput,
   CoreOutputKind,
+  Proposal,
+  Read,
+  SettledNumber,
+  View,
+} from "../../packages/core/gen/core.ts";
+
+export { decodeEntry, encodeEntry, maxSize, RefusalReason } from "@sanguine.build/proto/v1";
+
+export type {
+  Answer,
+  CanvasObject,
+  Change,
   Create,
   Edit,
   Entry,
   Field,
-  Proposal,
-  Read,
-  SettledNumber,
   StoredChange,
   StoredField,
   Value,
   ValueKind,
-  View,
 } from "@sanguine.build/proto/v1";
 
+export const maxBytes = { ...bytes, ...coreBytes } as const;
+export const maxItems = { ...items, ...coreItems } as const;
 export const idLimit = 64;
 
 /** Limits on counts that the schema does not export. */

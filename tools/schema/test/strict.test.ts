@@ -1,20 +1,16 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { test } from "vite-plus/test";
-import { encodeCoreOutput, encodeEntry } from "../../../proto/gen/v1.ts";
+import { encodeCoreOutput } from "../../../packages/core/gen/core.ts";
+import { encodeEntry } from "../../../proto/gen/v1.ts";
 import { keyOf, slotsOf } from "../src/layout.ts";
-import { type Message, readSchema } from "../src/model.ts";
+import type { Message } from "../src/model.ts";
 import { camel } from "../src/names.ts";
 import type { Unknown } from "../strict/read.ts";
-import { findUnknown } from "../strict/v1.ts";
+import { findUnknown } from "../strict/core.ts";
 import { around, heldBy, knownBytes, nameOf, pathsFrom, type Step } from "./paths.ts";
 import { rootOf } from "./roots.ts";
 import { messageOf } from "./values.ts";
-
-const schema = readSchema(
-  readFileSync(resolve(import.meta.dirname, "../../../proto/v1/sanguine.proto"), "utf8"),
-);
+import { schema } from "./schema.ts";
 
 const roots = [
   "Edit",
@@ -153,9 +149,9 @@ test("the paths reach every message, and every root and list of bytes is here", 
     "Edit.digest: not a message",
     "Entry.digest: not a message",
     "Entries.entries: Entry",
+    "Compressed.deflate: ServerMessage",
     "Batch.entries: Entry",
     "SettledNumber.digest: not a message",
-    "Compressed.deflate: ServerMessage",
   ]);
 });
 

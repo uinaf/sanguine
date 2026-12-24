@@ -1,19 +1,18 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { maxSize, RefusalReason } from "@sanguine.build/proto/v1";
+import { expect, test } from "vite-plus/test";
+
+import type { Field } from "../../../tools/schema/src/model.ts";
+import { readProtocols } from "../../../tools/schema/src/protocol.ts";
 import {
   type ClientRecord,
   encodeCoreOutput,
   maxItems,
-  maxSize,
   type Proposal,
-  RefusalReason,
   type SettledNumber,
   type View,
-} from "@sanguine.build/proto/v1";
-import { expect, test } from "vite-plus/test";
-
-import { type Field, readSchema } from "../../../tools/schema/src/model.ts";
+} from "../gen/core.ts";
 import { ask, type Core } from "../src/core.ts";
 import {
   brief,
@@ -34,12 +33,10 @@ import {
   view,
 } from "./words.ts";
 
-const schema = readSchema(
-  await readFile(join(import.meta.dirname, "../../../proto/v1/sanguine.proto"), "utf8"),
-);
+const { internal } = await readProtocols(join(import.meta.dirname, "../../.."));
 
 function fieldOf(message: string, name: string): Field {
-  const found = schema.messages
+  const found = internal?.schema.messages
     .find((each) => each.name === message)
     ?.fields.find((each) => each.name === name);
 
