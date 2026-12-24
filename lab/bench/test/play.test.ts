@@ -99,7 +99,7 @@ test.each([
     countAll([
       pack(define({ name: "no", start: { objects: 0, tabs: 2 }, prepare: openTwo, steps })),
     ]),
-  ).rejects.toThrow("is not refused for the reason");
+  ).rejects.toThrow(/ended as .+, not as /u);
 });
 
 test("a canvas that is not as expected has no numbers", { timeout: 60_000 }, async () => {

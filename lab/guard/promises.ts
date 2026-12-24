@@ -272,7 +272,7 @@ export const promises: Array<Promised> = [
   {
     id: "what-is-gone-is-forgotten",
     promise:
-      "A page that left and a room that ended stay in no memory, except for edits that trapped",
+      "A page that left, a room that ended and a sleep that is over stay in no memory, except for edits that trapped",
     planned: [],
   },
   {
