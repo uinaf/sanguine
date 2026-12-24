@@ -16,7 +16,7 @@ diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
    let isClosed = false;
  
    function roomOf(canvas: string): Promise<Room> {
-@@ -60,7 +61,7 @@ export function openRooms(host: Host): Rooms {
+@@ -64,7 +65,7 @@ export function openRooms(host: Host): Rooms {
        }
      },
      join: (canvas, peer) => {
@@ -25,7 +25,7 @@ diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
        let seat: Seat | "left" | undefined;
  
        const enter = async () => {
-@@ -75,7 +76,7 @@ export function openRooms(host: Host): Rooms {
+@@ -79,7 +80,7 @@ export function openRooms(host: Host): Rooms {
          if (seat !== "left") {
            seat = room.join(peer);
  
@@ -34,7 +34,7 @@ diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
              seat.receive(message);
            }
          }
-@@ -88,8 +89,11 @@ export function openRooms(host: Host): Rooms {
+@@ -92,8 +93,11 @@ export function openRooms(host: Host): Rooms {
  
        return {
          receive: (message) => {

@@ -7,7 +7,7 @@ Got: [ "welcome ann as id-1 at 0", ]
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -37,9 +37,6 @@ export function openRooms(host: Host): Rooms {
+@@ -41,9 +41,6 @@ export function openRooms(host: Host): Rooms {
        open.set(canvas, room);
        void room.ended.then(forget);
  
