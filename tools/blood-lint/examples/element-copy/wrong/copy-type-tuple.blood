@@ -1,0 +1,9 @@
+// right: 8
+namespace example
+
+pub fn case() -> u64 {
+    let pairs: Vec<(u64, u64)> = [(1, 1)]
+    let pair = pairs[0]
+    pair.0 = 8
+    pairs[0].0
+}

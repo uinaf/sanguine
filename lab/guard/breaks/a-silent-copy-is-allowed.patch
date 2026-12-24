@@ -5,10 +5,9 @@ Test: tools/blood-lint/test/lint.test.ts > element-copy > refuses each wrong exa
 Expected: assertion 3, [ "element-copy", ]
 Got: []
 
-diff --git a/tools/blood-lint/src/rules/hidden-copy.ts b/tools/blood-lint/src/rules/hidden-copy.ts
 --- a/tools/blood-lint/src/rules/hidden-copy.ts
 +++ b/tools/blood-lint/src/rules/hidden-copy.ts
-@@ -261,11 +261,12 @@ function movedCopy(node: Node, scope: Scope, show: Show): Array<Problem> {
+@@ -272,11 +272,12 @@
  export const elementCopy: Rule = {
    id: "element-copy",
    issue: 649,
