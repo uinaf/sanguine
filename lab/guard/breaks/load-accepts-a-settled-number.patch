@@ -2,7 +2,8 @@ Break: `load` accepts a number that is settled
 Promise: no-edit-twice
 Rule: E3, SPEC 6
 Test: packages/core/test/copies.test.ts > an entry with a number that is saved does not fit, and nothing before it stays
-Message: to be 'fault badEntry'
+Expected: assertion 5, fault badEntry
+Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood

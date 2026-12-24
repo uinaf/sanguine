@@ -7,12 +7,15 @@ import {
   type Change,
   type CoreInputKind,
   type CoreOutputKind,
+  decodeCoreOutput,
   decodeEntry,
   DropReason,
+  encodeCoreInput,
   encodeEntry,
   type Entry,
   Fault,
   type Field,
+  maxBytes,
   type Proposal,
   RefusalReason,
   StateCopy,
@@ -20,9 +23,14 @@ import {
   type Value,
   type View,
 } from "@sanguine.build/proto/v1";
+import { findUnknown } from "@sanguine.build/schema-tool/strict/v1";
 import { boolean, is, number, string } from "valibot";
+import { expect } from "vite-plus/test";
 
 import { ask, type Core, openCore } from "../src/core.ts";
+import "./whole.ts";
+
+const kindBytes = 5;
 
 export type Plain = null | boolean | number | string | Uint8Array;
 
@@ -34,7 +42,20 @@ const module = await WebAssembly.compile(
   ),
 );
 
-export const newCore = async (): Promise<Core> => openCore(module);
+/** Looks at the bytes of each output, because decoding drops what the schema does not know. */
+export async function newCore(): Promise<Core> {
+  const core = await openCore(module);
+
+  return {
+    step: (input) => {
+      const output = core.step(input);
+
+      expect(findUnknown("CoreOutput", output), "what the schema does not know").toEqual([]);
+
+      return output;
+    },
+  };
+}
 
 export function digestOf(name: string): Uint8Array {
   return new Uint8Array(32).fill(name.charCodeAt(0));
@@ -260,6 +281,59 @@ export const plainFields = ({ id, fields }: CanvasObject): [string, Record<strin
   id,
   Object.fromEntries(fields.map((field) => [field.name, plain(field.value)])),
 ];
+
+/** The same in one line, so that a failed test shows at once what the core did in its place. */
+export function brief(core: Core, input: CoreInputKind): string {
+  const said = tell(core, input);
+
+  if (is(string(), said)) {
+    return said;
+  }
+
+  if ("toStore" in said) {
+    return `${said.toStore.length} to store after ${said.after}`;
+  }
+
+  if ("answers" in said) {
+    return said.answers.join(", ");
+  }
+
+  return said.case;
+}
+
+export const idsOf = ({ objects }: View): Array<string> => objects.map(({ id }) => id);
+
+/** Whether each page of a copy is within the limit of a page. */
+export function measure(core: Core, copy: "confirmed" | "decided"): Array<string> {
+  const pages: Array<string> = [];
+
+  for (let page = 0; ; page += 1) {
+    const input = encodeCoreInput({ kind: read(copy, page) });
+
+    if (!input.ok) {
+      throw new Error(`the test asked for a wrong page: ${page}`);
+    }
+
+    try {
+      const bytes = core.step(input.bytes);
+      const output = decodeCoreOutput(bytes);
+
+      pages.push(bytes.length <= maxBytes.view + kindBytes ? "fits" : `has ${bytes.length} bytes`);
+
+      if (!output.ok || output.value.kind.case !== "view" || !output.value.kind.value.more) {
+        return pages;
+      }
+    } catch (error) {
+      if (!(Error.isError(error) && error.name === "CoreTrapped")) {
+        throw error;
+      }
+
+      pages.push("the core stopped on it");
+
+      return pages;
+    }
+  }
+}
 
 export function shown(core: Core): Record<string, Record<string, Plain>> {
   const objects: Array<CanvasObject> = [];

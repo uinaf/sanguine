@@ -2,7 +2,8 @@ Break: `stored` accepts the head of an older batch
 Promise: saved-stays-saved
 Rule: R2, SPEC 3
 Test: packages/core/test/examples.test.ts > a group with a refusal and a repeat
-Message: to be 'fault wrongHead'
+Expected: assertion 6, fault wrongHead
+Got: A1 saved at 1, B1 saved at 2, A2 refused objectExists, A1 saved at 1
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood

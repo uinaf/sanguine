@@ -2,7 +2,8 @@ Break: The room takes an edit with the id of another client
 Promise: no-edit-twice
 Rule: E1
 Test: packages/room/test/room.test.ts > a message that a client may not send closes its connection and changes nothing
-Message: the connection of: impostor: expected 'open' to be 'closed'
+Expected: assertion 6, closed
+Got: open
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

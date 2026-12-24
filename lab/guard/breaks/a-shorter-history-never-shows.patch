@@ -2,16 +2,17 @@ Break: After a restore, a tab waits for as many entries as before
 Promise: same-canvas
 Rule: E11, E12
 Test: packages/client/test/client.test.ts > a shorter history takes the place of the picture, also after a gap
-Message: expected { card: { x: +0 }, other: {} } to deeply equal { card: { x: +0 } }
+Expected: assertion 19, (nothing)
+Got: "other": {},
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -440,7 +440,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-   async function startOver(): Promise<void> {
+@@ -461,7 +461,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      const last = connection;
  
--    next = { core: await openCore(), position: 0, goal: next?.goal ?? shown.position };
-+    next = { core: await openCore(), position: 0, goal: shown.position };
-     last?.socket?.close();
+     report(new Broken("the tab starts again from the first entry", { cause }));
+-    next = { core: undefined, position: 0, goal: next?.goal ?? shown.position };
++    next = { core: undefined, position: 0, goal: shown.position };
  
      if (last !== undefined) {
+       last.socket?.close();

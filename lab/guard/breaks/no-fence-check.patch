@@ -2,7 +2,8 @@ Break: The journal takes a batch from an old owner
 Promise: old-server-writes-nothing
 Rule: rules 1
 Test: packages/journal/test/sqlite.test.ts > an old owner, another history and another head store nothing
-Message: an old owner: expected { tag: 'stored', head: 4 } to deeply equal { tag: 'fenced', fence: 2 }
+Expected: assertion 3, "fence": 2, "tag": "fenced",
+Got: "head": 4, "tag": "stored",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

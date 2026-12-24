@@ -2,7 +2,8 @@ Break: A `COMMIT` that fails counts as not stored
 Promise: every-edit-ends
 Rule: J5, rules 1
 Test: packages/journal/test/sqlite.test.ts > a commit that fails at the end is unknown
-Message: expected { tag: 'failed', reason: 'unavailable' } to deeply equal { tag: 'unknown' }
+Expected: assertion 1, "tag": "unknown",
+Got: "reason": "unavailable", "tag": "failed",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

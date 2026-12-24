@@ -2,7 +2,8 @@ Break: A page can be larger than its limit
 Promise: same-canvas
 Rule: SPEC 8
 Test: packages/core/test/copies.test.ts > a large copy comes in pages, whole and in order
-Message: the core stopped and gets no more inputs
+Expected: assertion 581, []
+Got: [ "the core stopped on it", ]
 
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood

@@ -101,7 +101,10 @@ test("an old owner, another history and another head store nothing", async () =>
 
   expect(await journal.commit(late), "an old owner").toEqual({ tag: "fenced", fence: 2 });
   expect(await journal.commit(batch)).toEqual({ tag: "fenced", fence: 2 });
-  expect(await journal.commit({ ...late, fence: 2, history: "older" }), "another history").toEqual({
+  expect(
+    await journal.commit({ ...late, fence: 2, history: "older", entries: [bytes(9)] }),
+    "another history",
+  ).toEqual({
     tag: "fenced",
     fence: 2,
   });

@@ -2,7 +2,8 @@ Break: A repeated edit does not raise the floor
 Promise: no-edit-twice
 Rule: E4, SPEC 4
 Test: packages/core/test/refusals.test.ts > the floor forgets every number below it, never above the edit's own number
-Message: to deeply equal [ 4, [ 4, 5 ] ]
+Expected: assertion 6, [0]: 4, [
+Got: 1, [ 1, 2, 3,
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood

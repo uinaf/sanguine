@@ -107,7 +107,7 @@ type Connection = {
 
 type Copy = { core: Core; position: number };
 
-type NextCopy = Copy & { goal: number };
+type NextCopy = { core: Core | undefined; position: number; goal: number };
 
 const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
   one.length === other.length && one.every((byte, index) => byte === other[index]);
@@ -146,6 +146,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   let nextNumber = kept?.nextNumber ?? 1;
   let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
   let recorded = edits;
+  let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let objects: ReadonlyArray<CanvasObject> = [];
   let connection: Connection | undefined;
   let turns: Promise<void> = Promise.resolve();
@@ -181,7 +182,16 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     edits.find(({ state }) => state !== "saved")?.edit.number ?? nextNumber;
 
   function preview(core: Core, list: ReadonlyArray<OpenEdit>): void {
-    const proposals = list.map(({ edit }) => ({
+    const onTop = new Map(
+      [...landed.filter(({ position }) => position > shown.position), ...list].map(({ edit }) => [
+        edit.number,
+        edit,
+      ]),
+    );
+
+    const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
+
+    const proposals = inOrder.map((edit) => ({
       author: { id: author },
       oldestOpenEdit: 1,
       edit,
@@ -195,14 +205,12 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   function show(): void {
-    if (
-      next !== undefined &&
-      connection?.state === "live" &&
-      next.position >= Math.max(next.goal, connection.newest)
-    ) {
-      shown = next;
+    if (next?.core !== undefined && next.position >= next.goal) {
+      shown = { core: next.core, position: next.position };
       next = undefined;
     }
+
+    landed = landed.filter(({ position }) => position > shown.position);
 
     try {
       if (author !== "") {
@@ -219,6 +227,14 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     announce();
   }
 
+  function showKept(): void {
+    try {
+      show();
+    } catch (error) {
+      startOver(error);
+    }
+  }
+
   function send(kind: ClientMessageKind): void {
     const message = encodeClientMessage({ oldestOpenEdit: oldestOpenEdit(), kind });
 
@@ -230,7 +246,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   async function sendEdits(now: Connection, toSend: ReadonlyArray<OpenEdit>): Promise<void> {
-    if (toSend.length === 0) {
+    if (connection !== now || toSend.length === 0) {
       return;
     }
 
@@ -267,8 +283,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   function endAll(): void {
-    ends.clear();
-
     for (const { edit, state } of edits) {
       end(edit.number, { state: state === "open" ? "not sent" : "unknown" });
     }
@@ -279,12 +293,13 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     const isOtherHistory = historyId !== "" && historyId !== value.historyId;
 
     if (isOtherHistory) {
-      next = { core: await openCore(), position: 0, goal: 0 };
+      next = { core: await openCore(), position: 0, goal: value.position };
+      ends.clear();
+      landed = [];
     }
 
     if (isOtherClient || isOtherHistory) {
       endAll();
-      nextNumber = isOtherClient ? 1 : nextNumber;
     }
 
     ({ clientId, historyId } = value);
@@ -306,6 +321,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       throw new Broken(`the next entries follow ${after}, and this tab has ${copy.position}`);
     }
 
+    if (copy.core === undefined) {
+      throw new Broken("there is no core to take the entries");
+    }
+
     const output = ask(copy.core, { case: "load", value: { after, entries } });
 
     if (output.case !== "done") {
@@ -320,7 +339,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
         const mine = edits.find(({ edit }) => edit.number === editNumber);
 
         if (mine !== undefined && isSame(mine.edit.digest, saved)) {
-          end(editNumber, { state: "saved", position: after + index + 1 });
+          const position = after + index + 1;
+
+          end(editNumber, { state: "saved", position });
+          landed = [...landed, { edit: mine.edit, position }];
         }
       }
     }
@@ -356,7 +378,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       preview(shown.core, more);
     } catch (error) {
       if (next === undefined && Error.isError(error) && error.name === "CoreTrapped") {
-        await startOver();
+        startOver(error);
       }
 
       throw new Broken("the core does not take the edit", { cause: error });
@@ -364,17 +386,16 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     edits = more;
     nextNumber = number + 1;
-    ends.delete(number);
 
     try {
       await keep();
     } catch (error) {
       edits = before;
-      show();
+      showKept();
       throw new Broken("the device did not keep the edit", { cause: error });
     }
 
-    show();
+    showKept();
   }
 
   async function sendNew(number: number): Promise<void> {
@@ -432,18 +453,18 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
       await take(now, message.value.kind);
     } catch (error) {
-      report(new Broken("the tab starts again from the first entry", { cause: error }));
-      await startOver();
+      startOver(error);
     }
   }
 
-  async function startOver(): Promise<void> {
+  function startOver(cause: unknown): void {
     const last = connection;
 
-    next = { core: await openCore(), position: 0, goal: next?.goal ?? shown.position };
-    last?.socket?.close();
+    report(new Broken("the tab starts again from the first entry", { cause }));
+    next = { core: undefined, position: 0, goal: next?.goal ?? shown.position };
 
     if (last !== undefined) {
+      last.socket?.close();
       hangUp(last);
     }
   }
@@ -461,10 +482,38 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
   async function dialLater(): Promise<void> {
     await clock.sleep(random() * patience.longestPauseMs, stopped.signal);
-    dial();
+    await inTurn(dial);
   }
 
-  function dial(): void {
+  function greet(now: Connection): void {
+    if (connection !== now) {
+      return;
+    }
+
+    const { position } = next ?? shown;
+    const history = position === 0 ? "" : historyId;
+
+    try {
+      send({ case: "hello", value: { protocol, clientId, historyId: history, position } });
+    } catch (error) {
+      report(new Broken("the tab cannot say hello", { cause: error }));
+      now.socket?.close();
+      hangUp(now);
+    }
+  }
+
+  async function dial(): Promise<void> {
+    try {
+      if (next !== undefined && next.core === undefined) {
+        next = { ...next, core: await openCore() };
+      }
+    } catch (error) {
+      report(new Broken("there is no new core", { cause: error }));
+      void dialLater();
+
+      return;
+    }
+
     if (stopped.signal.aborted) {
       return;
     }
@@ -477,29 +526,33 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     };
 
     connection = now;
-    now.socket = connect({
-      opened: () => {
-        void inTurn(async () => {
-          if (connection === now) {
-            const { position } = next ?? shown;
-            const history = position === 0 ? "" : historyId;
 
-            send({ case: "hello", value: { protocol, clientId, historyId: history, position } });
-          }
-        });
-      },
-      received: (bytes) => {
-        void inTurn(() => receive(now, bytes));
-      },
-      closed: () => {
-        hangUp(now);
-      },
-    });
+    try {
+      now.socket = connect({
+        opened: () => {
+          void inTurn(async () => {
+            greet(now);
+          });
+        },
+        received: (bytes) => {
+          void inTurn(() => receive(now, bytes));
+        },
+        closed: () => {
+          hangUp(now);
+        },
+      });
+    } catch (error) {
+      report(new Broken("the tab cannot connect", { cause: error }));
+      hangUp(now);
+
+      return;
+    }
+
     void waitFor(now, () => now.state === "hello");
     announce();
   }
 
-  dial();
+  await inTurn(dial);
 
   function connectionState(): Picture["connection"] {
     if (connection === undefined) {

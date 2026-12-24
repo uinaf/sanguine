@@ -2,7 +2,8 @@ Break: A group that is too large is refused, and not split
 Promise: every-edit-ends
 Rule: rules 1
 Test: packages/room/test/room.test.ts > a group that is too large is decided again, one edit at a time
-Message: expected 'welcome ann as A at 0, entry 1 is A1, A1 saved, A2 refused tooLarge, A3 refused tooLarge, A4 refused tooLarge' to contain 'A4 saved'
+Expected: assertion 6, A4 saved
+Got: welcome ann as A at 0, entry 1 is A1, A1 saved, A2 refused tooLarge, A3 refused tooLarge, A4 refused tooLarge
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

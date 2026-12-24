@@ -2,7 +2,8 @@ Break: `load` does not compare the replaced writer
 Promise: bad-log-is-refused
 Rule: E13, SPEC 6
 Test: packages/core/test/copies.test.ts > an entry with a writer that is wrong does not fit, and nothing before it stays
-Message: to be 'fault badEntry'
+Expected: assertion 5, fault badEntry
+Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood

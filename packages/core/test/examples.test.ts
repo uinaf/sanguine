@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 
 import {
+  brief,
   bytesOf,
   create,
   created,
@@ -44,7 +45,7 @@ test("a group with a refusal and a repeat", async () => {
     ),
   ).toEqual({ after: 0, toStore: entries });
   expect(tell(core, decide())).toBe("fault batchOpen");
-  expect(tell(core, stored(1))).toBe("fault wrongHead");
+  expect(brief(core, stored(1))).toBe("fault wrongHead");
   expect(tell(core, stored(2))).toEqual({
     answers: ["A1 saved at 1", "B1 saved at 2", "A2 refused objectExists", "A1 saved at 1"],
     after: 0,
@@ -174,9 +175,9 @@ test("reading and faults", async () => {
   expect(tell(core, preview(edit("A2/x", "ann", [set("card", "x", 5)])))).toBe("nothing");
   expect(shown(core)).toEqual(guess);
   expect(shown(core)).toEqual(guess);
-  expect(tell(core, { case: "read", value: { copy: 9, page: 0 } })).toBe("fault unreadable");
-  expect(tell(core, { case: "unknown" })).toBe("fault unreadable");
-  expect(tell(core, { case: "dropped", value: { head: 1, reason: 9 } })).toBe("fault unreadable");
+  expect(brief(core, { case: "read", value: { copy: 9, page: 0 } })).toBe("fault unreadable");
+  expect(brief(core, { case: "unknown" })).toBe("fault unreadable");
+  expect(brief(core, { case: "dropped", value: { head: 1, reason: 9 } })).toBe("fault unreadable");
   expect(tell(core, load(0))).toBe("fault wrongPosition");
   expect(tell(core, load(0, cut))).toBe("fault wrongPosition");
   expect(tell(core, load(1, cut))).toBe("fault badEntry");
