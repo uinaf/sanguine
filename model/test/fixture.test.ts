@@ -24,7 +24,6 @@ const slow: ReadonlySet<string> = new Set([
 
 const cases = Object.keys(fixedCases);
 
-/** Few and quick, and with the fixed cases they reach all that the seeds of `verify` reach. */
 const seeds = [3140, 3143, 3149, 3151, 3152, 3153, 3156, 3165, 3172];
 
 test.for(seeds)("the fixture and the model agree in seed %d", (seed) => {
