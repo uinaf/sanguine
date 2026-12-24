@@ -38,7 +38,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | ---------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------- |
 | Messages: `proto/`, `tools/schema/`            | Random, damaged and oversized messages through the codec                          | `pnpm exec vp test tools/schema`                |
 | The lab, setup, doctor, licenses: `tools/`     | The real commands in temporary checkouts                                          | `pnpm exec vp test tools/test`                  |
-| The need for a review: `tools/review.ts`       | A real Git repository and a stand-in for GitHub                                   | `pnpm exec vp test tools/test/review`           |
+| Reviews and signatures: `tools/review.ts`      | A real Git repository and a stand-in for GitHub                                   | `pnpm exec vp test tools/test/review`           |
 | A check, or code that a deliberate break names | [The guard](lab/guard/README.md) plants each break                                | `pnpm guard`                                    |
 | The core: `blood/`                             | Examples from [its page](model/SPEC.md), and [a model](model/README.md) beside it | `pnpm exec vp run @sanguine.build/model#verify` |
 | What a person sees                             | A real browser and SQLite                                                         | Not built: #21                                  |
@@ -57,6 +57,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 ## Deliver
 
 - One issue, one branch, one pull request. Short [Conventional Commits](https://www.conventionalcommits.org), signed. Squash merge.
+- GitHub merges a pull request only when it accepts the signature of every commit. `verify` fails early and names the others. Then put the same content into a signed commit on a new branch from `main`, and open a new pull request.
 - Merge your own pull request when `verify` is green, the deliberate breaks still fail and every review finding is fixed or answered.
 - Do not merge your own change to the model, the rules, deliberate breaks, limits, budgets, CI, access or release code, or to a check that guards them. A reviewer from another model family reads it, and the lead merges it.
 - Such a pull request needs a line `Review: LINK` in its text, with the link to the comment of that reviewer. The last line of the text is the signature of the author's agent with its model, or "Written by a person".
