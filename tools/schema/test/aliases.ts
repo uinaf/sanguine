@@ -1,19 +1,9 @@
 import { globSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
-import {
-  array,
-  looseObject,
-  optional,
-  parseJson,
-  pipe,
-  safeParse,
-  string,
-  union,
-  unknown,
-} from "valibot";
+import { basename, dirname, join, posix } from "node:path";
+import { looseObject, optional, parseJson, pipe, safeParse, string, unknown } from "valibot";
 
 const Config = looseObject({
-  extends: optional(union([string(), array(string())]), []),
+  extends: optional(unknown()),
   compilerOptions: optional(
     looseObject({ paths: optional(unknown()), baseUrl: optional(unknown()) }),
     {},
@@ -21,8 +11,9 @@ const Config = looseObject({
 });
 
 const Manifest = looseObject({ imports: optional(unknown()) });
+const ROOT = "tsconfig.json";
+const INSTEAD = "import by the name of the package instead";
 const UNREAD = "is no plain JSON, so nobody checks it";
-const CHECKED = /^\.\.?\/(?!.*node_modules)(?:.*\/)?[jt]sconfig[^/]*\.json$/u;
 
 const problemsIn = (path: string, source: string): ReadonlyArray<string> => {
   if (basename(path) === "package.json") {
@@ -32,7 +23,7 @@ const problemsIn = (path: string, source: string): ReadonlyArray<string> => {
       return [UNREAD];
     }
 
-    return read.output.imports === undefined ? [] : ["has imports"];
+    return read.output.imports === undefined ? [] : [`has imports: ${INSTEAD}`];
   }
 
   const read = safeParse(pipe(string(), parseJson(), Config), source);
@@ -41,13 +32,19 @@ const problemsIn = (path: string, source: string): ReadonlyArray<string> => {
     return [UNREAD];
   }
 
-  const { extends: from, compilerOptions } = read.output;
+  const { extends: other, compilerOptions } = read.output;
+  const isInRoot = dirname(path) === ".";
+  const allowed = posix.relative(dirname(path), ROOT);
 
   return [
     ...(["paths", "baseUrl"] as const).flatMap((name) =>
-      compilerOptions[name] === undefined ? [] : [`has ${name}`],
+      compilerOptions[name] === undefined ? [] : [`has ${name}: ${INSTEAD}`],
     ),
-    ...[from].flat().flatMap((other) => (CHECKED.test(other) ? [] : [`extends ${other}`])),
+    ...(other === undefined || (other === allowed && !isInRoot)
+      ? []
+      : [
+          `extends ${JSON.stringify(other)}: ${isInRoot ? "a file in the root extends nothing" : `it may extend only the root file, "${allowed}"`}`,
+        ]),
   ];
 };
 
@@ -59,7 +56,5 @@ export const findAliases = (root: string): ReadonlyArray<string> =>
   })
     .toSorted()
     .flatMap((path) =>
-      problemsIn(path, readFileSync(join(root, path), "utf8")).map(
-        (what) => `${path} ${what}: import by the name of the package instead`,
-      ),
+      problemsIn(path, readFileSync(join(root, path), "utf8")).map((what) => `${path} ${what}`),
     );
