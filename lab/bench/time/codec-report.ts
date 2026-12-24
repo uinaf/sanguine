@@ -52,21 +52,21 @@ export function writeCodecReport({
   tookMs,
 }: CodecReport): string {
   const sorted = codecs.toSorted((one, other) => one.limit - one.us - (other.limit - other.us));
-  const [closest] = sorted;
+  const [tightest] = sorted;
 
   const title =
     answer === undefined
       ? `No answer: this machine does not count. Only ${machineThatCounts} do`
       : titles[answer];
 
-  const distance = Math.abs((closest?.limit ?? Number.NaN) - (closest?.us ?? Number.NaN));
+  const distance = Math.abs((tightest?.limit ?? Number.NaN) - (tightest?.us ?? Number.NaN));
 
   const advice =
     distance <= unsureUs
       ? "It is closer to its limit than this check can tell. More blocks do not help"
-      : `Run it with nothing else on the machine, or with \`--blocks ${(closest?.blocks ?? 0) * 2}\``;
+      : `Run it with nothing else on the machine, or with \`--blocks ${(tightest?.blocks ?? 0) * 2}\``;
 
-  return `**${title}.** The edit closest to its limit is "${closest?.name}": its messages take ${show(closest?.us ?? Number.NaN)} of ${show(closest?.limit ?? Number.NaN)} µs in WebAssembly.${
+  return `**${title}.** The edit with the least room below its limit is "${tightest?.name}": its messages take ${show(tightest?.us ?? Number.NaN)} of ${show(tightest?.limit ?? Number.NaN)} µs in WebAssembly.${
     answer === "cannot tell" ? `\n\n${advice}` : ""
   }
 

@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 import { type CodecBlock, readRounds } from "../time/codec-blocks.ts";
 import { type Case, cases } from "../time/codec-cases.ts";
 import {
+  type Codec,
   type CodecAnswer,
   doesCount,
   judgeAll,
@@ -139,16 +140,25 @@ test("only four cores of the slower machine count", () => {
 });
 
 test("a machine that does not count gives times and no answer", () => {
-  const fast = measure({ codecUs: 1 });
+  const fast = measure({ codecUs: 1, edit: wide });
   const side = { revision: "a", core: "b", blood: "0.0.20", plant: undefined };
 
-  const report = (answer: CodecAnswer | undefined, codec = fast) =>
+  const report = (answer: CodecAnswer | undefined, ...codecs: ReadonlyArray<Codec>) =>
     writeCodecReport({
-      ...{ codecs: [codec], answer, bench: "a", tookMs: 0, raw: { file: "d", digest: "e" } },
+      ...{
+        codecs: codecs.length === 0 ? [fast] : codecs,
+        answer,
+        bench: "a",
+        tookMs: 0,
+        raw: { file: "d", digest: "e" },
+      },
       ...{ core: side, attempt: { number: 1, earlier: [] } },
     });
 
   expect(report("under")).toMatch(/^\*\*Within the limit\.\*\*/u);
+  expect(report("over", fast, measure({ codecUs: 5, edit: create }))).toMatch(
+    /The edit with the least room below its limit is "create with 6 fields.*": its messages take 5\./u,
+  );
   expect(report(undefined)).toMatch(/^\*\*No answer: this machine does not count\./u);
   expect(report(undefined)).toContain(`${fast.us.toFixed(3)} µs`);
   expect(report(undefined)).not.toMatch(/within the limit|over the limit/iu);
