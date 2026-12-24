@@ -1,14 +1,14 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
-import { looseTuple, number, object, parse } from "valibot";
+import { looseTuple, parse } from "valibot";
 
 import { Inside } from "./orders.ts";
+import { reservePort } from "./port.ts";
 import type { SyncCounter } from "./syncs.ts";
 
 const startLimitMs = 30_000;
@@ -27,19 +27,6 @@ export type Server = {
   readonly kill: () => void;
 };
 
-async function freePort(): Promise<number> {
-  const probe = createServer().listen(0, "127.0.0.1");
-
-  await once(probe, "listening");
-
-  const { port } = parse(object({ port: number() }), probe.address());
-
-  probe.close();
-  await once(probe, "close");
-
-  return port;
-}
-
 /** What an ended process did, and what the one after it did until now. */
 export const addUp = (before: Inside, now: Inside): Inside => ({
   ...now,
@@ -55,7 +42,7 @@ export const addUp = (before: Inside, now: Inside): Inside => ({
 
 /** The lab's own server in its own process, with `inside.ts` loaded before it. */
 export async function newServer(folder: string, syncs: SyncCounter): Promise<Server> {
-  const port = await freePort();
+  const { port } = await reservePort();
   const last = join(folder, "last.json");
   let child: ChildProcess | undefined;
 
@@ -135,10 +122,11 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
       ended = over;
       child = next;
 
-      const deadline = Date.now() + startLimitMs;
+      const late = AbortSignal.timeout(startLimitMs);
+      const asked = () => fetch(`http://127.0.0.1:${port}/health`, { signal: late });
 
-      while (!(await fetch(`http://127.0.0.1:${port}/health`).catch(() => undefined))?.ok) {
-        if (next.exitCode !== null || Date.now() > deadline) {
+      while (!(await asked().catch(() => undefined))?.ok) {
+        if (next.exitCode !== null || late.aborted) {
           throw new Error(`the server did not start:\n${problems.trim()}`);
         }
 

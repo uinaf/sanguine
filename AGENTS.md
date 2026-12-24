@@ -44,9 +44,21 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | What a person sees                             | A real browser and SQLite                                                         | Not built: #21                                  |
 | Reconnects, kills, late answers                | Generated runs from one seed                                                      | Not built: #25                                  |
 | Rules about two events at once                 | A model of the states                                                             | Not built: #35                                  |
-| Cost and speed                                 | Work counts in CI, and two builds that take turns                                 | Not built: #27, #28                             |
+| Work: messages, syncs, rows, allocations       | [Counts](lab/bench/README.md) of five workloads                                   | `pnpm exec vp run @sanguine.build/bench#verify` |
+| Speed and memory                               | Two builds that take turns                                                        | `node lab/bench/time/main.ts main`              |
 
 `pnpm guard --list` shows every promise, the deliberate break for it, and what is not built. Add a row or a break with the check that you add.
+
+### Which change needs a timed run
+
+When a change touches one of these, time it against `main` before it merges, and link the report in the pull request. No check asks for it. [The bench](lab/bench/README.md#time-two-builds-against-each-other) says how to run it and what each answer means.
+
+- Code in `blood/core`, `blood/schema` or `blood/wasm`.
+- `packages/` without its tests, the generated codec in `proto/gen`, and the runtime code in `proto/ts`.
+- The version of Blood, of its WASI toolchain or of `ws`.
+- Any number in [`budget.json`](lab/bench/budget.json) that gets larger.
+
+Docs, tests, the page and the rest of `tools/` need none. Compare with today's `main`. An older commit may not run with the present bench, and then the run says so instead of giving an answer. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
 
 ### What the lab covers
 

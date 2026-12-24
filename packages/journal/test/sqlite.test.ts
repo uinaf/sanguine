@@ -140,6 +140,14 @@ test("a log that lost its newest entry is not read as if it were whole", async (
   expect(await whatItReads(journal)).toBe('Error: the log of "canvas" has a gap after position 0');
 });
 
+test("a log is read in order, also when SQLite finds it with another index", async () => {
+  const { journal, batch, database } = await opened();
+
+  await journal.commit(batch);
+  database.exec("CREATE INDEX other ON entry (canvas, position DESC, entry)");
+  expect(await whatItReads(journal)).toBe("1: 1; 2: 2");
+});
+
 function startWith(database: DatabaseSync): string {
   try {
     openSqliteJournal(database, () => "history");
