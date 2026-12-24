@@ -19,7 +19,6 @@ import type { Copy } from "./check.ts";
 import { run } from "./run.ts";
 
 const limitMs = 180_000;
-const stampFile = /(?:^|\.)stamp$/u;
 
 /** Pinned to one commit. Without it, the parser of the lint must come from the network. */
 export const compilerSource = ".cache/blood-lint";
@@ -81,7 +80,7 @@ export async function fingerprint(folder: string): Promise<string> {
   const hash = createHash("sha256");
 
   for (const file of files
-    .filter((each) => each.isFile() && !stampFile.test(each.name))
+    .filter((each) => each.isFile() && !each.name.endsWith(".stamp"))
     .map((each) => join(each.parentPath, each.name))
     .toSorted()) {
     hash.update(`${relative(folder, file)}\0`).update(await readFile(file));

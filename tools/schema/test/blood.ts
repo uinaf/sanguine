@@ -101,7 +101,7 @@ export interface Blood {
 
 export const loadBlood = async (schema: Schema): Promise<Blood> => {
   const names = schema.messages.filter(({ root }) => root !== undefined).map(({ name }) => name);
-  const made = await WebAssembly.instantiate(await readBuilt("blood/dist/schemacheck.wasm"), {});
+  const made = await WebAssembly.instantiate(await readBuilt("codec"), {});
   const wasm = parse(exportsSchema, { ...made.instance.exports });
   const { memory } = wasm;
   const handle = wasm.check_open();

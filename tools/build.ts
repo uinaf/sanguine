@@ -1,27 +1,18 @@
-import { resolve } from "node:path";
+import { endLike } from "./blood.ts";
+import { compilerPackages } from "./blood-lint/parser/build.ts";
+import { build, type Name, recipes } from "./built.ts";
+import { CouldNotRun, runMain } from "./exit.ts";
 
-import { endLike, runBlood } from "./blood.ts";
-import { readSources, removeStamp, writeStamp } from "./built.ts";
-import { CouldNotRun, exit, runMain } from "./exit.ts";
+const isName = (name: string): name is Name => Object.hasOwn(recipes, name);
 
 await runMain(async () => {
-  const args = process.argv.slice(2);
-  const output = args[args.indexOf("-o") + 1];
+  const [name = "", ...others] = process.argv.slice(2);
 
-  if (!args.includes("-o") || output === undefined) {
-    throw new CouldNotRun("use: node tools/build.ts ENTRY [options] -o FILE");
+  if (!isName(name) || others.length > 0) {
+    throw new CouldNotRun(
+      `use: node tools/build.ts NAME, with one of ${Object.keys(recipes).join(", ")}`,
+    );
   }
 
-  const file = resolve(output);
-  const sources = await readSources(file);
-
-  await removeStamp(file);
-
-  const ended = await runBlood(["build", ...args]);
-
-  if ("code" in ended && ended.code === exit.ok) {
-    await writeStamp(file, sources);
-  }
-
-  return endLike(ended);
+  return endLike(await build(name, name === "parser" ? compilerPackages : undefined));
 });

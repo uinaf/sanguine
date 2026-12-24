@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -91,7 +91,7 @@ test("a single test right after a new compiler refuses the files of the old one"
 });
 
 test("a single test right after an edit in Blood refuses the files from before it", async () => {
-  await change("blood/core/core.blood", "namespace ", "// edited\nnamespace ");
+  await appendFile(join(root, "blood/schema/wire.blood"), "// edited\n");
 
   expect(await runSingleTests()).toEqual([
     "core.wasm comes from other sources than this checkout has",
@@ -100,9 +100,9 @@ test("a single test right after an edit in Blood refuses the files from before i
   ]);
 });
 
-async function load(): Promise<string> {
+async function load(name = "core", file?: string): Promise<string> {
   const script = `import { readBuilt } from ${JSON.stringify(join(root, "tools/built.ts"))};
-await readBuilt("blood/dist/core.wasm").then(() => console.log("loaded"), (error) => console.log(error.message));`;
+await readBuilt(...${JSON.stringify([name, file].filter(Boolean))}).then(() => console.log("loaded"), (error) => console.log(error.message));`;
 
   const { output } = await start(process.execPath, ["--input-type=module", "--eval", script]);
 
@@ -110,18 +110,19 @@ await readBuilt("blood/dist/core.wasm").then(() => console.log("loaded"), (error
 }
 
 const core = "blood/dist/core.wasm";
-const missing = `${core} or its stamp is missing. Run: pnpm run prelab`;
-const otherSources = `${core} comes from other sources than this checkout has. Run: pnpm run prelab`;
+const missing = `${core} or its stamp is missing. Run: node tools/build.ts core`;
+const otherSources = `${core} comes from other sources than this checkout has. Run: node tools/build.ts core`;
+const otherBytes = `${core} is not the file that its stamp names. Run: node tools/build.ts core`;
 
 test.each([
   {
     what: "another compiler",
     edit: () => change("tools/toolchain.ts", `"${tools.blood.version}"`, `"${nextBlood}"`),
-    says: `${core} comes from Blood ${tools.blood.version}, but this checkout uses ${nextBlood}. Run: pnpm run prelab`,
+    says: `${core} comes from Blood ${tools.blood.version}, but this checkout uses ${nextBlood}. Run: node tools/build.ts core`,
   },
   {
     what: "a new source",
-    edit: () => writeFile(join(root, "blood/core/new.blood"), "namespace sanguine\n"),
+    edit: () => writeFile(join(root, "blood/core/new.blood"), "namespace core\n"),
     says: otherSources,
   },
   {
@@ -130,57 +131,94 @@ test.each([
     says: otherSources,
   },
   {
-    what: "another option of the build",
-    edit: () => change("blood/vite.config.ts", "--emit cdylib", "--opt=z --emit cdylib"),
+    what: "another recipe",
+    edit: () =>
+      change("tools/built.ts", 'entry: "wasm.open"', 'entry: "wasm.open", options: ["-g"]'),
     says: otherSources,
   },
   {
     what: "a file that something else wrote",
     edit: () => cp(join(root, "blood/dist/schemacheck.wasm"), join(root, core)),
-    says: `${core} is not the file that the last build wrote. Run: pnpm run prelab`,
+    says: otherBytes,
   },
   {
-    what: "a file from before there were stamps",
-    edit: () => rm(join(root, `${core}.stamp`)),
+    what: "a file without a stamp",
+    edit: () => rm(join(root, "blood/dist/core.stamp")),
     says: missing,
   },
-  {
-    what: "no file",
-    edit: () => rm(join(root, core)),
-    says: missing,
-  },
+  { what: "no file", edit: () => rm(join(root, core)), says: missing },
 ])("refuses $what", async ({ edit, says }) => {
   expect(await load()).toBe("loaded");
   await edit();
   expect(await load()).toBe(says);
 });
 
-async function buildWith(compiler: string): Promise<Ended> {
+test.each(["parser.wasm", "std.blood"])("refuses another %s for the lint", async (file) => {
+  expect(await load("parser", file)).toBe("loaded");
+  await appendFile(join(root, "tools/blood-lint/dist", file), "\n");
+  expect(await load("parser", file)).toBe(
+    `tools/blood-lint/dist/${file} is not the file that its stamp names. Run: node tools/build.ts parser`,
+  );
+});
+
+test("an edit makes only the files old that are built from it", async () => {
+  await appendFile(join(root, "blood/core/core.blood"), "// edited\n");
+  expect([await load("core"), await load("codec")]).toEqual([otherSources, "loaded"]);
+  await appendFile(join(root, "blood/schema/wire.blood"), "// edited\n");
+  expect(await load("codec")).toContain("comes from other sources");
+});
+
+async function buildWith(compiler: string, args = ["core"]): Promise<Ended> {
   const folder = toolFolder(root, tools.blood);
-  const file = join(folder, "blood");
 
   await mkdir(folder, { recursive: true });
-  await writeFile(file, `#!/bin/sh\n${compiler}\n`, { mode: 0o755 });
+  await writeFile(join(folder, "blood"), `#!/bin/sh\n${compiler}\n`, { mode: 0o755 });
 
-  return start(
-    process.execPath,
-    [join(root, "tools/build.ts"), "wasm.open", "-o", "dist/core.wasm"],
-    join(root, "blood"),
-  );
+  return start(process.execPath, [join(root, "tools/build.ts"), ...args]);
 }
 
-test("a build makes the file loadable again, and a failed one does not", async () => {
-  await change("blood/core/core.blood", "namespace ", "// edited\nnamespace ");
-  expect(await load()).toBe(otherSources);
+const compiles = "cat core/core.blood > core.wasm";
+const builtText = () => readFile(join(root, core), "utf8");
+
+test("a build makes the file loadable again, and a failed or an empty one does not", async () => {
+  await appendFile(join(root, "blood/core/core.blood"), "// edited\n");
   expect((await buildWith("exit 1")).code).toBe(1);
-  expect(await load()).toBe(missing);
-  expect((await buildWith("printf new > dist/core.wasm")).code).toBe(0);
+  expect(await load()).toBe(otherSources);
+
+  const { code, output } = await buildWith("exit 0");
+
+  expect(output).toContain("could not run: Blood ended well, but it wrote no core.wasm");
+  expect(code).toBe(2);
+  expect(await load()).toBe(otherSources);
+  expect((await buildWith(compiles)).code).toBe(0);
   expect(await load()).toBe("loaded");
+  expect(await builtText()).toContain("// edited");
+});
+
+test("a build takes no option", async () => {
+  for (const args of [["core", "--help"], ["core", "-o", "x"], ["--help"], []]) {
+    const { code, output } = await buildWith(compiles, args);
+
+    expect(output).toContain("could not run: use: node tools/build.ts NAME");
+    expect(code).toBe(2);
+  }
+});
+
+test("neither an edit nor another build gets into a build that runs", async () => {
+  const source = join(root, "blood/core/core.blood");
+
+  const { code } = await buildWith(`cp ${source} kept
+echo "// late" >> ${source}
+echo other > ${join(root, core)}
+${compiles}
+cp kept ${source}`);
+
+  expect(code).toBe(0);
+  expect(await load()).toBe("loaded");
+  expect(await builtText()).toBe(await readFile(source, "utf8"));
 });
 
 test("an edit during a build is not taken for built", async () => {
-  const built = await buildWith("printf new > dist/core.wasm; echo '// late' >> core/core.blood");
-
-  expect(built.code).toBe(0);
+  await buildWith(`${compiles}; echo "// late" >> ${join(root, "blood/core/core.blood")}`);
   expect(await load()).toBe(otherSources);
 });

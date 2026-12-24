@@ -11,7 +11,7 @@ import { type Tool, toolEnvironment, toolFolder, tools } from "./toolchain.ts";
 
 const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-type Place = { folder: string; env: Record<string, string> };
+type Place = { folder: string; sources: string; env: Record<string, string> };
 
 export type Ended = { code: number } | { stoppedBy: NodeJS.Signals };
 
@@ -21,12 +21,13 @@ export type Ended = { code: number } | { stoppedBy: NodeJS.Signals };
  */
 export async function newBuildPlace(parent: string): Promise<Place> {
   const folder = await mkdtemp(join(parent, "sanguine-blood-"));
-  const scratch = join(folder, "scratch");
+  const [sources, scratch] = [join(folder, "sources"), join(folder, "scratch")];
 
-  await mkdir(scratch);
+  await Promise.all([mkdir(sources), mkdir(scratch)]);
 
   return {
     folder,
+    sources,
     env: {
       BLOOD_DB: join(folder, "store"),
       BLOOD_OBJ_CACHE: join(folder, "objects"),
@@ -36,11 +37,16 @@ export async function newBuildPlace(parent: string): Promise<Place> {
   };
 }
 
+type Work = {
+  prepare: (sources: string) => Promise<void>;
+  finish: (sources: string) => Promise<void>;
+};
+
 /** Runs a program, hands a signal on to it, and takes its place away however it ends. */
 export async function runProgram(
   file: string,
   args: ReadonlyArray<string>,
-  { env, needsPlace }: { env: NodeJS.ProcessEnv; needsPlace: boolean },
+  { env, needsPlace, work }: { env: NodeJS.ProcessEnv; needsPlace: boolean; work?: Work },
 ): Promise<Ended> {
   const asked: Array<NodeJS.Signals> = [];
   let child: ChildProcess | undefined;
@@ -58,9 +64,19 @@ export async function runProgram(
   try {
     place = needsPlace ? await newBuildPlace(tmpdir()) : undefined;
 
+    const cwd = work && place?.sources;
+
+    if (cwd !== undefined) {
+      await work?.prepare(cwd);
+    }
+
     if (asked.length === 0) {
-      child = spawn(file, args, { stdio: "inherit", env: { ...env, ...place?.env } });
+      child = spawn(file, args, { stdio: "inherit", cwd, env: { ...env, ...place?.env } });
       await once(child, "exit");
+    }
+
+    if (cwd !== undefined && asked.length === 0 && child?.exitCode === exit.ok) {
+      await work?.finish(cwd);
     }
   } finally {
     if (place !== undefined) {
@@ -116,8 +132,11 @@ function linksCode(args: ReadonlyArray<string>): boolean {
   return !["check", "lint"].includes(verb) && !usesVm;
 }
 
-/** Everything but `check`, `lint` and tests in the VM gets a place of its own. */
-export async function runBlood(args: ReadonlyArray<string>): Promise<Ended> {
+/**
+ * Everything but `check`, `lint` and tests in the VM gets a place of its own. With `work`, the
+ * program runs in the sources of that place, which `prepare` fills and `finish` reads.
+ */
+export async function runBlood(args: ReadonlyArray<string>, work?: Work): Promise<Ended> {
   const { root } = thisCheckout();
   const [ours] = args.join("\n").split("\n--\n");
 
@@ -125,8 +144,11 @@ export async function runBlood(args: ReadonlyArray<string>): Promise<Ended> {
     throw new CouldNotRun("this command chooses the store of Blood itself. Leave out --db");
   }
 
+  const shell = Object.entries(process.env).filter(([name]) => !name.startsWith("BLOOD_"));
+
   return runProgram(findProgram(root, tools.blood, "blood"), args, {
-    env: { ...process.env, BLOOD_DB: undefined, ...toolEnvironment(root) },
+    env: { ...Object.fromEntries(shell), ...toolEnvironment(root) },
     needsPlace: linksCode(args),
+    ...(work && { work }),
   });
 }

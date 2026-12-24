@@ -6,7 +6,6 @@ import {
   mkdtemp,
   readFile,
   rm,
-  stat,
   symlink,
   utimes,
   writeFile,
@@ -241,15 +240,10 @@ test("a build is the same when only its stamp differs", async () => {
 
   const first = await printWith("core.wasm", "one");
 
-  const others = [
-    await printWith("core.wasm.stamp", "one"),
-    await printWith("stamp", "one"),
-    await printWith("core.wasm", "two"),
-  ];
+  const others = [await printWith("core.stamp", "one"), await printWith("core.wasm", "two")];
 
   await rm(folder, { recursive: true, force: true });
   expect(others.map((print) => (print === first ? "the same" : "another"))).toEqual([
-    "the same",
     "the same",
     "another",
   ]);
@@ -426,11 +420,12 @@ test("a changed pack of Blood's own library is noticed, also with its old time",
       await mkdir(dirname(file), { recursive: true });
       await writeFile(file, "one");
 
-      const { atime, mtime } = await stat(file);
+      await utimes(file, 1, 1);
+
       const before = await stampOf([join(folder, name)]);
 
       await writeFile(file, "two");
-      await utimes(file, atime, mtime);
+      await utimes(file, 1, 1);
 
       const after = await stampOf([join(folder, name)]);
 

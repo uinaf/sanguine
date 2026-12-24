@@ -6,12 +6,12 @@ export default defineConfig({
   run: {
     tasks: {
       build: {
-        command: "node parser/build.ts",
+        command: "node ../build.ts parser",
         cache: {
           input: [
             "parser/**",
-            "src/{load,parser,tree}.ts",
-            { pattern: "tools/{checkout,exit,pinned,toolchain}.ts", base: "workspace" },
+            "src/{parser,tree}.ts",
+            { pattern: "tools/{blood,build,built,checkout,exit,toolchain}.ts", base: "workspace" },
           ],
           output: ["dist/**"],
         },

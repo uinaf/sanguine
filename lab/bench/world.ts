@@ -53,7 +53,7 @@ export type Watched = {
 };
 
 const tabCores = watchCores();
-const module = await WebAssembly.compile(await readBuilt("blood/dist/core.wasm"));
+const module = await WebAssembly.compile(await readBuilt("core"));
 
 async function readCanvas(entries: Array<Uint8Array>): Promise<Array<CanvasObject>> {
   const core = await openCore(module);

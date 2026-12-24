@@ -15,7 +15,7 @@ const Exports = object({
   sanguine_output: callable(),
 });
 
-const module = new WebAssembly.Module(await readBuilt("blood/dist/core.wasm"));
+const module = new WebAssembly.Module(await readBuilt("core"));
 
 /** The core that ships. It follows `blood/wasm/README.md`, because the host package opens a core later. */
 export const openCore = (): Core => {

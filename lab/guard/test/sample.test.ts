@@ -11,7 +11,7 @@ const mark = join(import.meta.dirname, "../../../.cache/guard-mark");
 let runs = 0;
 
 test("the sample adds two numbers in Blood", async () => {
-  const file = await readBuilt("lab/guard/sample/dist/sample.wasm");
+  const file = await readBuilt("sample");
   const { instance } = await WebAssembly.instantiate(file, {});
   const add = parse(callable(), instance.exports["sample_add"]);
 

@@ -38,8 +38,14 @@ type Fields = Readonly<Record<string, Plain>>;
 
 const chosen = process.env["SANGUINE_CORE"];
 
+if (chosen !== undefined) {
+  process.stderr.write(
+    `SANGUINE_CORE: these tests run on ${chosen}, not on the core of the code\n`,
+  );
+}
+
 const module = await WebAssembly.compile(
-  await (chosen === undefined ? readBuilt("blood/dist/core.wasm") : readFile(chosen)),
+  await (chosen === undefined ? readBuilt("core") : readFile(chosen)),
 );
 
 /**

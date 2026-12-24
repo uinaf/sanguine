@@ -4,9 +4,7 @@ export default defineConfig({
   run: {
     tasks: {
       build: {
-        command:
-          "node ../../../tools/build.ts sample.add --emit cdylib --target wasm32-unknown-unknown -o dist/sample.wasm",
-        cwd: "sample",
+        command: "node ../../tools/build.ts sample",
         cache: {
           input: [
             "sample/**/*.blood",

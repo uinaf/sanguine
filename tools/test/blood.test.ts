@@ -170,7 +170,7 @@ test.each([
     const place = dirname(String(text).trim());
 
     expect((await readdir(place, { recursive: true })).toSorted()).toEqual([
-      ...["objects", "scratch", "scratch/left", "store"],
+      ...["objects", "scratch", "scratch/left", "sources", "store"],
     ]);
     child.kill(signal);
     expect(await ended).toEqual([null, signal]);
