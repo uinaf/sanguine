@@ -147,9 +147,7 @@ export async function moveBreaks(
   const folder = join(root, "lab/guard/breaks");
 
   const files =
-    given.length > 0
-      ? given
-      : (await readdir(folder)).toSorted().map((name) => join(folder, name));
+    given.length > 0 ? given : (await readdir(folder)).toSorted().map((name) => join(folder, name));
 
   const seen = await fitAll(root, files);
   const moved = seen.flatMap(({ tag, file }) => (tag === "moved" ? [relative(root, file)] : []));
