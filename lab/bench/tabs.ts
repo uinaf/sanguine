@@ -7,9 +7,9 @@ import { openCore } from "@sanguine.build/core";
 import { instance, parse } from "valibot";
 import { WebSocket } from "ws";
 
+import { patience } from "../../packages/client/src/budget.ts";
 import { type FakeClock, newFakeClock, sleepOn } from "./clock.ts";
 
-const longestPauseMs = 2000;
 const limitMs = 60_000;
 const mark = "bench";
 
@@ -204,7 +204,7 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
       }
     },
     comeBack: async () => {
-      await pass(longestPauseMs);
+      await pass(patience.longestPauseMs);
       await until(
         () => all.every(({ client }) => client.picture().connection === "live"),
         "every tab going live again",
