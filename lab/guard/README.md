@@ -7,6 +7,7 @@ The guard protects against honest mistakes, not against someone who wants to che
 ```sh
 pnpm guard                                   # all controls and breaks
 pnpm guard lab/guard/breaks/NAME.patch       # one or more breaks
+pnpm guard --move                            # fits breaks to their lines again, and runs nothing
 pnpm guard --list                            # every promise, its breaks, and what is not built
 ```
 
@@ -44,7 +45,15 @@ Got: 1,
 - Two breaks cannot have the same check and the same values, because nobody could tell them apart.
 - `true` against `false` and a value that the test runner shortened are refused, because they do not show what went wrong.
 - A crash, a thrown error and a timeout never count. If a mistake shows only as one of them, let the test turn it into a value and compare that.
-- A patch must fit its lines exactly. When your change moves them, make the patch again in the same pull request.
+- A patch must fit its lines exactly. When your change moves them, fit it again in the same pull request, as below.
+
+## When lines moved
+
+`pnpm guard --move` looks at each break, or only at the files that you name, and changes only the line numbers of those that no longer fit. Then run the ones that it names: a moved break proves nothing before that.
+
+It moves a break only when the lines that it removes, with all lines around them in the patch, stand exactly once in the file. They must also stand exactly once in the last commit where the break fitted. Otherwise a similar place could be the wrong one. It looks for that commit in `HEAD` and in a merge that is not finished. In a clone without the whole history it stops with 2.
+
+It reads only a plain change of one file, and does not look at the controls. It leaves every other break as it is, names it with the reason, and ends with 1. Then a person decides: make the patch again when the mistake still makes sense, or remove it as described below. A break whose code went to another file is one of these.
 
 ## Take protection away
 
