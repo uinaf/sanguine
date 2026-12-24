@@ -7,14 +7,12 @@ Got: refused with x at 64
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -241,6 +241,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -232,7 +232,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
-       objects = readShown(shown.core);
-     } catch (error) {
-+      for (const [number, how] of keptEnds) {
-+        ends.set(number, how);
-+      }
-+
-       showStates();
+   function showStates(): void {
+     const open = new Set(recorded.edits.map(({ edit }) => keyOf(edit)));
+-    const waiting = visible.edits.filter(({ edit }) => !open.has(keyOf(edit)));
++    const waiting = visible.edits.filter(({ edit }) => open.size < 0 && !open.has(keyOf(edit)));
+     const held = new Set(waiting.map(({ edit }) => keyOf(edit)));
  
-       if (next === undefined) {
+     visible = {

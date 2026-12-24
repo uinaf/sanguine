@@ -7,12 +7,12 @@ Got: "position": 2, "state": "saved",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -394,7 +394,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-         const { editNumber, digest: saved } = entry.value;
+@@ -431,7 +431,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+         const { editNumber, digest: stored } = entry.value;
          const mine = edits.find(({ edit }) => edit.number === editNumber);
  
--        if (mine !== undefined && isSame(mine.edit.digest, saved)) {
-+        if (mine !== undefined && (isSame(mine.edit.digest, saved) || saved.length > 0)) {
+-        if (mine !== undefined && isSame(mine.edit.digest, stored)) {
++        if (mine !== undefined && (isSame(mine.edit.digest, stored) || stored.length > 0)) {
            const position = after + index + 1;
  
-           end(editNumber, { state: "saved", position });
+           end(mine, { state: "saved", position });

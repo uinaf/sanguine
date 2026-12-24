@@ -24,7 +24,7 @@ import { slotsOf } from "../src/layout.ts";
 import { type FieldType, type Message, readSchema } from "../src/model.ts";
 import { camel } from "../src/names.ts";
 import { below, seeded } from "./random.ts";
-import { roots } from "./roots.ts";
+import { rootOf, roots } from "./roots.ts";
 import {
   asItems,
   asPlain,
@@ -215,9 +215,14 @@ const expected = (message: Message, value: Plain, onlyKinds: boolean): boolean =
 };
 
 for (const [name, { recode, encode }] of roots) {
-  test(`${name}: unknown parts are found wherever they are`, () => {
+  const message = messageOf(schema, name);
+
+  const what = message.dropsUnknown
+    ? "unknown kinds are found wherever they are"
+    : "unknown parts are found wherever they are";
+
+  test(`${name}: ${what}`, () => {
     const random = seeded(26);
-    const message = messageOf(schema, name);
     const seen = new Set<string>();
 
     for (let round = 0; round < 2000; round += 1) {
@@ -234,16 +239,38 @@ for (const [name, { recode, encode }] of roots) {
       assert.ok(written.ok);
       const back = recode(written.bytes);
       assert.ok(back.ok);
+      const kinds = expected(message, value, true);
+      const wanted = message.dropsUnknown ? [kinds] : [kinds, expected(message, value, false)];
 
-      const wanted = [
-        !message.dropsUnknown && expected(message, value, false),
-        expected(message, value, true),
-      ];
+      const found = message.dropsUnknown
+        ? [back.hasUnknownKind]
+        : [back.hasUnknownKind, back.hasUnknown];
 
-      assert.deepEqual([back.hasUnknown, back.hasUnknownKind], wanted, `round ${round}`);
+      assert.deepEqual(found, wanted, `round ${round}`);
       seen.add(wanted.join());
     }
 
     assert.ok(seen.size > 1);
   });
 }
+
+test("Entry: unknown fields are dropped at every depth, and nothing else is", () => {
+  const { recode, encode } = rootOf("Entry");
+  const random = seeded(27);
+  const message = messageOf(schema, "Entry");
+
+  for (let round = 0; round < 500; round += 1) {
+    const { value } = makeMessage(schema, message, random);
+    const clean = encode(value);
+    assert.ok(clean.ok);
+
+    for (const place of places(schema, message, value)) {
+      place["unknown"] = newField;
+      const written = encode(value);
+      assert.ok(written.ok);
+      assert.ok(written.bytes.length > clean.bytes.length);
+      assert.deepEqual(recode(written.bytes), recode(clean.bytes), `round ${round}`);
+      place["unknown"] = undefined;
+    }
+  }
+});

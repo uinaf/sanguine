@@ -81,7 +81,13 @@ server.on("upgrade", (request, socket, head) => {
     });
 
     connection.binaryType = "arraybuffer";
-    connection.on("message", (message) => {
+    connection.on("message", (message, isBinary) => {
+      if (!isBinary) {
+        connection.close();
+
+        return;
+      }
+
       seat.receive(new Uint8Array(parse(instance(ArrayBuffer), message)));
     });
     connection.on("close", seat.leave);

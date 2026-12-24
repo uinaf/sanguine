@@ -2,8 +2,8 @@ Break: A batch gets another id when it is sent again
 Promise: no-edit-twice
 Rule: J2
 Test: packages/room/test/room.test.ts > a lost answer is unknown: the same batch goes again and is saved once
-Expected: assertion 5, A1 saved
-Got: welcome ann as A at 0, reconnect
+Expected: assertion 5, id-1-1
+Got: id-1-2
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts

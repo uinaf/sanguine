@@ -76,6 +76,19 @@ test("the sample multiplies without expect", () => {
   assert.equal(multiplyAgain(2, 3), 6);
 });
 
+test("the sample multiplies with expect and assert", () => {
+  expect(multiply(2, 3)).toBe(6);
+  assert.equal(multiply(3, 2), 6);
+  assert.equal(multiplyAgain(2, 3), 6);
+});
+
+test("the sample multiplies twice at once", async () => {
+  await Promise.all([
+    expect(Promise.resolve(multiply(2, 3))).resolves.toBe(6),
+    expect(Promise.resolve(multiplyAgain(2, 3))).resolves.toBe(6),
+  ]);
+});
+
 describe("after a hook", () => {
   beforeEach(() => {
     expect(multiply(2, 3)).toBe(6);
