@@ -194,6 +194,13 @@ export const notReachable: ReadonlyMap<Case, string> = new Map([
 
 const harmless: ReadonlySet<string> = new Set(["none", "unknown_field", "unknown_inner_field"]);
 
+export interface Totals {
+  readonly counts: ReadonlyMap<Case, number>;
+  readonly inputs: number;
+  readonly edits: number;
+  readonly changes: number;
+}
+
 export class Coverage implements Watcher {
   readonly counts = new Map<Case, number>(cases.map((name) => [name, 0]));
   inputs = 0;
@@ -207,6 +214,23 @@ export class Coverage implements Watcher {
     this.#loadedDeleted.clear();
     this.#isPreviewed = false;
     this.#lastHead = 0;
+  }
+
+  totals(): Totals {
+    const { counts, inputs, edits, changes } = this;
+
+    return { counts, inputs, edits, changes };
+  }
+
+  /** Adds what another thread has seen in its own sequences. */
+  add({ counts, inputs, edits, changes }: Totals): void {
+    for (const [name, count] of counts) {
+      this.counts.set(name, (this.counts.get(name) ?? 0) + count);
+    }
+
+    this.inputs += inputs;
+    this.edits += edits;
+    this.changes += changes;
   }
 
   missing(): ReadonlyArray<Case> {

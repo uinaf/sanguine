@@ -18,7 +18,12 @@ export interface Difference {
   readonly core: Part;
 }
 
-export const findDifference = (model: Part, core: Part, path = ""): Difference | null => {
+/** Most answers are equal, and then nobody needs a place. */
+export const findDifference = (model: Part, core: Part): Difference | null =>
+  same(model, core) ? null : locate(model, core);
+
+/** Gives the first place that differs. It decides alone, so `same` must never be less strict. */
+export const locate = (model: Part, core: Part, path = ""): Difference | null => {
   if (Object.is(model, core)) {
     return null;
   }
@@ -37,7 +42,7 @@ export const findDifference = (model: Part, core: Part, path = ""): Difference |
     }
 
     for (const [at, part] of model.entries()) {
-      const found = findDifference(part, core[at], `${path}[${at}]`);
+      const found = locate(part, core[at], `${path}[${at}]`);
 
       if (found) {
         return found;
@@ -53,7 +58,7 @@ export const findDifference = (model: Part, core: Part, path = ""): Difference |
 
     for (const key of new Set([...inModel.keys(), ...inCore.keys()])) {
       const inner = path === "" ? key : `${path}.${key}`;
-      const found = findDifference(inModel.get(key), inCore.get(key), inner);
+      const found = locate(inModel.get(key), inCore.get(key), inner);
 
       if (found) {
         return found;
@@ -66,7 +71,43 @@ export const findDifference = (model: Part, core: Part, path = ""): Difference |
   return { path, model, core };
 };
 
-export const same = (a: Part, b: Part): boolean => findDifference(a, b) === null;
+/** A field that is absent is the same as one that is undefined. */
+export const same = (a: Part, b: Part): boolean => {
+  if (Object.is(a, b)) {
+    return true;
+  }
+
+  if (isBytes(a) && isBytes(b)) {
+    return Buffer.compare(a, b) === 0;
+  }
+
+  if (isList(a) && isList(b)) {
+    return a.length === b.length && isSameList(a, b);
+  }
+
+  return isRecord(a) && isRecord(b) && isSameRecord(a, b);
+};
+
+const isSameList = (a: ReadonlyArray<Part>, b: ReadonlyArray<Part>): boolean => {
+  for (const [at, part] of a.entries()) {
+    if (!same(part, b[at])) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+const isSameRecord = (a: object, b: object): boolean => {
+  const names = Object.keys(a);
+  const others = Object.keys(b);
+
+  if (names.length !== others.length || names.some((name, at) => name !== others[at])) {
+    return locate(a, b) === null;
+  }
+
+  return isSameList(Object.values(a), Object.values(b));
+};
 
 export const partsOf = (record: object): ReadonlyMap<string, Part> =>
   new Map(Object.entries<Part>({ ...record }));
