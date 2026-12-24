@@ -54,6 +54,16 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a page that loads again leaves a server that goes silent",
+    rule: "E8",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "silence", at: 2000, tab: 1 },
+      { do: "page core", at: 2010, tab: 1 },
+      edit(2020, "Ann", 2, "move", 1),
+    ]),
+  },
+  {
     name: "a page says at once that it did not take an edit before its canvas has loaded",
     rule: "E5",
     story: calm(1, 1, [
