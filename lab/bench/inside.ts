@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mock } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
-import { function_ as callable, number, object, parse } from "valibot";
+import { number, object, parse } from "valibot";
 
 import { watchCores } from "./allocations.ts";
 import { type Inside, Order } from "./orders.ts";
@@ -19,24 +19,34 @@ function rowsIn(database: DatabaseSync): number {
 
 let rowsOfClosed = 0;
 
-for (const name of ["exec", "prepare", "close"] as const) {
-  const real = parse(callable(), Reflect.get(DatabaseSync.prototype, name));
+const { prototype } = DatabaseSync;
+const real = Object.getOwnPropertyDescriptors(prototype);
 
-  Object.defineProperty(DatabaseSync.prototype, name, {
-    value: function watched(this: DatabaseSync, ...given: Array<unknown>): unknown {
-      if (name === "close") {
-        rowsOfClosed += rowsIn(this);
-        open.delete(this);
-      } else {
-        open.add(this);
-      }
+prototype.exec = function watched(sql) {
+  open.add(this);
+  real.exec.value?.call(this, sql);
+};
 
-      return Reflect.apply(real, this, given);
-    },
-  });
-}
+prototype.prepare = function watched(...given) {
+  open.add(this);
+
+  const statement = real.prepare.value?.apply(this, given);
+
+  if (statement === undefined) {
+    throw new Error("node:sqlite has no prepare");
+  }
+
+  return statement;
+};
+
+prototype.close = function watched() {
+  rowsOfClosed += rowsIn(this);
+  open.delete(this);
+  real.close.value?.call(this);
+};
 
 mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.UTC(2026, 0, 1) });
+
 syncBuiltinESMExports();
 
 const look = (): Inside => ({
@@ -55,7 +65,9 @@ process.on("message", (message) => {
 
   void work();
 });
+
 process.channel?.unref();
+
 process.once("exit", () => {
   writeFileSync(process.env["BENCH_LAST"] ?? "", JSON.stringify(look()));
 });

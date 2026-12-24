@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { parse } from "valibot";
@@ -12,6 +12,7 @@ import { workloads } from "./workloads.ts";
 const file = join(import.meta.dirname, "budget.json");
 const shortestReason = 15;
 const promise = "work-is-counted";
+const promiseBroken = 20;
 
 const usage = `use one of these:
   node lab/bench/main.ts                    compare every workload with the budget
@@ -27,35 +28,33 @@ function show(changes: ReadonlyArray<Change>): void {
   }
 }
 
-/** The guard reads this file. The numbers on the screen are for people. */
-async function report(difference: Difference | undefined): Promise<void> {
+async function report(difference?: Difference): Promise<number> {
   const target = process.env["GUARD_REPORT"];
+  const result = { passed: difference === undefined, promise, ...difference };
 
   if (target !== undefined) {
-    await writeFile(
-      target,
-      JSON.stringify(
-        difference === undefined
-          ? { passed: true, promise }
-          : { passed: false, promise, ...difference },
-      ),
-    );
+    await appendFile(target, `${JSON.stringify(result)}\n`);
   }
+
+  return result.passed ? exit.ok : promiseBroken;
 }
 
 const readBudget = async (): Promise<Budget> =>
   parse(Budget, JSON.parse(await readFile(file, "utf8")));
 
-async function sayWrong({ where, difference }: Extract<Counted, { tag: "wrong" }>): Promise<number> {
+async function sayWrong({
+  where,
+  difference,
+}: Extract<Counted, { tag: "wrong" }>): Promise<number> {
   console.log(`${where}: the canvas is wrong, so there are no numbers`);
   console.log(`expected ${difference.expected}\ngot      ${difference.got}`);
-  await report({ expected: difference.expected, got: difference.got });
 
-  return exit.failed;
+  return report(difference);
 }
 
 async function check(names: ReadonlyArray<string>): Promise<number> {
-  const wanted = names.length === 0 ? workloads : workloads.filter(({ name }) => names.includes(name));
+  const wanted =
+    names.length === 0 ? workloads : workloads.filter(({ name }) => names.includes(name));
 
   if (wanted.length === 0 || names.some((name) => !wanted.some((each) => each.name === name))) {
     throw new CouldNotRun(usage);
@@ -79,21 +78,19 @@ async function check(names: ReadonlyArray<string>): Promise<number> {
 
   if (first === undefined) {
     console.log(`Every count is as in the budget: ${wanted.map(({ name }) => name).join(", ")}`);
-    await report(undefined);
 
-    return exit.ok;
+    return report();
   }
 
   show(changes);
   console.log(
     'A count changed. If that is right, run: node lab/bench/main.ts accept "why the change is right"',
   );
-  await report({
+
+  return report({
     expected: `${first.step}: ${first.count} ${say(first.old)}`,
     got: `${first.step}: ${first.count} ${say(first.new)}`,
   });
-
-  return exit.failed;
 }
 
 async function requireRight(): Promise<Measured> {

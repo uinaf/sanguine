@@ -10,7 +10,12 @@ export const Budget = record(
 
 export type Budget = InferOutput<typeof Budget>;
 
-export type Change = { step: string; count: string; old: number | undefined; new: number | undefined };
+export type Change = {
+  step: string;
+  count: string;
+  old: number | undefined;
+  new: number | undefined;
+};
 
 type Step = { workload: string; name: string; counts: Counts };
 

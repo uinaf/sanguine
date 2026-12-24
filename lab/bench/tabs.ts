@@ -202,7 +202,6 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
   return {
     ...{ all, open, until, pass },
     traffic: () => ({ ...traffic }),
-    // The server answers a ping after everything that it sent before.
     settle: async () => {
       for (const _round of [1, 2]) {
         await Promise.all(all.map((tab) => tab.settle()));

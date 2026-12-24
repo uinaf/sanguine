@@ -103,7 +103,6 @@ function findFunction(exports: Uint8Array, name: string): number | undefined {
   return undefined;
 }
 
-/** `blood_alloc` only passes its two arguments on. The function that it calls makes every block. */
 function findCalled(body: Uint8Array): number {
   const reader = new Reader(body);
   const before = [reader.number(), ...reader.piece(5)];

@@ -1,0 +1,18 @@
+Break: The core leaves the first object out of a view
+Promise: work-is-counted
+Rule: E9
+Script: lab/bench/main.ts check edit
+Expected: card card-00000: color "#f4a261", height 10240, title "card undo card 日本 🎨 card", width 15360, x 315560, y 931287
+Got: no card-00000
+
+--- a/blood/core/view.blood
++++ b/blood/core/view.blood
+@@ -126,7 +126,7 @@ pub fn Reading.next(mut r: Reading, base: core.state.State, top: core.state.Stat
+         let object = object_of(base, top, r.objects[r.next_object])
+         if object.size > left { break }
+         left -= object.size
+-        objects.push(object.to_schema())
++        if r.next_object > 0 { objects.push(object.to_schema()) }
+         r.next_object += 1
+     }
+     let deleted_ids: Vec<str> = []

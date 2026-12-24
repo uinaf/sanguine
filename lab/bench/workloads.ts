@@ -95,7 +95,7 @@ async function openRoom(world: World, objects: number): Promise<Room> {
   return { random, ann, bob: await world.openTab() };
 }
 
-const define = <State>(workload: Workload<State>): Workload<State> => workload;
+export const define = <State>(workload: Workload<State>): Workload<State> => workload;
 
 const open = define({
   name: "open",
@@ -167,9 +167,7 @@ const edit = define({
 const idle = define({
   name: "idle",
   prepare: (world) => openRoom(world, 100),
-  steps: [
-    { name: "nobody does anything for an hour", run: (world) => world.pass(60 * 60 * 1000) },
-  ],
+  steps: [{ name: "nobody does anything for an hour", run: (world) => world.pass(60 * 60 * 1000) }],
 });
 
 const restart = define({
@@ -236,7 +234,7 @@ export type AnyWorkload = {
   open: (world: World) => Promise<Array<{ name: string; run: () => Promise<void> }>>;
 };
 
-const pack = <State>({ name, prepare, steps }: Workload<State>): AnyWorkload => ({
+export const pack = <State>({ name, prepare, steps }: Workload<State>): AnyWorkload => ({
   name,
   open: async (world) => {
     const state = await prepare(world);
