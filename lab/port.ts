@@ -2,15 +2,16 @@ import { randomInt } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:net";
 
-const firstPort = 10_240;
-const count = 11_264;
+const firstPort = 2048;
+const count = 4096;
 const mostTries = 100;
 
 const pickPort = (): number => firstPort + randomInt(count);
 
 /**
  * Finds a port for a server that stops and starts again. A second port stays open until this process
- * ends and stands for the first one, so no other lab takes it while the server is down.
+ * ends and stands for the first one, so no other lab takes it while the server is down. Both are
+ * below the ports of `tools/checkout.ts` and those that the system gives out.
  */
 export async function reservePort(pick = pickPort): Promise<number> {
   let problem: unknown;
