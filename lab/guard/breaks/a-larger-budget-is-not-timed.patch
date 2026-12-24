@@ -13,7 +13,7 @@ diff --git a/tools/timed-policy.ts b/tools/timed-policy.ts
      old === undefined ||
      now === undefined ||
 -    [...old].some(([name, count]) => (now.get(name) ?? 0) > count)
-+    [...old].some(([name, count]) => (now.get(name) ?? 0) < count)
++    [...old].some(([name, count]) => (now.get(name) ?? 0) > 1000 * count)
    );
  }
  

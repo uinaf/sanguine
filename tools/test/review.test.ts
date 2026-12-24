@@ -570,13 +570,13 @@ test("a report counts until a file changes that can cost time", async () => {
   });
 });
 
-test("a number of the budget costs time only when it gets larger", async () => {
-  const budget = (syncs: number) => ({
-    "lab/bench/budget.json": JSON.stringify({
-      workloads: { edit: { "move a card": { why: "new", counts: { syncs } } } },
-    }),
-  });
+const budget = (syncs: number) => ({
+  "lab/bench/budget.json": JSON.stringify({
+    workloads: { edit: { "move a card": { why: "new", counts: { syncs } } } },
+  }),
+});
 
+test("a number of the budget costs time only when it gets larger", async () => {
   await changeMain(budget(3));
   git("merge", "main");
 

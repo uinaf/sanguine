@@ -41,6 +41,9 @@ test.each([
 const toolchain = (blood: string, wasi: string, zizmor: string): string =>
   `const bloodVersion = "${blood}";\nconst wasiVersion = "${wasi}";\nconst zizmorVersion = "${zizmor}";\n`;
 
+const lock = (ws: string, types: string): string =>
+  `packages:\n\n  '@types/ws@${types}':\n    a: b\n\n  ws@${ws}:\n    a: b\n`;
+
 test("only another version of Blood, of its WASI toolchain or of ws can cost time", async () => {
   const tools = "tools/toolchain.ts";
   const old = toolchain("0.0.1", "35", "1.0.0");
@@ -49,17 +52,14 @@ test("only another version of Blood, of its WASI toolchain or of ws can cost tim
   expect(await costs(tools, old, toolchain("0.0.1", "36", "1.0.0"))).toBe(true);
   expect(await costs(tools, old, `// new\n${toolchain("0.0.1", "35", "2.0.0")}`)).toBe(false);
 
-  const lock = (ws: string, types: string): string =>
-    `packages:\n\n  '@types/ws@${types}':\n    a: b\n\n  ws@${ws}:\n    a: b\n`;
-
   expect(await costs("pnpm-lock.yaml", lock("8.0.0", "1.0.0"), lock("8.0.1", "1.0.0"))).toBe(true);
   expect(await costs("pnpm-lock.yaml", lock("8.0.0", "1.0.0"), lock("8.0.0", "1.0.1"))).toBe(false);
 });
 
-test("only a number of the budget that gets larger can cost time", async () => {
-  const budget = (counts: object, why = "old"): string =>
-    JSON.stringify({ workloads: { edit: { "move a card": { why, counts } } } });
+const budget = (counts: object, why = "old"): string =>
+  JSON.stringify({ workloads: { edit: { "move a card": { why, counts } } } });
 
+test("only a number of the budget that gets larger can cost time", async () => {
   const grows = (after: string): Promise<boolean> =>
     costs("lab/bench/budget.json", budget({ syncs: 3, rows: 2 }), after);
 
