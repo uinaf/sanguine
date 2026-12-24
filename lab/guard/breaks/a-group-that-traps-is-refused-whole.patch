@@ -2,8 +2,8 @@ Break: Every edit of a group that trapped is refused
 Promise: every-edit-ends
 Rule: R3
 Test: packages/room/test/room.test.ts > edits that trapped together are decided one at a time
-Expected: (to fill)
-Got: (to fill in)
+Expected: assertion 1, a-group-that-traps-is-refused-whole
+Got: not a-group-that-traps-is-refused-whole
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts

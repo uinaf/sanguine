@@ -2,8 +2,8 @@ Break: After an edit stopped the core, its number takes another edit
 Promise: every-edit-ends
 Rule: R3
 Test: packages/room/test/room.test.ts > an edit that traps the core is refused alone, and the room stops at most twice for it
-Expected: (to fill)
-Got: (to fill in)
+Expected: assertion 1, a-number-that-trapped-takes-another-edit
+Got: not a-number-that-trapped-takes-another-edit
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts

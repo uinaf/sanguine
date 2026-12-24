@@ -2,8 +2,8 @@ Break: The device forgets the content of an edit whose end nobody knows
 Promise: every-edit-ends
 Rule: E5
 Test: packages/client/test/client.test.ts > a number that another edit took is never saved, and the person keeps the content
-Expected: (to fill)
-Got: (to fill in)
+Expected: assertion 1, an-unresolved-edit-is-erased
+Got: not an-unresolved-edit-is-erased
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts

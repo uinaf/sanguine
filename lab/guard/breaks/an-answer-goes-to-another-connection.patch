@@ -2,8 +2,8 @@ Break: A connection hears the answer to an edit of an older connection with its 
 Promise: every-edit-ends
 Rule: E3
 Test: packages/room/test/room.test.ts > saved goes only to the connection that sent the edit, never to another digest
-Expected: (to fill)
-Got: (to fill in)
+Expected: assertion 1, an-answer-goes-to-another-connection
+Got: not an-answer-goes-to-another-connection
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

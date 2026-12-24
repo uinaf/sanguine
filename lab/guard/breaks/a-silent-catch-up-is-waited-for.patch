@@ -2,8 +2,8 @@ Break: The client waits for ever for the entries that the server said it has
 Promise: same-canvas
 Rule: E6
 Test: packages/client/test/client.test.ts > a server that stops before the newest entry is left, but not while entries arrive
-Expected: (to fill)
-Got: (to fill in)
+Expected: assertion 1, a-silent-catch-up-is-waited-for
+Got: not a-silent-catch-up-is-waited-for
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts

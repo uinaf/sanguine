@@ -2,8 +2,8 @@ Break: The tab says that it is live before its picture has the entries
 Promise: same-canvas
 Rule: E6
 Test: packages/client/test/client.test.ts > a tab is live only when its picture has the newest entry
-Expected: (to fill)
-Got: (to fill in)
+Expected: assertion 1, a-tab-is-live-before-its-picture
+Got: not a-tab-is-live-before-its-picture
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
