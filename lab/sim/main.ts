@@ -37,7 +37,8 @@ Exit codes:
   3  the product or the simulator crashed
   4  a story timed out
   5  a loop called the journal or a socket in a way that the rules do not allow
-  6  the stories are good, but a case never occurred or a list is out of date
+  6  no verdict: a case never occurred, --lenient went on after something that ends a story, or
+     --known found failures that its list does not have or more than it allows
  20  the judge says that a promise is broken`;
 
 const options = {

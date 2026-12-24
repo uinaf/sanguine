@@ -12,7 +12,7 @@ node lab/sim/main.ts --help                # every option and exit code
 
 On 4 cores it plays about 2,000 stories a minute, and about 1,000 with `--real`.
 
-It needs the built core. `pnpm verify` builds it and runs the short run.
+It needs the built core. `pnpm verify` builds it and runs the short run. [A workflow](../../.github/workflows/daily.yml) plays 24,000 new stories each day, and keeps the output with the token when one fails.
 
 ## When it finds something
 
@@ -22,7 +22,7 @@ A broken promise does not end a story. The run reports every failure, so a known
 
 Only exit code 20 says that a promise is broken. A crash, a timeout and a run that could not start have their own codes.
 
-`--lenient` goes on after a forbidden call or a reported problem, to show what breaks later. Its last line says how many it only noted.
+`--lenient` goes on after a forbidden call or a reported problem, to show what breaks later. It is for a diagnosis: it says how many it only noted, and never that a promise was kept. When it noted something, it ends with 6.
 
 Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 
@@ -86,13 +86,13 @@ These promises have another check:
 
 `--known` plays the stories that still fail. Each names the issue that it waits for in [`src/fixed.ts`](src/fixed.ts). It complains when one fails in another way, and also when one passes. Then move it to the fixed stories, and let the generated ones do the same thing: `isBuilt` in [`src/generate.ts`](src/generate.ts) holds back what is known to fail.
 
-It also plays 500 generated stories with two servers. They wait for [#38](https://github.com/uinaf/sanguine/issues/38) and [#120](https://github.com/uinaf/sanguine/issues/120), and 16 of them fail today. It complains about a kind of failure that `knownKinds` does not have, and when more than 30 stories fail.
+It also plays 500 generated stories with two servers. They wait for [#38](https://github.com/uinaf/sanguine/issues/38) and [#120](https://github.com/uinaf/sanguine/issues/120), and 15 of them fail today. It complains about a kind of failure that `knownKinds` does not have, and when more than 30 stories fail.
 
 So a new mistake can hide there when it needs two servers, looks like a known kind and breaks only a few stories: a page that is never live, an edit that never ends or is refused wrongly, or a canvas that differs. With one server nothing is excused. #38 closes only when `knownKinds` is empty.
 
 ## Deliberate breaks
 
-`--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. `--part 0/4` does the first quarter. It leaves out the breaks of `work-is-counted`, which [`lab/bench`](../bench) counts.
+`--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. The daily workflow does, in four jobs. `--part 0/4` does the first quarter. It names each break that it leaves out, and says why. A part with nothing to play is no result, and neither is a run that did not end.
 
 A break counts as caught only when the judge names the promise that the break names. [`src/blind.ts`](src/blind.ts) lists the others with one of three reasons: a check is missing here, no story makes the input that it needs, or nobody could notice it. `--breaks` compares every message, write, answer and picture with a run without the break. If something changed, only the first reason is allowed. If nothing changed, it is not.
 
