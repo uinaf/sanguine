@@ -2,7 +2,7 @@ import { helpers } from "./helpers.ts";
 import type { Expression, Program, Statement, Test, Type } from "./program.ts";
 import type { Random } from "./random.ts";
 
-type Name = { name: string; type: Type; origin: "state" | "taken" | "counter" };
+type Name = { name: string; type: Type; origin: "state" | "taken" };
 
 type Names = Array<Name>;
 
@@ -22,6 +22,7 @@ const partsOf: Partial<Record<Type, Array<{ type: Type; of: (base: Expression) =
     rows: [{ type: "row", of: (base) => ({ kind: "item", base, index: num(0) }) }],
     points: [{ type: "point", of: (base) => ({ kind: "item", base, index: num(0) }) }],
     grid: [{ type: "list", of: (base) => ({ kind: "item", base, index: num(0) }) }],
+    part: [{ type: "num", of: (base) => ({ kind: "item", base, index: num(0) }) }],
   };
 
 const states: Array<{ name: string; type: Type }> = [
@@ -54,6 +55,7 @@ function placesOf(type: Type, names: Names): Array<Expression> {
 
 export function generate(random: Random): Program {
   const { below, chance, pick } = random;
+  const fails = chance(0.35);
   const used = new Map<string, string>();
 
   const helperNames = new Map(
@@ -107,13 +109,79 @@ export function generate(random: Random): Program {
         return { kind: "made", type, parts: [list(), list()] };
       case "maybe":
         return { kind: "made", type, parts: [list()] };
+      case "part":
+        return { kind: "slice", of: list(), from: num(0), to: num(1), owned: false };
     }
+  };
+
+  const index = (names: Names): Expression => {
+    const roll = below(10);
+
+    if (roll < 5) {
+      return num(0);
+    }
+
+    if (roll < 7) {
+      return num(1);
+    }
+
+    if (roll === 7 && turns.length > 0) {
+      return { kind: "rest", of: named(pick(turns)), by: 2 };
+    }
+
+    const of = roll === 8 ? (writeTo(names, 0) ?? num(1)) : numeric(names, 0);
+
+    return { kind: "rest", of, by: 2 };
+  };
+
+  const reindexed = (at: Expression, names: Names): Expression => {
+    if (at.kind === "field") {
+      return { ...at, base: reindexed(at.base, names) };
+    }
+
+    return at.kind === "item"
+      ? { ...at, base: reindexed(at.base, names), index: index(names) }
+      : at;
+  };
+
+  const slice = (names: Names, owned: boolean): Expression | undefined => {
+    const of = place("list", names);
+
+    return of === undefined
+      ? undefined
+      : {
+          kind: "slice",
+          of,
+          from: chance(0.7) ? num(0) : index(names),
+          to: num(1 + below(2)),
+          owned,
+        };
+  };
+
+  let nested = 0;
+
+  const turns: Array<string> = [];
+
+  const within = (make: () => Expression): Expression => {
+    nested += 1;
+
+    const made = make();
+
+    nested -= 1;
+
+    return made;
   };
 
   const place = (type: Type, names: Names): Expression | undefined => {
     const found = placesOf(type, names);
 
-    return found.length === 0 ? undefined : pick(found);
+    if (found.length === 0) {
+      return undefined;
+    }
+
+    const at = pick(found);
+
+    return nested > 0 || chance(0.6) ? at : within(() => reindexed(at, names));
   };
 
   const target = (type: Type, names: Names, depth: number): Expression | undefined => {
@@ -155,7 +223,9 @@ export function generate(random: Random): Program {
               ? target(type, names, depth)
               : type === "num"
                 ? next()
-                : value(type, names, depth - 1);
+                : type === "part"
+                  ? (slice(names, false) ?? fresh(type, names, 0))
+                  : value(type, names, depth - 1);
 
       if (given === undefined) {
         return undefined;
@@ -172,9 +242,9 @@ export function generate(random: Random): Program {
     };
   };
 
-  const writers = Object.keys(helpers).filter((key) =>
-    helpers[key]?.params.some(({ mode }) => mode === "mut"),
-  );
+  const allowed = Object.keys(helpers).filter((key) => fails || helpers[key]?.fails !== true);
+
+  const writers = allowed.filter((key) => helpers[key]?.params.some(({ mode }) => mode === "mut"));
 
   const writeTo = (names: Names, depth: number): Expression | undefined => {
     for (let tries = 0; tries < 12; tries += 1) {
@@ -218,7 +288,7 @@ export function generate(random: Random): Program {
   };
 
   const callTo = (type: Type, names: Names, depth: number): Expression => {
-    const known = Object.keys(helpers).filter((key) => helpers[key]?.result === type);
+    const known = allowed.filter((key) => helpers[key]?.result === type);
 
     return call(pick(known), names, depth) ?? fresh(type, names, depth);
   };
@@ -287,7 +357,12 @@ export function generate(random: Random): Program {
     }
 
     if (roll < 12) {
-      return type === "num" ? callTo(type, names, depth) : { kind: "clone", of: plain() };
+      return type === "num"
+        ? callTo(type, names, depth)
+        : ((type === "list" && chance(0.4) ? slice(names, true) : undefined) ?? {
+            kind: "clone",
+            of: plain(),
+          });
     }
 
     switch (roll) {
@@ -454,7 +529,7 @@ export function generate(random: Random): Program {
 
     if (roll < 7) {
       const given = value(type, names, depth);
-      const written = chance(0.4) ? type : undefined;
+      const written = given.kind === "made" || chance(0.4) ? type : undefined;
       const name = declare(names, type);
       const first: Statement = { kind: "let", name, type: written, value: given };
 
@@ -550,6 +625,51 @@ export function generate(random: Random): Program {
       ];
     }
 
+    if (roll === 14) {
+      const given = slice(names, false);
+
+      if (given !== undefined) {
+        const name = declare(names, "part");
+
+        const read =
+          place(
+            "num",
+            names.filter((item) => item.name === name),
+          ) ?? num(0);
+
+        const others = names.filter((item) => item.name !== name && item.origin === "state");
+        const sum = place("num", others);
+
+        return [
+          { kind: "let", name, type: undefined, value: given },
+          write(names, depth - 1),
+          ...(sum === undefined ? [] : [{ kind: "increase" as const, place: sum, value: read }]),
+        ];
+      }
+    }
+
+    if (roll === 15 || roll === 16) {
+      const counter = `turn${names.length}`;
+      const more = chance(0.4) ? test(names, 1) : undefined;
+
+      turns.push(counter);
+
+      const [inner] = scoped(names, depth);
+      const body = [...inner, write(names, depth - 1)];
+
+      turns.pop();
+
+      return [
+        {
+          kind: "while",
+          counter,
+          rounds: 1 + below(3),
+          test: more,
+          body,
+        },
+      ];
+    }
+
     if (roll === 13) {
       const given = value("row", names, depth);
       const name = declare(names, "list");
@@ -606,7 +726,13 @@ export function generate(random: Random): Program {
             ],
           },
         ]
-      : (partsOf[type] ?? []).flatMap((part) => seenIn(part.type, part.of(base)));
+      : (partsOf[type] ?? []).flatMap((part) => {
+          const first = part.of(base);
+
+          return [first, ...(first.kind === "item" ? [{ ...first, index: num(1) }] : [])].flatMap(
+            (item) => seenIn(part.type, item),
+          );
+        });
   };
 
   const observed = chosen
@@ -624,5 +750,5 @@ export function generate(random: Random): Program {
     num(1),
   );
 
-  return { helpers: helperNames, inside, start, body: actions, result };
+  return { helpers: helperNames, fails, inside, start, body: actions, result };
 }

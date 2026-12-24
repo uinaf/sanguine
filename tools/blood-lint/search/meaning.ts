@@ -1,5 +1,5 @@
-import { helpers } from "./helpers.ts";
-import type { Expression, Program, Statement, Test } from "./program.ts";
+import { helpers, stop } from "./helpers.ts";
+import { type Expression, failed, type Program, type Statement, type Test } from "./program.ts";
 import { type Cell, clone, isCopy, isSame, number, numberIn, type Value } from "./value.ts";
 
 type Names = Map<string, Cell>;
@@ -21,6 +21,10 @@ export function meaningOf(program: Program): number | undefined {
   } catch (error) {
     if (error === outOfRange) {
       return undefined;
+    }
+
+    if (error === stop) {
+      return failed;
     }
 
     throw error;
@@ -131,6 +135,22 @@ function step(statement: Statement, names: Names): void {
       }
 
       break;
+    case "while": {
+      const counter: Cell = { value: number(0) };
+
+      names.set(statement.counter, counter);
+
+      while (
+        numberIn(counter) < statement.rounds &&
+        (statement.test === undefined || holds(statement.test, names))
+      ) {
+        counter.value = number(numberIn(counter) + 1);
+        run(statement.body, new Map(names));
+      }
+
+      break;
+    }
+
     case "rounds": {
       const counter: Cell = { value: number(0) };
 
@@ -195,6 +215,22 @@ function find(value: Expression, names: Names): Cell {
       return {
         value: number(numberIn(find(value.left, names)) + numberIn(find(value.right, names))),
       };
+    case "rest":
+      return { value: number(numberIn(find(value.of, names)) % value.by) };
+    case "slice": {
+      const all = itemsOf(find(value.of, names));
+      const from = numberIn(find(value.from, names));
+      const to = numberIn(find(value.to, names));
+
+      if (from >= to || to > all.length) {
+        throw outOfRange;
+      }
+
+      const part: Cell = { value: { kind: "list", items: all.slice(from, to) } };
+
+      return value.owned ? { value: snapshot(part) } : part;
+    }
+
     case "length":
       return { value: number(itemsOf(find(value.of, names)).length) };
     case "clone":
@@ -205,14 +241,28 @@ function find(value: Expression, names: Names): Cell {
     case "closure":
       return find(value.result, new Map(names));
     case "block":
-    case "loop":
-    case "try": {
+    case "loop": {
       const inner = new Map(names);
 
       run(value.body, inner);
 
       return find(value.result, inner);
     }
+
+    case "try":
+      try {
+        const inner = new Map(names);
+
+        run(value.body, inner);
+
+        return find(value.result, inner);
+      } catch (error) {
+        if (error === stop) {
+          return find(value.other, names);
+        }
+
+        throw error;
+      }
 
     case "if":
     case "match":

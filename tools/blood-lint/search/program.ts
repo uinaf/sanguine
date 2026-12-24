@@ -1,4 +1,6 @@
-export type Type = "num" | "list" | "row" | "point" | "rows" | "points" | "grid" | "maybe";
+import { helpers } from "./helpers.ts";
+
+export type Type = "num" | "list" | "row" | "point" | "rows" | "points" | "grid" | "maybe" | "part";
 
 export type Mode = "view" | "mut" | "move";
 
@@ -11,6 +13,8 @@ export type Expression =
   | { kind: "item"; base: Expression; index: Expression }
   | { kind: "call"; helper: string; style: "plain" | "method"; args: Array<Argument> }
   | { kind: "add"; left: Expression; right: Expression }
+  | { kind: "rest"; of: Expression; by: number }
+  | { kind: "slice"; of: Expression; from: Expression; to: Expression; owned: boolean }
   | { kind: "length"; of: Expression }
   | { kind: "clone"; of: Expression }
   | { kind: "move"; of: Expression }
@@ -46,6 +50,13 @@ export type Statement =
   | { kind: "each"; name: string; mode: Mode; list: Expression; body: Array<Statement> }
   | { kind: "when"; test: Test; body: Array<Statement> }
   | {
+      kind: "while";
+      counter: string;
+      rounds: number;
+      test: Test | undefined;
+      body: Array<Statement>;
+    }
+  | {
       kind: "rounds";
       counter: string;
       rounds: number;
@@ -54,8 +65,12 @@ export type Statement =
       named: boolean;
     };
 
-/** With `inside`, the statements run in a function that gets each start value as `mut`. */
+/**
+ * With `inside`, the statements run in a function that gets each start value as `mut`. With `fails`,
+ * a call can fail on the way, and then the answer is `failed`.
+ */
 export type Program = {
+  fails: boolean;
   helpers: Map<string, string>;
   inside: boolean;
   start: Array<Extract<Statement, { kind: "let" }>>;
@@ -63,20 +78,26 @@ export type Program = {
   result: Expression;
 };
 
-export type Print = { gap: () => string };
+export const failed = 77_777;
 
-export const typeNames: Record<Type, string> = {
+/** `from` is the namespace of the declarations, with a dot, when they are in another package. */
+export type Print = { gap: () => string; from: string };
+
+const typeNames = (from: string): Record<Type, string> => ({
   num: "u64",
   list: "Vec<u64>",
-  row: "Row",
-  point: "Point",
-  rows: "Vec<Row>",
-  points: "Vec<Point>",
+  row: `${from}Row`,
+  point: `${from}Point`,
+  rows: `Vec<${from}Row>`,
+  points: `Vec<${from}Point>`,
   grid: "Vec<Vec<u64>>",
   maybe: "Option<Vec<u64>>",
-};
+  part: "[u64]",
+});
 
-export function printProgram(program: Program, declarations: string, { gap }: Print): string {
+export function printProgram(program: Program, declarations: string, { gap, from }: Print): string {
+  const types = typeNames(from);
+
   const list = (items: Array<string>): string =>
     items.length === 0 ? "" : `${gap()}${items.join(`,${gap() || " "}`)}${gap()}`;
 
@@ -95,7 +116,9 @@ export function printProgram(program: Program, declarations: string, { gap }: Pr
   };
 
   const wrap = (value: Expression): string =>
-    ["name", "field", "item", "call", "length", "number", "wrapped", "clone"].includes(value.kind)
+    ["name", "field", "item", "call", "length", "number", "wrapped", "clone", "slice"].includes(
+      value.kind,
+    )
       ? expression(value)
       : `(${expression(value)})`;
 
@@ -106,9 +129,11 @@ export function printProgram(program: Program, declarations: string, { gap }: Pr
     const name = program.helpers.get(value.helper) ?? value.helper;
     const [first, ...others] = value.args;
 
+    const end = helpers[value.helper]?.fails === true ? "?" : "";
+
     return value.style === "method" && first !== undefined
-      ? `${wrap(first.value)}${gap()}.${name.slice(name.indexOf(".") + 1)}(${list(others.map(argument))})`
-      : `${name}(${list(value.args.map(argument))})`;
+      ? `${wrap(first.value)}${gap()}.${name.slice(name.indexOf(".") + 1)}(${list(others.map(argument))})${end}`
+      : `${from}${name}(${list(value.args.map(argument))})${end}`;
   };
 
   const made = ({ type, parts }: Extract<Expression, { kind: "made" }>): string => {
@@ -116,9 +141,9 @@ export function printProgram(program: Program, declarations: string, { gap }: Pr
 
     switch (type) {
       case "row":
-        return `Row {${gap() || " "}at: ${first}, items: ${second}${gap() || " "}}`;
+        return `${from}Row {${gap() || " "}at: ${first}, items: ${second}${gap() || " "}}`;
       case "point":
-        return `Point { at: ${first} }`;
+        return `${from}Point { at: ${first} }`;
       case "maybe":
         return `Option.Some(${gap()}${first}${gap()})`;
       default:
@@ -142,6 +167,10 @@ export function printProgram(program: Program, declarations: string, { gap }: Pr
         return call(value);
       case "add":
         return `${wrap(value.left)} +${gap() || " "}${wrap(value.right)}`;
+      case "rest":
+        return `${wrap(value.of)} %${gap() || " "}${value.by}u64`;
+      case "slice":
+        return `${wrap(value.of)}[${expression(value.from)}..${expression(value.to)}]${value.owned ? `${gap()}.to_vec()` : ""}`;
       case "length":
         return `${wrap(value.of)}${gap()}.len()`;
       case "clone":
@@ -159,7 +188,7 @@ export function printProgram(program: Program, declarations: string, { gap }: Pr
       case "loop":
         return `loop ${block([...value.body, { kind: "ignore", value: { kind: "number", value: 0 } }]).slice(0, -1)}break ${expression(value.result)}\n}`;
       case "try":
-        return `try {\n${value.body.map(statement).join("\n")}\ncheck()?\n${expression(value.result)}\n} catch {\n_ => ${expression(value.other)}\n}`;
+        return `try {\n${value.body.map(statement).join("\n")}\n${from}check()?\n${expression(value.result)}\n} catch {\n_ => ${expression(value.other)}\n}`;
       case "inside":
         return `if ${wrap(value.of)} is .Some(${value.name}) ${inline(value.result)} else ${inline(value.other)}`;
       case "opened":
@@ -187,7 +216,7 @@ export function printProgram(program: Program, declarations: string, { gap }: Pr
   const statement = (value: Statement): string => {
     switch (value.kind) {
       case "let": {
-        const type = value.type === undefined ? "" : `: ${typeNames[value.type]}`;
+        const type = value.type === undefined ? "" : `: ${types[value.type]}`;
 
         return `let ${value.name}${type} =${gap() || " "}${expression(value.value)}`;
       }
@@ -195,7 +224,7 @@ export function printProgram(program: Program, declarations: string, { gap }: Pr
       case "let some":
         return `let .Some(${value.name}) = ${expression(value.value)} else { return 0u64 }`;
       case "let items":
-        return `let Row { items: ${value.name}, .. } = ${expression(value.value)}`;
+        return `let ${from}Row { items: ${value.name}, .. } = ${expression(value.value)}`;
       case "let pair":
         return `let (${value.name}, _) = (${expression(value.value)}, 1u64)`;
       case "match pair":
@@ -216,6 +245,14 @@ export function printProgram(program: Program, declarations: string, { gap }: Pr
         return `for ${value.name} in ${value.mode === "view" ? "" : `${value.mode} `}${wrap(value.list)} ${block(value.body)}`;
       case "when":
         return `if ${test(value.test)} ${block(value.body)}`;
+      case "while": {
+        const { counter, rounds, body } = value;
+        const more = value.test === undefined ? "" : ` && ${test(value.test)}`;
+        const lines = [`${counter} += 1u64`, ...body.map(statement)];
+
+        return `let ${counter}: u64 = 0u64\nwhile ${counter} < ${rounds}u64${more} {\n${lines.join("\n")}\n}`;
+      }
+
       case "rounds": {
         const { counter, rounds, body, last, named } = value;
 
@@ -231,16 +268,25 @@ export function printProgram(program: Program, declarations: string, { gap }: Pr
     }
   };
 
+  const end = program.fails ? "?" : "";
+  const fails = program.fails ? ` fails { ${from}Bad }` : "";
+
+  const asCase = (name: string, body: string): string =>
+    program.fails
+      ? `fn ${name}() -> u64${fails} ${body}\npub fn case() -> u64 { try { ${name}()? } catch { _ => ${failed}u64 } }`
+      : `pub fn case() -> u64 ${body}`;
+
   if (!program.inside) {
     const body = [...program.start, ...program.body];
 
-    return `${declarations}\npub fn case() -> u64 ${block(body, program.result)}\n`;
+    return `${declarations}\n${asCase("whole", block(body, program.result))}\n`;
   }
 
-  const params = program.start.map(({ name, type }) => `mut ${name}: ${typeNames[type ?? "num"]}`);
+  const params = program.start.map(({ name, type }) => `mut ${name}: ${types[type ?? "num"]}`);
   const given = program.start.map(({ name }) => `mut ${name}`);
   const inner = block(program.body, { kind: "number", value: 0 });
-  const lines = [...program.start.map(statement), `let _ = inside(${given.join(", ")})`];
+  const lines = [...program.start.map(statement), `let _ = inside(${given.join(", ")})${end}`];
+  const outer = `{\n${lines.join("\n")}\n${expression(program.result)}\n}`;
 
-  return `${declarations}\nfn inside(${list(params)}) -> u64 ${inner}\npub fn case() -> u64 {\n${lines.join("\n")}\n${expression(program.result)}\n}\n`;
+  return `${declarations}\nfn inside(${list(params)}) -> u64${fails} ${inner}\n${asCase("whole", outer)}\n`;
 }

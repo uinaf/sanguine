@@ -1,6 +1,9 @@
 import { kid, kidsOf, type Node } from "./tree.ts";
 
-/** `name` is a full name, a scalar, `str`, `[]`, `(,)`, `()`, or `?` for unknown. `why` explains a `?`. */
+/**
+ * `name` is a full name, a scalar, `str`, `[]`, `(,)`, `()`, or `?` for unknown. `[?]` is a literal that
+ * Blood makes a `Vec` or an array. `why` explains a `?`.
+ */
 export type Type = { name: string; args: Array<Type>; view: boolean; why?: string };
 
 export type Verdict = "yes" | "no" | "unknown";

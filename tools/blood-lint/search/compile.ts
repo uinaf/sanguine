@@ -10,7 +10,10 @@ import { thisCheckout } from "../../checkout.ts";
 import { CouldNotRun } from "../../exit.ts";
 import { toolEnvironment, toolFolder, tools } from "../../toolchain.ts";
 
-export type Case = { id: string; text: string };
+/** `far` is the text of a second file, in another package. */
+export type Case = { id: string; text: string; far?: string };
+
+export const farName = (id: string): string => `${id}_far`;
 
 export type Outcome =
   | { tag: "refused"; reason: string }
@@ -68,10 +71,10 @@ ${lines.join("\n")}
 `;
 
   await writeFile(
-    join(folder, "package.blood"),
+    join(folder, "near/package.blood"),
     'Package { name: "search", caps: [.Stdio], ffi: Ffi { symbols: ["pick"] } }\n',
   );
-  await writeFile(join(folder, "all.blood"), `namespace all\n${native ? main : pick}`);
+  await writeFile(join(folder, "near/all.blood"), `namespace all\n${native ? main : pick}`);
 }
 
 function named(diagnostics: Array<string>, cases: Array<Case>): Map<string, string> {
@@ -80,8 +83,8 @@ function named(diagnostics: Array<string>, cases: Array<Case>): Map<string, stri
 
   for (const text of diagnostics) {
     const id =
-      /\((?:[^()]*: ?)?[^()]*\) at (\w+)\.blood:/u.exec(text)?.[1] ??
-      /\b(\w+)\.blood:\d/u.exec(text)?.[1];
+      /\((?:[^()]*: ?)?[^()]*\) at (?:near|far)\/(\w+?)(?:_far)?\.blood:/u.exec(text)?.[1] ??
+      /\b(?:near|far)\/(\w+?)(?:_far)?\.blood:\d/u.exec(text)?.[1];
 
     if (id !== undefined && known.has(id) && !found.has(id)) {
       found.set(id, text.split("\n", 1).join());
@@ -167,10 +170,22 @@ async function attempt(
   };
 
   try {
-    await mkdir(join(folder, ".git"));
+    for (const name of [".git", "near", "far"]) {
+      await mkdir(join(folder, name));
+    }
 
-    for (const { id, text } of cases) {
-      await writeFile(join(folder, `${id}.blood`), `namespace ${id}\n${text}`);
+    await writeFile(join(folder, "workspace.blood"), 'Workspace { members: ["near", "far"] }\n');
+    await writeFile(join(folder, "far/package.blood"), 'Package { name: "far", caps: [] }\n');
+    await writeFile(join(folder, "far/far.blood"), "namespace far\n");
+
+    for (const { id, text, far } of cases) {
+      await writeFile(join(folder, `near/${id}.blood`), `namespace ${id}\n${text}`);
+
+      if (far !== undefined) {
+        const name = farName(id);
+
+        await writeFile(join(folder, `far/${name}.blood`), `namespace ${name}\n${far}`);
+      }
     }
 
     while (left.length > 0) {
@@ -188,7 +203,8 @@ async function attempt(
 
       for (const [id, reason] of refused) {
         outcomes.set(id, { tag: "refused", reason });
-        await rm(join(folder, `${id}.blood`));
+        await rm(join(folder, `near/${id}.blood`));
+        await rm(join(folder, `far/${farName(id)}.blood`), { force: true });
       }
 
       left = left.filter(({ id }) => !refused.has(id));

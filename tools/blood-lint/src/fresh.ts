@@ -214,7 +214,7 @@ function isNew(node: Node, root: Node, scope: Scope): boolean {
     return isNewCall(root, scope);
   }
 
-  const name = root.kind === "Path" ? dottedName(node) : undefined;
+  const name = ["Path", "Applied"].includes(root.kind) ? dottedName(node) : undefined;
 
   return alwaysNew.has(root.kind) || (name !== undefined && isStaticName(name, scope));
 }

@@ -2,6 +2,7 @@ import { resultsOf } from "./fresh.ts";
 import {
   fieldType,
   type FunctionDeclaration,
+  isComplete,
   isKnown,
   lookUp,
   methodsOf,
@@ -16,7 +17,7 @@ import { dottedName, kid, kidsOf, type Node } from "./tree.ts";
 
 const comparisons = new Set(["==", "!=", "<", "<=", ">", ">=", "&&", "||"]);
 
-const lists = new Set(["std.Vec", "[]"]);
+const lists = new Set(["std.Vec", "[]", "[?]"]);
 
 export function elementType(type: Type): Type {
   return (lists.has(type.name) ? type.args[0] : undefined) ?? unknown;
@@ -233,6 +234,29 @@ export function typeOf(node: Node | undefined, scope: Scope): Type {
         ),
         view: false,
       };
+    }
+
+    case "Tuple":
+      return {
+        name: "(,)",
+        args: kidsOf(node, "item").map((item) => typeOf(item, scope)),
+        view: false,
+      };
+    case "List": {
+      const items = kidsOf(node, "item").map((item) => typeOf(item, scope));
+
+      return { name: "[?]", args: [items.find(isComplete) ?? unknown], view: false };
+    }
+
+    case "Default": {
+      const fallback = of("fallback");
+      const operand = of("operand");
+
+      return isKnown(fallback)
+        ? fallback
+        : operand.name === "std.Option"
+          ? (operand.args[0] ?? unknown)
+          : unknown;
     }
 
     case "Call":

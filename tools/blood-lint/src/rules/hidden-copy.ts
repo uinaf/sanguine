@@ -1,9 +1,10 @@
 import { canName, copiesIn, copiesOf, hasCopyType, partsOf, resultsOf, rootOf } from "../fresh.ts";
-import { hasView, isCopy, readType } from "../knowledge.ts";
+import { type FunctionDeclaration, hasView, isCopy, readType } from "../knowledge.ts";
 import { type Write, writesOf } from "../places.ts";
 import type { Problem, Rule } from "../rule.ts";
 import { type Scope, scopeOf, type Source } from "../scope.ts";
 import { kid, kidsOf, type Node } from "../tree.ts";
+import { calledFunctions, isStatic } from "../types.ts";
 
 const picks = new Map([
   ["If", "an `if`"],
@@ -119,6 +120,28 @@ function changedCopy(node: Node, write: Write, show: Show): Array<Problem> {
 
 type Kept = { value: Node; scope: Scope; around: Scope };
 
+const keeps =
+  (index: number) =>
+  ({ params }: FunctionDeclaration): boolean =>
+    params[index]?.access === "move";
+
+function givenAway(node: Node, scope: Scope): Array<Node> {
+  const found = calledFunctions(node, scope);
+
+  if (found === "constructor" || found.length === 0) {
+    return [];
+  }
+
+  const receiver = kid(node, "receiver");
+  const isMethod = receiver !== undefined && !isStatic(receiver, scope);
+
+  const args = kidsOf(node, "arg").filter(
+    ({ access }, index) => access === "view" && found.some(keeps(isMethod ? index + 1 : index)),
+  );
+
+  return isMethod && found.every(keeps(0)) ? [receiver, ...args] : args;
+}
+
 function keptBy(node: Node, scope: Scope): Array<Kept> {
   const here = (value: Node): Kept => ({
     value,
@@ -131,6 +154,9 @@ function keptBy(node: Node, scope: Scope): Array<Kept> {
     case "Continue":
     case "Fail":
       return kidsOf(node, "value").map(here);
+    case "Call":
+    case "DotCall":
+      return givenAway(node, scope).map(here);
     case "Fn": {
       const body = kid(node, "body");
       const result = kid(node, "return");

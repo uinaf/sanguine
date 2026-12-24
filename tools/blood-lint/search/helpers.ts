@@ -5,10 +5,15 @@ export type Helper = {
   params: Array<{ mode: Mode; type: Type | "work" }>;
   result: Type;
   owner: "Row" | "Point" | undefined;
+  /** Some calls fail. Then `run` throws `stop`. */
+  fails?: boolean;
   names: Array<string>;
   declare: (name: string) => string;
   run: (...cells: Array<Cell>) => Value;
 };
+
+/** What a call throws when it fails in Blood. */
+export const stop = new Error("the call fails");
 
 const field = (cell: Cell | undefined, name: string): Cell => {
   const found = cell?.value.kind === "record" ? cell.value.fields.get(name) : undefined;
@@ -71,6 +76,62 @@ export const helpers: Record<string, Helper> = {
 
       return number(10);
     },
+  },
+  advance: {
+    params: [{ mode: "mut", type: "row" }],
+    result: "num",
+    owner: "Row",
+    fails: true,
+    names: writers,
+    declare: (name) =>
+      `fn ${name}(mut r: Row) -> u64 fails { Bad } { if r.at > 9u64 { fail Bad.Never }; r.at += 1u64; 10u64 }`,
+    run: (row) => {
+      if (numberIn(field(row, "at")) > 9) {
+        throw stop;
+      }
+
+      add(field(row, "at"), 1);
+
+      return number(10);
+    },
+  },
+  take: {
+    params: [
+      { mode: "mut", type: "list" },
+      { mode: "view", type: "num" },
+    ],
+    result: "num",
+    owner: undefined,
+    fails: true,
+    names: writers,
+    declare: (name) =>
+      `fn ${name}(mut v: Vec<u64>, n: u64) -> u64 fails { Bad } { if v.len() > 4u64 { fail Bad.Never }; v.push(n); v[0u64] += 1u64; v.len() }`,
+    run: (list, n) => {
+      const [first] = items(list);
+
+      if (items(list).length > 4) {
+        throw stop;
+      }
+
+      items(list).push({ value: number(numberIn(n)) });
+
+      if (first !== undefined) {
+        add(first, 1);
+      }
+
+      return number(items(list).length);
+    },
+  },
+  peek: {
+    params: [
+      { mode: "view", type: "part" },
+      { mode: "view", type: "num" },
+    ],
+    result: "num",
+    owner: undefined,
+    names: readers,
+    declare: (name) => `fn ${name}(v: [u64], n: u64) -> u64 { v[0] * 11u64 + v.len() * 3u64 + n }`,
+    run: (list, n) => number(numberIn(items(list)[0]) * 11 + items(list).length * 3 + numberIn(n)),
   },
   store: {
     params: [
@@ -263,7 +324,7 @@ export const helpers: Record<string, Helper> = {
   },
 };
 
-export const fixedDeclarations = `
+const fixed = `
 struct Row { at: u64, items: Vec<u64> }
 
 @derive(Copy)
@@ -273,3 +334,15 @@ enum Bad { Never }
 
 fn check() fails { Bad } { if [1u64].len() == 0u64 { fail Bad.Never } }
 `;
+
+/** The declarations that a program uses. Another package can use them only with `pub`. */
+export function declarationsFor(names: Map<string, string>, isPublic: boolean): string {
+  const used = [...names].flatMap(([key, name]) => helpers[key]?.declare(name) ?? []);
+  const text = `${fixed}${used.join("\n")}`;
+
+  return isPublic
+    ? text
+        .replaceAll(/^(?=struct|enum|fn)/gmu, "pub ")
+        .replaceAll(/(?<=struct \w+ \{ |u64, )(?=at:|items:)/gu, "pub ")
+    : text;
+}
