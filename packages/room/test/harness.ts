@@ -14,7 +14,7 @@ import {
   RefusalReason,
   type ServerMessage,
 } from "@sanguine.build/proto/v1";
-import { expect } from "vite-plus/test";
+import { expect, onTestFinished } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { newCore, readEntries } from "../../core/test/words.ts";
@@ -63,6 +63,8 @@ export type World = {
   rooms: Rooms;
   clock: ReturnType<typeof newClock>;
   journal: Journal;
+  /** The file under the journal. */
+  database: DatabaseSync;
   /** Every batch that the room sent, in order. */
   batches: Array<Batch>;
   problems: Array<Error>;
@@ -121,7 +123,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
   });
 
   return {
-    ...{ rooms, clock, journal, batches, problems, clients },
+    ...{ rooms, clock, journal, database, batches, problems, clients },
     answer: (next) => {
       commit = next;
     },
@@ -136,12 +138,24 @@ export function newWorld(changed: Partial<Host> = {}): World {
   };
 }
 
+/** The same, and it closes when the test ends. */
+export function openWorld(changed?: Partial<Host>): World {
+  const world = newWorld(changed);
+
+  onTestFinished(world.close);
+
+  return world;
+}
+
 export type Tab = {
   /** What the tab heard, in the words of the specification. */
   heard: Array<string>;
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
   sayBytes: (bytes: Uint8Array) => void;
   edit: (proposal: Proposal) => void;
+  leaves: () => void;
+  /** Its connection throws at the next message. */
+  breaks: () => void;
   connection: () => "open" | "closed";
 };
 
@@ -175,13 +189,19 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
   }
 }
 
-export function newTab({ rooms }: World, author = "ann"): Tab {
+export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab {
+  let isBroken = false;
   const heard: Array<string> = [];
   let connection: "open" | "closed" = "open";
 
-  const seat = rooms.join("canvas", {
+  const seat = rooms.join(canvas, {
     author,
     send: (bytes) => {
+      if (isBroken) {
+        isBroken = false;
+        throw new Error("the connection is broken");
+      }
+
       const message = decodeServerMessage(bytes);
 
       if (!message.ok) {
@@ -212,6 +232,10 @@ export function newTab({ rooms }: World, author = "ann"): Tab {
     edit: ({ edit, oldestOpenEdit }) => {
       say({ case: "edit", value: edit }, oldestOpenEdit);
     },
+    leaves: seat.leave,
+    breaks: () => {
+      isBroken = true;
+    },
     connection: () => connection,
   };
 }
@@ -220,9 +244,9 @@ export function newTab({ rooms }: World, author = "ann"): Tab {
 export async function joined(
   world: World,
   clientId: string,
-  { author = "ann", position = 0 } = {},
+  { author = "ann", position = 0, canvas = "canvas" } = {},
 ): Promise<Tab> {
-  const tab = newTab(world, author);
+  const tab = newTab(world, author, canvas);
 
   world.clients.add(clientId);
   tab.say({
@@ -238,6 +262,15 @@ export async function joined(
   expect(tab.heard.join(", ")).toContain(`as ${clientId} at`);
 
   return tab;
+}
+
+/** Waits for a line, or for the end of the connection. The test then compares everything it heard. */
+export async function hears({ heard, connection }: Tab, line: string): Promise<void> {
+  const deadline = performance.now() + 5000;
+
+  while (!heard.includes(line) && connection() === "open" && performance.now() < deadline) {
+    await setImmediate();
+  }
 }
 
 export async function until(heard: ReadonlyArray<string>, line: string): Promise<void> {

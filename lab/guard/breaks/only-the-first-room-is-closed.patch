@@ -1,0 +1,18 @@
+Break: Closing the server stops only the first room
+Promise: no-claim-no-sending
+Rule: #37
+Test: packages/room/test/opening.test.ts > closing the server ends the room of every canvas
+Expected: assertion 3, [1]: "reconnect",
+Got: "welcome ann as B at 0",
+
+diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
+--- a/packages/room/src/rooms.ts
++++ b/packages/room/src/rooms.ts
+@@ -57,6 +57,7 @@ export function openRooms(host: Host): Rooms {
+ 
+       for (const room of open.values()) {
+         room.stepDown();
++        break;
+       }
+     },
+     join: (canvas, peer) => {

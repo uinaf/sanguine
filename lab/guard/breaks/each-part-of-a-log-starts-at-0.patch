@@ -1,0 +1,19 @@
+Break: Every piece is loaded as if it began at 0
+Promise: saved-stays-saved
+Rule: J4
+Test: packages/room/test/opening.test.ts > a log that needs two messages opens whole and takes the next edit
+Expected: assertion 1, [ "welcome ann as A at 10001", "entry 10001 is S10001", "entry 10002 is A1", "A1 saved", ]
+Got: []
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -84,7 +84,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
+   const log = reading.entries.map(({ entry }) => entry);
+ 
+   for (const value of inPieces(0, log)) {
+-    const output = ask(core, { case: "load", value });
++    const output = ask(core, { case: "load", value: { ...value, after: 0 } });
+ 
+     if (output.case !== "done") {
+       throw new Broken(`the core does not take the log of "${canvas}" after ${value.after}`);

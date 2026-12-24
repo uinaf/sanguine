@@ -377,6 +377,9 @@ function worldWithTraps(isPoison: (input: CoreInputKind) => boolean): World {
 
 const nameOf = ({ edit: { clientId, number } }: Proposal): string => `${clientId}${number}`;
 
+const moveOf = (number: number): Proposal =>
+  edit(`A${number}/x`, "ann", [set("card", "x", number)]);
+
 test("an edit that traps the core is refused alone, and the room stops at most twice for it", async () => {
   const poison = edit("A2/x", "ann", [set("card", "t", "poison")]);
 
@@ -488,6 +491,67 @@ test("an edit that is stored is never refused, also when the core traps on it", 
   await until(last.heard, "A1 refused numberReused");
   expect(last.heard).toEqual(["welcome ann as A at 1", "A1 saved", "A1 refused numberReused"]);
   expect(here.problems, "the times that the room stopped").toHaveLength(2);
+});
+
+test("an edit that traps with others stops the room once more, and only that edit is refused", async () => {
+  const here = worldWithTraps(
+    (kind) => kind.case === "decide" && kind.value.proposals.some((each) => nameOf(each) === "A4"),
+  );
+
+  const answers: Array<string> = [];
+  let open = [card, moveOf(2), moveOf(3), moveOf(4)];
+
+  for (let visit = 1; visit <= 6 && open.length > 0; visit += 1) {
+    const stored = Promise.withResolvers<undefined>();
+    const ann = await joined(here, "A");
+
+    here.answer(async (batch, really) => {
+      await stored.promise;
+
+      return really(batch);
+    });
+
+    const [first, ...others] =
+      visit === 1 ? open : [moveOf(10 + visit), ...open, moveOf(20 + visit)];
+
+    for (const each of [first, ...others]) {
+      if (each !== undefined) {
+        ann.edit(each);
+      }
+    }
+
+    await settle();
+    stored.resolve(undefined);
+    await settle();
+    answers.push(...ann.heard.filter((line) => /^A[1-4] /u.test(line)));
+    open = open.filter((each) => !answers.some((line) => line.startsWith(`${nameOf(each)} `)));
+  }
+
+  expect(here.problems.length, "the times that the room stopped").toBe(2);
+  expect(answers).toEqual(["A1 saved", "A2 saved", "A3 saved", "A4 refused trapped"]);
+});
+
+test("an edit that is stored is never refused, also when others were stored after it", async () => {
+  let isPoison = false;
+  const here = worldWithTraps((kind) => isPoison && kind.case === "decide");
+  const ann = await joined(here, "A");
+
+  ann.edit(card);
+  await until(ann.heard, "A1 saved");
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 1)]));
+  await until(ann.heard, "A2 saved");
+  isPoison = true;
+
+  const again = await joined(here, "A", { position: 2 });
+
+  again.edit(card);
+  await until(again.heard, "reconnect");
+
+  const last = await joined(here, "A", { position: 2 });
+
+  last.edit(card);
+  await settle();
+  expect(last.heard).toEqual(["welcome ann as A at 2", "A1 saved"]);
 });
 
 test("saved goes only to the connection that sent the edit, never to another digest", async () => {

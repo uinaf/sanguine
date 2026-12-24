@@ -1,0 +1,19 @@
+Break: Only the first piece of a long log is loaded
+Promise: saved-stays-saved
+Rule: J4
+Test: packages/room/test/opening.test.ts > a log that needs two messages opens whole and takes the next edit
+Expected: assertion 1, [2]: "entry 10002 is A1", "A1 saved",
+Got: "reconnect",
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -89,6 +89,8 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
+     if (output.case !== "done") {
+       throw new Broken(`the core does not take the log of "${canvas}" after ${value.after}`);
+     }
++
++    break;
+   }
+ 
+   return runRoom({ canvas, claim, core, log, host, traps });
