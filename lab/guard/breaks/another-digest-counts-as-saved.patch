@@ -2,12 +2,12 @@ Break: The client takes the entry of another edit with its number for its own
 Promise: every-edit-ends
 Rule: E3
 Test: packages/client/test/client.test.ts > a number that another edit took is never saved, and the person keeps the content
-Expected: assertion 2, "state": "unknown",
+Expected: assertion 1, "state": "unknown",
 Got: "position": 2, "state": "saved",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -430,7 +430,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -462,7 +462,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
          const { editNumber, digest: stored } = entry.value;
          const mine = edits.find(({ edit }) => edit.number === editNumber);
  

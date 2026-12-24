@@ -1,0 +1,18 @@
+Break: The page says nothing when the card could not be created
+Promise: every-edit-ends
+Rule: E5
+Test: lab/test/browser.test.ts > a card that could not be created can be tried again
+Expected: assertion 2, "question": "The server refused the card", "status": "Needs your answer",
+Got: "question": "", "status": "Nothing to save",
+
+--- a/lab/page/page.ts
++++ b/lab/page/page.ts
+@@ -105,7 +105,7 @@ function say(item: Item, what: string): string {
+ const isQuestion = ({ state }: Item): boolean => ["left", "unknown", "refused"].includes(state);
+ 
+ const questionIn = ({ list }: PagePicture, place: Place | undefined): Item | undefined =>
+-  list.find((item) => isQuestion(item) && !(isCreation(item) && place));
++  list.find((item) => isQuestion(item) && !(isCreation(item) || place === null));
+ 
+ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): string {
+   const { isStuck, list, hasMore } = picture;
