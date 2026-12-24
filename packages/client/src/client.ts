@@ -141,7 +141,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   const { openCore, device, clock, connect, digest, random, report } = tab;
   const kept = await device.load();
   const ends = new Map<number, EditEnd>();
-  const unrecordedEnds = new Map<number, EditEnd>();
+  const newEnds = new Map<number, EditEnd>();
+  const keptEnds = new Map<number, EditEnd>();
   const stopped = new AbortController();
 
   let shown: Copy = { core: await openCore(), position: 0 };
@@ -153,6 +154,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
   let unresolved: ReadonlyArray<Edit> = kept?.unresolved ?? [];
   let recorded = { edits, unresolved };
+  let visible = { ...recorded, position: 0 };
+  let isOldHistory = false;
   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let objects: ReadonlyArray<CanvasObject> = [];
   let connection: Connection | undefined;
@@ -177,11 +180,23 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     await device.keep({ clientId, historyId, nextNumber, edits, unresolved });
     recorded = { edits, unresolved };
 
-    for (const [number, how] of unrecordedEnds) {
-      ends.set(number, how);
+    for (const [number, how] of newEnds) {
+      keptEnds.set(number, how);
     }
 
-    unrecordedEnds.clear();
+    newEnds.clear();
+  }
+
+  function showStates(): void {
+    const waiting = visible.edits.filter(({ edit }) => keptEnds.has(edit.number));
+
+    visible = {
+      ...visible,
+      edits: [...waiting, ...recorded.edits].toSorted(
+        (one, other) => one.edit.number - other.edit.number,
+      ),
+      unresolved: recorded.unresolved.filter(({ number }) => !keptEnds.has(number)),
+    };
     announce();
   }
 
@@ -226,11 +241,26 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
       objects = readShown(shown.core);
     } catch (error) {
+      showStates();
+
       if (next === undefined) {
         throw error;
       }
+
+      return;
     }
 
+    if (isOldHistory) {
+      ends.clear();
+      isOldHistory = false;
+    }
+
+    for (const [number, how] of keptEnds) {
+      ends.set(number, how);
+    }
+
+    keptEnds.clear();
+    visible = { ...recorded, position: shown.position };
     announce();
   }
 
@@ -259,6 +289,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));
     await keep();
+    showStates();
 
     if (connection !== now) {
       return;
@@ -302,7 +333,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       ];
     }
 
-    unrecordedEnds.set(number, how);
+    newEnds.set(number, how);
     edits = edits.filter(({ edit }) => edit.number !== number);
   }
 
@@ -318,7 +349,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
     if (isOtherHistory) {
       next = { core: await openCore(), position: 0, goal: value.position };
-      ends.clear();
+      isOldHistory = true;
       landed = [];
     }
 
@@ -586,7 +617,9 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       return "offline";
     }
 
-    return connection.state === "live" && next === undefined && shown.position >= connection.newest
+    return connection.state === "live" &&
+      next === undefined &&
+      visible.position >= connection.newest
       ? "live"
       : "hello";
   }
@@ -595,14 +628,12 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     picture: () => ({
       connection: connectionState(),
       objects,
-      open: recorded.edits.map(({ edit, state }) => ({ number: edit.number, state })),
-      unresolved: recorded.unresolved,
+      open: visible.edits.map(({ edit, state }) => ({ number: edit.number, state })),
+      unresolved: visible.unresolved,
     }),
     edit: (number) =>
       ends.get(number) ??
-      recorded.edits
-        .filter(({ edit }) => edit.number === number)
-        .map(({ state }) => ({ state }))[0],
+      visible.edits.filter(({ edit }) => edit.number === number).map(({ state }) => ({ state }))[0],
     change: (changes) =>
       inTurn(async () => {
         if (author === "") {
@@ -635,6 +666,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
           unresolved = before;
           throw new Broken("the device did not forget the edit", { cause: error });
         }
+
+        showStates();
       }),
     close: () => {
       stopped.abort();

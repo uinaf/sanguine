@@ -78,10 +78,10 @@ type Word = EditState | "keeping" | "failed" | "moving";
 
 const words: Record<Word, string> = {
   refused: "Not saved. The server refused it",
-  failed: "Not saved. This device could not keep it",
+  failed: "Not saved. This tab could not keep it",
   "not sent": "Not saved",
   unknown: "Nobody knows if this is saved",
-  keeping: "Not saved yet",
+  keeping: "Not saved yet. Do not close this tab",
   open: "Not saved yet",
   sent: "Saving",
   moving: "Moving",
