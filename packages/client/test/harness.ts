@@ -13,6 +13,7 @@ import {
 
 import { bytesOf, created, entry, newCore, plainFields } from "../../core/test/words.ts";
 import { newClock } from "../../room/test/harness.ts";
+import { patience } from "../src/budget.ts";
 import { type ClosedTabs, openPage } from "../src/page.ts";
 import {
   type Client,
@@ -21,7 +22,6 @@ import {
   type Kept,
   type Listener,
   openClient,
-  patience,
   type Tab,
 } from "../src/client.ts";
 

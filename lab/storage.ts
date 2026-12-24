@@ -4,6 +4,8 @@ import type { Journal } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import type { Clients } from "@sanguine.build/room";
 
+import { busyMs } from "./budget.ts";
+
 export type Storage = { journal: Journal; clients: Clients; close: () => void };
 
 /**
@@ -14,7 +16,7 @@ export function openStorage(file: string, newId: () => string): Storage {
   const database = new DatabaseSync(file);
 
   database.exec(`
-    PRAGMA busy_timeout = 5000;
+    PRAGMA busy_timeout = ${busyMs};
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = FULL;
     PRAGMA fullfsync = ON;

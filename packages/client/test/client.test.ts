@@ -11,7 +11,7 @@ import { expect, test } from "vite-plus/test";
 
 import { bytesOf, create, created, entry, fieldSet, newCore, set } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
-import { patience } from "../src/client.ts";
+import { patience } from "../src/budget.ts";
 import {
   answer,
   card,

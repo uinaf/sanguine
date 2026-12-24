@@ -3,8 +3,8 @@ import { expect, test, vi } from "vite-plus/test";
 
 import { bytesOf, entry, fieldSet, set } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
-import { type Kept, patience } from "../src/client.ts";
-import { lookMs } from "../src/page.ts";
+import { lookMs, patience } from "../src/budget.ts";
+import type { Kept } from "../src/client.ts";
 import {
   card,
   entries,
