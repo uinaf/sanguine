@@ -39,7 +39,7 @@ export type Person = {
   /** From now on, the digest of a move waits until the test lets it go. */
   digestsWait: () => Promise<void>;
   digestsGoOn: (howMany: number) => Promise<void>;
-  /** Each write to the device ends as it does on a full disk, or works again. */
+  /** Each write to the device ends as it does on a full disk, until the tab loads again. */
   fillsDevice: () => Promise<void>;
 };
 
@@ -106,12 +106,11 @@ function holdDigests(): void {
 }
 
 function fillDevice(): void {
+  const full = new DOMException("the disk is full", "QuotaExceededError");
+
   IDBObjectStore.prototype.put = function endWrite() {
-    const request = this.count();
-
     this.transaction.abort();
-
-    return request;
+    throw full;
   };
 }
 
