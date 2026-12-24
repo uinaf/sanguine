@@ -26,6 +26,9 @@ export type Source =
   | { readonly tag: "seed"; readonly seed: number }
   | { readonly tag: "fixed" | "wide"; readonly name: string };
 
+export const nameOf = (source: Source): string =>
+  source.tag === "seed" ? `Seed ${source.seed}` : `Fixed case: ${source.name}`;
+
 /** The shortest sequence that still gives the first failure, with the same values. */
 export interface Found extends Shrunk {
   readonly by: "model" | "invariants";

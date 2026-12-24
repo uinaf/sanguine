@@ -1,43 +1,32 @@
-import { once } from "node:events";
-import { join } from "node:path";
-import { Worker } from "node:worker_threads";
-
 import { CheckerBroken, sourcesOf } from "./check.ts";
-import type { Found, Plan, Result, Source } from "./check.ts";
+import type { Plan, Result } from "./check.ts";
+import { Thread } from "./check-thread.ts";
+import type { Job, Reply } from "./check-thread.ts";
 import { Coverage } from "./coverage.ts";
-import type { Totals } from "./coverage.ts";
 
-export interface Job {
-  readonly core: string;
-  readonly wrong: string | undefined;
-  readonly steps: number;
+export interface ParallelResult extends Result {
+  /** Threads that broke beside the failure that was found. */
+  readonly troubles: ReadonlyArray<string>;
 }
 
-export type Reply =
-  | { readonly source: Source; readonly broken: string }
-  | {
-      readonly source: Source;
-      readonly broken: null;
-      readonly totals: Totals;
-      readonly found: Found | null;
-    };
-
-const file = join(import.meta.dirname, "check-worker.ts");
+const longestEndMs = 30_000;
 
 /**
  * Gives what `check` gives. The first failure is the first one of the plan, not the fastest. Nothing
- * waits for the sequences behind it, because one can take minutes to get shorter.
+ * waits for the sequences behind it, because one can take minutes to get shorter. Without a failure,
+ * each thread must also end by itself, without an error and in time.
  */
 export const checkParallel = async (
   core: string,
   wrong: string | undefined,
   plan: Plan,
   jobs: number,
-): Promise<Result> => {
+  endWithinMs = longestEndMs,
+): Promise<ParallelResult> => {
   const sources = sourcesOf(plan);
   const job: Job = { core, wrong, steps: plan.steps };
   const replies: Array<Reply> = [];
-  const decided = Promise.withResolvers<void>();
+  const failed = Promise.withResolvers<void>();
   let next = 0;
   let end = sources.length;
   let ready = 0;
@@ -53,55 +42,48 @@ export const checkParallel = async (
       ready += 1;
     }
 
-    if (ready > end || ready === sources.length) {
-      decided.resolve();
+    if (ready > end) {
+      failed.resolve();
     }
   };
 
-  const work = async (worker: Worker): Promise<void> => {
-    const ended = once(worker, "exit");
-
+  const work = async (thread: Thread): Promise<void> => {
     while (next < end) {
       const at = next;
       const source = sources[at];
       next += 1;
 
       if (source) {
-        take(await ask(worker, ended, source), at);
+        take(await thread.ask(source), at);
       }
     }
+
+    await thread.finish(endWithinMs);
   };
 
-  const workers: Array<Worker> = [];
+  const threads: Array<Thread> = [];
   let working: Promise<unknown> = Promise.resolve();
 
   try {
-    while (workers.length < Math.min(jobs, sources.length)) {
-      workers.push(new Worker(file, { workerData: job }));
+    while (threads.length < Math.min(jobs, sources.length)) {
+      threads.push(new Thread(`thread ${threads.length + 1}`, job));
     }
 
-    working = Promise.all(workers.map(work));
-    await decided.promise;
+    working = Promise.all(threads.map(work));
+    await Promise.race([failed.promise, working]);
   } finally {
-    await Promise.all(workers.map((worker) => worker.terminate()));
+    await Promise.all(threads.map((thread) => thread.stop()));
   }
 
   await working;
+  const result = resultOf(replies);
+  const troubles = threads.flatMap(({ trouble }) => trouble ?? []);
 
-  return resultOf(replies);
-};
-
-const ask = async (worker: Worker, ended: Promise<unknown>, source: Source): Promise<Reply> => {
-  const answered = once(worker, "message").then(([reply]: ReadonlyArray<Reply>) => reply);
-  worker.postMessage(source);
-
-  try {
-    const reply = await Promise.race([answered, ended.then(() => null)]);
-
-    return reply ?? { source, broken: "the thread ended without an answer" };
-  } catch (error) {
-    return { source, broken: error instanceof Error ? error.message : String(error) };
+  if (!result.found && troubles.length > 0) {
+    throw new Error(troubles.join("\n"));
   }
+
+  return { ...result, troubles };
 };
 
 const resultOf = (replies: ReadonlyArray<Reply>): Result => {

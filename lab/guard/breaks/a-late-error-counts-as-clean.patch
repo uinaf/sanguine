@@ -1,0 +1,21 @@
+Break: The comparison is clean although a thread broke after its last answer
+Promise: the-comparison-is-whole
+Rule: #22
+Test: model/test/check-parallel.test.ts > an error after the last answer fails the run
+Expected: assertion 1, "thread 1 failed: too late to be seen. It still owed: a clean end"
+Got: "a clean run"
+
+diff --git a/model/src/check-parallel.ts b/model/src/check-parallel.ts
+--- a/model/src/check-parallel.ts
++++ b/model/src/check-parallel.ts
+@@ -79,10 +79,6 @@ export const checkParallel = async (
+   const result = resultOf(replies);
+   const troubles = threads.flatMap(({ trouble }) => trouble ?? []);
+ 
+-  if (!result.found && troubles.length > 0) {
+-    throw new Error(troubles.join("\n"));
+-  }
+-
+   return { ...result, troubles };
+ };
+ 

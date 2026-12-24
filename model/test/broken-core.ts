@@ -1,32 +1,7 @@
 import { threadId } from "node:worker_threads";
 
-import { compare } from "../src/compare.ts";
 import type { Core } from "../src/core.ts";
-import { generate } from "../src/generate.ts";
-import { openCore as openFixture } from "./fixture-core.ts";
-
-const firstInputOf = (seed: number): Uint8Array => {
-  let first = new Uint8Array();
-  let count = 0;
-
-  compare(
-    () => {
-      const core = openFixture();
-
-      return {
-        step: (input) => {
-          first = count === 0 ? Uint8Array.from(input) : first;
-          count += 1;
-
-          return core.step(input);
-        },
-      };
-    },
-    generate(seed, 40),
-  );
-
-  return first;
-};
+import { firstInputOf } from "./first-input.ts";
 
 let hasSeedOne: boolean | undefined;
 

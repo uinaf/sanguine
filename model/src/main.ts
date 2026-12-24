@@ -2,9 +2,10 @@ import { availableParallelism } from "node:os";
 import { relative } from "node:path";
 import { parseArgs } from "node:util";
 
-import { CheckerBroken } from "./check.ts";
-import type { Found, Result, Source } from "./check.ts";
+import { CheckerBroken, nameOf } from "./check.ts";
+import type { Found, Source } from "./check.ts";
 import { checkParallel } from "./check-parallel.ts";
+import type { ParallelResult } from "./check-parallel.ts";
 import { notReachable } from "./coverage.ts";
 import { fixedCases } from "./fixed.ts";
 import { wideCases } from "./fixed-wide.ts";
@@ -68,9 +69,6 @@ type Options = ReturnType<typeof readOptions>;
 const quoted = (text: string): string =>
   /^[\w./:-]+$/.test(text) ? text : `'${text.replaceAll("'", String.raw`'\''`)}'`;
 
-const nameOf = (source: Source): string =>
-  source.tag === "seed" ? `Seed ${source.seed}` : `Fixed case: ${source.name}`;
-
 const replayOf = (source: Source, { core, wrong, plan }: Options & { core: string }): string =>
   [
     `Replay: node ${quoted(relative(process.cwd(), import.meta.filename))}`,
@@ -131,7 +129,7 @@ const main = async (): Promise<number> => {
   await loadCore(core, wrong);
 
   const start = performance.now();
-  let result: Result;
+  let result: ParallelResult;
 
   try {
     result = await checkParallel(core, wrong, plan, jobs);
@@ -144,11 +142,12 @@ const main = async (): Promise<number> => {
     throw error;
   }
 
-  const { coverage, passed, found } = result;
+  const { coverage, passed, found, troubles } = result;
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
 
   if (found) {
     print(printFound(found, replayOf(found.source, { ...options, core })));
+    print(troubles.map((trouble) => `\nAlso, ${trouble}`).join(""));
 
     return 1;
   }
