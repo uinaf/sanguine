@@ -1,18 +1,18 @@
-Break: No other tab goes on with the unsent edits of a closed one
+Break: No other tab takes over what a closed one left
 Promise: every-edit-ends
 Rule: E1
-Test: lab/test/browser.test.ts > a closed tab leaves its unsent move to the next one
-Expected: assertion 4, "card": "280 180",
-Got: "card": "80 80",
+Test: lab/test/browser.test.ts > old moves of closed tabs wait for the person
+Expected: assertion 10, "status": "Not saved",
+Got: "status": "A closed tab has work that is not saved",
 
 --- a/lab/page/device.ts
 +++ b/lab/page/device.ts
-@@ -128,7 +128,7 @@ async function claimName(store: IDBDatabase): Promise<string> {
-     return last;
-   }
- 
--  for (const name of await namesOf(store)) {
-+  for (const name of (await namesOf(store)).slice(0, 0)) {
-     if (await holds(name, { ifAvailable: true })) {
-       return name;
-     }
+@@ -181,7 +181,7 @@ export async function openDevice(): Promise<{ device: Device; closedTabs: Closed
+         );
+       },
+       take: async () => {
+-        for (const name of await namesIn(store)) {
++        for (const name of (await namesIn(store)).slice(0, 0)) {
+           if (await holds(name, { ifAvailable: true })) {
+             return { name, device: deviceOf(store, name) };
+           }

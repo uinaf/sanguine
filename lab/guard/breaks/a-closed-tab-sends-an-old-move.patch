@@ -1,0 +1,18 @@
+Break: A page sends the moves that a closed tab never sent
+Promise: every-edit-ends
+Rule: E12
+Test: packages/client/test/page.test.ts > moves that closed tabs never sent wait for the person, from all tabs at once
+Expected: assertion 1, [1]: (nothing)
+Got: [ "hello", "edit 1", ], [ "hello", "edit 1", ], [ "hello", "edit 2", ],
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -109,7 +109,7 @@ export async function openPage(
+     }
+ 
+     const { edits, unseen, ...rest } = kept;
+-    const sent = edits.filter(({ state }) => state !== "open");
++    const sent = edits.filter(({ state }) => state !== "saved");
+ 
+     const left = edits
+       .filter(({ state }) => state === "open")

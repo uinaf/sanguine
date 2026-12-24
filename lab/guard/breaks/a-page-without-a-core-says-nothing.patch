@@ -1,0 +1,18 @@
+Break: The page does not say that no new core opens
+Promise: same-canvas
+Rule: E9
+Test: lab/test/browser.test.ts > a tab that cannot open a new core says so
+Expected: assertion 2, "status": "This page cannot show the canvas any more",
+Got: "status": "Nothing to save",
+
+--- a/lab/page/page.ts
++++ b/lab/page/page.ts
+@@ -114,7 +114,7 @@ const isQuestion = ({ state }: Item): boolean => ["left", "unknown", "refused"].
+ function describe({ connection, isStuck, list, hasMore }: PagePicture, isDragged: boolean): string {
+   const has = (step: string) => list.some((item) => item.state === "waiting" && item.step === step);
+ 
+-  if (isStuck) {
++  if (isStuck && list.length < 0) {
+     return "This page cannot show the canvas any more";
+   }
+ 

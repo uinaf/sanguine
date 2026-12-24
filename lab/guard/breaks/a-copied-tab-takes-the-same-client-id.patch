@@ -7,12 +7,12 @@ Got: 1
 
 --- a/lab/page/device.ts
 +++ b/lab/page/device.ts
-@@ -124,7 +124,7 @@ async function namesOf(store: IDBDatabase): Promise<Array<string>> {
- async function claimName(store: IDBDatabase): Promise<string> {
-   const last = sessionStorage.getItem("tab");
+@@ -147,7 +147,7 @@ async function claimName(): Promise<string> {
+   const [navigation] = performance.getEntriesByType("navigation");
+   const isAgain = is(object({ type: literal("reload") }), navigation);
  
--  if (last !== null && (await holds(last, { signal: AbortSignal.timeout(reloadMs) }))) {
-+  if (last !== null) {
+-  if (last !== null && isAgain && (await holds(last, { signal: AbortSignal.timeout(reloadMs) }))) {
++  if (last !== null && (isAgain || !isAgain)) {
      return last;
    }
  

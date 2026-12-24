@@ -2,17 +2,17 @@ Break: The device deletes the record of a tab when it should keep it
 Promise: every-edit-ends
 Rule: E5
 Test: lab/test/browser.test.ts > a drop that the device cannot keep goes back
-Expected: assertion 3, "card": "280 180", "question": "", "status": "Not saved. This tab could not keep it",
+Expected: assertion 3, "card": "280 180", "question": "This tab could not keep a move to 330 180. The card is at 280 180", "status": "Not saved",
 Got: "card": "330 180", "question": "", "status": "Saved",
 
 --- a/lab/page/device.ts
 +++ b/lab/page/device.ts
-@@ -88,7 +88,7 @@ const put = (store: IDBDatabase, name: string, record: Stored): Promise<void> =>
-     writing.addEventListener("abort", () => {
-       reject(new Error("the device did not keep the record", { cause: writing.error }));
-     });
--    writing.objectStore("tabs").put(record, name);
-+    writing.objectStore("tabs").delete(record.clientId === "" ? "" : name);
-   });
+@@ -129,7 +129,7 @@ const deviceOf = (store: IDBDatabase, name: string): Device => ({
+       writing.addEventListener("abort", () => {
+         reject(new Error("the device did not keep the record", { cause: writing.error }));
+       });
+-      tabs.put(write(kept), name);
++      tabs.delete(kept.clientId === "" ? "" : name);
  
- const reading = (store: IDBDatabase): IDBObjectStore =>
+       if (closed?.kept !== undefined) {
+         tabs.put(write(closed.kept), closed.name);

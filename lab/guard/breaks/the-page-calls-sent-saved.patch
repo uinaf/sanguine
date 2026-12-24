@@ -7,15 +7,12 @@ Got: "file": "80 80", "server": "said nothing",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -111,7 +111,10 @@ function describe({ connection, open }: Picture): string {
+@@ -127,7 +127,7 @@ function describe({ connection, isStuck, list, hasMore }: PagePicture, isDragged
    }
  
-   const worst = worstFirst.find((word) => now.has(word));
--  const text = worst === undefined ? "Nothing to save" : words[worst];
-+  const text =
-+    worst === undefined
-+      ? "Nothing to save"
-+      : words[worst === "sent" && drops.length > 0 ? "saved" : worst];
+   if (has("sent")) {
+-    return "Saving";
++    return "Saved";
+   }
  
-   return connection === "live" ? text : `${worst === "sent" ? words.open : text}. No connection`;
- }
+   if (isDragged) {

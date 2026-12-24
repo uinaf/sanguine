@@ -32,6 +32,8 @@ export type Person = {
   grabs: (right: number, down: number) => Promise<void>;
   drops: () => Promise<void>;
   clicks: (button: string) => Promise<void>;
+  /** Gives one answer to every question of the page, and says what the questions were. */
+  answersAll: (button: string) => Promise<Array<string>>;
   reloads: () => Promise<void>;
   closes: () => Promise<void>;
   /** Opens an empty tab from this one. The browser copies the session storage into it. */
@@ -41,13 +43,15 @@ export type Person = {
   digestsGoOn: (howMany: number) => Promise<void>;
   /** Each write to the device ends as it does on a full disk, until the tab loads again. */
   fillsDevice: () => Promise<void>;
+  /** No new core opens, until the tab loads again. */
+  losesCores: () => Promise<void>;
 };
 
 export type EmptyTab = { opensLab: () => Promise<Person> };
 
 export type Scene = {
   lab: Lab;
-  opensTab: (name: string) => Promise<Person>;
+  opensTab: (name: string, script?: () => void) => Promise<Person>;
   /** The same, but nothing can be saved before the test lets its digests go. */
   opensWaitingTab: (name: string) => Promise<Person>;
 };
@@ -58,7 +62,7 @@ function watch(): void {
   new MutationObserver(() => {
     const card = document.querySelector<HTMLElement>("#card");
     const status = document.querySelector("#status")?.textContent;
-    const question = document.querySelector("#lost-text")?.textContent;
+    const question = document.querySelector("#question-text")?.textContent;
 
     if (card === null || status === undefined || question === undefined) {
       return;
@@ -111,6 +115,19 @@ function fillDevice(): void {
   IDBObjectStore.prototype.put = function endWrite() {
     this.transaction.abort();
     throw full;
+  };
+}
+
+/** A script for a tab whose browser does not keep anything. */
+export function blockStorage(): void {
+  IDBFactory.prototype.open = () => {
+    throw new DOMException("the storage is blocked", "SecurityError");
+  };
+}
+
+function loseCores(): void {
+  WebAssembly.instantiate = async () => {
+    throw new RangeError("no memory for a core");
   };
 }
 
@@ -229,11 +246,11 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     );
   };
 
-  async function sees(who: string, wanted: Partial<Sight>): Promise<void> {
+  async function until(isDone: () => boolean): Promise<void> {
     const looked = Promise.withResolvers<void>();
 
     const looker = () => {
-      if (lie !== undefined || isSeen(who, wanted)) {
+      if (isDone()) {
         looked.resolve();
       }
     };
@@ -245,6 +262,10 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     await looked.promise;
     clearTimeout(deadline);
     lookers.delete(looker);
+  }
+
+  async function sees(who: string, wanted: Partial<Sight>): Promise<void> {
+    await until(() => lie !== undefined || isSeen(who, wanted));
 
     if (lie !== undefined) {
       expect(lie.got, `why ${lie.who} sees "Saved"`).toEqual(lie.wanted);
@@ -313,6 +334,21 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       grabs,
       drops: () => page.mouse.up(),
       clicks: (button) => page.getByRole("button", { name: button }).click({ timeout: deadlineMs }),
+      answersAll: async (button) => {
+        const questions: Array<string> = [];
+
+        for (;;) {
+          const { question } = seenBy(who);
+
+          if (question === "") {
+            return questions;
+          }
+
+          questions.push(question);
+          await page.getByRole("button", { name: button }).click({ timeout: deadlineMs });
+          await until(() => seenBy(who).question !== question);
+        }
+      },
       reloads: async () => {
         sights.delete(who);
         await page.reload();
@@ -350,6 +386,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
         }
       },
       fillsDevice: () => page.evaluate(fillDevice),
+      losesCores: () => page.evaluate(loseCores),
       sees: (wanted) => sees(who, wanted),
       drags: async (right, down) => {
         await grabs(right, down);
@@ -358,10 +395,15 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     };
   }
 
-  async function opensTab(who: string): Promise<Person> {
+  async function opensTab(who: string, script?: () => void): Promise<Person> {
     const page = await context.newPage();
 
     await follow(who, page);
+
+    if (script !== undefined) {
+      await page.addInitScript(script);
+    }
+
     await page.goto(origin);
 
     return personAt(who, page);

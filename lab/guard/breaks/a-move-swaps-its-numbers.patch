@@ -7,12 +7,12 @@ Got: "card": "280 280",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -228,7 +228,7 @@ async function dropAt(place: Place): Promise<Drop> {
-   const drop: Drop = { place, state: "keeping" };
+@@ -249,7 +249,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+   }
  
-   drops.push(drop);
--  await attempt(drop, [set("x", place.x), set("y", place.y)]);
-+  await attempt(drop, [set("x", place.x), set("y", place.x)]);
+   const moveTo = ({ x, y }: Place) => {
+-    client.change([set("x", x), set("y", y)]).catch(report);
++    client.change([set("x", x), set("y", x)]).catch(report);
+     draw();
+   };
  
-   return drop;
- }

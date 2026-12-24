@@ -87,11 +87,11 @@ test("an old owner, another history and another head store nothing", async () =>
   const { journal, batch } = await claimed();
 
   await journal.commit(batch);
+  expect(
+    await journal.commit({ ...batch, batchId: "two", expectedHead: 3 }),
+    "a head that nobody stored",
+  ).toEqual({ tag: "conflict", head: 2 });
   expect(await journal.commit({ ...batch, batchId: "two" }), "an older head").toEqual({
-    tag: "conflict",
-    head: 2,
-  });
-  expect(await journal.commit({ ...batch, batchId: "two", expectedHead: 3 })).toEqual({
     tag: "conflict",
     head: 2,
   });

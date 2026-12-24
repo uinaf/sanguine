@@ -7,12 +7,12 @@ Got: "reason": 1, "state": "refused",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -424,7 +424,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -456,7 +456,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      if (outcome.case === "saved") {
        edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
 -    } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {
 +    } else if (outcome.case === "refused") {
-       end(editNumber, { state: "refused", reason: outcome.value.reason });
+       end(mine, { state: "refused", reason: outcome.value.reason });
      } else {
-       end(editNumber, { state: "unknown" });
+       end(mine, { state: "unknown" });

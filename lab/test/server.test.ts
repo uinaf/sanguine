@@ -5,6 +5,7 @@ import { instance, parse } from "valibot";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { WebSocket } from "ws";
 
+import { edit as editOf, openEdits } from "../../packages/client/test/harness.ts";
 import { create, newCore, plainFields, set } from "../../packages/core/test/words.ts";
 import { cleanUp, type Lab, later, namesIn, newLab } from "./lab.ts";
 
@@ -92,7 +93,7 @@ test("a move reaches the other tab, is stored before it says saved, and survives
 
     for (const number of [1, 2, 3]) {
       if (
-        client.edit(number)?.state === "saved" &&
+        editOf(client, number)?.state === "saved" &&
         !namesIn(lab).includes(`${clientId}/${number}`)
       ) {
         early.push(`edit ${number} says saved, and the file does not have it`);
@@ -108,7 +109,7 @@ test("a move reaches the other tab, is stored before it says saved, and survives
     expect(bob.shows()).toEqual({ card: { x: 640, y: 320 } });
   });
   await vi.waitFor(() => {
-    expect(ann.client.edit(2)).toEqual({ state: "saved", position: 2 });
+    expect(editOf(ann.client, 2)).toEqual({ state: "saved", position: 2 });
   });
   expect(early).toEqual([]);
 
@@ -118,7 +119,7 @@ test("a move reaches the other tab, is stored before it says saved, and survives
   });
   await ann.client.change([set("card", "x", 1280)]);
   expect(ann.shows()).toEqual({ card: { x: 1280, y: 320 } });
-  expect(ann.client.edit(3)).toEqual({ state: "open" });
+  expect(editOf(ann.client, 3)).toEqual({ state: "open" });
   await lab.start();
 
   const late = await openTab(lab);
@@ -126,7 +127,7 @@ test("a move reaches the other tab, is stored before it says saved, and survives
   await vi.waitFor(() => {
     expect(late.shows()).toEqual({ card: { x: 1280, y: 320 } });
     expect(bob.shows()).toEqual({ card: { x: 1280, y: 320 } });
-    expect(ann.client.edit(3)).toEqual({ state: "saved", position: 3 });
+    expect(editOf(ann.client, 3)).toEqual({ state: "saved", position: 3 });
   });
   expect(early).toEqual([]);
   expect(namesIn(lab)).toHaveLength(3);
@@ -152,7 +153,7 @@ test("kill -9 at any moment loses no edit and saves none twice", async () => {
 
   await vi.waitFor(
     () => {
-      expect(ann.client.picture().open).toEqual([]);
+      expect(openEdits(ann.client)).toEqual([]);
     },
     { timeout: 20_000 },
   );
