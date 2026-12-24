@@ -2,7 +2,7 @@ Break: An edit with a reused number raises the floor
 Promise: no-edit-twice
 Rule: E3, SPEC 4
 Test: packages/core/test/refusals.test.ts > only the same number and digest get the first answer again
-Expected: assertion 4, answers[3]: "A1 refused objectExists",
+Expected: assertion 1, answers[3]: "A1 refused objectExists",
 Got: "A1 forgotten",
 
 --- a/blood/core/decide.blood
