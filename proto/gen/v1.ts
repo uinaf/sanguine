@@ -2842,29 +2842,12 @@ export const hasUnknownEditContent = (value: EditContent): boolean =>
 export const hasUnknownKindEditContent = (value: EditContent): boolean =>
   value.changes.some(hasUnknownKindChange);
 
-const hasUnknownFieldSet = (value: FieldSet): boolean =>
-  (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownField(value.field) ||
-  hasUnknownValue(value.replaced) ||
-  (value.replacedWriter !== undefined && hasUnknownAuthor(value.replacedWriter));
-
 const hasUnknownKindFieldSet = (value: FieldSet): boolean =>
   hasUnknownKindField(value.field) ||
   hasUnknownKindValue(value.replaced);
 
-const hasUnknownDeleted = (value: Deleted): boolean =>
-  (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownCanvasObject(value.object);
-
 const hasUnknownKindDeleted = (value: Deleted): boolean =>
   hasUnknownKindCanvasObject(value.object);
-
-const hasUnknownStoredChange = (value: StoredChange): boolean =>
-  (value.unknown !== undefined && value.unknown.length > 0) ||
-  value.kind.case === "unknown" ||
-  (value.kind.case === "created" && hasUnknownCreate(value.kind.value)) ||
-  (value.kind.case === "fieldSet" && hasUnknownFieldSet(value.kind.value)) ||
-  (value.kind.case === "deleted" && hasUnknownDeleted(value.kind.value));
 
 const hasUnknownKindStoredChange = (value: StoredChange): boolean =>
   value.kind.case === "unknown" ||

@@ -1,0 +1,20 @@
+Break: The second of two waits fails, after a wait with several attempts
+Promise: the-sample-works
+Rule: #29
+Test: lab/guard/test/sample.test.ts > the sample is waited for twice, one after the other
+Expected: assertion 3, 6
+Got: 5
+Expect: caught
+
+diff --git a/lab/guard/sample/sample.ts b/lab/guard/sample/sample.ts
+--- a/lab/guard/sample/sample.ts
++++ b/lab/guard/sample/sample.ts
+@@ -9,7 +9,7 @@ export function multiply(left: number, right: number): number {
+ export function multiplyAgain(left: number, right: number): number {
+   const first = left;
+ 
+-  return first * right;
++  return first + right;
+ }
+ 
+ export async function multiplyLater(left: number, right: number): Promise<number> {
