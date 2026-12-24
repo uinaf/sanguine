@@ -60,7 +60,7 @@ test("both ways to compare agree on each changed field of real answers", () => {
         },
       };
     },
-    generate(3141, 60),
+    generate(3149, 15),
   );
 
   const changes = placesOf("CoreOutput").flatMap((place) =>

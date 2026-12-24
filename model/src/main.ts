@@ -1,14 +1,13 @@
-import { relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { availableParallelism } from "node:os";
+import { relative } from "node:path";
 import { parseArgs } from "node:util";
 
-import { custom, function_, is, object, safeParse } from "valibot";
-
-import { check, CheckerBroken } from "./check.ts";
+import { CheckerBroken } from "./check.ts";
 import type { Found, Result, Source } from "./check.ts";
-import type { Core } from "./core.ts";
+import { checkParallel } from "./check-parallel.ts";
 import { notReachable } from "./coverage.ts";
 import { fixedCases } from "./fixed.ts";
+import { loadCore } from "./load.ts";
 import { printFailure, printOps } from "./print.ts";
 
 const usage = `node model/src/main.ts --core <file> [options]
@@ -18,14 +17,11 @@ const usage = `node model/src/main.ts --core <file> [options]
   --seed <n>         first seed, 1 when not given
   --sequences <n>    generated sequences, one seed each, 300 when not given
   --steps <n>        steps in each sequence, 60 when not given
+  --jobs <n>         sequences at the same time, one for each processor when not given
   --partial          do not fail when a case never occurred
 
 It exits with 0 for good, 1 for a difference or a case that never occurred,
 and 2 when it could not run. A core that never ends needs a time limit from outside.`;
-
-const CoreModule = object({
-  openCore: custom<(wrong?: string, attempt?: object) => Core>((value) => is(function_(), value)),
-});
 
 const wholeNumber = (text: string, name: string): number => {
   const number = Number(text);
@@ -45,6 +41,7 @@ const readOptions = () => {
       seed: { type: "string", default: "1" },
       sequences: { type: "string", default: "300" },
       steps: { type: "string", default: "60" },
+      jobs: { type: "string", default: String(availableParallelism()) },
       partial: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
@@ -52,6 +49,7 @@ const readOptions = () => {
 
   return {
     ...values,
+    jobs: Math.max(1, wholeNumber(values.jobs, "jobs")),
     plan: {
       seed: wholeNumber(values.seed, "seed"),
       sequences: wholeNumber(values.sequences, "sequences"),
@@ -118,7 +116,7 @@ const print = (text: string): void => {
 
 const main = async (): Promise<number> => {
   const options = readOptions();
-  const { core, wrong, plan, partial, help } = options;
+  const { core, wrong, plan, jobs, partial, help } = options;
 
   if (help || core === undefined) {
     print(usage);
@@ -126,17 +124,13 @@ const main = async (): Promise<number> => {
     return help ? 0 : 2;
   }
 
-  const module = safeParse(CoreModule, await import(pathToFileURL(resolve(core)).href));
-
-  if (!module.success) {
-    throw new Error(`${core} does not export openCore`);
-  }
+  await loadCore(core, wrong);
 
   const start = performance.now();
   let result: Result;
 
   try {
-    result = check((attempt) => module.output.openCore(wrong, attempt), plan);
+    result = await checkParallel(core, wrong, plan, jobs);
   } catch (error) {
     if (error instanceof Error && CheckerBroken.is(error)) {
       print(`The comparison itself broke at ${nameOf(error.source)}.`);

@@ -111,16 +111,17 @@ interface Source {
 const fromCases = (cases: Readonly<Record<string, ReadonlyArray<Op>>>): ReadonlyArray<Source> =>
   Object.entries(cases).map(([name, ops]) => ({ name, makeOps: () => ops }));
 
-const expensiveLast = verifySeeds.toSorted((a, b) => Number(a === 3162) - Number(b === 3162));
+const fromSeeds = (seeds: ReadonlyArray<number>): ReadonlyArray<Source> =>
+  seeds.map((seed) => ({ name: `seed ${seed}`, makeOps: () => generate(seed, 60) }));
+
+const expensive = 3162;
 
 /** What `verify` compares, and nothing else. The wide run takes other seeds. Small ones go first. */
 export const sources: ReadonlyArray<Source> = [
   ...fromCases(placeCases),
-  ...(isWide ? range(1, 200) : expensiveLast).map((seed) => ({
-    name: `seed ${seed}`,
-    makeOps: () => generate(seed, 60),
-  })),
+  ...fromSeeds(isWide ? range(1, 200) : verifySeeds.filter((seed) => seed !== expensive)),
   ...fromCases(fixedCases).filter(({ name }) => !(name in placeCases)),
+  ...fromSeeds(isWide ? [] : [expensive]),
 ];
 
 type Result = "noticed" | "missed" | "quiet" | "unseen";

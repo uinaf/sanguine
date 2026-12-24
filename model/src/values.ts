@@ -99,14 +99,14 @@ const isSameList = (a: ReadonlyArray<Part>, b: ReadonlyArray<Part>): boolean => 
 };
 
 const isSameRecord = (a: object, b: object): boolean => {
-  const inA = Object.entries<Part>({ ...a });
-  const inB = Object.entries<Part>({ ...b });
+  const names = Object.keys(a);
+  const others = Object.keys(b);
 
-  if (inA.length !== inB.length || inA.some(([key], at) => key !== inB[at]?.[0])) {
+  if (names.length !== others.length || names.some((name, at) => name !== others[at])) {
     return locate(a, b) === null;
   }
 
-  return inA.every(([, part], at) => same(part, inB[at]?.[1]));
+  return isSameList(Object.values(a), Object.values(b));
 };
 
 export const partsOf = (record: object): ReadonlyMap<string, Part> =>

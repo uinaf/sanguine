@@ -54,9 +54,7 @@ export interface Result {
   readonly found: Found | null;
 }
 
-export const check = (open: OpenCore, { seed, sequences, steps, fixed }: Plan): Result => {
-  const coverage = new Coverage();
-
+export const sourcesOf = ({ seed, sequences, fixed }: Plan): ReadonlyArray<Source> => {
   if (sequences === 0 && !fixed) {
     throw new Error("a plan needs at least one sequence");
   }
@@ -65,44 +63,67 @@ export const check = (open: OpenCore, { seed, sequences, steps, fixed }: Plan): 
     throw new Error(`the last seed is ${lastSeed}, because a higher one repeats another`);
   }
 
+  return [
+    ...Array.from({ length: sequences }, (_, at): Source => ({ tag: "seed", seed: seed + at })),
+    ...Object.keys(fixed ? fixedCases : {}).map((name): Source => ({ tag: "fixed", name })),
+  ];
+};
+
+export const check = (open: OpenCore, plan: Plan): Result =>
+  checkSources(open, sourcesOf(plan), plan.steps);
+
+export const checkSources = (
+  open: OpenCore,
+  sources: ReadonlyArray<Source>,
+  steps: number,
+): Result => {
+  const coverage = new Coverage();
   const passed = { seeds: 0, fixed: 0 };
 
-  const run = (source: Source, makeOps: () => ReadonlyArray<Op>): Found | null => {
+  for (const source of sources) {
     coverage.startSequence();
-
-    try {
-      const ops = makeOps();
-
-      return (
-        find("model", source, ops, (some) => compare(open, some), compare(open, ops, coverage)) ??
-        find("invariants", source, ops, (some) => checkInvariants(open, some))
-      );
-    } catch (error) {
-      throw new CheckerBroken(source, error);
-    }
-  };
-
-  for (let at = 0; at < sequences; at += 1) {
-    const found = run({ tag: "seed", seed: seed + at }, () => generate(seed + at, steps));
+    const found = checkOne(open, source, steps, coverage);
 
     if (found) {
       return { coverage, passed, found };
     }
 
-    passed.seeds += 1;
-  }
-
-  for (const [name, ops] of Object.entries(fixed ? fixedCases : {})) {
-    const found = run({ tag: "fixed", name }, () => ops);
-
-    if (found) {
-      return { coverage, passed, found };
-    }
-
-    passed.fixed += 1;
+    passed[source.tag === "seed" ? "seeds" : "fixed"] += 1;
   }
 
   return { coverage, passed, found: null };
+};
+
+const opsOf = (source: Source, steps: number): ReadonlyArray<Op> => {
+  if (source.tag === "seed") {
+    return generate(source.seed, steps);
+  }
+
+  const ops = fixedCases[source.name];
+
+  if (!ops) {
+    throw new Error(`no fixed case has the name ${source.name}`);
+  }
+
+  return ops;
+};
+
+const checkOne = (
+  open: OpenCore,
+  source: Source,
+  steps: number,
+  coverage: Coverage,
+): Found | null => {
+  try {
+    const ops = opsOf(source, steps);
+
+    return (
+      find("model", source, ops, (some) => compare(open, some), compare(open, ops, coverage)) ??
+      find("invariants", source, ops, (some) => checkInvariants(open, some))
+    );
+  } catch (error) {
+    throw new CheckerBroken(source, error);
+  }
 };
 
 const find = (

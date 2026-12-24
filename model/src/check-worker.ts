@@ -1,0 +1,27 @@
+import { parentPort, workerData } from "node:worker_threads";
+
+import { number, object, parse, string, undefinedable } from "valibot";
+
+import { checkSources } from "./check.ts";
+import type { Source } from "./check.ts";
+import type { Job, Reply } from "./check-parallel.ts";
+import { loadCore } from "./load.ts";
+
+const Settings = object({ core: string(), wrong: undefinedable(string()), steps: number() });
+
+const job: Job = parse(Settings, workerData);
+const open = await loadCore(job.core, job.wrong);
+
+const answer = (source: Source): Reply => {
+  try {
+    const { coverage, found } = checkSources(open, [source], job.steps);
+
+    return { source, broken: null, totals: coverage.totals(), found };
+  } catch (error) {
+    return { source, broken: error instanceof Error ? error.message : String(error) };
+  }
+};
+
+parentPort?.on("message", (source: Source) => {
+  parentPort?.postMessage(answer(source));
+});
