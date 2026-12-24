@@ -151,23 +151,26 @@ test("ten seconds after an outage of 13 seconds, the edit is saved", async () =>
   expect(answersIn(ann.heard)).toEqual(["A1 saved"]);
 });
 
-test("the room waits for a journal that needs 75 ms for each answer", async () => {
-  const here = openWorld();
-  const ann = await joined(here, "A");
-  const { signal } = new AbortController();
+test.each([75, 4000])(
+  "the room waits for a journal that needs %i ms for each answer",
+  async (ms) => {
+    const here = openWorld();
+    const ann = await joined(here, "A");
+    const { signal } = new AbortController();
 
-  here.answer(async (batch, really) => {
-    const answer = await really(batch);
+    here.answer(async (batch, really) => {
+      const answer = await really(batch);
 
-    await here.clock.sleep(75, signal);
+      await here.clock.sleep(ms, signal);
 
-    return answer;
-  });
-  ann.edit(card);
-  await waits(here, ann, 10_000);
-  expect(answersIn(ann.heard)).toEqual(["A1 saved"]);
-  expect(here.batches).toHaveLength(1);
-});
+      return answer;
+    });
+    ann.edit(card);
+    await waits(here, ann, 10_000);
+    expect(answersIn(ann.heard)).toEqual(["A1 saved"]);
+    expect(here.batches).toHaveLength(1);
+  },
+);
 
 test("an edit that arrived is stored, also when its sender left before its turn", async () => {
   const here = openWorld();

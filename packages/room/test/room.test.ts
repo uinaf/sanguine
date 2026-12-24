@@ -133,6 +133,10 @@ test("edits that arrive while a batch is open go together into the next one", as
     "A2 refused objectMissing",
     "entry 3 is B2",
   ]);
+  expect(
+    bot.heard.filter((line) => line.endsWith("saved")),
+    "each saved edit of one group is told",
+  ).toEqual(["B1 saved", "B2 saved"]);
 });
 
 test("a lost answer is unknown: the same batch goes again and is saved once", async () => {
