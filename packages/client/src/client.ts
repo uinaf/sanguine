@@ -5,16 +5,15 @@ import {
   type Change,
   type ClientMessageKind,
   decodeEntry,
-  decodeServerMessage,
   type Edit,
   encodeClientMessage,
   encodeEditContent,
   type Entries,
   RefusalReason,
-  type ServerMessageKind,
   StateCopy,
   type Welcome,
 } from "@sanguine.build/proto/v1";
+import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
 
 const protocol = 1;
 
@@ -548,7 +547,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
   }
 
-  async function obey(now: Connection, kind: ServerMessageKind): Promise<void> {
+  async function obey(now: Connection, kind: OpenServerMessage["kind"]): Promise<void> {
     switch (kind.case) {
       case "welcome":
         await welcome(now, kind.value);
@@ -563,7 +562,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
         now.socket?.close();
         hangUp(now);
         break;
-      case "compressed":
       case "drag":
       case "unknown":
         break;
@@ -571,12 +569,12 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   async function receive(now: Connection, bytes: Uint8Array): Promise<void> {
-    if (connection !== now) {
-      return;
-    }
-
     try {
-      const message = decodeServerMessage(bytes);
+      const message = await openServerMessage(bytes);
+
+      if (connection !== now) {
+        return;
+      }
 
       if (!message.ok) {
         throw new Broken(`a message from the server cannot be read: ${message.refusal.reason}`);

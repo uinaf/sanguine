@@ -1,0 +1,9 @@
+// right: 8
+namespace example
+
+pub fn case() -> u64 {
+    let all: Vec<u64> = [1, 2, 3]
+    let some = all[0..2].to_vec()
+    some[0] = 8
+    all[0]
+}

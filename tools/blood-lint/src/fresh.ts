@@ -204,6 +204,19 @@ export function copiesOf(leaf: Leaf, around: Scope, all = false): Array<Source> 
   return binding.origin === "own" && isTaken ? [] : [{ node, steps: [], root: binding }];
 }
 
+const copyNames = /(?:^|_)cloned?$|^to_vec$/u;
+
+/** Whether the value can come from a call that copies by its name, such as `.get_cloned(k)`. */
+export function isNamedCopy(value: Node, scope: Scope): boolean {
+  return resultsOf(value, scope).some(({ node, scope: inner }) => {
+    const root = rootOf(node.kind === "Move" ? (kid(node, "value") ?? node) : node);
+
+    return root.kind === "Path"
+      ? find(inner, root.text)?.isNamedCopy === true
+      : root.kind === "DotCall" && copyNames.test(root.text);
+  });
+}
+
 /** Whether the words of the source still mean the same place here. */
 export function canName({ root }: Source, scope: Scope): boolean {
   return root !== undefined && holds(scope, root);

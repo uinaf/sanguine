@@ -10,17 +10,18 @@ The exit code is 0 for clean, 1 for findings and 2 for "could not run". A file t
 
 ## Rules
 
-| Rule            | Refuses                                                                                                                    | Upstream                                                                                                       |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `nested-alias`  | A call that names one value twice, once inside a nested call                                                               | [#917](https://github.com/anomalyco/blood/issues/917)                                                          |
-| `lost-update`   | An assignment to `x` whose other side can change `x`                                                                       | [#1215](https://github.com/anomalyco/blood/issues/1215)                                                        |
-| `mut-place`     | `mut` before `if`, `match`, `loop` or a block, also when it is harmless. A change to what `try`, `??` or a new tuple gives | [#1982](https://github.com/anomalyco/blood/issues/1982)                                                        |
-| `copy-shift`    | `Vec.insert` or `Vec.remove`, unless the lint is sure that the element is not `Copy`                                       | [#2564](https://github.com/anomalyco/blood/issues/2564)                                                        |
-| `is-binding`    | A change to a name that comes from an `is` test                                                                            | [#940](https://github.com/anomalyco/blood/issues/940)                                                          |
-| `element-copy`  | A value that is not plainly new, as soon as code stores, returns, moves or changes it                                      | [#649](https://github.com/anomalyco/blood/issues/649), [#2791](https://github.com/anomalyco/blood/issues/2791) |
-| `loop-once`     | A `loop` whose body can end with a value, because it stops after one round                                                 | [#2119](https://github.com/anomalyco/blood/issues/2119)                                                        |
-| `minus-literal` | `-5i64.abs()`, which means `(-5i64).abs()`                                                                                 | [#1740](https://github.com/anomalyco/blood/issues/1740)                                                        |
-| `core-pure`     | Capabilities, `needs`, floats, tasks, channels, and names that no checked file declares                                    |                                                                                                                |
+| Rule            | Refuses                                                                                                                                 | Upstream                                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `nested-alias`  | A call that names one value twice, once inside a nested call                                                                            | [#917](https://github.com/anomalyco/blood/issues/917)                                                          |
+| `lost-update`   | An assignment to `x` whose other side can change `x`                                                                                    | [#1215](https://github.com/anomalyco/blood/issues/1215)                                                        |
+| `mut-place`     | `mut` before `if`, `match`, `loop` or a block, also when it is harmless. A change to what `try`, `??` or a new tuple gives              | [#1982](https://github.com/anomalyco/blood/issues/1982)                                                        |
+| `copy-shift`    | `Vec.insert` or `Vec.remove`, unless the lint is sure that the element is not `Copy`                                                    | [#2564](https://github.com/anomalyco/blood/issues/2564)                                                        |
+| `is-binding`    | A change to a name that comes from an `is` test                                                                                         | [#940](https://github.com/anomalyco/blood/issues/940)                                                          |
+| `element-copy`  | A value that is not plainly new, as soon as code stores, returns, moves or changes it                                                   | [#649](https://github.com/anomalyco/blood/issues/649), [#2791](https://github.com/anomalyco/blood/issues/2791) |
+| `lost-change`   | A change to a copy that code asked for by name, such as `.get_cloned(k)`, `.to_vec()` or `.clone()`, when nobody uses the copy after it |                                                                                                                |
+| `loop-once`     | A `loop` whose body can end with a value, because it stops after one round                                                              | [#2119](https://github.com/anomalyco/blood/issues/2119)                                                        |
+| `minus-literal` | `-5i64.abs()`, which means `(-5i64).abs()`                                                                                              | [#1740](https://github.com/anomalyco/blood/issues/1740)                                                        |
+| `core-pure`     | Capabilities, `needs`, floats, tasks, channels, and names that no checked file declares                                                 |                                                                                                                |
 
 When the lint is not sure, it refuses and says how to write the line so that it is sure: a written type, a name of its own, `.clone()` or `move`. So it also refuses some code that is right, such as `v.push(v.len())`.
 
@@ -30,15 +31,17 @@ Every rule has wrong and safe files in [`examples`](examples). A rule or an exam
 
 Blood copies a value out of a list, a field or a parameter without a word. A change then reaches only the copy. The lint does not follow such a copy. It lets code read it, and refuses everything else.
 
-A value is plainly new when it is a literal, the result of a call, or a local value that `move` hands over. Numbers and other `Copy` types are free.
+A value is plainly new when it is a literal, the result of a call, or a local value that `move` hands over. Numbers are free. Code may store and return other `Copy` types too, such as a struct with `@derive(Copy)`, an array or a tuple of numbers, but it cannot change a part of a silent copy.
 
-| To do this                    | Write this                                                       |
-| ----------------------------- | ---------------------------------------------------------------- |
-| Read an element               | `let cell = cells[k]`                                            |
-| Change an element             | `cells[k].n = 8`                                                 |
-| Keep a copy on purpose        | `cells[k].clone()`. The lint offers no other form.               |
-| Hand a local value over       | `Named { cell: move cell }`                                      |
-| Take the parts of a value out | `match move first { ... }` or `let .Some(cell) = move first ...` |
+| To do this                      | Write this                                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Read an element                 | `let cell = cells[k]`                                                                            |
+| Change an element               | `cells[k].n = 8`                                                                                 |
+| Change a part of a `Copy` value | `spots[k].x = 8`, or `spots[k] = Spot { x: 8, ..spots[k] }`                                      |
+| Change a copy and store it      | `let .Some(card) = cards.get_cloned(k) else { ... }`, `card.x = 8`, `cards.insert(k, move card)` |
+| Keep a copy on purpose          | `cells[k].clone()`. The lint offers no other form.                                               |
+| Hand a local value over         | `Named { cell: move cell }`                                                                      |
+| Take the parts of a value out   | `match move first { ... }` or `let .Some(cell) = move first ...`                                 |
 
 ### Packages
 
@@ -48,8 +51,8 @@ The lint checks every member that `workspace.blood` names, whatever the folder i
 
 The lint reads the syntax tree and the declared types. It does not have the types that the compiler infers.
 
-- It lets two open copies pass, and a change to them can still be a mistake: a type with `@derive(Copy)`, and a call that copies by its name, such as `.to_vec()`. [#127](https://github.com/uinaf/sanguine/issues/127) keeps the list of such forms.
-- It knows nine patterns. It does not find a new bug in the compiler.
+- A copy by name can still lose a change when code uses the copy afterwards, but only to read it. [#127](https://github.com/uinaf/sanguine/issues/127) keeps the list of the forms that pass.
+- It knows ten patterns. It does not find a new bug in the compiler.
 - It reads only the signatures of `std`. It does not see a float, a slow shift or a hidden copy inside a `std` function.
 - It does not see code that `@derive` or another generator writes.
 - It does not see what the compiler or its cache makes of correct code. Our tasks build cold for that reason.
