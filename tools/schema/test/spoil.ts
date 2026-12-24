@@ -160,11 +160,16 @@ export const smallest = (schema: Schema, type: FieldType): PlainValue => {
   }
 };
 
-/** Makes a message and breaks one to three things in it. */
-export const spoiledMessage = (schema: Schema, message: Message, random: Random): Plain => {
+/** Makes a message and breaks some things in it. */
+export const spoiledMessage = (
+  schema: Schema,
+  message: Message,
+  random: Random,
+  faults = 1 + below(random, 3),
+): Plain => {
   const { value } = makeMessage(schema, message, random);
 
-  for (let count = 1 + below(random, 3); count > 0; count -= 1) {
+  for (let count = faults; count > 0; count -= 1) {
     const spoilers: Array<Spoiler> = [];
     collect(schema, message, value, random, spoilers);
 
