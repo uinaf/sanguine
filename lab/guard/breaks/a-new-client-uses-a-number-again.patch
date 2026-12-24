@@ -7,7 +7,7 @@ Got: 1
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -425,6 +425,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -424,6 +424,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      if (isOtherClient || isOtherHistory) {
        endAll();

@@ -1,0 +1,27 @@
+Break: The client asks before it unpacks a message, and not after, if the connection is still the same
+Promise: every-edit-ends
+Rule: E7
+Test: packages/client/test/client.test.ts > a message changes nothing when its connection drops while it is unpacked
+Expected: assertion 1, (nothing)
+Got: "second": {},
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -569,13 +569,13 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   }
+ 
+   async function receive(now: Connection, bytes: Uint8Array): Promise<void> {
++    if (connection !== now) {
++      return;
++    }
++
+     try {
+       const message = await openServerMessage(bytes);
+ 
+-      if (connection !== now) {
+-        return;
+-      }
+-
+       if (!message.ok) {
+         throw new Broken(`a message from the server cannot be read: ${message.refusal.reason}`);
+       }
