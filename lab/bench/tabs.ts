@@ -1,10 +1,12 @@
 import { once } from "node:events";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
-import { type Client, type Clock, type Kept, openClient } from "@sanguine.build/client";
+import { type Client, type Kept, openClient } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
 import { instance, parse } from "valibot";
 import { WebSocket } from "ws";
+
+import { type FakeClock, newFakeClock } from "./clock.ts";
 
 const longestPauseMs = 2000;
 const limitMs = 60_000;
@@ -19,57 +21,22 @@ export type Traffic = {
 
 export type Tab = { client: Client; clientId: () => string; settle: () => Promise<void> };
 
-type Timer = { at: number; wake: () => void };
-
-/** A clock that stands still until somebody moves it. */
-export function newClock(): { clock: Clock; pass: (ms: number) => void } {
-  const timers = new Set<Timer>();
-  let now = 0;
-
-  return {
-    clock: {
-      sleep: (ms, stopped) =>
-        new Promise((resolve) => {
-          const timer = {
-            at: now + ms,
-            wake: () => {
-              timers.delete(timer);
-              resolve();
-            },
-          };
-
-          if (stopped.aborted) {
-            resolve();
-          } else {
-            timers.add(timer);
-            stopped.addEventListener("abort", timer.wake, { once: true });
-          }
-        }),
-    },
-    pass: (ms) => {
-      now += ms;
-
-      for (const timer of [...timers].filter(({ at }) => at <= now)) {
-        timer.wake();
-      }
-    },
-  };
-}
-
 export type Tabs = {
   readonly all: ReadonlyArray<Tab>;
   readonly traffic: () => Traffic;
   readonly open: () => Promise<Tab>;
   readonly until: (isTrue: () => boolean, what: string) => Promise<void>;
   readonly settle: () => Promise<void>;
-  readonly pass: (ms: number) => void;
+  readonly clock: FakeClock;
+  readonly pass: (ms: number) => Promise<void>;
   readonly comeBack: () => Promise<void>;
-  readonly close: () => void;
+  readonly close: () => Promise<void>;
 };
 
 /** The shipped client, as a page runs it. Only its clock, its device and its luck are ours. */
 export function newTabs(port: number, module: WebAssembly.Module): Tabs {
-  const { clock, pass } = newClock();
+  const clock = newFakeClock();
+  const pass = (ms: number) => clock.pass(ms, () => nextTurn());
   const all: Array<Tab> = [];
   const problems: Array<Error> = [];
   const traffic = { messagesToServer: 0, bytesToServer: 0, messagesToTabs: 0, bytesToTabs: 0 };
@@ -125,7 +92,25 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
 
     const client = await openClient(
       {
-        clock,
+        clock: {
+          sleep: (ms, stopped) =>
+            new Promise((resolve) => {
+              const stop = clock.add(ms, () => {
+                resolve();
+              });
+
+              const end = () => {
+                stop();
+                resolve();
+              };
+
+              if (stopped.aborted) {
+                end();
+              } else {
+                stopped.addEventListener("abort", end, { once: true });
+              }
+            }),
+        },
         openCore: () => openCore(module),
         device: {
           load: async () => kept,
@@ -214,7 +199,7 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
   }
 
   return {
-    ...{ all, open, until, pass },
+    ...{ all, open, until, clock, pass },
     traffic: () => ({ ...traffic }),
     settle: async () => {
       for (const _round of [1, 2]) {
@@ -223,16 +208,14 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
       }
     },
     comeBack: async () => {
-      pass(longestPauseMs);
+      await pass(longestPauseMs);
       await until(
         () => all.every(({ client }) => client.picture().connection === "live"),
         "every tab going live again",
       );
     },
-    close: () => {
-      for (const { client } of all) {
-        client.close();
-      }
+    close: async () => {
+      await Promise.all(all.map(({ client }) => client.close()));
     },
   };
 }

@@ -87,11 +87,11 @@ test("an old owner, another history and another head store nothing", async () =>
   const { journal, batch } = await claimed();
 
   await journal.commit(batch);
+  expect(
+    await journal.commit({ ...batch, batchId: "two", expectedHead: 3 }),
+    "a head that nobody stored",
+  ).toEqual({ tag: "conflict", head: 2 });
   expect(await journal.commit({ ...batch, batchId: "two" }), "an older head").toEqual({
-    tag: "conflict",
-    head: 2,
-  });
-  expect(await journal.commit({ ...batch, batchId: "two", expectedHead: 3 })).toEqual({
     tag: "conflict",
     head: 2,
   });
@@ -188,7 +188,14 @@ test("a read says when the log starts later, has a gap or has another history", 
   database.exec("DELETE FROM entry WHERE position = 2");
   await expect(read(journal)).rejects.toThrow("has a gap after position 0");
   database.exec("UPDATE canvas SET head = 2");
-  await expect(read(journal), "as many rows as the head says").rejects.toThrow("has a gap");
+
+  const answer = await read(journal).then(
+    ({ tag, ...rest }) =>
+      `${tag} at ${"entries" in rest ? rest.entries.map(({ position }) => position).join() : ""}`,
+    String,
+  );
+
+  expect(answer, "as many rows as the head says").toContain("has a gap");
   database.exec("UPDATE canvas SET head = 3; DELETE FROM entry WHERE position = 1");
   expect(await read(journal)).toEqual({ tag: "starts_at", position: 3 });
 });

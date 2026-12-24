@@ -7,11 +7,12 @@ Got: "position": 2, "state": "saved",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -632,6 +632,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-       unresolved: visible.unresolved,
-     }),
-     edit: (number) =>
-+      newEnds.get(number) ??
-       ends.get(number) ??
-       visible.edits.filter(({ edit }) => edit.number === number).map(({ state }) => ({ state }))[0],
-     change: (changes) =>
+@@ -678,7 +678,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+         .map(({ edit, how }): Item => ({ key: keyOf(edit), changes: edit.changes, ...how }))
+         .filter(({ key }) => !hidden.has(key)),
+       ...notKept.filter(({ key }) => keeping.every(({ replaces }) => replaces !== key)),
+-      ...visible.saved.map(({ edit, position }): Item => {
++      ...saved.map(({ edit, position }): Item => {
+         return { key: keyOf(edit), changes: edit.changes, state: "saved", position };
+       }),
+       ...visible.edits.map(itemOf),

@@ -1,0 +1,17 @@
+Break: The client shows the first object twice
+Promise: work-is-counted
+Rule: SPEC 8
+Script: lab/bench/main.ts check largest
+Expected: object 10001 of 10000: nothing
+Got: object 10001 of 10001: card card-00000: color "#f4a261", height 10240, title "card undo card 日本 🎨 card", width 15360, x 315560, y 931287
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -286,6 +286,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+       }
+ 
+       objects = readShown(shown.core);
++      objects = [...objects, ...objects.slice(0, 1)];
+     } catch (error) {
+       showStates();
+ 

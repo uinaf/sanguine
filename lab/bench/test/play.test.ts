@@ -20,6 +20,7 @@ test("counts what one edit must cost with two tabs", { timeout: 60_000 }, async 
     pack(
       define({
         name: "one",
+        start: { objects: 0, tabs: 2 },
         prepare: openTwo,
         steps: [{ name: "add a card", run: (world, { ann }) => world.change(ann, [create("a")]) }],
       }),
@@ -46,6 +47,7 @@ test("a canvas that is not as expected has no numbers", { timeout: 60_000 }, asy
     pack(
       define({
         name: "wrong",
+        start: { objects: 0, tabs: 2 },
         prepare: openTwo,
         steps: [
           { name: "add a card", run: (world, { ann }) => world.change(ann, [create("a")]) },
@@ -64,6 +66,55 @@ test("a canvas that is not as expected has no numbers", { timeout: 60_000 }, asy
   expect(counted).toEqual({
     tag: "wrong",
     where: "wrong, add another one behind its back",
-    difference: { expected: "no b", got: "card b: " },
+    difference: {
+      expected: "object 2 of 2: card c: ",
+      got: "object 2 of 3: card b: ",
+    },
+  });
+});
+
+const oneCard = async (world: World) => {
+  const { ann } = await openTwo(world);
+
+  await world.change(ann, [create("a")]);
+};
+
+test("a workload that starts with other objects has no numbers", { timeout: 60_000 }, async () => {
+  const start = { objects: 2, tabs: 2 };
+
+  expect(
+    await countAll([pack(define({ name: "small", start, prepare: oneCard, steps: [] }))]),
+  ).toEqual({
+    tag: "wrong",
+    where: "small, before the first step",
+    difference: { expected: "2 tabs with 2 objects each", got: "2 tabs with 1 objects each" },
+  });
+});
+
+test("a step in which too little time passes has no numbers", { timeout: 60_000 }, async () => {
+  const short = {
+    name: "wait a minute",
+    passesMs: 60_000,
+    run: (world: World) => world.pass(59_000),
+  };
+
+  expect(
+    await countAll([
+      pack(
+        define({
+          name: "short",
+          start: { objects: 1, tabs: 2 },
+          prepare: oneCard,
+          steps: [short],
+        }),
+      ),
+    ]),
+  ).toEqual({
+    tag: "wrong",
+    where: "short, wait a minute",
+    difference: {
+      expected: "60000 ms pass in the tabs and in the server",
+      got: "59000 and 59000 ms",
+    },
   });
 });

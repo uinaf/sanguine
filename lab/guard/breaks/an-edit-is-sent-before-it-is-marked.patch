@@ -2,12 +2,12 @@ Break: The client sends an edit before the device marks it as sent
 Promise: every-edit-ends
 Rule: E2
 Test: packages/client/test/client.test.ts > an edit shows at once, and the device marks it as sent before it is sent
-Expected: assertion 5, "state": "sent",
-Got: "state": "open",
+Expected: assertion 4, [1]: "kept 1 sent and nothing unseen", "sent 1",
+Got: "sent 1", "kept 1 open and nothing unseen",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -287,8 +287,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -323,8 +323,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        return;
      }
  

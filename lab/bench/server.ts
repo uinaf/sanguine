@@ -23,6 +23,7 @@ export type Server = {
   readonly settle: () => Promise<Inside>;
   /** What all its processes did until now. */
   readonly look: () => Promise<Inside>;
+  readonly isRunning: () => boolean;
   readonly kill: () => void;
 };
 
@@ -46,7 +47,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
   let child: ChildProcess | undefined;
 
   let before: Inside = {
-    ...{ allocations: 0, peakKiB: 0, rows: 0 },
+    ...{ allocations: 0, peakKiB: 0, rows: 0, clockMs: 0 },
     load: { cpuMs: 0, keptKiB: 0, peakKiB: 0 },
   };
 
@@ -54,8 +55,9 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
   let ended = new AbortController();
 
   const add = (now: Inside): Inside => ({
+    ...now,
     allocations: before.allocations + now.allocations,
-    peakKiB: now.peakKiB,
+    peakKiB: Math.max(before.peakKiB, now.peakKiB),
     rows: before.rows + now.rows,
     load: { ...now.load, cpuMs: before.load.cpuMs + now.load.cpuMs },
   });
@@ -92,6 +94,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
     pass: (ms) => pass(ms),
     settle: () => pass(0, true),
     look: () => pass(0),
+    isRunning: () => child !== undefined,
     start: async () => {
       const next = spawn(
         process.execPath,
@@ -146,7 +149,10 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
       await exited;
       child = undefined;
       requireQuiet();
-      before = add(parse(Inside, JSON.parse(await readFile(last, "utf8"))));
+
+      const total = add(parse(Inside, JSON.parse(await readFile(last, "utf8"))));
+
+      before = { ...total, nextMs: undefined, load: { ...total.load, keptKiB: 0 } };
     },
     kill: () => {
       child?.kill("SIGKILL");

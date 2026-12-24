@@ -66,6 +66,8 @@ export const promises: Array<Promised> = [
     id: "every-edit-ends",
     promise: "Every edit ends as saved or refused, or as unknown after a restore, and that is true",
     breaks: [
+      "a-closed-tab-sends-an-old-move",
+      "a-closed-tab-tries-for-ever",
       "a-failed-end-counts-as-failed",
       "a-group-that-traps-is-refused-whole",
       "a-kept-edit-is-turned-down",
@@ -74,6 +76,8 @@ export const promises: Array<Promised> = [
       "a-new-client-uses-a-number-again",
       "a-number-that-trapped-takes-another-edit",
       "a-reconnect-sends-nothing-again",
+      "a-refusal-after-a-handover-is-lost",
+      "a-resend-leaves-the-old-question",
       "a-restore-hides-a-sent-edit",
       "a-reused-number-shows-as-refused",
       "a-row-has-no-room-for-its-entry",
@@ -91,6 +95,7 @@ export const promises: Array<Promised> = [
       "failed-after-unknown-is-refused",
       "one-failed-answer-is-refused",
       "the-tab-keeps-a-lost-core",
+      "work-of-a-closed-tab-is-hidden",
     ],
     planned: [
       {
@@ -188,6 +193,7 @@ export const promises: Array<Promised> = [
       "a-set-keeps-the-old-writer",
       "a-shorter-history-never-shows",
       "a-silent-catch-up-is-waited-for",
+      "a-stuck-tab-says-nothing",
       "a-tab-is-live-before-its-picture",
       "a-tab-that-loads-again-is-empty",
       "a-tab-without-a-core-gives-up",
@@ -336,7 +342,8 @@ export const promises: Array<Promised> = [
   {
     id: "messages-are-checked",
     promise: "A damaged or oversized message is refused",
-    breaks: [],
+    alsoIn: ["lab/server.ts"],
+    breaks: ["a-text-message-stops-the-server"],
     planned: [],
   },
   {
@@ -350,6 +357,9 @@ export const promises: Array<Promised> = [
     id: "work-is-counted",
     promise: "No change makes a workload cost more work, or less, without a word",
     breaks: [
+      "a-canvas-shows-an-object-twice",
+      "a-late-sync-after-each-commit",
+      "a-late-sync-at-every-128th-entry",
       "a-view-misses-an-object",
       "an-idle-room-writes",
       "one-more-allocation",
@@ -403,6 +413,7 @@ export const controls = [
   "another-assertion-of-its-own-expect",
   "another-row",
   "it-also-changes-a-tool",
+  "it-asserts-in-the-sample",
   "it-cannot-be-counted",
   "it-changes-its-own-check",
   "it-changes-its-own-check-with-a-dot",
@@ -413,6 +424,8 @@ export const controls = [
   "it-needs-another-test",
   "it-throws",
   "it-throws-an-assertion",
+  "it-uses-assert-after-expect",
+  "it-waits-together",
   "nothing-catches-it",
   "nothing-is-left-behind",
   "other-values",

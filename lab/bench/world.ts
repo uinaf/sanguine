@@ -8,7 +8,7 @@ import { type CanvasObject, type Change, decodeEntry, StateCopy } from "@sanguin
 import { array, instance, object, parse } from "valibot";
 
 import { type CoreWork, watchCores } from "./allocations.ts";
-import { apply, type Canvas, compare, type Difference, fromObjects } from "./canvas.ts";
+import { apply, type Canvas, compare, type Difference } from "./canvas.ts";
 import { readLoad, settleMemory } from "./load.ts";
 import type { Inside, Load } from "./orders.ts";
 import { newServer } from "./server.ts";
@@ -16,6 +16,7 @@ import { countSyncs } from "./syncs.ts";
 import { newTabs, type Tab, type Traffic } from "./tabs.ts";
 
 const secondMs = 1000;
+const longestRestMs = 10 * 60 * secondMs;
 const Rows = array(object({ entry: instance(Uint8Array) }));
 
 export type Work = { traffic: Traffic; syncs: number; server: Inside; tabs: CoreWork };
@@ -31,11 +32,20 @@ export type World = {
   readonly pass: (ms: number) => Promise<void>;
 };
 
+export type State = { objects: Array<number>; tabsClockMs: number; serverClockMs: number };
+
 export type Watched = {
   readonly world: World;
   readonly look: () => Promise<Work>;
   /** Gives the garbage of both processes back. Then it says what each used so far. */
   readonly settle: () => Promise<{ server: Load; tabs: Load }>;
+  /** What the workload stands on, read from the tabs and from both clocks. */
+  readonly state: () => Promise<State>;
+  /**
+   * Lets the simulated time run until no timer waits, so that work that was put off happens now.
+   * Something that repeats never ends, so it stops after ten minutes.
+   */
+  readonly rest: () => Promise<void>;
   readonly checkTabs: () => Difference | undefined;
   /** Stops the server and reads its file. */
   readonly checkFile: () => Promise<Difference | undefined>;
@@ -46,7 +56,7 @@ const coreFile = join(import.meta.dirname, "../../blood/dist/core.wasm");
 const tabCores = watchCores();
 const module = await WebAssembly.compile(await readFile(coreFile));
 
-async function readCanvas(entries: Array<Uint8Array>): Promise<Canvas> {
+async function readCanvas(entries: Array<Uint8Array>): Promise<Array<CanvasObject>> {
   const core = await openCore(module);
   const loaded = ask(core, { case: "load", value: { after: 0, entries } });
   const found: Array<CanvasObject> = [];
@@ -65,7 +75,7 @@ async function readCanvas(entries: Array<Uint8Array>): Promise<Canvas> {
     found.push(...output.value.objects);
 
     if (!output.value.more) {
-      return fromObjects(found);
+      return found;
     }
   }
 }
@@ -109,8 +119,19 @@ export async function openWorld(): Promise<Watched> {
 
       const edit = await tab.client.change(changes);
 
-      edits.push(`${tab.clientId()}/${edit}`);
-      await tabs.until(() => tab.client.edit(edit)?.state === "saved", `saving edit ${edit}`);
+      const name = `${tab.clientId()}/${edit}`;
+
+      edits.push(name);
+      await tabs.until(
+        () =>
+          tab.client
+            .picture()
+            .list.some(
+              (item) => item.key === name && item.state === "saved" && item.position !== undefined,
+            ),
+        `saving edit ${edit}`,
+      );
+      await tab.client.seen(name);
       await tabs.settle();
     },
     comeBack: async () => {
@@ -118,17 +139,41 @@ export async function openWorld(): Promise<Watched> {
       await tabs.settle();
     },
     pass: async (ms) => {
-      for (let passed = 0; passed < ms; passed += secondMs) {
-        tabs.pass(secondMs);
-        await server.pass(secondMs);
+      for (let left = ms; left > 0; left -= secondMs) {
+        await tabs.pass(Math.min(left, secondMs));
+        await server.pass(Math.min(left, secondMs));
       }
 
       await tabs.settle();
     },
   };
 
+  async function rest(): Promise<void> {
+    for (let left = longestRestMs; server.isRunning();) {
+      await tabs.settle();
+
+      const { nextMs } = await server.look();
+      const waits = [nextMs, tabs.clock.next()].filter((wait) => wait !== undefined);
+      const ms = Math.min(left, ...waits);
+
+      if (waits.length === 0 || ms <= 0) {
+        return;
+      }
+
+      await tabs.pass(ms);
+      await server.pass(ms);
+      left -= ms;
+    }
+  }
+
   return {
     world,
+    rest,
+    state: async () => ({
+      objects: tabs.all.map(({ client }) => client.picture().objects.length),
+      tabsClockMs: tabs.clock.now(),
+      serverClockMs: (await server.look()).clockMs,
+    }),
     look: async () => ({
       server: await server.look(),
       traffic: tabs.traffic(),
@@ -144,12 +189,12 @@ export async function openWorld(): Promise<Watched> {
     },
     checkTabs: () => {
       for (const { client } of tabs.all) {
-        const { objects, open } = client.picture();
+        const { objects, list } = client.picture();
 
         const difference =
-          open.length === 0
-            ? compare(expected, fromObjects(objects))
-            : { expected: "no open edit", got: `${open.length} open edits` };
+          list.length === 0
+            ? compare(expected, objects)
+            : { expected: "no edit on the list", got: `${list.length} edits on the list` };
 
         if (difference !== undefined) {
           return difference;
@@ -183,7 +228,7 @@ export async function openWorld(): Promise<Watched> {
       }
     },
     close: async () => {
-      tabs.close();
+      await tabs.close();
       server.kill();
       await rm(folder, { recursive: true, force: true });
     },
