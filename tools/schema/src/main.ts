@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { blood } from "./blood.ts";
 import { bloodCheck } from "./blood-check.ts";
 import { checkFrozen, freeze } from "./frozen.ts";
-import { readProtocols } from "./protocol.ts";
+import { checkSigns, readProtocols } from "./protocol.ts";
 import { checkReleases } from "./releases.ts";
 import { strict } from "./strict.ts";
 import { typescript } from "./typescript.ts";
@@ -25,6 +25,8 @@ const outputs = async (): Promise<ReadonlyMap<string, string>> => {
 };
 
 const generate = async (): Promise<void> => {
+  await checkSigns(root);
+
   for (const [path, content] of await outputs()) {
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), content);
@@ -32,15 +34,25 @@ const generate = async (): Promise<void> => {
 };
 
 const check = async (): Promise<void> => {
-  const askOrigin = process.env["GITHUB_ACTIONS"] === "true";
-  const { tags, problems: released } = await checkReleases(root, askOrigin);
-  const problems = [...(await checkFrozen(root)), ...released];
+  await checkSigns(root);
+
+  const { compared, notes, unseen, problems: released } = await checkReleases(root);
+  const inCi = process.env["GITHUB_ACTIONS"] === "true";
+  const problems = [...(await checkFrozen(root)), ...released, ...(inCi ? unseen : [])];
+
+  for (const note of notes) {
+    console.log(note);
+  }
 
   console.log(
-    tags.length === 0
+    compared === 0
       ? "There is no release yet, so there is no released protocol to compare with."
-      : `Compared the frozen protocols with ${tags.length} releases.`,
+      : `Compared the frozen protocols with ${compared} releases.`,
   );
+
+  if (!inCi && unseen.length > 0) {
+    console.warn(`Warning: this check may have missed a release.\n${unseen.join("\n")}`);
+  }
 
   if (problems.length > 0) {
     console.error(`${problems.join("\n")}\nPut the change into a new protocol version.`);

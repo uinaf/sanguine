@@ -497,18 +497,18 @@ export const holdsItems = (messages: ReadonlyArray<Message>, message: Message): 
   });
 
 export const readSchema = (source: string): Schema => {
+  const [syntax, equals, proto3, end] = tokensOf(source).map(({ text }) => text);
+
+  if (`${syntax}${equals}${proto3}${end}` !== 'syntax="proto3";') {
+    refuse("file", "must start with proto3 syntax");
+  }
+
   const parsed = protobuf.parse(source, new protobuf.Root(), {
     keepCase: true,
     alternateCommentMode: true,
   });
 
   const packageName = parsed.package ?? refuse("file", "needs a package");
-
-  const [syntax, equals, proto3, end] = tokensOf(source).map(({ text }) => text);
-
-  if (`${syntax}${equals}${proto3}${end}` !== 'syntax="proto3";') {
-    refuse("file", "must start with proto3 syntax");
-  }
 
   const namespace = parsed.root.lookup(packageName);
 

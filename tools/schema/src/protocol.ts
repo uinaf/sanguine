@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readSchema, type Schema } from "./model.ts";
-import { SchemaError } from "./tokens.ts";
+import { SchemaError, tokensOf } from "./tokens.ts";
 
 const LIMITS = "limits.proto";
 const VERSION = /^v[1-9][0-9]*$/u;
@@ -16,6 +16,21 @@ export const isVersion = (name: string): boolean => VERSION.test(name);
 
 export const versionsIn = async (root: string): Promise<ReadonlyArray<string>> =>
   (await readdir(join(root, "proto"))).filter(isVersion).toSorted();
+
+/** Comes before every other look at the files, so that all readers cut them in the same way. */
+export const checkSigns = async (root: string): Promise<void> => {
+  for (const path of await readdir(join(root, "proto"), { recursive: true })) {
+    if (path.endsWith(".proto")) {
+      const source = await readFile(join(root, "proto", path), "utf8");
+
+      try {
+        tokensOf(source);
+      } catch (error) {
+        throw new SchemaError(`proto/${path}: ${String(error)}`, { cause: error });
+      }
+    }
+  }
+};
 
 export interface Protocol {
   readonly version: string;

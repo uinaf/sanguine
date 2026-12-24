@@ -13,95 +13,109 @@ const git = async (root: string, ...args: ReadonlyArray<string>): Promise<string
 const linesOf = (text: string): ReadonlyArray<string> =>
   text.split("\n").filter((line) => line !== "");
 
-interface Released {
-  readonly copy: string;
-  readonly blob: string;
-}
-
-const releasedAt = async (root: string, tag: string): Promise<ReadonlyArray<Released>> => {
+const filesAt = async (root: string, tag: string): Promise<ReadonlyMap<string, string>> => {
   const listed = await git(root, "ls-tree", "-r", "-z", "--full-tree", tag, "--", "proto/");
 
-  const blobs = new Map(
+  return new Map(
     listed.split("\0").flatMap((line) => {
-      const found = /^\d+ blob (?<blob>[0-9a-f]+)\t(?<path>.+)$/su.exec(line)?.groups;
+      const found = /^\d+ blob (?<blob>[0-9a-f]+)\tproto\/(?<path>.+)$/su.exec(line)?.groups;
 
       return found === undefined ? [] : [[found["path"] ?? "", found["blob"] ?? ""] as const];
     }),
   );
+};
 
-  const copies = [...blobs].flatMap(([path, blob]) =>
-    path.startsWith(`${FROZEN}/`) ? [{ copy: path, blob }] : [],
-  );
+const missingFrom = async (
+  root: string,
+  here: ReadonlyArray<string>,
+): Promise<ReadonlyArray<string>> => {
+  const there = await run("git", ["-C", root, "ls-remote", "--tags", "--refs", "origin"], {
+    timeout: 20_000,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  });
 
-  if (copies.length > 0) {
-    return copies;
-  }
-
-  const folders = new Set([...blobs.keys()].map((path) => path.split("/")[1] ?? ""));
-
-  return [...folders].filter(isVersion).flatMap((version) =>
-    filesOf(version).flatMap((file) => {
-      const blob = blobs.get(`proto/${file}`);
-
-      return blob === undefined ? [] : [{ copy: `${FROZEN}/${version}/${file}`, blob }];
-    }),
+  return linesOf(there.stdout).flatMap((line) =>
+    here.includes(line)
+      ? []
+      : [`${line.split("\t")[1]} of origin is not in this checkout, so fetch the tags`],
   );
 };
 
+const checkOrigin = async (
+  root: string,
+  here: ReadonlyArray<string>,
+): Promise<ReadonlyArray<string>> => {
+  try {
+    return await missingFrom(root, here);
+  } catch (error) {
+    return [`Could not ask origin for its tags: ${String(error)}`];
+  }
+};
+
 export interface Releases {
-  readonly tags: ReadonlyArray<string>;
+  readonly compared: number;
+  readonly notes: ReadonlyArray<string>;
+  /** Tags that this checkout may lack. Only CI has to have them all. */
+  readonly unseen: ReadonlyArray<string>;
   readonly problems: ReadonlyArray<string>;
 }
 
-/** Every tag counts as a release, so that no release can go unseen because of its name. */
-export const checkReleases = async (root: string, askOrigin: boolean): Promise<Releases> => {
+/** Every tag counts as a release, so that none can go unseen because of its name. */
+export const checkReleases = async (root: string): Promise<Releases> => {
   const here = linesOf(
     await git(root, "for-each-ref", "--format=%(objectname)%09%(refname)", "refs/tags"),
   );
 
-  const tags = here.map((line) => line.split("\t")[1] ?? "");
+  const notes: Array<string> = [];
   const problems: Array<string> = [];
 
-  if (askOrigin) {
-    for (const line of linesOf(await git(root, "ls-remote", "--tags", "--refs", "origin"))) {
-      if (!here.includes(line)) {
-        problems.push(
-          `${line.split("\t")[1]} of origin is not in this checkout, so fetch the tags`,
-        );
+  const compare = async (what: string, blob: string, other: string | undefined): Promise<void> => {
+    const source = await git(root, "cat-file", "blob", blob);
+    const change = other === undefined ? "it is not there" : firstChange(source, other);
+
+    if (change !== undefined) {
+      problems.push(`${what}: ${change}`);
+    }
+  };
+
+  for (const tag of here.map((line) => line.split("\t")[1] ?? "")) {
+    const files = await filesAt(root, tag);
+
+    if (![...files.keys()].some((path) => path.endsWith(".proto"))) {
+      notes.push(`${tag} has no protocol, so there is nothing to compare.`);
+      continue;
+    }
+
+    const versions = [...new Set([...files.keys()].map((path) => path.split("/")[0] ?? ""))];
+
+    for (const version of versions.filter(isVersion)) {
+      for (const file of filesOf(version)) {
+        const blob = files.get(file);
+        const copy = `${FROZEN}/${version}/${file}`;
+
+        if (blob === undefined) {
+          problems.push(`${tag} released ${version} without proto/${file}`);
+        } else {
+          await compare(`${tag} released ${copy}`, blob, await readIfThere(join(root, copy)));
+        }
+      }
+    }
+
+    for (const [path, blob] of files) {
+      const [folder, , ...file] = path.split("/");
+
+      if (folder === "frozen") {
+        const live = files.get(file.join("/"));
+        const source = live === undefined ? live : await git(root, "cat-file", "blob", live);
+        await compare(`${tag} released proto/${path} beside another live file`, blob, source);
       }
     }
   }
 
-  const compared = new Set<string>();
-
-  for (const tag of tags) {
-    const released = await releasedAt(root, tag);
-
-    if (released.length === 0) {
-      problems.push(`${tag} holds no protocol`);
-    }
-
-    for (const { copy, blob } of released) {
-      const pair = `${blob} ${copy}`;
-
-      if (compared.has(pair)) {
-        continue;
-      }
-
-      compared.add(pair);
-
-      const now = await readIfThere(join(root, copy));
-
-      const change =
-        now === undefined
-          ? "it is gone"
-          : firstChange(await git(root, "cat-file", "blob", blob), now);
-
-      if (change !== undefined) {
-        problems.push(`${copy} was released in ${tag}: ${change}`);
-      }
-    }
-  }
-
-  return { tags, problems };
+  return {
+    compared: here.length - notes.length,
+    notes,
+    unseen: await checkOrigin(root, here),
+    problems,
+  };
 };
