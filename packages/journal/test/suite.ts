@@ -115,20 +115,25 @@ export function testJournal(newJournal: () => Journal): void {
   test("a long log is read whole, from any position", async () => {
     const { journal, batch } = await claimed(newJournal());
     const count = 10_001;
+    const log = Array.from({ length: count }, (_, index) => bytes(index % 256, index >> 8));
+    const words = log.map((entry, index) => `${index + 1}: ${entry.join()}`);
 
-    await journal.commit({
-      ...batch,
-      entries: Array.from({ length: count }, (_, index) => bytes(index % 256, index >> 8)),
-    });
+    for (let head = 0; head < count; head += 256) {
+      const entries = log.slice(head, head + 256);
+
+      expect(
+        await journal.commit({ ...batch, batchId: `after ${head}`, expectedHead: head, entries }),
+        `the batch after ${head}`,
+      ).toEqual({ tag: "stored", head: head + entries.length });
+    }
 
     for (const after of [0, 1, count - 1, count]) {
-      const words = await whatItReads(journal, "canvas", after);
-      const seen = words === "" ? [] : words.split("; ");
+      const text = await whatItReads(journal, "canvas", after);
+      const seen = text === "" ? [] : text.split("; ");
+      const wrong = seen.find((word, index) => word !== words[after + index]);
 
-      expect(`${seen.length} entries, the last is ${seen.at(-1)}`, `after ${after}`).toBe(
-        after === count
-          ? "0 entries, the last is undefined"
-          : `${count - after} entries, the last is ${count}: 16,39`,
+      expect(`${seen.length} entries, wrong: ${wrong ?? "none"}`, `after ${after}`).toBe(
+        `${count - after} entries, wrong: none`,
       );
     }
   });
@@ -136,10 +141,11 @@ export function testJournal(newJournal: () => Journal): void {
   test("a new owner that sends the last batch again hears that it is stored", async () => {
     const { journal, batch } = await claimed(newJournal());
 
-    await journal.commit(batch);
+    expect(await journal.commit(batch), "the first try").toEqual({ tag: "stored", head: 2 });
 
     const { fence } = await journal.claim("canvas");
 
     expect(await journal.commit({ ...batch, fence })).toEqual({ tag: "stored", head: 2 });
+    expect(await whatItReads(journal)).toBe("1: 1; 2: 2");
   });
 }
