@@ -259,6 +259,22 @@ importers:
         specifier: 'catalog:'
         version: 1.11.1(@types/node@26.6.12)(@vitest/ui@5.1.2)(playwright@1.66.1)(typescript@7.1.2)
 
+  packages/core:
+    dependencies:
+      '@sanguine.build/proto':
+        specifier: workspace:*
+        version: link:../../proto
+      valibot:
+        specifier: 'catalog:'
+        version: 1.6.0(typescript@7.1.2)
+    devDependencies:
+      '@sanguine.build/schema-tool':
+        specifier: workspace:*
+        version: link:../../tools/schema
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.11.1(@types/node@26.6.12)(@vitest/ui@5.1.2)(playwright@1.66.1)(typescript@7.1.2)
+
   proto: {}
 
   tools/blood-lint:

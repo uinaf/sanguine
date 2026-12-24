@@ -1,0 +1,18 @@
+{
+  "name": "@sanguine.build/core",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/core.ts"
+  },
+  "dependencies": {
+    "@sanguine.build/proto": "workspace:*",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "@sanguine.build/schema-tool": "workspace:*",
+    "vite-plus": "catalog:"
+  }
+}

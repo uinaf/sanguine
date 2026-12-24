@@ -1,0 +1,18 @@
+Break: The decided copy has the guesses of a preview
+Promise: a-guess-stays-a-guess
+Rule: SPEC 3
+Test: packages/core/test/copies.test.ts > a preview shows open edits and changes nothing that lasts
+Expected: assertion 3, [1]: (nothing)
+Got: "new",
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -139,7 +139,7 @@ priv fn Core.read(mut c: Core, move before: Option<core.view.Reading>, asked: sc
+     }
+     if asked.page > 0 && !follows { fail Failed { fault: .ReadInterrupted } }
+     let layered = match asked.copy {
+-        .Decided => c.group is .Some(_)
++        .Decided => true
+         .Shown => c.group is .None
+         _ => false
+     }
