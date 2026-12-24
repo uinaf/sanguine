@@ -39,7 +39,18 @@ async function opensTwo(scene: Scene): Promise<readonly [App, App]> {
   return [first, second];
 }
 
-async function movesCard(app: App): Promise<number> {
+const allShowTheSame = (apps: ReadonlyArray<App>): Promise<void> =>
+  eventually(async () => {
+    const [first, ...others] = await Promise.all(
+      apps.map(({ page }) => page.locator("#card").boundingBox()),
+    );
+
+    for (const other of others) {
+      expect(other, "the card in the other tab").toEqual(first);
+    }
+  });
+
+async function movesCard(app: App, apps: ReadonlyArray<App>): Promise<number> {
   const sent = times(app, "sent edit");
 
   await app.drags();
@@ -47,6 +58,7 @@ async function movesCard(app: App): Promise<number> {
     expect(times(app, "sent edit"), "edits that the browser sent").toBeGreaterThan(sent);
     expect(lastAt(app, "got answer"), "the last answer").toBeGreaterThan(lastAt(app, "sent edit"));
   });
+  await allShowTheSame(apps);
 
   return times(app, "sent edit") - sent;
 }
@@ -79,7 +91,7 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
     expect(await scene.isServerUp(), "the server answers").toBe(true);
 
     for (const app of apps) {
-      await movesCard(app);
+      await movesCard(app, apps);
     }
 
     expect(scene.entries()).toBe(3);
@@ -90,12 +102,14 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
     await act();
 
     for (const app of apps) {
-      await movesCard(app);
+      await movesCard(app, apps);
       expect(answerTime(app), "milliseconds to the answer").toBeGreaterThanOrEqual(2 * slowMs - 50);
     }
   },
   "lose-edit": async (scene, act) => {
-    for (const app of await opensTwo(scene)) {
+    const apps = await opensTwo(scene);
+
+    for (const app of apps) {
       const before = scene.entries();
       const sent = times(app, "sent edit");
 
@@ -108,10 +122,13 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
       expect(scene.entries(), "entries while the edit is lost").toBe(before);
       await app.shows("Saved");
       expect(scene.entries()).toBe(before + 1);
+      await allShowTheSame(apps);
     }
   },
   "lose-answer": async (scene, act) => {
-    for (const app of await opensTwo(scene)) {
+    const apps = await opensTwo(scene);
+
+    for (const app of apps) {
       const before = scene.entries();
       const answers = times(app, "got answer");
 
@@ -125,6 +142,12 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
       await app.shows("Saving");
       await app.shows("Saved");
       expect(scene.entries()).toBe(before + 1);
+      await eventually(() => {
+        const answered = times(app, "sent edit") - 1;
+
+        expect(times(app, "got answer"), "answers to all but the lost one").toBe(answered);
+      });
+      await allShowTheSame(apps);
     }
   },
   cut: async (scene, act) => {
@@ -140,7 +163,7 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
     expect(await scene.isServerUp()).toBe(true);
 
     for (const app of apps) {
-      await movesCard(app);
+      await movesCard(app, apps);
     }
 
     expect(scene.entries()).toBe(3);
@@ -189,7 +212,7 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
     expect(scene.entries()).toBe(3);
 
     for (const app of apps) {
-      await movesCard(app);
+      await movesCard(app, apps);
       expect(answerTime(app), "milliseconds to the answer").toBeLessThan(slowMs);
     }
 
@@ -199,7 +222,7 @@ const scenarios: Readonly<Record<string, (scene: Scene, act: Act) => Promise<voi
       }
 
       await act();
-      expect(await movesCard(app), "how often the browser sent the edit").toBe(1);
+      expect(await movesCard(app, apps), "how often the browser sent the edit").toBe(1);
     }
 
     expect(scene.entries()).toBe(7);
