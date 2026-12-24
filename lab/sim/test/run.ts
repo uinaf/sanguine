@@ -5,8 +5,7 @@ import { join } from "node:path";
 const root = join(import.meta.dirname, "../../..");
 
 export const plants = join(import.meta.dirname, "plants");
-export const breaks = join(import.meta.dirname, "../breaks");
-export const guardBreaks = join(root, "lab/guard/breaks");
+export const breaks = join(root, "lab/guard/breaks");
 
 export const module = await WebAssembly.compile(
   await readFile(process.env["SANGUINE_CORE"] ?? join(root, "blood/dist/core.wasm")),

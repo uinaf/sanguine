@@ -1,46 +1,115 @@
-import type { Picture } from "@sanguine.build/client";
+import { createHash } from "node:crypto";
+
+import type { Item, Kept, Problem } from "@sanguine.build/client";
+import type { PagePicture } from "@sanguine.build/client/page";
 import {
   type AnswerOutcome,
   type CanvasObject,
   type Change,
+  encodeClientMessage,
+  encodeEditContent,
   encodeEntry,
   encodeServerMessage,
+  type Entry,
   RefusalReason,
   type ServerMessageKind,
   type StoredChange,
 } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { newJudge, type Watched } from "../src/judge.ts";
+import { newJudge } from "../src/judge.ts";
 import { newRun } from "../src/stage.ts";
 import { changesOf } from "../src/tab.ts";
 import type { What } from "../src/verdict.ts";
 
-type State = ReturnType<NonNullable<ReturnType<Watched["client"]>>["edit"]>;
+type State = Item extends infer Each
+  ? Each extends Item
+    ? Omit<Each, "key" | "changes">
+    : never
+  : never;
+
+type Act = Parameters<typeof changesOf>[0];
+
+const Ann = { id: "Ann" };
+const Bo = { id: "Bo" };
+const claim = { history: "history", fence: 1, head: 0 };
 
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
-const Ann = { id: "Ann" };
 
 const card = (name: string, mark: string, writer = Ann): CanvasObject => ({
   ...{ id: name, type: "card" },
   fields: ["mark", "place"].map((field) => ({ name: field, value: text(mark), writer })),
 });
 
-const stored = (changes: ReadonlyArray<Change>): Array<StoredChange> =>
-  changes.map(({ kind }): StoredChange => {
+function must(
+  encoded: { readonly ok: true; readonly bytes: Uint8Array } | { readonly ok: false },
+): Uint8Array {
+  if (!encoded.ok) {
+    throw new Error("the case has something that cannot be sent");
+  }
+
+  return encoded.bytes;
+}
+
+const digestOf = (changes: ReadonlyArray<Change>): Uint8Array =>
+  new Uint8Array(
+    createHash("sha256")
+      .update(must(encodeEditContent({ changes })))
+      .digest(),
+  );
+
+function storedAs(
+  changes: ReadonlyArray<Change>,
+  writer: typeof Ann,
+  before: CanvasObject | undefined,
+): Array<StoredChange> {
+  let fields = before?.fields ?? [];
+
+  return changes.map(({ kind }): StoredChange => {
     switch (kind.case) {
       case "create":
         return { kind: { case: "created", value: kind.value } };
-      case "setField":
-        return { kind: { case: "fieldSet", value: { ...kind.value, replaced: text("") } } };
-      case "delete":
+      case "setField": {
+        const { name, value } = kind.value.field;
+        const old = fields.find((field) => field.name === name);
+
+        fields = [...fields.filter((field) => field !== old), { name, value, writer }];
+
         return {
-          kind: { case: "deleted", value: { object: card(kind.value.objectId, "edit 1") } },
+          kind: {
+            case: "fieldSet",
+            value: { ...kind.value, replaced: old?.value ?? text(""), replacedWriter: old?.writer },
+          },
         };
+      }
+
+      case "delete": {
+        const object = { ...card(kind.value.objectId, ""), fields };
+
+        return { kind: { case: "deleted", value: { object } } };
+      }
+
       default:
         throw new Error("a change of an unknown kind");
     }
   });
+}
+
+function entryOf(
+  number: number,
+  act: Act,
+  { before, author = Ann, ...other }: Partial<Entry> & { before?: CanvasObject } = {},
+): Uint8Array {
+  const changes = changesOf(act, 1, number);
+
+  return must(
+    encodeEntry({
+      ...{ format: 1, author, clientId: "id", editNumber: number },
+      ...{ digest: digestOf(changes), changes: storedAs(changes, author, before) },
+      ...other,
+    }),
+  );
+}
 
 function court() {
   const run = newRun(
@@ -50,8 +119,16 @@ function court() {
   );
 
   const log: Array<Uint8Array> = [];
-  const states = new Map<number, State>();
-  let picture: Picture = { connection: "live", objects: [], open: [] };
+  let edits: Kept["edits"] = [];
+  let unseen: Kept["unseen"] = [];
+
+  let picture: PagePicture = {
+    ...{ connection: "live", isStuck: false, hasMore: false },
+    ...{ objects: [], list: [] },
+  };
+
+  let isWithoutCore = false;
+  const cards = new Map<string, CanvasObject>();
 
   const judge = newJudge({
     ...{ stage: run.stage, canvas: "canvas", isExplained: () => false },
@@ -66,191 +143,425 @@ function court() {
       [
         1,
         {
-          client: () => ({ picture: () => picture, edit: (number) => states.get(number) }),
-          kept: () => undefined,
+          page: () => ({ picture: () => picture }),
+          isBusy: () => false,
+          isWithoutCore: () => isWithoutCore,
         },
       ],
     ]),
   });
 
-  judge.opens(1);
+  const recordOf = (more: Partial<Kept>): Kept => ({
+    ...{ clientId: "id", historyId: "history", nextNumber: 9, edits, unseen },
+    ...more,
+  });
 
-  return {
-    judge,
-    log,
-    trouble: run.trouble,
-    asks: (number: number, act: Parameters<typeof changesOf>[0], on = 1) => {
-      judge.asks(1, number, changesOf(act, on, number));
+  const keeps = (next: Kept["edits"], ended: Kept["unseen"] = unseen) => {
+    edits = next;
+    unseen = ended;
+    judge.keeps(1, new Map([["own", recordOf({})]]));
+  };
+
+  const draws = (change: Partial<PagePicture>) => {
+    picture = { ...picture, ...change };
+    judge.announces(1);
+    judge.look();
+  };
+
+  const slips = (change: Partial<PagePicture>) => {
+    picture = { ...picture, ...change };
+  };
+
+  const hears = (kind: ServerMessageKind) => {
+    judge.left({
+      ...{ tab: 1, client: 1, line: "line", server: "server" },
+      bytes: must(encodeServerMessage({ kind })),
+    });
+  };
+
+  const listed = (number: number, state: State | undefined): PagePicture["list"] => {
+    const [item] = picture.list.filter(({ key }) => key === `id/${number}`);
+    const others = picture.list.filter((each) => each !== item);
+
+    return state === undefined || item === undefined
+      ? others
+      : [...others, { ...{ key: item.key, changes: item.changes }, ...state }];
+  };
+
+  const now = {
+    ...{ judge, log, keeps, draws, slips, hears, run, listed, recordOf },
+    asks: (number: number, act: Act, on = 1) => {
+      const changes = changesOf(act, on, number);
+      const edit = { clientId: "id", number, digest: digestOf(changes), changes };
+
+      judge.asks(1, number, changes);
+      keeps([...edits, { edit, state: "open" }]);
       judge.takes(number, number);
-      states.set(number, { state: "sent" });
-    },
-    stores: (number: number, act: Parameters<typeof changesOf>[0], on = 1) => {
-      const entry = encodeEntry({
-        ...{ format: 1, author: Ann, clientId: "id", editNumber: number },
-        digest: new Uint8Array(32),
-        changes: stored(changesOf(act, on, number)),
+
+      if (act === "delete") {
+        cards.delete(`card ${on}`);
+      } else if (act === "create" ? !cards.has(`card ${on}`) : cards.has(`card ${on}`)) {
+        cards.set(`card ${on}`, card(`card ${on}`, `edit ${number}`));
+      }
+
+      draws({
+        objects: [...cards.values()],
+        list: [
+          ...picture.list,
+          { key: `id/${number}`, changes, state: "waiting", step: "kept" } as const,
+        ],
       });
+    },
+    sends: (number: number) => {
+      keeps(edits.map((each) => (each.edit.number === number ? { ...each, state: "sent" } : each)));
+      draws({ list: listed(number, { state: "waiting", step: "sent" }) });
+      now.leaves(number);
+    },
+    leaves: (number: number) => {
+      const { edit } = edits.find((each) => each.edit.number === number) ?? {};
 
-      if (!entry.ok) {
-        throw new Error("the case has a wrong entry");
+      if (edit === undefined) {
+        throw new Error("the case sends an edit that the device does not have");
       }
 
-      log.push(entry.bytes);
-    },
-    says: (number: number, state: State) => {
-      states.set(number, state);
-    },
-    shows: (...objects: ReadonlyArray<CanvasObject>) => {
-      picture = { ...picture, objects };
-    },
-    goesOffline: () => {
-      picture = { ...picture, connection: "offline" };
-    },
-    hears: (kind: ServerMessageKind) => {
-      const message = encodeServerMessage({ kind });
+      const bytes = must(
+        encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value: edit } }),
+      );
 
-      if (!message.ok) {
-        throw new Error("the case has a wrong message");
-      }
+      judge.leavesPage({ tab: 1, client: 1, line: "line", bytes });
+      judge.arrives({ tab: 1, client: 1, line: "line", server: "server", bytes });
+    },
+    stores: (entry: Uint8Array) => {
+      log.push(entry);
+      judge.look();
+      judge.hasRead("server", log.length);
+    },
+    getsFromBo: (number: number, act: Act, before?: CanvasObject) => {
+      judge.asks(2, number, changesOf(act, 1, number));
+      now.stores(
+        entryOf(number, act, { ...(before && { before }), author: Bo, clientId: "other" }),
+      );
+      now.gives(log.length - 1);
+    },
+    gives: (after = 0) => {
+      hears({ case: "entries", value: { after, entries: log.slice(after) } });
+    },
+    answers: (number: number, outcome: AnswerOutcome) => {
+      hears({ case: "answer", value: { clientId: "id", editNumber: number, outcome } });
+    },
+    ends: (number: number, state: State, ...objects: ReadonlyArray<CanvasObject>) => {
+      const how = asProblem(state);
 
-      judge.left({ tab: 1, line: "line", server: "server", bytes: message.bytes });
+      const ended = edits.flatMap(({ edit }) =>
+        edit.number === number && how !== undefined ? [{ edit, how }] : [],
+      );
+
+      keeps(
+        edits.filter(({ edit }) => edit.number !== number),
+        [...unseen, ...ended],
+      );
+      draws({ objects, list: listed(number, state) });
+    },
+    changesEnd: (number: number, state: State | undefined) => {
+      draws({ list: listed(number, state) });
+    },
+    losesItsCore: () => {
+      isWithoutCore = true;
     },
   };
+
+  judge.claims("server", claim);
+  judge.hasRead("server", 0);
+  judge.opens(1);
+  judge.finds(1, "own", new Map());
+  hears({
+    case: "welcome",
+    value: {
+      ...{ clientId: "id", historyId: "history", position: 0, you: Ann },
+    },
+  });
+
+  return now;
 }
 
 type Court = ReturnType<typeof court>;
 
-const saved = (position: number): State => ({ state: "saved", position });
-const refused = (): State => ({ state: "refused" });
-
-function keepsOne({ asks, stores, says, shows, judge }: Court): void {
-  asks(1, "create");
-  stores(1, "create");
-  says(1, saved(1));
-  shows(card("card 1", "edit 1"));
-  judge.look();
+function asProblem(state: State): Problem | undefined {
+  switch (state.state) {
+    case "unknown":
+    case "left":
+      return { state: state.state };
+    case "refused":
+      return state.reason === "not kept" ? undefined : { state: state.state, reason: state.reason };
+    default:
+      return undefined;
+  }
 }
 
-const answer = (outcome: AnswerOutcome): ServerMessageKind => ({
-  case: "answer",
-  value: { clientId: "id", editNumber: 1, outcome },
+const saved = (position: number): State => ({ state: "saved", position });
+
+const refused = (reason: RefusalReason): State => ({ state: "refused", reason });
+
+const savedAt = (position: number): AnswerOutcome => ({ case: "saved", value: { position } });
+
+const refusedFor = (reason: RefusalReason): AnswerOutcome => ({
+  case: "refused",
+  value: { reason },
 });
 
-const cases: Readonly<Record<What, (court: Court) => void>> = {
+function savesOne(now: Court): void {
+  now.asks(1, "create");
+  now.sends(1);
+  now.stores(entryOf(1, "create"));
+  now.gives();
+  now.answers(1, savedAt(1));
+  now.ends(1, saved(1), card("card 1", "edit 1"));
+}
+
+const batch = (fence: number) => ({
+  ...{ canvas: "canvas", history: "history", fence, expectedHead: 0, batchId: "batch" },
+  entries: [new Uint8Array([1])],
+});
+
+const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> = {
   "stored twice": (now) => {
-    now.asks(1, "nothing");
-    now.asks(2, "create");
-    now.stores(2, "create");
-    now.asks(3, "move");
-    now.stores(3, "move");
-    now.stores(3, "move");
-    now.judge.look();
+    savesOne(now);
+    now.asks(2, "move");
+    now.sends(2);
+    now.stores(entryOf(2, "move", { before: card("card 1", "edit 1") }));
+    now.stores(entryOf(2, "move", { before: card("card 1", "edit 2") }));
   },
-  "saved but not stored": ({ asks, says, judge }) => {
-    asks(1, "create");
-    says(1, saved(1));
-    judge.look();
+  "saved but not stored": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.ends(1, saved(1), card("card 1", "edit 1"));
+
+    return ["the device lost an edit", "told before the device had it"];
   },
-  "left before it was stored": ({ hears }) => {
-    hears(answer({ case: "saved", value: { position: 1 } }));
+  "saved for another edit": (now) => {
+    savesOne(now);
+    now.asks(2, "move");
+    now.sends(2);
+    now.answers(2, savedAt(1));
   },
-  "stored something else": ({ asks, stores, judge }) => {
-    asks(1, "create", 1);
-    stores(1, "create", 2);
-    judge.look();
+  "left before it was stored": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.stores(entryOf(1, "create"));
+    now.judge.hasRead("server", 0);
+    now.gives();
+  },
+  "saved before its entry": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.stores(entryOf(1, "create"));
+    now.answers(1, savedAt(1));
+  },
+  "stored something else": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.stores(entryOf(1, "create", { digest: new Uint8Array(32) }));
+  },
+  "stored a wrong edit": (now) => {
+    now.asks(1, "move");
+    now.sends(1);
+    now.stores(entryOf(1, "move"));
+  },
+  "a deleted id came back": (now) => {
+    savesOne(now);
+    now.getsFromBo(2, "delete", card("card 1", "edit 1"));
+    now.getsFromBo(3, "create");
   },
   "the log is damaged": (now) => {
-    keepsOne(now);
+    savesOne(now);
     now.log.length = 0;
     now.judge.finish();
   },
-  "refused but stored": ({ asks, stores, says, judge }) => {
-    asks(1, "create");
-    says(1, refused());
-    judge.look();
-    stores(1, "create");
-    judge.look();
+  "an old server wrote": (now) => {
+    now.judge.claims("a newer server", { ...claim, fence: 2 });
+    now.asks(1, "create");
+    now.sends(1);
+    now.log.push(entryOf(1, "create"));
+    now.judge.reached(batch(1), 0, { tag: "stored", head: 1 });
   },
-  "wrong position": ({ asks, stores, says, judge }) => {
-    asks(1, "create");
-    stores(1, "create");
-    says(1, saved(2));
-    judge.look();
+  "sent after it closed": (now) => {
+    now.judge.stops("server");
+    now.gives();
   },
-  "the page forgot an edit": ({ asks, says, judge }) => {
-    asks(1, "create");
-    says(1, undefined);
-    judge.look();
+  "refused but stored": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.stores(entryOf(1, "create"));
+    now.answers(1, refusedFor(RefusalReason.objectExists));
   },
-  "gave up on an edit": ({ asks, says, judge }) => {
-    asks(1, "create");
-    says(1, { state: "unknown" });
-    judge.look();
+  "refused a good edit": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.answers(1, refusedFor(RefusalReason.objectExists));
   },
-  "the device lost an edit": ({ asks, judge }) => {
-    asks(1, "create");
-    judge.closes(1, undefined);
+  "refused before its entry": (now) => {
+    now.judge.asks(2, 2, changesOf("create", 1, 2));
+    now.asks(1, "create");
+    now.sends(1);
+    now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
+    now.answers(1, refusedFor(RefusalReason.objectExists));
   },
-  "an end was taken back": (now) => {
-    keepsOne(now);
-    now.says(1, { state: "open" });
+  "an answer that nobody gave": (now) => {
+    now.asks(1, "move");
+    now.sends(1);
+    now.answers(1, refusedFor(RefusalReason.objectMissing));
+    now.ends(1, refused(RefusalReason.trapped));
+  },
+  "wrong position": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.stores(entryOf(1, "create"));
+    now.gives();
+    now.answers(1, savedAt(1));
+    now.ends(1, saved(2), card("card 1", "edit 1"));
+  },
+  "an end changed": (now) => {
+    savesOne(now);
+    now.changesEnd(1, refused(RefusalReason.unavailable));
+  },
+  "the page forgot an edit": (now) => {
+    savesOne(now);
+    now.changesEnd(1, undefined);
+  },
+  "two answers for one edit": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.draws({
+      list: [
+        ...now.listed(1, { state: "waiting", step: "sent" }),
+        ...now.listed(1, { state: "waiting", step: "sent" }),
+      ],
+    });
+  },
+  "gave up on an edit": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.gives();
+    now.ends(1, { state: "unknown" });
+  },
+  "the device lost an edit": (now) => {
+    now.asks(1, "create");
+    now.keeps([]);
+  },
+  "the device holds another edit": (now) => {
+    const changes = changesOf("move", 2, 1);
+
+    now.judge.asks(1, 1, changesOf("move", 1, 1));
+    now.keeps([
+      { edit: { clientId: "id", number: 1, digest: digestOf(changes), changes }, state: "open" },
+    ]);
+  },
+  "the device holds an edit twice": (now) => {
+    now.asks(1, "create");
+
+    const { edits } = now.recordOf({});
+
+    now.judge.keeps(
+      1,
+      new Map([
+        ["own", now.recordOf({})],
+        ["closed", now.recordOf({ edits })],
+      ]),
+    );
+  },
+  "a choice was lost": (now) => {
+    now.asks(1, "move");
+    now.sends(1);
+    now.answers(1, refusedFor(RefusalReason.objectMissing));
+    now.ends(1, refused(RefusalReason.objectMissing));
+    now.judge.drops(1, "id/1");
+    now.keeps([], []);
+    now.judge.hasDropped(1, "id/1", true);
+    now.draws({});
+  },
+  "sent without the person": (now) => {
+    now.asks(1, "create");
+    now.judge.closes(1);
+    now.judge.opens(1);
+    now.judge.finds(1, "a new tab", new Map([["own", now.recordOf({})]]));
+    now.leaves(1);
+  },
+  "sent before the device had it": (now) => {
+    now.asks(1, "create");
+    now.leaves(1);
+  },
+  "told before the device had it": (now) => {
+    now.asks(1, "create");
+    now.sends(1);
+    now.stores(entryOf(1, "create"));
+    now.gives();
+    now.answers(1, savedAt(1));
+    now.changesEnd(1, saved(1));
+  },
+  "live without a core": (now) => {
+    now.losesItsCore();
     now.judge.look();
   },
-  "a deleted id came back": (now) => {
-    keepsOne(now);
-    now.asks(2, "delete");
-    now.stores(2, "delete");
-    now.asks(3, "create");
-    now.stores(3, "create");
-    now.judge.look();
+  "never ended": (now) => {
+    now.asks(1, "create");
+    now.judge.finish();
+
+    return ["canvases differ"];
   },
-  "stored a wrong edit": ({ asks, stores, judge }) => {
-    asks(1, "set a field twice");
-    stores(1, "set a field twice");
-    judge.look();
-  },
-  "never ended": ({ asks, judge }) => {
-    asks(1, "create");
-    judge.finish();
-  },
-  "never live again": ({ goesOffline, judge }) => {
-    goesOffline();
-    judge.finish();
+  "never live again": (now) => {
+    now.draws({ connection: "offline" });
+    now.judge.finish();
   },
   "canvases differ": (now) => {
-    keepsOne(now);
-    now.shows(card("card 1", "edit 1", { id: "Bo" }));
+    savesOne(now);
+    now.getsFromBo(2, "move", card("card 1", "edit 1"));
     now.judge.finish();
   },
   "went back": (now) => {
-    keepsOne(now);
-    now.shows();
+    savesOne(now);
+    now.getsFromBo(2, "move", card("card 1", "edit 1"));
+    now.draws({ objects: [card("card 1", "edit 2", Bo)] });
+    now.draws({ objects: [card("card 1", "edit 1")] });
+
+    return ["went back"];
+  },
+  "shows a wrong canvas": (now) => {
+    savesOne(now);
+    now.draws({
+      objects: [{ ...card("card 1", "edit 1"), fields: card("card 1", "edit 1").fields.slice(1) }],
+    });
+  },
+  "shows what is not stored": (now) => {
+    now.draws({ objects: [card("card 1", "edit 9")] });
+  },
+  "a change was not announced": (now) => {
+    now.draws({});
+    now.slips({ connection: "offline" });
     now.judge.look();
   },
-  "shows what is not stored": ({ shows, judge }) => {
-    shows(card("card 1", "edit 9"));
-    judge.look();
-  },
 };
+
+const whats = ({ run }: Court): ReadonlyArray<string> =>
+  run.troubles().map((trouble) => ("what" in trouble ? trouble.what : trouble.seen));
 
 test.each(Object.entries(cases))("the judge finds: %s", (what, play) => {
   const now = court();
 
-  play(now);
+  const others = play(now) ?? [];
 
-  expect(now.trouble()).toMatchObject({ tag: "broken", what });
+  expect(whats(now).toSorted()).toEqual([what, ...others].toSorted());
 });
 
-test("the judge finds nothing when an edit ends well", () => {
+test("the judge finds nothing when every edit ends well", () => {
   const now = court();
 
-  keepsOne(now);
-  now.hears(answer({ case: "saved", value: { position: 1 } }));
-  now.asks(2, "delete");
-  now.says(2, refused());
-  now.judge.look();
-  now.hears(answer({ case: "refused", value: { reason: RefusalReason.numberReused } }));
+  savesOne(now);
+  now.asks(2, "create");
+  now.sends(2);
+  now.draws({});
+  now.answers(2, refusedFor(RefusalReason.objectExists));
+  now.ends(2, refused(RefusalReason.objectExists), card("card 1", "edit 1"));
   now.judge.finish();
 
-  expect(now.trouble()).toBeUndefined();
+  expect(whats(now)).toEqual([]);
 });

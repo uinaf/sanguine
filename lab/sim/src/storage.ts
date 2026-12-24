@@ -9,7 +9,7 @@ import { array, instance, object, parse } from "valibot";
 
 import { openStorage } from "../../storage.ts";
 
-const history = "history-1";
+const history = "history";
 
 export type Disk = {
   /** One for each server process. */

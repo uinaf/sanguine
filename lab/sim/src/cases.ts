@@ -1,15 +1,27 @@
-import type { EditState, Picture } from "@sanguine.build/client";
+import type { Picture } from "@sanguine.build/client";
 import type { RefusalReason } from "@sanguine.build/proto/v1";
 import type { Rooms } from "@sanguine.build/room";
 
-import { acts, cuts, moments, pageMoments, strikesAt, tampers, troubles } from "./story.ts";
+import type { Said } from "./books.ts";
+import {
+  acts,
+  cuts,
+  effects,
+  moments,
+  pageMoments,
+  strikesAt,
+  tampers,
+  troubles,
+} from "./story.ts";
 
 type Case = "often" | "rare" | { readonly never: string };
 
 type Cases<Name extends string> = Readonly<Record<Name, Case>>;
 
-const allOften = (names: ReadonlyArray<string>): Cases<string> =>
-  Object.fromEntries(names.map((name) => [name, "often"]));
+const allOf = (names: ReadonlyArray<string>, each: Case): Cases<string> =>
+  Object.fromEntries(names.map((name) => [name, each]));
+
+const allOften = (names: ReadonlyArray<string>): Cases<string> => allOf(names, "often");
 
 const connections: Cases<Picture["connection"]> = {
   offline: "often",
@@ -17,10 +29,23 @@ const connections: Cases<Picture["connection"]> = {
   live: "often",
 };
 
-const edits: Cases<EditState | "not taken"> = {
-  ...{ open: "often", sent: "often", saved: "often", refused: "often", "not taken": "often" },
-  unknown: { never: "nothing restores a canvas or forgets a client yet (E10 to E12)" },
-  "not sent": { never: "nothing restores a canvas or forgets a client yet (E10 to E12)" },
+const edits: Cases<Said["state"] | "not taken" | "not kept"> = {
+  ...{ keeping: "often", kept: "often", sent: "often", saved: "often", refused: "often" },
+  ...{ unknown: "often", left: "often", "not taken": "often", "not kept": "often" },
+};
+
+const choices: Cases<string> = {
+  ...allOften(
+    ["refused", "unknown", "left", "not taken"].flatMap((state) => [
+      `person sent again: ${state}`,
+      `person dropped: ${state}`,
+    ]),
+  ),
+  ...allOften([
+    "person saw: saved",
+    "person sent again after someone else changed the card",
+    "person dropped after someone else changed the card",
+  ]),
 };
 
 const rooms: Cases<ReturnType<Rooms["state"]> | "down"> = {
@@ -31,7 +56,7 @@ const rooms: Cases<ReturnType<Rooms["state"]> | "down"> = {
 const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   ...{ noChanges: "often", objectDeleted: "often", objectExists: "often", objectMissing: "often" },
   ...{ fieldTwice: "often", trapped: "often", unavailable: "often", tooLarge: "often" },
-  numberReused: { never: "no tab has the client id of another one" },
+  numberReused: "often",
   canvasFull: { never: "a story has five cards. The tests of the core fill a canvas" },
   objectTooLarge: { never: "a story has small cards. The tests of the core have large ones" },
   editTooLarge: { never: "a story has small edits. The tests of the core have large ones" },
@@ -51,12 +76,37 @@ const answers: Cases<string> = {
 };
 
 const others: Cases<string> = allOften([
-  ...["batch sent again", "connection refused", "stranger", "slow reader", "answer saved"],
+  ...[
+    "batch sent again",
+    "edit of a large group tried alone",
+    "connection refused",
+    "stranger",
+    "slow reader",
+    ...["answer saved", "answer forgotten"],
+  ],
+  ...["message of a silent server", "page left with a silent server"],
+  ...["server died after it closed", "tab closed for good", "tab closed for good with open edits"],
+  ...["device went back", "device went back to older numbers"],
+  ...["closed tab taken over", "core of a closed tab stopped", "closed tab starts over"],
   ...["server vanished", "server refused after its death", "server says reconnect"],
   ...["page crashed", "page closed", "page starts over", "page left with a dead connection"],
   ...["device full", "device slow", "core of a page stopped"],
   ...["core stopped by a group", "core stopped by an edit", "core stopped by chance"],
 ]);
+
+const writes = pageMoments.filter((when) => when !== "at a new core");
+
+const pairs = [
+  ...pageMoments.flatMap((when) => strikesAt[when].map((how) => `${how} ${when}`)),
+  ...writes.flatMap((when) => effects.map((effect) => `${when} that ${effect}`)),
+];
+
+const triples = writes.flatMap((when) =>
+  strikesAt[when].flatMap((how) => effects.map((effect) => `${how} ${when} that ${effect}`)),
+);
+
+const onPages = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
+  names.flatMap((name) => [`page: ${name}`, `live again after: ${name}`]);
 
 const named = (group: string, cases: Cases<string>): Cases<string> =>
   Object.fromEntries(Object.entries(cases).map(([name, each]) => [`${group} ${name}`, each]));
@@ -71,8 +121,11 @@ const oneServer: Cases<string> = {
   ...allOften(tampers.flatMap((how) => [`message ${how} up`, `message ${how} down`])),
   ...allOften(moments.map((when) => `killed ${when}`)),
   ...allOften(troubles.map((how) => `journal: ${how}`)),
-  ...allOften(pageMoments.flatMap((when) => strikesAt[when].map((how) => `page: ${how} ${when}`))),
+  ...allOften(moments.map((when) => `stopped ${when}`)),
+  ...allOf(onPages(pairs), "often"),
+  ...allOf(onPages(triples), "rare"),
   ...answers,
+  ...choices,
   ...others,
 };
 

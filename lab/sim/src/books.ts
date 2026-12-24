@@ -1,0 +1,202 @@
+import { createHash } from "node:crypto";
+
+import type { Kept } from "@sanguine.build/client";
+import { type Change, decodeEntry, encodeEditContent, type Entry } from "@sanguine.build/proto/v1";
+
+import { type Canvas, decide, empty, marksOf, say, sayEntry } from "./canvas.ts";
+import type { Stage } from "./stage.ts";
+import type { Disk } from "./storage.ts";
+import { nameOf } from "./story.ts";
+
+type State = "asking" | "not taken" | "waiting" | "saved" | "refused" | "unknown" | "left" | "gone";
+
+export type Said = {
+  readonly state: "keeping" | "kept" | "sent" | "saved" | "refused" | "unknown" | "left";
+  readonly position?: number | undefined;
+  readonly reason?: string | undefined;
+};
+
+export type Edit = {
+  readonly id: number;
+  readonly tab: number;
+  readonly changes: ReadonlyArray<Change>;
+  readonly digest: string;
+  state: State;
+  /** Its client id and its number, once the device has it. */
+  client: string;
+  number: number | undefined;
+  wasSent: boolean;
+  /** A tab closed for good before it sent this. */
+  wasLeft: boolean;
+  /** An older copy of the device brought it back. */
+  isRestored: boolean;
+  /** How many entries the log had when the person made it. */
+  readonly askedAt: number;
+  /** The person sent this in the place of that one. */
+  readonly replaces: Edit | undefined;
+  /** A server said so, and its number was below the floor of its client. */
+  isForgotten: boolean;
+  /** The person dropped it or sent it again. */
+  choice: "asked" | "done" | undefined;
+  /** What a page said last about it. */
+  said: Said | undefined;
+  /** Reasons that a server gave this person for it. */
+  readonly refusals: Set<number>;
+  /** How many entries the log had when it first reached a server. */
+  arrivedAt: number | undefined;
+};
+
+export type Books = {
+  readonly edits: ReadonlyMap<number, Edit>;
+  readonly entries: ReadonlyArray<{ readonly entry: Entry; readonly bytes: Uint8Array }>;
+  /** The canvas after each number of entries. */
+  readonly canvases: ReadonlyArray<Canvas>;
+  readonly add: (
+    tab: number,
+    id: number,
+    changes: ReadonlyArray<Change>,
+    replaces: Edit | undefined,
+  ) => void;
+  readonly placeOf: (edit: Edit) => number | undefined;
+  readonly who: (edit: Edit) => string;
+  readonly readNew: () => void;
+  /** Reads everything again. */
+  readonly checkAll: () => void;
+};
+
+export const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
+
+export const isEqual = (one: Uint8Array, other: Uint8Array | undefined): boolean =>
+  other !== undefined && Buffer.compare(one, other) === 0;
+
+export const keyOf = (client: string, number: number): string => `${client} ${number}`;
+
+export type Held = Kept["edits"][number];
+
+function digestOf(changes: ReadonlyArray<Change>): string {
+  const content = encodeEditContent({ changes });
+
+  if (!content.ok) {
+    throw new Error(`a story has an edit that cannot be sent: ${content.refusal.field}`);
+  }
+
+  return createHash("sha256").update(content.bytes).digest("hex");
+}
+
+const sayDigest = (digest: string): string => digest.slice(0, 8);
+
+export function openBooks({ fail }: Stage, disk: Disk): Books {
+  const edits = new Map<number, Edit>();
+  const entries: Array<{ entry: Entry; bytes: Uint8Array }> = [];
+  const canvases: Array<Canvas> = [empty];
+  const places = new Map<number, number>();
+  const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
+
+  function check(edit: Edit, entry: Entry, position: number): void {
+    const { tab, id } = edit;
+    const about = { tab, about: `edit ${id}` };
+    const before = canvases[position - 1] ?? empty;
+    const first = places.get(id);
+    const decision = decide(before, nameOf(tab), edit.changes);
+
+    if (first !== undefined) {
+      fail("stored twice", `${who(edit)} is entry ${first} and entry ${position}`, about);
+    } else if (
+      edit.state === "refused" ||
+      edit.state === "not taken" ||
+      (edit.wasLeft && !edit.isRestored)
+    ) {
+      fail(
+        "refused but stored",
+        `${who(edit)} was ${edit.state}, and now it is entry ${position}`,
+        about,
+      );
+    }
+
+    if (say(edit.changes) !== say(entry.changes) || entry.author.id !== nameOf(tab)) {
+      fail(
+        "stored something else",
+        `${who(edit)} is stored as "${say(entry.changes)}" by ${entry.author.id}`,
+        about,
+      );
+    } else if (hex(entry.digest) !== edit.digest) {
+      fail(
+        "stored something else",
+        `${who(edit)} is stored with the digest ${sayDigest(hex(entry.digest))}, and its own is ${sayDigest(edit.digest)}`,
+        about,
+      );
+    } else if (!decision.ok && decision.reasons.has("objectDeleted")) {
+      fail("a deleted id came back", `${who(edit)} is entry ${position}`, about);
+    } else if (!decision.ok) {
+      fail(
+        "stored a wrong edit",
+        `${who(edit)} is entry ${position}, and it must be refused: ${[...decision.reasons].join(", ")}`,
+        about,
+      );
+    } else if (decision.stored.join("; ") !== sayEntry(entry)) {
+      fail(
+        "stored something else",
+        `entry ${position} says "${sayEntry(entry)}", and it did "${decision.stored.join("; ")}"`,
+        about,
+      );
+    }
+
+    canvases.push(decision.ok ? decision.canvas : before);
+    places.set(id, first ?? position);
+  }
+
+  return {
+    ...{ edits, entries, canvases, who },
+    add: (tab, id, changes, replaces) => {
+      const own = structuredClone(changes);
+
+      edits.set(id, {
+        ...{ id, tab, changes: own, digest: digestOf(own), state: "asking", client: "" },
+        ...{ number: undefined, wasSent: false, wasLeft: false, isRestored: false },
+        isForgotten: false,
+        ...{ askedAt: entries.length, replaces, choice: undefined, said: undefined },
+        ...{ refusals: new Set(), arrivedAt: undefined },
+      });
+    },
+    placeOf: ({ id }) => places.get(id),
+    readNew: () => {
+      for (const bytes of disk.read(entries.length)) {
+        const position = entries.length + 1;
+        const decoded = decodeEntry(bytes);
+
+        if (!decoded.ok) {
+          fail("the log is damaged", `entry ${position} cannot be read`);
+
+          return;
+        }
+
+        const entry = decoded.value;
+        const marks = marksOf(entry);
+        const [id = Number.NaN] = marks;
+        const edit = edits.get(id);
+
+        entries.push({ entry, bytes: bytes.slice() });
+
+        if (edit === undefined || marks.size !== 1) {
+          fail(
+            "stored something else",
+            `nobody asked for entry ${position}: ${say(entry.changes)}`,
+          );
+          canvases.push(canvases.at(-1) ?? empty);
+        } else {
+          check(edit, entry, position);
+        }
+      }
+    },
+    checkAll: () => {
+      const all = disk.read(0);
+
+      if (
+        all.length !== entries.length ||
+        !all.every((bytes, index) => isEqual(bytes, entries[index]?.bytes))
+      ) {
+        fail("the log is damaged", "an entry that was stored before is gone or different");
+      }
+    },
+  };
+}

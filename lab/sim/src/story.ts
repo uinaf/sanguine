@@ -72,7 +72,18 @@ export const pageMoments = [
   "at a new core",
 ] as const;
 
-export const strikes = ["crash", "cut", "core stops", "device full", "no core"] as const;
+/** What a write does to the edits on the device. */
+export const effects = [
+  "adds an edit",
+  "marks an edit",
+  "removes an edit",
+  "changes no edit",
+] as const;
+
+/** What a person does with an edit that ended. `see` is for a saved one, the others are not. */
+export const decisions = ["send", "drop", "see"] as const;
+
+const strikes = ["crash", "cut", "core stops", "device full", "no core"] as const;
 
 /** A full device shows during a write, and a core can only stop when it is asked something. */
 export const strikesAt: Readonly<
@@ -112,6 +123,7 @@ const Step = variant("do", [
     when: picklist(moments),
     down: whole,
     vanishes: boolean(),
+    gently: optional(boolean(), false),
   }),
   object({
     do: literal("journal"),
@@ -123,16 +135,40 @@ const Step = variant("do", [
   object({ do: literal("route"), at: whole, tab: place, server: place }),
   object({ do: literal("visit"), at: whole, server: place }),
   object({ do: literal("trap"), at: whole, server: place, how: picklist(["any", "group"]) }),
-  object({ do: literal("close"), at: whole, tab: place, lasts: whole, crashes: boolean() }),
+  object({
+    do: literal("close"),
+    at: whole,
+    tab: place,
+    lasts: whole,
+    crashes: boolean(),
+    forGood: optional(boolean(), false),
+  }),
+  object({ do: literal("old copy"), at: whole, tab: place, lasts: whole }),
+  object({
+    do: literal("decide"),
+    at: whole,
+    tab: place,
+    how: picklist(decisions),
+    item: whole,
+    id: whole,
+  }),
+  object({ do: literal("silence"), at: whole, tab: place }),
   object({ do: literal("device"), at: whole, tab: place, ms: whole, lasts: whole }),
   object({ do: literal("page core"), at: whole, tab: place }),
-  object({ do: literal("full"), at: whole, tab: place, times: place }),
+  object({
+    do: literal("full"),
+    at: whole,
+    tab: place,
+    times: place,
+    stays: optional(boolean(), false),
+  }),
   object({
     do: literal("moment"),
     at: whole,
     tab: place,
     when: picklist(pageMoments),
     how: picklist(strikes),
+    that: optional(picklist(effects)),
     skip: whole,
     lasts: whole,
   }),
@@ -214,7 +250,7 @@ export function inWords(step: Step): string {
     case "slow":
       return `${nameOf(step.tab)} reads one message in ${seconds(step.ms)}, for ${seconds(step.lasts)}`;
     case "kill":
-      return `server ${step.server} is killed${whenKilled[step.when]}. It is back after ${seconds(step.down)}${step.vanishes ? ", and nobody notices the dead connections" : ""}`;
+      return `server ${step.server} ${step.gently ? "closes its rooms, and dies later," : "is killed"}${whenKilled[step.when]}. It is back after ${seconds(step.down)}${step.vanishes ? ", and nobody notices the dead connections" : ""}`;
     case "journal":
       return `the journal of server ${step.server}, next ${step.times} time(s): ${step.how}`;
     case "route":
@@ -224,7 +260,13 @@ export function inWords(step: Step): string {
     case "trap":
       return `the core of server ${step.server} stops on the next ${step.how === "any" ? "group" : "group of two or more edits"}`;
     case "close":
-      return `${nameOf(step.tab)}'s page ${step.crashes ? "crashes" : "closes"} and opens again after ${seconds(step.lasts)}`;
+      return `${nameOf(step.tab)}'s page ${step.crashes ? "crashes" : "closes"} and opens again after ${seconds(step.lasts)}${step.forGood ? ", in a new tab" : ""}`;
+    case "old copy":
+      return `after ${seconds(step.lasts)}, the device of ${nameOf(step.tab)} is again as it is now`;
+    case "decide":
+      return `${nameOf(step.tab)} ${{ send: `sends an edit that was not saved again, as edit ${step.id}`, drop: "drops an edit that was not saved", see: "sees that an edit is saved" }[step.how]} (number ${step.item + 1} of them)`;
+    case "silence":
+      return `${nameOf(step.tab)}'s connection is cut. On the next one, the server says welcome and nothing more`;
     case "page core":
       return `the core in ${nameOf(step.tab)}'s page stops at its next input`;
     case "device":
@@ -238,11 +280,13 @@ export function inWords(step: Step): string {
         "no core": "page gets no core",
       }[step.how];
 
-      return `${nameOf(step.tab)}'s ${what}: ${step.when}${step.skip > 0 ? `, after ${step.skip} others` : ""}`;
+      return `${nameOf(step.tab)}'s ${what}: ${step.when}${step.that === undefined ? "" : ` that ${step.that}`}${step.skip > 0 ? `, after ${step.skip} others` : ""}`;
     }
 
     case "full":
-      return `the device of ${nameOf(step.tab)} is full, ${step.times} time(s)`;
+      return step.stays
+        ? `the device of ${nameOf(step.tab)} is full, until the page was live again after the bad day`
+        : `the device of ${nameOf(step.tab)} is full, ${step.times} time(s)`;
   }
 }
 

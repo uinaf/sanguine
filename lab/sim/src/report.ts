@@ -3,12 +3,15 @@ import { appendFile } from "node:fs/promises";
 import type { PromiseId, Trouble } from "./verdict.ts";
 
 /**
+ * `isWhole`: the run did all that it must do, so that silence means that the promise was kept.
+ *
  * The result that `lab/guard` reads after a deliberate break. Only the judge can say that the
  * promise is broken. After a crash, a timeout or another broken promise there is no result.
  */
 export async function reportVerdict(
   promise: PromiseId,
   troubles: ReadonlyArray<Trouble>,
+  isWhole: boolean,
 ): Promise<void> {
   const file = process.env["GUARD_REPORT"];
 
@@ -16,7 +19,7 @@ export async function reportVerdict(
     (trouble) => trouble.tag === "broken" && trouble.promise === promise,
   );
 
-  if (file === undefined || (verdict === undefined && troubles.length > 0)) {
+  if (file === undefined || (verdict === undefined && !isWhole)) {
     return;
   }
 

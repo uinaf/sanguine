@@ -13,12 +13,12 @@ test("the stories reach every case that can occur", () => {
 test("a case that stays away is named", () => {
   const less = new Map(counts);
 
-  less.delete("page: crash after a write while it starts over");
+  less.delete("page: after a write while it starts over that removes an edit");
   less.delete("refused trapped");
 
   expect(findGaps(less, 1000)).toEqual([
     "never occurred: refused trapped",
-    "never occurred: page: crash after a write while it starts over",
+    "never occurred: page: after a write while it starts over that removes an edit",
   ]);
 });
 

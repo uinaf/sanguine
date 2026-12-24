@@ -10,7 +10,7 @@ const Values = object({
   ...{ stories: string(), from: string(), servers: string() },
   ...{ real: boolean(), all: boolean(), quick: boolean(), partial: boolean(), lenient: boolean() },
   ...{ counts: boolean(), json: boolean(), trace: boolean() },
-  ...{ known: boolean(), breaks: boolean() },
+  ...{ known: boolean(), breaks: boolean(), part: string() },
   ...{ replay: optional(string()), promise: optional(string()), core: optional(string()) },
   break: optional(array(string()), []),
 });

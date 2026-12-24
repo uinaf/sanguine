@@ -19,6 +19,8 @@ export type Address = {
 
 export type Caller = {
   readonly tab: number;
+  /** 1 is the client of the page itself. The others go on with the work of closed tabs. */
+  readonly client: number;
   readonly author: string;
   readonly process: Process;
 };
@@ -30,18 +32,22 @@ type Pipe = {
   items: Set<Item>;
   held: Uint8Array | undefined;
   isCut: boolean;
+  isGreeted: boolean;
 };
 
 type Line = {
   readonly name: string;
   readonly tab: number;
+  readonly client: number;
   readonly server: Process;
   readonly pipes: Record<Way, Pipe>;
   readonly cut: (how: Cut) => void;
   readonly lose: (end: End, quietly: boolean) => void;
   readonly notice: () => void;
   readonly sever: () => void;
-  isTampered: boolean;
+  readonly isDead: () => boolean;
+  isSilent: boolean;
+  excuses: number;
 };
 
 export type Network = {
@@ -53,21 +59,31 @@ export type Network = {
   readonly slow: (tab: number, ms: number, until: number) => void;
   readonly loseServer: (process: Process, quietly: boolean) => void;
   readonly loseTab: (tab: number, quietly: boolean) => void;
-  /** No more faults. A dead connection is noticed, except by a page that must notice it itself. */
-  readonly heal: (mustNotice: (tab: number) => boolean) => void;
-  readonly notice: (mustNotice: (tab: number) => boolean) => void;
-  readonly wasTampered: (tab: number) => boolean;
+  /** Cuts the connection. On the next one, the tab hears one message and then nothing. */
+  readonly silence: (tab: number) => void;
+  /** No more faults. */
+  readonly heal: () => void;
+  /** Ends the connections that are of no use, except where a page must find that out itself. */
+  readonly notice: (stateOf: (tab: number) => PageState) => void;
+  /** Uses up one excuse of the newest connection of a client. */
+  readonly excuses: (from: Pick<Caller, "tab" | "client">) => boolean;
 };
+
+export type PageState = { readonly isLive: boolean; readonly waitsForAnswer: boolean };
 
 /** Something that left a server on its way to a tab. */
 export type Mail = {
   readonly tab: number;
+  readonly client: number;
   readonly line: string;
   readonly server: string;
   readonly bytes: Uint8Array;
 };
 
 export type Watch = {
+  readonly leavesPage: (mail: Omit<Mail, "server">) => void;
+  readonly arrives: (mail: Mail) => void;
+  readonly isTold: (mail: Mail) => void;
   readonly left: (mail: Mail) => void;
 };
 
@@ -75,20 +91,26 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
   const lines = new Set<Line>();
   const tampering = new Map<string, How>();
   const slowed = new Map<number, { ms: number; until: number }>();
-  const tampered = new Set<number>();
+  const silenced = new Set<number>();
+  const left = new Set<Line>();
+  const newest = new Map<string, Line>();
   let calls = 0;
   let isHealed = false;
 
   function delayOf(tab: number, way: Way): number {
     const slow = slowed.get(tab);
 
-    return way === "down" && slow !== undefined && slow.until > stage.now()
-      ? slow.ms
-      : stage.delay(`${way} ${tab}`);
+    if (way === "down" && slow !== undefined && slow.until > stage.now()) {
+      stage.saw("slow reader");
+
+      return slow.ms;
+    }
+
+    return stage.delay(`${way} ${tab}`);
   }
 
   function dial(caller: Caller, address: Address | undefined, listener: Listener): Socket {
-    const { tab, author, process } = caller;
+    const { tab, client, author, process } = caller;
     const name = `line ${(calls += 1)} of ${process.name}`;
 
     const states: Record<End, "opening" | "open" | "closed"> = {
@@ -158,10 +180,20 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       } else if (way === "up") {
         if (line.server.isAlive && states.server === "open") {
           stage.note(`${name}: up`, item.bytes);
+          watch.arrives({
+            ...{ tab, client, bytes: item.bytes },
+            line: name,
+            server: line.server.name,
+          });
           seat?.receive(item.bytes);
         }
       } else if (process.isAlive && states.tab === "open") {
         stage.note(`${name}: down`, item.bytes);
+        watch.isTold({
+          ...{ tab, client, bytes: item.bytes },
+          line: name,
+          server: line.server.name,
+        });
         listener.received(item.bytes);
       }
     };
@@ -192,13 +224,14 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       }
     };
 
-    const release = (way: Way) => {
+    const release = (way: Way, isOvertaken = false) => {
       const pipe = line.pipes[way];
       const { held } = pipe;
 
       pipe.held = undefined;
 
       if (held !== undefined) {
+        stage.saw(`message ${isOvertaken ? "swap" : "late"} ${way}`);
         put(way, held);
       }
     };
@@ -208,13 +241,25 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
         return;
       }
 
-      const how = tampering.get(`${way} ${tab}`);
       const pipe = line.pipes[way];
+      const how = pipe.isGreeted ? tampering.get(`${way} ${tab}`) : undefined;
+
+      pipe.isGreeted = true;
+
+      if (way === "down" && line.isSilent) {
+        stage.saw("message of a silent server");
+
+        return;
+      }
+
+      line.isSilent = way === "down" ? silenced.delete(tab) : line.isSilent;
 
       if (how !== undefined) {
         tampering.delete(`${way} ${tab}`);
-        tampered.add(tab);
-        line.isTampered = true;
+        line.excuses += way === "down" ? 1 : 0;
+      }
+
+      if (how === "drop" || how === "double") {
         stage.saw(`message ${how} ${way}`);
       }
 
@@ -236,7 +281,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
           break;
         case undefined:
           put(way, bytes);
-          release(way);
+          release(way, true);
           break;
       }
     };
@@ -254,12 +299,12 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     };
 
     const line: Line = {
-      ...{ name, tab, server: address?.process ?? { name: "nobody", isAlive: false } },
+      ...{ name, tab, client, server: address?.process ?? { name: "nobody", isAlive: false } },
       pipes: {
-        up: { last: 0, items: new Set(), held: undefined, isCut: false },
-        down: { last: 0, items: new Set(), held: undefined, isCut: false },
+        up: { last: 0, items: new Set(), held: undefined, isCut: false, isGreeted: false },
+        down: { last: 0, items: new Set(), held: undefined, isCut: false, isGreeted: false },
       },
-      isTampered: false,
+      ...{ isSilent: false, excuses: 0, isDead: () => isDead && !isOver() },
       cut: (how) => {
         if (isDead || isOver()) {
           return;
@@ -334,7 +379,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       author,
       send: (bytes) => {
         if (states.server === "open" && line.server.isAlive) {
-          watch.left({ ...{ tab, bytes }, line: name, server: line.server.name });
+          watch.left({ ...{ tab, client, bytes }, line: name, server: line.server.name });
           stage.note(`${name}: ${line.server.name} says`, bytes);
           push("down", bytes);
         }
@@ -353,6 +398,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
     };
 
     lines.add(line);
+    newest.set(`${tab} ${client}`, line);
 
     if (address === undefined) {
       stage.saw("connection refused");
@@ -404,6 +450,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
 
         if (states.tab === "open" && !isClosing) {
           stage.note(`${name}: ${process.name} says`, bytes);
+          watch.leavesPage({ tab, client, line: name, bytes });
           push("up", bytes);
         }
       },
@@ -449,7 +496,6 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       }
     },
     slow: (tab, ms, until) => {
-      stage.saw("slow reader");
       slowed.set(tab, { ms, until });
     },
     loseServer: (process, quietly) => {
@@ -462,26 +508,48 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
         line.lose("tab", quietly);
       }
     },
-    heal: (mustNotice) => {
+    silence: (tab) => {
+      if (!isHealed) {
+        silenced.add(tab);
+
+        for (const line of linesOf(tab)) {
+          line.cut("clean");
+        }
+      }
+    },
+    heal: () => {
       isHealed = true;
       tampering.clear();
+      silenced.clear();
       slowed.clear();
+    },
+    notice: (stateOf) => {
+      for (const line of [...lines].filter((each) => each.isDead() || each.isSilent)) {
+        const { isLive, waitsForAnswer } = stateOf(line.tab);
 
-      for (const line of lines) {
-        if (mustNotice(line.tab)) {
-          stage.saw("page left with a dead connection");
+        if (waitsForAnswer || (line.isSilent && !isLive)) {
+          if (!left.has(line)) {
+            left.add(line);
+            stage.saw(`page left with a ${line.isDead() ? "dead connection" : "silent server"}`);
+          }
+        } else if (line.isDead()) {
+          line.notice();
         } else {
-          line.notice();
+          line.isSilent = false;
+          line.cut("clean");
         }
       }
     },
-    notice: (mustNotice) => {
-      for (const line of lines) {
-        if (!mustNotice(line.tab)) {
-          line.notice();
-        }
+    excuses: ({ tab, client }) => {
+      const line = newest.get(`${tab} ${client}`);
+
+      if (line === undefined || line.excuses === 0) {
+        return false;
       }
+
+      line.excuses -= 1;
+
+      return true;
     },
-    wasTampered: (tab) => tampered.has(tab),
   };
 }
