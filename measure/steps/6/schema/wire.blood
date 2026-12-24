@@ -1,0 +1,505 @@
+/// What every generated codec shares. `proto/ts/wire.ts` is the same code in TypeScript, and both
+/// must refuse the same bytes with the same reason at the same place.
+namespace schema.wire
+
+/// Largest number that JavaScript holds exactly.
+pub const MAX_NUMBER: u64 = 9_007_199_254_740_991
+const MAX_KEY: u64 = 4_294_967_295
+const FIRST_SIZE: u64 = 256
+
+const VARINT: u32 = 0
+const FIXED64: u32 = 1
+const LENGTH: u32 = 2
+const FIXED32: u32 = 5
+
+@derive(Copy, Eq, Show)
+pub enum Reason {
+    MessageTooLarge
+    CutShort
+    BadVarint
+    BadKey
+    NumberTooLarge
+    OutOfRange
+    WrongType
+    Duplicate
+    Missing
+    TooShort
+    TooLong
+    TooMany
+    BadText
+    BadUnknown
+}
+
+@derive(Copy, Eq, Show)
+pub struct ReadRefused { pub reason: Reason, pub at: u64 }
+
+/// The number that stands for a reason outside Blood.
+pub fn Reason.code(reason: Reason) -> u8 {
+    match reason {
+        .MessageTooLarge => 0
+        .CutShort => 1
+        .BadVarint => 2
+        .BadKey => 3
+        .NumberTooLarge => 4
+        .OutOfRange => 5
+        .WrongType => 6
+        .Duplicate => 7
+        .Missing => 8
+        .TooShort => 9
+        .TooLong => 10
+        .TooMany => 11
+        .BadText => 12
+        .BadUnknown => 13
+    }
+}
+
+@derive(Eq, Show)
+pub struct WriteRefused { pub reason: Reason, pub field: str }
+
+@cold
+priv fn unreadable(reason: Reason, at: u64) -> ReadRefused { ReadRefused { reason, at } }
+
+@cold
+priv fn unwritable(reason: Reason, field: str) -> WriteRefused { WriteRefused { reason, field: field.clone() } }
+
+/// A place in one message, and how many items its lists may still have. Every call takes the bytes
+/// of that message and the end of the part that it may read.
+@derive(Copy)
+pub struct Reader { pub at: u64, priv items: u64, priv keeps_unknown: bool }
+
+pub fn Reader.start(data: [u8], max_bytes: u64, keeps_unknown: bool) -> Reader fails { ReadRefused } {
+    if data.len() > max_bytes { fail unreadable(.MessageTooLarge, 0) }
+    Reader { at: 0, items: MAX_NUMBER, keeps_unknown }
+}
+
+@inline
+priv fn Reader.byte(mut r: Reader, data: [u8], end: u64) -> u8 fails { ReadRefused } {
+    let at = r.at
+    if at >= end { fail unreadable(.CutShort, at) }
+    r.at = at + 1
+    data[at]
+}
+
+/// `to_vec` of the standard library copies one byte at a time.
+priv fn copied(bytes: [u8]) -> Vec<u8> {
+    let copy: Vec<u8> = Vec.with_capacity<u8>(bytes.len())
+    copy.push_bytes(bytes)
+    copy
+}
+
+/// Any varint of at most 64 bits. Most of them are one byte.
+@inline
+priv fn Reader.bits(mut r: Reader, data: [u8], end: u64) -> u64 fails { ReadRefused } {
+    let at = r.at
+    if at < end {
+        let only = data[at]
+        if only < 128 {
+            r.at = at + 1
+            return only.to_u64()
+        }
+    }
+    r.long_bits(data, end)?
+}
+
+@inline(never)
+priv fn Reader.long_bits(mut r: Reader, data: [u8], end: u64) -> u64 fails { ReadRefused } {
+    let start = r.at
+    let first = r.byte(data, end)?
+    if first < 128 { return first.to_u64() }
+    let value = (first & 127).to_u64()
+    for count in 2..=10 {
+        let next = r.byte(data, end)?
+        if count == 10 && next > 1 { break }
+        value |= (next & 127).to_u64() << (7 * (count - 1))
+        if next < 128 { return value }
+    }
+    fail unreadable(.BadVarint, start)
+}
+
+@inline
+priv fn Reader.varint(mut r: Reader, data: [u8], end: u64) -> u64 fails { ReadRefused } {
+    let start = r.at
+    let value = r.bits(data, end)?
+    if value > MAX_NUMBER { fail unreadable(.NumberTooLarge, start) }
+    value
+}
+
+@inline
+pub fn Reader.unsigned(mut r: Reader, data: [u8], end: u64, min: u64, max: u64) -> u64 fails { ReadRefused } {
+    let start = r.at
+    let value = r.varint(data, end)?
+    if value < min || value > max { fail unreadable(.OutOfRange, start) }
+    value
+}
+
+pub fn Reader.signed(mut r: Reader, data: [u8], end: u64) -> i64 fails { ReadRefused } {
+    let start = r.at
+    let value = r.bits(data, end)?
+    let half = value >> 1
+    if (value & 1) == 0 {
+        if half > MAX_NUMBER { fail unreadable(.NumberTooLarge, start) }
+        return half.to_i64()
+    }
+    if half >= MAX_NUMBER { fail unreadable(.NumberTooLarge, start) }
+    -1 - half.to_i64()
+}
+
+@inline
+pub fn Reader.key(mut r: Reader, data: [u8], end: u64) -> u32 fails { ReadRefused } {
+    let start = r.at
+    let key = r.varint(data, end)?
+    if key < 8 || key > MAX_KEY { fail unreadable(.BadKey, start) }
+    key.to_u32()
+}
+
+@inline
+priv fn Reader.length(mut r: Reader, data: [u8], end: u64, min: u64, max: u64) -> u64 fails { ReadRefused } {
+    let start = r.at
+    let length = r.varint(data, end)?
+    if length > max { fail unreadable(.TooLong, start) }
+    if length < min { fail unreadable(.TooShort, start) }
+    if length > end - r.at { fail unreadable(.CutShort, start) }
+    length
+}
+
+/// The end of a nested message that starts here.
+@inline
+pub fn Reader.message(mut r: Reader, data: [u8], end: u64, max: u64) -> u64 fails { ReadRefused } {
+    let length = r.length(data, end, 0, max)?
+    r.at + length
+}
+
+pub fn Reader.text(mut r: Reader, data: [u8], end: u64, min: u64, max: u64) -> str fails { ReadRefused } {
+    let length = r.length(data, end, min, max)?
+    let start = r.at
+    let stop = start + length
+    r.at = stop
+    try { std.bytes.to_str(data[start..stop])? } catch {
+        std.Malformed { .. } => fail unreadable(.BadText, start)
+    }
+}
+
+pub fn Reader.bytes(mut r: Reader, data: [u8], end: u64, min: u64, max: u64) -> Vec<u8> fails { ReadRefused } {
+    let length = r.length(data, end, min, max)?
+    let start = r.at
+    let stop = start + length
+    r.at = stop
+    copied(data[start..stop])
+}
+
+@inline
+pub fn once(seen: u32, group: u32, bit: u32, start: u64) -> u32 fails { ReadRefused } {
+    if (seen & group) != 0 { fail unreadable(.Duplicate, start) }
+    seen | bit
+}
+
+@inline
+pub fn Reader.room(mut r: Reader, count: u64, max: u64, start: u64) fails { ReadRefused } {
+    if count >= max || r.items == 0 { fail unreadable(.TooMany, start) }
+    r.items = r.items - 1
+}
+
+/// Leaves at most this many items for one message. Hand the answer to `release` after it.
+pub fn Reader.hold(mut r: Reader, max: u64) -> u64 {
+    if r.items <= max { return 0 }
+    let kept = r.items - max
+    r.items = max
+    kept
+}
+
+pub fn Reader.release(mut r: Reader, kept: u64) { r.items = r.items + kept }
+
+@inline
+pub fn all_seen(seen: u32, must: u32, end: u64) fails { ReadRefused } {
+    if (seen & must) != must { fail unreadable(.Missing, end) }
+}
+
+/// The items have numbers that follow `from`. The last one must be exact too.
+@inline
+pub fn counted(from: u64, count: u64, end: u64) fails { ReadRefused } {
+    if count > MAX_NUMBER - from { fail unreadable(.OutOfRange, end) }
+}
+
+@cold
+pub fn missing(end: u64) -> ReadRefused { unreadable(.Missing, end) }
+
+priv fn Reader.step(mut r: Reader, data: [u8], key: u32, start: u64, end: u64) fails { ReadRefused } {
+    let wire = key & 7
+    if wire == LENGTH {
+        let length = r.length(data, end, 0, MAX_NUMBER)?
+        r.at = r.at + length
+    } else if wire == VARINT {
+        let _ = r.bits(data, end)?
+    } else if wire == FIXED64 || wire == FIXED32 {
+        let width: u64 = if wire == FIXED64 { 8 } else { 4 }
+        if width > end - r.at { fail unreadable(.CutShort, r.at) }
+        r.at = r.at + width
+    } else {
+        fail unreadable(.BadKey, start)
+    }
+}
+
+priv fn is_known(key: u32, known: u32) -> bool {
+    let number = key >> 3
+    number < 32 && ((known >> number) & 1) == 1
+}
+
+/// Steps over a field that the schema does not have and returns its size. `known` has a bit for
+/// each field that the schema has.
+pub fn Reader.skip(mut r: Reader, data: [u8], key: u32, known: u32, start: u64, end: u64) -> u64 fails { ReadRefused } {
+    if is_known(key, known) { fail unreadable(.WrongType, start) }
+    r.step(data, key, start, end)?
+    r.at - start
+}
+
+/// The fields between `from` and `end` that the schema does not have, together `size` bytes. They
+/// have been read once without a refusal. Walking over them again needs no list of their places,
+/// which a message with many items could make long.
+pub fn Reader.unknown(r: Reader, data: [u8], from: u64, end: u64, known: u32, size: u64) -> Vec<u8> {
+    if size == 0 || !r.keeps_unknown { return [] }
+    let found: Vec<u8> = Vec.with_capacity<u8>(size)
+    try { copy_unknown(data, from, end, known, mut found)? } catch { ReadRefused { .. } => assert false }
+    found
+}
+
+priv fn copy_unknown(data: [u8], from: u64, end: u64, known: u32, mut found: Vec<u8>) fails { ReadRefused } {
+    let r = Reader { at: from, items: 0, keeps_unknown: false }
+    while r.at < end {
+        let start = r.at
+        let key = r.key(data, end)?
+        r.step(data, key, start, end)?
+        if !is_known(key, known) { found.push_bytes(data[start..r.at]) }
+    }
+}
+
+/// How far a writer may go, and what it says when it would go further.
+pub struct Budget {
+    priv end: u64
+    priv reason: Reason
+    priv field: str
+}
+
+/// How many items the lists around a message may still have, and whose limit that is.
+pub struct Items {
+    priv left: u64
+    priv name: str
+}
+
+/// Writes a message from its end to its start, so that every length is known when it is written.
+/// It checks the budget before the buffer grows.
+pub struct Writer {
+    priv data: std.bytes.Bytes
+    priv at: u64
+    priv budget: Budget
+    priv items: Items
+}
+
+pub fn Writer.new(max_bytes: u64, name: str) -> Writer {
+    Writer {
+        data: std.bytes.Bytes.zeroed(FIRST_SIZE)
+        at: FIRST_SIZE
+        budget: Budget { end: max_bytes, reason: .MessageTooLarge, field: name.clone() }
+        items: Items { left: MAX_NUMBER, name: name.clone() }
+    }
+}
+
+/// How many bytes are written.
+@inline
+pub fn Writer.used(w: Writer) -> u64 { w.data.len() - w.at }
+
+pub fn Writer.finish(w: Writer) -> Vec<u8> {
+    let start = w.at
+    let end = w.data.len()
+    copied(w.data.view_range(start, end))
+}
+
+/// Gives the next part a smaller budget. Hand the answer to `widen` afterwards.
+pub fn Writer.narrow(mut w: Writer, max_bytes: u64, field: str) -> Option<Budget> {
+    let end = w.used() + max_bytes
+    if end >= w.budget.end { return .None }
+    let inner = Budget { end, reason: .TooLong, field: field.clone() }
+    .Some(std.mem.replace(mut w.budget, move inner))
+}
+
+pub fn Writer.widen(mut w: Writer, move outer: Option<Budget>) {
+    if move outer is .Some(budget) { w.budget = move budget }
+}
+
+@cold
+priv fn Writer.grow(mut w: Writer, size: u64) {
+    let length = w.data.len()
+    let start = w.at
+    let used = length - start
+    let wanted = used + size
+    let double = length * 2
+    let capped = if double < w.budget.end { double } else { w.budget.end }
+    let next = if capped > wanted { capped } else { wanted }
+    let grown = std.bytes.Bytes.zeroed(next)
+    grown.copy_from_slice(next - used, w.data.view_of(), start, used)
+    w.data = move grown
+    w.at = next - used
+}
+
+/// Makes room for `size` bytes in front and returns where they start.
+@inline
+priv fn Writer.back(mut w: Writer, size: u64) -> u64 fails { WriteRefused } {
+    if w.used() + size > w.budget.end { fail unwritable(w.budget.reason, w.budget.field) }
+    if size > w.at { w.grow(size) }
+    let at = w.at - size
+    w.at = at
+    at
+}
+
+@inline
+priv fn varint_size(value: u64) -> u64 {
+    let size: u64 = 1
+    let rest = value >> 7
+    while rest > 0 {
+        size += 1
+        rest = rest >> 7
+    }
+    size
+}
+
+/// Writes a varint at `at` and returns the place after it.
+@inline
+priv fn put(mut out: [u8], at: u64, value: u64) -> u64 {
+    let next = at
+    let left = value
+    while left > 127 {
+        out[next] = ((left & 127) | 128).to_u8()
+        left = left >> 7
+        next += 1
+    }
+    out[next] = left.to_u8()
+    next + 1
+}
+
+/// Writes a key and the number after it, and leaves room for `more` bytes behind them. Returns
+/// where that room starts.
+@inline
+priv fn Writer.pair(mut w: Writer, key: u32, value: u64, more: u64) -> u64 fails { WriteRefused } {
+    let front = key.to_u64()
+    let size = varint_size(front) + varint_size(value)
+    let at = w.back(size + more)?
+    let out = w.data.slice_mut(at, at + size)
+    let next = put(mut out, 0, front)
+    at + put(mut out, next, value)
+}
+
+pub fn Writer.flag(mut w: Writer, key: u32, value: bool) fails { WriteRefused } {
+    let _ = w.pair(key, if value { 1 } else { 0 }, 0)?
+}
+
+pub fn Writer.unsigned(mut w: Writer, key: u32, value: u64, min: u64, max: u64, field: str) fails { WriteRefused } {
+    if value < min || value > max { fail unwritable(.OutOfRange, field) }
+    let _ = w.pair(key, value, 0)?
+}
+
+pub fn Writer.signed(mut w: Writer, key: u32, value: i64, field: str) fails { WriteRefused } {
+    let limit = MAX_NUMBER.to_i64()
+    if value > limit || value < -limit { fail unwritable(.OutOfRange, field) }
+    let bits = if value < 0 { ((-1 - value).to_u64() << 1) | 1 } else { value.to_u64() << 1 }
+    let _ = w.pair(key, bits, 0)?
+}
+
+pub fn Writer.bytes(mut w: Writer, key: u32, value: [u8], min: u64, max: u64, field: str) fails { WriteRefused } {
+    let size = value.len()
+    if size > max { fail unwritable(.TooLong, field) }
+    if size < min { fail unwritable(.TooShort, field) }
+    let start = w.pair(key, size, size)?
+    w.data.copy_from_slice(start, value, 0, size)
+}
+
+pub fn Writer.text(mut w: Writer, key: u32, value: str, min: u64, max: u64, field: str) fails { WriteRefused } {
+    w.bytes(key, value, min, max, field)?
+}
+
+/// Closes a nested message that began when `before` bytes were written.
+pub fn Writer.message(mut w: Writer, key: u32, before: u64) fails { WriteRefused } {
+    let size = w.used() - before
+    let _ = w.pair(key, size, 0)?
+}
+
+pub fn Writer.count(mut w: Writer, length: u64, max: u64, field: str) fails { WriteRefused } {
+    if length > max { fail unwritable(.TooMany, field) }
+    if length > w.items.left { fail unwritable(.TooMany, w.items.name) }
+    w.items.left = w.items.left - length
+}
+
+/// Leaves at most this many items for one message. Hand the answer to `release` after it.
+pub fn Writer.hold(mut w: Writer, max: u64, name: str) -> Option<Items> {
+    if max >= w.items.left { return .None }
+    let rest = w.items.left - max
+    let outer = std.mem.replace(mut w.items, Items { left: max, name: name.clone() })
+    outer.left = rest
+    .Some(move outer)
+}
+
+pub fn Writer.release(mut w: Writer, move outer: Option<Items>) {
+    if move outer is .Some(items) {
+        let left = w.items.left + items.left
+        w.items = move items
+        w.items.left = left
+    }
+}
+
+@inline
+pub fn followed(from: u64, count: u64, field: str) fails { WriteRefused } {
+    if from > MAX_NUMBER || count > MAX_NUMBER - from { fail unwritable(.OutOfRange, field) }
+}
+
+priv fn check_unknown(value: [u8], known: u32) fails { ReadRefused } {
+    let r = Reader { at: 0, items: 0, keeps_unknown: false }
+    let end = value.len()
+    while r.at < end {
+        let start = r.at
+        let key = r.key(value, end)?
+        let _ = r.skip(value, key, known, start, end)?
+    }
+}
+
+@inline
+pub fn Writer.unknown(mut w: Writer, value: [u8], known: u32, field: str) fails { WriteRefused } {
+    if value.len() > 0 { w.newer(value, known, field)? }
+}
+
+@inline(never)
+priv fn Writer.newer(mut w: Writer, value: [u8], known: u32, field: str) fails { WriteRefused } {
+    let size = value.len()
+    try { check_unknown(value, known)? } catch {
+        ReadRefused { .. } => fail unwritable(.BadUnknown, field)
+    }
+    let at = w.back(size)?
+    w.data.copy_from_slice(at, value, 0, size)
+}
+
+priv fn fill(mut w: Writer, count: u64) fails { WriteRefused } {
+    let part = std.bytes.Bytes.zeroed(200)
+    for _ in 0..count { w.bytes(10, part.view_of(), 0, 200, "Test.part")? }
+}
+
+test "the buffer of a writer never passes its limit" {
+    let w = Writer.new(1_000, "Test")
+    let refused = try { fill(mut w, 4)?; false } catch { WriteRefused { .. } => true }
+    assert !refused
+    assert w.used() == 812
+    let too_much = try { fill(mut w, 1)?; false } catch {
+        WriteRefused { reason, field } => reason == .MessageTooLarge && field == "Test"
+    }
+    assert too_much
+    assert w.data.len() <= 1_000
+}
+
+test "a nested message has the smaller of two limits" {
+    let w = Writer.new(1_000, "Test")
+    let outer = w.narrow(500, "Test.inner")
+    let refused = try { fill(mut w, 3)?; "" } catch { WriteRefused { field, .. } => field.clone() }
+    assert refused == "Test.inner"
+    assert w.data.len() <= 500
+    w.widen(move outer)
+    let after = try { fill(mut w, 2)?; "" } catch { WriteRefused { field, .. } => field.clone() }
+    assert after == ""
+    let wider = w.narrow(5_000, "Test.inner")
+    assert wider is .None
+}

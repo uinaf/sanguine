@@ -1,0 +1,6 @@
+/// The messages of `proto/`, with a codec that checks every limit while it reads.
+Package {
+    name: "schema"
+    caps: []
+    test_caps: []
+}

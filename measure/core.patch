@@ -1,0 +1,48 @@
+diff --git a/blood/core/core.blood b/blood/core/core.blood
+index f50db96..8532fa7 100644
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -60,6 +60,14 @@ priv fn Core.no_group(c: Core) fails { Failed } {
+     if c.group is .Some(_) { fail Failed { fault: .BatchOpen } }
+ }
+ 
++/// The open group gets its entries back after they were written for `ToStore`.
++priv fn Core.keep(mut c: Core, move batch: schema.v1.Batch) {
++    let .Some(group) = std.mem.replace(mut c.group, Option<Group>.None) else { return }
++    let schema.v1.Batch { entries, .. } = move batch
++    group.entries = move entries
++    c.group = .Some(move group)
++}
++
+ /// Closes the group, if it is the one that the host means.
+ priv fn Core.close(mut c: Core, head: u64) -> Group fails { Failed } {
+     if c.group is .None { fail Failed { fault: .NoBatch } }
+@@ -96,10 +104,9 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
+         return released(move answers)
+     }
+     let expected_head = c.confirmed.head
+-    let to_store = entries.clone()
+     c.layer = move layer
+-    c.group = .Some(Group { proposals: move asked.proposals, answers: move answers, entries: move entries })
+-    .ToStore(schema.v1.Batch { expected_head, entries: move to_store })
++    c.group = .Some(Group { proposals: move asked.proposals, answers: move answers, entries: [] })
++    .ToStore(schema.v1.Batch { expected_head, entries: move entries })
+ }
+ 
+ priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails { Failed } {
+@@ -187,10 +194,14 @@ priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails {
+ /// Takes one encoded `CoreInput` and gives one encoded `CoreOutput`.
+ pub fn Core.step(mut c: Core, data: [u8]) -> Vec<u8> {
+     let kind = try { c.answer(data)? } catch { Failed { fault } => schema.v1.CoreOutputKind.Fault(fault) }
+-    try { schema.v1.CoreOutput.encode(schema.v1.CoreOutput { kind: move kind })? } catch {
++    let output = schema.v1.CoreOutput { kind: move kind }
++    let bytes: Vec<u8> = try { schema.v1.CoreOutput.encode(output)? } catch {
+         schema.wire.WriteRefused { .. } => {
+             assert false
+             []
+         }
+     }
++    let schema.v1.CoreOutput { kind: written, .. } = move output
++    if move written is .ToStore(batch) { c.keep(move batch) }
++    bytes
+ }

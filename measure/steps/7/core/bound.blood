@@ -1,0 +1,180 @@
+/// A lower bound for any codec of one move: fixed layout, no check, no unknown fields.
+namespace core.bound
+
+priv struct At { at: u64, word: u64 }
+
+/// The numbers and digests of an input, and its texts one after the other.
+pub struct Raw { pub data: Vec<u8>, pub words: str }
+
+@inline
+priv fn number(data: [u8], mut r: At) -> u64 {
+    let at = r.at
+    r.at = at + 8
+    std.bytes.load_u64_le(data, at)
+}
+
+@inline
+priv fn short(data: [u8], mut r: At) -> u64 {
+    let at = r.at
+    r.at = at + 1
+    data[at].to_u64()
+}
+
+@inline
+priv fn text(data: [u8], words: str, mut r: At) -> str {
+    let size = short(data, mut r)
+    let at = r.word
+    r.word = at + size
+    let part: view str = words[at..at + size]
+    part.to_owned()
+}
+
+@inline
+priv fn bytes(data: [u8], mut r: At, size: u64) -> Vec<u8> {
+    let at = r.at
+    r.at = at + size
+    let out: Vec<u8> = Vec.with_capacity<u8>(size)
+    out.push_bytes(data[at..at + size])
+    out
+}
+
+@inline
+priv fn put_text(mut out: Vec<u8>, value: str) {
+    out.push(value.len().to_u8())
+    out.push_bytes(value)
+}
+
+@inline
+priv fn whole(value: schema.v1.Value) -> i64 {
+    match value.kind {
+        .Whole(number) => number
+        _ => 0
+    }
+}
+
+/// Only prepares what `read` reads.
+@inline(never)
+pub fn prepare(kind: schema.v1.CoreInputKind) -> Raw {
+    let out: Vec<u8> = Vec.with_capacity<u8>(32768)
+    let words: str = ""
+    match kind {
+        .Decide(asked) => {
+            if !(asked.proposals[0].edit.changes[0].kind is .SetField(_)) { return Raw { data: [], words: "" } }
+            out.push(1)
+            out.push_u64_le(asked.proposals.len())
+            for each in asked.proposals {
+                out.push(each.author.id.len().to_u8())
+                words.push(each.author.id)
+                out.push_u64_le(each.oldest_open_edit)
+                out.push(each.edit.client_id.len().to_u8())
+                words.push(each.edit.client_id)
+                out.push_u64_le(each.edit.number)
+                out.push_bytes(each.edit.digest)
+                out.push(each.edit.changes.len().to_u8())
+                for change in each.edit.changes {
+                    if change.kind is .SetField(set) {
+                        out.push(set.object_id.len().to_u8())
+                words.push(set.object_id)
+                        out.push(set.field.name.len().to_u8())
+                words.push(set.field.name)
+                        out.push_u64_le(whole(set.field.value).to_u64())
+                    }
+                }
+            }
+        }
+        .Stored(asked) => {
+            out.push(2)
+            out.push_u64_le(asked.head)
+        }
+        _ => ()
+    }
+    Raw { data: move out, words: move words }
+}
+
+@inline(never)
+pub fn read(raw: Raw) -> schema.v1.CoreInput {
+    let data: [u8] = raw.data
+    let words = raw.words
+    let r = At { at: 0, word: 0 }
+    let which = short(data, mut r)
+    if which == 2 { return schema.v1.CoreInput { kind: .Stored(schema.v1.Stored { head: number(data, mut r) }) } }
+    let count = number(data, mut r)
+    let proposals: Vec<schema.v1.Proposal> = Vec.with_capacity<schema.v1.Proposal>(count)
+    for _ in 0..count {
+        let author = text(data, words, mut r)
+        let oldest = number(data, mut r)
+        let client = text(data, words, mut r)
+        let edit_number = number(data, mut r)
+        let digest = bytes(data, mut r, 32)
+        let size = short(data, mut r)
+        let changes: Vec<schema.v1.Change> = Vec.with_capacity<schema.v1.Change>(size)
+        for _ in 0..size {
+            let object = text(data, words, mut r)
+            let name = text(data, words, mut r)
+            let value = schema.v1.Value { kind: .Whole(number(data, mut r).to_i64()) }
+            let field = schema.v1.Field { name: move name, value: move value }
+            changes.push(schema.v1.Change { kind: .SetField(schema.v1.SetField { object_id: move object, field: move field }) })
+        }
+        let edit = schema.v1.Edit { client_id: move client, number: edit_number, digest: move digest, changes: move changes }
+        proposals.push(schema.v1.Proposal { author: schema.v1.Author { id: move author }, oldest_open_edit: oldest, edit: move edit })
+    }
+    schema.v1.CoreInput { kind: .Decide(schema.v1.Decide { proposals: move proposals }) }
+}
+
+@inline(never)
+pub fn entry(e: schema.v1.Entry) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity<u8>(192)
+    out.push(1)
+    put_text(mut out, e.author.id)
+    put_text(mut out, e.client_id)
+    out.push_u64_le(e.edit_number)
+    out.push_bytes(e.digest)
+    out.push(e.changes.len().to_u8())
+    for change in e.changes {
+        if change.kind is .FieldSet(set) {
+            put_text(mut out, set.object_id)
+            put_text(mut out, set.field.name)
+            out.push_u64_le(whole(set.field.value).to_u64())
+            out.push_u64_le(whole(set.replaced).to_u64())
+            if set.replaced_writer is .Some(writer) { put_text(mut out, writer.id) }
+        }
+    }
+    out
+}
+
+priv fn put_entries(mut out: Vec<u8>, entries: Vec<Vec<u8>>) {
+    out.push_u64_le(entries.len())
+    for each in entries {
+        out.push_u64_le(each.len())
+        out.push_bytes(each)
+    }
+}
+
+@inline(never)
+pub fn output(kind: schema.v1.CoreOutputKind) -> Vec<u8> {
+    match kind {
+        .ToStore(batch) => {
+            let out: Vec<u8> = Vec.with_capacity<u8>(32 + batch.entries.len() * 256)
+            out.push(1)
+            out.push_u64_le(batch.expected_head)
+            put_entries(mut out, batch.entries)
+            out
+        }
+        .Released(released) => {
+            let out: Vec<u8> = Vec.with_capacity<u8>(32 + released.answers.len() * 320)
+            out.push(2)
+            out.push_u64_le(released.answers.len())
+            for answer in released.answers {
+                put_text(mut out, answer.client_id)
+                out.push_u64_le(answer.edit_number)
+                if answer.outcome is .Saved(saved) { out.push_u64_le(saved.position) }
+            }
+            if released.to_send is .Some(send) {
+                out.push_u64_le(send.after)
+                put_entries(mut out, send.entries)
+            }
+            out
+        }
+        _ => []
+    }
+}
