@@ -181,6 +181,7 @@ export interface LargeItem {
   readonly what: string;
   readonly root: string;
   readonly limit: number;
+  readonly tooLong: string;
   readonly value: (item: Uint8Array) => RootMessage;
 }
 
@@ -189,6 +190,7 @@ export const largeItems: ReadonlyArray<LargeItem> = [
     what: "an entry to load",
     root: "CoreInput",
     limit: 8_388_608,
+    tooLong: "too_long",
     value: (item): CoreInput => ({
       kind: { case: "load", value: { after: 0, entries: [item] } },
     }),
@@ -197,6 +199,7 @@ export const largeItems: ReadonlyArray<LargeItem> = [
     what: "an entry to store",
     root: "CoreOutput",
     limit: 8_388_608,
+    tooLong: "too_long",
     value: (item): CoreOutput => ({
       kind: { case: "toStore", value: { expectedHead: 0, entries: [item] } },
     }),
@@ -205,6 +208,7 @@ export const largeItems: ReadonlyArray<LargeItem> = [
     what: "compressed bytes, with the message around them",
     root: "ServerMessage",
     limit: 16_777_216 - 15,
+    tooLong: "message_too_large",
     value: (deflate): ServerMessage => ({
       kind: { case: "compressed", value: { size: 16_777_216, deflate } },
     }),

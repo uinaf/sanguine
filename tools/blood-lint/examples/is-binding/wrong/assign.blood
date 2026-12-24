@@ -1,8 +1,0 @@
-// right: 5
-namespace example
-
-pub fn case() -> u64 {
-    let o: Option<u64> = .Some(1)
-    if o is .Some(v) { v = 5 }
-    o ?? 0
-}

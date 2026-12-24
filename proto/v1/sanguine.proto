@@ -123,10 +123,13 @@ message StoredChange {
 }
 
 // One line of the log. Entries carries its position. An unknown field in it has no meaning for this
-// format: the core ignores it and never copies it into a new entry. An unknown kind is BAD_ENTRY,
-// and has_unknown_kind finds it.
+// format, so the reader does not keep it. An unknown kind is BAD_ENTRY, and has_unknown_kind finds
+// it.
+//
+// Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry
+// takes less than 32 MiB.
 message Entry {
-  option (sanguine.limits.message) = {root: true, max_bytes: 8388608, max_depth: 8, max_size: 1048576, max_items: 4075};
+  option (sanguine.limits.message) = {root: true, max_bytes: 8388608, max_depth: 8, max_size: 1048576, max_items: 4075, drops_unknown: true};
   // Version of the meaning of an entry. This file is 1.
   uint32 format = 1 [(sanguine.limits.field) = {min: 1}];
   Author author = 2 [(sanguine.limits.field) = {required: true}];
@@ -254,8 +257,10 @@ message Read {
 // this.
 //
 // Reading an input takes at most three times its bytes and 1 KiB for each item, so any input
-// takes less than 196 MiB. For a load, that holds only while the core frees each entry before it
-// reads the next one. All entries of a full load at once can need more than 4 GiB.
+// takes less than 196 MiB. That does not count what the core reads from the entries of a load.
+//
+// A whole load takes less than 130 MiB, but only if the core frees each entry before it reads the
+// next one. All entries at once can need more than 4 GiB.
 message CoreInput {
   option (sanguine.limits.message) = {root: true, max_bytes: 33555456, max_depth: 10, max_items: 100000};
   oneof kind {
