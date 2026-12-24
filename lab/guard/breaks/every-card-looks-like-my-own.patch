@@ -1,0 +1,22 @@
+Break: The page shows every card as written by its own person
+Promise: same-canvas
+Rule: E9
+Script: lab/sim/main.ts --promise same-canvas --replay sim1_bZBBbsIwEEXv8tezMGnFwhfoIVAXU3soFo5dedxECHH3Kg5JA2Jnjea9-d9XqIiH3REcxx62ll8hVP5S2I6gUgYp2hYia10fCrs3ZkfQKj8Ke7jCZ1h4GYITEHjaNcY0WcN6XSZ3wZsx5kZ3UHyoL7Ewx2NXYdHnYZI7LtN0hV3Muhx9f6A3pwiusJ5El5bHXD5y9rBHjiqr7BxifHDNn9B040kSLFIeQfB5TC0tYeAUZnVzEb4l1Xh5Vm9K7v9jdnPJbinpinDd1vy8_QE
+Expected: a page shows stored work with its own open edits on top
+Got: shows a wrong canvas: Bo sees that place of card 1 is changed, with edit 1. No entry from 0 on gives that
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -317,7 +317,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+         preview(shown.core, recorded.edits);
+       }
+ 
+-      objects = readShown(shown.core);
++      objects = readShown(shown.core).map((object) => ({
++        ...object,
++        fields: object.fields.map((field) => ({ ...field, writer: { id: author } })),
++      }));
+     } catch (error) {
+       showStates();
+ 

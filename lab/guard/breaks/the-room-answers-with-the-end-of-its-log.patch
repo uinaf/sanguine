@@ -1,0 +1,21 @@
+Break: The answer names the end of the log, and not the entry of the edit
+Promise: saved-stays-saved
+Rule: R2
+Script: lab/sim/main.ts --promise saved-stays-saved --replay sim1_jdDBCsIwDAbgd_nPPaRTYeQFfAjxENuIQkelqXqQvbtszuHBiaeGki9_yAOmGsGeHIKkDlzLVR2qHAzsHUzLTcurTmJ1Lgy88jR0VL0YePdAzGBoPFc4SAWviGgcNaJzHB8JFYxQVKpiCC3Df-8mbinfv_LOwA3Rek73RDSzn6nNQmrzH98s8PXMQ8qmb-8__bRr224cQhE7qb1PfMxlm3MEHyWZ9vv-CQ
+Expected: "saved" is about the edit in the log
+Got: saved for another edit: Ann is told that number 1 is saved at 3, and that entry is another edit
+
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -177,7 +177,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     sendEntries(connection, sent, log.length);
+ 
+     for (const value of mine.filter(isSaved)) {
+-      send(connection, { case: "answer", value });
++      const outcome = { case: "saved", value: { position: log.length } } as const;
++
++      send(connection, { case: "answer", value: { ...value, outcome } });
+     }
+   }
+ 

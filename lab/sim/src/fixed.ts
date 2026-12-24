@@ -1,0 +1,354 @@
+import type { Step, Story } from "./story.ts";
+
+type Name = "Ann" | "Bo";
+
+const tabs: Record<Name, number> = { Ann: 1, Bo: 2 };
+
+type Act = Extract<Step, { do: "edit" }>["act"];
+
+const edit = (at: number, who: Name, id: number, act: Act, card: number): Step => ({
+  ...{ do: "edit", at, tab: tabs[who] },
+  ...{ id, act, card },
+});
+
+const calm = (servers: number, last: number, steps: ReadonlyArray<Step>): Story => ({
+  ...{ seed: 1, calm: true, tabs: 2, servers, last, lasts: 12_000 },
+  steps: [...steps],
+});
+
+export type Fixed = { readonly name: string; readonly rule: string; readonly story: Story };
+
+/** Played before the generated stories: bugs that the simulator once found, and rare moments. */
+export const fixed: ReadonlyArray<Fixed> = [
+  {
+    name: "a page that crashes right after a refusal never sends that edit again",
+    rule: "E4, E5",
+    story: calm(1, 1, [
+      { do: "device", at: 900, tab: 1, ms: 1000, lasts: 3000 },
+      edit(1000, "Ann", 1, "move", 1),
+      { do: "close", at: 3500, tab: 1, lasts: 3000, crashes: true, forGood: false },
+      { do: "kill", at: 3600, server: 1, when: "now", down: 100, vanishes: false, gently: false },
+      edit(6000, "Bo", 2, "create", 1),
+    ]),
+  },
+  {
+    name: "a page whose device is full keeps its picture",
+    rule: "E9",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "full", at: 1999, tab: 1, times: 1, stays: false },
+      edit(2000, "Bo", 2, "create", 2),
+    ]),
+  },
+  {
+    name: "a page whose device stays full is live again",
+    rule: "E9",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "full", at: 1030, tab: 1, times: 1, stays: true },
+      edit(5000, "Bo", 2, "create", 2),
+    ]),
+  },
+  {
+    name: "a page that starts again takes an edit, loses its connection and is live again",
+    rule: "E9",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "message", at: 1999, tab: 1, way: "down", how: "drop" },
+      edit(2000, "Bo", 2, "create", 2),
+      edit(2100, "Bo", 3, "create", 3),
+      {
+        ...{ do: "moment", at: 2100, tab: 1, when: "after a write while it starts over" },
+        ...{ how: "cut", that: "adds an edit", skip: 0, lasts: 0 },
+      },
+      { do: "slow", at: 2150, tab: 1, ms: 1000, lasts: 5000 },
+      ...[2400, 2900, 3400, 3900, 4400].map((at, index) => edit(at, "Ann", 4 + index, "move", 1)),
+    ]),
+  },
+  {
+    name: "a page that misses an entry keeps its picture",
+    rule: "E9",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "message", at: 1999, tab: 1, way: "down", how: "drop" },
+      edit(2000, "Bo", 2, "create", 2),
+      edit(2100, "Bo", 3, "create", 3),
+    ]),
+  },
+  {
+    name: "a page that starts again keeps its own saved cards on the screen",
+    rule: "E9",
+    story: calm(1, 1, [
+      edit(980, "Bo", 1, "create", 1),
+      edit(1000, "Ann", 2, "create", 2),
+      { do: "full", at: 1012, tab: 1, times: 1, stays: false },
+      { do: "device", at: 1100, tab: 1, ms: 1000, lasts: 10_000 },
+      { do: "cut", at: 4600, tab: 1, how: "clean" },
+    ]),
+  },
+  {
+    name: "a page that starts again twice keeps its own saved work on the screen",
+    rule: "E9",
+    story: calm(1, 1, [
+      edit(2000, "Ann", 1, "create", 1),
+      edit(2000, "Ann", 2, "move", 1),
+      { do: "full", at: 2021, tab: 1, times: 1, stays: false },
+      {
+        ...{ do: "moment", at: 2021, tab: 1, how: "device full", skip: 2, lasts: 0 },
+        when: "during a write while it starts over",
+      },
+    ]),
+  },
+  {
+    name: "a page never sends an edit that it did not take",
+    rule: "E5",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "page core", at: 1001, tab: 1 },
+      edit(3000, "Bo", 2, "create", 2),
+    ]),
+  },
+  {
+    name: "an edit that is stored is never refused, also when the core stops on it",
+    rule: "R3",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "cut", at: 1022, tab: 1, how: "clean" },
+      { do: "trap", at: 1030, server: 1, how: "any" },
+      { do: "device", at: 1100, tab: 1, ms: 1000, lasts: 10_000 },
+      {
+        ...{ do: "moment", at: 1100, tab: 1, when: "during a write", how: "crash" },
+        ...{ skip: 2, lasts: 1000 },
+      },
+    ]),
+  },
+  {
+    name: "a page that asks again after a refusal hears the same reason",
+    rule: "E4",
+    story: calm(1, 1, [
+      { do: "journal", at: 0, server: 1, how: "too large", times: 5 },
+      edit(1000, "Ann", 1, "create", 1),
+      {
+        ...{ do: "moment", at: 2000, tab: 1, when: "during a write", how: "crash" },
+        ...{ skip: 0, lasts: 619 },
+      },
+      edit(2000, "Bo", 2, "create", 1),
+      { do: "journal", at: 2000, server: 1, how: "unavailable", times: 5 },
+      edit(2000, "Bo", 3, "move", 1),
+    ]),
+  },
+  {
+    name: "a page that crashes before it draws again keeps its saved cards",
+    rule: "E9",
+    story: calm(1, 1, [
+      {
+        ...{ do: "moment", at: 0, tab: 1, how: "crash", that: "removes an edit" },
+        ...{ when: "after a write while it starts over", skip: 0, lasts: 200 },
+      },
+      edit(980, "Bo", 1, "create", 1),
+      edit(1000, "Ann", 2, "create", 2),
+      { do: "full", at: 1012, tab: 1, times: 1, stays: false },
+      { do: "device", at: 1100, tab: 1, ms: 1000, lasts: 10_000 },
+      { do: "cut", at: 4600, tab: 1, how: "clean" },
+    ]),
+  },
+  {
+    name: "a refused edit leaves the screen when the core of the page stopped",
+    rule: "E4",
+    story: calm(1, 1, [
+      { do: "journal", at: 3000, server: 1, how: "too large", times: 6 },
+      edit(4000, "Ann", 1, "create", 1),
+      { do: "page core", at: 5000, tab: 1 },
+    ]),
+  },
+  {
+    name: "a dead server stores nothing after the next claim",
+    rule: "O1, rules 1",
+    story: calm(1, 1, [
+      { do: "journal", at: 900, server: 1, how: "lands late", times: 1 },
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "close", at: 1090, tab: 1, lasts: 30_000, crashes: true, forGood: false },
+      { do: "kill", at: 1100, server: 1, when: "now", down: 100, vanishes: false, gently: false },
+    ]),
+  },
+  {
+    name: "saved is never said about another edit with the same number",
+    rule: "E1, E3",
+    story: calm(1, 1, [
+      { do: "old copy", at: 900, tab: 1, lasts: 130 },
+      { do: "journal", at: 950, server: 1, how: "stored, answer late", times: 1 },
+      edit(1000, "Ann", 1, "create", 1),
+      edit(1100, "Ann", 2, "create", 2),
+      { do: "decide", at: 11_000, tab: 1, how: "drop", item: 0, id: 0 },
+    ]),
+  },
+  {
+    name: "a new tab goes on with the unsent edits of a closed one",
+    rule: "E1, E5",
+    story: calm(1, 1, [
+      { do: "kill", at: 900, server: 1, when: "now", down: 3000, vanishes: false, gently: false },
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "close", at: 1500, tab: 1, lasts: 1000, crashes: true, forGood: true },
+    ]),
+  },
+  {
+    name: "a page leaves a server that says welcome and nothing more",
+    rule: "E8",
+    story: calm(1, 1, [
+      edit(1000, "Bo", 1, "create", 1),
+      { do: "silence", at: 2000, tab: 1 },
+      edit(2010, "Bo", 2, "create", 2),
+    ]),
+  },
+  {
+    name: "a server that closes while it opens the canvas welcomes nobody",
+    rule: "O2",
+    story: calm(1, 1, [
+      {
+        ...{ do: "kill", at: 0, server: 1, when: "at the claim", down: 500, vanishes: false },
+        gently: true,
+      },
+      edit(6000, "Ann", 1, "create", 1),
+    ]),
+  },
+];
+
+export type Known = Fixed & {
+  readonly issues: string;
+  /** Every failure of the story, so that a new one cannot hide behind a known one. */
+  readonly seen: ReadonlyArray<string>;
+};
+
+/** These break a rule that is not built yet, or show a bug that is not fixed yet. */
+export const known: ReadonlyArray<Known> = [
+  {
+    name: "a page whose device stays full is never live after a refusal",
+    rule: "E9",
+    issues: "#21",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "move", 1),
+      { do: "full", at: 1016, tab: 1, times: 1, stays: true },
+    ]),
+    seen: ["never live again: Ann is offline"],
+  },
+  {
+    name: "a page whose device stays full is never live with an edit that it has not sent",
+    rule: "E9",
+    issues: "#21",
+    story: calm(1, 1, [
+      { do: "cut", at: 900, tab: 1, how: "clean" },
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "full", at: 1008, tab: 1, times: 1, stays: true },
+    ]),
+    seen: ["never live again: Ann is offline"],
+  },
+  {
+    name: "a saved edit of a closed tab comes back after the person saw it",
+    rule: "E4",
+    issues: "#21",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "close", at: 1011, tab: 1, lasts: 100, crashes: true, forGood: true },
+      { do: "device", at: 1012, tab: 1, ms: 1000, lasts: 9000 },
+      { do: "decide", at: 5500, tab: 1, how: "see", item: 0, id: 0 },
+    ]),
+    seen: [
+      "a choice was lost: the person has settled edit 1 of Ann, and the list has it as saved at 1",
+    ],
+  },
+  {
+    name: "nobody hears that an item left the list when the device is full",
+    rule: "E4",
+    issues: "#21",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "move", 1),
+      { do: "full", at: 3000, tab: 1, times: 2, stays: false },
+      { do: "decide", at: 4000, tab: 1, how: "send", item: 0, id: 2 },
+      { do: "decide", at: 5000, tab: 1, how: "drop", item: 0, id: 0 },
+    ]),
+    seen: ["a change was not announced: Ann still looks at an older picture"],
+  },
+  {
+    name: "a server that lost its canvas refuses an edit that is stored",
+    rule: "R3",
+    issues: "#120",
+    story: calm(2, 1, [
+      { do: "route", at: 900, tab: 1, server: 2 },
+      { do: "cut", at: 1000, tab: 1, how: "clean" },
+      edit(4000, "Ann", 1, "create", 4),
+      edit(5000, "Ann", 2, "move", 4),
+      { do: "cut", at: 5022, tab: 1, how: "half-open" },
+      { do: "route", at: 5500, tab: 1, server: 1 },
+      { do: "close", at: 6000, tab: 1, lasts: 1000, crashes: true, forGood: false },
+    ]),
+    seen: [
+      'refused but stored: Ann is told "objectMissing" for edit 2 of Ann, and it is entry 2',
+      "canvases differ, missing: Ann sees:\nnothing\nThe log gives:\ncard card 4 { mark: edit 2 by Ann, place: edit 2 by Ann }",
+      "canvases differ, missing: Bo sees:\nnothing\nThe log gives:\ncard card 4 { mark: edit 2 by Ann, place: edit 2 by Ann }",
+    ],
+  },
+  {
+    name: "a server that lost its canvas refuses a good edit",
+    rule: "R3",
+    issues: "#120",
+    story: calm(2, 1, [
+      { do: "route", at: 900, tab: 1, server: 2 },
+      { do: "cut", at: 1000, tab: 1, how: "clean" },
+      edit(4000, "Ann", 1, "create", 3),
+      edit(6000, "Bo", 2, "move", 3),
+    ]),
+    seen: [
+      'refused a good edit: Bo is told "objectMissing" for edit 2 of Bo, and it breaks no such rule',
+      "never live again: Ann is hello",
+      "canvases differ, missing: Bo sees:\nnothing\nThe log gives:\ncard card 3 { mark: edit 1 by Ann, place: edit 1 by Ann }",
+    ],
+  },
+  {
+    name: "a server that lost its canvas turns away a page that is ahead of it",
+    rule: "E9, O2",
+    issues: "#38",
+    story: calm(2, 2, [
+      { do: "visit", at: 1000, server: 2 },
+      edit(2000, "Ann", 1, "create", 2),
+      edit(3000, "Bo", 2, "move", 5),
+    ]),
+    seen: ["never live again: Ann is hello", "never live again: Bo is offline"],
+  },
+  {
+    name: "a server that lost its canvas shows an old one as live",
+    rule: "O2, O3",
+    issues: "#38",
+    story: calm(2, 2, [
+      { do: "route", at: 1000, tab: 1, server: 2 },
+      { do: "cut", at: 1100, tab: 1, how: "clean" },
+      edit(5000, "Bo", 1, "create", 2),
+      { do: "close", at: 6000, tab: 2, lasts: 0, crashes: true, forGood: false },
+    ]),
+    seen: [
+      "canvases differ, missing: Ann sees:\nnothing\nThe log gives:\ncard card 2 { mark: edit 1 by Bo, place: edit 1 by Bo }",
+      "never live again: Bo is hello",
+    ],
+  },
+  {
+    name: "a server that lost its canvas never answers an edit",
+    rule: "E3, O2",
+    issues: "#38",
+    story: calm(2, 1, [
+      { do: "route", at: 900, tab: 1, server: 2 },
+      { do: "cut", at: 1000, tab: 1, how: "clean" },
+      edit(4000, "Ann", 1, "create", 1),
+      edit(11_999, "Ann", 2, "create", 3),
+    ]),
+    seen: [
+      "never ended: edit 2 of Ann is still open",
+      "never live again: Ann is hello",
+      "canvases differ, missing: Bo sees:\nnothing\nThe log gives:\ncard card 1 { mark: edit 1 by Ann, place: edit 1 by Ann }",
+    ],
+  },
+];
+
+/** The ways in which generated stories with two servers may fail until #38 and #120 are built. */
+export const knownKinds: ReadonlySet<string> = new Set([
+  ...["refused but stored", "refused a good edit", "never ended", "never live again"],
+  ...["canvases differ, missing", "canvases differ, extra", "canvases differ, changed"],
+]);

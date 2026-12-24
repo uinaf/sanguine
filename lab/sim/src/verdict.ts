@@ -1,0 +1,153 @@
+const findings = {
+  "stored twice": ["no-edit-twice", "every edit is stored at most once"],
+  "saved but not stored": ["saved-stays-saved", "an edit that is saved is in the log"],
+  "left before it was stored": ["saved-stays-saved", "a server sends only what the log holds"],
+  "saved for another edit": ["saved-stays-saved", '"saved" is about the edit in the log'],
+  "stored something else": ["saved-stays-saved", "the log holds the edit that the person made"],
+  "the log is damaged": ["saved-stays-saved", "every stored entry stays as it is"],
+  "refused but stored": ["every-edit-ends", "an edit that is refused is never in the log"],
+  "wrong position": ["every-edit-ends", "the answer names the position in the log"],
+  "the page forgot an edit": [
+    "every-edit-ends",
+    "an edit is on the list until it is settled and seen",
+  ],
+  "gave up on an edit": ["every-edit-ends", "each edit ends as saved or refused"],
+  "the device lost an edit": ["every-edit-ends", "the device keeps an edit until its answer"],
+  "an end changed": ["every-edit-ends", "an edit that has ended keeps its end"],
+  "an answer that nobody gave": ["every-edit-ends", "the page says what the server said"],
+  "two answers for one edit": ["every-edit-ends", "the list has each edit of the person once"],
+  "refused a good edit": ["every-edit-ends", "a refusal is true"],
+  "the device holds another edit": [
+    "every-edit-ends",
+    "the device holds exactly what the person asked for",
+  ],
+  "the device holds an edit twice": [
+    "no-edit-twice",
+    "the device holds each edit in one place, and never beside the one that took its place",
+  ],
+  "sent without the person": [
+    "every-edit-ends",
+    "an edit that a closed tab never sent waits for the person",
+  ],
+  "a choice was lost": ["every-edit-ends", "an edit that the person settled stays away"],
+  "sent before the device had it": [
+    "every-edit-ends",
+    "the device holds an edit as sent before it is sent",
+  ],
+  "told before the device had it": [
+    "every-edit-ends",
+    "a person hears an end after the device has it",
+  ],
+  "live without a core": ["every-edit-ends", "a page whose core stopped gets a new one"],
+  "saved before its entry": ["same-canvas", "the entry of an edit leaves before its answer"],
+  "sent after it closed": [
+    "no-claim-no-sending",
+    "a server that gave up its claim sends nothing more",
+  ],
+  "refused before its entry": [
+    "same-canvas",
+    "the entries that a refusal is about leave before it",
+  ],
+  "an old server wrote": ["old-server-writes-nothing", "only the newest claim can write"],
+  "a deleted id came back": [
+    "deleted-stays-deleted",
+    "the id of a deleted card is never used again",
+  ],
+  "stored a wrong edit": ["wrong-edits-change-nothing", "an edit that breaks a rule is not stored"],
+  "never ended": ["every-edit-ends", "each edit ends after the bad day"],
+  "never live again": [
+    "same-canvas",
+    "a page is live soon after its server and its network are well",
+  ],
+  "canvases differ": ["same-canvas", "each page shows what the log gives"],
+  "went back": ["same-canvas", "a page never goes back to something older"],
+  "shows a wrong canvas": [
+    "same-canvas",
+    "a page shows stored work with its own open edits on top",
+  ],
+  "a change was not announced": ["same-canvas", "the page is told about each new picture"],
+  "shows what is not stored": [
+    "a-guess-stays-a-guess",
+    "a page shows only stored work and its own open edits",
+  ],
+} as const;
+
+export type What = keyof typeof findings;
+
+export type PromiseId = (typeof findings)[What][0];
+
+export const promiseOf = (name: string): PromiseId | undefined =>
+  Object.values(findings)
+    .map(([promise]) => promise)
+    .find((promise) => promise === name);
+
+export type Broken = {
+  readonly tag: "broken";
+  readonly promise: PromiseId;
+  readonly what: What;
+  readonly expected: string;
+  readonly seen: string;
+  /** Whom it happened to. */
+  readonly tab?: number | undefined;
+  /** What it is about, such as "missing: place of card 2". */
+  readonly about?: string | undefined;
+};
+
+export type Where = Pick<Broken, "tab" | "about">;
+
+/** Every way in which a story can go wrong. Only `broken` is a verdict of the judge. */
+export type Trouble =
+  | Broken
+  | { readonly tag: "misused"; readonly seen: string }
+  | { readonly tag: "crashed"; readonly seen: string }
+  | { readonly tag: "timed out"; readonly seen: string };
+
+export const exitCodes = {
+  kept: 0,
+  /** Not 1, because Node ends with 1 when a script crashes. */
+  broken: 20,
+  "could not run": 2,
+  crashed: 3,
+  "timed out": 4,
+  misused: 5,
+  /** The stories are good, but the run is not complete: a case never occurred. */
+  incomplete: 6,
+} as const;
+
+export function broken(what: What, seen: string, where: Where = {}): Broken {
+  const [promise, expected] = findings[what];
+
+  return { tag: "broken", promise, what, expected, seen, ...where };
+}
+
+/** Two troubles with the same name are one failure, also after the story got smaller. */
+export const nameOfTrouble = (trouble: Trouble): string =>
+  trouble.tag === "broken"
+    ? [trouble.what, trouble.tab ?? "", trouble.about ?? ""].join(" | ")
+    : `${trouble.tag} | ${trouble.seen.replaceAll(/\d+/gu, "#")}`;
+
+/** Troubles that a person reads as one group. */
+export const kindOf = (trouble: Trouble): string =>
+  trouble.tag === "broken"
+    ? [trouble.what, ...(/^(?:missing|extra|changed)(?=:)/u.exec(trouble.about ?? "") ?? [])].join(
+        ", ",
+      )
+    : trouble.tag;
+
+export const tellTrouble = (trouble: Trouble): string =>
+  trouble.tag === "broken"
+    ? `Broken promise ${trouble.promise}: ${trouble.what}\n  Expected: ${trouble.expected}\n  Seen: ${trouble.seen}`
+    : `No verdict, ${trouble.tag}\n  Seen: ${trouble.seen}`;
+
+/** A broken promise counts more than a run that did not get to a verdict. */
+export function codeOf(troubles: ReadonlyArray<Trouble>): number {
+  const tags = new Set(troubles.map(({ tag }) => tag));
+
+  for (const tag of ["broken", "misused", "crashed", "timed out"] as const) {
+    if (tags.has(tag)) {
+      return exitCodes[tag];
+    }
+  }
+
+  return exitCodes.kept;
+}

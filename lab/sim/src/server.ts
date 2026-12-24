@@ -1,0 +1,398 @@
+import { type Core, CoreTrapped, openCore } from "@sanguine.build/core";
+import type { Answer, Batch, Journal } from "@sanguine.build/journal";
+import { decodeCoreInput, type Proposal } from "@sanguine.build/proto/v1";
+import { type Clients, openRooms, type Rooms } from "@sanguine.build/room";
+
+import type { Judge } from "./judge.ts";
+import type { Address } from "./network.ts";
+import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
+import type { Disk } from "./storage.ts";
+import type { Step } from "./story.ts";
+
+type Trouble = Extract<Step, { do: "journal" }>["how"];
+
+type Kill = Extract<Step, { do: "kill" }>;
+
+type Trap = Extract<Step, { do: "trap" }>["how"];
+
+export const canvas = "canvas";
+
+/** An error that a fault explains. */
+export class Planted extends Error {
+  override readonly name = "Planted";
+}
+
+export type Server = {
+  readonly start: () => void;
+  readonly kill: (kill: Kill) => void;
+  readonly trouble: (how: Trouble, times: number) => void;
+  readonly trap: (how: Trap) => void;
+  readonly visit: () => void;
+  readonly heal: () => void;
+  readonly address: () => Address | undefined;
+  readonly state: () => ReturnType<Rooms["state"]> | "down";
+};
+
+export type Setting = {
+  readonly stage: Stage;
+  readonly disk: Disk;
+  readonly judge: Judge;
+  readonly module: WebAssembly.Module;
+  readonly newId: () => string;
+  readonly lost: (process: Process, quietly: boolean) => void;
+};
+
+export const poison = "poison";
+
+const graceMs = 3000;
+
+const isPoisoned = ({ edit }: Proposal): boolean =>
+  edit.changes.some(({ kind }) => kind.case === "setField" && kind.value.field.name === poison);
+
+const reach: Partial<Record<Trouble, "late" | "never">> = {
+  "lands late": "late",
+  "not stored, answer lost": "never",
+  "not stored, answer unknown": "never",
+  "not stored, call throws": "never",
+};
+
+const tagOf = (answer: Answer): string =>
+  answer.tag === "failed" ? `failed ${answer.reason}` : answer.tag;
+
+export function newServer(number: number, setting: Setting): Server {
+  const { stage, disk, judge, module, newId, lost } = setting;
+  const troubles: Array<Trouble> = [];
+  let process: Process = { name: `server ${number}`, isAlive: false };
+  let rooms: Rooms | undefined;
+  let planned: Kill | undefined;
+  let trap: Trap | undefined;
+  let life = 0;
+
+  function end(kill: Kill): boolean {
+    if (!kill.gently || rooms === undefined) {
+      die(kill);
+
+      return true;
+    }
+
+    const closing = process;
+
+    planned = undefined;
+    stage.saw(`stopped ${kill.when}`);
+    judge.stops(process.name);
+    rooms.close();
+    rooms = undefined;
+    stage.after(graceMs, `${closing.name}: its time is over`, () => {
+      if (process === closing) {
+        die(kill);
+      }
+    });
+
+    return false;
+  }
+
+  function die(kill: Kill): void {
+    if (!process.isAlive) {
+      return;
+    }
+
+    process.isAlive = false;
+    rooms = undefined;
+    planned = undefined;
+    trap = undefined;
+    stage.note(`${process.name} is dead`);
+    stage.saw(kill.gently ? "server died after it closed" : `killed ${kill.when}`);
+    stage.saw(kill.vanishes ? "server vanished" : "server refused after its death");
+    lost(process, kill.vanishes);
+    stage.after(kill.down, `server ${number} comes back`, start);
+  }
+
+  const dieIf = (when: Kill["when"]): boolean => {
+    if (planned?.when !== when) {
+      return false;
+    }
+
+    return end(planned);
+  };
+
+  const takeTrouble = (fits: (trouble: Trouble) => boolean): Trouble | undefined => {
+    const at = troubles.findIndex(fits);
+
+    return at === -1 ? undefined : troubles.splice(at, 1)[0];
+  };
+
+  const isAboutCommit = (trouble: Trouble): boolean => !trouble.endsWith(" fails");
+
+  function heardAs(trouble: Trouble | undefined, answer: Answer): Answer | "nothing" | "throws" {
+    switch (trouble) {
+      case "stored, answer lost":
+      case "not stored, answer lost":
+        return "nothing";
+      case "stored, answer unknown":
+      case "not stored, answer unknown":
+        return { tag: "unknown" };
+      case "stored, call throws":
+      case "not stored, call throws":
+        return "throws";
+      default:
+        return answer;
+    }
+  }
+
+  function commit(journal: Journal, me: Process, batch: Batch): Promise<Answer> {
+    return new Promise((resolve, reject) => {
+      if (!me.isAlive) {
+        return;
+      }
+
+      const attempt = judge.sends(me.name, batch);
+
+      const isGroup = batch.entries.length > 1;
+
+      const trouble = takeTrouble(
+        (each) => isAboutCommit(each) && (each !== "group too large" || isGroup),
+      );
+
+      if (trouble !== undefined) {
+        stage.saw(`journal: ${trouble}`);
+      }
+
+      const settle = (answer: Answer, ms: number) => {
+        const heard = heardAs(trouble, answer);
+
+        if (heard === "nothing") {
+          stage.saw(`answer lost: ${tagOf(answer)}`);
+
+          return;
+        }
+
+        stage.after(ms, `${me.name}: hears about ${batch.batchId}`, () => {
+          if (!me.isAlive) {
+            return;
+          }
+
+          if (heard === "throws") {
+            stage.saw("answer: throws");
+            attempt.hears({ tag: "unknown" });
+            reject(new Planted("the connection to the journal broke"));
+
+            return;
+          }
+
+          const isLate = attempt.isOld();
+
+          stage.saw(`answer${isLate ? " late" : ""}: ${tagOf(heard)}`);
+          attempt.hears(heard);
+          resolve(heard);
+        });
+      };
+
+      if (trouble === "unavailable" || trouble?.endsWith("too large") === true) {
+        const reason = trouble === "unavailable" ? "unavailable" : "too_large";
+
+        settle({ tag: "failed", reason }, stage.delay("commit"));
+
+        return;
+      }
+
+      const isLost = dieIf("before the commit") || reach[trouble ?? "unavailable"] === "never";
+
+      if (isLost) {
+        settle({ tag: "unknown" }, stage.delay("commit"));
+
+        return;
+      }
+
+      const isOrphan = dieIf("during the commit");
+
+      const travel =
+        reach[trouble ?? "unavailable"] === "late" || (isOrphan && stage.luck("orphan") < 0.5)
+          ? 4000 + 14_000 * stage.luck("lands late")
+          : stage.delay("commit");
+
+      stage.after(travel, `${me.name}: ${batch.batchId} reaches the journal`, () => {
+        const before = judge.stored();
+
+        stage.wait(
+          journal.commit(batch).then((answer) => {
+            judge.reached(batch, before, answer);
+            stage.note(`the journal says ${JSON.stringify(answer)}`);
+            stage.saw(`journal said ${tagOf(answer)}`);
+
+            if (isOrphan) {
+              stage.saw(`batch of a dead server: ${tagOf(answer)}`);
+            }
+
+            if (answer.tag === "stored") {
+              dieIf("after the commit");
+            }
+
+            const answerMs =
+              trouble === "stored, answer late"
+                ? 5000 + 10_000 * stage.luck("answers late")
+                : stage.delay("answer");
+
+            settle(answer, answerMs);
+          }),
+        );
+      });
+    });
+  }
+
+  function mustStop(input: Uint8Array): boolean {
+    const decoded = decodeCoreInput(input);
+
+    if (!decoded.ok || decoded.value.kind.case !== "decide") {
+      return false;
+    }
+
+    const { proposals } = decoded.value.kind.value;
+
+    if (proposals.some(isPoisoned)) {
+      stage.saw("core stopped by an edit");
+      judge.coreStops(proposals.map(({ edit }) => edit.digest));
+
+      return true;
+    }
+
+    if (trap === "any" || (trap === "group" && proposals.length > 1)) {
+      stage.saw(`core stopped by ${proposals.length > 1 ? "a group" : "chance"}`);
+      trap = undefined;
+      judge.coreStops(proposals.map(({ edit }) => edit.digest));
+
+      return true;
+    }
+
+    return false;
+  }
+
+  function watchCore(core: Core): Core {
+    let stopped: CoreTrapped | undefined;
+
+    return {
+      step: (input) => {
+        if (stopped === undefined && mustStop(input)) {
+          stopped = new CoreTrapped("planted");
+        }
+
+        if (stopped !== undefined) {
+          throw stopped;
+        }
+
+        return core.step(input);
+      },
+    };
+  }
+
+  function start(): void {
+    const me: Process = { name: `server ${number}.${(life += 1)}`, isAlive: true };
+    const { journal, clients } = disk.open();
+
+    const ask = <T>(what: string, trouble: Trouble, act: () => Promise<T>): Promise<T> =>
+      answerLater(stage, me, stage.delay(what), what, async () => {
+        if (takeTrouble((each) => each === trouble) !== undefined) {
+          stage.saw(`journal: ${trouble}`);
+          throw new Planted(trouble);
+        }
+
+        return act();
+      });
+
+    const guarded: Journal = {
+      claim: (wanted) => {
+        dieIf("at the claim");
+
+        return ask("claim", "claim fails", async () => {
+          const claim = await journal.claim(wanted);
+
+          judge.claims(me.name, claim);
+
+          return claim;
+        });
+      },
+      read: (wanted, history, after) => {
+        judge.asksToRead(me.name, wanted, history, after);
+        dieIf("at the read");
+
+        return ask("read", "read fails", async () => {
+          const reading = await journal.read(wanted, history, after);
+
+          if (reading.tag === "entries") {
+            judge.hasRead(me.name, after + reading.entries.length);
+          }
+
+          return reading;
+        });
+      },
+      commit: (batch) => commit(journal, me, batch),
+    };
+
+    const known: Clients = {
+      knows: (wanted, client) =>
+        ask("client id", "client id fails", () => clients.knows(wanted, client)),
+      remember: (wanted, client) => {
+        judge.remembers(me.name, client);
+        dieIf("at a new client id");
+
+        return ask("new client id", "client id fails", () => clients.remember(wanted, client));
+      },
+    };
+
+    process = me;
+    rooms = openRooms({
+      ...{ journal: guarded, clients: known, newId, clock: clockOf(stage, me) },
+      openCore: () => {
+        dieIf("at a new core");
+
+        return answerLater(stage, me, stage.delay("core"), "opens a core", async () =>
+          watchCore(await openCore(module)),
+        );
+      },
+      report: (problem) => {
+        if (me.isAlive) {
+          judge.reported(me.name, problem);
+        }
+      },
+    });
+  }
+
+  start();
+
+  return {
+    start,
+    kill: (kill) => {
+      if (kill.when === "now") {
+        end(kill);
+      } else {
+        planned = kill;
+      }
+    },
+    trouble: (how, times) => {
+      troubles.push(...Array.from({ length: times }, () => how));
+    },
+    trap: (how) => {
+      trap = how;
+    },
+    visit: () => {
+      const seat = rooms?.join(canvas, { author: "stranger", send: () => {}, close: () => {} });
+
+      stage.saw("stranger");
+      stage.after(1000, `the stranger leaves server ${number}`, () => {
+        if (process.isAlive) {
+          seat?.leave();
+        }
+      });
+    },
+    heal: () => {
+      troubles.length = 0;
+      planned = undefined;
+      trap = undefined;
+    },
+    address: () => {
+      const now = rooms;
+
+      return now && { process, join: (peer) => now.join(canvas, peer) };
+    },
+    state: () => rooms?.state(canvas) ?? "down",
+  };
+}

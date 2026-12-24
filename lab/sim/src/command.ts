@@ -1,0 +1,275 @@
+import { readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
+
+import { CouldNotRun } from "../../../tools/exit.ts";
+import { tryBreaks } from "./breaks.ts";
+import { findGaps } from "./cases.ts";
+import { known, knownKinds } from "./fixed.ts";
+import { type Found, play } from "./play.ts";
+import { shrink } from "./shrink.ts";
+import { fromToken, type Story, tell, toToken } from "./story.ts";
+import { reportVerdict } from "./report.ts";
+import { codeOf, exitCodes, kindOf, promiseOf, tellTrouble, type Trouble } from "./verdict.ts";
+import { type Options, runStory } from "./world.ts";
+
+const root = join(import.meta.dirname, "../../..");
+
+export type Values = {
+  readonly stories: string;
+  readonly from: string;
+  readonly servers: string;
+  readonly real: boolean;
+  readonly all: boolean;
+  readonly quick: boolean;
+  readonly partial: boolean;
+  readonly lenient: boolean;
+  readonly replay?: string | undefined;
+  readonly promise?: string | undefined;
+  readonly trace: boolean;
+  readonly counts: boolean;
+  readonly json: boolean;
+  readonly known: boolean;
+  readonly breaks: boolean;
+  readonly part: string;
+  readonly break: ReadonlyArray<string>;
+  readonly core: string;
+};
+
+function wholeNumber(
+  name: string,
+  text: string,
+  { least = 0, most = Number.MAX_SAFE_INTEGER } = {},
+): number {
+  const number = Number(text);
+
+  if (!/^\d+$/u.test(text) || number < least || number > most) {
+    throw new CouldNotRun(`--${name} needs a whole number from ${least} to ${most}`);
+  }
+
+  return number;
+}
+
+async function openModule(core: string): Promise<WebAssembly.Module> {
+  const bytes = await readFile(core).catch((cause: unknown) => {
+    throw new CouldNotRun(`there is no core at ${core}. Run: pnpm verify`, { cause });
+  });
+
+  return WebAssembly.compile(bytes);
+}
+
+async function report(
+  name: string | undefined,
+  troubles: ReadonlyArray<Trouble>,
+  isWhole: boolean,
+): Promise<void> {
+  if (name === undefined) {
+    return;
+  }
+
+  const promise = promiseOf(name);
+
+  if (promise === undefined) {
+    throw new CouldNotRun(`the judge does not know the promise "${name}"`);
+  }
+
+  await reportVerdict(promise, troubles, isWhole);
+}
+
+async function replay(
+  options: Options,
+  token: string,
+  { trace, json, promise }: Values,
+): Promise<number> {
+  const story = fromToken(token);
+  const { troubles, digest, lines } = await runStory(story, { ...options, keepLines: trace });
+
+  await report(promise, troubles, troubles.length === 0);
+
+  if (json) {
+    console.log(JSON.stringify({ token, troubles, digest }));
+
+    return codeOf(troubles);
+  }
+
+  console.log(tell(story));
+
+  if (trace) {
+    console.log(`\n${lines.join("")}`);
+  }
+
+  console.log(
+    `\n${troubles.length === 0 ? "Every promise was kept" : troubles.map(tellTrouble).join("\n")}`,
+  );
+  console.log(`Trace: ${digest}`);
+
+  return codeOf(troubles);
+}
+
+const words = (list: ReadonlyArray<Trouble>): string => list.map(tellTrouble).join("\n");
+
+async function explain(
+  options: Options,
+  { name, story, troubles }: Found,
+  trouble: Trouble,
+  values: Values,
+): Promise<void> {
+  const { real, lenient, quick, json } = values;
+  const tryStory = async (next: Story) => (await runStory(next, options)).troubles;
+
+  if (words(await tryStory(story)) !== words(troubles)) {
+    throw new CouldNotRun(`${name} broke once and not again, so a run is not repeatable`);
+  }
+
+  const small = quick ? { story, trouble } : await shrink(story, trouble, tryStory);
+  const [token, first] = [toToken(small.story), toToken(story)];
+
+  const command = [
+    "node lab/sim/main.ts",
+    ...values.break.map((patch) => `--break ${relative(process.cwd(), patch)}`),
+    ...(real ? ["--real"] : []),
+    ...(lenient ? ["--lenient"] : []),
+    "--replay",
+  ].join(" ");
+
+  if (json) {
+    console.log(
+      JSON.stringify({ name, token, first, trouble: small.trouble, replay: `${command} ${token}` }),
+    );
+
+    return;
+  }
+
+  console.log(`\nIn ${name}`);
+  console.log(tellTrouble(small.trouble));
+  console.log(tell(small.story));
+  console.log(`Replay: ${command} ${token}`);
+
+  if (first !== token) {
+    console.log(`The whole story: ${command} ${first}`);
+  }
+}
+
+async function playKnown(options: Options): Promise<number> {
+  let wrong = 0;
+
+  for (const { name, issues, seen, story } of known) {
+    const { troubles } = await runStory(story, options);
+    const now = troubles.map((trouble) => `${kindOf(trouble)}: ${trouble.seen}`);
+
+    if (now.join("\n") === seen.join("\n")) {
+      console.log(`still fails: ${name} (${issues})`);
+    } else {
+      wrong += 1;
+      console.log(
+        now.length === 0
+          ? `passes now: ${name} (${issues})\n  Move it to the fixed cases in lab/sim/src/fixed.ts`
+          : `fails in another way: ${name} (${issues})\n  ${now.join("\n  ")}`,
+      );
+    }
+  }
+
+  const { found } = await play(options, { from: 1, stories: 500, servers: 2, all: true });
+
+  for (const { name, story, troubles } of found) {
+    for (const trouble of troubles.filter((each) => !knownKinds.has(kindOf(each)))) {
+      wrong += 1;
+      console.log(`a new kind of failure: ${name}\n${tellTrouble(trouble)}\n${toToken(story)}`);
+    }
+  }
+
+  console.log(
+    `\nKnown failures: ${known.length}. Generated: ${found.length}. Not as listed: ${wrong}`,
+  );
+
+  return wrong > 0 ? exitCodes.incomplete : exitCodes.kept;
+}
+
+async function playStories(options: Options, values: Values): Promise<number> {
+  const { all, json } = values;
+
+  const plan = {
+    all,
+    from: wholeNumber("from", values.from),
+    stories: wholeNumber("stories", values.stories, { least: 1 }),
+    servers: wholeNumber("servers", values.servers, { least: 1, most: 2 }),
+  };
+
+  const start = performance.now();
+  const { counts, found, events, digest } = await play(options, plan);
+  const seconds = ((performance.now() - start) / 1000).toFixed(1);
+  const seen = found.flatMap((each) => each.troubles.map((trouble) => ({ each, trouble })));
+  const kinds = Map.groupBy(seen, ({ trouble }) => kindOf(trouble));
+
+  for (const [, [first]] of kinds) {
+    if (first !== undefined) {
+      await explain(options, first.each, first.trouble, values);
+    }
+  }
+
+  const gaps =
+    found.length > 0 || values.partial || plan.servers > 1 ? [] : findGaps(counts, plan.stories);
+
+  const troubles = seen.map(({ trouble }) => trouble);
+  const code = codeOf(troubles);
+  const whole = code === exitCodes.kept && gaps.length > 0 ? exitCodes.incomplete : code;
+
+  await report(values.promise, troubles, whole === exitCodes.kept);
+
+  if (json) {
+    console.log(JSON.stringify({ ...plan, events, digest, found: found.length, gaps }));
+
+    return whole;
+  }
+
+  if (values.counts) {
+    for (const [name, count] of [...counts].toSorted(([one], [other]) =>
+      one.localeCompare(other, "en"),
+    )) {
+      console.log(`${String(count).padStart(9)}  ${name}`);
+    }
+  }
+
+  for (const gap of gaps) {
+    console.log(gap);
+  }
+
+  for (const [what, list] of kinds) {
+    console.log(
+      `\n${what}: ${new Set(list.map(({ each }) => each)).size} stories, such as ${list[0]?.each.name}`,
+    );
+  }
+
+  console.log(
+    `\n${plan.stories} stories from seed ${plan.from}, ${events} events, ${seconds} s. Stories with trouble: ${found.length}`,
+  );
+  console.log(`Trace: ${digest}`);
+
+  return whole;
+}
+
+export async function runCommand(values: Values, onStart: (story: Story) => void): Promise<number> {
+  if (values.breaks) {
+    const [part = 0, parts = 0] = /^\d+\/\d+$/u.test(values.part)
+      ? values.part.split("/").map(Number)
+      : [];
+
+    if (part >= parts) {
+      throw new CouldNotRun(`--part needs an index from 0 and a total, such as 0/3`);
+    }
+
+    return tryBreaks(root, { part, parts });
+  }
+
+  const options = {
+    module: await openModule(values.core),
+    real: values.real,
+    lenient: values.lenient,
+    onStart,
+  };
+
+  if (values.replay !== undefined) {
+    return replay(options, values.replay, values);
+  }
+
+  return values.known ? playKnown(options) : playStories(options, values);
+}

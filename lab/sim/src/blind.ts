@@ -1,0 +1,167 @@
+/**
+ * `no check`: a story does what the break needs, something changes, and the judge says nothing.
+ * `no input`: no story does what it needs. `no effect`: our loops never ask for what it changes,
+ * so a run cannot show it. It breaks the contract of one part, and the tests of that part see it.
+ */
+export type Why = "no check" | "no input" | "no effect";
+
+type Blind =
+  | readonly [seen: "not seen" | "case missing", why: Why, because: string]
+  | readonly [seen: "stopped" | "another promise", because: string];
+
+const all = (names: ReadonlyArray<string>, blind: Blind): Record<string, Blind> =>
+  Object.fromEntries(names.map((name) => [name, blind]));
+
+/** Deliberate breaks that another check must catch, and why this one does not. */
+export const blind: Readonly<Record<string, Blind>> = {
+  "a-new-client-id-is-not-stored": [
+    "another promise",
+    "a page that comes back gets a new id and gives up on its edits before one is stored twice",
+  ],
+  "an-answer-goes-to-another-connection": [
+    "another promise",
+    "a device that went back hears the answer to an older edit with the same number",
+  ],
+  "an-older-connection-goes-on": [
+    "stopped",
+    "the judge sees the forbidden message (E7). The page ignores it, so no promise breaks",
+  ],
+  "a-resend-gets-a-new-batch-id": [
+    "another promise",
+    "the journal compares the head, so nothing is stored twice. But no batch is tried again",
+  ],
+  "two-batches-are-open-at-once": [
+    "stopped",
+    "the core refuses a second batch, the room stops, and the next one reads the log",
+  ],
+
+  "a-stored-batch-is-not-known-again": [
+    "case missing",
+    "no check",
+    "a resend hears a conflict. The room steps down and finds the batch in the log",
+  ],
+  "no-head-check": [
+    "case missing",
+    "no check",
+    "the key of the table refuses the same batches, so a conflict becomes an unknown answer",
+  ],
+  "a-new-entry-has-an-unknown-field": [
+    "not seen",
+    "no check",
+    "a reader skips a field that it does not know, so nobody sees another canvas",
+  ],
+
+  "a-second-group-loses-the-floor": [
+    "not seen",
+    "no check",
+    "the server decides a refused edit again, as it may do after a crash (E4)",
+  ],
+  "a-closed-tab-tries-for-ever": [
+    "not seen",
+    "no check",
+    "the closed tab only opens more cores, and no promise is about that",
+  ],
+
+  ...all(
+    ["a-late-unpacked-message-counts"],
+    ["not seen", "no input", "no server compresses a message yet, so none takes time to open"],
+  ),
+  ...all(
+    ["a-stuck-tab-says-nothing"],
+    ["not seen", "no input", "no page fails five times in a row to get a core"],
+  ),
+  ...all(
+    ["a-lost-claim-is-refused"],
+    ["not seen", "no input", "a server alone keeps its claim while it lives (#38)"],
+  ),
+  ...all(
+    ["a-new-client-uses-a-number-again"],
+    ["not seen", "no input", "a page gets a second client id only when a server forgot the first"],
+  ),
+  ...all(
+    ["a-number-that-trapped-takes-another-edit"],
+    ["not seen", "no input", "no device goes back to the number of an edit that stopped a core"],
+  ),
+  ...all(
+    ["no-history-check", "a-restore-hides-a-sent-edit", "a-shorter-history-never-shows"],
+    ["not seen", "no input", "nothing restores a canvas yet (E11)"],
+  ),
+  ...all(
+    [
+      ...["an-edit-for-another-client-is-taken", "an-unknown-client-id-is-believed"],
+      ...["the-floor-rises-above-the-edit"],
+    ],
+    ["not seen", "no input", "it needs a page that lies"],
+  ),
+  ...all(
+    [
+      ...["a-repeat-does-not-raise-the-floor", "a-reused-number-raises-the-floor"],
+      "only-one-number-is-forgotten",
+    ],
+    [
+      ...(["not seen", "no input"] as const),
+      "no device goes back behind the floor of its client in the group that shows it",
+    ],
+  ),
+  ...all(
+    ["a-failed-end-counts-as-failed"],
+    ["not seen", "no input", "no disk fails while SQLite ends a transaction"],
+  ),
+  ...all(
+    ["the-disk-may-be-late"],
+    ["not seen", "no input", "the lab always opens SQLite with the right setting"],
+  ),
+  ...all(
+    [
+      ...["a-bad-entry-keeps-the-ones-before-it", "a-gap-in-the-log-is-not-seen"],
+      ...["load-accepts-a-number-below-the-floor", "load-accepts-a-settled-number"],
+      ...["load-accepts-any-format", "load-ignores-an-absent-writer"],
+      ...["load-ignores-another-writer", "load-ignores-the-deleted-object"],
+      ...["load-ignores-the-entry-limit", "load-ignores-the-replaced-value"],
+    ],
+    ["not seen", "no input", "the log of a story is never damaged"],
+  ),
+  ...all(
+    [
+      ...["a-later-field-loses-its-name", "a-page-is-too-large", "a-page-loses-a-number"],
+      ...["a-row-has-no-room-for-its-entry", "an-entry-at-the-limit-is-refused"],
+      ...["an-object-at-the-limit-is-refused", "the-entry-limit-hides-a-later-refusal"],
+      ...["the-replaced-value-has-no-size"],
+    ],
+    ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
+  ),
+  ...all(
+    ["an-unknown-kind-is-not-refused", "an-unknown-part-of-an-input-is-ignored"],
+    ["not seen", "no input", "the page and the server have the same version"],
+  ),
+
+  "load-keeps-the-preview": [
+    "not seen",
+    "no effect",
+    "the page gives the core a new preview after each load",
+  ],
+  "load-accepts-an-older-position": [
+    "not seen",
+    "no effect",
+    "the page compares the position itself before it asks the core",
+  ],
+  "stored-accepts-an-older-head": [
+    "not seen",
+    "no effect",
+    "the room only names the head that the core gave it",
+  ],
+  ...all(
+    ["decided-has-the-preview", "decided-lists-forgotten-numbers"],
+    ["not seen", "no effect", "neither loop reads the decided copy"],
+  ),
+  "shown-has-the-open-group": [
+    "not seen",
+    "no effect",
+    "only a page reads the shown copy, and its core never has a group",
+  ],
+  "a-reading-changes-its-copy": [
+    "not seen",
+    "no effect",
+    "a page reads one copy only, from its first page to its last",
+  ],
+};
