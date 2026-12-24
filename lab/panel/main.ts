@@ -31,7 +31,7 @@ async function start(): Promise<number> {
   }).catch((cause: unknown) => {
     if (is(PortTaken, cause)) {
       throw new CouldNotRun(
-        `another program uses port ${checkout.port}, maybe the lab. Stop it with: pnpm run teardown`,
+        `port ${checkout.port} is taken. Stop another panel with Ctrl+C, and the lab with: pnpm run teardown`,
         { cause },
       );
     }

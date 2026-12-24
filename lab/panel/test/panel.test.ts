@@ -187,6 +187,28 @@ test.concurrent.each(known)("replays: $name", { timeout: limitMs }, ({ story, se
 
 const [anyStory, otherStory] = known;
 
+test("the page recovers when the panel answers again", { timeout: limitMs }, () =>
+  withPanel(async (scene) => {
+    if (anyStory === undefined) {
+      throw new Error("the simulator lists no story");
+    }
+
+    const { page } = scene;
+
+    await page.route("**/panel/sight", (route) => route.abort());
+    await eventually(async () => {
+      expect(await factOf(scene, "Panel")).toMatch(/^it does not answer/u);
+    });
+    await page.unroute("**/panel/sight");
+    await shows(scene, { Server: "up" });
+    expect(await page.locator("#problem").textContent()).toBe("");
+
+    await page.route("**/panel/film", (route) => route.abort(), { times: 1 });
+    await scene.types("replay", toToken(anyStory.story));
+    await page.locator("#film").waitFor({ timeout: 60_000 });
+  }),
+);
+
 test("the replay moves only while it plays", { timeout: limitMs }, () =>
   withPanel(async ({ page, types }) => {
     if (anyStory === undefined || otherStory === undefined) {

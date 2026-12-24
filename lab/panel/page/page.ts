@@ -219,12 +219,11 @@ async function look(): Promise<void> {
     showSight(sight);
 
     if (sight.film !== filmId) {
-      filmId = sight.film;
       showFilm(await ask(Film, "film"));
+      filmId = sight.film;
     }
   } catch (error) {
-    fill(facts, [["Panel", "it does not answer"]]);
-    setText(problem, String(error));
+    fill(facts, [["Panel", `it does not answer. ${String(error)}`]]);
   }
 }
 
