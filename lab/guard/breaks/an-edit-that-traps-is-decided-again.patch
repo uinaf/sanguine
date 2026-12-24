@@ -7,10 +7,11 @@ Got: welcome ann as A at 1, reconnect
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -35,6 +35,5 @@ export function blame(
+@@ -28,7 +28,6 @@ export function blame({ alone, taken }: Traps, edits: ReadonlyArray<Edit>): void
        alone.add(nameOf(edit));
      }
-   } else if (only !== undefined && !isStored(log, only)) {
--    refused.add(nameOf(only));
+   } else if (only !== undefined) {
+-    taken.set(numberOf(only), only.digest.join());
    }
  }
+ 

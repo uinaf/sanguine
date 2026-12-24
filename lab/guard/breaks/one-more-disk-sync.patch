@@ -7,7 +7,7 @@ Got: edit, create 50 objects, one by one: disk syncs 100
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -145,6 +145,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -148,6 +148,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
  
      try {
        database.exec("COMMIT");

@@ -111,8 +111,9 @@ pub fn Object.to_schema(object: Object) -> schema.v1.CanvasObject {
     schema.v1.CanvasObject { id: object.id.clone(), type: object.type.clone(), fields: move fields }
 }
 
+/// The caller has found the object by the stored id.
 pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject) -> bool {
-    if object.id != stored.id || object.type != stored.type { return false }
+    if object.type != stored.type { return false }
     if object.fields.len() != stored.fields.len() { return false }
     for index in 0..object.fields.len() {
         if object.fields[index].name != stored.fields[index].name { return false }

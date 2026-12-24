@@ -1,9 +1,10 @@
-import { appendFile, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { parse } from "valibot";
 
 import { CouldNotRun, exit, runMain } from "../../tools/exit.ts";
+import { reportResult } from "../guard/result.ts";
 import { accept, Budget, type Change, compareCounts, compareWithBudget } from "./budget.ts";
 import type { Difference } from "./canvas.ts";
 import { type Counted, countAll, type Measured } from "./counts.ts";
@@ -12,7 +13,6 @@ import { workloads } from "./workloads.ts";
 const file = join(import.meta.dirname, "budget.json");
 const shortestReason = 15;
 const promise = "work-is-counted";
-const promiseBroken = 20;
 
 const usage = `use one of these:
   node lab/bench/main.ts                    compare every workload with the budget
@@ -28,16 +28,12 @@ function show(changes: ReadonlyArray<Change>): void {
   }
 }
 
-async function report(difference?: Difference): Promise<number> {
-  const target = process.env["GUARD_REPORT"];
-  const result = { passed: difference === undefined, promise, ...difference };
-
-  if (target !== undefined) {
-    await appendFile(target, `${JSON.stringify(result)}\n`);
-  }
-
-  return result.passed ? exit.ok : promiseBroken;
-}
+const report = (difference?: Difference): Promise<number> =>
+  reportResult(
+    difference === undefined
+      ? { passed: true, promise }
+      : { passed: false, promise, ...difference },
+  );
 
 const readBudget = async (): Promise<Budget> =>
   parse(Budget, JSON.parse(await readFile(file, "utf8")));

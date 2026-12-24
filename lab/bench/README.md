@@ -52,4 +52,4 @@ Not counted, because the numbers differ from run to run or from machine to machi
 
 ## Breaks
 
-Each file in [`breaks`](breaks) is a deliberate mistake that the bench must catch, in the format of the guard.
+[The guard](../guard/README.md) plants five deliberate mistakes that the bench must catch. They are under `work-is-counted` in [`promises.ts`](../guard/promises.ts). When you accept a new number that such a break names, take the new values that the guard prints.

@@ -25,6 +25,11 @@ Read the output once, before the next step. The next step throws an output away 
 - Addresses and lengths are unsigned. JavaScript gets them signed, so write `x >>> 0`.
 - Any call can grow the memory. Make a new view of `memory.buffer` after each call.
 - Memory grows and never shrinks. A change in a `decide` or a `preview` needs about 290 bytes while the core works on it, so split large groups. A `load` reads one entry at a time.
+- Keep each group under the caps of your host, in a `preview` too. Nothing limits the size of a whole canvas yet ([#128](https://github.com/uinaf/sanguine/issues/128)).
+
+## Free a core
+
+There is no call to close a core. Drop every reference to the instance, its memory and its exports. The garbage collector then frees all of it. To get memory back after a large group, do the same and load the stored entries into a new instance.
 
 ## After a trap
 

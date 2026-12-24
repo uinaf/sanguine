@@ -17,6 +17,7 @@ import {
   measure,
   newCore,
   object,
+  pagesOf,
   preview,
   read,
   remove,
@@ -66,6 +67,10 @@ test.for<[string, Entry]>([
   [
     "a deleted object with another writer",
     entry("B1/y", "bot", [deleted(object("card", { a: [null, "ann"], b: [1, "bot"] }))]),
+  ],
+  [
+    "a deleted object with another value",
+    entry("B1/y", "bot", [deleted(object("card", { a: [null, "ann"], b: [2, "ann"] }))]),
   ],
   [
     "a change of an unknown kind",
@@ -314,6 +319,39 @@ test("a large copy comes in pages, whole and in order", async () => {
   view(core, "confirmed");
   expect(brief(core, read("confirmed", pages))).toBe(interrupted);
 }, 60_000);
+
+test("a client that needs two pages has its floor on both", async () => {
+  const core = await newCore();
+  const [long, rest] = ["a".repeat(65_536), "a".repeat(64_000)];
+
+  const objects = Array.from({ length: 15 }, (_, index) =>
+    edit(
+      `A${index + 2}/x`,
+      "ann",
+      [create(`o${index}`, { a: long, b: long, c: long, d: rest })],
+      2,
+    ),
+  );
+
+  tell(core, decide(...objects));
+  tell(core, stored(15));
+
+  for (let first = 17; first < 2017; first += 250) {
+    tell(
+      core,
+      decide(
+        ...Array.from({ length: 250 }, (_, index) => edit(`A${first + index}/x`, "ann", [], 2)),
+      ),
+    );
+  }
+
+  const floors = pagesOf(core, "confirmed").flatMap(({ clients }) =>
+    clients.map(({ clientId, floor }) => `${clientId} from ${floor}`),
+  );
+
+  expect(floors.length, "the pages that have the client").toBeGreaterThan(1);
+  expect(floors).toEqual(floors.map(() => "A from 2"));
+});
 
 test("an empty copy has one empty page", async () => {
   const core = await newCore();

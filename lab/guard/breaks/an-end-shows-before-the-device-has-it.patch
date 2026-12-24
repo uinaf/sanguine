@@ -7,11 +7,11 @@ Got: "position": 2, "state": "saved",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -571,6 +571,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-       open: recorded.map(({ edit, state }) => ({ number: edit.number, state })),
+@@ -632,6 +632,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+       unresolved: visible.unresolved,
      }),
      edit: (number) =>
-+      unrecordedEnds.get(number) ??
++      newEnds.get(number) ??
        ends.get(number) ??
-       recorded.filter(({ edit }) => edit.number === number).map(({ state }) => ({ state }))[0],
+       visible.edits.filter(({ edit }) => edit.number === number).map(({ state }) => ({ state }))[0],
      change: (changes) =>

@@ -13,7 +13,7 @@ const wide = Object.fromEntries(Array.from({ length: 1015 }, (_, index) => [`f${
 test("a group has at most 256 edits, in order", () => {
   const waiting = Array.from({ length: 300 }, (_, index) => small(index));
 
-  expect(takeGroup(waiting).map(({ edit: { number } }) => number)).toEqual(
+  expect(takeGroup(waiting).map(({ proposal: { edit } }) => edit.number)).toEqual(
     Array.from({ length: 256 }, (_, index) => index + 1),
   );
   expect(waiting).toHaveLength(44);
