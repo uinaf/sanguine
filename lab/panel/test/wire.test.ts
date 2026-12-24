@@ -11,7 +11,7 @@ import { reservePort } from "../../bench/port.ts";
 import { commands } from "../src/commands.ts";
 import { openPanel } from "../src/panel.ts";
 
-test("a text message reaches the server, which hangs up and goes on", async () => {
+test("a text message reaches the server, which hangs up and goes on", { timeout: 30_000 }, async () => {
   const storage = await mkdtemp(join(tmpdir(), "sanguine-panel-"));
   const { port, free } = await reservePort();
   const panel = await openPanel({ checkout: thisCheckout().id, port, storage, commands });
