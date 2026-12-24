@@ -116,11 +116,19 @@ const fromSeeds = (seeds: ReadonlyArray<number>): ReadonlyArray<Source> =>
 
 const expensive = 3162;
 
-/** What `verify` compares, and nothing else. The wide run takes other seeds. Small ones go first. */
+const noticing = new Set([
+  "groups that end above position 255",
+  "a view that no core can give in one page",
+]);
+
+const large = fromCases(fixedCases).filter(({ name }) => !(name in placeCases));
+
+/** What `verify` compares, and nothing else. The order only saves time. The wide run takes other seeds. */
 export const sources: ReadonlyArray<Source> = [
   ...fromCases(placeCases),
   ...fromSeeds(isWide ? range(1, 200) : verifySeeds.filter((seed) => seed !== expensive)),
-  ...fromCases(fixedCases).filter(({ name }) => !(name in placeCases)),
+  ...large.filter(({ name }) => noticing.has(name)),
+  ...large.filter(({ name }) => !noticing.has(name)),
   ...fromSeeds(isWide ? [] : [expensive]),
 ];
 
