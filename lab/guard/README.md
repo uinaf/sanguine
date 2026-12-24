@@ -2,6 +2,8 @@
 
 A check counts only after we have seen it fail for the expected reason. Each file in [`breaks`](breaks) is one deliberate mistake in our code. The guard plants it and demands that the named check fails with the recorded values.
 
+The guard protects against honest mistakes, not against someone who wants to cheat.
+
 ```sh
 pnpm guard                                   # all controls and breaks
 pnpm guard lab/guard/breaks/NAME.patch       # one or more breaks
@@ -19,24 +21,25 @@ Break: A repeated edit does not raise the floor
 Promise: no-edit-twice
 Rule: E4
 Test: packages/core/test/refusals.test.ts > the floor forgets every number below it
-Expected: 5,
-Got: 4,
+Expected: assertion 2, [0]: 4,
+Got: 1,
 ```
 
 4. Add NAME to the `breaks` of its promise in [`promises.ts`](promises.ts). If the name was under `planned`, take it out there.
 5. Run `pnpm guard` with the file. If the values differ, it prints the right two lines. Copy them only if they show your mistake.
 
-| Line       | What it holds                                                                                                                                                 |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Break`    | The mistake, in plain words                                                                                                                                   |
-| `Promise`  | An id from [`promises.ts`](promises.ts)                                                                                                                       |
-| `Rule`     | A rule (`E4`), a section of the rules (`rules 1`) or of the core's page (`SPEC 4`), or an issue (`#20`) when no rule covers it. Separate several with a comma |
-| `Test`     | The test file, then the name of the test, with `>` between them. A `describe` goes in between                                                                 |
-| `Script`   | Instead of `Test`: a script and its options, such as `lab/sim/main.ts --short`                                                                                |
-| `Expected` | What the assertion wanted. Of a value with several lines, only the part from the first to the last line that differs                                          |
-| `Got`      | What it got instead, cut in the same way. After 200 characters, a fingerprint stands for the rest                                                             |
+| Line       | What it holds                                                                                                                                                                                       |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Break`    | The mistake, in plain words                                                                                                                                                                         |
+| `Promise`  | An id from [`promises.ts`](promises.ts)                                                                                                                                                             |
+| `Rule`     | A rule (`E4`), a section of the rules (`rules 1`) or of the core's page (`SPEC 4`), or an issue (`#20`) when no rule covers it. Separate several with a comma                                       |
+| `Test`     | The test file, then the name of the test, with `>` between them. A `describe` goes in between                                                                                                       |
+| `Script`   | Instead of `Test`: a script and its options, such as `lab/sim/main.ts --short`                                                                                                                      |
+| `Expected` | The number of the assertion in the test, the place of the difference inside the value, and what the assertion wanted there. Several lines are cut to the part from the first to the last difference |
+| `Got`      | What it got instead, cut in the same way. After 200 characters, a fingerprint stands for the rest                                                                                                   |
 
-- A break changes shipped code, never a check.
+- A break changes only code that we ship. `promises.ts` says where that is. If a promise is about a tool, its `alsoIn` names the tool, and only the breaks of that promise may change it. No break may change its own check.
+- The assertion must fail in the test itself, not in a hook such as `beforeEach`. `expect.soft` does not count.
 - The two values are compared exactly, so they must be the same in every run. Compare a name, not a path, a port or a time.
 - Two breaks cannot have the same check and the same values, because nobody could tell them apart.
 - `true` against `false` and a value that the test runner shortened are refused, because they do not show what went wrong.
@@ -45,19 +48,17 @@ Got: 4,
 
 ## A check that is not a test
 
-A script calls `reportResult` from [`result.ts`](result.ts) once, before it ends:
+A script calls `reportResult` from [`result.ts`](result.ts) exactly once, and ends with the exit code that it returns:
 
 ```ts
-await reportResult({ passed: true, promise: "same-canvas" });
-await reportResult({
-  passed: false,
-  promise: "same-canvas",
-  expected: "card A at 3",
-  got: "card A at 4",
-});
+process.exitCode = await reportResult(
+  same
+    ? { passed: true, promise: "same-canvas" }
+    : { passed: false, promise: "same-canvas", expected: "card A at 3", got: "card A at 4" },
+);
 ```
 
-It names the promise of the break. It ends with 0 when it passed and with 1 when it failed. Without a result, or with another exit code, it counts as a crash.
+It names the promise of the break. The code is 0 when the promise holds and 20 when it is broken. No result, two results or any other code, such as the 1 of a crash, does not count.
 
 ## What it does
 
@@ -69,14 +70,20 @@ It names the promise of the break. It ends with 0 when it passed and with 1 when
 
 Each copy has its own home and temporary folder. Only the installed packages, the compilers and the browser are shared. The guard takes away the right to write to its copy of the first two, and stops with 2 if any shared file changed.
 
-| Result           | Meaning                                                                                                      | Exit code |
-| ---------------- | ------------------------------------------------------------------------------------------------------------ | --------- |
-| `caught`         | An assertion of the named check failed with the recorded values                                              | 0         |
-| `survived`       | The check still passes                                                                                       | 1         |
-| `other values`   | The assertion failed, but with other values                                                                  | 1         |
-| `another reason` | It failed without an assertion: a thrown error, a timeout, a missing tool, a crash, or more than one failure | 1         |
-| `does not build` | The Blood compiler or the type check refused it                                                              | 1         |
-| `too slow`       | The build or the check ran longer than 3 minutes                                                             | 1         |
-| `could not run`  | The patch does not fit, the build is the same as the good one, or the check fails without the break          | 2         |
+Root can write anywhere, so as root the guard runs one job and refuses more. On a machine where you are root, run it as a normal user:
+
+```sh
+useradd --create-home guard && chown -R guard . && su guard -c "pnpm install --force && pnpm guard"
+```
+
+| Result           | Meaning                                                                                                                                | Exit code |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `caught`         | An assertion of the named check failed with the recorded values                                                                        | 0         |
+| `survived`       | The check still passes                                                                                                                 | 1         |
+| `other values`   | The assertion failed, but with other values                                                                                            | 1         |
+| `another reason` | It failed in another way: a thrown error, a timeout, a missing tool, a crash, a hook, or more than one failure                         | 1         |
+| `does not build` | The Blood compiler or the type check refused it                                                                                        | 1         |
+| `too slow`       | The build or the check ran longer than 3 minutes                                                                                       | 1         |
+| `could not run`  | The patch does not fit or changes other code than we ship, the build is the same as the good one, or the check fails without the break | 2         |
 
 The [`controls`](controls) are breaks of a small [`sample`](sample) with a known result, such as one that nothing catches. They run every time, and prove nothing about our promises. If one gives another result, the guard itself is wrong and stops with 2.

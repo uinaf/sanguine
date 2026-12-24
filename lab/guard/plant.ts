@@ -4,8 +4,9 @@ import { dirname, join } from "node:path";
 
 import { CouldNotRun } from "../../tools/exit.ts";
 import type { Break } from "./break.ts";
-import { type Check, type Copy, isCheck, type Outcome, runCheck } from "./check.ts";
+import { type Check, type Copy, type Outcome, runCheck } from "./check.ts";
 import { type Base, fingerprint, withCopy } from "./copy.ts";
+import { mayBreak } from "./promises.ts";
 import { type Finished, run } from "./run.ts";
 import { judge, type Verdict } from "./verdict.ts";
 
@@ -82,7 +83,7 @@ export async function buildGood(base: Base): Promise<void> {
 async function apply(
   { root, env }: Copy,
   { tree }: Base,
-  file: string,
+  { file, promise, check }: Break,
 ): Promise<{ touched: Array<string> } | { problem: string }> {
   const patch = await readFile(file, "utf8");
   const listed = await run("git", ["apply", "--numstat", file], { cwd: root, env, limitMs });
@@ -96,10 +97,12 @@ async function apply(
     return { problem: "a break must not rename a file" };
   }
 
-  const check = touched.find((path) => isCheck.test(path));
+  const forbidden = touched.find((path) => path === check.file || !mayBreak(promise, path));
 
-  if (check !== undefined) {
-    return { problem: `a break must not change a check, and ${check} is one` };
+  if (forbidden !== undefined) {
+    return {
+      problem: `a break may only change code that we ship, and not its own check: ${forbidden}`,
+    };
   }
 
   const applied = await run("git", ["apply", "--verbose", file], { cwd: root, env, limitMs });
@@ -206,7 +209,7 @@ export async function tryBreak(base: Base, good: Good, planted: Break): Promise<
   }
 
   return withCopy(base, async (copied) => {
-    const applied = await apply(copied, base, planted.file);
+    const applied = await apply(copied, base, planted);
 
     if ("problem" in applied) {
       return { tag: "could not run", why: applied.problem };
@@ -240,6 +243,10 @@ export async function tryBreak(base: Base, good: Good, planted: Break): Promise<
       }
     }
 
-    return judge(await runCheck(copied, planted.check, limitMs), planted.values);
+    const outcome = await runCheck(copied, planted.check, limitMs);
+
+    return outcome.tag === "refuted" && mayBreak(planted.promise, outcome.from)
+      ? { tag: "another reason", why: `the assertion comes from ${outcome.from}, not from a check` }
+      : judge(outcome, planted.values);
   });
 }

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,7 +16,8 @@ import {
   readContract,
   takePart,
 } from "../list.ts";
-import { promises } from "../promises.ts";
+import { chooseJobs } from "../jobs.ts";
+import { mayBreak, promises } from "../promises.ts";
 import { run } from "../run.ts";
 import { onlyDifferent } from "../values.ts";
 import { exitCode, judge } from "../verdict.ts";
@@ -68,7 +69,13 @@ test("reads what a break says about itself", () => {
 test.each([
   ["no value", { Got: undefined }, "each once"],
   ["true and false", { Expected: "true", Got: "false" }, "do not show what went wrong"],
+  [
+    "true and false of one assertion",
+    { Expected: "assertion 1, true", Got: "false" },
+    "do not show",
+  ],
   ["the same value twice", { Got: "1 entry" }, "look the same"],
+  ["the same value of one assertion", { Expected: "assertion 1, 5", Got: "5" }, "look the same"],
   ["a shortened value", { Got: "{ Object (answers) }" }, "left out a part"],
   ["no check", { Test: undefined }, "one line Test or one line Script"],
   ["two checks", { Script: "model/src/main.ts" }, "one line Test or one line Script"],
@@ -151,10 +158,10 @@ test("the parts together hold every break exactly once", () => {
 test("only the recorded values are a catch", () => {
   const values = { expected: "1", got: "2" };
 
-  expect(judge({ tag: "refuted", values }, values).tag).toBe("caught");
-  expect(judge({ tag: "refuted", values: { expected: "1", got: "22" } }, values).tag).toBe(
-    "other values",
-  );
+  expect(judge({ tag: "refuted", from: "", values }, values).tag).toBe("caught");
+  expect(
+    judge({ tag: "refuted", from: "", values: { expected: "1", got: "22" } }, values).tag,
+  ).toBe("other values");
   expect(judge({ tag: "broke", why: "expected 1, got 2" }, values).tag).toBe("another reason");
   expect(judge({ tag: "passed" }, values).tag).toBe("survived");
   expect(judge({ tag: "too slow", why: "" }, values).tag).toBe("too slow");
@@ -188,6 +195,47 @@ test.each([
   });
 });
 
+function printRows(first: number, second: number): string {
+  return `{\n  "rows": [\n    {\n      "got": ${first},\n    },\n    {\n      "got": ${second},\n    },\n  ],\n}`;
+}
+
+test("the place of a difference tells two rows apart", () => {
+  expect(onlyDifferent(printRows(6, 6), printRows(5, 6)).expected).toBe('rows[0]: "got": 6,');
+  expect(onlyDifferent(printRows(6, 6), printRows(6, 5)).expected).toBe('rows[1]: "got": 6,');
+  expect(onlyDifferent("[\n  1,\n  2,\n]", "[\n  1,\n  3,\n]").expected).toBe("[1]: 2,");
+  expect(onlyDifferent("one\n  two", "one\n  three").expected).toBe("two");
+});
+
+test("a break may change only code that we ship, or the code that its own promise names", () => {
+  expect(mayBreak("same-canvas", "packages/client/src/client.ts")).toBe(true);
+  expect(mayBreak("same-canvas", "blood/core/view.blood")).toBe(true);
+  expect(mayBreak("licenses-fit", "tools/license-policy.ts")).toBe(true);
+  expect(mayBreak("no-unsafe-blood", "tools/blood-lint/src/rules/surprise.ts")).toBe(true);
+
+  for (const path of [
+    "tools/license-policy.ts",
+    "tools/exit.ts",
+    "packages/client/test/client.test.ts",
+    "packages/client/package.json",
+    "blood/core/package.blood",
+    "blood/schema-check/check.blood",
+    "lab/guard/check.ts",
+    "lab/guard/sample/sample.ts",
+    "lab/sim/src/judge.ts",
+    "model/src/core.ts",
+    "vite.config.ts",
+  ]) {
+    expect(mayBreak("same-canvas", path), path).toBe(false);
+  }
+});
+
+test("root runs one job, because it can write to what the copies share", () => {
+  expect(chooseJobs(undefined, 8, false)).toBe(4);
+  expect(chooseJobs(undefined, 8, true)).toBe(1);
+  expect(() => chooseJobs("2", 8, true)).toThrow("as a normal user");
+  expect(() => chooseJobs("0", 8, false)).toThrow("whole number");
+});
+
 test("only caught breaks give 0, and a break that could not run gives 2", () => {
   expect(exitCode(["caught", "caught"])).toBe(exit.ok);
   expect(exitCode(["caught", "survived"])).toBe(exit.failed);
@@ -205,7 +253,7 @@ test("a shared file that a check changes is noticed", async () => {
 
   try {
     await mkdir(join(folder, "deep"));
-    await writeFile(file, "one");
+    await writeFile(file, "one", { mode: 0o644 });
 
     const base = {
       folder,
@@ -216,6 +264,9 @@ test("a shared file that a check changes is noticed", async () => {
     };
 
     await expect(requireUntouched(base)).resolves.toBeUndefined();
+    await chmod(file, 0o600);
+    await chmod(file, 0o644);
+    await expect(requireUntouched(base)).rejects.toThrow("no result counts");
     await writeFile(file, "two");
     await expect(requireUntouched(base)).rejects.toThrow("no result counts");
   } finally {
@@ -278,6 +329,10 @@ test("a promise without a written break is listed as not built, whatever the con
   const list = describePromises(controls, contract);
 
   expect(controls).toHaveLength(readings.length);
-  expect(list).toContain("NOT BUILT  Confirm before storing · R2 · #21");
+
+  for (const { what, rule, issue } of promises.flatMap(({ planned }) => planned)) {
+    expect(list).toContain(`NOT BUILT  ${what} · ${rule} · #${issue}`);
+  }
+
   expect(list).not.toContain("nothing-catches-it");
 });

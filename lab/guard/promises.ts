@@ -3,9 +3,16 @@ export type Planned = { name: string; what: string; rule: string; issue: number 
 export type Promised = {
   id: string;
   promise: string;
+  alsoIn?: Array<string>;
   breaks: Array<string>;
   planned: Array<Planned>;
 };
+
+const shipped = [
+  /^blood\/(?!schema-check\/)(?:.+\/)?(?!(?:package|workspace)\.blood$)[^/]+\.blood$/u,
+  /^packages\/[^/]+\/src\//u,
+  /^proto\/(?:gen|ts)\//u,
+];
 
 export const promises: Array<Promised> = [
   {
@@ -252,30 +259,35 @@ export const promises: Array<Promised> = [
   {
     id: "no-unsafe-blood",
     promise: "Blood code that compiles to a wrong answer does not get in",
+    alsoIn: ["tools/blood-lint/src/"],
     breaks: [],
     planned: [],
   },
   {
     id: "checkouts-stay-apart",
     promise: "Two checkouts of the lab never touch each other",
+    alsoIn: ["tools/checkout.ts"],
     breaks: ["every-checkout-has-one-port"],
     planned: [],
   },
   {
     id: "the-lab-cleans-up",
     promise: "The lab leaves nothing running",
+    alsoIn: ["lab/server.ts"],
     breaks: ["the-server-outlives-its-command"],
     planned: [],
   },
   {
     id: "licenses-fit",
     promise: "We ship nothing with a license that we cannot ship",
+    alsoIn: ["tools/license-policy.ts"],
     breaks: ["an-exception-covers-what-we-ship"],
     planned: [],
   },
   {
     id: "builds-are-new",
     promise: "A build never holds the code from before an edit",
+    alsoIn: ["tools/pinned.ts"],
     breaks: ["a-build-is-warm"],
     planned: [],
   },
@@ -298,10 +310,17 @@ export const controls = [
   "a-caught-break",
   "a-caught-break-in-a-script",
   "a-caught-break-in-typescript",
+  "a-script-crashes-after-its-result",
   "a-script-gives-no-result",
+  "a-script-gives-two-results",
   "a-tool-is-missing",
+  "another-assertion",
+  "another-row",
+  "it-also-changes-a-tool",
+  "it-changes-its-own-check",
   "it-does-not-build",
   "it-exits-early",
+  "it-fails-in-a-hook",
   "it-is-too-late",
   "it-needs-another-test",
   "it-throws",
@@ -317,3 +336,15 @@ export const controls = [
   "the-worker-dies",
   "there-is-no-such-test",
 ];
+
+export function mayBreak(promise: string, path: string): boolean {
+  const also =
+    promise === theSample
+      ? ["lab/guard/sample/"]
+      : (promises.find(({ id }) => id === promise)?.alsoIn ?? []);
+
+  return (
+    shipped.some((pattern) => pattern.test(path)) ||
+    also.some((each) => (each.endsWith("/") ? path.startsWith(each) : path === each))
+  );
+}

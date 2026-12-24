@@ -8,6 +8,7 @@ import { parseArgs } from "node:util";
 import { CouldNotRun, exit, runMain } from "../../tools/exit.ts";
 import { type Break, type Reading, readBreak, readFolder } from "./break.ts";
 import { makeBase, requireUntouched } from "./copy.ts";
+import { chooseJobs } from "./jobs.ts";
 import {
   checkNames,
   countNotBuilt,
@@ -71,7 +72,7 @@ function settle({ name, what, expect }: Break, verdict: Verdict): Verdict["tag"]
   }
 
   if (verdict.tag === expect) {
-    console.log(`control ${name}: ${expect}`);
+    console.log(`control ${name}: ${expect} (${verdict.why.split("\n")[0]?.slice(0, 120)})`);
 
     return "caught";
   }
@@ -112,15 +113,11 @@ await runMain(async () => {
     options: {
       list: { type: "boolean", default: false },
       part: { type: "string", default: "0/1" },
-      jobs: { type: "string", default: String(Math.ceil(availableParallelism() / 2)) },
+      jobs: { type: "string" },
     },
   });
 
-  const jobs = Number(values.jobs);
-
-  if (!Number.isInteger(jobs) || jobs < 1) {
-    throw new CouldNotRun(`--jobs needs a whole number from 1. Got "${values.jobs}"`);
-  }
+  const jobs = chooseJobs(values.jobs, availableParallelism(), process.getuid?.() === 0);
 
   const { part, parts } = parsePart(values.part);
   const readings = await readAll(positionals);

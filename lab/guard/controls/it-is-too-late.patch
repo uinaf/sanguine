@@ -2,7 +2,7 @@ Break: The sample answers after the time limit of its test
 Promise: the-sample-works
 Rule: #29
 Test: lab/guard/test/sample.test.ts > the sample answers in time
-Expected: 6
+Expected: assertion 1, 6
 Got: 5
 Expect: another reason
 

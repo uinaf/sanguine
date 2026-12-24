@@ -2,7 +2,7 @@ Break: The text that we look for is only the name of the file
 Promise: the-sample-works
 Rule: #29
 Test: lab/guard/test/sample.test.ts > the sample multiplies two numbers in TypeScript
-Expected: 6
+Expected: assertion 1, 6
 Got: sample.test.ts
 Expect: other values
 

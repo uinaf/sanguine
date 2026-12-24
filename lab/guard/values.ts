@@ -21,6 +21,45 @@ function show(lines: Array<string>, clean: (line: string) => string): string {
     : `${text.slice(0, longest).trimEnd()} … sha256:${createHash("sha256").update(text).digest("hex").slice(0, 16)}`;
 }
 
+function indentOf(line = ""): number {
+  return line.length - line.trimStart().length;
+}
+
+function findPlace(before: Array<string>, indent: number): string {
+  const steps: Array<string> = [];
+  let depth = indent;
+  let index = 0;
+
+  for (const line of before.toReversed()) {
+    const mine = indentOf(line);
+
+    if (mine === depth && !/^[\])}]/u.test(line.trim())) {
+      index += 1;
+    }
+
+    if (mine < depth) {
+      const key = /^"(?<key>.*)": /u.exec(line.trim())?.groups?.["key"];
+
+      if (!/[[({]$/u.test(line)) {
+        break;
+      }
+
+      if (line.endsWith("[")) {
+        steps.unshift(`[${index}]`);
+      }
+
+      depth = mine;
+      index = 0;
+
+      if (key !== undefined) {
+        steps.unshift(`.${key}`);
+      }
+    }
+  }
+
+  return steps.join("").replace(/^\./u, "");
+}
+
 export function onlyDifferent(expected: string, got: string): Values {
   const [left, right] = [expected.split("\n"), got.split("\n")];
   const shorter = Math.min(left.length, right.length);
@@ -42,12 +81,21 @@ export function onlyDifferent(expected: string, got: string): Values {
     got: show(theirs ?? [], clean),
   });
 
+  const place = findPlace(
+    left.slice(0, start),
+    Math.max(indentOf(left[start]), indentOf(right[start])),
+  );
+
   const trimmed = cut((line) => line.trim());
 
-  return trimmed.expected === trimmed.got ? cut((line) => JSON.stringify(line)) : trimmed;
+  const values = trimmed.expected === trimmed.got ? cut((line) => JSON.stringify(line)) : trimmed;
+
+  return place === "" ? values : { ...values, expected: `${place}: ${values.expected}` };
 }
 
-export function findVague({ expected, got }: Values): string | undefined {
+export function findVague({ expected: wanted, got }: Values): string | undefined {
+  const expected = wanted.replace(/^assertion \d+, /u, "");
+
   if (expected === got) {
     return "the expected and the wrong value look the same";
   }

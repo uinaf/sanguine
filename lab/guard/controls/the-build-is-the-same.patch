@@ -2,7 +2,7 @@ Break: Only the name of a Blood test is different
 Promise: the-sample-works
 Rule: #29
 Test: lab/guard/test/sample.test.ts > the sample adds two numbers in Blood
-Expected: 5n
+Expected: assertion 1, 5n
 Got: 4n
 Expect: could not run
 

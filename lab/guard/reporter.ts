@@ -33,6 +33,7 @@ export default class implements Reporter {
                 file: each.moduleId,
                 name: test.fullName,
                 state,
+                meta: test.meta(),
                 errors: errors.map(({ name, message, expected, actual, code, stacks }) => ({
                   name,
                   message,
