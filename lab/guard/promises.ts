@@ -84,6 +84,7 @@ export const promises: Array<Promised> = [
       "a-group-that-traps-is-refused-whole",
       "a-kept-edit-is-turned-down",
       "a-large-group-is-refused-whole",
+      "a-loaded-number-has-another-position",
       "a-lost-claim-is-refused",
       "a-lost-drop-stays-on-the-screen",
       "a-new-client-uses-a-number-again",
@@ -230,6 +231,7 @@ export const promises: Array<Promised> = [
       "deleted-objects-are-listed",
       "entries-reach-only-the-writer",
       "fields-are-not-sorted",
+      "the-same-value-keeps-the-old-writer",
     ],
     planned: [{ name: "a-client-skips-an-entry", what: "Skip one entry", rule: "E9", issue: 25 }],
   },
@@ -254,6 +256,7 @@ export const promises: Array<Promised> = [
     id: "a-guess-stays-a-guess",
     promise: "What a screen shows before the answer never becomes a saved fact",
     breaks: [
+      "a-forgotten-group-stays-on-the-screen",
       "a-refused-edit-stays-on-the-screen",
       "an-end-shows-without-its-picture",
       "decided-has-the-preview",
@@ -265,7 +268,7 @@ export const promises: Array<Promised> = [
   {
     id: "deleted-stays-deleted",
     promise: "The id of a deleted object is never used again",
-    breaks: ["a-deleted-id-comes-back"],
+    breaks: ["a-deleted-id-comes-back", "a-deleted-id-comes-back-in-a-later-group"],
     planned: [],
   },
   {

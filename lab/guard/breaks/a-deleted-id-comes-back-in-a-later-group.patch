@@ -1,0 +1,19 @@
+Break: An id that was deleted before the open group can be used again
+Promise: deleted-stays-deleted
+Rule: SPEC 5
+Script: model/src/guard.ts deleted-stays-deleted 3142
+Expected: output.answers[0].outcome.value.reason 4
+Got: output.answers[0].outcome.value.reason 6
+
+diff --git a/blood/core/document.blood b/blood/core/document.blood
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -145,7 +145,7 @@ priv fn Draft.take(mut d: Draft, base: Document, top: Document, id: str) -> Obje
+ }
+ 
+ priv fn Draft.is_deleted(d: Draft, base: Document, top: Document, id: str) -> bool {
+-    d.document.deleted.contains(id) || top.deleted.contains(id) || base.deleted.contains(id)
++    d.document.deleted.contains(id) || top.deleted.contains(id)
+ }
+ 
+ priv fn Draft.has(d: Draft, base: Document, top: Document, id: str) -> bool {
