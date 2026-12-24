@@ -23,7 +23,9 @@ import {
   type Value,
   type View,
 } from "@sanguine.build/proto/v1";
+import { findUnknown } from "@sanguine.build/schema-tool/strict/v1";
 import { boolean, is, number, string } from "valibot";
+import { expect } from "vite-plus/test";
 
 import { ask, type Core, openCore } from "../src/core.ts";
 import "./whole.ts";
@@ -40,7 +42,20 @@ const module = await WebAssembly.compile(
   ),
 );
 
-export const newCore = async (): Promise<Core> => openCore(module);
+/** Looks at the bytes of each output, because decoding drops what the schema does not know. */
+export async function newCore(): Promise<Core> {
+  const core = await openCore(module);
+
+  return {
+    step: (input) => {
+      const output = core.step(input);
+
+      expect(findUnknown("CoreOutput", output), "what the schema does not know").toEqual([]);
+
+      return output;
+    },
+  };
+}
 
 export function digestOf(name: string): Uint8Array {
   return new Uint8Array(32).fill(name.charCodeAt(0));
