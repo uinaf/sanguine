@@ -184,11 +184,25 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
       client,
       clientId: () => kept?.clientId ?? "",
       settle: async () => {
-        if (socket?.readyState === WebSocket.OPEN) {
-          const answered = once(socket, "pong");
+        if (socket?.readyState !== WebSocket.OPEN) {
+          return;
+        }
 
-          socket.ping(mark);
-          await answered;
+        const over = new AbortController();
+        const options = { signal: over.signal };
+
+        const lost = once(socket, "close", options).then(() => {
+          throw new Error("a tab lost its connection during a step");
+        });
+
+        const answered = once(socket, "pong", options);
+
+        socket.ping(mark);
+
+        try {
+          await Promise.race([answered, lost]);
+        } finally {
+          over.abort();
         }
       },
     };

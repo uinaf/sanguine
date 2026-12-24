@@ -58,12 +58,17 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
     }
   }
 
-  async function pass(ms: number): Promise<Inside> {
+  function requireRunning(): void {
     requireQuiet();
+    ended.signal.throwIfAborted();
+  }
 
+  async function pass(ms: number): Promise<Inside> {
     if (child === undefined) {
       return before;
     }
+
+    requireRunning();
 
     const answer = once(child, "message", { signal: ended.signal });
 
@@ -122,6 +127,8 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
       if (child === undefined) {
         return;
       }
+
+      requireRunning();
 
       const exited = once(child, "exit");
 
