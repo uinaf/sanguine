@@ -8,7 +8,7 @@ Got: []
 diff --git a/tools/timed-policy.ts b/tools/timed-policy.ts
 --- a/tools/timed-policy.ts
 +++ b/tools/timed-policy.ts
-@@ -2,7 +2,6 @@ import { number, object, parseJson, pipe, record, safeParse, string } from "vali
+@@ -4,7 +4,6 @@ import { readVisible } from "./review-policy.ts";
  
  const costly = [
    /^blood\/(?:core|schema|wasm)\/.*\.blood$/u,
