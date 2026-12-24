@@ -1,0 +1,18 @@
+Break: A set does not change the writer
+Promise: same-canvas
+Rule: E13, SPEC 5
+Test: packages/core/test/copies.test.ts > the entry that the wrong ones resemble fits
+Expected: assertion 2, nothing
+Got: fault badEntry
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -187,7 +187,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Document, author: str, id: s
+     let (found, at) = object.find(name)
+     let replaced = if found {
+         let old = std.mem.replace(mut object.fields[at].value, move value)
+-        let writer = std.mem.replace(mut object.fields[at].writer, author.clone())
++        let writer = object.fields[at].writer.clone()
+         Replaced { value: move old, writer: .Some(move writer) }
+     } else {
+         let field = WrittenField { name: name.clone(), value: move value, writer: author.clone() }

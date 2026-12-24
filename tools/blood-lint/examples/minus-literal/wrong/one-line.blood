@@ -1,0 +1,6 @@
+// right: 1
+namespace example
+
+pub fn case() -> u64 {
+    if -5i64.abs() == 0i64 - 5i64 { 1 } else { 0 }
+}

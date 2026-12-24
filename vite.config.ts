@@ -18,7 +18,11 @@ export default defineConfig({
       test: {
         command: "vp test run",
         cache: false,
-        dependsOn: ["@sanguine.build/blood#build"],
+        dependsOn: [
+          "@sanguine.build/blood#build",
+          "@sanguine.build/blood-lint#build",
+          "@sanguine.build/guard#build",
+        ],
       },
       licenses: { command: "node tools/licenses.ts", cache: false },
       workflows: {
@@ -37,9 +41,13 @@ export default defineConfig({
     },
   },
   test: {
+    ...(process.env["GUARD_REPORT"] === undefined ? null : { runner: "./lab/guard/runner.ts" }),
     include: ["**/*.test.ts"],
     exclude: ignoredByGit,
     passWithNoTests: false,
+    testTimeout: 120_000,
+    hookTimeout: 120_000,
+    expect: { poll: { timeout: 30_000 } },
   },
   fmt: { ignorePatterns: [...ignoredByGit, "docs/rules.md", "pnpm-lock.yaml", ...generated] },
   lint: {
