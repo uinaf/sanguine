@@ -7,7 +7,7 @@ Got: open
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -435,7 +435,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -440,7 +440,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      try {
        preview(shown.core, more);
      } catch (error) {

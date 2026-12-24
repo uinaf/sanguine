@@ -26,14 +26,17 @@ export const patience = { answerMs: 10_000, longestPauseMs: 2000 };
  */
 export type OpenEdit = { edit: Edit; state: "open" | "sent" | "saved" };
 
+/** An edit that ended, and that the canvas may not have. */
+export type UnresolvedEdit = { edit: Edit; state: "unknown" | "not sent" };
+
 /** What the device keeps, so that no edit is lost when the page closes. */
 export type Kept = {
   clientId: string;
   historyId: string;
   nextNumber: number;
   edits: ReadonlyArray<OpenEdit>;
-  /** Nobody knows if they are saved, or nobody ever sent them. They stay until the person decides. */
-  unresolved: ReadonlyArray<Edit>;
+  /** They stay until the person decides. */
+  unresolved: ReadonlyArray<UnresolvedEdit>;
 };
 
 export interface Device {
@@ -86,7 +89,7 @@ export type Picture = {
   /** Numbers without an end, in order. */
   open: ReadonlyArray<{ number: number; state: OpenEdit["state"] }>;
   /** What the device keeps of the edits that ended as `unknown` or `not sent`. */
-  unresolved: ReadonlyArray<Edit>;
+  unresolved: ReadonlyArray<UnresolvedEdit>;
 };
 
 export interface Client {
@@ -152,7 +155,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   let historyId = kept?.historyId ?? "";
   let nextNumber = kept?.nextNumber ?? 1;
   let edits: ReadonlyArray<OpenEdit> = kept?.edits ?? [];
-  let unresolved: ReadonlyArray<Edit> = kept?.unresolved ?? [];
+  let unresolved: ReadonlyArray<UnresolvedEdit> = kept?.unresolved ?? [];
   let recorded = { edits, unresolved };
   let visible = { ...recorded, position: 0 };
   let isOldHistory = false;
@@ -195,7 +198,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       edits: [...waiting, ...recorded.edits].toSorted(
         (one, other) => one.edit.number - other.edit.number,
       ),
-      unresolved: recorded.unresolved.filter(({ number }) => !keptEnds.has(number)),
+      unresolved: recorded.unresolved.filter(({ edit }) => !keptEnds.has(edit.number)),
     };
     announce();
   }
@@ -326,10 +329,12 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   function end(number: number, how: EditEnd): void {
-    if (how.state === "unknown" || how.state === "not sent") {
+    const { state } = how;
+
+    if (state === "unknown" || state === "not sent") {
       unresolved = [
         ...unresolved,
-        ...edits.map(({ edit }) => edit).filter((edit) => edit.number === number),
+        ...edits.filter(({ edit }) => edit.number === number).map(({ edit }) => ({ edit, state })),
       ];
     }
 
@@ -658,7 +663,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       inTurn(async () => {
         const before = unresolved;
 
-        unresolved = before.filter((edit) => edit.number !== number);
+        unresolved = before.filter(({ edit }) => edit.number !== number);
 
         try {
           await keep();

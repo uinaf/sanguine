@@ -538,19 +538,25 @@ test("a number that another edit took is never saved, and the person keeps the c
   await client.change([set("card", "x", 128)]);
   server.tell(refused(2, "numberReused"));
   await settle();
-  expect(client.picture().unresolved).toMatchObject([{ number: 1, changes }, { number: 2 }]);
+  expect(client.picture().unresolved).toMatchObject([
+    { edit: { number: 1, changes }, state: "unknown" },
+    { edit: { number: 2 }, state: "unknown" },
+  ]);
   client.close();
 
   const again = await newTab(newDevice(device.kept));
 
-  expect(again.client.picture().unresolved).toMatchObject([{ number: 1, changes }, { number: 2 }]);
+  expect(again.client.picture().unresolved).toMatchObject([
+    { edit: { number: 1, changes } },
+    { edit: { number: 2 } },
+  ]);
   again.device.isFull = true;
   await expect(again.client.forget(1)).rejects.toThrow("did not forget");
   expect(again.client.picture().unresolved).toHaveLength(2);
   again.device.isFull = false;
   await again.client.forget(1);
-  expect(again.client.picture().unresolved).toMatchObject([{ number: 2 }]);
-  expect(again.device.kept?.unresolved).toMatchObject([{ number: 2 }]);
+  expect(again.client.picture().unresolved).toMatchObject([{ edit: { number: 2 } }]);
+  expect(again.device.kept?.unresolved).toMatchObject([{ edit: { number: 2 } }]);
 });
 
 test("a server that stops before the newest entry is left, but not while entries arrive", async () => {
@@ -684,7 +690,10 @@ test.for([
   expect([client.edit(1), client.edit(2)]).toEqual([{ state: "unknown" }, { state: "not sent" }]);
   expect(await client.change([create("new")]), "a number names one edit only").toBe(3);
   expect(client.edit(1)).toEqual({ state: "unknown" });
-  expect(client.picture().unresolved.map(({ number }) => number)).toEqual([1, 2]);
+  expect(client.picture().unresolved).toMatchObject([
+    { edit: { number: 1 }, state: "unknown" },
+    { edit: { number: 2 }, state: "not sent" },
+  ]);
   expect(shows()).toEqual({ ...left, new: {} });
   expect(wordsOf(again)).toEqual(["hello", "edit 3"]);
 });

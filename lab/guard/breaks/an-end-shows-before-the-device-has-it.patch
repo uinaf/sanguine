@@ -7,7 +7,7 @@ Got: "position": 2, "state": "saved",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -632,6 +632,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -637,6 +637,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        unresolved: visible.unresolved,
      }),
      edit: (number) =>

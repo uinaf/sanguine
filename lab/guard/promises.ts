@@ -336,7 +336,8 @@ export const promises: Array<Promised> = [
   {
     id: "messages-are-checked",
     promise: "A damaged or oversized message is refused",
-    breaks: [],
+    alsoIn: ["lab/server.ts"],
+    breaks: ["a-text-message-stops-the-server"],
     planned: [],
   },
   {
