@@ -1,0 +1,17 @@
+Break: The journal stores each batch in two transactions
+Promise: work-is-counted
+Rule: J6
+Script: lab/bench/main.ts check edit
+Expected: edit, create 50 objects, one by one: disk syncs 50
+Got: edit, create 50 objects, one by one: disk syncs 100
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -148,6 +148,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+ 
+     try {
+       database.exec("COMMIT");
++      database.exec(`PRAGMA user_version = ${batch.expectedHead + 1}`);
+     } catch {
+       if (database.isTransaction) {
+         database.exec("ROLLBACK");

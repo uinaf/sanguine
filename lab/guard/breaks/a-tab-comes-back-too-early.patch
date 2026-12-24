@@ -1,0 +1,18 @@
+Break: The tabs come back while the bench waits after the start of the server
+Promise: work-is-counted
+Rule: #27
+Test: lab/bench/test/play.test.ts > nobody comes back before the step that brings them back
+Expected: assertion 1, difference: "got": "every count is 0", }, "tag": "wrong", "where": "away, start",
+Got: "got": "2 of 2 tabs came back before it", }, "tag": "wrong", "where": "away, come back",
+
+--- a/lab/bench/world.ts
++++ b/lab/bench/world.ts
+@@ -100,7 +100,7 @@
+   const world: World = {
+     startServer: server.start,
+     stopServer: async () => {
+-      areAway = true;
++      areAway = false;
+       await server.stop();
+       await tabs.until(
+         () => tabs.all.every(({ client }) => client.picture().connection === "offline"),
