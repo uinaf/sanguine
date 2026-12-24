@@ -28,6 +28,16 @@ test("a move in one tab appears in the other", { timeout: limitMs }, ({ task }) 
   }),
 );
 
+test("never merged: this wrong place shows the upload", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.drags(200, 100);
+    await ann.sees({ card: "300 180", status: "Saved" });
+  }),
+);
+
 test("a tab says saved only when the file has the move", { timeout: limitMs }, ({ task }) =>
   withPeople(task.name, async ({ lab, opensTab }) => {
     const ann = await opensTab("ann");
