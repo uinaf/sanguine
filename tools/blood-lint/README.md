@@ -23,7 +23,7 @@ The exit code is 0 for clean, 1 for findings and 2 for "could not run". A file t
 | `minus-literal` | `-5i64.abs()`, which means `(-5i64).abs()`                                                                                              | [#1740](https://github.com/anomalyco/blood/issues/1740)                                                        |
 | `core-pure`     | Capabilities, `needs`, floats, tasks, channels, and names that no checked file declares                                                 |                                                                                                                |
 
-Blood refuses most changes to a name from an `is` test itself since 0.0.22. `is-binding` stays for the ones that it lets through, such as `let first = cards[0]` and then `if first is .Some(c) { c.x = 8 }`.
+Blood refuses most changes to a name from an `is` test itself since 0.0.22. `is-binding` stays for the ones that it lets through, such as `let first = cards[0]` and then `if first is .Some(c) { c.x = 8 }`. It also refuses a fresh local, which is safe: write `if move maybe is .Some(c)`, or test the call itself.
 
 When the lint is not sure, it refuses and says how to write the line so that it is sure: a written type, a name of its own, `.clone()` or `move`. So it also refuses some code that is right, such as `v.push(v.len())`.
 

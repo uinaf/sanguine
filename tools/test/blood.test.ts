@@ -6,9 +6,10 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "n
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { bigint, function_ as callable, parse } from "valibot";
-import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, expect, onTestFinished, test } from "vite-plus/test";
 
 import { toolFolder, tools } from "../toolchain.ts";
 
@@ -198,15 +199,18 @@ test("Ctrl+C while a build still fetches its sources ends it by the signal", asy
     detached: true,
   });
 
+  onTestFinished(() => {
+    spawnSync("kill", ["-KILL", "--", `-${child.pid}`]);
+  });
+
   const ended = once(child, "exit");
 
-  try {
-    await expect.poll(() => existsSync(started), { timeout: 10_000 }).toBe(true);
-    process.kill(-(child.pid ?? Number.NaN), "SIGINT");
-    expect(await ended).toEqual([null, "SIGINT"]);
-  } finally {
-    spawnSync("kill", ["-KILL", "--", `-${child.pid}`]);
-  }
+  await expect.poll(() => existsSync(started), { timeout: 10_000 }).toBe(true);
+  process.kill(-(child.pid ?? Number.NaN), "SIGINT");
+
+  const end = await Promise.race([ended, sleep(5000, "still running", { ref: false })]);
+
+  expect(end).toEqual([null, "SIGINT"]);
 }, 20_000);
 
 test("a build that something else kills could not run", async () => {
