@@ -1,9 +1,9 @@
 Break: The core leaves the first object out of a view
 Promise: work-is-counted
 Rule: E9
-Script: lab/bench/main.ts check edit
-Expected: card card-00000: color "#f4a261", height 10240, title "card undo card 日本 🎨 card", width 15360, x 315560, y 931287
-Got: no card-00000
+Script: lab/bench/main.ts check largest
+Expected: object 1 of 10000: card card-00000: color "#f4a261", height 10240, title "card undo card 日本 🎨 card", width 15360, x 315560, y 931287
+Got: object 1 of 9999: card card-00001: color "#f4a261", height 10240, title "canvas person 🎨 hold agent canvas", width 15360, x 311150, y 170120
 
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood

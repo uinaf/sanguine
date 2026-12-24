@@ -3,11 +3,21 @@ import type { Change, Value } from "@sanguine.build/proto/v1";
 import type { Tab } from "./tabs.ts";
 import type { World } from "./world.ts";
 
+export type Start = { objects: number; tabs: number };
+
+type Step<State> = {
+  name: string;
+  passesMs?: number;
+  run: (world: World, state: State) => Promise<void>;
+};
+
 /** Each step is measured alone. What `prepare` does is not measured. */
 export type Workload<State = unknown> = {
   name: string;
+  /** What must be there before the first step. The bench checks it. */
+  start: Start;
   prepare: (world: World) => Promise<State>;
-  steps: Array<{ name: string; run: (world: World, state: State) => Promise<void> }>;
+  steps: Array<Step<State>>;
 };
 
 const seed = 27;
@@ -99,6 +109,7 @@ export const define = <State>(workload: Workload<State>): Workload<State> => wor
 
 const open = define({
   name: "open",
+  start: { objects: 200, tabs: 1 },
   prepare: async (world) => {
     await world.startServer();
     await fill(world, await world.openTab(), newRandom(), { objects: 200, perEdit: 100 });
@@ -118,6 +129,7 @@ const open = define({
 
 const edit = define({
   name: "edit",
+  start: { objects: 100, tabs: 2 },
   prepare: (world) => openRoom(world, 100),
   steps: [
     {
@@ -166,12 +178,20 @@ const edit = define({
 
 const idle = define({
   name: "idle",
+  start: { objects: 100, tabs: 2 },
   prepare: (world) => openRoom(world, 100),
-  steps: [{ name: "nobody does anything for an hour", run: (world) => world.pass(60 * 60 * 1000) }],
+  steps: [
+    {
+      name: "nobody does anything for an hour",
+      passesMs: 3_600_000,
+      run: (world) => world.pass(60 * 60 * 1000),
+    },
+  ],
 });
 
 const restart = define({
   name: "restart",
+  start: { objects: 100, tabs: 2 },
   prepare: async (world) => {
     const room = await openRoom(world, 100);
 
@@ -194,6 +214,7 @@ const restart = define({
 
 const largest = define({
   name: "largest",
+  start: { objects: 0, tabs: 2 },
   prepare: async (world): Promise<Room> => {
     await world.startServer();
 
@@ -231,15 +252,23 @@ const largest = define({
 
 export type AnyWorkload = {
   name: string;
-  open: (world: World) => Promise<Array<{ name: string; run: () => Promise<void> }>>;
+  start: Start;
+  open: (
+    world: World,
+  ) => Promise<Array<{ name: string; passesMs: number; run: () => Promise<void> }>>;
 };
 
-export const pack = <State>({ name, prepare, steps }: Workload<State>): AnyWorkload => ({
+export const pack = <State>({ name, start, prepare, steps }: Workload<State>): AnyWorkload => ({
   name,
+  start,
   open: async (world) => {
     const state = await prepare(world);
 
-    return steps.map((step) => ({ name: step.name, run: () => step.run(world, state) }));
+    return steps.map((step) => ({
+      name: step.name,
+      passesMs: step.passesMs ?? 0,
+      run: () => step.run(world, state),
+    }));
   },
 });
 

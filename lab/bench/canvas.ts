@@ -49,33 +49,51 @@ export function apply(canvas: Canvas, { kind }: Change): void {
   }
 }
 
-export const fromObjects = (objects: ReadonlyArray<CanvasObject>): Canvas =>
-  new Map(
-    objects.map(({ id, type, fields }) => [
-      id,
-      { type, fields: Object.fromEntries(fields.map(({ name, value }) => [name, show(value)])) },
-    ]),
-  );
-
 export type Difference = { expected: string; got: string };
 
-function describe(id: string, object: Plain | undefined): string {
-  const fields = Object.entries(object?.fields ?? {})
-    .toSorted(([one], [other]) => (one < other ? -1 : 1))
-    .map(([name, value]) => `${name} ${value}`);
+const inByteOrder = (one: string, other: string): number =>
+  Buffer.compare(Buffer.from(one), Buffer.from(other));
 
-  return object === undefined ? `no ${id}` : `${object.type} ${id}: ${fields.join(", ")}`;
-}
+const line = (id: string, type: string, fields: ReadonlyArray<readonly [string, string]>): string =>
+  `${type} ${id}: ${fields.map(([name, value]) => `${name} ${value}`).join(", ")}`;
 
-/** The first object that is not as it must be. */
-export function compare(expected: Canvas, got: Canvas): Difference | undefined {
-  for (const id of new Set([...expected.keys(), ...got.keys()])) {
-    const [mine, theirs] = [describe(id, expected.get(id)), describe(id, got.get(id))];
+const expectedLines = (canvas: Canvas): Array<string> =>
+  [...canvas]
+    .toSorted(([one], [other]) => inByteOrder(one, other))
+    .map(([id, { type, fields }]) =>
+      line(
+        id,
+        type,
+        Object.entries(fields).toSorted(([one], [other]) => inByteOrder(one, other)),
+      ),
+    );
 
-    if (mine !== theirs) {
-      return { expected: mine, got: theirs };
-    }
-  }
+/**
+ * The first difference. Section 8 of the core's page promises objects and fields in byte order, so
+ * a wrong order and a second copy are differences too.
+ */
+export function compare(
+  canvas: Canvas,
+  objects: ReadonlyArray<CanvasObject>,
+): Difference | undefined {
+  const expected = expectedLines(canvas);
 
-  return undefined;
+  const got = objects.map(({ id, type, fields }) =>
+    line(
+      id,
+      type,
+      fields.map(({ name, value }) => [name, show(value)] as const),
+    ),
+  );
+
+  const at = Array.from({ length: Math.max(expected.length, got.length) }).findIndex(
+    (_, index) => expected[index] !== got[index],
+  );
+
+  return at === -1
+    ? undefined
+    : {
+        expected: `object ${at + 1} of ${expected.length}: ${expected[at] ?? "nothing"}`,
+        got: `object ${at + 1} of ${got.length}: ${got[at] ?? "nothing"}`,
+      };
 }

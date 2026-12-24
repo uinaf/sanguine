@@ -4,8 +4,17 @@ import { join } from "node:path";
 import { parse } from "valibot";
 
 import { CouldNotRun, exit, runMain } from "../../tools/exit.ts";
+import { tools } from "../../tools/toolchain.ts";
 import { reportResult } from "../guard/result.ts";
-import { accept, Budget, type Change, compareCounts, compareWithBudget } from "./budget.ts";
+import {
+  accept,
+  Budget,
+  type Change,
+  compareCounts,
+  compareWithBudget,
+  findGone,
+  remove,
+} from "./budget.ts";
 import type { Difference } from "./canvas.ts";
 import { type Counted, countAll, type Measured } from "./counts.ts";
 import { workloads } from "./workloads.ts";
@@ -18,7 +27,13 @@ const usage = `use one of these:
   node lab/bench/main.ts                    compare every workload with the budget
   node lab/bench/main.ts check NAME...      compare some workloads: ${workloads.map(({ name }) => name).join(", ")}
   node lab/bench/main.ts accept "REASON"    take the new numbers into the budget
+  node lab/bench/main.ts remove "STEP" "REASON"
+                                            take out a step, or "STEP: COUNT", that is gone
   node lab/bench/main.ts repeat TIMES       show that every run gives the same numbers`;
+
+const advice = `Counted with Node ${process.versions.node}, SQLite ${process.versions["sqlite"]} and Blood ${tools.blood.version}. Another version can change a count.
+1. See that the numbers stay the same:  node lab/bench/main.ts repeat 3
+2. If the change is right, take them:   node lab/bench/main.ts accept "why the change is right"`;
 
 const say = (value: number | undefined): string => (value === undefined ? "nothing" : `${value}`);
 
@@ -61,7 +76,12 @@ async function check(names: ReadonlyArray<string>): Promise<number> {
   const mine =
     names.length === 0
       ? budget
-      : Object.fromEntries(Object.entries(budget).filter(([name]) => names.includes(name)));
+      : {
+          ...budget,
+          workloads: Object.fromEntries(
+            Object.entries(budget.workloads).filter(([name]) => names.includes(name)),
+          ),
+        };
 
   const counted = await countAll(wanted);
 
@@ -79,9 +99,7 @@ async function check(names: ReadonlyArray<string>): Promise<number> {
   }
 
   show(changes);
-  console.log(
-    'A count changed. If that is right, run: node lab/bench/main.ts accept "why the change is right"',
-  );
+  console.log(advice);
 
   return report({
     expected: `${first.step}: ${first.count} ${say(first.old)}`,
@@ -117,20 +135,55 @@ async function requireSame(times: number): Promise<Measured> {
   return first;
 }
 
-async function takeNew(why: string): Promise<number> {
+function requireReason(why: string): void {
   if (why.length < shortestReason) {
     throw new CouldNotRun(`the reason must have ${shortestReason} letters or more.\n${usage}`);
   }
+}
+
+const writeBudget = (budget: Budget): Promise<void> =>
+  writeFile(file, `${JSON.stringify(budget, undefined, 2)}\n`);
+
+async function takeNew(why: string): Promise<number> {
+  requireReason(why);
 
   const now = await requireSame(2);
   const old = await readBudget();
+  const gone = findGone(old, now);
+
+  if (gone.length > 0) {
+    throw new CouldNotRun(
+      `nobody counted this any more:\n  ${gone.join("\n  ")}\nIf that is right, first take each one out: node lab/bench/main.ts remove "STEP" "why it is gone"`,
+    );
+  }
+
   const changes = compareWithBudget(old, now);
 
   show(changes);
-  await writeFile(file, `${JSON.stringify(accept(old, now, why), undefined, 2)}\n`);
+  await writeBudget(accept(old, now, why));
   console.log(
-    changes.length === 0 ? "Nothing changed" : `The budget has ${changes.length} new numbers`,
+    changes.length === 0
+      ? "Nothing changed"
+      : `The budget has ${changes.length} new numbers. Read the whole diff, because every workload was counted`,
   );
+
+  return exit.ok;
+}
+
+async function takeOut(name: string, why: string): Promise<number> {
+  requireReason(why);
+
+  const old = await readBudget();
+  const gone = findGone(old, await requireRight());
+
+  if (!gone.includes(name)) {
+    throw new CouldNotRun(
+      `"${name}" cannot go, because the bench still counts it or the budget never had it. Gone are: ${gone.join("; ") || "none"}`,
+    );
+  }
+
+  await writeBudget(remove(old, name, why));
+  console.log(`Took out: ${name}`);
 
   return exit.ok;
 }
@@ -143,6 +196,8 @@ await runMain(async () => {
       return check(rest);
     case "accept":
       return takeNew(rest.join(" ").trim());
+    case "remove":
+      return takeOut(rest[0] ?? "", rest.slice(1).join(" ").trim());
     case "repeat": {
       const times = Number(rest[0]);
 

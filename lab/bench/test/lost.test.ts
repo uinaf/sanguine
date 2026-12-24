@@ -31,7 +31,7 @@ test("a tab that loses the server says so and does not wait for ever", async () 
     server.kill();
     await expect(tabs.settle()).rejects.toThrow("a tab lost its connection");
   } finally {
-    tabs.close();
+    await tabs.close();
   }
 });
 

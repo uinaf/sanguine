@@ -1,13 +1,12 @@
 import { writeFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
 import { DatabaseSync } from "node:sqlite";
-import { mock } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
 import { number, object, parse } from "valibot";
 
 import { watchCores } from "./allocations.ts";
 import { type Inside, Order } from "./orders.ts";
+import { takeTimers } from "./timers.ts";
 
 const cores = watchCores();
 const open = new Set<DatabaseSync>();
@@ -45,21 +44,29 @@ prototype.close = function watched() {
   real.close.value?.call(this);
 };
 
-mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.UTC(2026, 0, 1) });
-
-syncBuiltinESMExports();
+const clock = takeTimers(Date.UTC(2026, 0, 1));
 
 const look = (): Inside => ({
   ...cores.look(),
   rows: [...open].reduce((sum, database) => sum + rowsIn(database), rowsOfClosed),
+  clockMs: Date.now(),
+  nextMs: clock.next(),
 });
+
+async function rest(): Promise<void> {
+  do {
+    await nextTurn();
+    await nextTurn();
+  } while (process.getActiveResourcesInfo().some((name) => name.startsWith("FSReq")));
+}
 
 process.on("message", (message) => {
   const { passMs } = parse(Order, message);
 
   const work = async () => {
-    mock.timers.tick(passMs);
-    await nextTurn();
+    await rest();
+    await clock.pass(passMs, rest);
+    await rest();
     process.send?.(look());
   };
 

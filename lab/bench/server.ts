@@ -21,6 +21,7 @@ export type Server = {
   readonly pass: (ms: number) => Promise<Inside>;
   /** What all its processes did until now. */
   readonly look: () => Promise<Inside>;
+  readonly isRunning: () => boolean;
   readonly kill: () => void;
 };
 
@@ -42,13 +43,14 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
   const port = await freePort();
   const last = join(folder, "last.json");
   let child: ChildProcess | undefined;
-  let before: Inside = { allocations: 0, peakKiB: 0, rows: 0 };
+  let before: Inside = { allocations: 0, peakKiB: 0, rows: 0, clockMs: 0 };
   let problems = "";
   let ended = new AbortController();
 
   const add = (now: Inside): Inside => ({
+    ...now,
     allocations: before.allocations + now.allocations,
-    peakKiB: now.peakKiB,
+    peakKiB: Math.max(before.peakKiB, now.peakKiB),
     rows: before.rows + now.rows,
   });
 
@@ -82,6 +84,7 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
   return {
     ...{ port, pass },
     look: () => pass(0),
+    isRunning: () => child !== undefined,
     start: async () => {
       const next = spawn(
         process.execPath,
@@ -136,7 +139,10 @@ export async function newServer(folder: string, syncs: SyncCounter): Promise<Ser
       await exited;
       child = undefined;
       requireQuiet();
-      before = add(parse(Inside, JSON.parse(await readFile(last, "utf8"))));
+      before = {
+        ...add(parse(Inside, JSON.parse(await readFile(last, "utf8")))),
+        nextMs: undefined,
+      };
     },
     kill: () => {
       child?.kill("SIGKILL");

@@ -3,7 +3,7 @@ Promise: work-is-counted
 Rule: #27
 Script: lab/bench/main.ts check idle
 Expected: idle, nobody does anything for an hour: disk syncs 0
-Got: idle, nobody does anything for an hour: disk syncs 60
+Got: idle, nobody does anything for an hour: disk syncs 70
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

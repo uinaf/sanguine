@@ -357,6 +357,9 @@ export const promises: Array<Promised> = [
     id: "work-is-counted",
     promise: "No change makes a workload cost more work, or less, without a word",
     breaks: [
+      "a-canvas-shows-an-object-twice",
+      "a-late-sync-after-each-commit",
+      "a-late-sync-at-every-128th-entry",
       "a-view-misses-an-object",
       "an-idle-room-writes",
       "one-more-allocation",

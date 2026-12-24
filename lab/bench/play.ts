@@ -10,22 +10,67 @@ export type Played<Reading> =
 /** Measures one step. It must call `run` once. */
 export type Measure<Reading> = (watched: Watched, run: () => Promise<void>) => Promise<Reading>;
 
-/** Runs one workload in a new world. */
+export const lastStep = "the server stops at the end";
+
+const describe = (tabs: number, objects: string): string =>
+  `${tabs} tabs with ${objects} objects each`;
+
+/** Runs one workload in a new world. The server's end is a step too, because work can wait for it. */
 export async function play<Reading>(
   workload: AnyWorkload,
   measure: Measure<Reading>,
 ): Promise<Played<Reading>> {
   const watched = await openWorld();
   const readings = new Map<string, Reading>();
+  const { world, state, rest } = watched;
 
   const wrong = (step: string, difference: Difference) =>
     ({ tag: "wrong", where: `${workload.name}, ${step}`, difference }) as const;
 
   try {
-    const steps = await workload.open(watched.world);
+    const steps = await workload.open(world);
 
-    for (const { name, run } of steps) {
-      readings.set(name, await measure(watched, run));
+    await rest();
+
+    const { objects } = await state();
+
+    const [expected, got] = [
+      describe(workload.start.tabs, String(workload.start.objects)),
+      describe(objects.length, [...new Set(objects)].join(" or ")),
+    ];
+
+    if (expected !== got) {
+      return wrong("before the first step", { expected, got });
+    }
+
+    for (const { name, passesMs, run } of [
+      ...steps,
+      { name: lastStep, passesMs: 0, run: world.stopServer },
+    ]) {
+      let passed = [0, 0];
+
+      const reading = await measure(watched, async () => {
+        const before = await state();
+
+        await run();
+
+        const after = await state();
+
+        passed = [
+          after.tabsClockMs - before.tabsClockMs,
+          after.serverClockMs - before.serverClockMs,
+        ];
+        await rest();
+      });
+
+      if (passesMs > 0 && passed.some((ms) => ms !== passesMs)) {
+        return wrong(name, {
+          expected: `${passesMs} ms pass in the tabs and in the server`,
+          got: `${passed.join(" and ")} ms`,
+        });
+      }
+
+      readings.set(name, reading);
 
       const difference = watched.checkTabs();
 
