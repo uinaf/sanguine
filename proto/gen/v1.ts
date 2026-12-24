@@ -475,6 +475,7 @@ export interface Reconnect {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. */
 export interface Compressed {
   /** Exact size after decompression. */
   readonly size: number;

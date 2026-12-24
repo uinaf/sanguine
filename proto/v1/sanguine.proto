@@ -1,6 +1,7 @@
 syntax = "proto3";
 
-// Protocol 1. It is not frozen before the first release. Until then runs, holds, undo, passes,
+// Protocol 1. It is not frozen before the first release. The freeze task of tools/schema freezes it,
+// and from then on verify refuses every change except comments. Until then runs, holds, undo, passes,
 // shared text and signed positions are added to it. Undo gets its own kind of entry with its own
 // limits, because it can hold 10,000 changes. The limits of Edit and Entry promise nothing about it.
 package sanguine.v1;
@@ -408,6 +409,9 @@ message Reconnect {
   ReconnectReason reason = 1 [(sanguine.limits.field) = {min: 1}];
 }
 
+// Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a
+// broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the
+// stream in small parts: Chromium unpacks a whole part before anyone can stop it.
 message Compressed {
   // Exact size after decompression.
   uint32 size = 1 [(sanguine.limits.field) = {min: 1, max: 16777216}];
