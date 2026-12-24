@@ -1,0 +1,22 @@
+Break: The server remembers traps for a canvas where nothing trapped
+Promise: what-is-gone-is-forgotten
+Rule: R3
+Test: packages/room/test/memory.test.ts > a server keeps nothing of a canvas whose room lost its claim
+Expected: assertion 1, 0
+Got: 3
+
+--- a/packages/room/src/rooms.ts
++++ b/packages/room/src/rooms.ts
+@@ -30,11 +30,7 @@
+       opening.delete(canvas);
+       open.delete(canvas);
+ 
+-      if (remembered.alone.size + remembered.taken.size > 0) {
+-        traps.set(canvas, remembered);
+-      } else {
+-        traps.delete(canvas);
+-      }
++      traps.set(canvas, remembered);
+     };
+ 
+     const next = openRoom(canvas, host, remembered).then((room) => {

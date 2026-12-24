@@ -24,14 +24,18 @@ export function openRooms(host: Host): Rooms {
       return known;
     }
 
+    const remembered = traps.get(canvas) ?? newTraps();
+
     const forget = () => {
       opening.delete(canvas);
       open.delete(canvas);
+
+      if (remembered.alone.size + remembered.taken.size > 0) {
+        traps.set(canvas, remembered);
+      } else {
+        traps.delete(canvas);
+      }
     };
-
-    const remembered = traps.get(canvas) ?? newTraps();
-
-    traps.set(canvas, remembered);
 
     const next = openRoom(canvas, host, remembered).then((room) => {
       open.set(canvas, room);

@@ -134,6 +134,7 @@ Put the report into the pull request, and link the file with the readings. The r
 ### What it does not see
 
 - A slowdown below the margin. The report shows it under "Change", but nothing fails.
+- What stays of a page that left, because every tab stays open. [A test of the room](../../packages/room/test/memory.test.ts) counts that.
 - A leak below 1% of the kept memory, about 330 KiB in the server. Kept memory is what is left after a forced garbage collection.
 - The page, a real network and a slow disk. Simulated time does not count, so a longer pause is not a slowdown.
 - A change of the bench itself, because both builds use the same one. A revision from before the bench cannot run.
