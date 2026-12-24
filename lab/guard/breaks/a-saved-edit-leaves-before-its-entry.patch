@@ -2,7 +2,7 @@ Break: The client drops a saved edit before its entry loads
 Promise: same-canvas
 Rule: E9
 Test: packages/client/test/client.test.ts > an edit is saved only when the server says so, and stays until its entry loads
-Expected: (nothing)
+Expected: assertion 18, (nothing)
 Got: "position": 3,
 
 --- a/packages/client/src/client.ts

@@ -2,7 +2,7 @@ Break: A set does not change the writer
 Promise: same-canvas
 Rule: E13, SPEC 5
 Test: packages/core/test/copies.test.ts > the entry that the wrong ones resemble fits
-Expected: nothing
+Expected: assertion 4, nothing
 Got: fault badEntry
 
 --- a/blood/core/document.blood

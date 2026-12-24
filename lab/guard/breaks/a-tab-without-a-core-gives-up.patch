@@ -2,7 +2,7 @@ Break: A tab that cannot open a new core never tries again
 Promise: same-canvas
 Rule: E9
 Test: packages/client/test/client.test.ts > a tab that cannot open a new core or a connection tries again
-Expected: 2
+Expected: assertion 10, 2
 Got: 1
 
 --- a/packages/client/src/client.ts

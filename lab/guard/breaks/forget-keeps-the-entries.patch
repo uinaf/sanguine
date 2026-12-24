@@ -2,7 +2,7 @@ Break: `dropped` with `forget` keeps the entries of the group
 Promise: saved-stays-saved
 Rule: SPEC 3
 Test: packages/core/test/examples.test.ts > a refusal that depended on an entry that was dropped and forgotten
-Expected: "deletedIds": [], "head": 1, "objects": [ { "fields": [ { "name": "x", "value": { "kind": { "case": "whole", "value": 64, }, }, "writer": { "id": "ann", }, }, ], "id": "card", "type": "card", }, ],
+Expected: assertion 10, "deletedIds": [], "head": 1, "objects": [ { "fields": [ { "name": "x", "value": { "kind": { "case": "whole", "value": 64, }, }, "writer": { "id": "ann", }, }, ], "id": "card", "type": "card", }, ],
 Got: "deletedIds": [ "card", ], "head": 2, "objects": [],
 
 --- a/blood/core/core.blood
