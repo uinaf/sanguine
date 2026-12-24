@@ -10,6 +10,9 @@ export type Played<Reading> =
 /** Measures one step. It must call `run` once. */
 export type Measure<Reading> = (watched: Watched, run: () => Promise<void>) => Promise<Reading>;
 
+/** Says what is wrong with the reading of a step. */
+export type CheckReading<Reading> = (reading: Reading, isQuiet: boolean) => Difference | undefined;
+
 export const lastStep = "the server stops at the end";
 
 const describe = (tabs: number, objects: string): string =>
@@ -19,6 +22,7 @@ const describe = (tabs: number, objects: string): string =>
 export async function play<Reading>(
   workload: AnyWorkload,
   measure: Measure<Reading>,
+  checkReading: CheckReading<Reading> = () => undefined,
 ): Promise<Played<Reading>> {
   const watched = await openWorld();
   const readings = new Map<string, Reading>();
@@ -43,9 +47,9 @@ export async function play<Reading>(
       return wrong("before the first step", { expected, got });
     }
 
-    for (const { name, passesMs, run } of [
+    for (const { name, passesMs, isQuiet, run } of [
       ...steps,
-      { name: lastStep, passesMs: 0, run: world.stopServer },
+      { name: lastStep, passesMs: 0, isQuiet: false, run: world.stopServer },
     ]) {
       let passed = [0, 0];
 
@@ -72,7 +76,7 @@ export async function play<Reading>(
 
       readings.set(name, reading);
 
-      const difference = watched.checkTabs();
+      const difference = watched.checkTabs() ?? checkReading(reading, isQuiet);
 
       if (difference !== undefined) {
         return wrong(name, difference);

@@ -24,6 +24,8 @@ Run `accept` in the change that causes the new number. The reason goes next to e
 The seed is 27. Each step is counted alone, and what comes before the first step is not counted.
 
 - **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on until no timer waits. A timer that repeats never ends, so there it stops after ten minutes, and the step holds that work too.
+- **People who come back** stay offline until the step in which they come back. The clock of the tabs stands still until then. The start of the server is in the same step, because the room loads when the first person joins, so a start alone costs nothing.
+- **A step that costs nothing** fails, unless the workload says `isQuiet`. A quiet step names the time that must pass in it.
 - **The end of the server** is the last step of each workload, because work can wait for it.
 - **The start** is checked: each workload says how many tabs and objects it stands on.
 - **The idle hour** is checked: the clocks of the tabs and of the server must both move by one hour.

@@ -7,9 +7,8 @@ export type Start = { objects: number; tabs: number };
 
 type Step<State> = {
   name: string;
-  passesMs?: number;
   run: (world: World, state: State) => Promise<void>;
-};
+} & ({ passesMs?: undefined; isQuiet?: undefined } | { passesMs: number; isQuiet?: boolean });
 
 /** Each step is measured alone. What `prepare` does is not measured. */
 export type Workload<State = unknown> = {
@@ -116,8 +115,13 @@ const open = define({
     await world.stopServer();
   },
   steps: [
-    { name: "start the server", run: (world) => world.startServer() },
-    { name: "the first person comes back to 200 objects", run: (world) => world.comeBack() },
+    {
+      name: "the server starts, and the first person comes back to 200 objects",
+      run: async (world) => {
+        await world.startServer();
+        await world.comeBack();
+      },
+    },
     {
       name: "a new person opens 200 objects",
       run: async (world) => {
@@ -184,6 +188,7 @@ const idle = define({
     {
       name: "nobody does anything for an hour",
       passesMs: 3_600_000,
+      isQuiet: true,
       run: (world) => world.pass(60 * 60 * 1000),
     },
   ],
@@ -203,8 +208,13 @@ const restart = define({
   },
   steps: [
     { name: "stop the server", run: (world) => world.stopServer() },
-    { name: "start it again", run: (world) => world.startServer() },
-    { name: "two people come back", run: (world) => world.comeBack() },
+    {
+      name: "it starts again, and two people come back",
+      run: async (world) => {
+        await world.startServer();
+        await world.comeBack();
+      },
+    },
     {
       name: "move one object",
       run: (world, { ann, random }) => world.change(ann, move(random, 0)),
@@ -250,12 +260,17 @@ const largest = define({
   ],
 });
 
+export type OpenStep = {
+  name: string;
+  passesMs: number;
+  isQuiet: boolean;
+  run: () => Promise<void>;
+};
+
 export type AnyWorkload = {
   name: string;
   start: Start;
-  open: (
-    world: World,
-  ) => Promise<Array<{ name: string; passesMs: number; run: () => Promise<void> }>>;
+  open: (world: World) => Promise<Array<OpenStep>>;
 };
 
 export const pack = <State>({ name, start, prepare, steps }: Workload<State>): AnyWorkload => ({
@@ -267,6 +282,7 @@ export const pack = <State>({ name, start, prepare, steps }: Workload<State>): A
     return steps.map((step) => ({
       name: step.name,
       passesMs: step.passesMs ?? 0,
+      isQuiet: step.isQuiet ?? false,
       run: () => step.run(world, state),
     }));
   },

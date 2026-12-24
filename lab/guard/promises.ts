@@ -356,10 +356,13 @@ export const promises: Array<Promised> = [
   {
     id: "work-is-counted",
     promise: "No change makes a workload cost more work, or less, without a word",
+    alsoIn: ["lab/bench/workloads.ts", "lab/bench/world.ts"],
     breaks: [
       "a-canvas-shows-an-object-twice",
       "a-late-sync-after-each-commit",
       "a-late-sync-at-every-128th-entry",
+      "a-step-does-nothing",
+      "a-tab-comes-back-too-early",
       "a-view-misses-an-object",
       "an-idle-room-writes",
       "one-more-allocation",
