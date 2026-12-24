@@ -7,7 +7,7 @@ Got: "kept nothing and nothing unseen",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -488,7 +488,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -487,7 +487,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      }
  
      if (outcome.case === "saved") {
