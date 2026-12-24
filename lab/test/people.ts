@@ -18,9 +18,9 @@ const deadlineMs = 15_000;
 const unit = 64;
 export const evidence = join(import.meta.dirname, "../../.sanguine/evidence");
 
-const Sight = object({ card: string(), status: string() });
+const Sight = object({ card: string(), status: string(), question: string() });
 
-type Sight = { card: string; status: string };
+type Sight = { card: string; status: string; question: string };
 
 type Claim = { file: string; server: "said saved" | "said nothing" };
 
@@ -28,9 +28,29 @@ export type Person = {
   /** Waits until the person sees this, up to a deadline. A "Saved" that is too early ends it. */
   sees: (wanted: Partial<Sight>) => Promise<void>;
   drags: (right: number, down: number) => Promise<void>;
+  /** Starts to drag and keeps the button down. */
+  grabs: (right: number, down: number) => Promise<void>;
+  drops: () => Promise<void>;
+  clicks: (button: string) => Promise<void>;
+  reloads: () => Promise<void>;
+  closes: () => Promise<void>;
+  /** Opens an empty tab from this one. The browser copies the session storage into it. */
+  opensEmptyTab: (name: string) => Promise<EmptyTab>;
+  /** From now on, the digest of a move waits until the test lets it go. */
+  digestsWait: () => Promise<void>;
+  digestsGoOn: (howMany: number) => Promise<void>;
+  /** Each write to the device ends as it does on a full disk, or works again. */
+  deviceIs: (state: "full" | "empty") => Promise<void>;
 };
 
-export type Scene = { lab: Lab; opensTab: (name: string) => Promise<Person> };
+export type EmptyTab = { opensLab: () => Promise<Person> };
+
+export type Scene = {
+  lab: Lab;
+  opensTab: (name: string) => Promise<Person>;
+  /** The same, but nothing can be saved before the test lets its digests go. */
+  opensWaitingTab: (name: string) => Promise<Person>;
+};
 
 function watch(): void {
   let last = "";
@@ -38,19 +58,73 @@ function watch(): void {
   new MutationObserver(() => {
     const card = document.querySelector<HTMLElement>("#card");
     const status = document.querySelector("#status")?.textContent;
+    const question = document.querySelector("#lost-text")?.textContent;
 
-    if (card === null || status === undefined) {
+    if (card === null || status === undefined || question === undefined) {
       return;
     }
 
     const place = card.hidden ? "nowhere" : card.style.translate.replaceAll("px", "");
-    const sight = JSON.stringify({ card: place, status });
+    const sight = JSON.stringify({ card: place, status, question });
 
     if (sight !== last) {
       last = sight;
       console.debug(sight);
     }
   }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+}
+
+function holdDigests(): void {
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  const held: Array<() => void> = [];
+  let isWaiting = false;
+
+  Object.defineProperty(crypto.subtle, "digest", {
+    value: async (...given: Parameters<SubtleCrypto["digest"]>) => {
+      if (isWaiting) {
+        await new Promise<void>((resolve) => {
+          held.push(resolve);
+        });
+      }
+
+      return digest(...given);
+    },
+  });
+  addEventListener("digests wait", () => {
+    isWaiting = true;
+  });
+  addEventListener("one digest", () => {
+    held.shift()?.();
+  });
+  addEventListener("all digests", () => {
+    isWaiting = false;
+
+    for (const go of held.splice(0)) {
+      go();
+    }
+  });
+}
+
+function fillDevice(): void {
+  const put = IDBObjectStore.prototype.put;
+  let isFull = false;
+
+  IDBObjectStore.prototype.put = function putOrFail(...given) {
+    const request = put.apply(this, given);
+
+    if (isFull) {
+      this.transaction.abort();
+    }
+
+    return request;
+  };
+
+  addEventListener("device full", () => {
+    isFull = true;
+  });
+  addEventListener("device empty", () => {
+    isFull = false;
+  });
 }
 
 const placed = ({ kind }: StoredChange): Array<[string, number]> => {
@@ -71,6 +145,10 @@ function storedPlace(entries: ReadonlyArray<Entry>): string {
 
   return x === undefined || y === undefined ? "nowhere" : `${x} ${y}`;
 }
+
+/** The place of the card after each entry of the file. */
+export const placesIn = (lab: Lab): Array<string> =>
+  storedIn(lab).map((_, index, entries) => storedPlace(entries.slice(0, index + 1)));
 
 function wordsOfClient(bytes: Uint8Array): string {
   const message = decodeClientMessage(bytes);
@@ -151,12 +229,17 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     }
   }
 
-  const seenBy = (who: string): Sight => sights.get(who) ?? { card: "nowhere", status: "nothing" };
+  const seenBy = (who: string): Sight =>
+    sights.get(who) ?? { card: "nowhere", status: "nothing", question: "" };
 
-  const isSeen = (who: string, { card, status }: Partial<Sight>): boolean => {
+  const isSeen = (who: string, { card, status, question }: Partial<Sight>): boolean => {
     const sight = seenBy(who);
 
-    return (card ?? sight.card) === sight.card && (status ?? sight.status) === sight.status;
+    return (
+      (card ?? sight.card) === sight.card &&
+      (status ?? sight.status) === sight.status &&
+      (question ?? sight.question) === sight.question
+    );
   };
 
   async function sees(who: string, wanted: Partial<Sight>): Promise<void> {
@@ -183,9 +266,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     expect(seenBy(who), `what ${who} sees`).toEqual({ ...seenBy(who), ...wanted });
   }
 
-  async function opensTab(who: string): Promise<Person> {
-    const page = await context.newPage();
-
+  async function follow(who: string, page: Page): Promise<void> {
     pages.set(who, page);
     page.on("console", (message) => {
       if (message.type() === "debug") {
@@ -222,19 +303,96 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       });
     });
     await page.addInitScript(watch);
-    await page.goto(`http://127.0.0.1:${lab.port}/`);
+    await page.addInitScript(holdDigests);
+    await page.addInitScript(fillDevice);
+  }
+
+  const origin = `http://127.0.0.1:${lab.port}`;
+
+  async function personAt(who: string, page: Page): Promise<Person> {
+    const tell = (name: string) =>
+      page.evaluate((event) => {
+        dispatchEvent(new Event(event));
+      }, name);
+
+    const grabs = async (right: number, down: number) => {
+      const { x, y } = (await page.locator("#card").boundingBox()) ?? { x: 0, y: 0 };
+
+      await page.mouse.move(x + 20, y + 20);
+      await page.mouse.down();
+      await page.mouse.move(x + 20 + right, y + 20 + down, { steps: 5 });
+    };
 
     return {
+      grabs,
+      drops: () => page.mouse.up(),
+      clicks: (button) => page.getByRole("button", { name: button }).click({ timeout: deadlineMs }),
+      reloads: async () => {
+        sights.delete(who);
+        await page.reload();
+      },
+      closes: async () => {
+        pages.delete(who);
+        await page.close();
+      },
+      opensEmptyTab: async (name) => {
+        const [popup] = await Promise.all([
+          page.waitForEvent("popup"),
+          page.evaluate(() => {
+            open("about:blank");
+          }),
+        ]);
+
+        await follow(name, popup);
+
+        return {
+          opensLab: async () => {
+            await popup.goto(origin);
+
+            return personAt(name, popup);
+          },
+        };
+      },
+      digestsWait: () => tell("digests wait"),
+      digestsGoOn: async (howMany) => {
+        if (howMany === Infinity) {
+          await tell("all digests");
+        }
+
+        for (let count = 0; howMany !== Infinity && count < howMany; count += 1) {
+          await tell("one digest");
+        }
+      },
+      deviceIs: (state) => tell(`device ${state}`),
       sees: (wanted) => sees(who, wanted),
       drags: async (right, down) => {
-        const { x, y } = (await page.locator("#card").boundingBox()) ?? { x: 0, y: 0 };
-
-        await page.mouse.move(x + 20, y + 20);
-        await page.mouse.down();
-        await page.mouse.move(x + 20 + right, y + 20 + down, { steps: 5 });
+        await grabs(right, down);
         await page.mouse.up();
       },
     };
+  }
+
+  async function opensTab(who: string): Promise<Person> {
+    const page = await context.newPage();
+
+    await follow(who, page);
+    await page.goto(origin);
+
+    return personAt(who, page);
+  }
+
+  async function opensWaitingTab(who: string): Promise<Person> {
+    const page = await context.newPage();
+
+    await follow(who, page);
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem("tab") === null) {
+        dispatchEvent(new Event("digests wait"));
+      }
+    });
+    await page.goto(origin);
+
+    return personAt(who, page);
   }
 
   async function keepEvidence(): Promise<string> {
@@ -256,7 +414,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
 
   try {
     await lab.start();
-    await play({ lab, opensTab });
+    await play({ lab, opensTab, opensWaitingTab });
   } catch (error) {
     const kept = await keepEvidence().catch((failure: unknown) => `nowhere: ${String(failure)}`);
     const failure = Error.isError(error) ? error : new Error(String(error));

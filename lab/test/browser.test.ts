@@ -3,8 +3,8 @@ import { join } from "node:path";
 
 import { afterEach, expect, test } from "vite-plus/test";
 
-import { cleanUp, lockFile } from "./lab.ts";
-import { evidence, withPeople } from "./people.ts";
+import { cleanUp, lockFile, loseFile, storedIn } from "./lab.ts";
+import { evidence, placesIn, withPeople } from "./people.ts";
 
 afterEach(cleanUp);
 
@@ -80,6 +80,145 @@ test("a move made while the server is down is saved after it", { timeout: limitM
     await ann.sees({ card: "280 180", status: "Not saved yet. No connection" });
     await lab.start();
     await ann.sees({ card: "280 180", status: "Saved" });
+  }),
+);
+
+test(
+  "a drop is not saved until its own edit is, also with a second drag",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await ann.drags(200, 100);
+      await ann.sees({ card: "280 180", status: "Saved" });
+      await ann.digestsWait();
+      await ann.drags(50, 0);
+      await ann.sees({ card: "330 180", status: "Not saved yet. Do not close this tab" });
+      await ann.grabs(10, 20);
+      await ann.sees({ card: "340 200", status: "Not saved yet. Do not close this tab" });
+      await ann.digestsGoOn(1);
+      await ann.sees({ card: "340 200", status: "Moving" });
+      expect(placesIn(lab), "the places in the file").toEqual(["80 80", "280 180", "330 180"]);
+      await ann.drops();
+      await ann.sees({ card: "340 200", status: "Not saved yet. Do not close this tab" });
+      await ann.digestsGoOn(Infinity);
+      await ann.sees({ card: "340 200", status: "Saved" });
+    }),
+);
+
+test("a drop that the device cannot keep goes back", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.drags(200, 100);
+    await ann.sees({ card: "280 180", status: "Saved" });
+    await ann.deviceIs("full");
+    await ann.drags(50, 0);
+    await ann.sees({ card: "280 180", status: "Not saved. This tab could not keep it" });
+    await ann.deviceIs("empty");
+    await ann.drags(10, 20);
+    await ann.sees({ card: "290 200", status: "Saved" });
+  }),
+);
+
+test("a closed tab leaves its unsent move to the next one", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    await lab.kill();
+    await ann.sees({ status: "Nothing to save. No connection" });
+    await ann.drags(200, 100);
+    await ann.sees({ card: "280 180", status: "Not saved yet. No connection" });
+    await ann.closes();
+    await lab.start();
+
+    const bob = await opensTab("bob");
+
+    await bob.sees({ card: "280 180", status: "Nothing to save" });
+    expect(placesIn(lab)).toEqual(["80 80", "280 180"]);
+    expect(new Set(storedIn(lab).map(({ clientId }) => clientId)).size, "client ids").toBe(1);
+  }),
+);
+
+test("a copied tab never uses a number again", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+
+    const [first, second] = [await ann.opensEmptyTab("bob"), await ann.opensEmptyTab("cat")];
+    const bob = await first.opensLab();
+
+    await bob.sees({ card: "80 80", status: "Nothing to save" });
+    await ann.drags(200, 100);
+    await ann.sees({ card: "280 180", status: "Saved" });
+    await bob.sees({ card: "280 180" });
+    await bob.drags(10, 0);
+    await bob.sees({ card: "290 180", status: "Saved" });
+    await ann.sees({ card: "290 180" });
+    await ann.closes();
+
+    const cat = await second.opensLab();
+
+    await cat.sees({ card: "290 180", status: "Nothing to save" });
+    await cat.drags(20, 20);
+    await cat.sees({ card: "310 200", status: "Saved" });
+
+    const names = storedIn(lab).map(({ clientId, editNumber }) => ({ clientId, editNumber }));
+    const [anns = "", bobs = ""] = new Set(names.map(({ clientId }) => clientId));
+
+    expect(names, "who saved what").toEqual([
+      { clientId: anns, editNumber: 1 },
+      { clientId: anns, editNumber: 2 },
+      { clientId: bobs, editNumber: 1 },
+      { clientId: anns, editNumber: 3 },
+    ]);
+  }),
+);
+
+test(
+  "a move without a known end stays until the person decides",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const question = "Nobody knows if a move to 280 180 was saved";
+      const ann = await opensTab("ann");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await lab.kill();
+      await ann.sees({ status: "Nothing to save. No connection" });
+      await ann.drags(200, 100);
+      await ann.sees({ card: "280 180", status: "Not saved yet. No connection" });
+      await loseFile(lab);
+      await lab.start();
+      await ann.sees({ card: "80 80", status: "Not saved", question });
+      await ann.reloads();
+      await ann.sees({ card: "80 80", status: "Nothing to save", question });
+      await ann.clicks("Move it there");
+      await ann.sees({ card: "280 180", status: "Saved", question: "" });
+      await ann.reloads();
+      await ann.sees({ card: "280 180", status: "Nothing to save", question: "" });
+    }),
+);
+
+test("a card that could not be created can be tried again", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensWaitingTab }) => {
+    const ann = await opensWaitingTab("ann");
+
+    await ann.sees({ card: "nowhere", status: "Nothing to save" });
+
+    const unlock = lockFile(lab);
+
+    await ann.digestsGoOn(Infinity);
+    await ann.sees({ card: "nowhere", status: "The card could not be created" });
+    unlock();
+    await ann.clicks("Try again");
+    await ann.sees({ card: "80 80", status: "Nothing to save" });
+    expect(placesIn(lab)).toEqual(["80 80"]);
   }),
 );
 

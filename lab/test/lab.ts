@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -109,6 +109,12 @@ export function storedIn(lab: Lab): Array<Entry> {
 
 export const namesIn = (lab: Lab): Array<string> =>
   storedIn(lab).map(({ clientId, editNumber }) => `${clientId}/${editNumber}`);
+
+/** The file is gone, as after a restore from nothing. The server must be down. */
+export const loseFile = ({ storage }: Lab): Promise<void> =>
+  rm(storage, { recursive: true, force: true }).then(async () => {
+    await mkdir(storage);
+  });
 
 /** Nothing can be stored until the answer is called. Reading goes on. */
 export function lockFile(lab: Lab): () => void {
