@@ -689,6 +689,7 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
       now.asks(2, "move", 2);
       now.sends(2);
       now.answers(2, refusedFor(RefusalReason.objectMissing));
+      now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
     },
   },
   "an edit is refused although an earlier one of its group is stored": {
@@ -767,6 +768,20 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
     },
   },
 };
+
+test("a refusal is right when nobody heard that the edit before it was refused too", () => {
+  const now = court();
+
+  now.asks(1, "create", 2);
+  now.sends(1);
+  now.asks(2, "move", 2);
+  now.sends(2);
+  now.answers(2, refusedFor(RefusalReason.objectMissing));
+  expect(whats(now)).toEqual([]);
+  now.leaves(1);
+  now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
+  expect(whats(now)).toEqual([]);
+});
 
 test.each(Object.entries(closer))("the judge finds: %s", (_, { found, play }) => {
   const now = court();
