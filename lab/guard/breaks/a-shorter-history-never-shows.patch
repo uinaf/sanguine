@@ -2,7 +2,7 @@ Break: After a restore, a tab waits for as many entries as before
 Promise: same-canvas
 Rule: E11, E12
 Test: packages/client/test/client.test.ts > a shorter history takes the place of the picture, also after a gap
-Expected: assertion 4, (nothing)
+Expected: assertion 3, (nothing)
 Got: "other": {},
 
 --- a/packages/client/src/client.ts

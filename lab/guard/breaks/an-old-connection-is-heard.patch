@@ -2,7 +2,7 @@ Break: The client takes messages from an older connection
 Promise: every-edit-ends
 Rule: E7
 Test: packages/client/test/client.test.ts > a lost connection sends the same edits again, and names the oldest open one
-Expected: assertion 9, "state": "sent",
+Expected: assertion 8, "state": "sent",
 Got: "reason": 10, "state": "refused",
 
 --- a/packages/client/src/client.ts

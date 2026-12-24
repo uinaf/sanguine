@@ -2,7 +2,7 @@ Break: After a restore, the client says that a sent edit was never sent
 Promise: every-edit-ends
 Rule: E12
 Test: packages/client/test/client.test.ts > another history makes a sent edit unknown, never refused
-Expected: assertion 5, [0]: "state": "unknown",
+Expected: assertion 3, [0]: "state": "unknown",
 Got: "reason": "not sent", "state": "refused",
 
 --- a/packages/client/src/client.ts
