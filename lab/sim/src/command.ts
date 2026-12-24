@@ -169,11 +169,6 @@ async function playStories(options: Options, values: Values): Promise<number> {
 
   const start = performance.now();
   const { counts, found, events, digest } = await play(options, plan);
-  await report(
-    values.promise,
-    found.map(({ trouble }) => trouble),
-  );
-
   const seconds = ((performance.now() - start) / 1000).toFixed(1);
   const kinds = Map.groupBy(found, ({ trouble }) => kindOf(trouble));
 
@@ -182,6 +177,11 @@ async function playStories(options: Options, values: Values): Promise<number> {
       await explain(options, first, values);
     }
   }
+
+  await report(
+    values.promise,
+    found.map(({ trouble }) => trouble),
+  );
 
   const gaps =
     found.length > 0 || values.partial || plan.servers > 1 ? [] : findGaps(counts, plan.stories);
