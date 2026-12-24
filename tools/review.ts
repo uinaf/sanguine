@@ -442,11 +442,7 @@ function describeNeed(paths: Array<string>, problem: string, url: string, head: 
   ].join("\n");
 }
 
-function describeUntimed(
-  paths: Array<string>,
-  problem: string,
-  { pull, main }: Change,
-): string {
+function describeUntimed(paths: Array<string>, problem: string, { pull, main }: Change): string {
   return [
     problem,
     `${paths.length} files changed that can cost time or memory:`,
