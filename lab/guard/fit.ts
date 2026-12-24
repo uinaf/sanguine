@@ -8,7 +8,7 @@ type Fit = { tag: "fits" } | { tag: "moved" } | { tag: "ask"; why: string };
 
 type Hunk = { at: number; before: Array<string>; removed: Array<string> };
 
-const plainHead = /^--- a\/(\S+)$/mu;
+const plainHead = /^--- a\/(\S+)\n\+\+\+ b\/\1$/mu;
 const numbers = /^@@ -(\d+)((?:,\d+)?) \+(\d+)/u;
 
 function git(root: string, args: Array<string>, input = ""): string | undefined {

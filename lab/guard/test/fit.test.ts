@@ -172,11 +172,17 @@ test("a patch that is not a plain change of one file is left to a person", async
   const lastLine = "\\ No newline at end of file\n";
   const empty = "diff --git a/empty.ts b/empty.ts\nnew file mode 100644\nindex 0000000..e69de29\n";
 
+  await rm(join(root, "code.ts"));
+
+  const deletion = git("diff", "--", "code.ts");
+
+  await save(body("one"));
+
   const others = {
     "no part": head,
     "two files": text + change.slice(change.indexOf("--- a/")),
     "a new name": text.replace("+++ b/code.ts", "+++ b/new.ts"),
-    "a deleted file": text.replace("+++ b/code.ts", "+++ /dev/null"),
+    "a deleted file": `Break: It is gone\n\n${deletion}`,
     "a space": text.replaceAll("code.ts", "my code.ts"),
     "no last line end": text + lastLine,
     "no last line end before the change": text.replace("+  return", `${lastLine}+  return`),
