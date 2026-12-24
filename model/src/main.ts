@@ -148,7 +148,7 @@ const main = async (): Promise<number> => {
 
   if (found) {
     print(printFound(found, replayOf(found.source, { ...options, core })));
-    print(troubles.map((trouble) => `\nAlso, ${trouble}`).join(""));
+    print(troubles.map((trouble) => `\nThe run is not complete: ${trouble}`).join(""));
 
     return 1;
   }
