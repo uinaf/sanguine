@@ -2,8 +2,8 @@ Break: The page writes the column of a card as its row
 Promise: same-canvas
 Rule: rules 1
 Test: lab/test/browser.test.ts > a move in one tab appears in the other
-Expected: assertion 3, "card": "280 180",
-Got: "card": "280 280",
+Expected: assertion 3, "edit": "in the file",
+Got: "edit": "never sent",
 
 diff --git a/lab/page/page.ts b/lab/page/page.ts
 index f31e5a2..76c712a 100644
