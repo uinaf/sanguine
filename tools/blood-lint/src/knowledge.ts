@@ -57,6 +57,8 @@ export const unknown = plain("?");
 
 export const scalar = (name: string): Type => plain(name);
 
+export const isScalar = (type: Type): boolean => scalars.has(type.name);
+
 export const isKnown = (type: Type): boolean => type.name !== "?";
 
 export const isComplete = (type: Type): boolean => isKnown(type) && type.args.every(isComplete);

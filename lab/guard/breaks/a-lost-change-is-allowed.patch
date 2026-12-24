@@ -1,0 +1,18 @@
+Break: Code may change a copy that nobody uses after it
+Promise: no-unsafe-blood
+Rule: #127
+Test: tools/blood-lint/test/lint.test.ts > lost-change > refuses each wrong example, and only for this reason
+Expected: assertion 3, [ "lost-change", ]
+Got: []
+
+--- a/tools/blood-lint/src/rules/lost-change.ts
++++ b/tools/blood-lint/src/rules/lost-change.ts
+@@ -123,7 +123,7 @@
+     return found.changes
+       .filter(
+         (change) =>
+-          !found.uses.some((use) => use.binding === change.binding && isAfter(use, change)),
++          !found.uses.some((use) => use.at >= 0 || isAfter(use, change)),
+       )
+       .map(({ binding: { name }, node: at }) => ({
+         at,

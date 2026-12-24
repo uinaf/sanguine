@@ -260,6 +260,24 @@ for (const [what, path, from, to, why] of changes) {
   });
 }
 
+test.concurrent(
+  "the check names a limit that changed after the freeze",
+  SLOW,
+  async ({ expect }) => {
+    await inWorkspace(async (at) => {
+      await at.freeze();
+      await at.edit(V1, "max_count: 10", "max_count: 11");
+
+      const { code, failed } = await at.check();
+
+      expect(failed.split("\n")[0] || "the check passes").toBe(
+        `${V1} is frozen with v1: line 12 has 11 and had 10`,
+      );
+      expect(code).toBe(1);
+    });
+  },
+);
+
 test.concurrent("a frozen protocol accepts comments and white space everywhere", SLOW, async () => {
   await inWorkspace(async (at) => {
     await at.freeze();

@@ -33,25 +33,25 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 
 `pnpm verify` runs all of them except the guard, which CI runs beside it. While you work, run the one that fits.
 
-| You change                                     | Proven by                                                      | Run                                   |
-| ---------------------------------------------- | -------------------------------------------------------------- | ------------------------------------- |
-| Messages: `proto/`, `tools/schema/`            | Random, damaged and oversized messages through the codec       | `pnpm exec vp test tools/schema`      |
-| The lab, setup, doctor, licenses: `tools/`     | The real commands in temporary checkouts                       | `pnpm exec vp test tools/test`        |
-| The need for a review: `tools/review.ts`       | A real Git repository and a stand-in for GitHub                | `pnpm exec vp test tools/test/review` |
-| A check, or code that a deliberate break names | [The guard](lab/guard/README.md) plants each break             | `pnpm guard`                          |
-| The core: `blood/`                             | Examples from [its page](model/SPEC.md), and a model beside it | Not built: #21, #22                   |
-| What a person sees                             | A real browser and SQLite                                      | Not built: #21                        |
-| Reconnects, kills, late answers                | Generated runs from one seed                                   | Not built: #25                        |
-| Rules about two events at once                 | A model of the states                                          | Not built: #35                        |
-| Cost and speed                                 | Work counts in CI, and two builds that take turns              | Not built: #27, #28                   |
+| You change                                     | Proven by                                                                         | Run                                             |
+| ---------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Messages: `proto/`, `tools/schema/`            | Random, damaged and oversized messages through the codec                          | `pnpm exec vp test tools/schema`                |
+| The lab, setup, doctor, licenses: `tools/`     | The real commands in temporary checkouts                                          | `pnpm exec vp test tools/test`                  |
+| The need for a review: `tools/review.ts`       | A real Git repository and a stand-in for GitHub                                   | `pnpm exec vp test tools/test/review`           |
+| A check, or code that a deliberate break names | [The guard](lab/guard/README.md) plants each break                                | `pnpm guard`                                    |
+| The core: `blood/`                             | Examples from [its page](model/SPEC.md), and [a model](model/README.md) beside it | `pnpm exec vp run @sanguine.build/model#verify` |
+| What a person sees                             | A real browser and SQLite                                                         | Not built: #21                                  |
+| Reconnects, kills, late answers                | Generated runs from one seed                                                      | Not built: #25                                  |
+| Rules about two events at once                 | A model of the states                                                             | Not built: #35                                  |
+| Cost and speed                                 | Work counts in CI, and two builds that take turns                                 | Not built: #27, #28                             |
 
 `pnpm guard --list` shows every promise, the deliberate break for it, and what is not built. Add a row or a break with the check that you add.
 
 ### What the lab covers
 
-| Exercised                                                                                                             | Replaced                                     | Not tested                                                                                        |
-| --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| The pinned Blood compiler and its WebAssembly file. Processes, ports and files of two checkouts. The TypeScript codec | Downloads in the setup tests: a local server | The core, a browser page, SQLite, a cut network, power loss, Linux on ARM, a fresh clone on a Mac |
+| Exercised                                                                                                                                       | Replaced                                     | Not tested                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------- |
+| The pinned Blood compiler and its WebAssembly file. Processes, ports and files of two checkouts. The TypeScript codec. The core, beside a model | Downloads in the setup tests: a local server | A browser page, SQLite, a cut network, power loss, Linux on ARM, a fresh clone on a Mac |
 
 ## Deliver
 

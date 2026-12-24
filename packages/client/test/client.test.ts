@@ -3,6 +3,7 @@ import { deflateRawSync } from "node:zlib";
 import { CoreTrapped } from "@sanguine.build/core";
 import {
   encodeServerMessage,
+  maxBytes,
   RefusalReason,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
@@ -550,6 +551,16 @@ test("a compressed message that is broken starts again from the first entry", as
   await client.change([set("card", "x", 64)]);
   expect(server.state).toBe("closed");
   expect(problems.join()).toContain("bad_deflate");
+  expect(shows()).toEqual({ card: { x: 64 } });
+});
+
+test("a message that is too large starts again from the first entry", async () => {
+  const { client, problems, server, shows } = await liveTab();
+
+  server.tellBytes(new Uint8Array(maxBytes.serverMessage + 1));
+  await client.change([set("card", "x", 64)]);
+  expect(server.state).toBe("closed");
+  expect(problems.join()).toContain("message_too_large");
   expect(shows()).toEqual({ card: { x: 64 } });
 });
 
