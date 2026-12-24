@@ -7,7 +7,7 @@ import { openCore } from "@sanguine.build/core";
 import { instance, parse } from "valibot";
 import { WebSocket } from "ws";
 
-import { type FakeClock, newFakeClock } from "./clock.ts";
+import { type FakeClock, newFakeClock, sleepOn } from "./clock.ts";
 
 const longestPauseMs = 2000;
 const limitMs = 60_000;
@@ -103,23 +103,7 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
     const client = await openPage(
       {
         clock: {
-          sleep: (ms, stopped) =>
-            new Promise((resolve) => {
-              const stop = clock.add(ms, () => {
-                resolve();
-              });
-
-              const end = () => {
-                stop();
-                resolve();
-              };
-
-              if (stopped.aborted) {
-                end();
-              } else {
-                stopped.addEventListener("abort", end, { once: true });
-              }
-            }),
+          sleep: (ms, stopped) => sleepOn(clock, ms, stopped),
         },
         openCore: () => openCore(module),
         device: {

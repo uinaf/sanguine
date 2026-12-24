@@ -215,7 +215,7 @@ function moveTogether(
   next: number,
   isRefused: (index: number) => boolean = () => false,
 ): Promise<void> {
-  const others = count(next)
+  const others = count(Math.ceil(next / tabs.length))
     .flatMap(() => tabs)
     .slice(0, next)
     .map((tab, index) =>

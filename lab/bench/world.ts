@@ -15,6 +15,7 @@ import { array, instance, object, parse } from "valibot";
 import { readBuilt } from "../../tools/built.ts";
 import { type CoreWork, watchCores } from "./allocations.ts";
 import { apply, type Canvas, compare, type Difference } from "./canvas.ts";
+import { runOut } from "./clock.ts";
 import { readLoad, settleMemory } from "./load.ts";
 import type { Inside, Load } from "./orders.ts";
 import { newServer } from "./server.ts";
@@ -23,7 +24,6 @@ import { newTabs, type Tab, type Traffic } from "./tabs.ts";
 
 const secondMs = 1000;
 const longestRestMs = 10 * 60 * secondMs;
-const pieceMs = 60 * secondMs;
 const Rows = array(object({ entry: instance(Uint8Array) }));
 
 export type Work = { traffic: Traffic; syncs: number; server: Inside; tabs: CoreWork };
@@ -233,28 +233,30 @@ export async function openWorld(): Promise<Watched> {
   };
 
   async function rest(): Promise<void> {
-    for (let left = longestRestMs; server.isRunning();) {
-      await tabs.settle();
-
-      const { nextMs } = await server.look();
-
-      const waits = [nextMs, areAway ? undefined : tabs.clock.next()].filter(
-        (wait) => wait !== undefined,
-      );
-
-      const ms = Math.min(left, ...(nextMs === undefined ? [pieceMs] : waits));
-
-      if (waits.length === 0 || ms <= 0) {
-        return;
-      }
-
-      if (!areAway) {
-        await tabs.pass(ms);
-      }
-
-      await server.pass(ms);
-      left -= ms;
+    if (!server.isRunning()) {
+      return;
     }
+
+    await runOut(longestRestMs, [
+      {
+        next: async () => {
+          await tabs.settle();
+
+          return areAway ? undefined : tabs.clock.next();
+        },
+        pass: async (ms) => {
+          if (!areAway) {
+            await tabs.pass(ms);
+          }
+        },
+      },
+      {
+        next: async () => (await server.look()).nextMs,
+        pass: async (ms) => {
+          await server.pass(ms);
+        },
+      },
+    ]);
   }
 
   return {

@@ -10,7 +10,7 @@ node lab/bench/main.ts accept "why it is right"    # take the new numbers
 node lab/bench/main.ts remove "STEP" "why"         # take out a step that is gone
 ```
 
-The comparison takes about 13 seconds on a Linux machine with 4 cores. A Mac needs longer, because there each disk sync waits for the disk itself. It needs a C compiler named `cc`.
+The comparison takes about 19 seconds on a Linux machine with 4 cores. A Mac needs longer, because there each disk sync waits for the disk itself. It needs a C compiler named `cc`.
 
 ## Accept a new number
 
@@ -23,7 +23,7 @@ Run `accept` in the change that causes the new number. The reason goes next to e
 
 The seed is 27. Each step is counted alone, and what comes before the first step is not counted.
 
-- **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on until no timer waits. A timer that repeats never ends, so there it stops after ten minutes, and the step holds that work too.
+- **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on, from one timer to the next, until no timer waits. A timer that repeats never ends, so there it stops after ten minutes, and the step holds that work too.
 - **People who come back** stay offline until the step in which they come back. The clock of the tabs stands still until then. The start of the server is in the same step, because the room loads when the first person joins, so a start alone costs nothing.
 - **Edits that share a batch** wait in front of the server until all of them are there. Then it gets them in one go: the first one is a batch, and the others wait for it and are the next batch. The bench counts them and knows no pause, so no timing decides this.
 - **The ids of the server** count up from 1. The order of random ids changed the allocations of a large batch.

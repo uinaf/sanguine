@@ -83,18 +83,17 @@ export function takeTimers(startMs: number): FakeClock {
     new Promise<Value | undefined>((resolve, reject) => {
       signal?.throwIfAborted();
 
+      const abort = () => {
+        stop();
+        reject(signal?.reason);
+      };
+
       const stop = clock.add(ms, () => {
+        signal?.removeEventListener("abort", abort);
         resolve(value);
       });
 
-      signal?.addEventListener(
-        "abort",
-        () => {
-          stop();
-          reject(signal.reason);
-        },
-        { once: true },
-      );
+      signal?.addEventListener("abort", abort, { once: true });
     });
 
   const fakes = { setTimeout: once, setInterval: again, clearTimeout: clear, clearInterval: clear };
