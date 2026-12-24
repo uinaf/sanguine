@@ -15,7 +15,6 @@ import {
   type Field,
   hasUnknownCoreInput,
   hasUnknownEdit,
-  hasUnknownEntry,
   hasUnknownKindEntry,
   type Proposal,
   type StoredChange,
@@ -172,7 +171,7 @@ test("an entry can have an unknown field and still no unknown kind", () => {
   const whole: Value = { kind: { case: "whole", value: 1 } };
 
   const newerField = throughLoad(storedChange(whole, newField));
-  assert.equal(hasUnknownEntry(newerField), true);
+  assert.deepEqual(newerField, throughLoad(storedChange(whole)));
   assert.equal(hasUnknownKindEntry(newerField), false);
 
   const newerValue = storedChange({ kind: { case: "unknown" }, unknown: bytes(0x4a, 0) });
@@ -235,7 +234,12 @@ for (const [name, { recode, encode }] of roots) {
       assert.ok(written.ok);
       const back = recode(written.bytes);
       assert.ok(back.ok);
-      const wanted = [expected(message, value, false), expected(message, value, true)];
+
+      const wanted = [
+        !message.dropsUnknown && expected(message, value, false),
+        expected(message, value, true),
+      ];
+
       assert.deepEqual([back.hasUnknown, back.hasUnknownKind], wanted, `round ${round}`);
       seen.add(wanted.join());
     }

@@ -7,6 +7,7 @@ import {
   type Encoded,
   type Ranges,
   type Reader,
+  total,
   type Writer,
 } from "../ts/wire.ts";
 
@@ -33,6 +34,14 @@ export const maxBytes = {
   coreOutput: 301989888,
   clientMessage: 1052672,
   serverMessage: 16777216,
+} as const;
+
+/** Most items in all lists of one message, together. The codec checks them. */
+export const maxItems = {
+  edit: 4075,
+  editContent: 4075,
+  entry: 4075,
+  coreInput: 100000,
 } as const;
 
 /** model/SPEC.md says when each one is given. A newer server can send more of them. */
@@ -196,7 +205,7 @@ export interface Change {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it. */
+/** Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
 export interface Edit {
   readonly clientId: string;
   /** Each client counts from 1. */
@@ -239,7 +248,7 @@ export interface StoredChange {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format: the core ignores it and never copies it into a new entry. An unknown kind is BAD_ENTRY, and has_unknown_kind finds it. */
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
 export interface Entry {
   /** Version of the meaning of an entry. This file is 1. */
   readonly format: number;
@@ -313,7 +322,7 @@ export interface Dropped {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** All open edits of one tab, to show and not to settle. Its size limit is the limit on unsaved work in one tab: a client refuses a new local edit that would not fit here any more, and says so. */
+/** All open edits of one tab, to show and not to settle. Its size limit and the item limit of CoreInput are the limits on unsaved work in one tab: a client refuses a new local edit that would not fit here any more, and says so. */
 export interface ShowOpenEdits {
   readonly proposals: readonly Proposal[];
   readonly unknown?: Uint8Array | undefined;
@@ -335,7 +344,7 @@ export type CoreInputKind =
   | { readonly case: "read"; readonly value: Read }
   | { readonly case: "unknown" };
 
-/** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries. */
+/** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries.  Its items are the proposals and everything that counts for the edits in them, or the entries to load. Any edit fits alone. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 1 KiB for each item, so any input takes less than 196 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 130 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. */
 export interface CoreInput {
   readonly kind: CoreInputKind;
   readonly unknown?: Uint8Array | undefined;
@@ -728,7 +737,7 @@ const readCanvasObject = (reader: Reader, end: number): CanvasObject => {
         type = reader.text(end, 1, 64);
         break;
       case 26:
-        reader.room(fields.length, 4096, start);
+        reader.room(fields.length, 1015, start);
         fields.push(readStoredField(reader, reader.message(end, 9007199254740991)));
         break;
       default:
@@ -744,7 +753,7 @@ const readCanvasObject = (reader: Reader, end: number): CanvasObject => {
 
 const writeCanvasObject = (writer: Writer, value: CanvasObject): void => {
   writer.unknown(value.unknown, 14, "CanvasObject.unknown");
-  writer.count(value.fields.length, 4096, "CanvasObject.fields");
+  writer.count(value.fields.length, 1015, "CanvasObject.fields");
 
   for (let index = value.fields.length - 1; index >= 0; index -= 1) {
     const item = value.fields[index];
@@ -784,7 +793,7 @@ const readCreate = (reader: Reader, end: number): Create => {
         type = reader.text(end, 1, 64);
         break;
       case 26:
-        reader.room(fields.length, 4096, start);
+        reader.room(fields.length, 1015, start);
         fields.push(readField(reader, reader.message(end, 9007199254740991)));
         break;
       default:
@@ -800,7 +809,7 @@ const readCreate = (reader: Reader, end: number): Create => {
 
 const writeCreate = (writer: Writer, value: Create): void => {
   writer.unknown(value.unknown, 14, "Create.unknown");
-  writer.count(value.fields.length, 4096, "Create.fields");
+  writer.count(value.fields.length, 1015, "Create.fields");
 
   for (let index = value.fields.length - 1; index >= 0; index -= 1) {
     const item = value.fields[index];
@@ -952,6 +961,7 @@ const writeChange = (writer: Writer, value: Change): void => {
 };
 
 const readEdit = (reader: Reader, end: number): Edit => {
+  const kept = reader.hold(4075);
   let clientId: string = "";
   let number: number = 0;
   let digest: Uint8Array = NO_BYTES;
@@ -977,7 +987,7 @@ const readEdit = (reader: Reader, end: number): Edit => {
         digest = reader.bytes(end, 32, 32);
         break;
       case 34:
-        reader.room(changes.length, 10000, start);
+        reader.room(changes.length, 4060, start);
         changes.push(readChange(reader, reader.message(end, 9007199254740991)));
         break;
       default:
@@ -988,12 +998,15 @@ const readEdit = (reader: Reader, end: number): Edit => {
 
   if ((seen & 14) !== 14) return reader.stop("missing", end);
 
+  reader.release(kept);
+
   return { clientId, number, digest, changes, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 const writeEdit = (writer: Writer, value: Edit): void => {
+  const kept = writer.hold(4075, "Edit");
   writer.unknown(value.unknown, 30, "Edit.unknown");
-  writer.count(value.changes.length, 10000, "Edit.changes");
+  writer.count(value.changes.length, 4060, "Edit.changes");
 
   for (let index = value.changes.length - 1; index >= 0; index -= 1) {
     const item = value.changes[index];
@@ -1013,9 +1026,11 @@ const writeEdit = (writer: Writer, value: Edit): void => {
   {
     writer.text(10, value.clientId, 1, 64, "Edit.clientId");
   }
+  writer.release(kept);
 };
 
 const readEditContent = (reader: Reader, end: number): EditContent => {
+  const kept = reader.hold(4075);
   const changes: Change[] = [];
   let ranges: Ranges | undefined;
 
@@ -1025,7 +1040,7 @@ const readEditContent = (reader: Reader, end: number): EditContent => {
 
     switch (key) {
       case 10:
-        reader.room(changes.length, 10000, start);
+        reader.room(changes.length, 4060, start);
         changes.push(readChange(reader, reader.message(end, 9007199254740991)));
         break;
       default:
@@ -1034,12 +1049,15 @@ const readEditContent = (reader: Reader, end: number): EditContent => {
     }
   }
 
+  reader.release(kept);
+
   return { changes, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 const writeEditContent = (writer: Writer, value: EditContent): void => {
+  const kept = writer.hold(4075, "EditContent");
   writer.unknown(value.unknown, 2, "EditContent.unknown");
-  writer.count(value.changes.length, 10000, "EditContent.changes");
+  writer.count(value.changes.length, 4060, "EditContent.changes");
 
   for (let index = value.changes.length - 1; index >= 0; index -= 1) {
     const item = value.changes[index];
@@ -1050,6 +1068,7 @@ const writeEditContent = (writer: Writer, value: EditContent): void => {
       writer.message(10, before);
     }
   }
+  writer.release(kept);
 };
 
 const readFieldSet = (reader: Reader, end: number): FieldSet => {
@@ -1208,6 +1227,7 @@ const writeStoredChange = (writer: Writer, value: StoredChange): void => {
 };
 
 const readEntry = (reader: Reader, end: number): Entry => {
+  const kept = reader.hold(4075);
   let format: number = 0;
   let author: Author | undefined = undefined;
   let clientId: string = "";
@@ -1243,7 +1263,7 @@ const readEntry = (reader: Reader, end: number): Entry => {
         digest = reader.bytes(end, 32, 32);
         break;
       case 50:
-        reader.room(changes.length, 10000, start);
+        reader.room(changes.length, 4060, start);
         changes.push(readStoredChange(reader, reader.message(end, 9007199254740991)));
         break;
       default:
@@ -1255,12 +1275,15 @@ const readEntry = (reader: Reader, end: number): Entry => {
   if ((seen & 58) !== 58) return reader.stop("missing", end);
   if (author === undefined) return reader.stop("missing", end);
 
+  reader.release(kept);
+
   return { format, author, clientId, editNumber, digest, changes, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 const writeEntry = (writer: Writer, value: Entry): void => {
+  const kept = writer.hold(4075, "Entry");
   writer.unknown(value.unknown, 126, "Entry.unknown");
-  writer.count(value.changes.length, 10000, "Entry.changes");
+  writer.count(value.changes.length, 4060, "Entry.changes");
 
   for (let index = value.changes.length - 1; index >= 0; index -= 1) {
     const item = value.changes[index];
@@ -1288,6 +1311,7 @@ const writeEntry = (writer: Writer, value: Entry): void => {
   {
     writer.unsigned(8, value.format, 1, 4294967295, "Entry.format");
   }
+  writer.release(kept);
 };
 
 const readEntries = (reader: Reader, end: number): Entries => {
@@ -1740,6 +1764,7 @@ const writeRead = (writer: Writer, value: Read): void => {
 };
 
 const readCoreInput = (reader: Reader, end: number): CoreInput => {
+  const kept = reader.hold(100000);
   let kind: CoreInputKind = UNKNOWN_CASE;
   let seen = 0;
   let ranges: Ranges | undefined;
@@ -1779,10 +1804,13 @@ const readCoreInput = (reader: Reader, end: number): CoreInput => {
     }
   }
 
+  reader.release(kept);
+
   return { kind, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 const writeCoreInput = (writer: Writer, value: CoreInput): void => {
+  const kept = writer.hold(100000, "CoreInput");
   writer.unknown(value.unknown, 126, "CoreInput.unknown");
   switch (value.kind.case) {
     case "load": {
@@ -1826,6 +1854,7 @@ const writeCoreInput = (writer: Writer, value: CoreInput): void => {
     case "unknown":
       break;
   }
+  writer.release(kept);
 };
 
 const readDone = (reader: Reader, end: number): Done => {
@@ -2356,7 +2385,7 @@ const readDragPreview = (reader: Reader, end: number): DragPreview => {
         objectId = reader.text(end, 1, 64);
         break;
       case 18:
-        reader.room(fields.length, 4096, start);
+        reader.room(fields.length, 1015, start);
         fields.push(readField(reader, reader.message(end, 9007199254740991)));
         break;
       default:
@@ -2372,7 +2401,7 @@ const readDragPreview = (reader: Reader, end: number): DragPreview => {
 
 const writeDragPreview = (writer: Writer, value: DragPreview): void => {
   writer.unknown(value.unknown, 6, "DragPreview.unknown");
-  writer.count(value.fields.length, 4096, "DragPreview.fields");
+  writer.count(value.fields.length, 1015, "DragPreview.fields");
 
   for (let index = value.fields.length - 1; index >= 0; index -= 1) {
     const item = value.fields[index];
@@ -2842,12 +2871,6 @@ const hasUnknownKindStoredChange = (value: StoredChange): boolean =>
   (value.kind.case === "fieldSet" && hasUnknownKindFieldSet(value.kind.value)) ||
   (value.kind.case === "deleted" && hasUnknownKindDeleted(value.kind.value));
 
-/** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
-export const hasUnknownEntry = (value: Entry): boolean =>
-  (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownAuthor(value.author) ||
-  value.changes.some(hasUnknownStoredChange);
-
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindEntry = (value: Entry): boolean =>
   value.changes.some(hasUnknownKindStoredChange);
@@ -3053,6 +3076,52 @@ export const hasUnknownKindServerMessage = (value: ServerMessage): boolean =>
   (value.kind.case === "reconnect" && hasUnknownKindReconnect(value.kind.value)) ||
   (value.kind.case === "drag" && hasUnknownKindPeerDrag(value.kind.value));
 
+const itemsInCreate = (value: Create): number =>
+  value.fields.length;
+
+const itemsInChange = (value: Change): number =>
+  (value.kind.case === "create" ? itemsInCreate(value.kind.value) : 0);
+
+/** How many items this has against the limit in `maxItems`. */
+export const itemsInEdit = (value: Edit): number =>
+  total(value.changes, itemsInChange);
+
+/** How many items this has against the limit in `maxItems`. */
+export const itemsInEditContent = (value: EditContent): number =>
+  total(value.changes, itemsInChange);
+
+const itemsInCanvasObject = (value: CanvasObject): number =>
+  value.fields.length;
+
+const itemsInDeleted = (value: Deleted): number =>
+  itemsInCanvasObject(value.object);
+
+const itemsInStoredChange = (value: StoredChange): number =>
+  (value.kind.case === "created" ? itemsInCreate(value.kind.value) : 0) +
+  (value.kind.case === "deleted" ? itemsInDeleted(value.kind.value) : 0);
+
+/** How many items this has against the limit in `maxItems`. */
+export const itemsInEntry = (value: Entry): number =>
+  total(value.changes, itemsInStoredChange);
+
+const itemsInEntries = (value: Entries): number =>
+  value.entries.length;
+
+const itemsInProposal = (value: Proposal): number =>
+  itemsInEdit(value.edit);
+
+const itemsInDecide = (value: Decide): number =>
+  total(value.proposals, itemsInProposal);
+
+const itemsInShowOpenEdits = (value: ShowOpenEdits): number =>
+  total(value.proposals, itemsInProposal);
+
+/** How many items this has against the limit in `maxItems`. */
+export const itemsInCoreInput = (value: CoreInput): number =>
+  (value.kind.case === "load" ? itemsInEntries(value.kind.value) : 0) +
+  (value.kind.case === "decide" ? itemsInDecide(value.kind.value) : 0) +
+  (value.kind.case === "preview" ? itemsInShowOpenEdits(value.kind.value) : 0);
+
 export const encodeEdit = (value: Edit): Encoded =>
   encode(value, 1048576, "Edit", writeEdit);
 
@@ -3069,7 +3138,7 @@ export const encodeEntry = (value: Entry): Encoded =>
   encode(value, 8388608, "Entry", writeEntry);
 
 export const decodeEntry = (data: Uint8Array): Decoded<Entry> =>
-  decode(data, 8388608, readEntry);
+  decode(data, 8388608, readEntry, false);
 
 export const encodeCoreInput = (value: CoreInput): Encoded =>
   encode(value, 33555456, "CoreInput", writeCoreInput);

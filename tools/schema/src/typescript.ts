@@ -13,6 +13,7 @@ import {
   type Enum,
   type Field,
   type FieldType,
+  holdsItems,
   MAX_ENUM,
   MAX_NUMBER,
   type Message,
@@ -201,6 +202,7 @@ const readerOf = (schema: Schema, message: Message): string => {
 
   return [
     `const read${message.name} = (reader: Reader, end: number): ${message.name} => {`,
+    ...(message.maxItems === undefined ? [] : [`  const kept = reader.hold(${message.maxItems});`]),
     ...slots.map((slot) => declare(message, slot)),
     ...(single ? ["  let seen = 0;"] : []),
     "  let ranges: Ranges | undefined;",
@@ -219,6 +221,7 @@ const readerOf = (schema: Schema, message: Message): string => {
     "",
     ...checks,
     ...(checks.length > 0 ? [""] : []),
+    ...(message.maxItems === undefined ? [] : ["  reader.release(kept);\n"]),
     `  return { ${[...names, "unknown: ranges === undefined ? undefined : reader.joined(ranges)"].join(", ")} };`,
     "};\n",
   ].join("\n");
@@ -334,6 +337,9 @@ const writeSlot = (schema: Schema, message: Message, slot: Slot): string => {
 const writerOf = (schema: Schema, message: Message): string =>
   [
     `const write${message.name} = (writer: Writer, value: ${message.name}): void => {`,
+    ...(message.maxItems === undefined
+      ? []
+      : [`  const kept = writer.hold(${message.maxItems}, "${message.name}");`]),
     ...message.fields.flatMap(({ name, countsFrom }) =>
       countsFrom === undefined
         ? []
@@ -345,6 +351,7 @@ const writerOf = (schema: Schema, message: Message): string =>
     ...slotsOf(message)
       .toReversed()
       .map((slot) => writeSlot(schema, message, slot)),
+    ...(message.maxItems === undefined ? [] : ["  writer.release(kept);"]),
     "};\n",
   ].join("\n");
 
@@ -411,14 +418,88 @@ const unknownOf = (schema: Schema, message: Message, onlyKinds: boolean): string
   ].join("\n");
 };
 
-const rootOf = ({ name, root }: Message): string =>
+const childrenOf = (schema: Schema, message: Message): ReadonlyArray<Message> =>
+  schema.messages.filter(({ name }) =>
+    message.fields.some(({ type }) => type.kind === "message" && type.name === name),
+  );
+
+const countedIn = (schema: Schema): ReadonlyArray<Message> => {
+  const found = new Set<Message>();
+
+  const add = (message: Message): void => {
+    if (found.has(message) || !holdsItems(schema.messages, message)) {
+      return;
+    }
+
+    for (const child of childrenOf(schema, message)) {
+      add(child);
+    }
+
+    found.add(message);
+  };
+
+  for (const message of schema.messages.filter(({ maxItems }) => maxItems !== undefined)) {
+    add(message);
+  }
+
+  return [...found];
+};
+
+const itemsOf = (schema: Schema, message: Message): string => {
+  const inner = childrenOf(schema, message).filter((child) => holdsItems(schema.messages, child));
+
+  const countOf = ({ type }: Field): string | undefined =>
+    type.kind === "message" && inner.some(({ name }) => name === type.name)
+      ? `itemsIn${type.name}`
+      : undefined;
+
+  const terms = slotsOf(message).flatMap((slot) => {
+    if (slot.kind === "oneof") {
+      const name = `value.${camel(slot.oneof.name)}`;
+
+      return slot.members.flatMap((member) => {
+        const count = countOf(member);
+
+        return count === undefined
+          ? []
+          : [`(${name}.case === "${camel(member.name)}" ? ${count}(${name}.value) : 0)`];
+      });
+    }
+
+    const { field } = slot;
+    const name = `value.${camel(field.name)}`;
+    const count = countOf(field);
+
+    if (field.maxCount !== undefined) {
+      return [count === undefined ? `${name}.length` : `total(${name}, ${count})`];
+    }
+
+    if (count === undefined) {
+      return [];
+    }
+
+    return [
+      isOptional(field) ? `(${name} === undefined ? 0 : ${count}(${name}))` : `${count}(${name})`,
+    ];
+  });
+
+  return [
+    ...(message.maxItems === undefined
+      ? []
+      : ["/** How many items this has against the limit in `maxItems`. */"]),
+    `${message.maxItems === undefined ? "" : "export "}const itemsIn${message.name} = (value: ${message.name}): number =>`,
+    `  ${terms.join(" +\n  ")};\n`,
+  ].join("\n");
+};
+
+const rootOf = ({ name, root, dropsUnknown }: Message): string =>
   root === undefined
     ? ""
     : [
         `export const encode${name} = (value: ${name}): Encoded =>`,
         `  encode(value, ${root.maxBytes}, "${name}", write${name});\n`,
         `export const decode${name} = (data: Uint8Array): Decoded<${name}> =>`,
-        `  decode(data, ${root.maxBytes}, read${name});\n`,
+        `  decode(data, ${root.maxBytes}, read${name}${dropsUnknown ? ", false" : ""});\n`,
       ].join("\n");
 
 const limitsOf = (schema: Schema): string => {
@@ -436,6 +517,8 @@ const limitsOf = (schema: Schema): string => {
     `export const maxSize = {\n${table(({ maxSize }) => maxSize)}\n} as const;\n`,
     "/** Largest encoded sizes. The codec checks them. */",
     `export const maxBytes = {\n${table(({ maxBytes }) => maxBytes)}\n} as const;\n`,
+    "/** Most items in all lists of one message, together. The codec checks them. */",
+    `export const maxItems = {\n${table(({ maxItems }) => maxItems)}\n} as const;\n`,
   ].join("\n");
 };
 
@@ -450,6 +533,7 @@ export const typescript = (schema: Schema, source: string): string =>
     "  type Encoded,",
     "  type Ranges,",
     "  type Reader,",
+    "  total,",
     "  type Writer,",
     '} from "../ts/wire.ts";',
     "",
@@ -463,8 +547,9 @@ export const typescript = (schema: Schema, source: string): string =>
     ...schema.messages.map(interfaceOf),
     ...schema.messages.flatMap((message) => [readerOf(schema, message), writerOf(schema, message)]),
     ...schema.messages.flatMap((message) => [
-      unknownOf(schema, message, false),
+      ...(message.dropsUnknown ? [] : [unknownOf(schema, message, false)]),
       ...(hidesUnknownKind(schema, message) ? [unknownOf(schema, message, true)] : []),
     ]),
+    ...countedIn(schema).map((message) => itemsOf(schema, message)),
     ...schema.messages.map(rootOf).filter((text) => text !== ""),
   ].join("\n");

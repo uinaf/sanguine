@@ -16,6 +16,12 @@ message MessageLimits {
   uint32 max_size = 4;
   // has_unknown of a message around this one leaves it out, because the core answers for it alone.
   bool unknown_apart = 5;
+  // Most items in all lists of this message and of the messages inside it, together. A list of
+  // encoded messages counts its own items and not what is inside them.
+  uint32 max_items = 6;
+  // Only for a root. Its reader steps over unknown fields in it and in the messages inside it, and
+  // does not keep them. An unknown kind is still found.
+  bool drops_unknown = 7;
 }
 
 message FieldLimits {
@@ -31,6 +37,11 @@ message FieldLimits {
   bool required = 6;
   // The items have numbers that follow the number in this field, and the last one must be exact too.
   string counts_from = 7;
+  // These bytes are an encoded message of this name. It is not a limit, and no codec looks inside.
+  // The strict reader of tools/schema does.
+  string encodes = 8;
+  // The encoded message is packed with raw DEFLATE.
+  bool deflated = 9;
 }
 
 extend google.protobuf.MessageOptions {

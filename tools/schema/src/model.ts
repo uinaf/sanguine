@@ -41,6 +41,8 @@ export interface Field {
   readonly type: FieldType;
   readonly maxCount: number | undefined;
   readonly countsFrom: string | undefined;
+  readonly encodes: string | undefined;
+  readonly deflated: boolean;
   readonly oneof: string | undefined;
   readonly comment: string | undefined;
 }
@@ -57,7 +59,9 @@ export interface Message {
   readonly oneofs: ReadonlyArray<Oneof>;
   readonly maxBytes: number | undefined;
   readonly maxSize: number | undefined;
+  readonly maxItems: number | undefined;
   readonly unknownApart: boolean;
+  readonly dropsUnknown: boolean;
   readonly root: { readonly maxBytes: number; readonly maxDepth: number } | undefined;
 }
 
@@ -97,6 +101,7 @@ const RESERVED_NAMES = new Set([
   "start",
   "end",
   "key",
+  "kept",
 ]);
 
 const limitSchema = union([boolean(), string(), pipe(number(), safeInteger(), minValue(0))]);
@@ -171,7 +176,12 @@ const scalarLimits = (type: string, repeated: boolean): ReadonlyArray<string> =>
   const count = repeated ? ["max_count", "counts_from"] : [];
 
   if (type === "string" || type === "bytes") {
-    return ["min_bytes", "max_bytes", ...count];
+    return [
+      "min_bytes",
+      "max_bytes",
+      ...count,
+      ...(type === "bytes" ? ["encodes", "deflated"] : []),
+    ];
   }
 
   if (type === "uint32" || type === "uint64") {
@@ -285,10 +295,20 @@ const readField = (
   const type = readType(where, field, limits, names);
   const maxCount = numberLimit(where, limits, "max_count");
   const countsFrom = limits.get("counts_from");
+  const encodes = limits.get("encodes");
+  const deflated = flagLimit(where, limits, "deflated");
   const oneof = field.partOf?.name;
 
   if (countsFrom !== undefined && !is(string(), countsFrom)) {
     return refuse(where, "counts_from must be the name of a field");
+  }
+
+  if (encodes !== undefined && !(is(string(), encodes) && names.messages.has(encodes))) {
+    return refuse(where, "encodes must be the name of a message");
+  }
+
+  if (deflated && encodes === undefined) {
+    return refuse(where, "deflated needs encodes");
   }
 
   if (field.repeated) {
@@ -311,6 +331,8 @@ const readField = (
     type,
     maxCount,
     countsFrom,
+    encodes,
+    deflated,
     oneof,
     comment: comment(field.comment),
   };
@@ -329,7 +351,9 @@ const readMessage = (
     "root",
     "max_depth",
     "max_size",
+    "max_items",
     "unknown_apart",
+    "drops_unknown",
   ]);
 
   const maxBytes = numberLimit(type.name, limits, "max_bytes");
@@ -342,6 +366,12 @@ const readMessage = (
 
   if (!isRoot && maxDepth !== undefined) {
     return refuse(type.name, "only a root has max_depth");
+  }
+
+  const dropsUnknown = flagLimit(type.name, limits, "drops_unknown");
+
+  if (!isRoot && dropsUnknown) {
+    return refuse(type.name, "only a root has drops_unknown");
   }
 
   const fields = type.fieldsArray
@@ -367,7 +397,9 @@ const readMessage = (
     oneofs: type.oneofsArray.map(({ name, comment: text }) => ({ name, comment: comment(text) })),
     maxBytes,
     maxSize: numberLimit(type.name, limits, "max_size"),
+    maxItems: numberLimit(type.name, limits, "max_items"),
     unknownApart: flagLimit(type.name, limits, "unknown_apart"),
+    dropsUnknown,
     root:
       isRoot && maxBytes !== undefined && maxDepth !== undefined
         ? { maxBytes, maxDepth }
@@ -451,6 +483,19 @@ const checkDepth = (messages: ReadonlyArray<Message>): void => {
   }
 };
 
+/** Whether a list is in this message or in one inside it. */
+export const holdsItems = (messages: ReadonlyArray<Message>, message: Message): boolean =>
+  message.fields.some(({ type, maxCount }) => {
+    if (maxCount !== undefined) {
+      return true;
+    }
+
+    const child =
+      type.kind === "message" ? messages.find(({ name }) => name === type.name) : undefined;
+
+    return child !== undefined && holdsItems(messages, child);
+  });
+
 export const readSchema = (source: string): Schema => {
   const parsed = protobuf.parse(source, new protobuf.Root(), {
     keepCase: true,
@@ -489,6 +534,21 @@ export const readSchema = (source: string): Schema => {
 
   const messages = types.map((type) => readMessage(type, names));
   checkDepth(messages);
+
+  for (const message of messages) {
+    for (const { name, encodes } of message.fields) {
+      if (
+        encodes !== undefined &&
+        messages.find((found) => found.name === encodes)?.root === undefined
+      ) {
+        refuse(`${message.name}.${name}`, `encodes ${encodes}, which is not a root`);
+      }
+    }
+
+    if (message.maxItems !== undefined && !holdsItems(messages, message)) {
+      refuse(message.name, "has max_items but no list");
+    }
+  }
 
   return { package: packageName, messages, enums: enums.map(readEnum) };
 };

@@ -1,8 +1,8 @@
 syntax = "proto3";
 
 // Protocol 1. It is not frozen before the first release. Until then runs, holds, undo, passes,
-// shared text and signed positions are added to it. An undo entry gets its own size limit, because
-// it can hold 10,000 changes.
+// shared text and signed positions are added to it. Undo gets its own kind of entry with its own
+// limits, because it can hold 10,000 changes. The limits of Edit and Entry promise nothing about it.
 package sanguine.v1;
 
 import "limits.proto";
@@ -46,7 +46,7 @@ message CanvasObject {
   option (sanguine.limits.message) = {max_size: 262144};
   string id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   string type = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
-  repeated StoredField fields = 3 [(sanguine.limits.field) = {max_count: 4096}];
+  repeated StoredField fields = 3 [(sanguine.limits.field) = {max_count: 1015}];
 }
 
 // ---- Edits ----
@@ -54,7 +54,7 @@ message CanvasObject {
 message Create {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   string type = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
-  repeated Field fields = 3 [(sanguine.limits.field) = {max_count: 4096}];
+  repeated Field fields = 3 [(sanguine.limits.field) = {max_count: 1015}];
 }
 
 message SetField {
@@ -76,8 +76,13 @@ message Change {
 
 // Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds
 // anything in it.
+//
+// Its items are its changes and the fields of the objects that it creates. By the size formula in
+// model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above
+// max_size, so it could never be saved. The client's own codec refuses to write it. The client then
+// tells the person that the change is too large and never adds it to the open edits.
 message Edit {
-  option (sanguine.limits.message) = {root: true, max_bytes: 1048576, max_depth: 8, unknown_apart: true};
+  option (sanguine.limits.message) = {root: true, max_bytes: 1048576, max_depth: 8, max_items: 4075, unknown_apart: true};
   string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   // Each client counts from 1.
   uint64 number = 2 [(sanguine.limits.field) = {min: 1}];
@@ -85,13 +90,13 @@ message Edit {
   // once, stores it with the edit and sends the same 32 bytes on every resend. The server never
   // computes it again. It only compares.
   bytes digest = 3 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
-  repeated Change changes = 4 [(sanguine.limits.field) = {max_count: 10000}];
+  repeated Change changes = 4 [(sanguine.limits.field) = {max_count: 4060}];
 }
 
 // What the client hashes for the digest of an edit. It is never sent.
 message EditContent {
-  option (sanguine.limits.message) = {root: true, max_bytes: 1048576, max_depth: 8};
-  repeated Change changes = 1 [(sanguine.limits.field) = {max_count: 10000}];
+  option (sanguine.limits.message) = {root: true, max_bytes: 1048576, max_depth: 8, max_items: 4075};
+  repeated Change changes = 1 [(sanguine.limits.field) = {max_count: 4060}];
 }
 
 // ---- Log ----
@@ -118,17 +123,20 @@ message StoredChange {
 }
 
 // One line of the log. Entries carries its position. An unknown field in it has no meaning for this
-// format: the core ignores it and never copies it into a new entry. An unknown kind is BAD_ENTRY,
-// and has_unknown_kind finds it.
+// format, so the reader does not keep it. An unknown kind is BAD_ENTRY, and has_unknown_kind finds
+// it.
+//
+// Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry
+// takes less than 32 MiB.
 message Entry {
-  option (sanguine.limits.message) = {root: true, max_bytes: 8388608, max_depth: 8, max_size: 1048576};
+  option (sanguine.limits.message) = {root: true, max_bytes: 8388608, max_depth: 8, max_size: 1048576, max_items: 4075, drops_unknown: true};
   // Version of the meaning of an entry. This file is 1.
   uint32 format = 1 [(sanguine.limits.field) = {min: 1}];
   Author author = 2 [(sanguine.limits.field) = {required: true}];
   string client_id = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   uint64 edit_number = 4 [(sanguine.limits.field) = {min: 1}];
   bytes digest = 5 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
-  repeated StoredChange changes = 6 [(sanguine.limits.field) = {max_count: 10000}];
+  repeated StoredChange changes = 6 [(sanguine.limits.field) = {max_count: 4060}];
 }
 
 // Entries in order. The first one has position after + 1, and there are no gaps. Positions are not
@@ -136,7 +144,7 @@ message Entry {
 message Entries {
   uint64 after = 1;
   // Each item is an encoded Entry, so that a host can store and send it without reading it.
-  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 10000, counts_from: "after"}];
+  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 10000, counts_from: "after", encodes: "Entry"}];
 }
 
 // ---- Answers ----
@@ -213,8 +221,9 @@ message Dropped {
   DropReason reason = 2 [(sanguine.limits.field) = {min: 1}];
 }
 
-// All open edits of one tab, to show and not to settle. Its size limit is the limit on unsaved work
-// in one tab: a client refuses a new local edit that would not fit here any more, and says so.
+// All open edits of one tab, to show and not to settle. Its size limit and the item limit of
+// CoreInput are the limits on unsaved work in one tab: a client refuses a new local edit that would
+// not fit here any more, and says so.
 message ShowOpenEdits {
   option (sanguine.limits.message) = {max_bytes: 33554432};
   repeated Proposal proposals = 1 [(sanguine.limits.field) = {max_count: 100000}];
@@ -242,8 +251,18 @@ message Read {
 
 // The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
 // is refused alone, and the encoded entries.
+//
+// Its items are the proposals and everything that counts for the edits in them, or the entries to
+// load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
+// this.
+//
+// Reading an input takes at most three times its bytes and 1 KiB for each item, so any input
+// takes less than 196 MiB. That does not count what the core reads from the entries of a load.
+//
+// A whole load takes less than 130 MiB, but only if the core frees each entry before it reads the
+// next one. All entries at once can need more than 4 GiB.
 message CoreInput {
-  option (sanguine.limits.message) = {root: true, max_bytes: 33555456, max_depth: 10};
+  option (sanguine.limits.message) = {root: true, max_bytes: 33555456, max_depth: 10, max_items: 100000};
   oneof kind {
     Entries load = 1;
     Decide decide = 2;
@@ -277,7 +296,7 @@ message Done {}
 message Batch {
   uint64 expected_head = 1;
   // Each item is an encoded Entry.
-  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 256, counts_from: "expected_head"}];
+  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 256, counts_from: "expected_head", encodes: "Entry"}];
 }
 
 // Always has at least one answer.
@@ -351,7 +370,7 @@ message Hello {
 message DragPreview {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   // Empty when the drag is over.
-  repeated Field fields = 2 [(sanguine.limits.field) = {max_count: 4096}];
+  repeated Field fields = 2 [(sanguine.limits.field) = {max_count: 1015}];
 }
 
 message ClientMessage {
@@ -393,7 +412,7 @@ message Compressed {
   // Exact size after decompression.
   uint32 size = 1 [(sanguine.limits.field) = {min: 1, max: 16777216}];
   // Raw DEFLATE of an encoded ServerMessage that is not compressed itself.
-  bytes deflate = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 16777216}];
+  bytes deflate = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 16777216, encodes: "ServerMessage", deflated: true}];
 }
 
 message ServerMessage {
