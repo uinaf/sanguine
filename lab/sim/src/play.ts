@@ -16,6 +16,8 @@ export type Played = {
   readonly counts: ReadonlyMap<string, number>;
   readonly found: ReadonlyArray<Found>;
   readonly events: number;
+  /** What only a lenient run goes on after. */
+  readonly noted: number;
   /** Of all traces together. */
   readonly digest: string;
 };
@@ -46,11 +48,13 @@ export async function play(options: Options, plan: Plan): Promise<Played> {
   const found: Array<Found> = [];
   const digest = createHash("sha256");
   let events = 0;
+  let noted = 0;
 
   for (const { name, story } of storiesOf(plan)) {
     const result = await runStory(story, { ...options, counts });
 
     events += result.events;
+    noted += result.noted;
     digest.update(result.digest);
 
     if (result.troubles.length > 0) {
@@ -62,5 +66,5 @@ export async function play(options: Options, plan: Plan): Promise<Played> {
     }
   }
 
-  return { counts, found, events, digest: digest.digest("hex") };
+  return { counts, found, events, noted, digest: digest.digest("hex") };
 }

@@ -68,10 +68,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no check",
     "the server decides a refused edit again, as it may do after a crash (E4)",
   ],
-  "a-number-that-trapped-takes-another-edit": [
+  "every-client-waits-the-same-time": [
     "not seen",
     "no check",
-    "the first edit is refused and the other one is stored, so both answers are true",
+    "each page alone is right (E8). packages/client/test/client.test.ts compares two of them",
   ],
   "a-closed-tab-tries-for-ever": [
     "not seen",
@@ -89,10 +89,6 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["a-late-unpacked-message-counts"],
     ["not seen", "no input", "no server compresses a message yet, so none takes time to open"],
-  ),
-  ...all(
-    ["a-stuck-tab-says-nothing"],
-    ["not seen", "no input", "no page fails five times in a row to get a core"],
   ),
   ...all(
     ["a-lost-claim-is-refused"],

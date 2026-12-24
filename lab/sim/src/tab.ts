@@ -6,9 +6,9 @@ import type { Change } from "@sanguine.build/proto/v1";
 import type { Browser, Opened, Records } from "./browser.ts";
 import type { Judge } from "./judge.ts";
 import type { Address, Network } from "./network.ts";
-import { Planted, poison } from "./server.ts";
+import { Planted } from "./server.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
-import { type effects, nameOf, type Step } from "./story.ts";
+import { type effects, nameOf, poison, type Step } from "./story.ts";
 
 type Act = Extract<Step, { do: "edit" }>["act"];
 
@@ -42,6 +42,7 @@ export type Tab = {
   readonly page: () => Page | undefined;
   readonly isBusy: () => boolean;
   readonly isWithoutCore: () => boolean;
+  readonly failedCores: () => number;
 };
 
 export type Room = {
@@ -196,6 +197,7 @@ export function newTab(number: number, room: Room): Tab {
   let newest = 0;
   let isWithoutCore = false;
   let isStartedOver = false;
+  let failedCores = 0;
 
   function watchCore(core: Core, isOwn: boolean): Core {
     const me = isOwn ? (newest += 1) : 0;
@@ -370,10 +372,14 @@ export function newTab(number: number, room: Room): Tab {
 
       const moment = momentAt("at a new core");
 
+      failedCores += isOwn ? 1 : 0;
+
       if (moment !== undefined) {
         strike(moment, me);
       }
     }
+
+    failedCores = isOwn ? 0 : failedCores;
 
     return core;
   }
@@ -391,6 +397,7 @@ export function newTab(number: number, room: Room): Tab {
     isWithoutCore = false;
     isStartingOver = false;
     isStartedOver = false;
+    failedCores = 0;
     taken.clear();
     judge.opens(number);
 
@@ -629,5 +636,6 @@ export function newTab(number: number, room: Room): Tab {
     page: () => page,
     isBusy: () => busy > 0,
     isWithoutCore: () => isWithoutCore,
+    failedCores: () => failedCores,
   };
 }

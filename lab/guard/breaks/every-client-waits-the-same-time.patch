@@ -1,0 +1,20 @@
+Break: Every client waits the longest pause, so all come back at once
+Promise: same-canvas
+Rule: E8
+Test: packages/client/test/client.test.ts > two tabs that lose one server do not come back at the same moment
+Expected: assertion 1, 2,
+Got: 1,
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 43b2035..1768cf1 100644
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -609,7 +609,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   }
+ 
+   async function dialLater(): Promise<void> {
+-    await clock.sleep(random() * patience.longestPauseMs, stopped.signal);
++    await clock.sleep(patience.longestPauseMs, stopped.signal);
+ 
+     if (!stopped.signal.aborted) {
+       await inTurn(dial);

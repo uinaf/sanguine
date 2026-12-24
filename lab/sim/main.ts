@@ -4,7 +4,7 @@ import { Worker } from "node:worker_threads";
 import { parse } from "valibot";
 
 import { CouldNotRun, runMain } from "../../tools/exit.ts";
-import { commandFor } from "./src/again.ts";
+import { commandFor, usualPatience } from "./src/again.ts";
 import { Message, type Story, toToken } from "./src/story.ts";
 import { exitCodes, tellTrouble, type Trouble } from "./src/verdict.ts";
 
@@ -51,7 +51,7 @@ const options = {
   partial: { type: "boolean", default: false },
   counts: { type: "boolean", default: false },
   json: { type: "boolean", default: false },
-  patience: { type: "string", default: "60" },
+  patience: { type: "string", default: usualPatience },
   replay: { type: "string" },
   trace: { type: "boolean", default: false },
   known: { type: "boolean", default: false },
@@ -97,7 +97,7 @@ function watch(values: ReturnType<typeof readOptions>, patienceMs: number): Prom
       console.log(
         values.json
           ? JSON.stringify({ token, trouble })
-          : `${tellTrouble(trouble)}\nReplay: ${commandFor(values)} ${token}`,
+          : `${tellTrouble(trouble)}\nReplay: ${commandFor(values, token)}`,
       );
       void worker.terminate();
       end(exitCodes["timed out"]);

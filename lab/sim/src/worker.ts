@@ -11,6 +11,7 @@ const Values = object({
   ...{ stories: string(), from: string(), servers: string() },
   ...{ real: boolean(), all: boolean(), quick: boolean(), partial: boolean(), lenient: boolean() },
   ...{ counts: boolean(), json: boolean(), trace: boolean() },
+  patience: string(),
   ...{ known: boolean(), breaks: boolean(), part: string() },
   ...{ replay: optional(string()), promise: optional(string()), core: optional(string()) },
   break: optional(array(string()), []),
@@ -24,7 +25,7 @@ async function work(): Promise<number> {
     const { runCommand } = await import("./command.ts");
 
     return await runCommand(
-      { ...values, planted: planted.core, again: commandFor(values) },
+      { ...values, planted: planted.core, again: (token) => commandFor(values, token) },
       (story) => {
         parentPort?.postMessage({ story });
       },

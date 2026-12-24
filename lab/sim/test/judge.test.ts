@@ -11,6 +11,7 @@ import {
   encodeEntry,
   encodeServerMessage,
   type Entry,
+  type Hello,
   RefusalReason,
   type ServerMessageKind,
   type StoredChange,
@@ -99,8 +100,9 @@ function entryOf(
   number: number,
   act: Act,
   { before, author = Ann, ...other }: Partial<Entry> & { before?: CanvasObject } = {},
+  on = 1,
 ): Uint8Array {
-  const changes = changesOf(act, 1, number);
+  const changes = changesOf(act, on, number);
 
   return must(
     encodeEntry({
@@ -110,6 +112,16 @@ function entryOf(
     }),
   );
 }
+
+const mailOf = (kind: ServerMessageKind) => ({
+  ...{ tab: 1, client: 1, line: "line", server: "server" },
+  bytes: must(encodeServerMessage({ kind })),
+});
+
+const welcomeTo = (position: number): ServerMessageKind => ({
+  case: "welcome",
+  value: { clientId: "id", historyId: "history", position, you: Ann },
+});
 
 function court() {
   const run = newRun(
@@ -128,10 +140,12 @@ function court() {
   };
 
   let isWithoutCore = false;
+  let isBusy = false;
+  let failedCores = 0;
   const cards = new Map<string, CanvasObject>();
 
   const judge = newJudge({
-    ...{ stage: run.stage, canvas: "canvas", isExplained: () => false },
+    ...{ stage: run.stage, canvas: "canvas", isPlanted: () => false },
     disk: {
       open: () => {
         throw new Error("the judge only reads");
@@ -144,8 +158,9 @@ function court() {
         1,
         {
           page: () => ({ picture: () => picture }),
-          isBusy: () => false,
+          isBusy: () => isBusy,
           isWithoutCore: () => isWithoutCore,
+          failedCores: () => failedCores,
         },
       ],
     ]),
@@ -172,11 +187,24 @@ function court() {
     picture = { ...picture, ...change };
   };
 
-  const hears = (kind: ServerMessageKind) => {
-    judge.left({
-      ...{ tab: 1, client: 1, line: "line", server: "server" },
-      bytes: must(encodeServerMessage({ kind })),
-    });
+  const hears = (kind: ServerMessageKind, isLost = false) => {
+    judge.left(mailOf(kind));
+
+    if (!isLost) {
+      judge.hears(mailOf(kind));
+    }
+  };
+
+  const greets = (hello: Partial<Hello> = {}, oldestOpenEdit = edits[0]?.edit.number ?? 9) => {
+    const value = { protocol: 1, clientId: "id", historyId: "history", position: 0, ...hello };
+    const bytes = must(encodeClientMessage({ oldestOpenEdit, kind: { case: "hello", value } }));
+
+    judge.leavesPage({ tab: 1, client: 1, line: "line", bytes });
+    judge.arrives({ tab: 1, client: 1, line: "line", server: "server", bytes });
+  };
+
+  const welcomes = (position: number) => {
+    hears(welcomeTo(position));
   };
 
   const listed = (number: number, state: State | undefined): PagePicture["list"] => {
@@ -189,7 +217,7 @@ function court() {
   };
 
   const now = {
-    ...{ judge, log, keeps, draws, slips, hears, run, listed, recordOf },
+    ...{ judge, log, keeps, draws, slips, hears, greets, welcomes, run, listed, recordOf },
     asks: (number: number, act: Act, on = 1) => {
       const changes = changesOf(act, on, number);
       const edit = { clientId: "id", number, digest: digestOf(changes), changes };
@@ -225,7 +253,10 @@ function court() {
       }
 
       const bytes = must(
-        encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value: edit } }),
+        encodeClientMessage({
+          oldestOpenEdit: edits.find(({ state }) => state !== "saved")?.edit.number ?? 9,
+          kind: { case: "edit", value: edit },
+        }),
       );
 
       judge.leavesPage({ tab: 1, client: 1, line: "line", bytes });
@@ -243,8 +274,11 @@ function court() {
       );
       now.gives(log.length - 1);
     },
-    gives: (after = 0) => {
-      hears({ case: "entries", value: { after, entries: log.slice(after) } });
+    gives: (after = 0, isLost = false) => {
+      hears({ case: "entries", value: { after, entries: log.slice(after) } }, isLost);
+    },
+    hearsAgain: (kind: ServerMessageKind) => {
+      judge.hears(mailOf(kind));
     },
     answers: (number: number, outcome: AnswerOutcome) => {
       hears({ case: "answer", value: { clientId: "id", editNumber: number, outcome } });
@@ -268,18 +302,20 @@ function court() {
     losesItsCore: () => {
       isWithoutCore = true;
     },
+    works: (now: boolean) => {
+      isBusy = now;
+    },
+    failsToOpenCores: (times: number) => {
+      failedCores = times;
+    },
   };
 
   judge.claims("server", claim);
   judge.hasRead("server", 0);
   judge.opens(1);
   judge.finds(1, "own", new Map());
-  hears({
-    case: "welcome",
-    value: {
-      ...{ clientId: "id", historyId: "history", position: 0, you: Ann },
-    },
-  });
+  greets({ clientId: "", historyId: "" }, 1);
+  welcomes(0);
 
   return now;
 }
@@ -497,6 +533,27 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
       ),
     });
   },
+  "names an ended edit as open": (now) => {
+    savesOne(now);
+    now.greets({}, 1);
+  },
+  "one number for two edits": (now) => {
+    savesOne(now);
+    now.judge.asks(2, 2, changesOf("create", 2, 2));
+    now.stores(entryOf(2, "create", { author: Bo, editNumber: 1 }, 2));
+  },
+  "welcomed to an older canvas": (now) => {
+    savesOne(now);
+    now.greets();
+    now.welcomes(0);
+  },
+  "asks for the wrong entries": (now) => {
+    savesOne(now);
+    now.greets({ position: 2 });
+  },
+  "wrong about its core": (now) => {
+    now.draws({ isStuck: true });
+  },
   "a choice was lost": (now) => {
     now.asks(1, "move");
     now.sends(1);
@@ -580,6 +637,133 @@ test.each(Object.entries(cases))("the judge finds: %s", (what, play) => {
   const others = play(now) ?? [];
 
   expect(whats(now).toSorted()).toEqual([what, ...others].toSorted());
+});
+
+const closer: Readonly<Record<string, { found: What; play: (now: Court) => void }>> = {
+  "a sent edit leaves the device when only the log has it": {
+    found: "the device lost an edit",
+    play: (now) => {
+      now.asks(1, "create");
+      now.sends(1);
+      now.stores(entryOf(1, "create"));
+      now.gives(0, true);
+      now.keeps([]);
+    },
+  },
+  "a page that worked on without its core is still live when it rests": {
+    found: "live without a core",
+    play: (now) => {
+      now.works(true);
+      now.losesItsCore();
+      now.judge.look();
+      expect(whats(now)).toEqual([]);
+      now.works(false);
+      now.judge.look();
+    },
+  },
+  "an edit that stops the core is stored": {
+    found: "stored a wrong edit",
+    play: (now) => {
+      savesOne(now);
+      now.judge.asks(2, 2, changesOf("trap", 1, 2));
+      now.stores(
+        entryOf(2, "trap", {
+          ...{ before: card("card 1", "edit 1"), author: Bo, clientId: "other" },
+        }),
+      );
+    },
+  },
+  "a server takes another edit under a number that it refused": {
+    found: "one number for two edits",
+    play: (now) => {
+      now.asks(1, "move");
+      now.sends(1);
+      now.answers(1, refusedFor(RefusalReason.objectMissing));
+      now.judge.sends("server", {
+        ...batch(1),
+        entries: [entryOf(2, "create", { editNumber: 1 })],
+      });
+    },
+  },
+  "a page asks for the entries of another history": {
+    found: "asks for the wrong entries",
+    play: (now) => {
+      savesOne(now);
+      now.greets({ position: 1, historyId: "another" });
+    },
+  },
+  "a page hides that it gets no core": {
+    found: "wrong about its core",
+    play: (now) => {
+      now.failsToOpenCores(4);
+      now.judge.look();
+      expect(whats(now)).toEqual([]);
+      now.failsToOpenCores(5);
+      now.judge.look();
+    },
+  },
+};
+
+test.each(Object.entries(closer))("the judge finds: %s", (_, { found, play }) => {
+  const now = court();
+
+  play(now);
+
+  expect(whats(now)).toEqual([found]);
+});
+
+const entriesOf = ({ log }: Court): ServerMessageKind => ({
+  case: "entries",
+  value: { after: 0, entries: log },
+});
+
+const follows = (after: number, position: number): Error =>
+  new Error("the tab starts again", {
+    cause: new Error(`the next entries follow ${after}, and this tab has ${position}`),
+  });
+
+const reports = ({ judge }: Court, problem: Error) => {
+  judge.reported("Ann.1", problem, { tab: 1, client: 1 });
+};
+
+test("a disturbed message excuses the one report that it must cause", () => {
+  const now = court();
+
+  savesOne(now);
+  now.hearsAgain(entriesOf(now));
+  reports(now, follows(0, 1));
+
+  expect(whats(now)).toEqual([]);
+
+  reports(now, follows(0, 1));
+
+  expect(whats(now)).toEqual([
+    "Ann.1: the tab starts again, because the next entries follow 0, and this tab has 1",
+  ]);
+});
+
+test.for([
+  { name: "a doubled welcome", disturbs: () => welcomeTo(0) },
+  { name: "a doubled entry", disturbs: entriesOf },
+])("$name excuses no other report", ({ disturbs }) => {
+  const now = court();
+
+  savesOne(now);
+  now.hearsAgain(disturbs(now));
+  reports(now, new Error("send queue crashed"));
+
+  expect(whats(now)).toEqual(["Ann.1: send queue crashed"]);
+});
+
+test("a server sends each entry once on a connection, in order", () => {
+  const now = court();
+
+  savesOne(now);
+  now.gives();
+
+  expect(whats(now)).toEqual([
+    "server sends the entries after 0 on line, and it only sent those up to 1 (E9)",
+  ]);
 });
 
 test("the judge finds nothing when every edit ends well", () => {

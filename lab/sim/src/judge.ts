@@ -1,17 +1,21 @@
 import type { Change } from "@sanguine.build/proto/v1";
 
 import { openBooks } from "./books.ts";
+import { sayError } from "./errors.ts";
 import type { Caller, Mail } from "./network.ts";
 import { type Owners, watchOwners } from "./owners.ts";
 import { type People, watchPeople, type Watched } from "./people.ts";
 import type { Stage } from "./stage.ts";
 import type { Disk } from "./storage.ts";
+import { type Talks, watchTalks } from "./talks.ts";
 
 /** Knows what was asked for, stored, sent and shown, each from its own copy. */
 export type Judge = Omit<
   People,
-  "sends" | "look" | "mustBeLive" | "finish" | "editAt" | "wasLive" | "listedAs"
+  | ("look" | "mustBeLive" | "finish" | "editAt" | "wasLive" | "listedAs")
+  | ("own" | "recordsOf" | "isWelcome")
 > &
+  Pick<Talks, "hears"> &
   Omit<Owners, "arrived"> & {
     /** `replaces` is the key of the item that the person sends again. */
     readonly asks: (
@@ -40,20 +44,27 @@ export type Court = {
   readonly disk: Disk;
   readonly canvas: string;
   readonly tabs: ReadonlyMap<number, Watched>;
-  readonly isExplained: (error: Error, from: From | undefined) => boolean;
+  /** Did a fault of the story cause this error? */
+  readonly isPlanted: (error: Error) => boolean;
 };
 
-export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Judge {
+export function newJudge({ stage, disk, canvas, tabs, isPlanted }: Court): Judge {
   const { object, saw } = stage;
   const books = openBooks(stage, disk);
   const people = watchPeople(stage, books);
   const owners = watchOwners(stage, books, people, canvas);
+  const talks = watchTalks(stage, books, people);
 
   const early = new Set<number>();
 
   return {
     ...people,
     ...owners,
+    hears: talks.hears,
+    opens: (tab) => {
+      people.opens(tab);
+      talks.opens(tab);
+    },
     stored: () => books.entries.length,
     asks: (tab, id, changes, replaces) => {
       saw("edit asked");
@@ -73,19 +84,17 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
       edit.state = "not taken";
       saw("edit not taken");
 
-      if (!early.has(id) && !isExplained(error, undefined)) {
+      if (!early.has(id) && !isPlanted(error)) {
         object("crashed", `${books.who(edit)}: ${sayError(error)}`);
       }
     },
-    leavesPage: people.sends,
-    arrives: (mail) => {
-      owners.arrived(mail);
-    },
+    leavesPage: talks.sends,
+    arrives: owners.arrived,
     reported: (name, problem, from) => {
       saw(from === undefined ? "server reported a problem" : "page reported a problem");
       stage.note(`${name} reports: ${sayError(problem)}`);
 
-      if (!isExplained(problem, from)) {
+      if (!isPlanted(problem) && (from === undefined || !talks.explains(from, problem))) {
         object("crashed", `${name}: ${sayError(problem)}`);
       }
     },
@@ -126,19 +135,3 @@ export function newJudge({ stage, disk, canvas, tabs, isExplained }: Court): Jud
     },
   };
 }
-
-/** An error and everything that caused it. */
-export function chainOf(error: Error): ReadonlyArray<Error> {
-  const chain = [error];
-
-  for (let next = error.cause; Error.isError(next); next = next.cause) {
-    chain.push(next);
-  }
-
-  return chain;
-}
-
-export const sayError = (error: Error): string =>
-  chainOf(error)
-    .map(({ message }) => message)
-    .join(", because ");
