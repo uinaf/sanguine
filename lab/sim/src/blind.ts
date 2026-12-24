@@ -150,6 +150,8 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-view-stops-after-1000-objects", "the-client-after-a-long-one-loses-its-numbers"],
       ...["a-client-passes-over-a-large-message", "blood-reads-a-large-message"],
       ...["the-largest-bytes-lose-their-last-one", "a-long-log-is-cut"],
+      ...["a-late-object-has-another-id", "a-page-has-too-many-saved-edits"],
+      "the-longest-bytes-count-one-less",
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
