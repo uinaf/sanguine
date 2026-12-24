@@ -1,0 +1,18 @@
+Break: A stream that breaks off counts as whole when its size fits
+Promise: messages-are-checked
+Rule: #23
+Test: tools/schema/test/refused.test.ts > unpacking reads or refuses a stream without its last byte
+Expected: assertion 1, bad_deflate
+Got: it is read
+
+--- a/proto/ts/inflate.ts
++++ b/proto/ts/inflate.ts
+@@ -33,7 +33,7 @@ export const inflate = async (deflate: Uint8Array, size: number): Promise<Inflat
+     const next = await reader.read().catch(() => undefined);
+ 
+     if (next === undefined) {
+-      return { ok: false, reason: "bad_deflate" };
++      return length === size ? { ok: true, bytes } : { ok: false, reason: "bad_deflate" };
+     }
+ 
+     if (next.done) {
