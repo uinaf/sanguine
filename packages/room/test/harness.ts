@@ -285,7 +285,7 @@ export async function joined(
 }
 
 const longestWaitMs = 5000;
-const uselessWakeMs = 50;
+const uselessWakeMs = 2000;
 
 async function happens(isDone: () => boolean | Promise<boolean>): Promise<boolean> {
   const deadline = performance.now() + longestWaitMs;
@@ -377,7 +377,7 @@ export async function until(heard: ReadonlyArray<string>, line: string): Promise
 
 /**
  * Waits until the room is through with the last wake, so until it plans a new one. A wake that nobody
- * needed plans nothing. So after a moment an older plan counts too, but without any plan this fails.
+ * needed plans nothing. So after 2 seconds an older plan counts too, but without any plan this fails.
  */
 export const pauses = (world: World, tab: Tab): Promise<void> =>
   eventually("a new planned wake", newPlan(world), () => wordsHeard(tab));
