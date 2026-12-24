@@ -94,6 +94,7 @@ export const promises: Array<Promised> = [
       "a-closed-tab-tries-for-ever",
       "a-failed-card-is-never-offered-again",
       "a-failed-end-counts-as-failed",
+      "a-failed-group-turns-away-later-edits",
       "a-full-device-forgets-a-refusal",
       "a-full-device-holds-back-a-save",
       "a-group-that-traps-is-refused-whole",
