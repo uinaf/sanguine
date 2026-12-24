@@ -126,9 +126,10 @@ export async function fitAgain(
 
   return Promise.all(
     files.map(async (file) => {
-      const found = await fitOne(root, file).catch(
-        (error: unknown): Fit => ({ tag: "ask", why: String(error) }),
-      );
+      const found = await fitOne(root, file).catch((error: unknown): Fit => ({
+        tag: "ask",
+        why: String(error),
+      }));
 
       return { file, ...found };
     }),
