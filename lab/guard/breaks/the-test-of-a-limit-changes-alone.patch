@@ -1,0 +1,19 @@
+Break: The test of a limit is not guarded
+Promise: nobody-reviews-alone
+Rule: #29
+Test: tools/test/review.test.ts > packages/core/test/limits.test.ts is guarded
+Expected: assertion 1, [ "packages/core/test/limits.test.ts", ]
+Got: []
+
+diff --git a/tools/review-policy.ts b/tools/review-policy.ts
+--- a/tools/review-policy.ts
++++ b/tools/review-policy.ts
+@@ -3,7 +3,7 @@ const sayWhatMustHold = [
+   /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/u,
+   /^proto\/(?:.*\/)?[^/]+\.proto$/u,
+   /^packages\/frames\//u,
+-  /(?:^|\/)(?:access|budgets?|limits?|memory|sizes?)(?:[/.]|$)/u,
++  /(?:^|\/)(?:access|budgets?|memory|sizes?)(?:[/.]|$)/u,
+ ];
+ 
+ const decideWhatPasses = [
