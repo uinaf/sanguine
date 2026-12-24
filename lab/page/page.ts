@@ -1,6 +1,11 @@
-import { type EditState, openClient, type Picture } from "@sanguine.build/client";
+import {
+  type EditState,
+  openClient,
+  type Picture,
+  type UnresolvedEdit,
+} from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
-import type { Change, Edit, Field } from "@sanguine.build/proto/v1";
+import type { Change, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { openDevice } from "./device.ts";
@@ -167,13 +172,11 @@ const client = await openClient(
 const shownPlace = (picture: Picture): Place | undefined =>
   drag ?? drops.findLast(({ state }) => state === "keeping")?.place ?? placeOf(picture);
 
-function describeLost({ changes }: Edit): string {
-  const { x, y } = placeIn(changes) ?? {};
+function describeLost({ edit, state }: UnresolvedEdit): string {
+  const { x, y } = placeIn(edit.changes) ?? {};
+  const move = x === undefined || y === undefined ? "change" : `move to ${x / unit} ${y / unit}`;
 
-  const move =
-    x === undefined || y === undefined ? "a change" : `a move to ${x / unit} ${y / unit}`;
-
-  return `Nobody knows if ${move} was saved`;
+  return state === "unknown" ? `Nobody knows if a ${move} was saved` : `A ${move} was not saved`;
 }
 
 function draw(): void {
@@ -200,7 +203,7 @@ function draw(): void {
   createAgain.hidden = !isFailed;
   lost.hidden = lostEdit === undefined;
   lostText.textContent = lostEdit === undefined ? "" : describeLost(lostEdit);
-  moveAgain.hidden = lostEdit === undefined || placeIn(lostEdit.changes) === undefined;
+  moveAgain.hidden = lostEdit === undefined || placeIn(lostEdit.edit.changes) === undefined;
 }
 
 async function attempt(it: Try, changes: ReadonlyArray<Change>): Promise<void> {
@@ -232,7 +235,7 @@ async function dropAt(place: Place): Promise<Drop> {
 
 async function decide(isWanted: boolean): Promise<void> {
   const [lostEdit] = client.picture().unresolved;
-  const place = lostEdit && placeIn(lostEdit.changes);
+  const place = lostEdit && placeIn(lostEdit.edit.changes);
 
   if (lostEdit === undefined || (isWanted && place === undefined)) {
     return;
@@ -243,7 +246,7 @@ async function decide(isWanted: boolean): Promise<void> {
 
   try {
     if (!isWanted || place === undefined || (await dropAt(place)).state !== "failed") {
-      await client.forget(lostEdit.number);
+      await client.forget(lostEdit.edit.number);
     }
   } catch (error) {
     console.error(error);

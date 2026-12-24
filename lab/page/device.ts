@@ -19,7 +19,9 @@ const Stored = object({
   historyId: string(),
   nextNumber: number(),
   edits: array(object({ edit: instance(Uint8Array), state: picklist(["open", "sent", "saved"]) })),
-  unresolved: array(instance(Uint8Array)),
+  unresolved: array(
+    object({ edit: instance(Uint8Array), state: picklist(["unknown", "not sent"]) }),
+  ),
 });
 
 type Stored = InferOutput<typeof Stored>;
@@ -47,13 +49,13 @@ function toEdit(bytes: Uint8Array): Edit {
 const write = ({ edits, unresolved, ...rest }: Kept): Stored => ({
   ...rest,
   edits: edits.map(({ edit, state }) => ({ edit: toBytes(edit), state })),
-  unresolved: unresolved.map(toBytes),
+  unresolved: unresolved.map(({ edit, state }) => ({ edit: toBytes(edit), state })),
 });
 
 const read = ({ edits, unresolved, ...rest }: Stored): Kept => ({
   ...rest,
   edits: edits.map(({ edit, state }) => ({ edit: toEdit(edit), state })),
-  unresolved: unresolved.map(toEdit),
+  unresolved: unresolved.map(({ edit, state }) => ({ edit: toEdit(edit), state })),
 });
 
 const answerOf = <T>(request: IDBRequest<T>): Promise<T> =>
