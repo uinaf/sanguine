@@ -218,7 +218,7 @@ async function look(): Promise<void> {
 
     showSight(sight);
 
-    if (sight.film !== filmId) {
+    if (sight.film !== null && sight.film !== filmId) {
       showFilm(await ask(Film, "film"));
       filmId = sight.film;
     }

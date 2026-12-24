@@ -11,6 +11,7 @@ import { WebSocket } from "ws";
 
 import { known } from "../../sim/src/fixed.ts";
 import { inWords, toToken } from "../../sim/src/story.ts";
+import { Sight } from "../src/schemas.ts";
 import { eventually, type Scene, withPanel } from "./scene.ts";
 
 const limitMs = 120_000;
@@ -206,6 +207,23 @@ test("the page recovers when the panel answers again", { timeout: limitMs }, () 
     await page.route("**/panel/film", (route) => route.abort(), { times: 1 });
     await scene.types("replay", toToken(anyStory.story));
     await page.locator("#film").waitFor({ timeout: 60_000 });
+
+    let asked = 0;
+
+    await page.route("**/panel/film", async (route) => {
+      asked += 1;
+      await route.abort();
+    });
+    await page.route("**/panel/sight", async (route) => {
+      const response = await route.fetch();
+      const sight = parse(Sight, await response.json());
+
+      await route.fulfill({ response, json: { ...sight, film: null, connections: 99 } });
+    });
+    await shows(scene, { "Connected tabs": "99" });
+    await page.waitForResponse("**/panel/sight");
+    await shows(scene, { "Connected tabs": "99" });
+    expect(asked, "requests for a replay that a new panel does not have").toBe(0);
   }),
 );
 
