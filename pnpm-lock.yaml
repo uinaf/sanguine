@@ -196,8 +196,8 @@ catalogs:
       specifier: 8.20.0
       version: 8.20.0
     effect:
-      specifier: 4.2.2
-      version: 4.2.2
+      specifier: 4.2.1
+      version: 4.2.1
     playwright:
       specifier: 1.66.1
       version: 1.66.1
@@ -301,7 +301,7 @@ importers:
     devDependencies:
       effect:
         specifier: 'catalog:'
-        version: 4.2.2
+        version: 4.2.1
       typescript:
         specifier: 'catalog:'
         version: 7.1.2
@@ -333,7 +333,7 @@ importers:
         version: 8.20.0
       effect:
         specifier: 'catalog:'
-        version: 4.2.2
+        version: 4.2.1
       vite-plus:
         specifier: 'catalog:'
         version: 1.11.1(@types/node@26.6.12)(@vitest/ui@5.1.2)(playwright@1.66.1)(typescript@7.1.2)
@@ -1107,8 +1107,8 @@ packages:
   dom-accessibility-api@0.5.16:
     resolution: {integrity: sha512-X7BJ2yElsnOJ30pZF4uIIDfBEVgF4XEBxL9Bxhy6dnrm5hkzqmsWHGTiHqRiITNhMyFLyAiWndIJP7Z1NTteDg==}
 
-  effect@4.2.2:
-    resolution: {integrity: sha512-iYBilUlMJY+NaRfUTB9XmljxG4Dm/q7NDTo6CP5qocYvB91+3XzcFtJnVxKHqU09HZ509TxPtQegXad6Uqnrpg==}
+  effect@4.2.1:
+    resolution: {integrity: sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw==}
 
   es-module-lexer@2.3.2:
     resolution: {integrity: sha512-poHGpORABojJJucnV9KbOavETW8lBVnphkW77ER5/BQ5Fz7oXSoCNek7IH3vR5nRjdsEz926ibFYX8KtLQmdyw==}
@@ -1941,7 +1941,7 @@ snapshots:
 
   dom-accessibility-api@0.5.16: {}
 
-  effect@4.2.2: {}
+  effect@4.2.1: {}
 
   es-module-lexer@2.3.2: {}
 
