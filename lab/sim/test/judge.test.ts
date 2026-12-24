@@ -779,6 +779,8 @@ test("a refusal is right when nobody heard that the edit before it was refused t
   now.sends(2);
   now.answers(2, refusedFor(RefusalReason.objectMissing));
   expect(whats(now)).toEqual([]);
+  now.greets();
+  now.welcomes(0);
   now.leaves(1);
   now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
   expect(whats(now)).toEqual([]);
@@ -826,6 +828,18 @@ test("a page sends what still waits, also when its device could not note that on
   now.greets();
   now.welcomes(1);
   now.sends(2);
+  expect(whats(now)).toEqual([]);
+});
+
+test("a page that is welcomed twice may send its edits twice", () => {
+  const now = court();
+
+  now.asks(1, "create");
+  now.asks(2, "move");
+  now.sends(1);
+  now.sends(2);
+  now.leaves(1);
+  now.leaves(2);
   expect(whats(now)).toEqual([]);
 });
 
