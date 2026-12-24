@@ -269,7 +269,6 @@ async function checkReview(
 
   const { model, commit, isReady } = review;
   const own = (await git("rev-list", `${base}..${head}`)).split("\n");
-  const landed = (await git("rev-list", base)).split("\n");
 
   if (!own.includes(commit)) {
     return {
