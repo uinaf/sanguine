@@ -50,6 +50,8 @@ Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) 
 - Numbers of the judge's own: a page says that it gets no core after five failures in a row and never before, and no server gives up on an answer of the journal within a second.
 - An excuse covers one report. A lost, doubled or late message lets a page complain once, about exactly the entries that did not follow. A doubled welcome excuses nothing.
 - A refusal needs its reason at the server that gives it, after the edit first came there. What happened at another server excuses nothing.
+- A refusal because of the canvas must also hold with the edits that came to the same room earlier and still wait there. An edit whose end nobody could hear does not count as waiting.
+- A page may call a stored edit refused only after its device went back, and only until it is live.
 - The product has no switch for the simulator. If you need one, change the interface of the loop instead.
 - A fake refuses a call that it does not expect. [`test/fakes.test.ts`](test/fakes.test.ts) runs the same cases with the real parts.
 - Take time, ids and random numbers only from the story. Anything else breaks the replay.
@@ -67,6 +69,7 @@ These are limits of the method. Another check must cover them.
 - Two versions of the code that talk to each other.
 - Two open tabs of one person that share a device. Here each person has one page at a time, and it takes over what the closed tabs left. The browser tests open several.
 - A connection that loses its first message, or lets another one pass it. A WebSocket keeps the order, and the page cannot show its own edits before the welcome. The first message may arrive twice or late.
+- Two edits of one client with the same number and content, after a device went back. When a server forgot one of them, the page may call the other one "unknown" too, and the judge accepts it.
 - A step between two waits. The code of one loop runs until it waits, and no other loop runs in between.
 - Whether pages that lose one server come back at different moments. Each page alone is right. A test of the client loop compares two.
 - What no story does. A seed is a sample and proves nothing about the others. [`src/cases.ts`](src/cases.ts) says what must occur, and what cannot.

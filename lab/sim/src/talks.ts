@@ -22,6 +22,7 @@ type Speaker = {
   readonly reached: Set<number>;
   history: string;
   position: number;
+  sent: ReadonlyArray<number>;
   isLost: boolean;
   complaint: string | undefined;
 };
@@ -45,7 +46,7 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
     const key = `${tab} ${client}`;
 
     const speaker = speakers.get(key) ?? {
-      ...{ reached: new Set([0]), history: "", position: 0 },
+      ...{ reached: new Set([0]), history: "", position: 0, sent: [] },
       ...{ isLost: false, complaint: undefined },
     };
 
@@ -97,7 +98,7 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
       );
     }
 
-    Object.assign(speaker, { position, isLost: false, complaint: undefined });
+    Object.assign(speaker, { position, sent: [], isLost: false, complaint: undefined });
   }
 
   function sendsEdit({ tab, client }: From, sent: Asked): void {
@@ -108,6 +109,8 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
     const state = (client === 1 ? [own] : closed)
       .find((record) => record?.clientId === clientId)
       ?.edits.find((each) => each.edit.number === number)?.state;
+
+    const speaker = speakerOf({ tab, client });
 
     const about = { tab, about: edit === undefined ? `number ${number}` : `edit ${edit.id}` };
 
@@ -132,6 +135,18 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
     } else {
       edit.wasSent = true;
     }
+
+    const later = speaker.sent.find((each) => each > number);
+
+    if (later !== undefined && !speaker.sent.includes(number)) {
+      fail(
+        "sent out of order",
+        `${nameOf(tab)} sends number ${number} after number ${later}, on one connection`,
+        about,
+      );
+    }
+
+    speaker.sent = [...speaker.sent, number];
   }
 
   function hearsEntries({ tab }: From, speaker: Speaker, { after, entries }: Entries): void {

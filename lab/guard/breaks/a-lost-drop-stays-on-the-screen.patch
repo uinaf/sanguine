@@ -5,9 +5,11 @@ Test: lab/test/browser.test.ts > a drop that the device cannot keep goes back
 Expected: assertion 3, "card": "280 180", "question": "This tab could not keep a move to 330 180. The card is at 280 180", "status": "Needs your answer",
 Got: "card": "330 180", "question": "This tab could not keep a move to 330 180", "status": "Needs your answer. Do not close this tab",
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01eda7f..a9b4ed5 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -771,7 +771,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -791,7 +791,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
        } catch (error) {
          const failed = replaces ?? key;
  

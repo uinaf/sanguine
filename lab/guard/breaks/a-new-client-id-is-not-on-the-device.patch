@@ -5,6 +5,8 @@ Test: packages/client/test/server.test.ts > a tab is not live under a new client
 Expected: assertion 3, [0]: "offline with card",
 Got: "live with card",
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 811c6ae..c593dae 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
 @@ -234,7 +234,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
@@ -13,6 +15,6 @@ Got: "live with card",
      return (
 -      (isSameClient || onDevice.edits.length === 0) &&
 +      (isSameClient || onDevice.edits.length >= 0) &&
-       onDevice.unseen === unseen &&
+       unseen.every((each) => onDevice.unseen.includes(each)) &&
        edits.every(({ edit, state }) =>
          onDevice.edits.some(

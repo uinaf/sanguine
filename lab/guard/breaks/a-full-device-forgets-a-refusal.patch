@@ -5,13 +5,15 @@ Test: packages/client/test/client.test.ts > a tab that loads again keeps its pic
 Expected: assertion 2, "state": "sent",
 Got: "reason": 10, "state": "refused",
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 811c6ae..d4fce45 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
 @@ -235,7 +235,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      return (
        (isSameClient || onDevice.edits.length === 0) &&
--      onDevice.unseen === unseen &&
+-      unseen.every((each) => onDevice.unseen.includes(each)) &&
        edits.every(({ edit, state }) =>
          onDevice.edits.some(
            (old) =>

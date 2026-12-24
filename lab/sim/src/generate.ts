@@ -217,13 +217,16 @@ export function newStory(seed: number, servers: number): Story {
 
   if (chance(10)) {
     const tab = between(1, tabs);
-    const at = between(0, lengthMs);
-    const lasts = between(100, 8000);
 
-    steps.push(
-      { do: "old copy", at, tab, lasts },
-      newDecision(random, at + lasts + between(500, 6000), tab),
-    );
+    for (let count = pick(1, 1, 2); count > 0; count -= 1) {
+      const at = between(0, lengthMs);
+      const lasts = between(100, 8000);
+
+      steps.push(
+        { do: "old copy", at, tab, lasts },
+        newDecision(random, at + lasts + between(500, 6000), tab),
+      );
+    }
   }
 
   if (chance(35)) {

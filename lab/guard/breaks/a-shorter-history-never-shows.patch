@@ -5,12 +5,14 @@ Test: packages/client/test/client.test.ts > a shorter history takes the place of
 Expected: assertion 2, (nothing)
 Got: "other": {},
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01eda7f..ad33307 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -589,7 +589,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -607,7 +607,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+   function readAgain(): void {
      const last = connection;
  
-     report(new Broken("the tab starts again from the first entry", { cause }));
 -    next = { core: undefined, position: 0, goal: next?.goal ?? shown.position };
 +    next = { core: undefined, position: 0, goal: shown.position };
  

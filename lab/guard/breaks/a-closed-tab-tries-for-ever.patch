@@ -5,9 +5,11 @@ Test: packages/client/test/client.test.ts > a closed tab stops trying to open a 
 Expected: assertion 1, 0
 Got: 100
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01eda7f..04ac49e 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -611,7 +611,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -629,7 +629,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    async function dialLater(): Promise<void> {
      await clock.sleep(random() * patience.longestPauseMs, stopped.signal);
  
