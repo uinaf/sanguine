@@ -3,12 +3,12 @@ import { chmod, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "n
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import { programs } from "../../../blood/vite.config.ts";
 import { exit } from "../../../tools/exit.ts";
 import { parseBreak, readFolder, type Reading } from "../break.ts";
-import { requireUntouched, stampOf } from "../copy.ts";
+import { requireUntouched, stampOf, withCopy } from "../copy.ts";
 import {
   checkNames,
   describePromises,
@@ -22,6 +22,7 @@ import { onePath } from "../one-path.ts";
 import { mayBreak, promises } from "../promises.ts";
 import { findPrograms } from "../programs.ts";
 import { run } from "../run.ts";
+import { makeStep, orderOfAll, type Step } from "../order.ts";
 import { onlyDifferent } from "../values.ts";
 import { exitCode, judge } from "../verdict.ts";
 
@@ -198,6 +199,26 @@ test("the parts together hold every break exactly once", () => {
   }
 });
 
+function renameRunner({ made, inWait }: Step): Step {
+  const renamed = new Error(made.message);
+
+  renamed.stack = (made.stack ?? "").replaceAll("/chunks/run.", "/chunks/tests.");
+
+  return { made: renamed, inWait };
+}
+
+test("no stack is proof when Vitest renames the module that calls the tests", async () => {
+  const call = makeStep(false);
+
+  await new Promise(setImmediate);
+
+  const step = makeStep(false);
+
+  expect(orderOfAll(call, [step])).toBe("in turn");
+  expect(orderOfAll(call, [renameRunner(step)])).toBe("unknown");
+  expect(orderOfAll(renameRunner(call), [step])).toBe("unknown runner");
+});
+
 test("only the recorded values are a catch", () => {
   const values = { expected: "1", got: "2" };
 
@@ -355,6 +376,25 @@ test("only the packs of Blood's own library may get a new link", async () => {
 
   await rm(folder, { recursive: true, force: true });
   expect(wasChanged).toEqual([false, false, false, true, true]);
+});
+
+test("a copy gets none of our own variables, so it cannot check another core", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-variables-"));
+  const tree = join(folder, "tree");
+
+  await mkdir(tree);
+  vi.stubEnv("SANGUINE_CORE", "/elsewhere/core.wasm");
+
+  try {
+    const base = { folder, tree, browsers: folder, shared: [], stamp: new Map<string, string>() };
+    const names = await withCopy(base, async ({ env }) => Object.keys(env));
+
+    expect(names.filter((name) => name.startsWith("SANGUINE_"))).toEqual([]);
+    expect(names).toContain("PATH");
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test("a command that never ends is stopped with everything that it started", async () => {

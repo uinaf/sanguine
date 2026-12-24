@@ -2,6 +2,7 @@ packages:
   - "blood"
   - "model"
   - "proto"
+  - "proto/effect"
   - "lab"
   - "lab/*"
   - "packages/*"
@@ -11,6 +12,8 @@ catalog:
   "@types/node": 26.6.12
   "@types/spdx-expression-parse": 4.0.0
   "@uinaf/oxlint-config": 1.0.6
+  ajv: 8.20.0
+  effect: 4.2.1
   playwright: 1.66.1
   protobufjs: 8.8.1
   spdx-expression-parse: 4.0.0
