@@ -1,0 +1,19 @@
+Break: The commits that GitHub lists are only counted
+Promise: every-commit-is-signed
+Rule: #29
+Test: tools/test/review.test.ts > it could not run when two pages overlap and hide a commit
+Expected: assertion 1, "code": 2, "output": StringContaining "only one of them has: 2ef6d715. Start",
+Got: "code": 0, "output": "No guarded file changed, so this needs no review from another model family ",
+
+diff --git a/tools/review.ts b/tools/review.ts
+--- a/tools/review.ts
++++ b/tools/review.ts
+@@ -115,7 +115,7 @@ async function listCommits(pull: number, own: Set<string>): Promise<InferOutput<
+   const listed = new Set(commits.map(({ sha }) => sha));
+   const others = [...own.symmetricDifference(listed)].map((sha) => sha.slice(0, 8));
+ 
+-  if (own.size === 0 || others.length > 0) {
++  if (own.size !== commits.length) {
+     throw new CouldNotRun(
+       `Git and GitHub do not name the same commits for this pull request. Git has ${own.size}, GitHub has ${listed.size}, and only one of them has: ${others.join(", ") || "none"}. Start this run again`,
+     );

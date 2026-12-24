@@ -1,0 +1,18 @@
+Break: A bytes value of the largest size loses its last byte
+Promise: same-canvas
+Rule: SPEC 5
+Test: packages/core/test/limits.test.ts > a bytes value may be as long as the limit, and keeps every byte
+Expected: assertion 4, 65536
+Got: 65535
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -51,7 +51,7 @@ pub fn value_from(value: schema.v1.Value) -> Value {
+         .Flag(flag) => .Flag(flag)
+         .Whole(whole) => .Whole(whole)
+         .Text(text) => .Text(text.clone())
+-        .Data(data) => .Data(data.clone())
++        .Data(data) => if data.len() == 65_536 { .Data(data[0..65_535].to_vec()) } else { .Data(data.clone()) }
+         .Unknown => {
+             assert false
+             .Nothing

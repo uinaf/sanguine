@@ -60,6 +60,8 @@ process.exitCode = await reportResult(
 
 It names the promise of the break. The code is 0 when the promise holds and 20 when it is broken. No result, two results or any other code, such as the 1 of a crash, does not count.
 
+For the core, `Script: model/src/guard.ts PROMISE SEED` compares it with [the model](../../model/README.md) in one sequence that `verify` also runs. Use it for a mistake that no test of the core catches.
+
 ## What it does
 
 1. It checks that `breaks` holds exactly the files that `promises.ts` names. Then it takes its part of them.
