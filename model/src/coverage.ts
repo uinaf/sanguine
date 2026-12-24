@@ -57,6 +57,8 @@ const cases = [
   "page of another copy, and more would follow",
   "reading started again, and more would follow",
   "reading of another copy started, and more would follow",
+  "client on two pages",
+  "client above floor 1 on two pages",
 
   "resend below the floor",
   "resend at the floor",
@@ -209,6 +211,11 @@ export class Coverage implements Watcher {
       "reading of another copy started, and more would follow",
       more && turn === "other_started",
     );
+  };
+
+  readonly wentOn: Watcher["wentOn"] = ({ floor }) => {
+    this.#saw("client on two pages");
+    this.#saw("client above floor 1 on two pages", floor > 1);
   };
 
   readonly stepped: Watcher["stepped"] = (op, sent, before, seen) => {

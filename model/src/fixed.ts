@@ -144,6 +144,27 @@ const numbersOverPages: ReadonlyArray<Op> = [
   }),
 ];
 
+const saved = 15;
+
+const numbersAboveFloor = (): ReadonlyArray<Op> => {
+  const make = (number: number, changes: ReadonlyArray<Change>): Proposal =>
+    proposal(number, changes, {
+      oldestOpenEdit: 2,
+      digest: new Uint8Array(32).with(30, number >> 8).with(31, number & 255),
+    });
+
+  const objects = numbers(2, saved).map((number) =>
+    make(number, [wholeObject(`full${number}`, canvasObject)]),
+  );
+
+  const refused = numbers(2 + saved, 832).map((number) => make(number, []));
+
+  return [
+    ...[0, 4, 8, 12].flatMap((from) => [group(objects.slice(from, from + 4)), stored]),
+    ...[0, 1, 2, 3].map((at) => group(refused.slice(at * groupLimit, (at + 1) * groupLimit))),
+  ];
+};
+
 const proposal = (
   number: number,
   changes: ReadonlyArray<Change>,
@@ -344,6 +365,7 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "1 above each limit on counts": aboveCounts.map((what): Op => ({ tag: "strange", what })),
   "as many entries as a load can have": manyEntries(),
   "settled numbers of one client on two pages": numbersOverPages,
+  "settled numbers of a client above floor 1 on two pages": numbersAboveFloor(),
   "a view that no core can give in one page": [
     ...manyPages,
     ...badTurns.map((turn): Op => ({ tag: "read", copy: "confirmed", turn })),

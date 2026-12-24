@@ -13,7 +13,7 @@ import { damage, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { RuleBroken } from "./failure.ts";
 import { decodeEntry, DropReason, Fault, StateCopy } from "./messages.ts";
-import type { CanvasObject, CoreInputKind, Entry, Proposal } from "./messages.ts";
+import type { CanvasObject, ClientRecord, CoreInputKind, Entry, Proposal } from "./messages.ts";
 import { aboveCounts, inputAbove } from "./raw.ts";
 import { findDifference, same } from "./values.ts";
 
@@ -106,8 +106,12 @@ export class Run<C extends Core> {
   open: ReadonlyArray<Uint8Array> = [];
   forgotten: ReadonlyArray<Uint8Array> = [];
 
-  constructor(open: () => C) {
+  readonly #wentOn: (client: ClientRecord) => void;
+
+  /** `wentOn` hears of each client that goes on on another page of the core. */
+  constructor(open: () => C, wentOn: (client: ClientRecord) => void = () => {}) {
     this.#open = open;
+    this.#wentOn = wentOn;
     this.core = open();
   }
 
@@ -260,8 +264,8 @@ export class Run<C extends Core> {
   look(output: Output): Seen {
     return {
       output,
-      decided: readView(this.core, "decided"),
-      confirmed: readView(this.core, "confirmed"),
+      decided: readView(this.core, "decided", this.#wentOn),
+      confirmed: readView(this.core, "confirmed", this.#wentOn),
       shown: readShown(this.core),
     };
   }

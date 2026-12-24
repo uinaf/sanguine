@@ -2,6 +2,7 @@ import { quiet } from "./core.ts";
 import type { OpenCore } from "./core.ts";
 import { failureOf } from "./failure.ts";
 import type { Failure } from "./failure.ts";
+import type { ClientRecord } from "./messages.ts";
 import { openModel } from "./model.ts";
 import type { State } from "./model.ts";
 import { Run } from "./run.ts";
@@ -13,6 +14,8 @@ export interface Watcher {
   readonly restarted: (op: Op, before: Run<ReturnType<typeof openModel>>) => void;
   readonly stepped: (op: Op, sent: Sent, before: State, seen: Seen) => void;
   readonly readOutOfTurn: (turn: BadTurn, more: boolean) => void;
+  /** The core split a client over two pages. */
+  readonly wentOn: (client: ClientRecord) => void;
 }
 
 export const compare = (
@@ -21,7 +24,8 @@ export const compare = (
   watcher?: Watcher,
 ): Failure | null => {
   const model = new Run(openModel);
-  let core: Run<ReturnType<OpenCore>> | null = null;
+  let opened: Run<ReturnType<OpenCore>> | null = null;
+  const core = () => (opened ??= new Run(open, watcher?.wentOn));
 
   for (const [step, op] of ops.entries()) {
     const check = (expected: Seen, got: () => Seen): Failure | null => {
@@ -51,7 +55,7 @@ export const compare = (
       const { fault, seen } = model.readOutOfTurn(op.copy, op.turn);
 
       const failure = check({ ...seen, output: { ...quiet, fault } }, () => {
-        const got = (core ??= new Run(open)).readOutOfTurn(op.copy, op.turn);
+        const got = core().readOutOfTurn(op.copy, op.turn);
         watcher?.readOutOfTurn(op.turn, got.more);
 
         return { ...got.seen, output: { ...quiet, fault: got.fault } };
@@ -68,7 +72,7 @@ export const compare = (
 
     if (work.fresh) {
       watcher?.restarted(op, model);
-      const failure = check(model.restart(), () => (core ??= new Run(open)).restart());
+      const failure = check(model.restart(), () => core().restart());
 
       if (failure) {
         return failure;
@@ -79,7 +83,7 @@ export const compare = (
       const before = model.core.state();
       const expected = model.send(sent);
       watcher?.stepped(op, sent, before, expected);
-      const failure = check(expected, () => (core ??= new Run(open)).send(sent));
+      const failure = check(expected, () => core().send(sent));
 
       if (failure) {
         return failure;

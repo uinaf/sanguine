@@ -181,11 +181,13 @@ export class CopyReader {
   readonly #deletedIds: Array<string> = [];
   readonly #clients: Array<ClientRecord> = [];
   readonly #seen = new Set<string>();
+  readonly #wentOn: (client: ClientRecord) => void;
   #head: number | null = null;
   #pages = 0;
 
-  constructor(copy: CopyName) {
+  constructor(copy: CopyName, wentOn: (client: ClientRecord) => void = () => {}) {
     this.#copy = copy;
+    this.#wentOn = wentOn;
   }
 
   add({ head, objects, deletedIds, clients, more }: Page): void {
@@ -201,8 +203,8 @@ export class CopyReader {
       throw this.#broken("clients come last", "no deleted id", deletedIds[0]);
     }
 
-    if (more && objects.length + deletedIds.length + clients.length === 0) {
-      throw this.#broken("no empty page before the last", "a part", "nothing");
+    if ((more || this.#pages > 0) && objects.length + deletedIds.length + clients.length === 0) {
+      throw this.#broken("a part on every page of a longer view", "a part", "nothing");
     }
 
     this.#head = head;
@@ -252,6 +254,7 @@ export class CopyReader {
     }
 
     this.#clients.splice(-1, 1, { ...last, settled: [...last.settled, ...client.settled] });
+    this.#wentOn(client);
   }
 
   #once(list: string, id: string): void {
@@ -292,8 +295,12 @@ export const itemsOf = ({
   ]),
 ];
 
-const readCopy = (core: Core, copy: CopyName): Omit<Page, "more"> => {
-  const reader = new CopyReader(copy);
+const readCopy = (
+  core: Core,
+  copy: CopyName,
+  wentOn?: (client: ClientRecord) => void,
+): Omit<Page, "more"> => {
+  const reader = new CopyReader(copy, wentOn);
 
   for (let number = 0; ; number += 1) {
     const reply = readPage(core, copy, number);
@@ -317,8 +324,12 @@ export interface CopyView {
   readonly clients: ReadonlyArray<ClientRecord>;
 }
 
-export const readView = (core: Core, copy: "confirmed" | "decided"): CopyView => {
-  const { head, ...rest } = readCopy(core, copy);
+export const readView = (
+  core: Core,
+  copy: "confirmed" | "decided",
+  wentOn?: (client: ClientRecord) => void,
+): CopyView => {
+  const { head, ...rest } = readCopy(core, copy, wentOn);
 
   return { head: head ?? 0, ...rest };
 };

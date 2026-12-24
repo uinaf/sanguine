@@ -477,6 +477,14 @@ export const mismatches: Readonly<Record<WrongAnswer, Mismatch>> = {
     when: (moment) =>
       decidedAfter(moment)?.clients.some(({ settled }) => settled.length > 2) ?? false,
   },
+  floor_lost_on_split: {
+    op: "decide",
+    where: "pages.decided: the same floor when a client goes on",
+    expected: 1,
+    when: (moment) =>
+      decidedAfter(moment)?.clients.some(({ floor, settled }) => floor > 1 && settled.length > 2) ??
+      false,
+  },
   unknown_field_sent: {
     op: "decide",
     where: "output: nothing unknown",

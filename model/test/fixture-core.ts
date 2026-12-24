@@ -77,6 +77,7 @@ export const wrongAnswers = {
   interrupted_read_goes_on: "gives the next page after another input",
   settled_numbers_cut: "lists only 256 settled numbers of a client",
   client_twice_on_page: "gives one client in two records on one page",
+  floor_lost_on_split: "gives floor 1 on a page when the client goes on on the next one",
   unknown_field_sent: "gives every output an unknown field",
   reading_not_restarted: "goes on with the reading before when page 0 is asked again",
   first_page_alone_skips: "leaves the objects out when only the first page is read",
@@ -785,7 +786,15 @@ class FixtureCore implements Core {
       return { case: "shown", value: { objects: found, more } };
     }
 
-    const inTwo = inPage(records, objects.length + ids.length);
+    const before = objects.length + ids.length;
+    const inTwo = inPage(records, before);
+    const next = records[end - before]?.clientId;
+
+    const clients = joined(inTwo).map((client) =>
+      this.#wrong === "floor_lost_on_split" && client.clientId === next
+        ? { ...client, floor: 1 }
+        : client,
+    );
 
     return {
       case: "view",
@@ -793,7 +802,7 @@ class FixtureCore implements Core {
         head: sheet.head,
         objects: found,
         deletedIds: inPage(ids, objects.length),
-        clients: this.#wrong === "client_twice_on_page" ? inTwo : joined(inTwo),
+        clients: this.#wrong === "client_twice_on_page" ? inTwo : clients,
         more,
       },
     };
