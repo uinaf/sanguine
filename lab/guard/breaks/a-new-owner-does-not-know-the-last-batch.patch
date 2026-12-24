@@ -2,7 +2,7 @@ Break: A claim forgets the last batch
 Promise: no-edit-twice
 Rule: rules 1
 Test: packages/journal/test/sqlite.test.ts > a new owner that sends the last batch again hears that it is stored
-Expected: assertion 1, "tag": "stored",
+Expected: assertion 2, "tag": "stored",
 Got: "tag": "conflict",
 
 diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
