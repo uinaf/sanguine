@@ -8,7 +8,7 @@ Got: "code": 0, "output": "Timed a4674e847950f16e8e83ec69376277e2fdf365d7 agains
 diff --git a/tools/review.ts b/tools/review.ts
 --- a/tools/review.ts
 +++ b/tools/review.ts
-@@ -370,7 +370,7 @@ async function checkReport(
+@@ -371,7 +371,7 @@ async function checkReport(
    const { tree, paths } = await listLater(base, report.new, head);
    const later = await listCostly(tree, head, paths);
  
