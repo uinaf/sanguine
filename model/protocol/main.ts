@@ -3,12 +3,13 @@ import { parseArgs } from "node:util";
 import { differenceOf } from "./case.ts";
 import { leaseCases } from "./lease/cases.ts";
 import { logsCases } from "./logs/cases.ts";
+import { ownerCases } from "./owner/cases.ts";
 import { roomCases } from "./room/cases.ts";
 
 const usage = `node model/protocol/main.ts [options]
 
   --wide          also run the cases that take minutes. They need --max-old-space-size=11000
-  --only <text>   only the cases with this text in "room: name", "logs: name" or "lease: name"
+  --only <text>   only the cases with this text in "room: name", "logs: name", "owner: name" or "lease: name"
   --list          print the names and run nothing
 
 It exits with 0 when every case ends as expected, 1 when one does not, and 2 when it could not run.`;
@@ -36,6 +37,7 @@ const run = (): number => {
   const chosen = [
     ...roomCases.map((each) => ({ ...each, name: `room: ${each.name}` })),
     ...logsCases.map((each) => ({ ...each, name: `logs: ${each.name}` })),
+    ...ownerCases.map((each) => ({ ...each, name: `owner: ${each.name}` })),
     ...leaseCases.map((each) => ({ ...each, name: `lease: ${each.name}` })),
   ].filter(({ name, isWide }) => name.includes(values.only) && (values.wide || !isWide));
 
