@@ -5,15 +5,14 @@ Script: lab/sim/main.ts --promise every-edit-ends --replay sim1_bY_BDoJADER_hcx5
 Expected: a refusal is true
 Got: refused a good edit: Ann is told "tooLarge" for edit 1 of Ann, and its batch can still be stored
 
-diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -62,7 +62,7 @@ export async function store(
+@@ -61,7 +61,7 @@ export async function store(
+         break;
        case "failed":
-         tooLarge ||= answer.reason === "too_large";
- 
--        if (!isUnsure && attempt >= patience.attempts) {
-+        if ((!isUnsure || tooLarge) && attempt >= patience.attempts) {
-           return { tag: "not stored", reason: answer.reason, tooLarge };
+         if (answer.reason === "too_large") {
+-          return { tag: isUnsure ? "stepped down" : "too large" };
++          return { tag: isUnsure ? "too large" : "too large" };
          }
  
+         break;
