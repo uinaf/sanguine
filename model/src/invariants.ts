@@ -48,10 +48,7 @@ interface Played {
 }
 
 /** Checks a core against itself. The model has no part in it. */
-export const checkInvariants = (openCore: OpenCore, ops: ReadonlyArray<Op>): Failure | null => {
-  const attempt = {};
-  const open = () => openCore(attempt);
-
+export const checkInvariants = (open: OpenCore, ops: ReadonlyArray<Op>): Failure | null => {
   try {
     const record = play(open, ops);
 
