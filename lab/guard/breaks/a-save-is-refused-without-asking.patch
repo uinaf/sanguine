@@ -1,0 +1,17 @@
+Break: A server refuses a save without asking if its claim still holds
+Promise: every-edit-ends
+Rule: J8
+Test: packages/artifacts/test/saves.test.ts > a save that lost its claim before the refusal hears nothing final
+Expected: assertion 1, { "tag": "open", }
+Got: { "tag": "refused", "why": { "start": "none.html", "tag": "no_start", }, }
+
+--- a/packages/artifacts/src/saves.ts
++++ b/packages/artifacts/src/saves.ts
+@@ -160,7 +160,6 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
+     };
+ 
+     async function refuse(why: Refusal): Promise<SaveAnswer> {
+-      await room.renew();
+       goOn();
+ 
+       return { tag: "refused", why };

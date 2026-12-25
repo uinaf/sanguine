@@ -520,6 +520,8 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["an-entry-loses-what-nobody-knows", "a-stored-file-is-overwritten"],
       ...["a-stored-file-is-not-flushed", "a-found-folder-is-not-flushed"],
       "a-failed-flush-above-is-skipped",
+      ...["a-save-is-refused-without-asking", "a-late-file-is-still-named"],
+      "a-known-save-is-decided-again",
       ...["a-folder-is-trusted-before-its-flush", "two-canvases-get-the-same-space"],
       ...["a-file-without-an-answer-frees-its-space", "a-file-that-just-landed-does-not-count"],
       ...["a-server-sends-files-without-a-limit", "many-servers-keep-no-more-space"],

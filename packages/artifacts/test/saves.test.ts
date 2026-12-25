@@ -5,12 +5,14 @@ import { expect, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { keptEachTime } from "../../room/test/kept.ts";
-import { digestOf, toHex } from "../src/digest.ts";
+import { toHex } from "../src/digest.ts";
 import type { Files } from "../src/files.ts";
 import { openMemory } from "../src/memory.ts";
 import { openQuota } from "../src/quota.ts";
 import { readRevision } from "../src/revision.ts";
-import { openSaves, type Room, type Save, type SaveAnswer, type Sending } from "../src/saves.ts";
+import { openSaves, type Room, type Sending } from "../src/saves.ts";
+import { findWhole } from "../src/stored.ts";
+import { revisionIn, saveOf } from "./save.ts";
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -79,37 +81,10 @@ async function newWorld() {
   const memory = openMemory();
   const saves = openSaves({ canvas: "c", room, files, space, memory, now: () => 7 });
 
-  return { saves, space, memory, stored, logs, steps, ended, closed, hooks };
-}
+  const lookBack = (stopped = new AbortController().signal) =>
+    findWhole({ canvas: "c", logs: room, files, memory, stopped }, "page");
 
-type Tree = Record<string, string>;
-
-async function saveOf(
-  tree: Tree,
-  rest: Partial<Save> & { kept?: ReadonlyArray<string> } = {},
-): Promise<Save> {
-  const { kept = [], ...others } = rest;
-
-  const files = await Promise.all(
-    Object.entries(tree).map(async ([path, text]) => ({
-      ...{ path, digest: await digestOf(bytes(text)), size: bytes(text).length },
-      ...(kept.includes(path) ? null : { content: async () => bytes(text) }),
-    })),
-  );
-
-  return {
-    ...{ author: "ada", run: "r1", artifact: "page", saveId: "s1", history: "now", base: null },
-    ...{ runtime: "html", start: "index.html", files },
-    ...others,
-  };
-}
-
-function revisionIn(answer: SaveAnswer): string {
-  if (answer.tag !== "saved") {
-    throw new Error(JSON.stringify(answer));
-  }
-
-  return answer.revision;
+  return { saves, lookBack, space, memory, stored, logs, steps, ended, closed, hooks };
 }
 
 const entriesIn = (world: World) =>
@@ -171,6 +146,39 @@ test("a known save names the files that are damaged now", async () => {
   expect(await world.saves.save(await saveOf(page))).toMatchObject({
     ...{ tag: "saved", damaged: ["a.css"] },
   });
+});
+
+test("the newest whole revision is found, at most 20 back", async () => {
+  const world = await newWorld();
+
+  expect(await world.lookBack()).toEqual({ tag: "none" });
+
+  const whole = revisionIn(await world.saves.save(await saveOf({ "index.html": "0" })));
+  const kept = new Set(world.stored.keys());
+  let base = whole;
+
+  const damageAll = (): void => {
+    world.stored.forEach((_, name) => {
+      if (!kept.has(name)) {
+        world.stored.set(name, bytes("damaged"));
+      }
+    });
+  };
+
+  for (let time = 1; time < 20; time += 1) {
+    const save = await saveOf({ "index.html": `${time}` }, { saveId: `n${time}`, base });
+
+    base = revisionIn(await world.saves.save(save));
+  }
+
+  expect(await world.lookBack()).toEqual({ tag: "whole", revision: base });
+  damageAll();
+  expect(await world.lookBack()).toEqual({ tag: "whole", revision: whole });
+  await world.saves.save(await saveOf({ "index.html": "20" }, { saveId: "n20", base }));
+  damageAll();
+  expect(await world.lookBack()).toEqual({ tag: "none" });
+  expect(await world.lookBack(AbortSignal.abort())).toEqual({ tag: "stopped" });
+  await expectNothingHeld(world);
 });
 
 test("a file of the base is used again, also under another path, after it was checked", async () => {

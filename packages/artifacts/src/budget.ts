@@ -5,6 +5,7 @@ export const limits = {
   fileBytes: 10 * 1024 * 1024,
   revisionBytes: 50 * 1024 * 1024,
   entryBytes: 512 * 1024,
+  revisionsBack: 20,
 };
 
 /**

@@ -1,37 +1,30 @@
+import type { EditId, Known } from "@sanguine.build/journal";
+
 import { digestOf, fromHex, toHex } from "./digest.ts";
-import { type Files, hexOf } from "./files.ts";
+import type { Files } from "./files.ts";
+import type { Logs } from "./logs.ts";
 import type { Memory, Slot } from "./memory.ts";
 import { type CanvasSpace, type NoSpace, type Space, weigh } from "./quota.ts";
-import {
-  digestRequest,
-  nameRevision,
-  readRevision,
-  type Revision,
-  writeRevision,
-} from "./revision.ts";
+import { digestRequest, nameRevision, type Revision, writeRevision } from "./revision.ts";
+import { openShelf, type Stored } from "./stored.ts";
 import { checkTree, type Refusal as BadTree } from "./tree.ts";
 
 /** A Stop closes the door for one run, and a removal for each run of a person. */
 export type Who = { readonly author: string; readonly run: string };
 
-type Known = { readonly position: number; readonly digest: Uint8Array };
-
 export type Sending = {
   readonly log: string;
   readonly expectedHead: number;
   readonly entry: Uint8Array;
-  readonly edit: Known & { readonly madeAt: 0; readonly random: Uint8Array };
+  readonly edit: EditId & Known;
 };
 
 /** What the room gives. A call that gets no answer from the journal throws, and proves nothing. */
-export type Room = {
+export type Room = Logs & {
   readonly history: string;
   /** Ends when the claim is lost or the room stops. */
   readonly ended: AbortSignal;
   readonly isOpen: (who: Who) => boolean;
-  readonly find: (log: string, random: Uint8Array) => Promise<Known | undefined>;
-  readonly head: (log: string) => Promise<number>;
-  readonly read: (log: string, position: number) => Promise<Uint8Array | undefined>;
   /** Returns when the claim holds or the room has ended, so look at `ended` after it (J8). */
   readonly renew: () => Promise<void>;
   /** Calls `commit` before its first `await`, and returns only what is final. */
@@ -102,8 +95,6 @@ export type Parts = {
   readonly now: () => number;
 };
 
-type Stored = { readonly name: string; readonly position: number; readonly revision: Revision };
-
 type Running = {
   readonly who: Who;
   readonly saveId: string;
@@ -131,6 +122,7 @@ function changedBetween(one: Map<string, string>, other: Map<string, string>): A
 export function openSaves({ canvas, room, files, space, memory, now }: Parts): Saves {
   const running = new Set<Running>();
   const turns = new Map<string, Promise<void>>();
+  const { folderOf, open, isWhole } = openShelf({ canvas, logs: room, files });
 
   async function inTurn<T>(artifact: string, work: () => Promise<T>): Promise<T> {
     const before = turns.get(artifact);
@@ -148,23 +140,6 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
         turns.delete(artifact);
       }
     }
-  }
-
-  const folderOf = async (artifact: string): Promise<string> =>
-    `${await hexOf(canvas)}/${await hexOf(artifact)}`;
-
-  async function isWhole(artifact: string, name: string, digest: string): Promise<boolean> {
-    const content = await files.get(`${await folderOf(artifact)}/${name}`);
-
-    return content !== "missing" && (await digestOf(content)) === digest;
-  }
-
-  async function open(log: string, position: number): Promise<Stored | undefined> {
-    const entry = await room.read(log, position);
-
-    return entry === undefined
-      ? undefined
-      : { name: await nameRevision(position, entry), position, revision: readRevision(entry) };
   }
 
   async function run(save: Save, self: Running, slots: Array<Slot>): Promise<SaveAnswer> {
