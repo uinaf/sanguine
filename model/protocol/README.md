@@ -13,14 +13,23 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **With every guard,** all promises hold, and the number of states is the expected one. A mistake that hides a part of the search changes this number.
 - **Without one guard,** a promise breaks after the expected number of steps. The shortest story is saved in `stories.ts`. A test plays it again with the guard, and then nothing breaks.
 
-## The two halves
+## The three parts
 
-| Folder           | Who is in it                                                                                             | Rules                                            |
-| ---------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| [`room`](room)   | Two servers, two people and a journal. Messages and batches arrive as late as they like                  | Sections 1, 4 and 5, O1, O3 and R2               |
-| [`lease`](lease) | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks | H1 to H7, O3, S3, S4, and an undo against a hold |
+| Folder           | Who is in it                                                                                                                                      | Rules                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| [`room`](room)   | Two servers, two people and a journal. Messages and batches arrive as late as they like                                                           | Sections 1, 4 and 5, O1, O3 and R2                                                                     |
+| [`logs`](logs)   | Two servers, two people who save an artifact, a removal, a restored backup, an older copy of the database, and a follower that reads the artifact | J4, J7, E11, E12, P6, S1, S5 and [the rule for artifacts](https://github.com/uinaf/sanguine/issues/80) |
+| [`lease`](lease) | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks                                          | H1 to H7, O3, S3, S4, and an undo against a hold                                                       |
 
 `room` has no clock. A server can think for ever that it owns the canvas, and only the journal can tell it. In `lease` time runs, and faults have no limit. `Guard` in each `state.ts` has every sentence of the rules that a case can take out.
+
+`logs` has two logs under one claim: the canvas gets the removal, and an artifact gets the saves. So the head of the canvas does not stop a save any more. What the cases show:
+
+- A removal closes the door, waits for the open batch of the person in every log, and only then is it decided. A server that loses its claim drops what it decided, and never sends it with a new fence.
+- `commit` checks the history and the fence of the canvas for each log, under the lock.
+- **An owner needs the fence of a read, and not only its head.** `claim` names the head of the canvas, so a server can see that the canvas comes from an older copy. It knows no head of an artifact. In the case "an owner looks only at the head", it takes an artifact without the save of Ann, and tells Ann "not saved" although the save is stored. A lower fence is an older copy, so the server reads again. A higher one is a lost claim, so it steps down.
+- A follower that gets a lower head than its own position keeps the position and reads again. Going back makes it hear an entry twice.
+- Only the newest copy can say that a canvas was restored. An older one names the old history.
 
 A **cutoff** is a Stop or a removal. Both hit Bo, as a run of an agent or as a person. A batch has the name `fence.head.decision`, so `2.1.0` is the first decision of the server with fence 2 on a log with one entry.
 
@@ -38,7 +47,7 @@ Two designs are here that the rules do not use, because they show the reason: a 
 - **Larger cases.** It is a search of small ones and no proof. The journal takes a batch only from the newest owner, on the head that it was decided on, so more servers or edits add more refused batches. That is an argument, and the model does not check it.
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
 - **What an entry does to the document.** That is in [the other model](../README.md).
-- `renew` on a timer (O2), more than one log, snapshots, history, forgetting a client and restoring a backup. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.
+- `renew` on a timer (O2), snapshots, cutting a log, forgetting a client, and a removal that the database turns down. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.
 
 ## When you change it
 

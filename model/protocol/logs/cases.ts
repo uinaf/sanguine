@@ -1,0 +1,158 @@
+import { caseOf, storyOf } from "../case.ts";
+import type { Case } from "../case.ts";
+import { logsModel } from "./model.ts";
+import type { Budget, Config, Guard } from "./state.ts";
+import { logsStories } from "./stories.ts";
+
+const quiet: Budget = {
+  crash: 0,
+  takeover: 0,
+  lostAnswer: 0,
+  copy: 0,
+  giveUp: 0,
+  oldCopy: 0,
+  restore: 0,
+};
+
+type Input = Partial<Omit<Config, "budget" | "without">> & { budget: Partial<Budget> };
+
+const configOf = (input: Input, without: ReadonlyArray<Guard>): Config => ({
+  saves: ["Ann", "Bo"],
+  hasRemoval: false,
+  hasFollower: false,
+  oldReads: "nobody",
+  ...input,
+  budget: { ...quiet, ...input.budget },
+  without: new Set(without),
+});
+
+const holds = (
+  name: string,
+  input: Input,
+  [states, steps]: readonly [states: number, steps: number],
+  { isWide = false, without = [] }: { isWide?: boolean; without?: ReadonlyArray<Guard> } = {},
+): Case =>
+  caseOf({
+    name,
+    model: logsModel(configOf(input, without)),
+    guarded: logsModel(configOf(input, [])),
+    expected: { tag: "holds", states, steps },
+    without,
+    isWide,
+  });
+
+const breaks = (name: string, input: Input, without: ReadonlyArray<Guard>): Case =>
+  caseOf({
+    name,
+    model: logsModel(configOf(input, without)),
+    guarded: logsModel(configOf(input, [])),
+    expected: storyOf(logsStories, name),
+    without,
+  });
+
+const wide = { isWide: true };
+
+const removal: Input = {
+  saves: ["Ann"],
+  hasRemoval: true,
+  budget: { crash: 1, takeover: 2, lostAnswer: 1, copy: 1, giveUp: 1 },
+};
+
+const restore: Input = { budget: { takeover: 1, lostAnswer: 1, oldCopy: 1, restore: 1 } };
+
+const oldCopy: Input = {
+  saves: ["Ann"],
+  hasRemoval: true,
+  oldReads: "owners",
+  budget: { crash: 1, takeover: 1, lostAnswer: 1, oldCopy: 1 },
+};
+
+const follower: Input = {
+  hasFollower: true,
+  oldReads: "follower",
+  budget: { oldCopy: 1, restore: 1 },
+};
+
+const allGuards: ReadonlyArray<Case> = [
+  holds("a removal while a save hangs", removal, [109_619, 358_180]),
+  holds(
+    "a removal while somebody else saves",
+    { hasRemoval: true, budget: { crash: 1, takeover: 1, lostAnswer: 1, giveUp: 1 } },
+    [151_392, 628_556],
+  ),
+  holds("a restore", restore, [11_467, 30_160]),
+  holds("an owner reads an older copy", oldCopy, [21_931, 64_602]),
+  holds("a follower, an older copy and a restore", follower, [408, 769]),
+  holds(
+    "a removal, a restore and an older copy",
+    {
+      hasRemoval: true,
+      oldReads: "owners",
+      budget: { crash: 1, takeover: 1, lostAnswer: 1, oldCopy: 1, restore: 1 },
+    },
+    [1_111_506, 4_396_850],
+    wide,
+  ),
+  holds(
+    "a removal and two of each fault",
+    { hasRemoval: true, budget: { crash: 2, takeover: 2, lostAnswer: 2, copy: 1, giveUp: 1 } },
+    [8_627_467, 47_440_856],
+    wide,
+  ),
+  holds(
+    "a follower, a removal and a takeover",
+    {
+      ...follower,
+      hasRemoval: true,
+      budget: { crash: 1, takeover: 1, lostAnswer: 1, oldCopy: 1, restore: 1 },
+    },
+    [3_439_558, 15_273_633],
+    wide,
+  ),
+];
+
+const notNeeded: ReadonlyArray<Case> = [
+  holds("an owner does not look at the head", oldCopy, [21_931, 64_602], {
+    without: ["an owner reads again when a read has a lower head"],
+  }),
+];
+
+const withoutGuards: ReadonlyArray<Case> = [
+  breaks("an artifact has no fence", removal, ["every log checks the fence of the canvas"]),
+  breaks("the fence is read before the lock", removal, ["the fence is checked under the lock"]),
+  breaks("a new fence on an old decision", removal, ["a new fence never goes on an old decision"]),
+  breaks("the door stays open", removal, ["a removal closes the door first"]),
+  breaks("a removal does not wait", removal, ["a removal waits for the open batch of every log"]),
+  breaks("a save that comes again is new", removal, [
+    "a server looks for a save before it decides",
+  ]),
+  breaks("an artifact has no history", restore, ["every log checks the history of the canvas"]),
+  breaks("a save from before a restore comes again", restore, [
+    "a save from before a restore is not decided again",
+  ]),
+  breaks("an owner trusts every copy", oldCopy, [
+    "an owner reads again when a read has a lower head",
+    "an owner reads again when a read has a lower fence",
+    "an owner steps down when a read has a higher fence",
+  ]),
+  breaks("an owner looks only at the head", oldCopy, [
+    "an owner reads again when a read has a lower fence",
+    "an owner steps down when a read has a higher fence",
+  ]),
+  breaks("an owner takes a lower fence", oldCopy, [
+    "an owner reads again when a read has a lower fence",
+  ]),
+  breaks("an owner takes a higher fence", oldCopy, [
+    "an owner steps down when a read has a higher fence",
+  ]),
+  breaks("a read does not check the history", follower, ["a read checks the history"]),
+  breaks("a read is two snapshots", follower, ["a read is one snapshot"]),
+  breaks("a follower goes back to a lower head", follower, [
+    "a follower keeps its position when a head is lower",
+  ]),
+  breaks("an older copy tells of a restore", follower, [
+    "a follower learns of a restore only from the newest copy",
+  ]),
+];
+
+export const logsCases: ReadonlyArray<Case> = [...allGuards, ...notNeeded, ...withoutGuards];
