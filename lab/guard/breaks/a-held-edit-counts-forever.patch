@@ -1,0 +1,19 @@
+Break: Held edits from long ago close the canvas
+Promise: only-the-sent-edit-is-stored
+Rule: R2
+Test: packages/room/test/held.test.ts > a held edit counts for a minute
+Expected: assertion 5, pong
+Got: welcome cy as C at 1, entry 1 is O1, reconnect
+
+--- a/packages/room/src/traps.ts
++++ b/packages/room/src/traps.ts
+@@ -68,9 +68,6 @@
+   forgetOldest(held);
+   heldBy.set(person, edit);
+   void sleep(heldMs).then(() => {
+-    if (heldBy.get(person) === edit) {
+-      heldBy.delete(person);
+-    }
+   });
+ 
+   return isNew;

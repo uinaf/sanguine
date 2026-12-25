@@ -1,0 +1,18 @@
+Break: A canvas that a broken server closed opens again there
+Promise: only-the-sent-edit-is-stored
+Rule: R2
+Test: packages/room/test/held.test.ts > three people with a held edit close the canvas until the server starts again
+Expected: assertion 8, 1
+Got: 0
+
+--- a/packages/room/src/rooms.ts
++++ b/packages/room/src/rooms.ts
+@@ -71,7 +71,7 @@
+       let seat: Seat | "left" | undefined;
+ 
+       const enter = async () => {
+-        if (closed.signal.aborted || traps.get(canvas)?.isClosed === true) {
++        if (closed.signal.aborted) {
+           peer.close();
+ 
+           return;

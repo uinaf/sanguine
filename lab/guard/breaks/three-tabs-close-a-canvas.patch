@@ -1,0 +1,18 @@
+Break: Three tabs of one person close the canvas for everybody
+Promise: only-the-sent-edit-is-stored
+Rule: R2
+Test: packages/room/test/held.test.ts > three tabs of one person do not close the canvas
+Expected: assertion 5, as D at
+Got: (nothing)
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -307,7 +307,7 @@
+     from.isHeld = true;
+     waiting.splice(0, waiting.length, ...waiting.filter((each) => each.from !== from));
+ 
+-    if (hold(traps, from.peer.author, edit)) {
++    if (hold(traps, from.client, edit)) {
+       report(new Broken(`"${canvas}" does not store ${nameForOperator(edit)}: ${why}`));
+     }
+ 

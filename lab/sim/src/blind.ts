@@ -386,6 +386,15 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
   ),
   ...all(
+    [
+      ...["a-damaged-edit-is-stored", "an-unreadable-edit-stops-the-room"],
+      ...["a-new-edit-overtakes-a-held-one", "later-edits-overtake-a-held-one"],
+      ...["a-held-edit-hangs-up", "a-held-edit-counts-forever", "three-tabs-close-a-canvas"],
+      ...["a-broken-server-goes-on", "a-closed-canvas-opens-again"],
+    ],
+    ["not seen", "no input", "no story has a server that damages an edit"],
+  ),
+  ...all(
     ["a-second-trap-does-not-count"],
     ["not seen", "no input", "in that minute, the room decides no other edit of the client"],
   ),

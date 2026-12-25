@@ -7,12 +7,12 @@ Got: welcome ann as A at 0, entry 1 is A1, A1 saved, A4 refused objectMissing, e
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -278,7 +278,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -329,7 +329,7 @@
+   }
  
-     if (group.length > 1) {
-       ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
--      waiting.unshift(...group.map((each) => ({ ...each, bytes: Infinity })));
-+      waiting.push(...group.map((each) => ({ ...each, bytes: Infinity })));
+   function decideAlone(group: ReadonlyArray<Submission>): void {
+-    waiting.unshift(...group.map((each) => ({ ...each, bytes: Infinity })));
++    waiting.push(...group.map((each) => ({ ...each, bytes: Infinity })));
+   }
  
-       return nothing;
-     }
+   function askToDecide(group: ReadonlyArray<Submission>): CoreOutputKind {
