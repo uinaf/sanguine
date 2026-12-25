@@ -355,7 +355,8 @@ export const blind: Readonly<Record<string, Blind>> = {
     [
       ...["a-renewal-forgets-the-fence", "a-renewal-forgets-the-history"],
       ...["a-renewal-holds-a-canvas-without-an-owner", "a-renewal-takes-a-new-fence"],
-      "a-renewal-misses-another-process",
+      ...["a-renewal-misses-another-process", "a-renewal-believes-the-last-commit"],
+      ...["a-renewal-creates-the-canvas", "a-renewal-without-an-answer-holds"],
     ],
     ["not seen", "no effect", "no room asks if its claim still holds yet (#37)"],
   ),

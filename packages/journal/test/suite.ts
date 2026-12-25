@@ -203,10 +203,14 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
     expect(await journal.renew(owner), "an older owner").toBe("lost");
     expect(await journal.renew({ ...owner, fence: next.fence }), "the next owner").toBe("held");
+    expect(
+      await journal.renew({ ...owner, fence: next.fence + (next.fence - fence) }),
+      "a fence that nobody has yet",
+    ).toBe("lost");
   });
 
   test("a question about a claim stores nothing", async () => {
-    const { journal, batch } = await opened();
+    const { store, journal, batch } = await opened();
     const next = { ...batch, batchId: newDecision(), expectedHead: 2 };
 
     await journal.commit(batch);
@@ -215,6 +219,15 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(await journal.commit(batch), "the last batch again").toEqual({ tag: "stored", head: 2 });
     expect(await journal.commit(next), "the next batch").toEqual({ tag: "stored", head: 4 });
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2; 3: 1; 4: 2");
+
+    const nobodys = { ...batch, canvas: "nobody's" };
+    const unowned = await store.open(nobodys.canvas);
+
+    await unowned.renew(nobodys);
+    expect(
+      (await whatItReads(unowned, nobodys)) === "" ? "an empty log" : "no log",
+      "a canvas that nobody owns",
+    ).toBe("no log");
   });
 
   test("two canvases in one store never touch each other", async () => {
@@ -366,6 +379,9 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     async (secondProcess) => {
       const { store, journal, batch } = await opened();
       const writer = await secondProcess(store);
+
+      await journal.commit(batch);
+
       const answers = [await journal.renew(batch)];
       let isAsking = true;
 
