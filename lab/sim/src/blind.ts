@@ -30,10 +30,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no check", "the claim still holds in each story, so the refusal is true (#38)"],
   ),
-  ...all(
-    ["the-core-is-looked-up-by-its-name", "every-page-entry-loads-the-storage"],
-    ["not seen", "no input", "a story has no browser that loads code or the core"],
-  ),
+  "the-core-is-looked-up-by-its-name": [
+    "not seen",
+    "no input",
+    "a story gives the core to the page, and never looks for its address",
+  ],
   ...all(
     ["the-room-asks-only-once", "no-answer-counts-as-held"],
     ["not seen", "no input", "the journal always answers this question"],
@@ -561,7 +562,7 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     [
       ...["the-core-gives-out-its-codecs", "the-packed-core-has-one-more-entry"],
-      "a-path-alias-reaches-the-codec",
+      ...["a-path-alias-reaches-the-codec", "every-page-entry-loads-the-storage"],
     ],
     ["not seen", "no effect", "it changes what a package gives out, and not what its code does"],
   ),

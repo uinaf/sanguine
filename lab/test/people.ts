@@ -881,7 +881,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
 
     await follow(who, page);
     await page.addInitScript(() => {
-      if (sessionStorage.getItem("tab") === null) {
+      if (sessionStorage.getItem("sanguine lab") === null) {
         dispatchEvent(new Event("digests wait"));
       }
     });

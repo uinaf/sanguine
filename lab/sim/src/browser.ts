@@ -117,8 +117,10 @@ for (const name of ["indexedDB", "sessionStorage", "navigator", "crypto", "perfo
   });
 }
 
+const tabKey = "sanguine sim";
+
 function newSession(tab?: string): Globals["sessionStorage"] {
-  const items = new Map<string, string>(tab === undefined ? [] : [["tab", tab]]);
+  const items = new Map<string, string>(tab === undefined ? [] : [[tabKey, tab]]);
 
   return {
     getItem: (key) => items.get(key) ?? null,
@@ -171,7 +173,7 @@ export function shippedBrowser(): Browser {
     });
 
     return {
-      ...{ name: session.getItem("tab") ?? "", device: inside(device) },
+      ...{ name: session.getItem(tabKey) ?? "", device: inside(device) },
       closedTabs: {
         areWaiting: () => run(closedTabs.areWaiting),
         take: async () => {

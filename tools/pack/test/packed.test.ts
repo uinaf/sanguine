@@ -427,7 +427,9 @@ test("only the browser entry of the client loads what only a browser has", async
 
       return [
         entry,
-        [...loaded].filter((each) => /(?:browser\/|core\/url$)/u.test(each)).toSorted(),
+        [...loaded]
+          .filter((each) => /(?:browser\/|core\/url$|^(?:react|effect)\b)/u.test(each))
+          .toSorted(),
       ];
     }),
   );

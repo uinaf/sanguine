@@ -142,8 +142,8 @@ const deviceOf = (store: IDBDatabase, name: string): Device => ({
 const namesIn = async (store: IDBDatabase): Promise<Array<string>> =>
   parse(array(string()), await answerOf(reading(store).getAllKeys()));
 
-async function claimName(): Promise<string> {
-  const last = sessionStorage.getItem("tab");
+async function claimName(key: string): Promise<string> {
+  const last = sessionStorage.getItem(key);
   const [navigation] = performance.getEntriesByType("navigation");
   const isAgain = is(object({ type: literal("reload") }), navigation);
 
@@ -157,7 +157,7 @@ async function claimName(): Promise<string> {
     throw new Error("this page cannot hold its record alone");
   }
 
-  sessionStorage.setItem("tab", name);
+  sessionStorage.setItem(key, name);
 
   return name;
 }
@@ -167,8 +167,10 @@ class DeviceUnavailable extends Error {
 }
 
 async function openOwn(id: string): Promise<{ store: IDBDatabase; own: string }> {
+  const place = `sanguine ${id}`;
+
   try {
-    return { store: await openStore(`sanguine ${id}`), own: await claimName() };
+    return { store: await openStore(place), own: await claimName(place) };
   } catch (cause) {
     throw new DeviceUnavailable("the browser does not let this page keep its work", { cause });
   }
