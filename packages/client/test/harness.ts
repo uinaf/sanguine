@@ -378,6 +378,26 @@ export function edit({ picture }: Shown, number: number) {
   return isFromBefore ? { ...how, isFromBefore } : how;
 }
 
+/** Who a tab says that it is, on this line. */
+export const clientOn = ({ said }: Line): string | undefined =>
+  said[0]?.kind.case === "hello" ? said[0].kind.value.clientId : undefined;
+
+/** The newest line on which this client said hello. */
+export const lineOf = (
+  { lines }: { lines: ReadonlyArray<Line> },
+  clientId: string,
+  after = 0,
+): Promise<Line> =>
+  vi.waitFor(() => {
+    const line = lines.slice(after).findLast((each) => clientOn(each) === clientId);
+
+    if (line === undefined) {
+      throw new Error(`${clientId} did not say hello`);
+    }
+
+    return line;
+  });
+
 /** The edits of the list that nothing more happens to without the person. */
 export const unseen = ({ picture }: Shown): Array<Item> =>
   picture().list.filter(({ state }) => state !== "waiting" && state !== "saved");
