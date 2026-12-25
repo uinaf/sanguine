@@ -24,11 +24,11 @@ A core that never opens or never ends an input also never ends the run. Give the
 
 The tests of this folder use another core, the fixture in [`test/fixture-core.ts`](./test/fixture-core.ts). It can give wrong answers on purpose, and each one must be caught. Three more files hold the mistakes of one part of `SPEC.md`. For each mistake, the test beside it names the fixed case, the step and the value that shows it:
 
-| About                                 | Mistakes                                            | Test                                                     |
-| ------------------------------------- | --------------------------------------------------- | -------------------------------------------------------- |
-| `changes` and `known`                 | [`fixture-changes.ts`](./test/fixture-changes.ts)   | [`planted-changes.ts`](./test/planted-changes.ts)        |
-| Authors, writers, times and formats   | [`fixture-frame.ts`](./test/fixture-frame.ts)       | [`planted-frames.test.ts`](./test/planted-frames.test.ts) |
-| Places, points and the tree           | [`fixture-tree.ts`](./test/fixture-tree.ts)         | [`planted-tree.test.ts`](./test/planted-tree.test.ts)    |
+| About                               | Mistakes                                          | Test                                                      |
+| ----------------------------------- | ------------------------------------------------- | --------------------------------------------------------- |
+| `changes` and `known`               | [`fixture-changes.ts`](./test/fixture-changes.ts) | [`planted-changes.ts`](./test/planted-changes.ts)         |
+| Authors, writers, times and formats | [`fixture-frame.ts`](./test/fixture-frame.ts)     | [`planted-frames.test.ts`](./test/planted-frames.test.ts) |
+| Places, points and the tree         | [`fixture-tree.ts`](./test/fixture-tree.ts)       | [`planted-tree.test.ts`](./test/planted-tree.test.ts)     |
 
 ## When it finds a difference
 

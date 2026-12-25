@@ -18,7 +18,6 @@ const inOrder = <T>(notes: ReadonlyMap<string, T>): ReadonlyArray<readonly [stri
 
 const nobody: Author = { id: "nobody" };
 
-/** Of an object that no entry has created. A right core stores no change of one. */
 const unknown: Note = {
   place: { parentId: "nowhere", order: Uint8Array.of(0) },
   placeWriter: nobody,
