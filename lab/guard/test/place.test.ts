@@ -178,6 +178,12 @@ test("a part needs a line around it, and it must change something", async () => 
     );
   }
 
+  const whole = await makePatch("left\n", "right\n");
+
+  expect(plant(whole, "left\n")).toBe("right\n");
+  expect(plant(whole, "left\nmore\n")).toBe(
+    "a part has no line around it from code.ts. Make it with git diff",
+  );
   expect(plant(patch.replace("+  return right", "+  return left"), body("one"))).toBe(
     "it does not change code.ts",
   );

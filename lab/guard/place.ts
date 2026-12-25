@@ -80,7 +80,7 @@ export function place({ path, parts }: Change, source: string): Placed {
   let end = 0;
 
   for (const part of parts) {
-    if (part.before.length === part.removed.length) {
+    if (part.before.length === part.removed.length && part.before.length < lines.length) {
       return refused(`a part has no line around it from ${path}. Make it with git diff`);
     }
 

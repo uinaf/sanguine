@@ -50,7 +50,7 @@ Got: 1,
 
 A break has its place by its lines. The line numbers in the patch decide nothing, so nobody updates them. The guard and [the simulator](../sim/README.md#deliberate-breaks) use the same function, [`place.ts`](place.ts).
 
-- Each part of the patch goes where the lines that it removes, with all lines around them in the patch, stand exactly once in the file. For a part that only adds lines, the lines around them decide alone. Each part needs at least one line around it. The parts must keep their order and share no line.
+- Each part of the patch goes where the lines that it removes, with all lines around them in the patch, stand exactly once in the file. For a part that only adds lines, the lines around them decide alone. Each part needs at least one line around it, if it does not change the whole file. The parts must keep their order and share no line.
 - When the lines stand nowhere, or more than once, the break is refused with the reason, also when its number fits. A mistake that the code already has is refused too.
 - `verify` looks for the place of every break: `pnpm exec vp test lab/guard/test/place.test.ts` names all that have none.
 
