@@ -9,7 +9,7 @@ diff --git a/lab/page/page.ts b/lab/page/page.ts
 index f31e5a2..76c712a 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -273,7 +273,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -297,7 +297,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
    }
  
    const moveTo = ({ x, y }: Place) => {

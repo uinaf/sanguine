@@ -611,6 +611,17 @@ export function watchOwners(
         );
       }
 
+      if (
+        answer.tag === "fenced" &&
+        batch.fence === newest?.fence &&
+        batch.history === newest.history
+      ) {
+        fail(
+          "turned the newest server away",
+          `${batch.batchId} has the newest fence ${batch.fence} of "${canvas}", and the journal says that it is ${answer.fence}`,
+        );
+      }
+
       if (isNew && before !== batch.expectedHead) {
         fail(
           "the log is damaged",

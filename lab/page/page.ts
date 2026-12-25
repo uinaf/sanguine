@@ -107,7 +107,11 @@ const isQuestion = ({ state }: Item): boolean => ["left", "unknown", "refused"].
 const questionIn = ({ list }: PagePicture, place: Place | undefined): Item | undefined =>
   list.find((item) => isQuestion(item) && !(isCreation(item) && place));
 
-function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): string {
+const loading = "Loading the canvas";
+
+type Seen = { isAsked: boolean; isDragged: boolean; wasLive: boolean };
+
+function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): string {
   const { isStuck, list, hasMore } = picture;
   const has = (step: string) => list.some((item) => item.state === "waiting" && item.step === step);
 
@@ -137,7 +141,23 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
     return "Checking the work of a closed tab";
   }
 
+  if (!wasLive) {
+    return loading;
+  }
+
   return list.every(isCreation) ? "Nothing to save" : "Saved";
+}
+
+function withConnection(text: string, { connection, isStuck }: PagePicture, wasLive: boolean) {
+  if (connection === "live" || isStuck) {
+    return text;
+  }
+
+  if (connection === "hello" && !wasLive) {
+    return text === loading ? text : `${text}. ${loading}`;
+  }
+
+  return `${text}. No connection`;
 }
 
 const { protocol, host } = globalThis.location;
@@ -256,12 +276,16 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     }
 
     const asked = questionIn(picture, place);
-    const text = describe(picture, asked !== undefined, drag !== undefined);
-    const isLive = picture.connection === "live";
 
-    wasLive ||= isLive;
+    wasLive ||= picture.connection === "live";
+
+    const text = describe(picture, {
+      ...{ isAsked: asked !== undefined, isDragged: drag !== undefined },
+      wasLive,
+    });
+
     answers.inert = !wasLive;
-    status.textContent = isLive || picture.isStuck ? text : `${text}. No connection`;
+    status.textContent = withConnection(text, picture, wasLive);
     restart.hidden = !picture.isStuck;
     question.hidden = asked === undefined;
     questionText.textContent = asked === undefined ? "" : ask(asked, place);
