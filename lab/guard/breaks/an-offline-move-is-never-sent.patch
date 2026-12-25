@@ -5,10 +5,12 @@ Test: lab/test/browser.test.ts > a move made while the server is down is saved a
 Expected: assertion 4, "status": "Saved",
 Got: "status": "Not saved yet",
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01ee13b..b1114a5 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -440,7 +440,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-     show();
+@@ -445,7 +445,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+ 
      await sendEdits(
        now,
 -      edits.filter(({ state }) => state !== "saved"),

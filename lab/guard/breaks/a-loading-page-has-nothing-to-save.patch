@@ -2,8 +2,8 @@ Break: A page that has not loaded says "Nothing to save"
 Promise: same-canvas
 Rule: #185
 Test: lab/test/browser.test.ts > a page says that the canvas is loading until it has loaded
-Expected: x
-Got: y
+Expected: assertion 1, "status": "Loading the canvas",
+Got: "status": "Nothing to save. Loading the canvas",
 
 diff --git a/lab/page/page.ts b/lab/page/page.ts
 index ff92755..a2437e8 100644

@@ -5,10 +5,12 @@ Test: packages/client/test/client.test.ts > a lost connection sends the same edi
 Expected: assertion 4, [1]: "edit 2",
 Got: (nothing)
 
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01ee13b..2bbcc92 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -440,7 +440,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-     show();
+@@ -445,7 +445,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+ 
      await sendEdits(
        now,
 -      edits.filter(({ state }) => state !== "saved"),
