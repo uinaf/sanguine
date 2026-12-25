@@ -352,55 +352,64 @@ const authorAt = (items: Items, at: number): Author =>
 
 type OtherEarlier = (one: Of<"earlier">, author: Author) => Item | null;
 
-const resized = (items: Items): Items =>
-  items.map((item, at) => {
-    if (item.tag !== "run" || item.stage === RunStage.undone || item.tooOld) {
-      return item;
+const resized = (parts: Parts): Parts => {
+  const inner = new Map<number, Array<Of<"earlier">>>();
+
+  for (const item of parts.flatMap((bytes) => readPart(bytes)?.items ?? [])) {
+    if (item.tag === "earlier") {
+      inner.set(item.run, [...(inner.get(item.run) ?? []), item]);
+    }
+  }
+
+  const right = (items: Items): Items =>
+    items.map((item) => {
+      if (item.tag !== "run" || item.stage === RunStage.undone || item.tooOld) {
+        return item;
+      }
+
+      const size = sizeOfItems(item, inner.get(item.author.agent?.run ?? 0) ?? []);
+
+      return size ? { ...item, undoSize: size.bytes, undoItems: size.items } : item;
+    });
+
+  return parts.map((bytes) => {
+    const part = readPart(bytes);
+    const next = part && repack(part, right);
+
+    return (next && encoded(next)) ?? bytes;
+  });
+};
+
+const inRecords = (change: (items: Items) => Items | null) => (parts: Parts) => {
+  const next = inItems(change)(parts);
+
+  return next && resized(next);
+};
+
+const earlierAt = (change: (items: Items, at: number, next: Item) => Items, other: OtherEarlier) =>
+  inRecords((items) => {
+    for (const [at, item] of items.entries()) {
+      const next = item.tag === "earlier" ? other(item, authorAt(items, at)) : null;
+
+      if (next) {
+        return change(items, at, next);
+      }
     }
 
-    const next = items.findIndex((one, index) => index > at && one.tag === "run");
-    const inner = items.slice(at + 1, next === -1 ? items.length : next).filter(isA("earlier"));
-    const size = sizeOfItems(item, inner);
-
-    return size ? { ...item, undoSize: size.bytes, undoItems: size.items } : item;
+    return null;
   });
-
-const inOnePart =
-  (change: (items: Items) => Items | null) =>
-  (parts: Parts): Parts | null =>
-    parts.length === 1 ? inItems((items) => change(items))(parts) : null;
 
 const earlierAs = (other: OtherEarlier) =>
-  inOnePart((items) => {
-    for (const [at, item] of items.entries()) {
-      const next = item.tag === "earlier" ? other(item, authorAt(items, at)) : null;
-
-      if (next) {
-        return resized(items.with(at, next));
-      }
-    }
-
-    return null;
-  });
+  earlierAt((items, at, next) => items.with(at, next), other);
 
 const earlierWith = (other: OtherEarlier) =>
-  inOnePart((items) => {
-    for (const [at, item] of items.entries()) {
-      const next = item.tag === "earlier" ? other(item, authorAt(items, at)) : null;
-
-      if (next) {
-        return resized(items.toSpliced(at + 1, 0, next));
-      }
-    }
-
-    return null;
-  });
+  earlierAt((items, at, next) => items.toSpliced(at + 1, 0, next), other);
 
 const withoutEarlier = (wanted: Of<"earlier">["what"]["case"]) =>
-  inOnePart((items) => {
+  inRecords((items) => {
     const at = items.findIndex((item) => item.tag === "earlier" && item.what.case === wanted);
 
-    return at === -1 ? null : resized(items.toSpliced(at, 1));
+    return at === -1 ? null : items.toSpliced(at, 1);
   });
 
 const misfits = {

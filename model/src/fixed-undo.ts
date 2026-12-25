@@ -369,6 +369,19 @@ const held = {
   "something else": story([["run", toTop]], { heldIds: ["r"] }),
 };
 
+const heldAsChanged: ReadonlyArray<Op> = (() => {
+  const { edit, undo } = new Story();
+  const proposals = [undo(ben, 1)];
+  const damage = "undo_kept_held_as_changed";
+
+  return [
+    ...runsOf(authors.run),
+    ...each(edit(ann, ...canvas), edit(authors.run, x("p"))),
+    { tag: "load", proposals, damage, afterOff: 0, heldIds: ["p"] },
+    reloaded,
+  ];
+})();
+
 const long = textOf("x".repeat(60_000));
 
 const noRoom = story(
@@ -561,7 +574,7 @@ export const undoCases: Readonly<Record<string, ReadonlyArray<Op>>> = Object.fro
   ...named("blocked", blocked),
   ...named("a new object", removed),
   ...named("a deleted object", back),
-  ...named("held", held),
+  ...named("held", { ...held, "a wrong mark in the log": heldAsChanged }),
   ...named("a limit", {
     "the object has no room": noRoom,
     "as many items as fit, and one more": fullOfItems,

@@ -1,7 +1,7 @@
 import { cutNames, misfitNames } from "./damage-parts.ts";
 import { idLimit } from "./messages.ts";
 import type { Change, Proposal } from "./messages.ts";
-import { drag, reorder } from "./placing.ts";
+import { drag, move, reorder } from "./placing.ts";
 import { checkTurns } from "./run.ts";
 import type { Op, PartTurn, Wrong } from "./run.ts";
 import {
@@ -323,6 +323,28 @@ const wrongOnes = told((story) => [
   stored,
 ]);
 
+const recordMisfits = misfitNames.filter((name) => /^(?:earlier|home|only|deleted)_/.test(name));
+
+const wrongRecords = told(({ edit, start: begin }) => {
+  const names = ["b", "c", "d", "e", "f"];
+  const [run, x] = [bot(1), whole(1)];
+
+  return [
+    each(
+      begin(run),
+      edit(ann, make("a"), ...names.map((name) => make(name, ["x", "y"]))),
+      edit(run, move("b", "", "a"), move("c", "", "a"), move("d", "", "a"), set("e", "x", x)),
+      edit(ben, reorder("c", "a", "70"), drag("d", "a", 3)),
+      edit(run, reorder("c", "a", "60"), drag("d", "a", 4)),
+      edit(run, remove("f"), make("g")),
+    ),
+    recordMisfits.map((misfit): Op => ({ tag: "open", misfit, after: 0, landed: false })),
+    recordMisfits.map((misfit) => check({ tag: "misfit", misfit })),
+    opened,
+    ask,
+  ];
+});
+
 const otherCuts = told((story) => {
   const { edit } = story;
 
@@ -365,6 +387,7 @@ export const partCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "snapshot: a core from it goes on": goesOn,
   "snapshot: other cuts": otherCuts,
   "snapshot: wrong ones": wrongOnes,
+  "snapshot: wrong records of a run": wrongRecords,
   "snapshot: wrong ones of nothing": wrongOnesOfNothing,
   "snapshot: each thing is another one": eachThing,
 };

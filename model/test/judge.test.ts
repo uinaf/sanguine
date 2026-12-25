@@ -251,7 +251,7 @@ test("shrinking does not change one failure into another", async () => {
 
   const places = new Set<string>();
 
-  for (const seed of [1, 2, 35]) {
+  for (const seed of [1, 2, 11]) {
     const { found } = await check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
     if (found) {
