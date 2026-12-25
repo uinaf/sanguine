@@ -731,7 +731,7 @@ These follow from the sections above. A test can check them without the model.
 - Read the entries alone, from position 1 to the confirmed head, and note who wrote each property. An undo gives back the writers that it names. These are the writers in the view of the confirmed copy. Go on with the entries of the open group, and they are those of the decided copy. The shown copy is a guess, so nothing is promised for it.
 - Give each `decide` another time: all answers and views stay the same, and the entries differ only in the time.
 - Take a saved change of an agent, except a create, and the copy before its edit. Every property that it wrote had the agent itself as its author, or a position that is not above the `seen_up_to` of the change. If it wrote a field that was not there, or deleted the object, the gone position was not above that number either.
-- Take a saved change of an agent. Its object was not covered by a hold (section 4), unless the change created it. If it is a create or a move, nobody held the new parent or an ancestor of it.
+- Take a saved change of an agent, and the copy before its edit. If its object was there, it was not covered by a hold (section 4). If the change put it into a parent that was there, nobody held that parent or an ancestor of it.
 - An edit of a person is never refused with `held` or `changed`.
 - An agent that is refused with `changed` reads all objects of the edit again. If no entry came in between, a new edit with the same changes and the new positions is not refused with `changed`.
 - A core from the entries has the same positions as the confirmed copy. No view shows them, so only later answers can.
