@@ -409,6 +409,78 @@ test("a client that needs two pages has its floor on both", async () => {
   expect(floors).toEqual(floors.map(() => "A from 2"));
 });
 
+test("the settled numbers behind many deleted ids take only the room that is left", async () => {
+  const core = await newCore();
+  const ids = Array.from({ length: 57_000 }, (_, index) => String(index).padStart(64, "0"));
+
+  for (let at = 0; at < 57; at += 1) {
+    ask(core, decide(drop(at + 1, ids.slice(at * 1000, at * 1000 + 1000))));
+    ask(core, stored(at + 1));
+  }
+
+  for (let first = 1; first <= 20_000; first += 250) {
+    ask(
+      core,
+      decide(...Array.from({ length: 250 }, (_, index) => edit(`B${first + index}/x`, "bot", []))),
+    );
+  }
+
+  expect(measure(core, "confirmed")).toEqual(["fits", "fits"]);
+
+  const { whole } = view(core, "confirmed");
+
+  expect(whole.deletedIds).toEqual(ids);
+  expect(whole.clients.map(({ settled }) => settled.length)).toEqual([57, 20_000]);
+}, 60_000);
+
+test("deleted ids behind objects that leave room for none, one or two of them", async () => {
+  const core = await newCore();
+  const long = "a".repeat(65_536);
+  const gone = ["x1", "x2", "x3"];
+  let head = 0;
+
+  const save = (changes: Parameters<typeof edit>[2]) => {
+    head += 1;
+    ask(core, decide(edit(`A${head}/x`, "ann", changes, head)));
+    ask(core, stored(head));
+  };
+
+  for (let index = 0; index < 15; index += 1) {
+    save([create(`o${index + 10}`, { a: long, b: long, c: long, d: "d".repeat(64_000) })]);
+  }
+
+  save([create("o9", { a: "a".repeat(30_000), b: "" })]);
+  save(gone.flatMap((id) => [create(id), remove(id)]));
+
+  let fits = 0;
+  let tooLong = 65_536;
+
+  while (tooLong - fits > 1) {
+    const middle = Math.floor((fits + tooLong) / 2);
+
+    save([set("o9", "b", "b".repeat(middle))]);
+
+    if (pagesOf(core, "confirmed")[0]?.objects.length === 16) {
+      fits = middle;
+    } else {
+      tooLong = middle;
+    }
+  }
+
+  const onFirstPage = new Set<number | undefined>();
+
+  for (let less = 0; less <= 240; less += 10) {
+    save([set("o9", "b", "b".repeat(fits - less))]);
+
+    const pages = pagesOf(core, "confirmed");
+
+    onFirstPage.add(pages[0]?.deletedIds.length);
+    expect(pages.flatMap(({ deletedIds }) => deletedIds)).toEqual(gone);
+  }
+
+  expect([...onFirstPage]).toEqual([0, 1, 2, 3]);
+}, 60_000);
+
 test("an empty copy has one empty page", async () => {
   const core = await newCore();
 
