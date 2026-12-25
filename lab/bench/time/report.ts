@@ -93,7 +93,10 @@ const isSelfCheck = (sides: ReadonlyArray<Side>): boolean =>
 
 export type Report = {
   sides: ReadonlyArray<Side>;
-  bench: string;
+  /** The revision of the judge. */
+  judge: string;
+  /** Workloads that have other steps in the other revision. */
+  leftOut: ReadonlyArray<string>;
   blocks: number;
   judged: Judged;
   attempt: Pick<Kept, "number" | "earlier">;
@@ -103,7 +106,8 @@ export type Report = {
 
 export function writeReport({
   sides,
-  bench,
+  judge,
+  leftOut,
   blocks,
   judged,
   attempt,
@@ -117,7 +121,9 @@ export function writeReport({
   return `${isSelfCheck(sides) ? "Self-check: both sides are the same revision, so this says nothing about a change.\n\n" : ""}${writeAnswer(judged, blocks)}
 
 ${sides.map(describe).join("\n")}
-- **Bench:** ${bench}
+- **Bench:** each build ran its own. If it changed too, look there first: \`git diff OLD NEW -- lab/bench\`
+- **Left out, because the steps differ:** ${leftOut.join(", ") || "nothing"}
+- **Judge:** ${judge}
 - **Attempt:** ${number} at this comparison in this checkout${earlier.length === 0 ? "" : `. Before it: ${earlier.join(", ")}`}
 - **Raw readings:** ${raw.file}, SHA-256 ${raw.digest}
 - **Machine:** ${machineKind()}
