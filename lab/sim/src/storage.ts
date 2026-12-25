@@ -23,7 +23,6 @@ import { openStorage } from "../../storage.ts";
 
 const history = "history";
 
-
 export type Disk = {
   /** One for each server process. */
   readonly open: () => { journal: ClaimingJournal; clients: Clients };
@@ -166,13 +165,16 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
       }
 
       const leftMs =
-        known?.extendedAt === undefined ? 0 : claimTimes.lastsMs - Math.floor(now() - known.extendedAt);
+        known?.extendedAt === undefined
+          ? 0
+          : claimTimes.lastsMs - Math.floor(now() - known.extendedAt);
 
       const isOwn = why?.tag === "again" && ownedBy(why.owner) !== undefined;
 
       const mayTake =
         known?.isForStop !== true &&
-        (why?.tag === "stop" || (why?.tag === "no_owner_there" && leftMs <= claimTimes.lastsMs - claimTimes.goneMs));
+        (why?.tag === "stop" ||
+          (why?.tag === "no_owner_there" && leftMs <= claimTimes.lastsMs - claimTimes.goneMs));
 
       if (known !== undefined && leftMs > 0 && !isOwn && !mayTake) {
         return { tag: "held", address: known.address, attempt: known.attempt, leftMs };

@@ -380,6 +380,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
       return answer;
     },
   };
+
   const gaps = newGaps(host.nextTurn);
 
   const turns = newTurns(host.nextTurn, shares, (problem) => {
