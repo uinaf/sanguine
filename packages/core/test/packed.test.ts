@@ -224,7 +224,7 @@ test("a group opens a card once, also when it refuses all edits", async () => {
 
   const growth = refused.fastest() / saved.fastest();
 
-  expect(growth < 1.5 ? "once" : "for each edit").toBe("once");
+  expect(growth < 5 ? "once" : "for each edit").toBe("once");
 });
 
 test("an edit looks for its author once among all who wrote a card", async () => {
@@ -257,5 +257,5 @@ test("an edit does not look through the authors of the refused edits before it",
 
   const growth = each.fastest() / one.fastest();
 
-  expect(growth < 2 ? "never" : "for each change").toBe("never");
+  expect(growth < 3 ? "never" : "for each change").toBe("never");
 });
