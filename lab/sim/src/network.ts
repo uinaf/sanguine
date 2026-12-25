@@ -47,6 +47,7 @@ type Line = {
   readonly notice: () => void;
   readonly sever: () => void;
   readonly isDead: () => boolean;
+  readonly isLeft: () => boolean;
   isSilent: boolean;
 };
 
@@ -63,11 +64,9 @@ export type Network = {
   readonly silence: (tab: number) => void;
   /** No more faults. */
   readonly heal: () => void;
-  /** Ends the connections that are of no use, except where a page must find that out itself. */
-  readonly notice: (stateOf: (tab: number) => PageState) => void;
+  /** A server hears of the dead connections that their pages have left. A page finds out itself. */
+  readonly notice: () => void;
 };
-
-export type PageState = { readonly isLive: boolean; readonly waitsForAnswer: boolean };
 
 /** Something that left a server on its way to a tab. */
 export type Mail = {
@@ -312,6 +311,7 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
         down: { last: 0, items: new Set(), held: undefined, isCut: false, isGreeted: false },
       },
       ...{ isSilent: false, isDead: () => isDead && !isOver() },
+      isLeft: () => states.tab === "closed",
       cut: (how) => {
         if (isDead || isOver()) {
           return;
@@ -527,20 +527,15 @@ export function openNetwork(stage: Stage, wires: Wires, watch: Watch): Network {
       silenced.clear();
       slowed.clear();
     },
-    notice: (stateOf) => {
+    notice: () => {
       for (const line of [...lines].filter((each) => each.isDead() || each.isSilent)) {
-        const { isLive, waitsForAnswer } = stateOf(line.tab);
-
-        if (waitsForAnswer || (line.isSilent && !isLive)) {
+        if (!line.isLeft()) {
           if (!left.has(line)) {
             left.add(line);
             stage.saw(`page left with a ${line.isDead() ? "dead connection" : "silent server"}`);
           }
         } else if (line.isDead()) {
           line.notice();
-        } else {
-          line.isSilent = false;
-          line.cut("clean");
         }
       }
     },
