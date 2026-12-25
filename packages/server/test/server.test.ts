@@ -1,15 +1,16 @@
 import { once } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
-import { createServer as createGate, connect } from "node:net";
+import { createServer as createGate, connect, type Socket } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { type Change, decodeServerMessage } from "@sanguine.build/proto/v1";
+import { type Change, decodeServerMessage, encodeClientMessage } from "@sanguine.build/proto/v1";
 import { instance, is } from "valibot";
 import { createServer } from "vite";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { WebSocket } from "ws";
 
+import { mostUnreadBytes } from "../src/budget.ts";
 import type { Options } from "../src/server.ts";
 import {
   ask,
@@ -442,6 +443,104 @@ test("the host answers the question of a quiet page, and closes on every other t
   socket.send("ping ");
   await sees(() => heard, ["pong", "closed"]);
   await server[Symbol.asyncDispose]();
+});
+
+const askingFrames = {
+  text: Buffer.from([0x81, 0x84, 0, 0, 0, 0, ...Buffer.from("ping")]),
+  protocol: Buffer.from([0x89, 0x80, 0, 0, 0, 0]),
+};
+
+function helloFrame(): Buffer {
+  const hello = encodeClientMessage({
+    oldestOpenEdit: 1,
+    kind: {
+      case: "hello",
+      value: { protocol: 6, clientId: "", historyId: "", position: 0 },
+    },
+  });
+
+  if (!hello.ok || hello.bytes.length > 125) {
+    throw new Error("the hello does not fit into a short frame");
+  }
+
+  return Buffer.from([0x82, 0x80 | hello.bytes.length, 0, 0, 0, 0, ...hello.bytes]);
+}
+
+async function floodedBy(frame: Buffer) {
+  const seated = Promise.withResolvers<Socket>();
+
+  const page: Options["page"] = async () => ({
+    middlewares: (request, response) => {
+      seated.resolve(request.socket);
+      response.end();
+    },
+    close: async () => {},
+  });
+
+  const { port } = await open({ page });
+  const socket = connect(port, "127.0.0.1");
+
+  onTestFinished(() => {
+    socket.destroy();
+  });
+  socket.on("error", () => {});
+  socket.write(`GET / HTTP/1.1\r\nHost: localhost:${port}\r\n\r\n`);
+
+  const seat = await seated.promise;
+
+  await once(socket, "data");
+  socket.write(
+    [
+      ...["GET /sanguine/canvas/plan HTTP/1.1", `Host: localhost:${port}`],
+      ...[`Origin: http://localhost:${port}`, "Connection: Upgrade", "Upgrade: websocket"],
+      ...["Sec-WebSocket-Version: 13", "Sec-WebSocket-Key: c2FuZ3VpbmUgcXVpZXQhIQ==", "", ""],
+    ].join("\r\n"),
+  );
+  expect(String((await once(socket, "data"))[0])).toMatch(/^HTTP\/1\.1 101 /u);
+  socket.write(helloFrame());
+  await once(socket, "data");
+  socket.pause();
+  seat.cork();
+
+  const many = Buffer.concat(Array.from({ length: 50_000 }, () => frame));
+
+  const flood = async (): Promise<void> => {
+    const goal = seat.bytesRead + many.length;
+
+    socket.write(many);
+    await sees(() => seat.destroyed || seat.bytesRead >= goal, true);
+  };
+
+  return { socket, seat, flood };
+}
+
+test("a page that asks all the time and reads nothing costs the host no more memory", async () => {
+  const { socket, seat, flood } = await floodedBy(askingFrames.text);
+
+  await flood();
+  await flood();
+  expect(seat.writableLength).toBeLessThan(2 * mostUnreadBytes);
+  expect(seat.destroyed).toBe(false);
+
+  let last = "";
+
+  socket.on("data", (bytes) => {
+    last = bytes.toString("latin1").slice(-4);
+  });
+  socket.resume();
+  seat.uncork();
+  await sees(() => seat.writableLength, 0);
+  last = "";
+  socket.write(askingFrames.text);
+  await sees(() => last, "pong");
+});
+
+test("a page that sends pings of the protocol and reads nothing loses its connection", async () => {
+  const { seat, flood } = await floodedBy(askingFrames.protocol);
+
+  await flood();
+
+  await sees(() => seat.destroyed, true);
 });
 
 test("the dev server of Vite reloads its page on our port", async () => {

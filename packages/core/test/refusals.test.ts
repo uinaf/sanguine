@@ -241,6 +241,18 @@ test("a dropped group settles each number once, and forget leaves no trace", asy
   });
 });
 
+test("a dropped group also answers an edit that was saved before", async () => {
+  const core = await newCore();
+  const saved = edit("A1/x", "ann", [create("card")]);
+
+  tell(core, decide(saved));
+  tell(core, stored(1));
+  tell(core, decide(saved, edit("A2/x", "ann", [remove("card")])));
+  expect(tell(core, dropped(2, "tooLarge"))).toEqual({
+    answers: ["A1 saved at 1", "A2 refused tooLarge"],
+  });
+});
+
 test("an empty group opens nothing", async () => {
   const core = await newCore();
 
