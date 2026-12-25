@@ -26,7 +26,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 
 ## Prove
 
-- `pnpm verify` must be green. It finds every `*.test.ts` file by itself. A package that needs more adds a `verify` script to its `package.json`. The tests that it skips are long ones: the wide run of [the model](model/README.md) plays most of them, and `SCHEMA_FUZZ_SCALE=2` the rest.
+- `pnpm verify` must be green. It finds every `*.test.ts` file by itself. A package that needs more adds a `verify` script to its `package.json`. The tests that it skips are long ones: `SCHEMA_FUZZ_SCALE=2` plays them.
 - A check counts only after you have seen it fail for the expected reason. Say what you broke and quote the message.
 - When a browser test fails, `.sanguine/evidence/` keeps what each tab saw, what went over the wire and what the file had. CI keeps it as `browser-evidence`.
 - Take expected results from the rules, a specification or real input and output, never from the code under test.

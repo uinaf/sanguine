@@ -18,13 +18,12 @@ const longestWaitMs = 30_000;
  */
 export const checkParallel = async (
   core: string,
-  wrong: string | undefined,
   plan: Plan,
   jobs: number,
   waitMs = longestWaitMs,
 ): Promise<ParallelResult> => {
   const sources = sourcesOf(plan);
-  const job: Job = { core, wrong, steps: plan.steps };
+  const job: Job = { core, steps: plan.steps };
   const replies: Array<Slot> = [];
   const failed = Promise.withResolvers<void>();
   let next = 0;

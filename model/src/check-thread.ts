@@ -8,7 +8,6 @@ import type { Totals } from "./coverage.ts";
 
 export interface Job {
   readonly core: string;
-  readonly wrong: string | undefined;
   readonly steps: number;
 }
 
