@@ -64,6 +64,10 @@ export const promises: Array<Promised> = [
     alsoIn: ["lab/server.ts"],
   },
   {
+    id: "everybody-gets-a-turn",
+    promise: "Many edits of one person do not hold up the edits of the others",
+  },
+  {
     id: "same-canvas",
     promise: "Everyone sees the same canvas",
     alsoIn: ["lab/page/page.ts"],

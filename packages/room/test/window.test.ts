@@ -109,6 +109,37 @@ test("the room decides 64 edits ahead of a page that confirms no answer", async 
   );
 });
 
+test("a large edit that waits for its turn and then for the page takes its place once", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  const large17 = Array.from({ length: 17 }, (_, index) => openEdits + index + 1);
+  const words = "t".repeat(65_536);
+
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+  await hears(ann, "A1 saved");
+  ann.isDeaf(true);
+
+  for (let number = 2; number <= openEdits; number += 1) {
+    ann.edit(move(number));
+  }
+
+  await hears(ann, `A${openEdits} saved`);
+
+  for (const number of large17) {
+    const cards = Array.from({ length: 15 }, (_, index) =>
+      create(`${number}-${index}`, { text: words }),
+    );
+
+    ann.edit(edit(`A${number}/x`, "ann", cards));
+  }
+
+  await settle();
+  expect(ann.savedAt.length, "the answers that nobody confirmed").toBe(openEdits);
+  readsOn(ann);
+  await hears(ann, `A${large17.at(-1)} saved`);
+  expect(ann.savedAt.length).toBe(openEdits + large17.length);
+});
+
 test("one answer to a ping waits, and later pings get no other", async () => {
   const { here, ann } = await behind();
 

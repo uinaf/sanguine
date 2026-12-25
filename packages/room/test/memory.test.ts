@@ -110,7 +110,7 @@ test.each<[string, Step]>([
       tab.isDeaf(true);
       tab.say({
         case: "hello",
-        value: { protocol: 2, clientId: `P${time}`, historyId: "", position: 0 },
+        value: { protocol: 4, clientId: `P${time}`, historyId: "", position: 0 },
       });
       await reacts(tab);
       tab.say({ case: "ping", value: {} });

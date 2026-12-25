@@ -30,6 +30,7 @@ import { areOf } from "./match.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { newShares } from "./shares.ts";
 import { newTimes } from "./times.ts";
+import { type Line, newTurns } from "./turns.ts";
 import { answerFromLog, blame, findInLog, hold, letGo, nameOf, type Traps } from "./traps.ts";
 import { openReader, type Reader } from "./window.ts";
 
@@ -56,6 +57,11 @@ export type Host = {
   /** Eight random bytes that no page can guess, for `Mark`. */
   readonly newMark: () => Uint8Array;
   readonly clock: Clock;
+  /**
+   * Resolves after the host has read its other connections, such as `setImmediate` of Node. A
+   * microtask is too early: then one connection holds up all others.
+   */
+  readonly nextTurn: () => Promise<void>;
   readonly report: (problem: Problem) => void;
 };
 
@@ -122,6 +128,7 @@ type Connection = {
   reader: Reader | undefined;
   held: Array<Held>;
   stopWaiting: () => void;
+  line: Line | undefined;
 };
 
 type Submission = Waiting & { from: Connection; readonly name: string; readonly free: () => void };
@@ -239,6 +246,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const refusalsInQuestion = new Map<string, Refusal>();
   const shares = newShares();
   const stopped = new AbortController();
+
+  const turns = newTurns(host.nextTurn, shares, (problem) => {
+    report(problem);
+    stepDown();
+  });
+
   const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
 
   let state: RoomState = "serving";
@@ -269,6 +282,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     connection.state = "offline";
     connection.peer = nobody;
     connection.stopWaiting();
+    connection.line?.close();
     connections.delete(connection);
     forgetRefusals(connection);
 
@@ -882,7 +896,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     },
     join: (peer) => {
       const connection: Connection = {
-        ...{ peer, state: "hello", client: "", reader: undefined, held: [] },
+        ...{ peer, state: "hello", client: "", reader: undefined, line: undefined, held: [] },
         ...{ hasDropped: false, isFull: false, isHeld: false },
         stopWaiting: () => {},
       };
@@ -900,18 +914,32 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         connections.add(connection);
       }
 
-      return {
-        receive: (bytes) => {
-          if (connection.state === "offline") {
-            return;
-          }
-
+      const line = turns.open(
+        () => connection.client,
+        (bytes) => {
           const message = decodeClientMessage(bytes);
 
           if (message.ok) {
             take(connection, message.value, bytes.length);
           } else {
             drop(connection);
+          }
+        },
+        (bytes) => {
+          const message = decodeClientMessage(bytes);
+
+          if (!message.ok || message.value.kind.case !== "edit") {
+            drop(connection);
+          }
+        },
+      );
+
+      connection.line = line;
+
+      return {
+        receive: (bytes) => {
+          if (connection.state !== "offline") {
+            line.arrive(bytes);
           }
         },
         leave: () => {

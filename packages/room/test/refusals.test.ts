@@ -188,6 +188,7 @@ test("one question is enough for all refusals that wait, also in several groups"
 
   const tabs = await askForRefusals(here);
 
+  await settle();
   first.resolve(undefined);
   await becomes(() => tabs.flatMap(refusalsIn).length, 600);
   expect(here.questions(), "one for the first edit, and one for all that came meanwhile").toBe(2);
@@ -277,6 +278,7 @@ test("an edit behind 600 refused ones is saved after one question", async () => 
 
   const tabs = await askForRefusals(here);
 
+  await settle();
   ann.edit(edit("B1/x", "ann", [create("card")]));
   first.resolve(undefined);
   await hears(ann, "B1 saved");

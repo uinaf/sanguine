@@ -100,7 +100,7 @@ export async function openTab(options: TabOptions): Promise<BrowserTab> {
 
   loading.catch(() => {});
 
-  const { device, closedTabs } = await openRecords(id);
+  const { device, closedTabs } = await openRecords(id, report);
 
   const module = await loading.catch(async (error: unknown) => {
     await closedTabs.free(Promise.resolve());
