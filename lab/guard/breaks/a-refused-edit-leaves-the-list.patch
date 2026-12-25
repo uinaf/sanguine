@@ -7,12 +7,12 @@ Got: []
 
 --- a/packages/client/src/edits.ts
 +++ b/packages/client/src/edits.ts
-@@ -312,7 +312,7 @@
-     const ofClient = client.picture().list.flatMap((item): Array<Unsaved> => {
+@@ -319,7 +319,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
        const end = readEnd(item);
+       const asked = askedIn(item);
  
--      return end === undefined
-+      return end === undefined || end.status === "refused"
+-      return end === undefined || asked === undefined
++      return end === undefined || end.status === "refused" || asked === undefined
          ? []
          : [
              {
