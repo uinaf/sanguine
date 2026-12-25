@@ -1,0 +1,16 @@
+Break: The room passes on that an edit is refused after it stored the edit
+Promise: every-edit-ends
+Rule: E3
+Test: packages/room/test/held.test.ts > nobody hears that an edit is refused when it is stored: alone
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -184,7 +184,7 @@ function findWrong(
+   const areAsNamed = positions.every((position, index) => {
+     const outcome = answers[index]?.outcome;
+ 
+-    return position === 0 || (outcome?.case === "saved" && outcome.value.position === position);
++    return position === 0 || outcome !== undefined;
+   });
+ 
+   if (!areAsNamed) {

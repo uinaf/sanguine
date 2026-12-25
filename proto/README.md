@@ -9,6 +9,7 @@ The messages between a page and its server, and the entries that a log keeps, wi
 | `/v1`             | The types, the limits, and a reader and a writer for each message |
 | `/v1/json`        | Reads and writes the same messages as JSON                        |
 | `/v1/open`        | Opens a message from the server, compressed or not                |
+| `/v1/pack`        | Packs a part of a snapshot, and unpacks it up to its limit        |
 | `/v1/parts`       | Reads and writes parts of a message                               |
 | `/v1/schema.json` | The same messages as JSON Schema                                  |
 

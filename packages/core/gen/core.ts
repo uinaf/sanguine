@@ -179,11 +179,22 @@ export interface Done {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** Whether an edit of the group has a new entry. This is no answer: the answers wait for Stored. */
+export interface Decided {
+  readonly clientId: string;
+  readonly editNumber: number;
+  /** The position of its new entry. 0 when it has none: it was refused, forgotten, undone or saved before. */
+  readonly position: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
 /** Entries to store in one commit. The answers wait for Stored. */
 export interface Batch {
   readonly expectedHead: number;
   /** Each item is an encoded Entry. */
   readonly entries: readonly Uint8Array[];
+  /** One for each proposal of the Decide, in its order, so that the host sees a missing edit before it stores anything. */
+  readonly decided: readonly Decided[];
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -874,9 +885,58 @@ export const writeDone = (writer: Writer, value: Done): void => {
   writer.unknown(value.unknown, 0, "Done.unknown");
 };
 
+export const readDecided = (reader: Reader, end: number): Decided => {
+  let clientId: string = "";
+  let editNumber: number = 0;
+  let position: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        clientId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        editNumber = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        position = reader.unsigned(end, 0, 9007199254740991);
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { clientId, editNumber, position, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeDecided = (writer: Writer, value: Decided): void => {
+  writer.unknown(value.unknown, 14, "Decided.unknown");
+  if (value.position !== 0) {
+    writer.unsigned(24, value.position, 0, 9007199254740991, "Decided.position");
+  }
+  {
+    writer.unsigned(16, value.editNumber, 1, 9007199254740991, "Decided.editNumber");
+  }
+  {
+    writer.text(10, value.clientId, 1, 64, "Decided.clientId");
+  }
+};
+
 export const readBatch = (reader: Reader, end: number): Batch => {
   let expectedHead: number = 0;
   const entries: Uint8Array[] = [];
+  const decided: Decided[] = [];
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -893,20 +953,35 @@ export const readBatch = (reader: Reader, end: number): Batch => {
         reader.room(entries.length, 256, start);
         entries.push(reader.bytes(end, 1, 4194304));
         break;
+      case 26:
+        reader.room(decided.length, 256, start);
+        decided.push(readDecided(reader, reader.message(end, 9007199254740991)));
+        break;
       default:
-        reader.skip(key, 6, start, end);
+        reader.skip(key, 14, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   reader.counted(expectedHead, entries.length, end);
 
-  return { expectedHead, entries, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { expectedHead, entries, decided, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeBatch = (writer: Writer, value: Batch): void => {
   writer.counted(value.expectedHead, value.entries.length, "Batch.entries");
-  writer.unknown(value.unknown, 6, "Batch.unknown");
+  writer.unknown(value.unknown, 14, "Batch.unknown");
+  writer.count(value.decided.length, 256, "Batch.decided");
+
+  for (let index = value.decided.length - 1; index >= 0; index -= 1) {
+    const item = value.decided[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeDecided(writer, item);
+      writer.message(26, before);
+    }
+  }
   writer.count(value.entries.length, 256, "Batch.entries");
 
   for (let index = value.entries.length - 1; index >= 0; index -= 1) {
@@ -1671,8 +1746,12 @@ export const hasUnknownKindCoreInput = (value: CoreInput): boolean =>
 export const hasUnknownDone = (value: Done): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
-export const hasUnknownBatch = (value: Batch): boolean =>
+export const hasUnknownDecided = (value: Decided): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
+
+export const hasUnknownBatch = (value: Batch): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.decided.some(hasUnknownDecided);
 
 export const hasUnknownReleased = (value: Released): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
@@ -1781,7 +1860,8 @@ export const itemsInCoreInput = (value: CoreInput): number =>
   (value.kind.case === "preview" ? itemsInShowOpenEdits(value.kind.value) : 0);
 
 export const itemsInBatch = (value: Batch): number =>
-  value.entries.length;
+  value.entries.length +
+  value.decided.length;
 
 export const itemsInReleased = (value: Released): number =>
   value.answers.length +
