@@ -7,12 +7,12 @@ Got: "the core stopped"
 
 --- a/blood/core/pack.blood
 +++ b/blood/core/pack.blood
-@@ -93,7 +93,7 @@ pub fn pack(object: core.document.Object) -> Packed {
-             continue
-         }
-         put_bytes(mut out, field.name)
--        put_number(mut out, place)
-+        put_number(mut out, if place < field.writer { field.writer } else { place })
-         put_value(mut out, field.value)
+@@ -89,7 +89,7 @@ priv fn put_place(mut out: Vec<u8>, places: Vec<Option<u64>>, writer: u64) {
+         assert false
+         return
      }
+-    put_number(mut out, place)
++    put_number(mut out, if place < writer { writer } else { place })
+ }
  
+ pub fn pack(object: core.document.Object) -> Packed {

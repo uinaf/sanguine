@@ -7,10 +7,10 @@ Got: "A2 refused editTooLarge",
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -48,7 +48,8 @@ priv fn change_all(mut d: core.document.Draft, base: core.state.State, top: core
+@@ -93,7 +93,8 @@ priv fn change_all(mut d: core.document.Draft, base: core.state.State, top: core
      let changes: Vec<schema.v1.StoredChange> = []
      for each in asked.edit.changes {
-         let kind = change(mut d, base, top, author, each, mut writers)?
+         let kind = change(mut d, base, top, mut tree, author, each, mut writers)?
 -        if d.is_too_large() { changes.clear() } else { changes.push(schema.v1.StoredChange { kind: move kind }) }
 +        if d.is_too_large() { fail core.document.Refusal { reason: .EditTooLarge } }
 +        if false { changes.clear() } else { changes.push(schema.v1.StoredChange { kind: move kind }) }

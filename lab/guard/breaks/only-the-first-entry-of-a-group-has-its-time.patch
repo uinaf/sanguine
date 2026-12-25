@@ -7,8 +7,8 @@ Got: 1, 9007199254740991, 1, 1, 1, 400, 1,
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -112,7 +112,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
-         let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+@@ -121,7 +121,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
+         let decided = core.decide.decide(c.confirmed, mut layer, mut c.tree, proposal, .None)
          answers.push(answer_to(proposal, decided.outcome))
          let core.decide.Decided { saved, .. } = move decided
 -        if move saved is .Some(new) { entries.push(encoded(move new, asked.saved_at, mut c.space)) }

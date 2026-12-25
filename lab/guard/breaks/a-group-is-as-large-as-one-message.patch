@@ -5,15 +5,14 @@ Test: packages/room/test/groups.test.ts > a group has at most 8 MiB, also when t
 Expected: assertion 2, 0
 Got: 590590
 
-diff --git a/packages/room/src/budget.ts b/packages/room/src/budget.ts
 --- a/packages/room/src/budget.ts
 +++ b/packages/room/src/budget.ts
 @@ -4,7 +4,7 @@ export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000
   * One group for the core. Each edit fits alone. To read a group, the core needs up to three times
-  * its bytes and 1 KiB for each item, so less than 56 MiB.
+  * its bytes and 1.375 KiB for each item, so less than 67 MiB.
   */
 -export const limits = { proposals: 256, items: 32_000, bytes: 8 * 1024 * 1024 };
 +export const limits = { proposals: 256, items: 32_000, bytes: 32 * 1024 * 1024 };
  
- export const maxEntries = 10_000;
- 
+ /** Items that a delete counts more, for the object and the 63 ancestors that the core writes. */
+ export const itemsOfDelete = 64;

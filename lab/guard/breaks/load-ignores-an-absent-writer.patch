@@ -15,4 +15,4 @@ Got: nothing
 +            fits(place == set.replaced_writer || set.replaced_writer == 0)?
          }
          .Deleted(delete) => {
-             let object = d.delete(base.document, top.document, delete.object.id)?
+             let gone = d.delete(base.document, top.document, mut tree, delete.object.id, .None)?

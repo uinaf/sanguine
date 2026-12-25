@@ -7,8 +7,8 @@ Got: 1 to store after 1
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -58,7 +58,6 @@ priv fn change_all(mut d: core.document.Draft, base: core.state.State, top: core
- priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1.Proposal) -> Saved fails { core.document.Refusal } {
+@@ -103,7 +103,6 @@ priv fn change_all(mut d: core.document.Draft, base: core.state.State, top: core
+ priv fn save(base: core.state.State, mut top: core.state.Layer, mut tree: core.tree.Tree, asked: schema.v1.Proposal) -> Saved fails { core.document.Refusal } {
      let edit = asked.edit
      if edit.changes.len() == 0 { fail core.document.Refusal { reason: .NoChanges } }
 -    if edit.has_unknown() { fail core.document.Refusal { reason: .UnknownKind } }

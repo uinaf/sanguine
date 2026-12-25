@@ -7,10 +7,11 @@ Got: "deletedIds": [ "card", ], "head": 2, "objects": [],
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -133,7 +133,7 @@ priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails {
+@@ -148,8 +148,7 @@ priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails {
  
  priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalReason>) -> schema.v1.CoreOutputKind fails { Failed } {
      let group = c.close(head)?
+-    c.tree.take_back(c.layer.document.steps)
 -    let layer = core.state.Layer.new(c.confirmed.head)
 +    let layer = std.mem.replace(mut c.layer, core.state.Layer.new(c.confirmed.head))
      let answers: Vec<schema.v1.Answer> = []

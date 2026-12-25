@@ -7,11 +7,11 @@ Got: released
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -35,6 +35,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
-         .Delete(delete) => {
-             let object = d.delete(base.document, top.document, delete.object_id)?
-             let whole = object.to_schema(mut writers)
-+            d.size += object.writers.len()
-             .Deleted(schema.v1.Deleted { object: move whole })
+@@ -36,6 +36,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
+             let from = Option<str>.Some(delete.from.parent_id.clone())
+             let gone = d.delete(base.document, top.document, mut tree, delete.object_id, from)?
+             let whole = gone.object.to_schema(mut writers)
++            d.size += gone.object.writers.len()
+             let core.document.Gone { ancestors, .. } = move gone
+             .Deleted(schema.v1.Deleted { object: move whole, ancestors: move ancestors })
          }
-         .Unknown => fail core.document.Refusal { reason: .UnknownKind }

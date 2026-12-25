@@ -7,12 +7,12 @@ Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -50,7 +50,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
-             BadEntry {} => fail BadEntry {}
-         }
-     }
+@@ -56,7 +56,7 @@ priv fn change_all(mut d: core.document.Draft, base: core.state.State, top: core
+     let writers = core.writers.Listing.new()
+     let _ = writers.place_of(author)
+     for each in edit.changes { change(mut d, base, top, mut tree, author, each, mut writers)? }
 -    fits(!d.is_too_large() && writers.is_equal(entry.writers))?
 +    fits(writers.is_equal(entry.writers))?
-     top.document.absorb(move d.layer)
-     top.head += 1
-     let digest = core.state.digest_from(edit.digest)
+ }
+ 
+ /// An entry that does not fit leaves the layer and the tree as they were.

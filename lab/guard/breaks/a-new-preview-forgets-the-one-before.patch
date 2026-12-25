@@ -7,9 +7,9 @@ Got: "removed": [],
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -154,7 +154,6 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
+@@ -171,7 +171,6 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
          if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before.outcome)) }
-         let _ = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+         let _ = core.decide.decide(c.confirmed, mut layer, mut c.tree, proposal, .None)
      }
 -    c.listed.add(c.layer.document)
      c.listed.add(layer.document)

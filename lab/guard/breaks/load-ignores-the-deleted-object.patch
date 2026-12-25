@@ -10,9 +10,9 @@ Got: nothing
 @@ -24,7 +24,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
          }
          .Deleted(delete) => {
-             let object = d.delete(base.document, top.document, delete.object.id)?
--            fits(object.is_equal(delete.object, mut writers))?
-+            let _ = object.is_equal(delete.object, mut writers)
+             let gone = d.delete(base.document, top.document, mut tree, delete.object.id, .None)?
+-            fits(gone.object.is_equal(delete.object, mut writers) && gone.ancestors == delete.ancestors)?
++            let _ = gone.object.is_equal(delete.object, mut writers)
          }
-         .Unknown => fail BadEntry {}
-     }
+         .PointSet(set) => {
+             let point = core.document.point_from(set.point)

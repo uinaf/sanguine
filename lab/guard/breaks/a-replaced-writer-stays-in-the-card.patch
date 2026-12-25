@@ -7,12 +7,12 @@ Got: 128 KiB or more
 
 --- a/blood/core/pack.blood
 +++ b/blood/core/pack.blood
-@@ -56,7 +56,7 @@ priv fn put_value(mut out: Vec<u8>, value: core.document.Value) {
- /// Where each writer goes. A writer without a field goes nowhere.
+@@ -71,7 +71,7 @@ priv fn put_writer(mut out: Vec<u8>, writer: core.writers.Writer) {
+ /// Where each writer goes. A writer without a property goes nowhere.
  priv fn new_places(object: core.document.Object) -> Vec<Option<u64>> {
-     let has_field: Vec<bool> = Vec.with_capacity<bool>(object.writers.len())
--    for _ in 0..object.writers.len() { has_field.push(false) }
-+    for _ in 0..object.writers.len() { has_field.push(true) }
-     for field in object.fields { has_field[field.writer] = true }
-     let places: Vec<Option<u64>> = Vec.with_capacity<Option<u64>>(object.writers.len())
-     let next: u64 = 0
+     let has_property: Vec<bool> = Vec.with_capacity<bool>(object.writers.len())
+-    for _ in 0..object.writers.len() { has_property.push(false) }
++    for _ in 0..object.writers.len() { has_property.push(true) }
+     has_property[object.place_writer] = true
+     has_property[object.point_writer] = true
+     for field in object.fields { has_property[field.writer] = true }

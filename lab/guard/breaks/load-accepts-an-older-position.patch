@@ -7,12 +7,12 @@ Got: nothing
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -84,7 +84,7 @@ priv fn Core.close(mut c: Core, head: u64) -> Group fails { Failed } {
+@@ -92,7 +92,7 @@ priv fn Core.close(mut c: Core, head: u64) -> Group fails { Failed } {
  
  priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutputKind fails { Failed } {
      c.no_group()?
 -    if asked.after != c.confirmed.head { fail Failed { fault: .WrongPosition } }
 +    if asked.after > c.confirmed.head { fail Failed { fault: .WrongPosition } }
+     c.tree.take_back(c.layer.document.steps)
      let layer = core.state.Layer.new(c.confirmed.head)
      for entry in asked.entries {
-         try { core.load.apply(c.confirmed, mut layer, entry)? } catch {

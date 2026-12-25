@@ -7,15 +7,15 @@ Got: fault badEntry
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -91,7 +91,11 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
-     c.no_group()?
+@@ -95,7 +95,11 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
      if asked.after != c.confirmed.head { fail Failed { fault: .WrongPosition } }
+     c.tree.take_back(c.layer.document.steps)
      let layer = core.state.Layer.new(c.confirmed.head)
 +    let latest: u64 = 0
      for entry in asked.entries {
 +        let at = try { schema.v1.Entry.decode(entry)?.saved_at } catch { schema.wire.ReadRefused { .. } => 0 }
 +        if at < latest { fail Failed { fault: .BadEntry } }
 +        latest = at
-         try { core.load.apply(c.confirmed, mut layer, entry)? } catch {
-             core.load.BadEntry {} => fail Failed { fault: .BadEntry }
-         }
+         try { core.load.apply(c.confirmed, mut layer, mut c.tree, entry)? } catch {
+             core.load.BadEntry {} => {
+                 c.tree.take_back(layer.document.steps)

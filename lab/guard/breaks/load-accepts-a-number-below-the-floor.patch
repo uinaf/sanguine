@@ -7,11 +7,11 @@ Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -38,7 +38,6 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
+@@ -67,7 +67,6 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, mut tree: core.t
      fits(entry.format == core.FORMAT && !entry.has_unknown_kind() && entry.writers.len() > 0)?
      let .Edit(edit) = entry.kind else { fail BadEntry {} }
      fits(edit.changes.len() > 0)?
 -    fits(edit.number >= core.state.floor_of(base, top, edit.client_id))?
      fits(core.state.settled_of(base, top, edit.client_id, edit.number) is .None)?
-     let author = core.writers.Writer.from_schema(entry.writers[0])
-     let writers = core.writers.Listing.new()
+     let d = core.document.Draft.new()
+     let all_fit = try { change_all(mut d, base, top, mut tree, entry, edit)?; true } catch {

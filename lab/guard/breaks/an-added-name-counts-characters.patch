@@ -7,20 +7,20 @@ Got: "1 to store after 1",
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -90,6 +90,12 @@ pub fn Value.to_schema(value: Value) -> schema.v1.Value {
-     schema.v1.Value { kind: move kind }
- }
+@@ -125,6 +125,12 @@ pub fn Value.to_schema(value: Value) -> schema.v1.Value {
+ pub fn point_from(point: schema.v1.Point) -> Point { Point { x: point.x, y: point.y } }
  
+ pub fn Point.to_schema(point: Point) -> schema.v1.Point { schema.v1.Point { x: point.x, y: point.y } }
++
 +priv fn characters(bytes: [u8]) -> u64 {
 +    let count: u64 = 0
 +    for index in 0..bytes.len() { if bytes[index] < 128 || bytes[index] >= 192 { count += 1 } }
 +    count
 +}
-+
+ 
  pub fn Value.size(value: Value) -> u64 {
      match value {
-         .Text(text) => text.len()
-@@ -250,7 +256,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: str, id: str,
+@@ -363,7 +369,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: core.writers.
          let field = WrittenField { name: name.clone(), value: move value, writer: by }
          let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
          assert placed

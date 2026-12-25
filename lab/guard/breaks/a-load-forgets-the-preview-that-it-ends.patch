@@ -7,8 +7,8 @@ Got: "removed": [],
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -91,7 +91,6 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
-             core.load.BadEntry {} => fail Failed { fault: .BadEntry }
+@@ -104,7 +104,6 @@ priv fn Core.load(mut c: Core, asked: schema.v1.Entries) -> schema.v1.CoreOutput
+             }
          }
      }
 -    c.listed.add(c.layer.document)

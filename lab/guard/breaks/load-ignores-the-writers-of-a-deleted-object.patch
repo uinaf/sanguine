@@ -7,8 +7,7 @@ Got: nothing
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -158,8 +158,8 @@ pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject, mut listi
-     listing.next_object(object.writers.len())
+@@ -202,7 +202,7 @@ pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject, mut listi
      for index in 0..object.fields.len() {
          if object.fields[index].name != stored.fields[index].name { return false }
          let at = object.fields[index].writer
@@ -16,4 +15,4 @@ Got: nothing
 +        let _ = listing.place_in_object(at, object.writers[at])
          if object.fields[index].value != value_from(stored.fields[index].value) { return false }
      }
-     true
+     let place_writer = listing.place_in_object(object.place_writer, object.writers[object.place_writer])
