@@ -19,7 +19,7 @@ import { type Cluster, startCluster } from "./cluster.ts";
 import { fail, holdAt, pidOf, postgresIn, unconfirmed } from "./postgres-store.ts";
 import { startNetwork } from "./silent.ts";
 import { digestOf } from "./digest.ts";
-import { bytes, claimed, isTaken, testJournal, whatItReads } from "./suite.ts";
+import { bytes, claimed, isTaken, testJournal, whatItReads, whatTheOwnerReads } from "./suite.ts";
 
 let cluster: Cluster;
 
@@ -227,7 +227,7 @@ test("a connection that lost its network does not hold up the next question", as
     ...poolTimes,
     ...cluster.at(store.database),
     host: network.folder,
-    max: 2,
+    max: 3,
   });
 
   onTestFinished(async () => {
@@ -435,7 +435,7 @@ test("a database with tables of another version is refused, and stays as it was"
 
   for (const [change, version] of [
     ["UPDATE sanguine.journal SET version = 0; DROP TABLE sanguine.edit", "0"],
-    ["UPDATE sanguine.journal SET version = 4", "4"],
+    ["UPDATE sanguine.journal SET version = 5", "5"],
     ["DELETE FROM sanguine.journal", "none"],
     ["DROP TABLE sanguine.journal", "none"],
   ] as const) {
@@ -444,7 +444,7 @@ test("a database with tables of another version is refused, and stays as it was"
     const before = await whatIsThere();
 
     expect(await start()).toBe(
-      `the tables of the journal in this database have the version ${version}, and this server needs 3. Nothing was changed`,
+      `the tables of the journal in this database have the version ${version}, and this server needs 4. Nothing was changed`,
     );
     expect(await whatIsThere(), change).toEqual(before);
   }
@@ -470,7 +470,7 @@ test("a change of the schema gives it a new version", async () => {
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version}: ${digestOf(schema)}`).toBe("3: 1bda0382b6ba244d");
+  expect(`${row?.version}: ${digestOf(schema)}`).toBe("4: 44957c597835f9bd");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {
@@ -784,7 +784,7 @@ test("after a restart a save is there without a standby, and no call that writes
   expect(`it reads "${await whatItReads(journal, batch)}"`, "while it waits").toBe('it reads ""');
   await other.restart();
   expect(await answer, "the save").toEqual({ tag: "unknown" });
-  expect(await whatItReads(journal, batch), "after the restart").toBe("1: 1; 2: 2");
+  expect(await whatTheOwnerReads(journal, batch), "after the restart").toBe("1: 1; 2: 2");
 
   const client = await newClient();
 
@@ -912,7 +912,7 @@ test("a server whose copies never confirm holds no claim and stores nothing, als
     expect(await unconfirmed(client, "alone", () => journal.commit(batch))).toEqual({
       tag: "unknown",
     });
-    expect(await whatItReads(journal, batch), "the batch is there").toBe("1: 1; 2: 2");
+    expect(await whatTheOwnerReads(journal, batch), "the batch is there").toBe("1: 1; 2: 2");
     expect(
       await unconfirmed(client, "alone", () => journal.commit(batch)),
       "the same batch again",

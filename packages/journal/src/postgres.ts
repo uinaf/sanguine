@@ -35,6 +35,7 @@ import { withClientNames, withNames } from "./names.ts";
 import { riskOfCopies, Settings, settingsQuestion } from "./postgres-copies.ts";
 import { schema } from "./postgres-schema.ts";
 import { missingTimes } from "./postgres-times.ts";
+import { type Turns, writesOf } from "./postgres-turns.ts";
 
 const warningClass = "01";
 
@@ -116,9 +117,15 @@ type Client = {
 export type PostgresPool = {
   connect: () => Promise<Client>;
   on: (event: "error", heard: (error: Error) => void) => void;
-  /** Only to tell the host when it forgot a time. A pool of another kind may leave it out. */
-  options?: { connectionTimeoutMillis?: number | undefined };
+  /**
+   * The journal tells the host when it forgot a time, and keeps the last of `max` connections for
+   * reads. A pool of another kind may leave this out.
+   */
+  options?: { connectionTimeoutMillis?: number | undefined; max?: number | undefined };
 };
+
+/** Where a question goes. One that may wait for a standby has to wait for its turn. */
+type Way = { pool: PostgresPool; turns?: Turns };
 
 type Heard = { tag: "row"; row: unknown } | { tag: "refused" | "unheard"; error: unknown };
 
@@ -144,11 +151,23 @@ const stillAnswers = (client: Client): Promise<boolean> =>
     () => false,
   );
 
-async function ask(pool: PostgresPool, sql: string, values: Array<unknown> = []): Promise<Heard> {
-  let client: Client;
+async function connect({ pool, turns }: Way): Promise<[client: Client, leave: () => void]> {
+  const leave = turns === undefined ? ignore : await turns();
 
   try {
-    client = await pool.connect();
+    return [await pool.connect(), leave];
+  } catch (error) {
+    leave();
+    throw error;
+  }
+}
+
+async function ask(way: Way, sql: string, values: Array<unknown> = []): Promise<Heard> {
+  let client: Client;
+  let leave: () => void;
+
+  try {
+    [client, leave] = await connect(way);
   } catch (error) {
     return { tag: "refused", error };
   }
@@ -168,6 +187,7 @@ async function ask(pool: PostgresPool, sql: string, values: Array<unknown> = [])
     client.off("notice", warn);
     client.release(isBroken);
     client.off("error", ignore);
+    leave();
   };
 
   try {
@@ -187,11 +207,11 @@ async function ask(pool: PostgresPool, sql: string, values: Array<unknown> = [])
 }
 
 async function rowOf<Schema extends GenericSchema>(
-  pool: PostgresPool,
+  way: Way,
   schema: Schema,
   ...question: [sql: string, values?: Array<unknown>]
 ): Promise<InferOutput<Schema>> {
-  const heard = await ask(pool, ...question);
+  const heard = await ask(way, ...question);
 
   if (heard.tag !== "row") {
     const { error } = heard;
@@ -211,11 +231,11 @@ const placesOf = ({ positions, digests }: InferOutput<typeof Places>): Array<Kno
     return position === null || digest === null ? undefined : { position, digest };
   });
 
-async function commit(pool: PostgresPool, batch: Batch): Promise<Answer> {
+async function commit(way: Way, batch: Batch): Promise<Answer> {
   const edits = batch.edits ?? [];
 
   const heard = await ask(
-    pool,
+    way,
     "SELECT * FROM sanguine.commit($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     [
       ...[batch.canvas, batch.log, batch.history, batch.fence, batch.expectedHead, batch.batchId],
@@ -265,8 +285,8 @@ function elsewhere(
     : { tag: "other_fence", fence };
 }
 
-async function read(pool: PostgresPool, from: Place, after: number): Promise<Reading> {
-  const part = await rowOf(pool, Part, "SELECT * FROM sanguine.read($1, $2, $3, $4, $5, $6)", [
+async function read(way: Way, from: Place, after: number): Promise<Reading> {
+  const part = await rowOf(way, Part, "SELECT * FROM sanguine.read($1, $2, $3, $4, $5, $6)", [
     ...[from.canvas, from.log, from.history, from.fence ?? null, after, partBytes],
   ]);
 
@@ -308,10 +328,10 @@ async function read(pool: PostgresPool, from: Place, after: number): Promise<Rea
 }
 
 async function find(
-  pool: PostgresPool,
+  way: Way,
   ...[from, ids]: Parameters<Journal["find"]>
 ): Promise<Finding> {
-  const found = await rowOf(pool, Found, "SELECT * FROM sanguine.find($1, $2, $3, $4)", [
+  const found = await rowOf(way, Found, "SELECT * FROM sanguine.find($1, $2, $3, $4)", [
     ...[from.canvas, from.log],
     ids.map(({ madeAt }) => madeAt),
     ids.map(({ random }) => random),
@@ -346,9 +366,11 @@ export async function openPostgresJournal(
 ): Promise<ClaimingJournal> {
   pool.on("error", ignore);
 
-  const settings = await rowOf(pool, Settings, settingsQuestion);
+  const reads = { pool };
+  const writes = { pool, turns: writesOf(pool) };
+  const settings = await rowOf(reads, Settings, settingsQuestion);
 
-  await rowOf(pool, unknown(), schema);
+  await rowOf(writes, unknown(), schema);
 
   const risk = riskOfCopies(settings.confirms, settings.names, settings.copies);
 
@@ -360,12 +382,12 @@ export async function openPostgresJournal(
 
   return withNames(newHistory, (named) => ({
     claim: (canvas) =>
-      rowOf(pool, Claimed, "SELECT * FROM sanguine.claim($1, $2)", [canvas, named()]),
-    commit: (batch) => commit(pool, batch),
-    read: (from, after) => read(pool, from, after),
-    find: (from, ids) => find(pool, from, ids),
+      rowOf(writes, Claimed, "SELECT * FROM sanguine.claim($1, $2)", [canvas, named()]),
+    commit: (batch) => commit(writes, batch),
+    read: (from, after) => read(from.fence === undefined ? writes : reads, from, after),
+    find: (from, ids) => find(reads, from, ids),
     renew: async ({ canvas, history, fence }) => {
-      const { held } = await rowOf(pool, Renewed, "SELECT sanguine.renew($1, $2, $3) AS held", [
+      const { held } = await rowOf(writes, Renewed, "SELECT sanguine.renew($1, $2, $3) AS held", [
         ...[canvas, history, fence],
       ]);
 
@@ -375,7 +397,7 @@ export async function openPostgresJournal(
       const own = why?.tag === "again" ? why.owner : undefined;
 
       const asked = await rowOf(
-        pool,
+        writes,
         Asked,
         "SELECT * FROM sanguine.claim_for($1, $2, $3, $4, $5, $6, $7)",
         [
@@ -388,7 +410,7 @@ export async function openPostgresJournal(
     },
     extend: async (owners) => {
       const { answers } = await rowOf(
-        pool,
+        writes,
         Extended,
         "SELECT sanguine.extend($1, $2, $3) AS answers",
         [
@@ -401,7 +423,7 @@ export async function openPostgresJournal(
       return answers;
     },
     giveBack: async ({ canvas, history, fence }) => {
-      await rowOf(pool, unknown(), "SELECT sanguine.give_back($1, $2, $3)", [
+      await rowOf(writes, unknown(), "SELECT sanguine.give_back($1, $2, $3)", [
         ...[canvas, history, fence],
       ]);
     },
@@ -412,11 +434,16 @@ export async function openPostgresJournal(
 export const openPostgresClients = (pool: PostgresPool): ClientIds =>
   withClientNames({
     remember: async (...given) => {
-      await rowOf(pool, unknown(), "SELECT sanguine.remember_client($1, $2, $3, $4)", given);
+      await rowOf(
+        { pool, turns: writesOf(pool) },
+        unknown(),
+        "SELECT sanguine.remember_client($1, $2, $3, $4)",
+        given,
+      );
     },
     knows: async (...asked) => {
       const { known } = await rowOf(
-        pool,
+        { pool },
         Looked,
         "SELECT sanguine.knows_client($1, $2, $3, $4) AS known",
         asked,

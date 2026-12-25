@@ -107,7 +107,7 @@ test("a follower gets no entry that a failover loses", async () => {
     tag: "unknown",
   });
   expect(await unconfirmed(client, "a follower", follows(2)), "from the old primary").toBe(
-    "no answer",
+    "an error",
   );
   expect(await whatItReads(next, batch, 2), "from the new one").toBe("");
 });
