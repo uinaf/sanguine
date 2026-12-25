@@ -1,0 +1,19 @@
+Break: The log goes out in messages of 4 MiB
+Promise: same-canvas
+Rule: #185
+Test: lab/test/slow.test.ts > a canvas of 10,000 edits opens on a link of 1 Mbit/s
+Expected: x
+Got: y
+
+diff --git a/packages/room/src/budget.ts b/packages/room/src/budget.ts
+index 9ca7ca2..d2d3956 100644
+--- a/packages/room/src/budget.ts
++++ b/packages/room/src/budget.ts
+@@ -9,6 +9,6 @@ export const maxEntries = 10_000;
+  * 0.5 s on a link of 1 Mbit/s, where a client leaves after 10 s without a whole message. The core
+  * also loads pieces of this size, and never gives the memory of its largest message back.
+  */
+-export const maxEntriesBytes = 64 * 1024;
++export const maxEntriesBytes = 4 * 1024 * 1024;
+ 
+ export const proposalBytes = 256;

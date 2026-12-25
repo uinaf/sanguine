@@ -20,12 +20,12 @@ const deadlineMs = 60_000;
 const people = Array.from({ length: 50 }, () => randomUUID());
 const cards = Array.from({ length: 100 }, () => randomUUID());
 const [first = ""] = cards;
+const who = (at: number): string => people[at % people.length] ?? "";
 
 function longLog(): Array<Uint8Array> {
   const clientId = randomUUID();
 
   return Array.from({ length: edits }, (_, index) => {
-    const who = (at: number): string => people[at % people.length] ?? "";
     const card = cards[index % cards.length] ?? "";
     const before = index - cards.length;
 

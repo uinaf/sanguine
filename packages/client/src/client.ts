@@ -388,13 +388,13 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
   }
 
-  const isBehind = ({ newest }: Connection): boolean => (next ?? shown).position < newest;
-
   async function catchUp(now: Connection): Promise<void> {
-    while (connection === now && isBehind(now)) {
+    const isBehind = () => connection === now && (next ?? shown).position < now.newest;
+
+    while (isBehind()) {
       const { position } = next ?? shown;
 
-      await waitFor(now, () => isBehind(now) && (next ?? shown).position === position);
+      await waitFor(now, () => isBehind() && (next ?? shown).position === position);
     }
   }
 
@@ -601,7 +601,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
       await obey(now, message.value.kind);
 
-      if (now.state === "live" && !isBehind(now)) {
+      if (now.state === "live" && (next ?? shown).position >= now.newest) {
         now.loaded.resolve();
       }
     } catch (error) {

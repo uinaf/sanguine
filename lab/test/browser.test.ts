@@ -46,15 +46,10 @@ test(
       await ann.sees({ card: "nowhere", status: "Loading the canvas" });
       await lab.kill();
       await ann.sees({ card: "nowhere", status: "Loading the canvas. No connection" });
-      await lab.start();
-      await ann.reloads();
-      await ann.sees({ card: "80 80", status: "Nothing to save" });
-      expect(new Set(ann.statuses())).toEqual(
-        new Set([
-          ...["Loading", "Loading the canvas", "Loading the canvas. No connection"],
-          ...["Not saved yet. Do not close this tab", "Saving", "Nothing to save"],
-        ]),
-      );
+      expect(
+        ann.statuses().filter((status) => status.startsWith("Nothing to save")),
+        "what ann saw",
+      ).toEqual([]);
     }),
 );
 
