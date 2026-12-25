@@ -1,0 +1,17 @@
+Break: A save that is sent again with its files in another order counts as another one
+Promise: every-edit-ends
+Rule: E3
+Test: packages/artifacts/test/revision.test.ts > a save that is sent again is the same request, in any order of its files
+Expected: assertion 1, 086cd172e194511109ce444112fb1db9a4dcffa984806a12eab95cec7d78dd98
+Got: 6f0f0f0056ee9627e43923c2933be754b5384922c93f2ef6d6d9feb8b4d921e2
+
+--- a/packages/artifacts/src/revision.ts
++++ b/packages/artifacts/src/revision.ts
+@@ -79,7 +79,6 @@ export const digestRequest = ({
+       JSON.stringify([
+         ...[artifact, base, runtime, start],
+         files
+-          .toSorted((one, other) => (one.path < other.path ? -1 : 1))
+           .map(({ path, digest, size }) => [path, digest, size]),
+       ]),
+     ),

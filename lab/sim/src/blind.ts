@@ -399,7 +399,8 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-conflict-leaves-its-edits", "a-search-without-an-answer-says-no"],
       ...["a-search-checks-the-history-too-early", "a-failed-search-keeps-its-transaction"],
       ...["a-lonely-edit-is-not-found", "an-edit-is-stored-twice-in-one-batch"],
-      "a-search-finds-edits-of-other-logs",
+      ...["a-search-finds-edits-of-other-logs", "an-old-save-is-forgotten"],
+      "an-edit-made-at-0-has-no-name",
       ...["a-refused-batch-keeps-its-entries", "an-edit-without-its-entry-is-not-found"],
       ...["an-edit-asked-twice-is-answered-once", "a-search-waits-for-a-writer"],
     ],
@@ -500,6 +501,15 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...(["not seen", "no effect"] as const),
       "it only keeps something in memory. The memory tests of the client and the room count that",
     ],
+  ),
+  ...all(
+    [
+      ...["a-revision-is-named-by-its-beginning", "another-file-is-the-same-save"],
+      ...["the-order-of-files-makes-another-save", "two-paths-differ-only-in-case"],
+      ...["a-path-climbs-out", "a-path-counts-characters", "a-file-is-also-a-folder"],
+      "an-entry-loses-what-nobody-knows",
+    ],
+    ["not seen", "no effect", "no room loads the package of artifacts yet (#80)"],
   ),
   "a-reading-changes-its-copy": [
     "not seen",

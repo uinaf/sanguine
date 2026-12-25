@@ -1,19 +1,18 @@
-import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { ask, openCore, StateCopy } from "@sanguine.build/core";
-import type { Reading } from "@sanguine.build/journal";
 import {
   type CanvasObject,
   type Change,
   decodeEntry,
   type RefusalReason,
 } from "@sanguine.build/proto/v1";
+import { array, type InferOutput, instance, number, object, parse } from "valibot";
 
 import { readBuilt } from "../../tools/built.ts";
-import { openStorage } from "../storage.ts";
 import { type CoreWork, watchCores } from "./allocations.ts";
 import { apply, type Canvas, compare, type Difference } from "./canvas.ts";
 import { runOut } from "./clock.ts";
@@ -75,7 +74,10 @@ export type Watched = {
    */
   readonly rest: (limitMs: number) => Promise<void>;
   readonly checkTabs: () => Difference | undefined;
-  /** Stops the server and reads its log through the journal, as the next server would. */
+  /**
+   * Stops the server and reads its log from the file. It does not ask the journal, because a timed
+   * run puts this bench into an older build too, whose journal may have other calls.
+   */
   readonly checkFile: () => Promise<Difference | undefined>;
   readonly close: () => Promise<void>;
 };
@@ -124,28 +126,20 @@ function describe(position: number, bytes: Uint8Array): string {
     : `position ${position}: an unreadable entry`;
 }
 
-async function readLog(file: string): Promise<Reading> {
-  const { journal, close } = openStorage(file, randomUUID);
+const Rows = array(object({ position: number(), entry: instance(Uint8Array) }));
+
+function readLog(file: string): InferOutput<typeof Rows> {
+  const database = new DatabaseSync(file);
 
   try {
-    const { history } = await journal.claim(lab.canvas);
-
-    const from = { canvas: lab.canvas, log: "", history };
-    const whole = await journal.read(from, 0);
-
-    while (whole.tag === "entries" && whole.entries.length < whole.head) {
-      const part = await journal.read(from, whole.entries.length);
-
-      if (part.tag !== "entries") {
-        return part;
-      }
-
-      whole.entries.push(...part.entries);
-    }
-
-    return whole;
+    return parse(
+      Rows,
+      database
+        .prepare("SELECT position, entry FROM entry WHERE canvas = ? ORDER BY position")
+        .all(lab.canvas),
+    );
   } finally {
-    close();
+    database.close();
   }
 }
 
@@ -354,17 +348,8 @@ export async function openWorld(): Promise<Watched> {
     checkFile: async () => {
       await server.stop();
 
-      const reading = await readLog(join(folder, "lab.db"));
-
-      if (reading.tag !== "entries") {
-        return {
-          expected: "a log from position 1",
-          got:
-            reading.tag === "starts_at" ? `a log from position ${reading.position}` : reading.tag,
-        };
-      }
-
-      const got = reading.entries.map(({ position, entry }) => describe(position, entry));
+      const entries = readLog(join(folder, "lab.db"));
+      const got = entries.map(({ position, entry }) => describe(position, entry));
       const right = edits.map((name, index) => nameEntry(index + 1, name, lab.author));
       const length = Math.max(got.length, right.length);
       const wrong = Array.from({ length }).findIndex((_, index) => got[index] !== right[index]);
@@ -374,7 +359,7 @@ export async function openWorld(): Promise<Watched> {
             expected,
             await readCanvas(
               module,
-              reading.entries.map(({ entry }) => entry),
+              entries.map(({ entry }) => entry),
             ),
           )
         : {

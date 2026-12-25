@@ -1,0 +1,17 @@
+{
+  "name": "@sanguine.build/artifacts",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./revision": "./src/revision.ts",
+    "./tree": "./src/tree.ts"
+  },
+  "dependencies": {
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  }
+}
