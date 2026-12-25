@@ -1,0 +1,15 @@
+Break: The room still decides what an older connection of the same page sent
+Promise: every-edit-ends
+Rule: E7
+Test: packages/room/test/look.test.ts > a page that connects again gives up what its older connection still waits for
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1088,7 +1088,6 @@
+     connection.client = client;
+     connection.page = hello.page.join();
+     connection.state = "live";
+-    forgetWaiting(({ from }) => from.client === client && from.page === connection.page);
+     connection.reader = openReader(after, {
+       ...{ pieces, clock, newMark: host.newMark, windows, borrow },
+       write: (message) => {

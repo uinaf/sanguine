@@ -22,9 +22,9 @@ export type Server = {
   readonly pass: (ms: number) => Promise<Inside>;
   /** Gives garbage back, starts a new peak, and then looks. */
   readonly settle: () => Promise<Inside>;
-  /** From now on, messages of the tabs wait in front of the server. */
+  /** From now on, edits of the tabs wait in front of the server. */
   readonly hold: () => Promise<void>;
-  /** Resolves when exactly this many messages wait. */
+  /** Resolves when exactly this many edits wait. */
   readonly holds: (messages: number) => Promise<void>;
   /** Gives the server all of them, in the order in which they came and without a pause between them. */
   readonly release: () => Promise<void>;
@@ -40,6 +40,7 @@ export const addUp = (before: Inside, now: Inside): Inside => ({
   allocations: before.allocations + now.allocations,
   peakKiB: Math.max(before.peakKiB, now.peakKiB),
   rows: before.rows + now.rows,
+  transactions: before.transactions + now.transactions,
   load: {
     ...now.load,
     cpuMs: before.load.cpuMs + now.load.cpuMs,
@@ -58,7 +59,7 @@ export async function newServer(
   let child: ChildProcess | undefined;
 
   let before: Inside = {
-    ...{ allocations: 0, peakKiB: 0, rows: 0, clockMs: 0, held: 0 },
+    ...{ allocations: 0, peakKiB: 0, rows: 0, transactions: 0, clockMs: 0, held: 0 },
     load: { cpuMs: 0, keptKiB: 0, peakKiB: 0 },
   };
 
@@ -109,7 +110,7 @@ export async function newServer(
 
       for (let { held } = await pass(0); held !== messages; { held } = await pass(0)) {
         if (held > messages || late.aborted) {
-          throw new Error(`${held} messages wait in front of the server, not ${messages}`);
+          throw new Error(`${held} edits wait in front of the server, not ${messages}`);
         }
       }
     },

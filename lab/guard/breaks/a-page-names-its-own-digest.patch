@@ -1,0 +1,17 @@
+Break: The room believes the digest that a page sends
+Promise: only-the-sent-edit-is-stored
+Rule: E2
+Test: packages/room/test/look.test.ts > an edit with the digest of another one ends the connection
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -1320,8 +1320,7 @@
+       kind.case === "edit" &&
+       connection.state === "live" &&
+       kind.value.clientId === connection.client &&
+-      kind.value.number - oldestOpenEdit < openNumbers &&
+-      hasOwnDigest(kind.value, host.digest)
++      kind.value.number - oldestOpenEdit < openNumbers
+     ) {
+       const proposal = { sender: connection.peer.sender, oldestOpenEdit, edit: kind.value };
+ 

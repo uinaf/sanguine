@@ -69,21 +69,24 @@ async function withCard(): Promise<{ here: World; ann: Tab }> {
 
 test("an edit that is in the log is saved where it is, under any number and client id", async () => {
   const { here, ann } = await withCard();
+  const move = madeAt(named(edit("A2/x", "ann", [set("card", "x", 1)]).edit), 1);
 
-  send(ann, { ...card, number: 2 });
+  send(ann, move);
   await hears(ann, "A2 saved");
-  expect(ann.savedAt).toEqual(["A1 at 1", "A2 at 1"]);
+  send(ann, { ...move, number: 3 });
+  await hears(ann, "A3 saved");
+  expect(ann.savedAt).toEqual(["A1 at 1", "A2 at 2", "A3 at 2"]);
   expect(here.looks, "the room remembers what it stored").toEqual([]);
 
   await takeOver(here, ann);
 
   const bob = await joined(here, "B");
 
-  send(bob, { ...card, clientId: "B", number: 7 });
+  send(bob, { ...move, clientId: "B", number: 7 });
   await hears(bob, "B7 saved");
-  expect(bob.savedAt).toEqual(["B7 at 1"]);
+  expect(bob.savedAt).toEqual(["B7 at 2"]);
   expect(here.looks).toEqual([1]);
-  expect(entriesIn(here)).toBe(1);
+  expect(entriesIn(here)).toBe(2);
   expect(here.problems).toEqual([]);
 });
 
@@ -252,10 +255,10 @@ test("the edits that wait go into one question", async () => {
     again.edit(edit(`A${number}/x`, "ann", [create(`card ${number}`)]));
   }
 
-  await becomes(() => here.looks, [1]);
+  await eventually("a question", () => here.looks.length > 0);
   letGo();
   await hears(again, "A41 saved");
-  expect(here.looks).toEqual([1, 39]);
+  expect(here.looks).toEqual([40]);
 });
 
 test("a page that connects again gives up what its older connection still waits for", async () => {
@@ -268,7 +271,7 @@ test("a page that connects again gives up what its older connection still waits 
 
   send(bob, note);
   send(eve, { ...other, clientId: "E" });
-  await becomes(() => here.looks, [1]);
+  await becomes(() => here.looks, [2]);
   eve.leaves();
 
   const again = await joined(here, "B", { page: 1 });
@@ -387,7 +390,7 @@ test("the look remembers its newest edits, and asks for what is older", () => {
     ...{ canvas: "canvas", claim: { history: "h", fence: 1, head: 0, earlier: [] } },
     ...{ clock: { now: () => 0, sleep: () => new Promise<void>(() => {}) } },
     ...{ stopped: new AbortController().signal, head: () => head },
-    ...{ stepDown: () => {}, goOn: () => {} },
+    ...{ stepDown: () => {}, goOn: () => {}, nextTurn: async () => {} },
   });
 
   for (let number = 0; number <= looks.kept; number += 1) {

@@ -410,6 +410,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
 
   const look: Look = openLook({
     ...{ journal, canvas, claim, clock, stopped: stopped.signal, stepDown },
+    nextTurn: host.nextTurn,
     head: () => log.length,
     goOn: () => {
       answerQuestions();

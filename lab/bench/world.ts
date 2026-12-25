@@ -62,6 +62,11 @@ export type World = {
    * others wait for it and are the next batch. Ends like `change`.
    */
   readonly together: (edits: ReadonlyArray<NewEdit>) => Promise<void>;
+  /**
+   * Makes these edits while the server is away. Then it starts, every tab comes back, and the server
+   * gets all of them at once. Ends like `change`.
+   */
+  readonly afterStop: (edits: ReadonlyArray<NewEdit>) => Promise<void>;
   /** Ends when the server refused the edit for this reason, and the person has seen it. */
   readonly refuse: (
     tab: Tab,
@@ -303,11 +308,37 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
     const { tag } = await journal.commit(batch);
 
     close();
-    tabCores.forget();
+
+    if (tabs.all.length === 0) {
+      tabCores.forget();
+    }
 
     if (tag !== "stored") {
       throw new Error(`the journal does not take the edits from before: ${tag}`);
     }
+  }
+
+  async function comeBack(): Promise<void> {
+    const back = tabs.all.filter(({ client }) => client.picture().connection !== "offline");
+
+    if (back.length > 0) {
+      early ??= {
+        expected: "every tab is offline until the step in which it comes back",
+        got: `${back.length} of ${tabs.all.length} tabs came back before it`,
+      };
+    }
+
+    areAway = false;
+    await tabs.comeBack();
+    await settle();
+  }
+
+  async function endAll(all: ReadonlyArray<NewEdit>, names: ReadonlyArray<string>): Promise<void> {
+    for (const [index, edit] of all.entries()) {
+      await ends(edit, names[index] ?? "");
+    }
+
+    await settle();
   }
 
   const world: World = {
@@ -342,26 +373,23 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
 
       await server.release();
 
-      for (const [index, edit] of all.entries()) {
-        await ends(edit, names[index] ?? "");
+      await endAll(all, names);
+    },
+    afterStop: async (all) => {
+      const names: Array<string> = [];
+
+      for (const edit of all) {
+        names.push(await send(edit));
       }
 
-      await settle();
+      await server.start();
+      await server.hold();
+      await comeBack();
+      await server.holds(all.length);
+      await server.release();
+      await endAll(all, names);
     },
-    comeBack: async () => {
-      const back = tabs.all.filter(({ client }) => client.picture().connection !== "offline");
-
-      if (back.length > 0) {
-        early ??= {
-          expected: "every tab is offline until the step in which it comes back",
-          got: `${back.length} of ${tabs.all.length} tabs came back before it`,
-        };
-      }
-
-      areAway = false;
-      await tabs.comeBack();
-      await settle();
-    },
+    comeBack,
     pass: async (ms) => {
       for (let left = ms; left > 0; left -= secondMs) {
         await tabs.pass(Math.min(left, secondMs));

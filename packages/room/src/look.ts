@@ -27,7 +27,7 @@ export type Verdict =
 export type Look = {
   /** Answers from memory and from what the journal has said. It never waits. */
   readonly judge: (asked: Asked) => Verdict;
-  /** Asks the journal. All that wait go in one question, beside the batches of the room. */
+  /** Asks the journal in the next turn. All that wait go in one question, beside the batches of the room. */
   readonly ask: (asked: Asked) => void;
   /** These edits are in the log now. */
   readonly remember: (edits: ReadonlyArray<Named & { readonly position: number }>) => void;
@@ -39,6 +39,7 @@ type Log = {
   readonly claim: Claim;
   readonly clock: Clock;
   readonly stopped: AbortSignal;
+  readonly nextTurn: () => Promise<void>;
   readonly head: () => number;
   readonly stepDown: () => void;
   readonly goOn: () => void;
@@ -67,7 +68,7 @@ const sayFound = ({ position, digest }: Known, named: Named): Verdict =>
  * or a snapshot remembers nothing of it: the entries do not name their edits.
  */
 export function openLook(log: Log): Look {
-  const { journal, canvas, claim, clock, stopped, head, stepDown, goOn } = log;
+  const { journal, canvas, claim, clock, stopped, nextTurn, head, stepDown, goOn } = log;
   const known = new Map<string, Known>();
   let asking: Array<Asked> = [];
   let isAsking = false;
@@ -136,6 +137,8 @@ export function openLook(log: Log): Look {
     isAsking = true;
 
     while (asking.length > 0) {
+      await nextTurn();
+
       const group = asking.slice(0, looks.asked);
       const from = head();
 

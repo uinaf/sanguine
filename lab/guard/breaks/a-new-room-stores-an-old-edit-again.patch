@@ -1,0 +1,27 @@
+Break: A room that opens stores an edit that the log has, and does not name it to the journal
+Promise: no-edit-twice
+Rule: E3
+Test: packages/room/test/look.test.ts > an edit that is in the log is saved where it is, under any number and client id
+
+--- a/packages/room/src/look.ts
++++ b/packages/room/src/look.ts
+@@ -97,7 +97,7 @@
+     }
+ 
+     if (seen?.found !== undefined) {
+-      return seen.found.position > head() ? { tag: "wait" } : sayFound(seen.found, named);
++      return { tag: "not there", upTo: head() };
+     }
+ 
+     if (lowest === undefined || (seen !== undefined && lowest < seen.start - 1)) {
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -804,7 +804,7 @@
+ 
+     const outcome = await store(
+       journal,
+-      { ...owner, log: "", expectedHead, batchId: newId(), entries, edits },
++      { ...owner, log: "", expectedHead, batchId: newId(), entries, edits: [] },
+       clock,
+       stopped.signal,
+       (next) => {
