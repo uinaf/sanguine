@@ -1,7 +1,7 @@
 import type { CopyView } from "./core.ts";
 import { RuleBroken } from "./failure.ts";
 import { decodeEntry, KeptReason } from "./messages.ts";
-import type { Author, Entry, StoredChange, Undo, Value } from "./messages.ts";
+import type { Author, Entry, Proposal, StoredChange, Undo, Value } from "./messages.ts";
 import { byBytes, same } from "./values.ts";
 
 interface Note {
@@ -28,9 +28,15 @@ interface Changed {
   readonly before: Changed | undefined;
 }
 
+interface Places {
+  readonly fields: ReadonlyMap<string, number>;
+  readonly gone: number;
+}
+
 interface Read {
   readonly position: number;
   readonly notes: Notes;
+  readonly places: ReadonlyMap<string, Places>;
   readonly changed: ReadonlyMap<string, Changed>;
   readonly runs: ReadonlyMap<number, RunNotes>;
 }
@@ -45,6 +51,8 @@ export const runRules = {
   earlier: "a field gets what stood there before the run",
   gone: "directly after an undo, no field has the run as its writer",
   asBefore: "a run that nobody touched leaves its objects as they were",
+  seen: "an agent never overwrites what it has not seen",
+  missed: "only an agent that has not seen a write is refused because of it",
 } as const;
 
 const inOrder = <T>(notes: ReadonlyMap<string, T>): ReadonlyArray<readonly [string, T]> =>
@@ -58,7 +66,15 @@ const expect = (rule: string, expected: Part, got: Part): void => {
 
 type Part = Parameters<typeof same>[0];
 
-const start: Read = { position: 0, notes: new Map(), changed: new Map(), runs: new Map() };
+const noPlaces: Places = { fields: new Map(), gone: 0 };
+
+const start: Read = {
+  position: 0,
+  notes: new Map(),
+  places: new Map(),
+  changed: new Map(),
+  runs: new Map(),
+};
 
 const noteChanged = (
   { position, changed }: Read,
@@ -156,6 +172,8 @@ const write = (
   changes: ReadonlyArray<StoredChange>,
 ): Omit<Read, "position"> => {
   const notes = new Map(read.notes);
+  const places = new Map(read.places);
+  const position = read.position + 1;
   const ids: Array<string> = [];
   const own = author.agent && read.runs.get(author.agent.run);
   const wrote = new Map(own?.wrote);
@@ -165,6 +183,8 @@ const write = (
     if (kind.case === "created") {
       const { objectId, fields } = kind.value;
       ids.push(objectId);
+      const at = new Map(fields.map(({ name }) => [name, position]));
+      places.set(objectId, { fields: at, gone: 0 });
       notes.set(
         objectId,
         new Map(fields.map(({ name, value }) => [name, { value, writer: author }])),
@@ -181,6 +201,8 @@ const write = (
         wrote.set(objectId, new Map(wrote.get(objectId)).set(field.name, held ?? null));
       }
 
+      const { fields, gone } = places.get(objectId) ?? noPlaces;
+      places.set(objectId, { fields: new Map(fields).set(field.name, position), gone });
       const note = { value: field.value, writer: author };
       notes.set(objectId, new Map(notes.get(objectId)).set(field.name, note));
     }
@@ -196,6 +218,7 @@ const write = (
 
   return {
     notes,
+    places,
     changed: noteChanged(read, ids, run),
     runs: own ? new Map(read.runs).set(run, { ...own, wrote, isUndoable }) : read.runs,
   };
@@ -208,6 +231,8 @@ const undo = (
   writers: ReadonlyArray<Author>,
 ): Omit<Read, "position"> => {
   const notes = new Map(read.notes);
+  const places = new Map(read.places);
+  const position = read.position + 1;
   expect(runRules.order, true, target.isUndoable);
 
   const named = objects.map(({ objectId, back, keptParts }) => {
@@ -232,6 +257,12 @@ const undo = (
     }
 
     const fields = new Map(held);
+    const { fields: at, gone } = places.get(objectId) ?? noPlaces;
+
+    places.set(objectId, {
+      fields: new Map([...at, ...back.map(({ name }) => [name, position] as const)]),
+      gone: back.some(({ value }) => !value) ? position : gone,
+    });
 
     for (const { name, value, writer, replaced } of back) {
       const own = { value: replaced, writer: target.author };
@@ -277,6 +308,7 @@ const undo = (
 
   return {
     notes,
+    places,
     changed: noteChanged(read, ids, 0),
     runs: withState(read, run, target, "undone"),
   };
@@ -304,6 +336,37 @@ export class SecondReader {
     this.#length = log.length;
   }
 
+  /**
+   * Holds each answer of a group to what the agent had seen when its edit was decided. An edit is
+   * saved when it has the next entry of the group. `isChanged` says if it was refused just now
+   * because of a write that its agent had not seen.
+   */
+  checkSeen(
+    open: ReadonlyArray<Uint8Array>,
+    proposals: ReadonlyArray<Proposal>,
+    isChanged: (proposal: Proposal) => boolean,
+  ): void {
+    let read = this.#read;
+    let left = open;
+    const isBefore = new Set<string>();
+
+    for (const proposal of proposals) {
+      const key = JSON.stringify([proposal.edit.clientId, proposal.edit.number]);
+      const isCopy = isBefore.has(key);
+      isBefore.add(key);
+      const missed = proposal.sender.agent !== undefined && missedBy(read, proposal);
+      const [next] = left;
+
+      if (next && isEntryOf(next, proposal)) {
+        expect(runRules.seen, false, missed);
+        read = after(read, [next]);
+        left = left.slice(1);
+      } else if (!isCopy && isChanged(proposal)) {
+        expect(runRules.missed, true, missed);
+      }
+    }
+  }
+
   /** The fields after the entries of a group that is still open. */
   fields(open: ReadonlyArray<Uint8Array> = []) {
     return inOrder(after(this.#read, open).notes).map(([id, fields]) => ({
@@ -312,6 +375,47 @@ export class SecondReader {
     }));
   }
 }
+
+const isEntryOf = (bytes: Uint8Array, { edit }: Proposal): boolean => {
+  const entry = decodeEntry(bytes);
+
+  return (
+    entry.ok &&
+    entry.value.kind.case !== "unknown" &&
+    entry.value.kind.value.clientId === edit.clientId &&
+    entry.value.kind.value.number === edit.number
+  );
+};
+
+const missedBy = (
+  { position, notes, places }: Read,
+  { sender, seenCountsTo, edit }: Proposal,
+): boolean =>
+  edit.changes.some(({ kind, seenUpTo }) => {
+    if (kind.case !== "setField" && kind.case !== "delete") {
+      return false;
+    }
+
+    const { objectId } = kind.value;
+    const { fields, gone } = places.get(objectId) ?? noPlaces;
+    const held = notes.get(objectId);
+
+    if (!held) {
+      return false;
+    }
+
+    const seen = seenUpTo > seenCountsTo ? 0 : seenUpTo;
+    const names = kind.case === "delete" ? [...held.keys()] : [kind.value.field.name];
+
+    const isMissed = names.some((name) => {
+      const writer = held.get(name)?.writer;
+      const isOwn = writer?.id === sender.id && writer.agent?.run === edit.run;
+
+      return !isOwn && (writer ? (fields.get(name) ?? 0) : gone) > seen;
+    });
+
+    return isMissed || (kind.case === "delete" && gone > seen) || seen > position;
+  });
 
 const after = (read: Read, entries: ReadonlyArray<Uint8Array>): Read =>
   entries.reduce((sum, bytes) => {

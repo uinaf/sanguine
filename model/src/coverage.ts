@@ -22,6 +22,7 @@ import {
   valueLimit,
 } from "./messages.ts";
 import type {
+  Answer,
   Author,
   Change,
   CoreInputKind,
@@ -147,6 +148,7 @@ const cases = [
   "run started that knows how many objects it plans",
   "run ended: finished",
   "run ended: stopped",
+  "run ended: failed",
   "end of a run that is not there",
   "end of a run that has ended",
   "end of a run that is undone",
@@ -198,6 +200,20 @@ const cases = [
   "preview with an undo",
   "preview with an edit in a run that only it starts",
   "preview with an edit after a request",
+
+  "seen: exactly the last write",
+  "seen: its own write is newer",
+  "seen: other numbers in one edit",
+  "seen: a create above the head",
+  "seen: a new field after an undo took one away",
+  "not seen: a write by hand",
+  "not seen: a write of another run",
+  "not seen: a delete",
+  "not seen: a field that an undo took away",
+  "not seen: a number above the head",
+  "not seen: a number from after the restore point",
+  "not seen: a write in the same group",
+  "a person who has seen nothing",
 
   "group of 0",
   "group of 1",
@@ -388,8 +404,8 @@ export class Coverage implements Watcher {
     return cases.filter((name) => this.counts.get(name) === 0 && !notReachable.has(name));
   }
 
-  #saw(name: Case, when = true): void {
-    if (when) {
+  #saw(name: Case, ...when: ReadonlyArray<boolean | undefined>): void {
+    if (when.every((is) => is === true)) {
       this.counts.set(name, (this.counts.get(name) ?? 0) + 1);
     }
   }
@@ -854,6 +870,8 @@ export class Coverage implements Watcher {
     const { outcome } = decided.answer;
     const author = authorOf(sender, edit, copy.head + 1);
 
+    this.#sawSeen(copy, author, proposal, outcome);
+
     if (decided.entry) {
       this.#sawRequest(copy, author, decided.entry);
 
@@ -904,14 +922,14 @@ export class Coverage implements Watcher {
       this.#saw("object 1 above the limit", size === maxSize.canvasObject + 1);
     }
 
-    const all = applyChanges(copy.document, edit.changes, author);
+    const all = applyChanges(copy.document, edit.changes, author, copy.head + 1);
 
     if (reason === RefusalReason.editTooLarge && all.tag === "changed") {
       this.#saw("entry 1 above the limit", changesSize(all.stored) === maxSize.entry + 1);
     }
 
     if (all.tag === "refused" && edit.changes.length > 1) {
-      const start = applyChanges(copy.document, edit.changes.slice(0, -1), author);
+      const start = applyChanges(copy.document, edit.changes.slice(0, -1), author, copy.head + 1);
 
       if (start.tag !== "changed") {
         return;
@@ -921,6 +939,61 @@ export class Coverage implements Watcher {
       const isLarge = changesSize(start.stored) > maxSize.entry;
       this.#saw("refusal of a change wins over the entry size", isLarge);
     }
+  }
+
+  #sawSeen(
+    { head, document }: Copy,
+    author: Author,
+    { seenCountsTo, edit }: Proposal,
+    outcome: Answer["outcome"],
+  ): void {
+    const isSaved = outcome.case === "saved";
+    const isRefused = outcome.case === "refused" && outcome.value.reason === RefusalReason.changed;
+
+    if (edit.changes.length === 0 || !(isSaved || isRefused)) {
+      return;
+    }
+
+    for (const { kind, seenUpTo } of edit.changes) {
+      if (kind.case === "create" || kind.case === "unknown") {
+        this.#saw("seen: a create above the head", isSaved && author.agent && seenUpTo > head);
+        continue;
+      }
+
+      const object = document.objects.get(kind.value.objectId);
+      const field = kind.case === "setField" && object?.fields.get(kind.value.field.name);
+
+      if (!object) {
+        continue;
+      }
+
+      const by = field && !sameAuthor(field.writer, author) ? field : null;
+
+      if (isSaved) {
+        const isLate = field && field.at > seenUpTo;
+        this.#saw("a person who has seen nothing", !author.agent && by !== null && isLate);
+        const isGone = author.agent && kind.case === "setField" && !field && object.goneAt > 0;
+        this.#saw("seen: a new field after an undo took one away", isGone);
+        this.#saw("seen: exactly the last write", author.agent && by?.at === seenUpTo);
+        this.#saw("seen: its own write is newer", author.agent && field && !by && isLate);
+        continue;
+      }
+
+      const isLate = by !== null && by.at > seenUpTo;
+      const isAbove = seenUpTo > head;
+      this.#saw("not seen: a number above the head", isAbove);
+      this.#saw("not seen: a write by hand", isLate && !by.writer.agent);
+      this.#saw("not seen: a write of another run", isLate && by.writer.agent !== undefined);
+      this.#saw("not seen: a write in the same group", isLate && by.at > this.#groupHead);
+      this.#saw("not seen: a delete", kind.case === "delete" && !isAbove);
+      const isGone = kind.case === "setField" && !field && object.goneAt > seenUpTo;
+      this.#saw("not seen: a field that an undo took away", isGone);
+      const isOld = by !== null && by.at <= seenUpTo && !isAbove && seenUpTo > seenCountsTo;
+      this.#saw("not seen: a number from after the restore point", isOld);
+    }
+
+    const numbers = new Set(edit.changes.map(({ seenUpTo }) => seenUpTo));
+    this.#saw("seen: other numbers in one edit", isSaved && author.agent && numbers.size > 1);
   }
 
   #sawUnknown({ sender, edit }: Proposal): void {
@@ -978,7 +1051,12 @@ export class Coverage implements Watcher {
     this.#saw("acting: a run for another person", isOpen && isSameAgent && !isSamePerson);
   }
 
-  #sawRefusedUndo({ document, runs }: Copy, author: Author, edit: Edit, reason: number): void {
+  #sawRefusedUndo(
+    { head, document, runs }: Copy,
+    author: Author,
+    edit: Edit,
+    reason: number,
+  ): void {
     const run = edit.request?.kind.case === "undoRun" ? edit.request.kind.value.run : 0;
 
     if (reason === RefusalReason.fieldsOnly) {
@@ -986,7 +1064,7 @@ export class Coverage implements Watcher {
       this.#saw("undo refused after a delete", this.#deleters.has(run));
     }
 
-    const undo = undoRun(document, runs.get(run), author);
+    const undo = undoRun(document, runs.get(run), author, head + 1);
 
     if (reason === RefusalReason.editTooLarge && undo.tag === "changed") {
       this.#saw("undo 1 above the entry limit", undoSize(undo.objects) === maxSize.entry + 1);
@@ -1013,6 +1091,7 @@ export class Coverage implements Watcher {
         const { run, reason } = kind.value;
         this.#saw("run ended: finished", reason === RunEnd.finished);
         this.#saw("run ended: stopped", reason === RunEnd.stopped);
+        this.#saw("run ended: failed", reason === RunEnd.failed);
         this.#saw("end of a run of somebody else", acting !== run && author.agent !== undefined);
         break;
       }

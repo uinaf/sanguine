@@ -162,12 +162,13 @@ const play = async (open: OpenCore, ops: ReadonlyArray<Op>): Promise<Played> => 
     }
 
     for (const sent of work.inputs) {
+      const before = lastOf(steps).seen.decided;
       const step: Step = { op, sent, seen: run.send(sent) };
       steps.push(step);
       isDamaged ||= sent.isDamaged && step.seen.output.fault === null;
 
       if (!wrongEntries && !isDamaged) {
-        wrongEntries = checkEntries(reader, run, step);
+        wrongEntries = checkEntries(reader, run, step, before);
       }
     }
   }
@@ -179,12 +180,18 @@ const checkEntries = (
   reader: SecondReader,
   { log, open }: Run<Core>,
   step: Step,
+  before: CopyView,
 ): Failure | null => {
   try {
     reader.follow(log);
     const { confirmed, decided } = step.seen;
     const expected = { confirmed: reader.fields(), decided: reader.fields(open) };
     const got = { confirmed: fieldsIn(confirmed), decided: fieldsIn(decided) };
+    const { kind } = step.sent ?? {};
+
+    if (kind?.case === "decide" && step.seen.output.fault === null) {
+      reader.checkSeen(open, kind.value.proposals, changedSince(before, decided));
+    }
 
     return same(expected, got) ? null : broken(step, invariants.fields, expected, got);
   } catch (error) {
@@ -195,6 +202,18 @@ const checkEntries = (
     throw error;
   }
 };
+
+const changedSince =
+  (before: CopyView, decided: CopyView) =>
+  ({ edit: { clientId, number } }: Proposal): boolean => {
+    const outcome = outcomeIn(decided, clientId, number);
+
+    return (
+      outcome?.case === "refused" &&
+      outcome.value.reason === RefusalReason.changed &&
+      outcomeIn(before, clientId, number) === undefined
+    );
+  };
 
 const isQuestion = ({ after }: Step): boolean => after !== undefined;
 
@@ -399,17 +418,37 @@ const probesOf = (log: ReadonlyArray<Uint8Array>): ReadonlyArray<Proposal> => {
 const mostProbed = 80;
 
 const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArray<Proposal> => {
-  const edit = { clientId: "~probe", digest: new Uint8Array(32), changes: [], run: 0 };
-  const nowhere = { kind: { case: "delete", value: { objectId: "~nowhere" } } } as const;
+  const edit = { clientId: "~probe", digest: new Uint8Array(32), changes: [], run: 0, seenIn: "" };
+
+  const nowhere = {
+    kind: { case: "delete", value: { objectId: "~nowhere" } },
+    seenUpTo: 0,
+  } as const;
+
   const end = { kind: { case: "endRun", value: { run, reason: RunEnd.stopped } } } as const;
   const undo = { kind: { case: "undoRun", value: { run } } } as const;
   const ann = { id: "ann" };
   const sender = agent ? { id, agent: { personId: agent.personId } } : { id };
 
   return [
-    { sender, oldestOpenEdit: 1, edit: { ...edit, number, changes: [nowhere], run } },
-    { sender: ann, oldestOpenEdit: 1, edit: { ...edit, number: number + 1, request: end } },
-    { sender: ann, oldestOpenEdit: 1, edit: { ...edit, number: number + 2, request: undo } },
+    {
+      sender,
+      oldestOpenEdit: 1,
+      seenCountsTo: 0,
+      edit: { ...edit, number, changes: [nowhere], run },
+    },
+    {
+      sender: ann,
+      oldestOpenEdit: 1,
+      seenCountsTo: 0,
+      edit: { ...edit, number: number + 1, request: end },
+    },
+    {
+      sender: ann,
+      oldestOpenEdit: 1,
+      seenCountsTo: 0,
+      edit: { ...edit, number: number + 2, request: undo },
+    },
   ];
 };
 

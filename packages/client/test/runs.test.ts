@@ -104,7 +104,7 @@ const recordOf = (clientId: string, rest: Partial<Kept>): Kept => ({
 });
 
 const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), changes: [], run: 0 },
+  ...{ clientId, number, digest: new Uint8Array(32).fill(number), changes: [], run: 0, seenIn: "" },
   request: {
     kind:
       work === "undo"
@@ -114,7 +114,7 @@ const requestOf = (clientId: string, number: number, work: "undo" | "stop"): Edi
 });
 
 const moveOf = (clientId: string, number: number): Edit => ({
-  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0 },
+  ...{ clientId, number, digest: new Uint8Array(32).fill(number), run: 0, seenIn: "" },
   changes: [set("one", "x", number)],
 });
 
@@ -625,6 +625,14 @@ test("the list has each run with who made it, how much it changed and how it end
     position: 6,
     by: { id: "planner" },
   });
+});
+
+test("a run whose agent failed is on the list as failed", async () => {
+  const tab = await liveWithRun();
+
+  tab.server.tell(entries(log.length, bytesOf(ended("P3/p", planner, 2, "failed"))));
+  await sees(() => stateOf(tab), "ended");
+  expect(runOf(tab)?.state).toMatchObject({ reason: "failed", by: { id: "planner" } });
 });
 
 test("an agent whose own run has ended did not stop another run", async () => {

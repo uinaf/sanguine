@@ -45,6 +45,7 @@ const createCard = (): Change => {
   moves += 1;
 
   return {
+    seenUpTo: 0,
     kind: {
       case: "create",
       value: {
