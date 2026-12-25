@@ -25,29 +25,27 @@ const weeks = (tab: Tab): Array<number> =>
 
 const agentTab = (port: number) => openTab(port, "weeks");
 
+const listed = (isWorking: boolean) =>
+  JSON.stringify([
+    { name: "Maker", task: "Make tasks", isWorking: false },
+    { name: "Pretend planner", task: "Move every task one week later", isWorking },
+  ]);
+
 test("an agent works when a person asks it, once at a time, and says how it ended", async () => {
   const agents = [newMaker(3), newPlanner(20)];
   const { port, notes, problems } = await open({ canvases: [Weeks], agents });
   const tab = await agentTab(port);
 
-  const list = async (): Promise<unknown> =>
-    JSON.parse((await ask({ port, path: "/sanguine/agents" })).text);
-
-  const listed = (isWorking: boolean) => [
-    { name: "Maker", task: "Make tasks", isWorking: false },
-    { name: "Pretend planner", task: "Move every task one week later", isWorking },
-  ];
-
-  expect(await list()).toEqual(listed(false));
+  expect((await ask({ port, path: "/sanguine/agents" })).text).toBe(listed(false));
   expect((await press(port, "Maker")).status).toBe(202);
   await sees(() => notes, ['Maker started on "weeks".', "Maker is done. 3 edits saved."]);
   await sees(() => weeks(tab), [1, 1, 1]);
 
   expect((await press(port, "Pretend planner")).status).toBe(202);
   expect((await press(port, "Pretend planner")).status).toBe(409);
-  expect(await list()).toEqual(listed(true));
+  expect((await ask({ port, path: "/sanguine/agents" })).text).toBe(listed(true));
   await sees(() => notes.at(-1), "Pretend planner is done and returned 3. 3 edits saved.");
-  expect(await list()).toEqual(listed(false));
+  expect((await ask({ port, path: "/sanguine/agents" })).text).toBe(listed(false));
   await sees(() => weeks(tab), [2, 2, 2]);
   expect(fieldsOf(tab, "week")[0]?.writer).toEqual({
     id: "Pretend planner",
