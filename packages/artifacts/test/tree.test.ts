@@ -63,6 +63,7 @@ test.for([
   ["a sigma at the end of a word", "ΟΔΟΣ", "οδος"],
   ["a long s", "ſ", "S"],
   ["the sign for kelvin", "\u212a", "k"],
+  ["two marks in another order", "α\u0345\u0301", "α\u0301\u0345"],
 ])("two files cannot have %s", ([, one = "", other = ""]) => {
   expect(checkTree(treeOf([one, other]))).toEqual({ tag: "same_path", paths: [one, other] });
 });

@@ -137,6 +137,10 @@ test.for([
   ["the name of another place", stored.replace('"name":"0', '"name":"/'), "stored file"],
   ["a digest in capital letters", stored.replace("e2c6", "E2C6"), "not a digest"],
   ["a size below 0", stored.replace('"size":14', '"size":-1'), ">=0"],
+  ["half of a byte", stored.replace('"size":14', '"size":1.5'), "safe integer"],
+  ["a file with a field that it does not know", stored.replace('{"path"', '{"mode":7,"path"'), "mode"],
+  ["no author", stored.replace('"ann"', '""'), "!0"],
+  ["a base before the first", stored.replace('"6-', '"0-'), "not a revision"],
   ["half of a file", stored.slice(0, 300), "JSON"],
   ["a mark at the start", `\ufeff${stored}`, "JSON"],
 ])("an entry with %s is refused", ([, entry = "", message]) => {
@@ -154,7 +158,7 @@ test("an entry with damaged text is refused", () => {
 test("nothing is written that cannot be read", () => {
   expect(whatItWrites(revision)).toBe("entry");
   expect(whatItWrites({ ...revision, request: "short" })).toBe("not a digest");
-  expect(whatItWrites({ ...revision, base: "0-7e6c" })).toBe("not a revision");
+  expect(whatItWrites({ ...revision, base: "6-7e6c" })).toBe("not a revision");
   expect(whatItWrites({ ...revision, start: "other" })).toBe("start is not a file");
   expect(whatItWrites({ ...revision, files: [page, page] })).toBe("a path twice");
   expect(whatItWrites({ ...revision, savedAt: Number.NaN })).toContain("number");

@@ -27,8 +27,7 @@ const fold = (path: string): string =>
     .normalize("NFD")
     .split("ı")
     .map((part) => part.toLowerCase().toUpperCase().toLowerCase())
-    .join("ı")
-    .normalize("NFD");
+    .join("ı");
 
 function findCollision(paths: ReadonlyArray<string>): Refusal | undefined {
   const files = new Map<string, string>();
