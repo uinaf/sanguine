@@ -44,7 +44,7 @@ Got: 1,
 - Two breaks cannot have the same check and the same values, because nobody could tell them apart.
 - `true` against `false` and a value that the test runner shortened are refused, because they do not show what went wrong.
 - A crash, a thrown error and a timeout never count. If a mistake shows only as one of them, let the test turn it into a value and compare that.
-- A patch is a plain change of files, as `git diff` writes it. It creates, deletes and renames no file.
+- A patch is a plain change of files, as `git diff` writes it. It creates, deletes and renames no file. A patch with the line `\ No newline at end of file` is refused.
 
 ## Where a break goes
 

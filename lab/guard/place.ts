@@ -1,8 +1,13 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
 type Part = { before: Array<string>; after: Array<string>; removed: Array<string> };
 
 export type Change = { path: string; parts: Array<Part> };
 
-export type Placed = { tag: "placed"; source: string } | { tag: "refused"; why: string };
+type Refused = { tag: "refused"; why: string };
+
+export type Placed = { tag: "placed"; source: string } | Refused;
 
 export const notPlain =
   "it is not a plain change of files that stay where they are. Make it with git diff";
@@ -45,7 +50,7 @@ export function readPatch(text: string): Array<Change> | undefined {
     const parts = body.split(/^(?=@@ )/mu).map(readPart);
     const read = parts.filter((part) => part !== undefined);
 
-    if (path === undefined || read.length < parts.length) {
+    if (path === undefined || path.split("/").includes("..") || read.length < parts.length) {
       return undefined;
     }
 
@@ -62,7 +67,7 @@ function findPlaces(lines: Array<string>, { before }: Part): Array<number> {
   );
 }
 
-function refused(why: string): Placed {
+function refused(why: string): Refused {
   return { tag: "refused", why };
 }
 
@@ -108,4 +113,32 @@ export function place({ path, parts }: Change, source: string): Placed {
   return changed === source
     ? refused(`it does not change ${path}`)
     : { tag: "placed", source: changed };
+}
+
+/** Gives the new text of each file, and writes nothing. */
+export async function placeAll(
+  root: string,
+  changes: ReadonlyArray<Change>,
+): Promise<{ tag: "placed"; sources: Map<string, string> } | Refused> {
+  const sources = new Map<string, string>();
+
+  for (const change of changes) {
+    const { path } = change;
+    const source =
+      sources.get(path) ?? (await readFile(join(root, path), "utf8").catch(() => undefined));
+
+    if (source === undefined) {
+      return refused(`${path} is gone`);
+    }
+
+    const placed = place(change, source);
+
+    if (placed.tag === "refused") {
+      return placed;
+    }
+
+    sources.set(path, placed.source);
+  }
+
+  return { tag: "placed", sources };
 }

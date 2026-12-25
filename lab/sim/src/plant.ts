@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { recipes } from "../../../tools/built.ts";
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
-import { type Change, notPlain, place, readPatch } from "../../guard/place.ts";
+import { type Change, notPlain, placeAll, readPatch } from "../../guard/place.ts";
 
 const root = join(import.meta.dirname, "../../..");
 const notSource = new Set(["dist", ".blood", "node_modules"]);
@@ -50,9 +50,22 @@ export async function plant(patches: ReadonlyArray<string>): Promise<Planted> {
   }
 
   const changes = (await Promise.all(patches.map(readChanges))).flat();
+  const placed = await placeAll(root, changes);
+
+  if (placed.tag === "refused") {
+    throw new CouldNotRun(`the patch does not fit: ${placed.why}`);
+  }
+
+  const touched = [...placed.sources.keys()];
+
+  for (const [path, source] of placed.sources) {
+    if (source === (await readFile(join(root, path), "utf8"))) {
+      throw new CouldNotRun(`the patches do not change ${path}`);
+    }
+  }
+
   const copy = await mkdtemp(join(tmpdir(), "sanguine-planted-"));
-  const touched = new Set(changes.map(({ path }) => path));
-  const isCore = [...touched].some((path) => path.startsWith("blood/"));
+  const isCore = touched.some((path) => path.startsWith("blood/"));
 
   if (isCore) {
     for (const path of ["blood", "tools", "package.json"]) {
@@ -71,29 +84,9 @@ export async function plant(patches: ReadonlyArray<string>): Promise<Planted> {
 
   const sources = new Map<string, string>();
 
-  for (const path of touched) {
+  for (const [path, source] of placed.sources) {
     await mkdir(dirname(join(copy, path)), { recursive: true });
-    await cp(join(root, path), join(copy, path));
-  }
-
-  for (const change of changes) {
-    const path = join(copy, change.path);
-    const placed = place(change, await readFile(path, "utf8"));
-
-    if (placed.tag === "refused") {
-      throw new CouldNotRun(`the patch does not fit: ${placed.why}`);
-    }
-
-    await writeFile(path, placed.source);
-  }
-
-  for (const path of touched) {
-    const source = await readFile(join(copy, path), "utf8");
-
-    if (source === (await readFile(join(root, path), "utf8"))) {
-      throw new CouldNotRun(`the patches do not change ${path}`);
-    }
-
+    await writeFile(join(copy, path), source);
     sources.set(pathToFileURL(join(root, path)).href, source);
   }
 

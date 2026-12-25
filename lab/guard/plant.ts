@@ -8,7 +8,7 @@ import type { Break } from "./break.ts";
 import { type Check, type Copy, type Outcome, runCheck } from "./check.ts";
 import { type Base, compilerSource, fingerprint, withCopy } from "./copy.ts";
 import { onePath } from "./one-path.ts";
-import { notPlain, place, readPatch } from "./place.ts";
+import { notPlain, placeAll, readPatch } from "./place.ts";
 import { findPrograms } from "./programs.ts";
 import { mayBreak } from "./promises.ts";
 import { type Finished, run } from "./run.ts";
@@ -139,21 +139,14 @@ async function apply(
     };
   }
 
-  for (const change of changes) {
-    const path = join(root, change.path);
-    const source = await readFile(path, "utf8").catch(() => undefined);
+  const placed = await placeAll(root, changes);
 
-    if (source === undefined) {
-      return { problem: `${change.path} is gone` };
-    }
+  if (placed.tag === "refused") {
+    return { problem: placed.why };
+  }
 
-    const placed = place(change, source);
-
-    if (placed.tag === "refused") {
-      return { problem: placed.why };
-    }
-
-    await writeFile(path, placed.source);
+  for (const [path, source] of placed.sources) {
+    await writeFile(join(root, path), source);
   }
 
   return { touched };

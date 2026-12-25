@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
-import { notPlain, place, readPatch } from "../place.ts";
+import { notPlain, place, placeAll, readPatch } from "../place.ts";
 
 const repository = join(import.meta.dirname, "../../..");
 const twice = "more than one place in code.ts looks like its own";
@@ -84,16 +84,9 @@ test("every deliberate break has exactly one place in the code", async () => {
         return [`${name}: ${notPlain}`];
       }
 
-      const placed = await Promise.all(
-        changes.map(async (change) =>
-          readFile(join(repository, change.path), "utf8").then(
-            (source) => place(change, source),
-            () => ({ tag: "refused" as const, why: `${change.path} is gone` }),
-          ),
-        ),
-      );
+      const placed = await placeAll(repository, changes);
 
-      return placed.flatMap((each) => (each.tag === "refused" ? [`${name}: ${each.why}`] : []));
+      return placed.tag === "refused" ? [`${name}: ${placed.why}`] : [];
     }),
   );
 
@@ -188,6 +181,25 @@ test("a patch of two files changes both, with and without the line of git", asyn
   }
 });
 
+test("a second change of a file starts from the first, and nothing is written", async () => {
+  const first = await makePatch(body("one") + far, body("one", "return right;") + far);
+  const second = await makePatch(body("one") + far, body("one") + turn(far));
+
+  await save(body("one") + far);
+
+  const changes = [first, second].flatMap((each) => readPatch(each) ?? []);
+  const placed = await placeAll(root, changes);
+
+  expect(placed.tag === "placed" ? [...placed.sources] : placed.why).toEqual([
+    ["code.ts", turn(body("one") + far)],
+  ]);
+  expect(await readFile(join(root, "code.ts"), "utf8")).toBe(body("one") + far);
+
+  await rm(join(root, "code.ts"));
+
+  expect(await placeAll(root, changes)).toEqual({ tag: "refused", why: "code.ts is gone" });
+});
+
 test("a patch that is not a plain change of files is refused", async () => {
   const text = await makePatch(body("one"), turn(body("one")));
   const lastLine = "\\ No newline at end of file\n";
@@ -201,6 +213,7 @@ test("a patch that is not a plain change of files is refused", async () => {
     "a new name": text.replace("+++ b/code.ts", "+++ b/new.ts"),
     "a deleted file": git("diff", "--", "code.ts"),
     "another mode": text.replace("index", "old mode 100644\nnew mode 100755\nindex"),
+    "a file outside": text.replaceAll("code.ts", "../code.ts"),
     "a space": text.replaceAll("code.ts", "my code.ts"),
     "no last line end": text + lastLine,
     "a wrong count of old lines": text.replace("@@ -2,7 +2,7 @@", "@@ -2,9 +2,7 @@"),
