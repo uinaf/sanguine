@@ -1,0 +1,418 @@
+import { expect, test } from "vite-plus/test";
+
+import { decodeCoreInput } from "../../core/gen/core.ts";
+import { asks, create, edit, newCore, set, startRun, undoRun } from "../../core/test/words.ts";
+import {
+  holdMs,
+  holdObjects,
+  mostHeldObjects,
+  openEdits,
+  rate,
+  releasedMs,
+} from "../src/budget.ts";
+import { compareBytes } from "../src/holds.ts";
+import { becomes, hears, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
+
+const hold = (tab: Tab, grab: number, ...objectIds: Array<string>): void => {
+  tab.say({ case: "hold", value: { grab, objectIds, over: false } });
+};
+
+const release = (tab: Tab, grab: number): void => {
+  tab.say({ case: "hold", value: { grab, objectIds: [], over: true } });
+};
+
+const answersOf = ({ heard }: Tab): Array<string> =>
+  heard.filter((line) => /^[A-Z]+\d+ /u.test(line));
+
+const moves = (number: number, id = "card") =>
+  edit(`B${number}/x`, "bot 2/ann", [set(id, `f${number}`, number)]);
+
+type Options = Parameters<typeof openWorld>[0];
+
+async function working(options?: Options, ids = ["card", "other"]) {
+  const here = openWorld(options);
+  const ann = await joined(here, "A");
+  const bot = await joined(here, "B", { author: "bot for ann" });
+
+  ann.edit(
+    edit(
+      "A1/x",
+      "ann",
+      ids.map((id) => create(id)),
+    ),
+  );
+  await hears(ann, "A1 saved");
+  bot.edit(asks("B1/x", "bot for ann", startRun("Tidy up")));
+  await hears(bot, "B1 saved");
+
+  return { here, ann, bot };
+}
+
+function stops(here: World) {
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+
+  return () => {
+    stored.resolve(undefined);
+  };
+}
+
+test("nobody takes a card out of a hand but a person, and an agent hears who holds it", async () => {
+  const { here, ann, bot } = await working();
+  const ben = await joined(here, "C", { author: "ben" });
+
+  hold(ann, 1, "card");
+  await hears(ann, `hold 1 for ${holdMs}`);
+  here.clock.pass(1000);
+  bot.edit(moves(2));
+  await hears(bot, "B2 refused held: card by ann for 3000");
+  bot.edit(moves(3, "other"));
+  await hears(bot, "B3 saved");
+  ben.edit(edit("C1/x", "ben", [set("card", "x", 1)]));
+  await hears(ben, "C1 saved");
+  release(ann, 1);
+  bot.edit(edit("B4/x", "bot 2/ann", [set("card", "y", 4)]));
+  await hears(bot, "B4 saved");
+});
+
+test("a hold ends after 4 seconds, unless its page renews it", async () => {
+  const { here, ann, bot } = await working();
+
+  hold(ann, 1, "card");
+  here.clock.pass(holdMs - 1);
+  hold(ann, 1, "card");
+  here.clock.pass(holdMs - 1);
+  bot.edit(moves(2));
+  await hears(bot, "B2 refused held: card by ann for 1");
+  here.clock.pass(1);
+  bot.edit(moves(3));
+  await hears(bot, "B3 saved");
+  expect(here.clock.sleeping(), "a hold needs no timer").toEqual([]);
+  hold(ann, 1, "card");
+  bot.edit(moves(4));
+  await hears(bot, `B4 refused held: card by ann for ${holdMs}`);
+});
+
+test("the holds of a closed connection go only after its edits are decided", async () => {
+  const { here, ann, bot } = await working();
+  const ben = await joined(here, "C", { author: "ben" });
+
+  hold(ann, 1, "card");
+
+  const goOn = stops(here);
+
+  ben.edit(edit("C1/x", "ben", [set("other", "x", 1)]));
+  await becomes(() => here.batches.length, 3);
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 5)]));
+  ann.leaves();
+  here.clock.pass(holdMs + 500);
+  bot.edit(moves(2));
+  goOn();
+  await hears(bot, "entry 4 is A2");
+  await hears(bot, `B2 refused held: card by ann for ${releasedMs}`);
+  bot.edit(moves(3));
+  await hears(bot, "B3 saved");
+});
+
+test("a release counts only after the edits before it, and it cannot end a newer hold", async () => {
+  const { here, ann, bot } = await working();
+  const ben = await joined(here, "C", { author: "ben" });
+
+  hold(ann, 1, "card");
+
+  const goOn = stops(here);
+
+  ben.edit(edit("C1/x", "ben", [set("other", "x", 1)]));
+  await becomes(() => here.batches.length, 3);
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 5)]));
+  release(ann, 1);
+  bot.edit(moves(2));
+  goOn();
+  await hears(bot, `B2 refused held: card by ann for ${holdMs}`);
+  hold(ann, 2, "card");
+  release(ann, 1);
+  bot.edit(moves(3));
+  await hears(bot, `B3 refused held: card by ann for ${holdMs}`);
+});
+
+const grantsOf = ({ heard }: Tab): Array<string> => heard.filter((line) => line.startsWith("hold"));
+
+const namesOf = (who: string): Array<string> =>
+  Array.from({ length: holdObjects }, (_, at) => `${who} ${at}`);
+
+test("while the change of an agent is being stored, nobody gets a new hold on its card", async () => {
+  const { here, ann, bot } = await working();
+  const goOn = stops(here);
+
+  bot.edit(moves(2));
+  await becomes(() => here.batches.length, 3);
+  hold(ann, 1, "card");
+  hold(ann, 2, "other");
+  await settle();
+  expect(grantsOf(ann)).toEqual([`hold 2 for ${holdMs}`]);
+  goOn();
+  await hears(ann, `hold 1 for ${holdMs}`);
+});
+
+test("while an undo is being stored, nobody gets a new hold", async () => {
+  const { here, ann, bot } = await working();
+
+  bot.edit(moves(2));
+  await hears(bot, "B2 saved");
+
+  const goOn = stops(here);
+
+  ann.edit(asks("A2/x", "ann", undoRun(2)));
+  await becomes(() => here.batches.length, 4);
+  hold(ann, 1, "card");
+  await settle();
+  expect(grantsOf(ann)).toEqual([]);
+  goOn();
+  await hears(ann, `hold 1 for ${holdMs}`);
+});
+
+test("a hold that waits goes before the next group, also when an agent never stops", async () => {
+  const { here, ann, bot } = await working();
+  const goOn = stops(here);
+
+  bot.edit(moves(2));
+  await becomes(() => here.batches.length, 3);
+  hold(ann, 1, "card");
+  bot.edit(moves(3));
+  await settle();
+  expect(grantsOf(ann)).toEqual([]);
+  goOn();
+  await hears(ann, `hold 1 for ${holdMs}`);
+  await hears(bot, `B3 refused held: card by ann for ${holdMs}`);
+  expect(answersOf(bot)).toContain("B2 saved");
+});
+
+test("the core finds each held id in the order of the bytes", async () => {
+  const ids = ["\u{1F600}", "\uE000", "\uFFFD", "a", "é", "\u{10FFFF}"];
+  const { ann, bot } = await working(undefined, ids);
+
+  const inBytes = ids.toSorted((one, other) =>
+    Buffer.compare(Buffer.from(one, "utf8"), Buffer.from(other, "utf8")),
+  );
+
+  expect(ids.toSorted(compareBytes)).toEqual(inBytes);
+  expect(ids.toSorted(), "what JavaScript does by itself").not.toEqual(inBytes);
+  hold(ann, 1, ...ids);
+
+  for (const [index, id] of ids.entries()) {
+    bot.edit(moves(index + 2, id));
+    await hears(bot, `B${index + 2} refused held: ${id} by ann for ${holdMs}`);
+  }
+});
+
+test("a group without an agent and without an undo brings the core no list", async () => {
+  const lists: Array<ReadonlyArray<string>> = [];
+
+  const { ann, bot } = await working({
+    openCore: async () => {
+      const core = await newCore();
+
+      return {
+        ...core,
+        step: (bytes) => {
+          const input = decodeCoreInput(bytes);
+
+          if (input.ok && input.value.kind.case === "decide") {
+            lists.push(input.value.kind.value.heldIds);
+          }
+
+          return core.step(bytes);
+        },
+      };
+    },
+  });
+
+  hold(ann, 1, "card");
+  lists.length = 0;
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 1)]));
+  await hears(ann, "A2 saved");
+  bot.edit(moves(2));
+  await hears(bot, `B2 refused held: card by ann for ${holdMs}`);
+  ann.edit(asks("A3/x", "ann", undoRun(2)));
+  await hears(ann, "A3 saved");
+  expect(lists).toEqual([[], ["card"], ["card"]]);
+});
+
+test("one connection holds 100 objects, and a canvas as many as the core takes", async () => {
+  const { here, ann, bot } = await working();
+  const tabs: Array<Tab> = [];
+
+  for (let index = 0; index < mostHeldObjects / holdObjects; index += 1) {
+    const tab = await joined(here, `P${index}`, { author: `p${index}` });
+
+    tabs.push(tab);
+    hold(tab, 1, ...namesOf(`p${index}`));
+    hold(tab, 2, "one more");
+  }
+
+  expect(tabs.map(grantsOf)).toEqual(tabs.map(() => [`hold 1 for ${holdMs}`]));
+  hold(ann, 1, "card");
+  await settle();
+  expect(grantsOf(ann)).toEqual([]);
+  bot.edit(moves(2));
+  await hears(bot, "B2 saved");
+  tabs[0]?.leaves();
+  hold(ann, 1, "card");
+  await hears(ann, `hold 1 for ${holdMs}`);
+});
+
+test("what a page released counts for it until its last edits are decided", async () => {
+  const { here, ann } = await working();
+  const ben = await joined(here, "C", { author: "ben" });
+  const goOn = stops(here);
+
+  ben.edit(edit("C1/x", "ben", [set("other", "x", 1)]));
+  await becomes(() => here.batches.length, 3);
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 5)]));
+
+  for (let grab = 1; grab <= 5; grab += 1) {
+    hold(ann, grab, ...namesOf(`${grab}`));
+    release(ann, grab);
+  }
+
+  expect(grantsOf(ann)).toEqual([`hold 1 for ${holdMs}`]);
+  goOn();
+  await hears(ann, "A2 saved");
+  hold(ann, 6, ...namesOf("6"));
+  await hears(ann, `hold 6 for ${holdMs}`);
+});
+
+test("a released card does not wait for an edit for which the room had no place", async () => {
+  const { here, ann, bot } = await working();
+  const text = "x".repeat(60_000);
+  let number = 1;
+
+  hold(ann, 1, "card");
+
+  for (let bytes = 0; bytes < rate.waitingBytes * 1.5; bytes += 7 * text.length) {
+    number += 1;
+    ann.edit(
+      edit(
+        `A${number}/x`,
+        "ann",
+        Array.from({ length: 7 }, (_, at) => set("other", `t${at}`, text)),
+      ),
+    );
+  }
+
+  release(ann, 1);
+
+  for (let second = 0; second < 90; second += 1) {
+    here.clock.pass(1000);
+    await settle();
+  }
+
+  expect(answersOf(ann), "the room skipped the last one").not.toContain(`A${number} saved`);
+  expect(ann.connection()).toBe("open");
+  bot.edit(moves(2));
+  await hears(bot, "B2 saved");
+});
+
+test("a second copy without a place does not free the card before the first one is decided", async () => {
+  const { here, ann, bot } = await working();
+  const ben = await joined(here, "C", { author: "ben" });
+  const goOn = stops(here);
+  const text = "x".repeat(60_000);
+  const drop = edit("A2/x", "ann", [set("card", "x", 5)]);
+
+  hold(ann, 1, "card");
+  await hears(ann, `hold 1 for ${holdMs}`);
+  ben.edit(edit("C1/x", "ben", [set("other", "x", 1)]));
+  await becomes(() => here.batches.length, 3);
+  ann.edit(drop);
+  bot.edit(moves(2));
+  await settle();
+  ann.leaves();
+
+  const again = await joined(here, "A", { position: 2 });
+  let number = 2;
+
+  for (let small = 0; small < openEdits; small += 1) {
+    number += 1;
+    again.edit(edit(`A${number}/x`, "ann", [set("other", "y", number)]));
+  }
+
+  for (let bytes = 0; bytes < rate.waitingBytes * 1.5; bytes += 7 * text.length) {
+    number += 1;
+    again.edit(
+      edit(
+        `A${number}/x`,
+        "ann",
+        Array.from({ length: 7 }, (_, at) => set("other", `t${at}`, text)),
+      ),
+    );
+  }
+
+  again.edit(drop);
+  await settle();
+  expect(again.connection()).toBe("open");
+  goOn();
+  await hears(bot, `B2 refused held: card by ann for ${holdMs}`);
+});
+
+test("a page that reads nothing collects no more than 100 grants", async () => {
+  const { ann, bot } = await working();
+
+  ann.isDeaf(true);
+
+  for (let grab = 1; grab <= 1000; grab += 1) {
+    hold(ann, grab, "card");
+    release(ann, grab);
+  }
+
+  const before = grantsOf(ann).length;
+
+  expect(before, "those that fit into one window").toBeLessThan(200);
+  ann.isDeaf(false);
+
+  for (const bytes of ann.marks) {
+    ann.say({ case: "mark", value: { bytes } });
+  }
+
+  await settle();
+  expect(grantsOf(ann).length - before).toBeLessThanOrEqual(holdObjects);
+  bot.edit(moves(2));
+  await hears(bot, "B2 saved");
+});
+
+test("an agent holds nothing", async () => {
+  const { ann, bot } = await working();
+
+  hold(bot, 1, "card");
+  bot.edit(moves(2));
+  await hears(bot, "B2 saved");
+  expect(grantsOf(bot)).toEqual([]);
+  expect(ann.connection()).toBe("open");
+});
+
+test("a refusal that is given again names no holds when nobody has them any more", async () => {
+  const { here, ann, bot } = await working();
+  const confirmed = Promise.withResolvers<undefined>();
+
+  here.confirm(async (really) => {
+    await confirmed.promise;
+
+    return really();
+  });
+  hold(ann, 1, "card");
+  bot.edit(moves(2));
+  await becomes(here.questions, 1);
+
+  const again = await joined(here, "B", { author: "bot for ann", position: 2 });
+
+  release(ann, 1);
+  again.edit(moves(2));
+  confirmed.resolve(undefined);
+  await becomes(() => answersOf(again).length, 1);
+  expect(answersOf(again)).toEqual(["B2 refused held"]);
+});
