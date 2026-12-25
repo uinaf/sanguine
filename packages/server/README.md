@@ -23,7 +23,7 @@ await startLocalServer({
 
 ## Who can come in
 
-**There is no login. Everybody who opens the page is one person, `you`.** So it listens only on `127.0.0.1` and `::1`. It answers only when the browser asks for `localhost` or one of these two addresses, and it opens a canvas only for a page from there. Do not put a proxy or a tunnel in front of it.
+**There is no login. Everybody who opens the page is one person, `you`.** So it listens only on `127.0.0.1` and `::1`. It answers only when the browser asks for `localhost` or one of these two addresses, and it takes a WebSocket only from a page of its own, for a canvas and for Vite. Do not put a proxy or a tunnel in front of it.
 
 ## The file
 

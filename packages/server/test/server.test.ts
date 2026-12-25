@@ -254,9 +254,13 @@ test("a site that points its own name to this computer gets nothing", async () =
   const whole = `http://localhost:${other}/sanguine/canvas/plan`;
 
   expect((await ask({ port: other, path: whole })).status).toBe(403);
-  expect(await comeIn({ port: other, host: "evil.example", path: "/reload" })).toBe(
-    "refused with 403",
-  );
+  expect(
+    await comeIn({
+      ...{ port: other, host: "evil.example", path: "/reload" },
+      origin: `http://localhost:${other}`,
+    }),
+  ).toBe("refused with 403");
+  expect(await comeIn({ port: other, path: "/reload" })).toBe("refused with 403");
   expect(asked).toEqual([]);
 });
 

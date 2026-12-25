@@ -192,15 +192,13 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
       socket.destroy();
     });
 
-    if (canvas !== undefined && door.access?.isFromOurPage(request) === true) {
+    const isWelcome = door.access?.isFromOurPage(request) === true;
+
+    if (isWelcome && canvas !== undefined) {
       sockets.handleUpgrade(request, socket, head, (connection) => {
         seat(rooms, canvas, connection);
       });
-    } else if (
-      isOurs(request) ||
-      door.access?.isForUs(request) !== true ||
-      !forPage.emit("upgrade", request, socket, head)
-    ) {
+    } else if (!isWelcome || isOurs(request) || !forPage.emit("upgrade", request, socket, head)) {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", () => {
         socket.destroy();
       });
