@@ -87,7 +87,7 @@ const serverSteps = (rules: Rules, state: State, name: ServerName): Steps => {
   if (server === "lost") {
     steps.push({ name: `${name} learns that it lost its claim`, next: leave(state, name, "idle") });
 
-    if (!rules.has("only the newest fence claims again at once")) {
+    if (!rules.has("only the owner claims again at once")) {
       steps.push({ name: `${name} claims the canvas again`, next: claimFor(state, name, false) });
     }
   }

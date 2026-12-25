@@ -40,13 +40,13 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 
 `owner` asks if a canvas comes to rest at one owner ([#152](https://github.com/uinaf/sanguine/issues/152)). Every story must end there. A story that goes round in a circle is a broken promise. What the cases show:
 
-- **While a claim lives, another `claim` changes nothing.** Without this, two servers take the canvas from each other for ever.
+- **While a claim lives, another `claim` changes nothing,** except in the three cases of O9. Without this, two servers take the canvas from each other for ever.
 - **A closed address is not enough for an early claim.** When two servers can not reach each other, both find the address of the other closed, and the same circle starts again. The server also waits until the owner misses a renewal. An owner that is alive does not miss it again and again.
-- **A server that starts again has no right to its old canvas.** Two processes can have one name in a rolling update, and they take the canvas from each other. The new process waits for a missed renewal like any other server, because the old one renews no more.
-- **A Stop that can not reach the owner claims at once.** Nobody else may claim early until this Stop is stored. Without this, two Stops take the canvas from each other before one is stored. The server stores the Stop before any edit. That nothing breaks without this order is no proof here, because each person makes only one edit.
-- **Only the owner itself may claim again at once,** for example after a trap (R3). It proves that with the newest fence. A server that lost its claim and does the same starts the circle again.
+- **A server that starts again has no right to its old canvas.** Two processes can have one name in a rolling update, and they take the canvas from each other. The new process waits for a missed renewal like any other server, and the old one renews no more when it has stopped.
+- **A Stop that can not reach the owner claims at once.** Nobody else may claim early until this Stop is stored. Without this, two Stops take the canvas from each other before one is stored. The server that claimed for a Stop stores it before any edit. That nothing breaks without this order is no proof here, because each person makes only one edit.
+- **Only the owner itself may claim again at once,** for example after a trap (R3). In the rules it proves that with its fence. This model has no fences, and only knows who is the owner. A server that lost its claim and does the same starts the circle again.
 
-`owner` has no clock: an owner that is alive renews too late only once, and its trap comes only once. It lets each person reach each server. How a person finds the owner behind a load balancer is [#76](https://github.com/uinaf/sanguine/issues/76).
+`owner` has no clock: an owner that is alive renews too late only once, and its trap comes only once. A person who is offline can try every server. How a person finds the owner behind a load balancer is [#76](https://github.com/uinaf/sanguine/issues/76).
 
 A **hold** counts while the owner counts it, while its grant is on its way to Ann, or while Ann's client relies on it. No agent and no undo may change the card then. A server that lost its claim can count a hold a little longer, because it adds the clock margin (H6). Nobody relies on that rest, so it does not count.
 
@@ -74,6 +74,7 @@ Two designs are here that the rules do not use, because they show the reason: a 
   - The 1.5 seconds of a standby (O4).
   - A server that sends its clients away after 30 seconds without the database (O7).
   - All of Cloudflare: the object as the claim and its checks (O6), and the wait after each start (H5).
+- **Parts of O9, O10 and S2.** `owner` has no fence or history id that a claim can get wrong, no answer `held` with an address and a time, no restore, and no database that is away. A removal is the same as a Stop. A server looks if somebody answers at the address of the owner, but nothing breaks without that: a missed renewal is enough to come to rest.
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
 - **What an entry does to the document.** That is in [the other model](../README.md).
 - `renew` on a timer (O2), snapshots, cutting a log, forgetting a client, and a removal that the database turns down. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.

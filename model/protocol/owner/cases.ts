@@ -74,6 +74,6 @@ export const ownerCases: ReadonlyArray<Case> = [
   breaks(
     "a server that lost its claim takes it back",
     { ...apart, stops: ["B"] },
-    "only the newest fence claims again at once",
+    "only the owner claims again at once",
   ),
 ];
