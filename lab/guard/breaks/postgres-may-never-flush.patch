@@ -3,7 +3,7 @@ Promise: saved-stays-saved
 Rule: J6
 Test: packages/journal/test/postgres.test.ts > a database is checked again on each write, and a copy answers nothing
 Expected: assertion 2, [0]: StringContaining "because fsync is off", StringContaining "because fsync is off", StringContaining "because fsync is off", "{\"tag\":\"failed\",\"reason\":\"unavailable\"}",
-Got: "{}", "{\"history\":\"history\",\"fence\":2,\"head\":2}", "\"lost\"", "{\"tag\":\"fenced\",\"fence\":2}",
+Got: "{}", "{\"history\":\"history\",\"fence\":2,\"head\":2,\"earlier\":[]}", "\"lost\"", "{\"tag\":\"fenced\",\"fence\":2}",
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts

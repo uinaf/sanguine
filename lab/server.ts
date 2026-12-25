@@ -40,7 +40,7 @@ const newId = () => randomUUID();
 const storage = openStorage(join(setting("SANGUINE_STORAGE"), "lab.db"), newId);
 const core = await readFile(join(import.meta.dirname, "../blood/dist/core.wasm"));
 const module = await WebAssembly.compile(core);
-const files = (await bundlePages()).set("/core.wasm", { type: "application/wasm", body: core });
+const files = await bundlePages();
 const origins = new Set([`http://${host}:${port}`, `http://localhost:${port}`]);
 
 const clock: Clock = {

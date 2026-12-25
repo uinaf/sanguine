@@ -7,17 +7,17 @@ Got: The journal cannot check that a confirmed save outlives a change of the pri
 
 --- a/packages/journal/src/postgres.ts
 +++ b/packages/journal/src/postgres.ts
-@@ -281,8 +281,6 @@
+@@ -333,8 +333,6 @@
    pool.on("error", ignore);
  
-   const { confirms, names, copies } = await rowOf(pool, Copies, copiesQuestion);
+   const settings = await rowOf(pool, Settings, settingsQuestion);
 -
 -  await rowOf(pool, unknown(), schema);
  
-   const risk = riskOfCopies(confirms, names, copies);
+   const risk = riskOfCopies(settings.confirms, settings.names, settings.copies);
  
-@@ -290,6 +288,8 @@
-     report(new Error(risk));
+@@ -344,6 +342,8 @@
+     report(new Error(problem));
    }
  
 +  await rowOf(pool, unknown(), schema);

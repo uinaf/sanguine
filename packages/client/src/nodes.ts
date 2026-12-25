@@ -11,6 +11,7 @@ import type { OpenCanvas } from "./canvas.ts";
 import type { WrittenObject } from "./client.ts";
 
 export type Nodes<C extends AnyCanvas> = Pick<OpenCanvas<C>, "get" | "list" | "leftOut"> & {
+  readonly find: (id: string) => AnyNodeOf<C> | undefined;
   /** Reads these objects again. All answers change together, and only here. */
   readonly follow: (objects: ReadonlyMap<string, WrittenObject>, ids: Iterable<string>) => void;
 };
@@ -69,6 +70,7 @@ export function newNodes<C extends AnyCanvas>(canvas: C): Nodes<C> {
         ({ object, node }) =>
           node === undefined && (type === undefined || object.type === type.name),
       ).length,
+    find: (id) => seen.get(id)?.node,
     follow: (objects, ids) => {
       for (const id of ids) {
         const before = seen.get(id);

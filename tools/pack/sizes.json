@@ -1,5 +1,6 @@
 {
   "@sanguine.build/artifacts": 58433,
+<<<<<<< HEAD
   "@sanguine.build/client": 57257,
   "@sanguine.build/core": 94999,
   "@sanguine.build/journal": 51125,
@@ -7,4 +8,13 @@
   "@sanguine.build/server": 24913,
   "@sanguine.build/proto": 242119,
   "@sanguine.build/proto-effect": 43859
+=======
+  "@sanguine.build/client": 89609,
+  "@sanguine.build/core": 94383,
+  "@sanguine.build/journal": 54597,
+  "@sanguine.build/room": 58454,
+  "@sanguine.build/server": 24913,
+  "@sanguine.build/proto": 181475,
+  "@sanguine.build/proto-effect": 34453
+>>>>>>> origin/main
 }

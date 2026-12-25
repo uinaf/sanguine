@@ -7,8 +7,8 @@ Got: "found": "sanguine",
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts
-@@ -213,5 +213,6 @@
-     AND e.made_at = asked.made_at AND e.random = asked.random;
+@@ -254,5 +254,6 @@
+   FROM sanguine.places_of(in_canvas, in_log, in_made_at, in_random);
  END $$;
  
 +COMMIT;

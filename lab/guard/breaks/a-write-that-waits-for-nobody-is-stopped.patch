@@ -1,0 +1,18 @@
+Break: A server that waits for no standby stores nothing while the writes of others wait for one
+Promise: every-edit-ends
+Rule: rules 1
+Test: packages/journal/test/postgres.test.ts > writes that wait for a standby stop the others and no read, until it confirms
+Expected: assertion 8, "head": 2, "tag": "stored",
+Got: "reason": "unavailable", "tag": "failed",
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -94,7 +94,7 @@
+       current_setting('transaction_isolation');
+   END IF;
+ 
+-  IF current_setting('synchronous_commit') <> 'local' AND (
++  IF (
+     SELECT count(*) FROM pg_stat_get_activity(NULL) a
+     WHERE a.wait_event = 'SyncRep'
+       AND a.query_start < clock_timestamp() - interval '${lateWrites.afterMs} ms'
