@@ -35,6 +35,11 @@ const developmentExceptions = [
     license: "CC-BY-3.0",
     reason: "A list of license names that only the license check reads. We never ship it",
   },
+  {
+    packages: ["postgresql"],
+    license: "PostgreSQL",
+    reason: "The server that tests the Postgres journal. We never ship it",
+  },
 ];
 
 function isAllowed(expression: parseSpdx.Info): boolean {

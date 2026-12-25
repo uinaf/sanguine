@@ -142,6 +142,25 @@ for (const [end, call] of [
   });
 }
 
+test("a connection that the server ends during a commit leaves the answer unknown", async () => {
+  const { store, client } = await opened();
+  const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "is ended" });
+  const { journal, batch } = await claimed(await openPostgresJournal(pool, () => "history"));
+
+  onTestFinished(() => pool.end());
+  await holdAt(client, "with the lock");
+
+  const answer = journal.commit(batch);
+  const watcher = new pg.Client(cluster.at(store.database));
+
+  await watcher.connect();
+  onTestFinished(() => watcher.end());
+  await watcher.query("SELECT pg_terminate_backend($1)", [await pidOf(watcher, "is ended", true)]);
+  expect(await answer).toEqual({ tag: "unknown" });
+  await client.query("SELECT pg_advisory_unlock_all()");
+  expect(await journal.commit(batch), "the same batch again").toEqual({ tag: "stored", head: 2 });
+});
+
 test("a server that is not there makes a commit fail, and it can be sent again", async () => {
   const { store, journal, batch } = await opened();
   const outside = new pg.Client(cluster.at("postgres"));
