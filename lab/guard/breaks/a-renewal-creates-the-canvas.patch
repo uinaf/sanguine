@@ -2,8 +2,8 @@ Break: A question about a canvas that nobody owns creates it, and it then reads 
 Promise: every-edit-ends
 Rule: J8
 Test: packages/journal/test/sqlite.test.ts > a question about a claim stores nothing
-Expected: assertion 4, no log
-Got: an empty log
+Expected: assertion 4, it reads "an error"
+Got: it reads ""
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

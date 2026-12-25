@@ -268,11 +268,12 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     const nobodys = { ...batch, canvas: "nobody's" };
     const unowned = await store.open(nobodys.canvas);
 
+    const before = `it reads "${await whatItReads(unowned, nobodys)}"`;
+
     await unowned.renew(nobodys);
-    expect(
-      (await whatItReads(unowned, nobodys)) === "" ? "an empty log" : "no log",
-      "a canvas that nobody owns",
-    ).toBe("no log");
+    expect(`it reads "${await whatItReads(unowned, nobodys)}"`, "a canvas that nobody owns").toBe(
+      before,
+    );
   });
 
   test("two canvases in one store never touch each other", async () => {
