@@ -35,6 +35,11 @@ export class Host {
     this.#isUnsure = false;
   }
 
+  /** Whether the core can have another number than the model has. */
+  get isUnsure(): boolean {
+    return this.#isUnsure;
+  }
+
   /** The number for the next question. */
   after(): number {
     return this.#isUnsure ? 0 : this.number;
