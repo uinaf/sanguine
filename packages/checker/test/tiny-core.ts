@@ -4,11 +4,8 @@ export type Habit = "stops" | "takes 512 MiB" | "never answers";
 const [i32, i64] = [0x7f, 0x7e];
 
 const bodies: Record<Habit, Array<number>> = {
-  // unreachable
   stops: [0x00],
-  // memory.grow by 8192 pages, drop, i32.const 1
   "takes 512 MiB": [0x41, 0x80, 0xc0, 0x00, 0x40, 0x00, 0x1a, 0x41, 0x01],
-  // loop, br 0, end, unreachable
   "never answers": [0x03, 0x40, 0x0c, 0x00, 0x0b, 0x00],
 };
 

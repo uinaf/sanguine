@@ -8,6 +8,7 @@ import { bigint, function_ as callable, instance, object, parse } from "valibot"
 import { version } from "./version.ts";
 
 export { formatIn } from "./format.ts";
+
 export { version } from "./version.ts";
 
 export {

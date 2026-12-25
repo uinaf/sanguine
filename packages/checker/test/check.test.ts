@@ -52,7 +52,6 @@ function changed(bytes: Uint8Array, change: (part: SnapshotPart) => SnapshotPart
   return "bytes" in made ? made.bytes : bytes;
 }
 
-/** A canvas in a real journal, whose owner is this test. */
 async function newCanvas() {
   const folder = await mkdtemp(join(tmpdir(), "sanguine-checker-"));
   const database = new DatabaseSync(join(folder, "canvas.db"));
@@ -102,7 +101,6 @@ async function newCanvas() {
   return {
     ...{ database, journal, owner, asked, save },
     head: () => head,
-    /** Stores a snapshot of the canvas as it is, after `change` did something to its parts. */
     snapshot: async (
       name: string,
       change: (parts: Array<Uint8Array>) => Array<Uint8Array> = (parts) => parts,
@@ -129,7 +127,6 @@ async function newCanvas() {
 
 type Canvas = Awaited<ReturnType<typeof newCanvas>>;
 
-/** More than one part: each card has a text of 1,000 letters. */
 async function addCards({ save, head }: Canvas, count = 600): Promise<void> {
   const from = head();
 
@@ -199,7 +196,11 @@ const otherText = ([first, ...others]: Array<Uint8Array>): Array<Uint8Array> => 
 test.each<[string, (parts: Array<Uint8Array>) => Array<Uint8Array>, string]>([
   ["another text", otherText, "part 0 is not what the log gives"],
   ["no last part", oneLess, "is not the last one"],
-  ["a part that nobody can read", ([, ...others]) => [new Uint8Array([8, 1, 255]), ...others], "cannot read part 0"],
+  [
+    "a part that nobody can read",
+    ([, ...others]) => [new Uint8Array([8, 1, 255]), ...others],
+    "cannot read part 0",
+  ],
 ])("a snapshot with %s is wrong", async (_, change, why) => {
   const canvas = await newCanvas();
 

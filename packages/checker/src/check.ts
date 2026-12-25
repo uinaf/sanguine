@@ -19,8 +19,7 @@ import { type AwayCore, isLost } from "./lost.ts";
 export { type AwayCore, Lost } from "./lost.ts";
 
 /** The checker only reads. */
-export type CheckedJournal = Pick<Journal, "read"> &
-  Pick<Snapshots, "listSnapshots" | "readPart">;
+export type CheckedJournal = Pick<Journal, "read"> & Pick<Snapshots, "listSnapshots" | "readPart">;
 
 export type Check = {
   journal: CheckedJournal;
@@ -61,10 +60,8 @@ export type Checked = {
   damaged: ReadonlySet<string>;
 };
 
-/** The format of a snapshot that this version reads. */
 const snapshotFormat = 1;
 
-/** Ends the attempt. Only some reasons are worth another one. */
 class Ended extends Error {
   override readonly name = "Ended";
   readonly outcome: Outcome;
@@ -77,8 +74,7 @@ class Ended extends Error {
   }
 }
 
-const isEnded = (error: unknown): error is Ended =>
-  Error.isError(error) && error.name === "Ended";
+const isEnded = (error: unknown): error is Ended => Error.isError(error) && error.name === "Ended";
 
 const failed = (why: Failure, message: string, isWorthAnother = false): Ended =>
   new Ended({ tag: "failed", why, message }, isWorthAnother);
@@ -107,7 +103,6 @@ async function tell(core: AwayCore, input: CoreInputKind): Promise<CoreOutputKin
 const describe = (output: CoreOutputKind): string =>
   output.case === "fault" ? `fault ${output.value}` : output.case;
 
-/** A part that nobody has changed since it was written, or why there is none. */
 async function partOf(
   { journal, place }: Check,
   { name }: Snapshot,
@@ -159,7 +154,6 @@ async function opensFrom(check: Check, core: AwayCore, start: Snapshot): Promise
   return true;
 }
 
-/** Loads the entries after `from` up to `to`, one page at a time. */
 async function replay(
   { journal, place }: Check,
   core: AwayCore,
@@ -246,14 +240,13 @@ async function checkOnce(check: Check, damaged: Set<string>): Promise<Outcome> {
     return { tag: "over", why: "gone" };
   }
 
-  const starts: Array<Snapshot | undefined> = list.snapshots
-    .filter(
-      ({ name, state, position }) =>
-        state === "checked" &&
-        position <= snapshot.position &&
-        position + 1 >= list.start &&
-        !damaged.has(name),
-    );
+  const starts: Array<Snapshot | undefined> = list.snapshots.filter(
+    ({ name, state, position }) =>
+      state === "checked" &&
+      position <= snapshot.position &&
+      position + 1 >= list.start &&
+      !damaged.has(name),
+  );
 
   if (list.start === 1) {
     starts.push(undefined);

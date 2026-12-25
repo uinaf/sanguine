@@ -50,7 +50,6 @@ export function openThread(module: WebAssembly.Module, limits = threadLimits): A
   worker.on("exit", () => {
     lose("gone", "the thread of the check has ended");
   });
-  // A listener for messages makes Node wait for the thread again, so this comes last.
   worker.unref();
 
   const end = async (): Promise<void> => {
