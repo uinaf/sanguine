@@ -63,8 +63,7 @@ Two designs are here that the rules do not use, because they show the reason: a 
 
 - **Larger cases.** It is a search of small ones and no proof. The journal takes a batch only from the newest owner, on the head that it was decided on, so more servers or edits add more refused batches. That is an argument, and the model does not check it.
 - **Parts of these rules.** A group has one edit, or two of different people. There is one card, so a hold on its parents, its children or a part of a text (H7) is missing. Ann lets go of one hold at a time. Passes, an agent with its person, and a stopped run that starts again (S6 to S8) are missing too. So are the digest of an edit (E3), a server that forgets the answers below the oldest open edit, a device that was set back to an older copy (E4), signed positions and the read-only canvas (E9), and a client whose id the server does not know or whose history is another one (E11, E12). `logs` has the history only for a save. Messages arrive in any order, so the order in which a client sends its edits (E3) does not matter here and is not checked.
-- **Parts of O2 to O7 and H5, and no promise breaks without them:**
-  - A refused connection as a reason to claim early (O5). Here a server can claim at any time.
+- **Parts of O2 to O4, O6, O7 and H5, and no promise breaks without them:**
   - Clients that stay connected and see "not saved" (O3). That is for the simulator and [#38](https://github.com/uinaf/sanguine/issues/38).
   - Live drags (O3). The model has only what is stored: an edit of an agent, and what comes after a removal.
   - What extends a claim (O2): each `commit`, and a timer when nobody edits. In the model a server can also renew at any time. Without that it is quiet more often, and no promise here is about that.
