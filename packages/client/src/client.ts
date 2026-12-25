@@ -8,6 +8,7 @@ import {
   encodeClientMessage,
   encodeEditContent,
   type Entries,
+  type EntryPart,
   ReconnectReason,
   RefusalReason,
   RunEnd,
@@ -18,6 +19,7 @@ import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto
 import { patience } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
 import { type Difference, isSame, newObjects } from "./objects.ts";
+import { addPart, type Unfinished } from "./parts.ts";
 import { newRuns, type Run, type Runs } from "./runs.ts";
 import type { Confirmed } from "./seen.ts";
 
@@ -223,6 +225,7 @@ type Connection = {
   late: number;
   asked: number;
   isAsking: boolean;
+  unfinished: Unfinished | undefined;
   later: number;
   told: number;
   over: AbortController;
@@ -690,8 +693,15 @@ export async function openClient(
 
     while (isBehind()) {
       const { position } = next ?? shown;
+      const { unfinished } = now;
 
-      await waitFor(now, () => isBehind() && (next ?? shown).position === position);
+      await waitFor(
+        now,
+        () =>
+          isBehind() &&
+          (next ?? shown).position === position &&
+          now.unfinished?.received === unfinished?.received,
+      );
     }
   }
 
@@ -734,18 +744,33 @@ export async function openClient(
       }
     }
 
-    const ended = [
-      ...unseen.map(({ edit, historyId: its }) => ({ ...named(edit), historyId: its })),
-      ...notKept,
-    ].filter(({ work, historyId: its }) => its === historyId && isDoneBy(work, run));
+    const isEnded = ({ work, historyId: its }: { work: Work; historyId: string }) =>
+      its === historyId && isDoneBy(work, run);
 
-    if (ended.length > 0) {
-      const keys = new Set(ended.map(({ key }) => key));
+    const clicks = notKept.filter(isEnded).map(({ key, work }) => ({ key, work, position }));
+    const known = new Set(clicks.map(({ key }) => key));
 
-      unseen = unseen.filter(({ edit }) => !keys.has(keyOf(edit)));
-      notKept = notKept.filter(({ key }) => !keys.has(key));
-      saved = [...saved, ...ended.map(({ key, work }) => ({ key, work, position }))];
+    const sent = unseen
+      .filter(({ edit, historyId: its }) => isEnded({ work: workOf(edit), historyId: its }))
+      .map(({ edit }) => ({ ...named(edit), position }));
+
+    const keys = new Set([...known, ...sent.map(({ key }) => key)]);
+
+    if (keys.size === 0) {
+      return;
     }
+
+    const withClicks = <T extends typeof recorded>(list: T): T => ({
+      ...list,
+      unseen: list.unseen.filter(({ edit }) => !known.has(keyOf(edit))),
+      saved: [...list.saved, ...clicks],
+    });
+
+    unseen = unseen.filter(({ edit }) => !keys.has(keyOf(edit)));
+    notKept = notKept.filter(({ key }) => !known.has(key));
+    saved = [...saved, ...clicks, ...sent.filter(({ key }) => !known.has(key))];
+    recorded = withClicks(recorded);
+    visible = withClicks(visible);
   }
 
   async function leaveTo(now: Connection, newcomer: Sender): Promise<void> {
@@ -891,6 +916,21 @@ export async function openClient(
     }
   }
 
+  async function loadPart(now: Connection, part: EntryPart): Promise<void> {
+    const joined = addPart(now.unfinished, part);
+
+    if (joined === undefined) {
+      throw new Broken(`a part of entry ${part.position} does not follow the one before it`);
+    }
+
+    now.unfinished = joined;
+
+    if (joined.received === joined.entry.length) {
+      now.unfinished = undefined;
+      await loadEntries(now, { after: joined.position - 1, entries: [joined.entry] });
+    }
+  }
+
   async function hear({ clientId: to, editNumber, outcome }: Answer): Promise<void> {
     const mine = edits.find(({ edit }) => edit.number === editNumber);
 
@@ -983,6 +1023,12 @@ export async function openClient(
       case "entries":
         await loadEntries(now, kind.value);
         break;
+      case "part":
+        await loadPart(now, kind.value);
+        break;
+      case "mark":
+        send({ case: "mark", value: kind.value });
+        break;
       case "pong":
         now.isAsking = false;
         ping(now);
@@ -1000,6 +1046,7 @@ export async function openClient(
         hangUp(now);
         break;
       case "drag":
+      case "dragsOver":
       case "unknown":
         break;
     }
@@ -1130,7 +1177,7 @@ export async function openClient(
       state: "hello",
       newest: 0,
       loaded: Promise.withResolvers(),
-      ...{ late: 0, asked: 0, isAsking: false, later: 0, told: 0 },
+      ...{ late: 0, asked: 0, isAsking: false, unfinished: undefined, later: 0, told: 0 },
       over: new AbortController(),
     };
 

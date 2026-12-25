@@ -1,5 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
-
 import {
   array,
   type InferOutput,
@@ -15,6 +13,7 @@ import {
 import { mostWrong } from "./budget.ts";
 import type { Deleted, Done, Elsewhere, Owner, SnapshotPlace, Snapshots } from "./journal.ts";
 import { digestOf } from "./part-digest.ts";
+import type { Database, NotStored } from "./sqlite-database.ts";
 
 /** A part goes one at a time, and only after its snapshot. So no part here refers to a snapshot. */
 export const snapshotTables = `
@@ -52,8 +51,6 @@ const Part = object({ bytes: instance(Uint8Array), digest: instance(Uint8Array) 
 const done = { tag: "done" } as const;
 const notNow = { tag: "not_now" } as const;
 
-type NotStored = Extract<Done, { tag: "failed" | "unknown" }>;
-
 type File = {
   inOneWrite: <Result>(work: () => Result) => Result | NotStored;
   asOwner: (owner: Owner, work: () => Done) => Done;
@@ -63,7 +60,7 @@ type File = {
 };
 
 export function openSnapshots(
-  database: DatabaseSync,
+  database: Pick<Database, "prepare">,
   { inOneWrite, asOwner, isPresent, inPlace, rangeOf }: File,
 ): Snapshots {
   const list = database.prepare(
