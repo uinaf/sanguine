@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
 import { type Kept, openClient, type Tab } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
@@ -278,7 +278,7 @@ export function newAgentTabs() {
   };
 
   const rooms = openRooms({
-    ...{ journal, clients, clock, newId: randomUUID },
+    ...{ journal, clients, clock, newId: randomUUID, nextTurn },
     openCore: () => openCore(module),
     report: ({ error }) => {
       throw error;
