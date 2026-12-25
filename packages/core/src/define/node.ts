@@ -1,3 +1,5 @@
+import { encodeEditContent } from "@sanguine.build/proto/v1";
+
 import type { At, Change } from "./change.ts";
 import {
   type FieldSchema,
@@ -99,7 +101,36 @@ const isSize = (length: number): boolean => {
   return Number.isSafeInteger(stored) && stored > 0;
 };
 
+const canBeSaved = (type: string, fields: ReadonlyArray<string>): boolean =>
+  encodeEditContent({
+    changes: [
+      {
+        kind: {
+          case: "create",
+          value: {
+            ...{ objectId: "any", type },
+            fields: fields.map((name) => ({
+              name,
+              value: { kind: { case: "flag", value: true } },
+            })),
+          },
+        },
+      },
+    ],
+  }).ok;
+
 function requireFits(name: string, { fields, defaults, size }: Definition): void {
+  const names = [...fields.keys()];
+  const wrong = canBeSaved(name, []) ? names.find((field) => !canBeSaved(name, [field])) : name;
+
+  if (wrong !== undefined) {
+    throw new Error(`"${wrong}" cannot be a name. It is empty, too long, or no valid text.`);
+  }
+
+  if (!canBeSaved(name, [...names, ...placeNames])) {
+    throw new Error(`${name} has too many fields for one node.`);
+  }
+
   for (const field of fields.keys()) {
     if (reserved.has(field)) {
       throw new Error(

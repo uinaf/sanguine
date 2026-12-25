@@ -348,6 +348,14 @@ describe("a change of an edit in the words of the app", () => {
   });
 });
 
+const withFields = (count: number) => () =>
+  defineNode("a".repeat(64), {
+    fields: Object.fromEntries(
+      Array.from({ length: count }, (_, at) => [`field${at}`, field.boolean()]),
+    ),
+    size: { width: 1, height: 1 },
+  });
+
 describe("a mistake in a definition is found at the start", () => {
   const size = { width: 1, height: 1 };
 
@@ -356,6 +364,18 @@ describe("a mistake in a definition is found at the start", () => {
       // @ts-expect-error Every node already has its own x
       defineNode("bad", { fields: { x: field.whole() }, size }),
     ).toThrow("Every node already has its own x. Give this field of bad another name.");
+  });
+
+  test.each(["", "a".repeat(65), "\uD800"])("a name that cannot be saved: %j", (name) => {
+    const why = `"${name}" cannot be a name. It is empty, too long, or no valid text.`;
+
+    expect(() => defineNode(name, { fields: {}, size })).toThrow(why);
+    expect(() => defineNode("bad", { fields: { [name]: field.string() }, size })).toThrow(why);
+  });
+
+  test("too many fields for one node", () => {
+    expect(withFields(1011)).not.toThrow();
+    expect(withFields(1012)).toThrow("has too many fields for one node.");
   });
 
   test("a default that does not fit", () => {
