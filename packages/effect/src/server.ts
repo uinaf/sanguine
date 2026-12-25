@@ -22,12 +22,21 @@ type ServicesOf<Agents extends ReadonlyArray<AnyAgent>> = Effect.Services<
   ReturnType<Agents[number]["run"]>
 >;
 
+export type Pool = Extract<Options, { postgres: unknown }>["postgres"];
+
+type Given = ServerOptions & { readonly postgres?: Pool };
+
 const withDefaults = ({
   agents = [],
   port = 4000,
   file = join(".sanguine", "canvas.db"),
+  postgres,
   ...others
-}: ServerOptions) => ({ ...others, agents, port, file });
+}: Given) => ({
+  options: { ...others, port, ...(postgres === undefined ? { file } : { postgres }) },
+  agents,
+  savedIn: postgres === undefined ? file : "Postgres",
+});
 
 const start = (options: Options): Effect.Effect<Opened, ServerProblem> =>
   Effect.tryPromise({ try: () => openLocalServer(options), catch: (cause) => cause }).pipe(
@@ -47,8 +56,8 @@ export class LocalServer extends Context.Service<LocalServer, Pick<Opened, "url"
     options: ServerOptions<Agents>,
   ): Layer.Layer<LocalServer, ServerProblem, ServicesOf<Agents>>;
 
-  static layer(options: ServerOptions): Layer.Layer<LocalServer, ServerProblem, unknown> {
-    const { agents, ...others } = withDefaults(options);
+  static layer(given: Given): Layer.Layer<LocalServer, ServerProblem, unknown> {
+    const { agents, options } = withDefaults(given);
 
     return Layer.effect(
       LocalServer,
@@ -57,7 +66,7 @@ export class LocalServer extends Context.Service<LocalServer, Pick<Opened, "url"
 
         const { url, people } = yield* Effect.acquireRelease(
           start({
-            ...others,
+            ...options,
             agents: yield* Effect.forEach(agents, toPromiseAgent),
             report: (problem) => {
               log(
@@ -85,16 +94,17 @@ export class LocalServer extends Context.Service<LocalServer, Pick<Opened, "url"
     options: ServerOptions<Agents>,
   ): Effect.Effect<never, ServerProblem, ServicesOf<Agents>>;
 
-  static launch(options: ServerOptions): Effect.Effect<never, ServerProblem, unknown> {
-    const { canvases, file, agents } = withDefaults(options);
+  static launch(given: Given): Effect.Effect<never, ServerProblem, unknown> {
+    const { agents, options, savedIn } = withDefaults(given);
+    const canvases = options.canvases.map(({ name }) => name);
 
     return Effect.gen(function* () {
       const { people } = yield* LocalServer;
 
-      say(describe({ canvases: canvases.map(({ name }) => name), people, file, agents }));
+      say(describe({ canvases, people, file: savedIn, agents }));
 
       return yield* Effect.never;
-    }).pipe(Effect.provide(LocalServer.layer(options)));
+    }).pipe(Effect.provide(LocalServer.layer(given)));
   }
 }
 

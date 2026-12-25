@@ -1,13 +1,10 @@
 import {
   array,
   boolean,
-  type GenericSchema,
   type InferOutput,
   instance,
-  is,
   literal,
   nullable,
-  number,
   object,
   parse,
   picklist,
@@ -18,28 +15,35 @@ import {
   unknown,
 } from "valibot";
 
-import { partBytes, patience } from "./budget.ts";
+import { partBytes } from "./budget.ts";
 import type {
   Answer,
   Batch,
   ClaimingJournal,
   ClientIds,
-  Elsewhere,
   Finding,
   Journal,
   Known,
   Place,
   Reading,
+  Snapshots,
 } from "./journal.ts";
-import { withClientNames, withNames } from "./names.ts";
+import { checkSnapshotNames, withClientNames, withNames } from "./names.ts";
+import {
+  ask,
+  elsewhere,
+  ignore,
+  type PostgresPool,
+  rowOf,
+  type Way,
+  Where,
+  Whole,
+} from "./postgres-ask.ts";
 import { riskOfCopies, Settings, settingsQuestion } from "./postgres-copies.ts";
 import { schema } from "./postgres-schema.ts";
+import { openSnapshots } from "./postgres-snapshots.ts";
 import { missingTimes } from "./postgres-times.ts";
-import { type Turns, writesOf } from "./postgres-turns.ts";
-
-const warningClass = "01";
-
-const Whole = pipe(union([string(), number()]), transform(Number));
+import { writesOf } from "./postgres-turns.ts";
 
 const Claimed = pipe(
   object({
@@ -76,12 +80,6 @@ const Renewed = object({ held: boolean() });
 
 const Looked = object({ known: boolean() });
 
-const Where = object({
-  history: nullable(string()),
-  fence: nullable(Whole),
-  earlier: nullable(array(string())),
-});
-
 const Part = object({
   ...Where.entries,
   head: nullable(Whole),
@@ -95,133 +93,6 @@ const Found = object({
   ...{ head: Whole, start: Whole },
   ...Places.entries,
 });
-
-const FromServer = object({ code: string(), severity: string() });
-
-type Rows = { rows: ReadonlyArray<unknown> };
-
-type Client = {
-  query: (sql: string, values?: Array<unknown>) => Promise<Rows | Array<Rows>>;
-  on: {
-    (event: "error", heard: (error: Error) => void): void;
-    (event: "notice", heard: (notice: { code?: string | undefined }) => void): void;
-  };
-  off: {
-    (event: "error", heard: (error: Error) => void): void;
-    (event: "notice", heard: (notice: { code?: string | undefined }) => void): void;
-  };
-  release: (isBroken: boolean) => void;
-};
-
-/** What the journal needs of a pool of `pg`, which the host brings. */
-export type PostgresPool = {
-  connect: () => Promise<Client>;
-  on: (event: "error", heard: (error: Error) => void) => void;
-  /**
-   * The journal tells the host when it forgot a time, and keeps the last of `max` connections for
-   * reads. A pool of another kind may leave this out.
-   */
-  options?: { connectionTimeoutMillis?: number | undefined; max?: number | undefined };
-};
-
-type Way = { pool: PostgresPool; turns?: Turns };
-
-type Heard = { tag: "row"; row: unknown } | { tag: "refused" | "unheard"; error: unknown };
-
-const ignore = (): void => undefined;
-
-async function answerOf(client: Client, ...question: Parameters<Client["query"]>) {
-  const { promise: tooLate, reject } = Promise.withResolvers<never>();
-
-  const timer = setTimeout(() => {
-    reject(new Error("Postgres did not answer in time"));
-  }, patience.answerMs);
-
-  try {
-    return await Promise.race([client.query(...question), tooLate]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-const stillAnswers = (client: Client): Promise<boolean> =>
-  answerOf(client, "SELECT 1").then(
-    () => true,
-    () => false,
-  );
-
-async function connect({ pool, turns }: Way): Promise<[client: Client, leave: () => void]> {
-  const leave = turns === undefined ? ignore : await turns();
-
-  try {
-    return [await pool.connect(), leave];
-  } catch (error) {
-    leave();
-    throw error;
-  }
-}
-
-async function ask(way: Way, sql: string, values: Array<unknown> = []): Promise<Heard> {
-  let client: Client;
-  let leave: () => void;
-
-  try {
-    [client, leave] = await connect(way);
-  } catch (error) {
-    return { tag: "refused", error };
-  }
-
-  const warnings: Array<unknown> = [];
-
-  const warn = (notice: { code?: string | undefined }): void => {
-    if (notice.code?.startsWith(warningClass) === true) {
-      warnings.push(notice);
-    }
-  };
-
-  client.on("error", ignore);
-  client.on("notice", warn);
-
-  const giveBack = (isBroken: boolean): void => {
-    client.off("notice", warn);
-    client.release(isBroken);
-    client.off("error", ignore);
-    leave();
-  };
-
-  try {
-    const result = await answerOf(client, sql, values);
-    const row: unknown = [result].flat().at(-1)?.rows[0];
-
-    giveBack(false);
-
-    return warnings.length === 0 ? { tag: "row", row } : { tag: "unheard", error: warnings[0] };
-  } catch (error) {
-    const isRefused = is(FromServer, error) && (await stillAnswers(client));
-
-    giveBack(!isRefused);
-
-    return { tag: isRefused ? "refused" : "unheard", error };
-  }
-}
-
-async function rowOf<Schema extends GenericSchema>(
-  way: Way,
-  schema: Schema,
-  ...question: [sql: string, values?: Array<unknown>]
-): Promise<InferOutput<Schema>> {
-  const heard = await ask(way, ...question);
-
-  if (heard.tag !== "row") {
-    const { error } = heard;
-
-    throw new Error(error instanceof Error ? error.message : "Postgres did not confirm it", {
-      cause: error,
-    });
-  }
-
-  return parse(schema, heard.row);
-}
 
 const placesOf = ({ positions, digests }: InferOutput<typeof Places>): Array<Known | undefined> =>
   positions.map((position, index) => {
@@ -265,23 +136,6 @@ async function commit(way: Way, batch: Batch): Promise<Answer> {
     case "unheard":
       return { tag: "unknown" };
   }
-}
-
-function elsewhere(
-  from: Place,
-  { history, fence, earlier }: InferOutput<typeof Where>,
-): Elsewhere | undefined {
-  if (history === null || fence === null) {
-    throw new Error(`nobody has claimed the canvas "${from.canvas}"`);
-  }
-
-  if (history !== from.history) {
-    return { tag: "restored", history, earlier: earlier ?? [] };
-  }
-
-  return from.fence === undefined || from.fence === fence
-    ? undefined
-    : { tag: "other_fence", fence };
 }
 
 async function read(way: Way, from: Place, after: number): Promise<Reading> {
@@ -344,6 +198,8 @@ async function find(way: Way, ...[from, ids]: Parameters<Journal["find"]>): Prom
   return { tag: "found", head, start, edits: placesOf(found) };
 }
 
+export type { PostgresPool } from "./postgres-ask.ts";
+
 /**
  * Creates what is missing in the schema `sanguine`. Refuses a database that may confirm before the
  * disk has the data (J6), and one that is a copy.
@@ -361,7 +217,7 @@ export async function openPostgresJournal(
   pool: PostgresPool,
   newHistory: () => string,
   report: (problem: Error) => void,
-): Promise<ClaimingJournal> {
+): Promise<ClaimingJournal & Snapshots> {
   if (pool.options?.max === 1) {
     throw new Error(
       "The pool has max: 1. A save that waits for a standby would hold the only connection, and nobody could read. Set it to 2 or more",
@@ -384,7 +240,7 @@ export async function openPostgresJournal(
     report(new Error(problem));
   }
 
-  return withNames(newHistory, (named) => ({
+  const journal = withNames(newHistory, (named) => ({
     claim: (canvas) =>
       rowOf(writes, Claimed, "SELECT * FROM sanguine.claim($1, $2)", [canvas, named()]),
     commit: (batch) => commit(writes, batch),
@@ -432,6 +288,8 @@ export async function openPostgresJournal(
       ]);
     },
   }));
+
+  return { ...journal, ...checkSnapshotNames(openSnapshots(reads, writes)) };
 }
 
 /** The client ids in the database of a journal that is open. */
