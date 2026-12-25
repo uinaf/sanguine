@@ -7,7 +7,7 @@ Got: "fence": 2, "tag": "fenced",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -181,6 +181,8 @@
+@@ -182,6 +182,8 @@
    const findFirst = database.prepare(
      "SELECT min(position) AS position FROM entry WHERE canvas = ? AND log = ?",
    );
@@ -16,7 +16,7 @@ Got: "fence": 2, "tag": "fenced",
  
    const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
  
-@@ -319,7 +321,11 @@
+@@ -324,7 +326,11 @@
      });
  
    return {

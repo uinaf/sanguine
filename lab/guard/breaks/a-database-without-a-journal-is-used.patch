@@ -7,12 +7,12 @@ Got: the journal starts
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -31,7 +31,7 @@
+@@ -34,7 +34,7 @@
  
  const full = 2;
  const tooBig = 18;
 -const journalModes = new Set(["wal", "delete", "truncate", "persist"]);
 +const journalModes = new Set(["wal", "delete", "truncate", "persist", "off"]);
  
- const Canvas = object({ history: string(), fence: number() });
- 
+ const Canvas = object({
+   history: string(),

@@ -9,6 +9,7 @@
   "type": "module",
   "exports": {
     ".": "./src/journal.ts",
+    "./postgres": "./src/postgres.ts",
     "./sqlite": "./src/sqlite.ts"
   },
   "dependencies": {
@@ -16,6 +17,8 @@
     "valibot": "catalog:"
   },
   "devDependencies": {
+    "@types/pg": "catalog:",
+    "pg": "catalog:",
     "vite-plus": "catalog:"
   }
 }

@@ -2,20 +2,21 @@ Break: A question about edits checks the history before its snapshot begins
 Promise: every-edit-ends
 Rule: E11, #36
 Test: packages/journal/test/sqlite.test.ts > a question about edits is answered from one moment, also when the canvas is restored
-Expected: assertion 3, [0]: 1, 2,
-Got: undefined, undefined,
+Expected: assertion 5, [0]: 1, 1, 2,
+Got: 3, undefined, undefined,
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -271,14 +271,27 @@
-     }
-   }
+@@ -275,15 +275,28 @@
+   const startOf = (from: Place, head: number): number =>
+     parse(First, findFirst.get(from.canvas, from.log)).position ?? head + 1;
  
 -  const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
 -    inPlace(from, () => ({
 +  const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding => {
 +    const search = (): Finding => ({
        tag: "found",
+       start: startOf(from, logOf(from)?.head ?? 0),
        edits: ids.map(({ madeAt, random }) =>
          parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
        ),

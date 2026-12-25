@@ -7,10 +7,10 @@ Got: 2
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -274,7 +274,7 @@
-   const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
+@@ -279,7 +279,7 @@
      inPlace(from, () => ({
        tag: "found",
+       start: startOf(from, logOf(from)?.head ?? 0),
 -      edits: ids.map(({ madeAt, random }) =>
 +      edits: [...new Set(ids)].map(({ madeAt, random }) =>
          parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
