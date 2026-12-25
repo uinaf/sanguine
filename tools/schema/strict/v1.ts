@@ -317,20 +317,6 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [3, {"name":"writer","wire":0}],
     ]),
   }],
-  ["PlaceBack", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"place","wire":2,"message":"Place"}],
-      [2, {"name":"writer","wire":0}],
-    ]),
-  }],
-  ["PointBack", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"point","wire":2,"message":"Point"}],
-      [2, {"name":"writer","wire":0}],
-    ]),
-  }],
   ["Kept", {
     kinds: [],
     fields: new Map([
@@ -339,25 +325,21 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [3, {"name":"writer","wire":0}],
     ]),
   }],
-  ["Stays", {
-    kinds: [],
-    fields: new Map([
-      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6]}],
-      [2, {"name":"writer","wire":0}],
-    ]),
-  }],
   ["UndoneObject", {
     kinds: [],
     fields: new Map([
       [1, {"name":"objectId","wire":2}],
       [2, {"name":"back","wire":2,"many":true,"message":"FieldBack"}],
       [3, {"name":"keptFields","wire":2,"many":true,"message":"Kept"}],
-      [4, {"name":"place","wire":2,"message":"PlaceBack"}],
-      [5, {"name":"point","wire":2,"message":"PointBack"}],
-      [6, {"name":"placeStays","wire":2,"message":"Stays"}],
-      [7, {"name":"pointStays","wire":2,"message":"Stays"}],
-      [8, {"name":"objectStays","wire":2,"message":"Stays"}],
-      [9, {"name":"removed","wire":0}],
+      [4, {"name":"place","wire":2,"message":"Place"}],
+      [5, {"name":"placeStays","wire":0,"values":[0,1,2,3,4,5,6]}],
+      [6, {"name":"placeWriter","wire":0}],
+      [7, {"name":"point","wire":2,"message":"Point"}],
+      [8, {"name":"pointStays","wire":0,"values":[0,1,2,3,4,5,6]}],
+      [9, {"name":"pointWriter","wire":0}],
+      [10, {"name":"objectStays","wire":0,"values":[0,1,2,3,4,5,6]}],
+      [11, {"name":"objectWriter","wire":0}],
+      [12, {"name":"removed","wire":0}],
     ]),
   }],
   ["Returned", {

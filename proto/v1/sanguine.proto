@@ -347,16 +347,6 @@ message FieldBack {
   uint32 writer = 3;
 }
 
-message PlaceBack {
-  Place place = 1 [(sanguine.limits.field) = {required: true}];
-  uint32 writer = 2 [(sanguine.limits.field) = {min: 1}];
-}
-
-message PointBack {
-  Point point = 1 [(sanguine.limits.field) = {required: true}];
-  uint32 writer = 2 [(sanguine.limits.field) = {min: 1}];
-}
-
 enum KeptReason {
   KEPT_REASON_UNSPECIFIED = 0;
   // Somebody else wrote it after the run.
@@ -381,26 +371,26 @@ message Kept {
   uint32 writer = 3;
 }
 
-// A place, a point or a whole object that stays as it is.
-message Stays {
-  KeptReason reason = 1 [(sanguine.limits.field) = {min: 1}];
-  // As in Kept, and 0 for a deleted object too.
-  uint32 writer = 2;
-}
-
 // Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects.
+// It is flat, because each message in it would take memory in each of 20,400 lines.
 message UndoneObject {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   repeated FieldBack back = 2 [(sanguine.limits.field) = {max_count: 1014}];
   repeated Kept kept_fields = 3 [(sanguine.limits.field) = {max_count: 1014}];
-  PlaceBack place = 4;
-  PointBack point = 5;
-  Stays place_stays = 6;
-  Stays point_stays = 7;
-  // The whole object, so the line has nothing else.
-  Stays object_stays = 8;
+  // The place that comes back. Or the reason why it stays. Neither when the run did not write it.
+  Place place = 4;
+  KeptReason place_stays = 5;
+  // Who wrote the place that the object has after this undo. 0 as in Kept, and with neither of the two.
+  uint32 place_writer = 6;
+  // The same for the point.
+  Point point = 7;
+  KeptReason point_stays = 8;
+  uint32 point_writer = 9;
+  // The whole object stays, so the line has nothing else. A deleted object has no writer.
+  KeptReason object_stays = 10;
+  uint32 object_writer = 11;
   // The run had made it, and it goes. The line has nothing else.
-  bool removed = 9;
+  bool removed = 12;
 }
 
 // An object that the run had deleted, as it is now.

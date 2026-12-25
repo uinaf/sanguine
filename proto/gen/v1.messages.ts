@@ -502,18 +502,6 @@ export interface FieldBack {
   readonly unknown?: Uint8Array | undefined;
 }
 
-export interface PlaceBack {
-  readonly place: Place;
-  readonly writer: number;
-  readonly unknown?: Uint8Array | undefined;
-}
-
-export interface PointBack {
-  readonly point: Point;
-  readonly writer: number;
-  readonly unknown?: Uint8Array | undefined;
-}
-
 /** A field that stays as it is. */
 export interface Kept {
   readonly field: string;
@@ -523,25 +511,23 @@ export interface Kept {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** A place, a point or a whole object that stays as it is. */
-export interface Stays {
-  readonly reason: KeptReason;
-  /** As in Kept, and 0 for a deleted object too. */
-  readonly writer: number;
-  readonly unknown?: Uint8Array | undefined;
-}
-
-/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. */
+/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. It is flat, because each message in it would take memory in each of 20,400 lines. */
 export interface UndoneObject {
   readonly objectId: string;
   readonly back: readonly FieldBack[];
   readonly keptFields: readonly Kept[];
-  readonly place?: PlaceBack | undefined;
-  readonly point?: PointBack | undefined;
-  readonly placeStays?: Stays | undefined;
-  readonly pointStays?: Stays | undefined;
-  /** The whole object, so the line has nothing else. */
-  readonly objectStays?: Stays | undefined;
+  /** The place that comes back. Or the reason why it stays. Neither when the run did not write it. */
+  readonly place?: Place | undefined;
+  readonly placeStays: KeptReason;
+  /** Who wrote the place that the object has after this undo. 0 as in Kept, and with neither of the two. */
+  readonly placeWriter: number;
+  /** The same for the point. */
+  readonly point?: Point | undefined;
+  readonly pointStays: KeptReason;
+  readonly pointWriter: number;
+  /** The whole object stays, so the line has nothing else. A deleted object has no writer. */
+  readonly objectStays: KeptReason;
+  readonly objectWriter: number;
   /** The run had made it, and it goes. The line has nothing else. */
   readonly removed: boolean;
   readonly unknown?: Uint8Array | undefined;
@@ -3017,92 +3003,6 @@ export const writeFieldBack = (writer: Writer, value: FieldBack): void => {
   }
 };
 
-export const readPlaceBack = (reader: Reader, end: number): PlaceBack => {
-  let place: Place | undefined = undefined;
-  let writer: number = 0;
-  let seen = 0;
-  let ranges: Ranges | undefined;
-
-  while (reader.at < end) {
-    const start = reader.at;
-    const key = reader.key(end);
-
-    switch (key) {
-      case 10:
-        seen = reader.once(seen, 2, 2, start);
-        place = readPlace(reader, reader.message(end, 9007199254740991));
-        break;
-      case 16:
-        seen = reader.once(seen, 4, 4, start);
-        writer = reader.unsigned(end, 1, 4294967295);
-        break;
-      default:
-        reader.skip(key, 6, start, end);
-        ranges = reader.keep(ranges, start);
-    }
-  }
-
-  if ((seen & 4) !== 4) return reader.stop("missing", end);
-  if (place === undefined) return reader.stop("missing", end);
-
-  return { place, writer, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
-};
-
-export const writePlaceBack = (writer: Writer, value: PlaceBack): void => {
-  writer.unknown(value.unknown, 6, "PlaceBack.unknown");
-  {
-    writer.unsigned(16, value.writer, 1, 4294967295, "PlaceBack.writer");
-  }
-  {
-    const before = writer.used;
-    writePlace(writer, value.place);
-    writer.message(10, before);
-  }
-};
-
-export const readPointBack = (reader: Reader, end: number): PointBack => {
-  let point: Point | undefined = undefined;
-  let writer: number = 0;
-  let seen = 0;
-  let ranges: Ranges | undefined;
-
-  while (reader.at < end) {
-    const start = reader.at;
-    const key = reader.key(end);
-
-    switch (key) {
-      case 10:
-        seen = reader.once(seen, 2, 2, start);
-        point = readPoint(reader, reader.message(end, 9007199254740991));
-        break;
-      case 16:
-        seen = reader.once(seen, 4, 4, start);
-        writer = reader.unsigned(end, 1, 4294967295);
-        break;
-      default:
-        reader.skip(key, 6, start, end);
-        ranges = reader.keep(ranges, start);
-    }
-  }
-
-  if ((seen & 4) !== 4) return reader.stop("missing", end);
-  if (point === undefined) return reader.stop("missing", end);
-
-  return { point, writer, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
-};
-
-export const writePointBack = (writer: Writer, value: PointBack): void => {
-  writer.unknown(value.unknown, 6, "PointBack.unknown");
-  {
-    writer.unsigned(16, value.writer, 1, 4294967295, "PointBack.writer");
-  }
-  {
-    const before = writer.used;
-    writePoint(writer, value.point);
-    writer.message(10, before);
-  }
-};
-
 export const readKept = (reader: Reader, end: number): Kept => {
   let field: string = "";
   let reason: KeptReason = 0;
@@ -3151,55 +3051,18 @@ export const writeKept = (writer: Writer, value: Kept): void => {
   }
 };
 
-export const readStays = (reader: Reader, end: number): Stays => {
-  let reason: KeptReason = 0;
-  let writer: number = 0;
-  let seen = 0;
-  let ranges: Ranges | undefined;
-
-  while (reader.at < end) {
-    const start = reader.at;
-    const key = reader.key(end);
-
-    switch (key) {
-      case 8:
-        seen = reader.once(seen, 2, 2, start);
-        reason = reader.unsigned(end, 1, 2147483647);
-        break;
-      case 16:
-        seen = reader.once(seen, 4, 4, start);
-        writer = reader.unsigned(end, 0, 4294967295);
-        break;
-      default:
-        reader.skip(key, 6, start, end);
-        ranges = reader.keep(ranges, start);
-    }
-  }
-
-  if ((seen & 2) !== 2) return reader.stop("missing", end);
-
-  return { reason, writer, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
-};
-
-export const writeStays = (writer: Writer, value: Stays): void => {
-  writer.unknown(value.unknown, 6, "Stays.unknown");
-  if (value.writer !== 0) {
-    writer.unsigned(16, value.writer, 0, 4294967295, "Stays.writer");
-  }
-  {
-    writer.unsigned(8, value.reason, 1, 2147483647, "Stays.reason");
-  }
-};
-
 export const readUndoneObject = (reader: Reader, end: number): UndoneObject => {
   let objectId: string = "";
   const back: FieldBack[] = [];
   const keptFields: Kept[] = [];
-  let place: PlaceBack | undefined = undefined;
-  let point: PointBack | undefined = undefined;
-  let placeStays: Stays | undefined = undefined;
-  let pointStays: Stays | undefined = undefined;
-  let objectStays: Stays | undefined = undefined;
+  let place: Place | undefined = undefined;
+  let placeStays: KeptReason = 0;
+  let placeWriter: number = 0;
+  let point: Point | undefined = undefined;
+  let pointStays: KeptReason = 0;
+  let pointWriter: number = 0;
+  let objectStays: KeptReason = 0;
+  let objectWriter: number = 0;
   let removed: boolean = false;
   let seen = 0;
   let ranges: Ranges | undefined;
@@ -3223,67 +3086,82 @@ export const readUndoneObject = (reader: Reader, end: number): UndoneObject => {
         break;
       case 34:
         seen = reader.once(seen, 16, 16, start);
-        place = readPlaceBack(reader, reader.message(end, 9007199254740991));
+        place = readPlace(reader, reader.message(end, 9007199254740991));
         break;
-      case 42:
+      case 40:
         seen = reader.once(seen, 32, 32, start);
-        point = readPointBack(reader, reader.message(end, 9007199254740991));
+        placeStays = reader.unsigned(end, 0, 2147483647);
         break;
-      case 50:
+      case 48:
         seen = reader.once(seen, 64, 64, start);
-        placeStays = readStays(reader, reader.message(end, 9007199254740991));
+        placeWriter = reader.unsigned(end, 0, 4294967295);
         break;
       case 58:
         seen = reader.once(seen, 128, 128, start);
-        pointStays = readStays(reader, reader.message(end, 9007199254740991));
+        point = readPoint(reader, reader.message(end, 9007199254740991));
         break;
-      case 66:
+      case 64:
         seen = reader.once(seen, 256, 256, start);
-        objectStays = readStays(reader, reader.message(end, 9007199254740991));
+        pointStays = reader.unsigned(end, 0, 2147483647);
         break;
       case 72:
         seen = reader.once(seen, 512, 512, start);
+        pointWriter = reader.unsigned(end, 0, 4294967295);
+        break;
+      case 80:
+        seen = reader.once(seen, 1024, 1024, start);
+        objectStays = reader.unsigned(end, 0, 2147483647);
+        break;
+      case 88:
+        seen = reader.once(seen, 2048, 2048, start);
+        objectWriter = reader.unsigned(end, 0, 4294967295);
+        break;
+      case 96:
+        seen = reader.once(seen, 4096, 4096, start);
         removed = reader.unsigned(end, 0, 1) === 1;
         break;
       default:
-        reader.skip(key, 1022, start, end);
+        reader.skip(key, 8190, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   if ((seen & 2) !== 2) return reader.stop("missing", end);
 
-  return { objectId, back, keptFields, place, point, placeStays, pointStays, objectStays, removed, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { objectId, back, keptFields, place, placeStays, placeWriter, point, pointStays, pointWriter, objectStays, objectWriter, removed, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeUndoneObject = (writer: Writer, value: UndoneObject): void => {
-  writer.unknown(value.unknown, 1022, "UndoneObject.unknown");
+  writer.unknown(value.unknown, 8190, "UndoneObject.unknown");
   if (value.removed) {
-    writer.flag(72, value.removed);
+    writer.flag(96, value.removed);
   }
-  if (value.objectStays !== undefined) {
-    const before = writer.used;
-    writeStays(writer, value.objectStays);
-    writer.message(66, before);
+  if (value.objectWriter !== 0) {
+    writer.unsigned(88, value.objectWriter, 0, 4294967295, "UndoneObject.objectWriter");
   }
-  if (value.pointStays !== undefined) {
-    const before = writer.used;
-    writeStays(writer, value.pointStays);
-    writer.message(58, before);
+  if (value.objectStays !== 0) {
+    writer.unsigned(80, value.objectStays, 0, 2147483647, "UndoneObject.objectStays");
   }
-  if (value.placeStays !== undefined) {
-    const before = writer.used;
-    writeStays(writer, value.placeStays);
-    writer.message(50, before);
+  if (value.pointWriter !== 0) {
+    writer.unsigned(72, value.pointWriter, 0, 4294967295, "UndoneObject.pointWriter");
+  }
+  if (value.pointStays !== 0) {
+    writer.unsigned(64, value.pointStays, 0, 2147483647, "UndoneObject.pointStays");
   }
   if (value.point !== undefined) {
     const before = writer.used;
-    writePointBack(writer, value.point);
-    writer.message(42, before);
+    writePoint(writer, value.point);
+    writer.message(58, before);
+  }
+  if (value.placeWriter !== 0) {
+    writer.unsigned(48, value.placeWriter, 0, 4294967295, "UndoneObject.placeWriter");
+  }
+  if (value.placeStays !== 0) {
+    writer.unsigned(40, value.placeStays, 0, 2147483647, "UndoneObject.placeStays");
   }
   if (value.place !== undefined) {
     const before = writer.used;
-    writePlaceBack(writer, value.place);
+    writePlace(writer, value.place);
     writer.message(34, before);
   }
   writer.count(value.keptFields.length, 1014, "UndoneObject.keptFields");
@@ -5593,14 +5471,6 @@ export const hasUnknownFieldBack = (value: FieldBack): boolean =>
 export const hasUnknownKindFieldBack = (value: FieldBack): boolean =>
   (value.value !== undefined && hasUnknownKindValue(value.value));
 
-export const hasUnknownPlaceBack = (value: PlaceBack): boolean =>
-  (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownPlace(value.place);
-
-export const hasUnknownPointBack = (value: PointBack): boolean =>
-  (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownPoint(value.point);
-
 export const hasUnknownKept = (value: Kept): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   !isKnownKeptReason(value.reason);
@@ -5608,29 +5478,22 @@ export const hasUnknownKept = (value: Kept): boolean =>
 export const hasUnknownKindKept = (value: Kept): boolean =>
   !isKnownKeptReason(value.reason);
 
-export const hasUnknownStays = (value: Stays): boolean =>
-  (value.unknown !== undefined && value.unknown.length > 0) ||
-  !isKnownKeptReason(value.reason);
-
-export const hasUnknownKindStays = (value: Stays): boolean =>
-  !isKnownKeptReason(value.reason);
-
 export const hasUnknownUndoneObject = (value: UndoneObject): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.back.some(hasUnknownFieldBack) ||
   value.keptFields.some(hasUnknownKept) ||
-  (value.place !== undefined && hasUnknownPlaceBack(value.place)) ||
-  (value.point !== undefined && hasUnknownPointBack(value.point)) ||
-  (value.placeStays !== undefined && hasUnknownStays(value.placeStays)) ||
-  (value.pointStays !== undefined && hasUnknownStays(value.pointStays)) ||
-  (value.objectStays !== undefined && hasUnknownStays(value.objectStays));
+  (value.place !== undefined && hasUnknownPlace(value.place)) ||
+  !isKnownKeptReason(value.placeStays) ||
+  (value.point !== undefined && hasUnknownPoint(value.point)) ||
+  !isKnownKeptReason(value.pointStays) ||
+  !isKnownKeptReason(value.objectStays);
 
 export const hasUnknownKindUndoneObject = (value: UndoneObject): boolean =>
   value.back.some(hasUnknownKindFieldBack) ||
   value.keptFields.some(hasUnknownKindKept) ||
-  (value.placeStays !== undefined && hasUnknownKindStays(value.placeStays)) ||
-  (value.pointStays !== undefined && hasUnknownKindStays(value.pointStays)) ||
-  (value.objectStays !== undefined && hasUnknownKindStays(value.objectStays));
+  !isKnownKeptReason(value.placeStays) ||
+  !isKnownKeptReason(value.pointStays) ||
+  !isKnownKeptReason(value.objectStays);
 
 export const hasUnknownReturned = (value: Returned): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||

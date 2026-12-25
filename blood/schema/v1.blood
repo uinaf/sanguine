@@ -724,22 +724,6 @@ pub struct FieldBack {
     pub unknown: Vec<u8> = []
 }
 
-@derive(Eq, Show)
-pub struct PlaceBack {
-    pub place: Place
-    pub writer: u32
-    /// Fields that this schema does not have, as they arrived.
-    pub unknown: Vec<u8> = []
-}
-
-@derive(Eq, Show)
-pub struct PointBack {
-    pub point: Point
-    pub writer: u32
-    /// Fields that this schema does not have, as they arrived.
-    pub unknown: Vec<u8> = []
-}
-
 /// A field that stays as it is.
 @derive(Eq, Show)
 pub struct Kept {
@@ -751,28 +735,25 @@ pub struct Kept {
     pub unknown: Vec<u8> = []
 }
 
-/// A place, a point or a whole object that stays as it is.
-@derive(Eq, Show)
-pub struct Stays {
-    pub reason: KeptReason
-    /// As in Kept, and 0 for a deleted object too.
-    pub writer: u32
-    /// Fields that this schema does not have, as they arrived.
-    pub unknown: Vec<u8> = []
-}
-
 /// Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects.
+/// It is flat, because each message in it would take memory in each of 20,400 lines.
 @derive(Eq, Show)
 pub struct UndoneObject {
     pub object_id: str
     pub back: Vec<FieldBack>
     pub kept_fields: Vec<Kept>
-    pub place: Option<PlaceBack>
-    pub point: Option<PointBack>
-    pub place_stays: Option<Stays>
-    pub point_stays: Option<Stays>
-    /// The whole object, so the line has nothing else.
-    pub object_stays: Option<Stays>
+    /// The place that comes back. Or the reason why it stays. Neither when the run did not write it.
+    pub place: Option<Place>
+    pub place_stays: KeptReason
+    /// Who wrote the place that the object has after this undo. 0 as in Kept, and with neither of the two.
+    pub place_writer: u32
+    /// The same for the point.
+    pub point: Option<Point>
+    pub point_stays: KeptReason
+    pub point_writer: u32
+    /// The whole object stays, so the line has nothing else. A deleted object has no writer.
+    pub object_stays: KeptReason
+    pub object_writer: u32
     /// The run had made it, and it goes. The line has nothing else.
     pub removed: bool
     /// Fields that this schema does not have, as they arrived.
@@ -3222,84 +3203,6 @@ priv fn write_field_back(m: FieldBack, mut w: schema.wire.Writer) fails { schema
     w.text(10, m.name, 1, 64, "FieldBack.name")?
 }
 
-priv fn read_place_back(data: [u8], mut r: schema.wire.Reader, end: u64) -> PlaceBack fails { schema.wire.ReadRefused } {
-    let place_: Option<Place> = .None
-    let writer_: u32 = 0
-    let seen: u32 = 0
-    let from = r.at
-    let newer: u64 = 0
-    while r.at < end {
-        let start = r.at
-        let key = r.key(data, end)?
-        match key {
-            10 => {
-                seen = schema.wire.once(seen, 2, 2, start)?
-                let stop = r.message(data, end, 9007199254740991)?
-                let value = read_place(data, mut r, stop)?
-                place_ = .Some(move value)
-            }
-            16 => {
-                seen = schema.wire.once(seen, 4, 4, start)?
-                let value = r.unsigned(data, end, 1, 4294967295)?.to_u32()
-                writer_ = move value
-            }
-            _ => {
-                newer = newer + r.skip(data, key, 6, start, end)?
-            }
-        }
-    }
-    schema.wire.all_seen(seen, 4, end)?
-    let .Some(place_) = move place_ else { fail schema.wire.missing(end) }
-    PlaceBack { place: move place_, writer: move writer_, unknown: r.unknown(data, from, end, 6, newer) }
-}
-
-priv fn write_place_back(m: PlaceBack, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 6, "PlaceBack.unknown")?
-    w.unsigned(16, m.writer.to_u64(), 1, 4294967295, "PlaceBack.writer")?
-    let before_place = w.used()
-    write_place(m.place, mut w)?
-    w.message(10, before_place)?
-}
-
-priv fn read_point_back(data: [u8], mut r: schema.wire.Reader, end: u64) -> PointBack fails { schema.wire.ReadRefused } {
-    let point_: Option<Point> = .None
-    let writer_: u32 = 0
-    let seen: u32 = 0
-    let from = r.at
-    let newer: u64 = 0
-    while r.at < end {
-        let start = r.at
-        let key = r.key(data, end)?
-        match key {
-            10 => {
-                seen = schema.wire.once(seen, 2, 2, start)?
-                let stop = r.message(data, end, 9007199254740991)?
-                let value = read_point(data, mut r, stop)?
-                point_ = .Some(move value)
-            }
-            16 => {
-                seen = schema.wire.once(seen, 4, 4, start)?
-                let value = r.unsigned(data, end, 1, 4294967295)?.to_u32()
-                writer_ = move value
-            }
-            _ => {
-                newer = newer + r.skip(data, key, 6, start, end)?
-            }
-        }
-    }
-    schema.wire.all_seen(seen, 4, end)?
-    let .Some(point_) = move point_ else { fail schema.wire.missing(end) }
-    PointBack { point: move point_, writer: move writer_, unknown: r.unknown(data, from, end, 6, newer) }
-}
-
-priv fn write_point_back(m: PointBack, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 6, "PointBack.unknown")?
-    w.unsigned(16, m.writer.to_u64(), 1, 4294967295, "PointBack.writer")?
-    let before_point = w.used()
-    write_point(m.point, mut w)?
-    w.message(10, before_point)?
-}
-
 priv fn read_kept(data: [u8], mut r: schema.wire.Reader, end: u64) -> Kept fails { schema.wire.ReadRefused } {
     let field_: str = ""
     let reason_: KeptReason = KeptReason.from_number(0)
@@ -3346,54 +3249,18 @@ priv fn write_kept(m: Kept, mut w: schema.wire.Writer) fails { schema.wire.Write
     w.text(10, m.field, 1, 64, "Kept.field")?
 }
 
-priv fn read_stays(data: [u8], mut r: schema.wire.Reader, end: u64) -> Stays fails { schema.wire.ReadRefused } {
-    let reason_: KeptReason = KeptReason.from_number(0)
-    let writer_: u32 = 0
-    let seen: u32 = 0
-    let from = r.at
-    let newer: u64 = 0
-    while r.at < end {
-        let start = r.at
-        let key = r.key(data, end)?
-        match key {
-            8 => {
-                seen = schema.wire.once(seen, 2, 2, start)?
-                let number = r.unsigned(data, end, 1, 2147483647)?.to_u32()
-                let value = KeptReason.from_number(number)
-                reason_ = move value
-            }
-            16 => {
-                seen = schema.wire.once(seen, 4, 4, start)?
-                let value = r.unsigned(data, end, 0, 4294967295)?.to_u32()
-                writer_ = move value
-            }
-            _ => {
-                newer = newer + r.skip(data, key, 6, start, end)?
-            }
-        }
-    }
-    schema.wire.all_seen(seen, 2, end)?
-    Stays { reason: move reason_, writer: move writer_, unknown: r.unknown(data, from, end, 6, newer) }
-}
-
-priv fn write_stays(m: Stays, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 6, "Stays.unknown")?
-    if m.writer != 0 {
-        w.unsigned(16, m.writer.to_u64(), 0, 4294967295, "Stays.writer")?
-    }
-    let number_reason = KeptReason.to_number(m.reason).to_u64()
-    w.unsigned(8, number_reason, 1, 2147483647, "Stays.reason")?
-}
-
 priv fn read_undone_object(data: [u8], mut r: schema.wire.Reader, end: u64) -> UndoneObject fails { schema.wire.ReadRefused } {
     let object_id_: str = ""
     let back_: Vec<FieldBack> = []
     let kept_fields_: Vec<Kept> = []
-    let place_: Option<PlaceBack> = .None
-    let point_: Option<PointBack> = .None
-    let place_stays_: Option<Stays> = .None
-    let point_stays_: Option<Stays> = .None
-    let object_stays_: Option<Stays> = .None
+    let place_: Option<Place> = .None
+    let place_stays_: KeptReason = KeptReason.from_number(0)
+    let place_writer_: u32 = 0
+    let point_: Option<Point> = .None
+    let point_stays_: KeptReason = KeptReason.from_number(0)
+    let point_writer_: u32 = 0
+    let object_stays_: KeptReason = KeptReason.from_number(0)
+    let object_writer_: u32 = 0
     let removed_: bool = false
     let seen: u32 = 0
     let from = r.at
@@ -3422,75 +3289,96 @@ priv fn read_undone_object(data: [u8], mut r: schema.wire.Reader, end: u64) -> U
             34 => {
                 seen = schema.wire.once(seen, 16, 16, start)?
                 let stop = r.message(data, end, 9007199254740991)?
-                let value = read_place_back(data, mut r, stop)?
+                let value = read_place(data, mut r, stop)?
                 place_ = .Some(move value)
             }
-            42 => {
+            40 => {
                 seen = schema.wire.once(seen, 32, 32, start)?
-                let stop = r.message(data, end, 9007199254740991)?
-                let value = read_point_back(data, mut r, stop)?
-                point_ = .Some(move value)
+                let number = r.unsigned(data, end, 0, 2147483647)?.to_u32()
+                let value = KeptReason.from_number(number)
+                place_stays_ = move value
             }
-            50 => {
+            48 => {
                 seen = schema.wire.once(seen, 64, 64, start)?
-                let stop = r.message(data, end, 9007199254740991)?
-                let value = read_stays(data, mut r, stop)?
-                place_stays_ = .Some(move value)
+                let value = r.unsigned(data, end, 0, 4294967295)?.to_u32()
+                place_writer_ = move value
             }
             58 => {
                 seen = schema.wire.once(seen, 128, 128, start)?
                 let stop = r.message(data, end, 9007199254740991)?
-                let value = read_stays(data, mut r, stop)?
-                point_stays_ = .Some(move value)
+                let value = read_point(data, mut r, stop)?
+                point_ = .Some(move value)
             }
-            66 => {
+            64 => {
                 seen = schema.wire.once(seen, 256, 256, start)?
-                let stop = r.message(data, end, 9007199254740991)?
-                let value = read_stays(data, mut r, stop)?
-                object_stays_ = .Some(move value)
+                let number = r.unsigned(data, end, 0, 2147483647)?.to_u32()
+                let value = KeptReason.from_number(number)
+                point_stays_ = move value
             }
             72 => {
                 seen = schema.wire.once(seen, 512, 512, start)?
+                let value = r.unsigned(data, end, 0, 4294967295)?.to_u32()
+                point_writer_ = move value
+            }
+            80 => {
+                seen = schema.wire.once(seen, 1024, 1024, start)?
+                let number = r.unsigned(data, end, 0, 2147483647)?.to_u32()
+                let value = KeptReason.from_number(number)
+                object_stays_ = move value
+            }
+            88 => {
+                seen = schema.wire.once(seen, 2048, 2048, start)?
+                let value = r.unsigned(data, end, 0, 4294967295)?.to_u32()
+                object_writer_ = move value
+            }
+            96 => {
+                seen = schema.wire.once(seen, 4096, 4096, start)?
                 let value = r.unsigned(data, end, 0, 1)? == 1
                 removed_ = move value
             }
             _ => {
-                newer = newer + r.skip(data, key, 1022, start, end)?
+                newer = newer + r.skip(data, key, 8190, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    UndoneObject { object_id: move object_id_, back: move back_, kept_fields: move kept_fields_, place: move place_, point: move point_, place_stays: move place_stays_, point_stays: move point_stays_, object_stays: move object_stays_, removed: move removed_, unknown: r.unknown(data, from, end, 1022, newer) }
+    UndoneObject { object_id: move object_id_, back: move back_, kept_fields: move kept_fields_, place: move place_, place_stays: move place_stays_, place_writer: move place_writer_, point: move point_, point_stays: move point_stays_, point_writer: move point_writer_, object_stays: move object_stays_, object_writer: move object_writer_, removed: move removed_, unknown: r.unknown(data, from, end, 8190, newer) }
 }
 
 priv fn write_undone_object(m: UndoneObject, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 1022, "UndoneObject.unknown")?
+    w.unknown(m.unknown, 8190, "UndoneObject.unknown")?
     if m.removed {
-        w.flag(72, m.removed)?
+        w.flag(96, m.removed)?
     }
-    if m.object_stays is .Some(value) {
-        let before = w.used()
-        write_stays(value, mut w)?
-        w.message(66, before)?
+    if m.object_writer != 0 {
+        w.unsigned(88, m.object_writer.to_u64(), 0, 4294967295, "UndoneObject.object_writer")?
     }
-    if m.point_stays is .Some(value) {
-        let before = w.used()
-        write_stays(value, mut w)?
-        w.message(58, before)?
+    if KeptReason.to_number(m.object_stays) != 0 {
+        let number_object_stays = KeptReason.to_number(m.object_stays).to_u64()
+        w.unsigned(80, number_object_stays, 0, 2147483647, "UndoneObject.object_stays")?
     }
-    if m.place_stays is .Some(value) {
-        let before = w.used()
-        write_stays(value, mut w)?
-        w.message(50, before)?
+    if m.point_writer != 0 {
+        w.unsigned(72, m.point_writer.to_u64(), 0, 4294967295, "UndoneObject.point_writer")?
+    }
+    if KeptReason.to_number(m.point_stays) != 0 {
+        let number_point_stays = KeptReason.to_number(m.point_stays).to_u64()
+        w.unsigned(64, number_point_stays, 0, 2147483647, "UndoneObject.point_stays")?
     }
     if m.point is .Some(value) {
         let before = w.used()
-        write_point_back(value, mut w)?
-        w.message(42, before)?
+        write_point(value, mut w)?
+        w.message(58, before)?
+    }
+    if m.place_writer != 0 {
+        w.unsigned(48, m.place_writer.to_u64(), 0, 4294967295, "UndoneObject.place_writer")?
+    }
+    if KeptReason.to_number(m.place_stays) != 0 {
+        let number_place_stays = KeptReason.to_number(m.place_stays).to_u64()
+        w.unsigned(40, number_place_stays, 0, 2147483647, "UndoneObject.place_stays")?
     }
     if m.place is .Some(value) {
         let before = w.used()
-        write_place_back(value, mut w)?
+        write_place(value, mut w)?
         w.message(34, before)?
     }
     let count_kept_fields = m.kept_fields.len()
@@ -5906,20 +5794,6 @@ pub fn FieldBack.has_unknown_kind(m: FieldBack) -> bool {
 }
 
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
-pub fn PlaceBack.has_unknown(m: PlaceBack) -> bool {
-    if m.unknown.len() > 0 { return true }
-    if m.place.has_unknown() { return true }
-    false
-}
-
-/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
-pub fn PointBack.has_unknown(m: PointBack) -> bool {
-    if m.unknown.len() > 0 { return true }
-    if m.point.has_unknown() { return true }
-    false
-}
-
-/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn Kept.has_unknown(m: Kept) -> bool {
     if m.unknown.len() > 0 { return true }
     if m.reason is .Other(_) { return true }
@@ -5928,19 +5802,6 @@ pub fn Kept.has_unknown(m: Kept) -> bool {
 
 /// Whether a oneof or an enum in here has a value that this schema does not have.
 pub fn Kept.has_unknown_kind(m: Kept) -> bool {
-    if m.reason is .Other(_) { return true }
-    false
-}
-
-/// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
-pub fn Stays.has_unknown(m: Stays) -> bool {
-    if m.unknown.len() > 0 { return true }
-    if m.reason is .Other(_) { return true }
-    false
-}
-
-/// Whether a oneof or an enum in here has a value that this schema does not have.
-pub fn Stays.has_unknown_kind(m: Stays) -> bool {
     if m.reason is .Other(_) { return true }
     false
 }
@@ -5957,18 +5818,12 @@ pub fn UndoneObject.has_unknown(m: UndoneObject) -> bool {
     if m.place is .Some(value) {
         if value.has_unknown() { return true }
     }
+    if m.place_stays is .Other(_) { return true }
     if m.point is .Some(value) {
         if value.has_unknown() { return true }
     }
-    if m.place_stays is .Some(value) {
-        if value.has_unknown() { return true }
-    }
-    if m.point_stays is .Some(value) {
-        if value.has_unknown() { return true }
-    }
-    if m.object_stays is .Some(value) {
-        if value.has_unknown() { return true }
-    }
+    if m.point_stays is .Other(_) { return true }
+    if m.object_stays is .Other(_) { return true }
     false
 }
 
@@ -5980,15 +5835,9 @@ pub fn UndoneObject.has_unknown_kind(m: UndoneObject) -> bool {
     for item in m.kept_fields {
         if item.has_unknown_kind() { return true }
     }
-    if m.place_stays is .Some(value) {
-        if value.has_unknown_kind() { return true }
-    }
-    if m.point_stays is .Some(value) {
-        if value.has_unknown_kind() { return true }
-    }
-    if m.object_stays is .Some(value) {
-        if value.has_unknown_kind() { return true }
-    }
+    if m.place_stays is .Other(_) { return true }
+    if m.point_stays is .Other(_) { return true }
+    if m.object_stays is .Other(_) { return true }
     false
 }
 

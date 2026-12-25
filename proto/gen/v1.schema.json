@@ -1756,54 +1756,6 @@
       ],
       "additionalProperties": false
     },
-    "PlaceBack": {
-      "type": "object",
-      "properties": {
-        "place": {
-          "$ref": "#/$defs/Place"
-        },
-        "writer": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 4294967295
-        },
-        "unknown": {
-          "type": "string",
-          "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
-          "description": "Fields that only a newer peer knows, in their binary form."
-        }
-      },
-      "required": [
-        "place",
-        "writer"
-      ],
-      "additionalProperties": false
-    },
-    "PointBack": {
-      "type": "object",
-      "properties": {
-        "point": {
-          "$ref": "#/$defs/Point"
-        },
-        "writer": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 4294967295
-        },
-        "unknown": {
-          "type": "string",
-          "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
-          "description": "Fields that only a newer peer knows, in their binary form."
-        }
-      },
-      "required": [
-        "point",
-        "writer"
-      ],
-      "additionalProperties": false
-    },
     "Kept": {
       "description": "A field that stays as it is.",
       "type": "object",
@@ -1874,12 +1826,40 @@
       ],
       "additionalProperties": false
     },
-    "Stays": {
-      "description": "A place, a point or a whole object that stays as it is.",
+    "UndoneObject": {
+      "description": "Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. It is flat, because each message in it would take memory in each of 20,400 lines.",
       "type": "object",
       "properties": {
-        "reason": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "back": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FieldBack"
+          },
+          "maxItems": 1014
+        },
+        "keptFields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Kept"
+          },
+          "maxItems": 1014
+        },
+        "place": {
+          "$ref": "#/$defs/Place",
+          "description": "The place that comes back. Or the reason why it stays. Neither when the run did not write it."
+        },
+        "placeStays": {
           "anyOf": [
+            {
+              "const": 0,
+              "title": "unspecified"
+            },
             {
               "const": 1,
               "title": "changed",
@@ -1918,64 +1898,114 @@
             }
           ]
         },
-        "writer": {
+        "placeWriter": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "As in Kept, and 0 for a deleted object too."
-        },
-        "unknown": {
-          "type": "string",
-          "contentEncoding": "base64",
-          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
-          "description": "Fields that only a newer peer knows, in their binary form."
-        }
-      },
-      "required": [
-        "reason",
-        "writer"
-      ],
-      "additionalProperties": false
-    },
-    "UndoneObject": {
-      "description": "Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects.",
-      "type": "object",
-      "properties": {
-        "objectId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64,
-          "description": "1 to 64 bytes in UTF-8."
-        },
-        "back": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/FieldBack"
-          },
-          "maxItems": 1014
-        },
-        "keptFields": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Kept"
-          },
-          "maxItems": 1014
-        },
-        "place": {
-          "$ref": "#/$defs/PlaceBack"
+          "description": "Who wrote the place that the object has after this undo. 0 as in Kept, and with neither of the two."
         },
         "point": {
-          "$ref": "#/$defs/PointBack"
-        },
-        "placeStays": {
-          "$ref": "#/$defs/Stays"
+          "$ref": "#/$defs/Point",
+          "description": "The same for the point."
         },
         "pointStays": {
-          "$ref": "#/$defs/Stays"
+          "anyOf": [
+            {
+              "const": 0,
+              "title": "unspecified"
+            },
+            {
+              "const": 1,
+              "title": "changed",
+              "description": "Somebody else wrote it after the run."
+            },
+            {
+              "const": 2,
+              "title": "deleted",
+              "description": "Somebody else deleted the object."
+            },
+            {
+              "const": 3,
+              "title": "held",
+              "description": "Somebody held the object at that moment. What was kept stays for good."
+            },
+            {
+              "const": 4,
+              "title": "inUse",
+              "description": "The run made the object, and somebody changed it or put something in it."
+            },
+            {
+              "const": 5,
+              "title": "blocked",
+              "description": "Its old place is gone or full, or moving it back would make a loop."
+            },
+            {
+              "const": 6,
+              "title": "objectFull",
+              "description": "The object has no room for the earlier value."
+            },
+            {
+              "type": "integer",
+              "minimum": 7,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
+        },
+        "pointWriter": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
         },
         "objectStays": {
-          "$ref": "#/$defs/Stays",
-          "description": "The whole object, so the line has nothing else."
+          "anyOf": [
+            {
+              "const": 0,
+              "title": "unspecified"
+            },
+            {
+              "const": 1,
+              "title": "changed",
+              "description": "Somebody else wrote it after the run."
+            },
+            {
+              "const": 2,
+              "title": "deleted",
+              "description": "Somebody else deleted the object."
+            },
+            {
+              "const": 3,
+              "title": "held",
+              "description": "Somebody held the object at that moment. What was kept stays for good."
+            },
+            {
+              "const": 4,
+              "title": "inUse",
+              "description": "The run made the object, and somebody changed it or put something in it."
+            },
+            {
+              "const": 5,
+              "title": "blocked",
+              "description": "Its old place is gone or full, or moving it back would make a loop."
+            },
+            {
+              "const": 6,
+              "title": "objectFull",
+              "description": "The object has no room for the earlier value."
+            },
+            {
+              "type": "integer",
+              "minimum": 7,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ],
+          "description": "The whole object stays, so the line has nothing else. A deleted object has no writer."
+        },
+        "objectWriter": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
         },
         "removed": {
           "type": "boolean",
@@ -1992,6 +2022,12 @@
         "objectId",
         "back",
         "keptFields",
+        "placeStays",
+        "placeWriter",
+        "pointStays",
+        "pointWriter",
+        "objectStays",
+        "objectWriter",
         "removed"
       ],
       "additionalProperties": false

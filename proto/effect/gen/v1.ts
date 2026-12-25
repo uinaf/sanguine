@@ -53,10 +53,7 @@ import type {
   RunStartedJson,
   RunEndedJson,
   FieldBackJson,
-  PlaceBackJson,
-  PointBackJson,
   KeptJson,
-  StaysJson,
   UndoneObjectJson,
   ReturnedJson,
   UndoJson,
@@ -139,10 +136,7 @@ export type {
   RunStartedJson,
   RunEndedJson,
   FieldBackJson,
-  PlaceBackJson,
-  PointBackJson,
   KeptJson,
-  StaysJson,
   UndoneObjectJson,
   ReturnedJson,
   UndoJson,
@@ -536,42 +530,22 @@ export const Kept: Schema.Codec<v1.Kept, KeptJson> = message("Kept", {
   writer: whole(0, 4294967295),
 });
 
-export type PlaceBack = v1.PlaceBack;
-
-export const PlaceBack: Schema.Codec<v1.PlaceBack, PlaceBackJson> = message("PlaceBack", {
-  place: Place,
-  writer: whole(1, 4294967295),
-});
-
-export type PointBack = v1.PointBack;
-
-export const PointBack: Schema.Codec<v1.PointBack, PointBackJson> = message("PointBack", {
-  point: Point,
-  writer: whole(1, 4294967295),
-});
-
-/** A place, a point or a whole object that stays as it is. */
-export type Stays = v1.Stays;
-
-/** A place, a point or a whole object that stays as it is. */
-export const Stays: Schema.Codec<v1.Stays, StaysJson> = message("Stays", {
-  reason: whole(1, 2147483647),
-  writer: whole(0, 4294967295),
-});
-
-/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. */
+/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. It is flat, because each message in it would take memory in each of 20,400 lines. */
 export type UndoneObject = v1.UndoneObject;
 
-/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. */
+/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. It is flat, because each message in it would take memory in each of 20,400 lines. */
 export const UndoneObject: Schema.Codec<v1.UndoneObject, UndoneObjectJson> = message("UndoneObject", {
   objectId: text(1, 64),
   back: list(FieldBack, 1014),
   keptFields: list(Kept, 1014),
-  place: maybe(PlaceBack),
-  point: maybe(PointBack),
-  placeStays: maybe(Stays),
-  pointStays: maybe(Stays),
-  objectStays: maybe(Stays),
+  place: maybe(Place),
+  placeStays: whole(0, 2147483647),
+  placeWriter: whole(0, 4294967295),
+  point: maybe(Point),
+  pointStays: whole(0, 2147483647),
+  pointWriter: whole(0, 4294967295),
+  objectStays: whole(0, 2147483647),
+  objectWriter: whole(0, 4294967295),
   removed: flag,
 });
 

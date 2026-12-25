@@ -367,18 +367,6 @@ export interface FieldBackJson {
   readonly unknown?: string;
 }
 
-export interface PlaceBackJson {
-  readonly place: PlaceJson;
-  readonly writer: number;
-  readonly unknown?: string;
-}
-
-export interface PointBackJson {
-  readonly point: PointJson;
-  readonly writer: number;
-  readonly unknown?: string;
-}
-
 /** A field that stays as it is. */
 export interface KeptJson {
   readonly field: string;
@@ -389,26 +377,25 @@ export interface KeptJson {
   readonly unknown?: string;
 }
 
-/** A place, a point or a whole object that stays as it is. */
-export interface StaysJson {
-  /** 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
-  readonly reason: number;
-  /** As in Kept, and 0 for a deleted object too. */
-  readonly writer: number;
-  readonly unknown?: string;
-}
-
-/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. */
+/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. It is flat, because each message in it would take memory in each of 20,400 lines. */
 export interface UndoneObjectJson {
   readonly objectId: string;
   readonly back: readonly FieldBackJson[];
   readonly keptFields: readonly KeptJson[];
-  readonly place?: PlaceBackJson;
-  readonly point?: PointBackJson;
-  readonly placeStays?: StaysJson;
-  readonly pointStays?: StaysJson;
-  /** The whole object, so the line has nothing else. */
-  readonly objectStays?: StaysJson;
+  /** The place that comes back. Or the reason why it stays. Neither when the run did not write it. */
+  readonly place?: PlaceJson;
+  /** 0 unspecified, 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
+  readonly placeStays: number;
+  /** Who wrote the place that the object has after this undo. 0 as in Kept, and with neither of the two. */
+  readonly placeWriter: number;
+  /** The same for the point. */
+  readonly point?: PointJson;
+  /** 0 unspecified, 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
+  readonly pointStays: number;
+  readonly pointWriter: number;
+  /** The whole object stays, so the line has nothing else. A deleted object has no writer. 0 unspecified, 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
+  readonly objectStays: number;
+  readonly objectWriter: number;
   /** The run had made it, and it goes. The line has nothing else. */
   readonly removed: boolean;
   readonly unknown?: string;
@@ -1402,30 +1389,6 @@ const readFieldBack = (r: JsonReader, json: Json): v1.FieldBack => {
   };
 };
 
-const readPlaceBack = (r: JsonReader, json: Json): v1.PlaceBack => {
-  const from = r.fields(json);
-
-  r.only(from, "place", "writer", "unknown");
-
-  return {
-    place: r.inside(from, "place", readPlace),
-    writer: r.inside(from, "writer", (r, json) => r.whole(json, 1, 4294967295)),
-    unknown: r.maybe(from, "unknown", readAnyBytes),
-  };
-};
-
-const readPointBack = (r: JsonReader, json: Json): v1.PointBack => {
-  const from = r.fields(json);
-
-  r.only(from, "point", "writer", "unknown");
-
-  return {
-    point: r.inside(from, "point", readPoint),
-    writer: r.inside(from, "writer", (r, json) => r.whole(json, 1, 4294967295)),
-    unknown: r.maybe(from, "unknown", readAnyBytes),
-  };
-};
-
 const readKept = (r: JsonReader, json: Json): v1.Kept => {
   const from = r.fields(json);
 
@@ -1439,32 +1402,23 @@ const readKept = (r: JsonReader, json: Json): v1.Kept => {
   };
 };
 
-const readStays = (r: JsonReader, json: Json): v1.Stays => {
-  const from = r.fields(json);
-
-  r.only(from, "reason", "writer", "unknown");
-
-  return {
-    reason: r.inside(from, "reason", (r, json) => r.whole(json, 1, 2147483647)),
-    writer: r.inside(from, "writer", (r, json) => r.whole(json, 0, 4294967295)),
-    unknown: r.maybe(from, "unknown", readAnyBytes),
-  };
-};
-
 const readUndoneObject = (r: JsonReader, json: Json): v1.UndoneObject => {
   const from = r.fields(json);
 
-  r.only(from, "objectId", "back", "keptFields", "place", "point", "placeStays", "pointStays", "objectStays", "removed", "unknown");
+  r.only(from, "objectId", "back", "keptFields", "place", "placeStays", "placeWriter", "point", "pointStays", "pointWriter", "objectStays", "objectWriter", "removed", "unknown");
 
   return {
     objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
     back: r.inside(from, "back", (r, json) => r.list(json, 1014, readFieldBack)),
     keptFields: r.inside(from, "keptFields", (r, json) => r.list(json, 1014, readKept)),
-    place: r.maybe(from, "place", readPlaceBack),
-    point: r.maybe(from, "point", readPointBack),
-    placeStays: r.maybe(from, "placeStays", readStays),
-    pointStays: r.maybe(from, "pointStays", readStays),
-    objectStays: r.maybe(from, "objectStays", readStays),
+    place: r.maybe(from, "place", readPlace),
+    placeStays: r.inside(from, "placeStays", (r, json) => r.whole(json, 0, 2147483647)),
+    placeWriter: r.inside(from, "placeWriter", (r, json) => r.whole(json, 0, 4294967295)),
+    point: r.maybe(from, "point", readPoint),
+    pointStays: r.inside(from, "pointStays", (r, json) => r.whole(json, 0, 2147483647)),
+    pointWriter: r.inside(from, "pointWriter", (r, json) => r.whole(json, 0, 4294967295)),
+    objectStays: r.inside(from, "objectStays", (r, json) => r.whole(json, 0, 2147483647)),
+    objectWriter: r.inside(from, "objectWriter", (r, json) => r.whole(json, 0, 4294967295)),
     removed: r.inside(from, "removed", (r, json) => r.flag(json)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
@@ -2435,26 +2389,8 @@ const writeFieldBack = (value: v1.FieldBack): FieldBackJson => ({
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
-const writePlaceBack = (value: v1.PlaceBack): PlaceBackJson => ({
-  place: writePlace(value.place),
-  writer: value.writer,
-  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
-});
-
-const writePointBack = (value: v1.PointBack): PointBackJson => ({
-  point: writePoint(value.point),
-  writer: value.writer,
-  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
-});
-
 const writeKept = (value: v1.Kept): KeptJson => ({
   field: value.field,
-  reason: value.reason,
-  writer: value.writer,
-  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
-});
-
-const writeStays = (value: v1.Stays): StaysJson => ({
   reason: value.reason,
   writer: value.writer,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
@@ -2464,11 +2400,14 @@ const writeUndoneObject = (value: v1.UndoneObject): UndoneObjectJson => ({
   objectId: value.objectId,
   back: value.back.map(writeFieldBack),
   keptFields: value.keptFields.map(writeKept),
-  ...(value.place === undefined ? null : { place: writePlaceBack(value.place) }),
-  ...(value.point === undefined ? null : { point: writePointBack(value.point) }),
-  ...(value.placeStays === undefined ? null : { placeStays: writeStays(value.placeStays) }),
-  ...(value.pointStays === undefined ? null : { pointStays: writeStays(value.pointStays) }),
-  ...(value.objectStays === undefined ? null : { objectStays: writeStays(value.objectStays) }),
+  ...(value.place === undefined ? null : { place: writePlace(value.place) }),
+  placeStays: value.placeStays,
+  placeWriter: value.placeWriter,
+  ...(value.point === undefined ? null : { point: writePoint(value.point) }),
+  pointStays: value.pointStays,
+  pointWriter: value.pointWriter,
+  objectStays: value.objectStays,
+  objectWriter: value.objectWriter,
   removed: value.removed,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });

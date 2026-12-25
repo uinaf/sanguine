@@ -7,7 +7,6 @@ import {
   maxSize,
   type Place,
   type Returned,
-  type Stays,
   type StoredChange,
   type StoredField,
   type Undo,
@@ -76,10 +75,10 @@ const undoneSize = ({ objectId, back, keptFields, ...line }: UndoneObject): numb
     0,
   ) +
   keptFields.reduce((size, { field }) => size + 32 + length(field), 0) +
-  (line.place ? 48 + placeSize(line.place.place) : 0) +
+  (line.place ? 48 + placeSize(line.place) : 0) +
   (line.point ? 32 : 0) +
-  (line.placeStays ? 32 : 0) +
-  (line.pointStays ? 32 : 0);
+  (line.placeStays === 0 ? 0 : 32) +
+  (line.pointStays === 0 ? 0 : 32);
 
 const returnedSize = ({ object: { id, type, place, fields } }: Returned): number =>
   160 +
@@ -160,10 +159,14 @@ type Lines = Partial<Pick<Undo, "objects" | "returned">>;
 const longId = (at: number): string => at.toString(36).padStart(64, "o");
 
 const line = (objectId: string, rest: Partial<UndoneObject>): Lines => ({
-  objects: [{ objectId, back: [], keptFields: [], removed: false, ...rest }],
+  objects: [
+    {
+      ...{ objectId, back: [], keptFields: [], removed: false },
+      ...{ placeStays: 0, placeWriter: 0, pointStays: 0, pointWriter: 0 },
+      ...{ objectStays: 0, objectWriter: 0, ...rest },
+    },
+  ],
 });
-
-const stays = (writer: number): Stays => ({ reason: KeptReason.changed, writer });
 
 const longName = "x".repeat(64);
 
@@ -176,23 +179,25 @@ const undoLines = {
   ],
   "a field that is kept": [
     1,
-    (first, id) => line(id, { keptFields: [{ field: longName, ...stays(first) }] }),
+    (first, id) =>
+      line(id, { keptFields: [{ field: longName, reason: KeptReason.changed, writer: first }] }),
   ],
-  "a point that goes back": [
-    1,
-    (first, id) => line(id, { point: { point: longPoint, writer: first } }),
-  ],
+  "a point that goes back": [1, (first, id) => line(id, { point: longPoint, pointWriter: first })],
   "a move that goes back": [
     2,
     (first, id) =>
       line(id, {
-        place: { place: longPlace, writer: first },
-        point: { point: longPoint, writer: first + 1 },
+        ...{ place: longPlace, placeWriter: first },
+        ...{ point: longPoint, pointWriter: first + 1 },
       }),
   ],
   "a move that stays": [
     2,
-    (first, id) => line(id, { placeStays: stays(first), pointStays: stays(first + 1) }),
+    (first, id) =>
+      line(id, {
+        ...{ placeStays: KeptReason.changed, placeWriter: first },
+        ...{ pointStays: KeptReason.changed, pointWriter: first + 1 },
+      }),
   ],
   "an object that comes back": [
     3,
@@ -210,7 +215,10 @@ const undoLines = {
     }),
   ],
   "an object that goes": [0, (_, id) => line(id, { removed: true })],
-  "an object that stays": [1, (first, id) => line(id, { objectStays: stays(first) })],
+  "an object that stays": [
+    1,
+    (first, id) => line(id, { objectStays: KeptReason.inUse, objectWriter: first }),
+  ],
 } as const satisfies Record<string, MakeLine>;
 
 type UndoLine = keyof typeof undoLines;
