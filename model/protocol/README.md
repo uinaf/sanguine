@@ -75,6 +75,8 @@ A canvas may refuse to open in one case only: every usable snapshot was damaged 
 
 A **hold** counts while the owner counts it, while its grant is on its way to Ann, or while Ann's client relies on it. No agent and no undo may change the card then. A server that lost its claim can count a hold a little longer, because it adds the clock margin (H6). Nobody relies on that rest, so it does not count.
 
+When Ann lets the card go, her release ends the hold at once. Only a release of an earlier grab is ignored (H4).
+
 In two cases Ann does more ([#45](https://github.com/uinaf/sanguine/issues/45)):
 
 - **She sends an edit, and right after it her release.** The server counts the release only when it has decided the edit (H11). Otherwise an agent gets in between.
