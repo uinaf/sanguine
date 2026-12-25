@@ -7,7 +7,7 @@ Got: before the disk has it
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -252,6 +252,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -289,6 +289,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      const { expectedHead, entries } = output.value;
      const head = expectedHead + entries.length;
  
@@ -15,8 +15,8 @@ Got: before the disk has it
 +
      const outcome = await store(
        journal,
-       { ...owner, expectedHead, batchId: newId(), entries },
-@@ -271,9 +273,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       { ...owner, log: "", expectedHead, batchId: newId(), entries },
+@@ -308,9 +310,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      state = "serving";
  
      if (outcome.tag === "stored") {

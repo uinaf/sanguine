@@ -8,6 +8,7 @@ import {
   type Edit,
   type Entry,
   type StoredChange,
+  type Value,
 } from "@sanguine.build/proto/v1";
 import { chromium, type Page } from "playwright";
 import { object, parse, string } from "valibot";
@@ -20,9 +21,11 @@ const deadlineMs = 15_000;
 const unit = 64;
 export const evidence = join(import.meta.dirname, "../../.sanguine/evidence");
 
-const Sight = object({ card: string(), status: string(), question: string() });
+const Sight = object({ card: string(), text: string(), status: string(), question: string() });
 
-type Sight = { card: string; status: string; question: string };
+type Sight = { card: string; text: string; status: string; question: string };
+
+const withoutText = "Move me";
 
 type Claim = {
   edit: "in the file" | "not in the file" | "never sent";
@@ -46,6 +49,8 @@ export type Person = {
   /** Starts to drag and keeps the button down. */
   grabs: (right: number, down: number) => Promise<void>;
   drops: () => Promise<void>;
+  /** Puts this text in place of the one before. */
+  writes: (text: string) => Promise<void>;
   clicks: (button: string) => Promise<void>;
   /** Gives one answer to every question of the page, and says what the questions were. */
   answersAll: (button: string) => Promise<Array<string>>;
@@ -103,7 +108,7 @@ function watch(): void {
     }
 
     const place = card.hidden ? "nowhere" : card.style.translate.replaceAll("px", "");
-    const sight = JSON.stringify({ card: place, status, question });
+    const sight = JSON.stringify({ card: place, text: card.textContent, status, question });
 
     if (sight !== last) {
       last = sight;
@@ -278,6 +283,30 @@ const placed = ({ kind }: StoredChange): Array<[string, number]> => {
   );
 };
 
+const written = (fields: ReadonlyArray<{ name: string; value: Value }>): string | undefined =>
+  fields
+    .map(({ name, value }) =>
+      name === "text" && value.kind.case === "text" ? value.kind.value : undefined,
+    )
+    .findLast((text) => text !== undefined);
+
+/** Each text that the file has, in the order in which it was stored. */
+export const textsIn = (lab: Lab): Array<string> => textsOf(storedIn(lab));
+
+const textsOf = (entries: ReadonlyArray<Entry>): Array<string> =>
+  entries.flatMap(({ changes }) =>
+    changes.flatMap(({ kind }) => {
+      const text = kind.case === "fieldSet" ? written([kind.value.field]) : undefined;
+
+      return text === undefined ? [] : [text];
+    }),
+  );
+
+const sayText = (text: string): string => `the text "${text}"`;
+
+const sayCard = (place: string, text: string): string =>
+  text === withoutText ? place : `${place} with ${sayText(text)}`;
+
 function storedPlace(entries: ReadonlyArray<Entry>): string {
   const { x, y } = Object.fromEntries(entries.flatMap(({ changes }) => changes.flatMap(placed)));
 
@@ -297,7 +326,11 @@ const namesIn = (entries: ReadonlyArray<Entry>): ReadonlySet<string> =>
 const isIn = (names: ReadonlySet<string>, { sent }: Move): boolean =>
   sent !== undefined && names.has(sent.name);
 
-const placeOf = (changes: ReadonlyArray<Change>): string | undefined => {
+const targetOf = (changes: ReadonlyArray<Change>): string | undefined => {
+  const text = written(
+    changes.flatMap(({ kind }) => (kind.case === "setField" ? [kind.value.field] : [])),
+  );
+
   const { x, y } = Object.fromEntries(
     changes.flatMap(({ kind }) =>
       kind.case === "setField" && kind.value.field?.value.kind.case === "whole"
@@ -305,6 +338,10 @@ const placeOf = (changes: ReadonlyArray<Change>): string | undefined => {
         : [],
     ),
   );
+
+  if (text !== undefined) {
+    return sayText(text);
+  }
 
   return x === undefined || y === undefined ? undefined : `${x} ${y}`;
 };
@@ -397,7 +434,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   }
 
   function send(who: string, { clientId, number, digest, changes }: Edit): void {
-    const place = placeOf(changes);
+    const place = targetOf(changes);
     const sentName = nameOf(clientId, number, digest);
 
     lastSent.set(who, `${clientId}${number}`);
@@ -478,13 +515,14 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     }
 
     const entries = storedIn(lab);
-    const file = storedPlace(entries);
+    const file = sayCard(storedPlace(entries), textsOf(entries).at(-1) ?? withoutText);
+    const card = sayCard(sight.card, sight.text);
     const edit = findClaimed(who, entries);
 
-    if (file !== sight.card || edit !== "in the file") {
+    if (file !== card || edit !== "in the file") {
       lie ??= {
         who,
-        wanted: { edit: "in the file", file: sight.card, server: "said saved" },
+        wanted: { edit: "in the file", file: card, server: "said saved" },
         got: { edit, file, server: confirmed.has(who) ? "said saved" : "said nothing" },
       };
       note(
@@ -503,7 +541,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   function look(who: string, sight: Sight): void {
     sights.set(who, sight);
     statuses.set(who, [...(statuses.get(who) ?? []), sight.status]);
-    note(seen, `${who} sees the card at ${sight.card}, "${sight.status}"`);
+    note(seen, `${who} sees the card at ${sayCard(sight.card, sight.text)}, "${sight.status}"`);
 
     const asked = placeAsked(sight.question);
 
@@ -523,13 +561,14 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   }
 
   const seenBy = (who: string): Sight =>
-    sights.get(who) ?? { card: "nowhere", status: "nothing", question: "" };
+    sights.get(who) ?? { card: "nowhere", text: withoutText, status: "nothing", question: "" };
 
-  const isSeen = (who: string, { card, status, question }: Partial<Sight>): boolean => {
+  const isSeen = (who: string, { card, text, status, question }: Partial<Sight>): boolean => {
     const sight = seenBy(who);
 
     return (
       (card ?? sight.card) === sight.card &&
+      (text ?? sight.text) === sight.text &&
       (status ?? sight.status) === sight.status &&
       (question ?? sight.question) === sight.question
     );
@@ -651,6 +690,15 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     return {
       grabs,
       drops,
+      writes: async (text) => {
+        letGo(who, sayText(text));
+        await page
+          .getByRole("textbox", { name: "Text of the card" })
+          .click({ timeout: deadlineMs });
+        await page.keyboard.press("ControlOrMeta+A");
+        await page.keyboard.insertText(text);
+        await page.keyboard.press("Tab");
+      },
       clicks: async (button) => {
         answer(who, (await page.locator("#question-text").textContent()) ?? "", button);
         await page.getByRole("button", { name: button }).click({ timeout: deadlineMs });

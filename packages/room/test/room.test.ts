@@ -162,7 +162,9 @@ test("a lost answer is unknown: the same batch goes again and is saved once", as
   await until(ann.heard, "A1 saved");
   expect(here.batches).toHaveLength(2);
   expect(here.batches[1]).toEqual(here.batches[0]);
-  expect(await here.journal.read("canvas", "history", 0)).toMatchObject({ entries: { length: 1 } });
+  expect(
+    await here.journal.read({ canvas: "canvas", log: "", history: "history" }, 0),
+  ).toMatchObject({ entries: { length: 1 } });
 });
 
 test("an edit is never refused while the journal does not answer at all", async () => {
@@ -257,7 +259,7 @@ test("a room knows an entry that the old owner stored just before it lost its cl
 
   here.beforeClaim(async () => {
     await here.journal.commit({
-      ...{ canvas: "canvas", history: old.history, fence: old.fence },
+      ...{ canvas: "canvas", log: "", history: old.history, fence: old.fence },
       ...{ expectedHead: 0, batchId: "old" },
       entries: [bytesOf(entry("S1/s", "ann", [created("card", { x: 0 })]))],
     });

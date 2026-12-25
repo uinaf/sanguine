@@ -2,21 +2,31 @@ Break: A canvas that nobody claimed reads as an empty one
 Promise: bad-log-is-refused
 Rule: O1, J4
 Test: packages/journal/test/sqlite.test.ts > a canvas that nobody claimed does not read as empty
-Expected: assertion 1, no log
-Got: a log
+Expected: assertion 1, it reads "an error"
+Got: it reads ""
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -236,7 +236,11 @@
-     });
+@@ -279,8 +279,12 @@
+       ),
+     }));
  
-   function read(id: string, history: string, after: number): Reading {
--    const canvas = claimedCanvas(id);
-+    const canvas = canvasOf(id);
-+
-+    if (canvas === undefined) {
-+      return { tag: "entries", entries: [] };
+-  const read = (from: Place, after: number): Reading =>
+-    inPlace(from, (): Reading => {
++  const read = (from: Place, after: number): Reading => {
++    if (canvasOf(from.canvas) === undefined) {
++      return { tag: "entries", head: 0, entries: [] };
 +    }
++
++    return inPlace(from, (): Reading => {
+       const { canvas, log } = from;
+       const head = logOf(from)?.head ?? 0;
+       const { position: first } = parse(First, findFirst.get(canvas, log));
+@@ -317,6 +321,7 @@
  
-     if (canvas.history !== history) {
-       return { tag: "restored", history: canvas.history };
+       return { tag: "entries", head, entries };
+     });
++  };
+ 
+   return {
+     claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),

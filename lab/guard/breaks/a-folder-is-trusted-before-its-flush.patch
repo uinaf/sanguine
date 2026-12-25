@@ -1,0 +1,24 @@
+Break: A save trusts a folder while another save still flushes it
+Promise: saved-stays-saved
+Rule: #80
+Test: packages/artifacts/test/folder.test.ts > a save does not trust a folder that another save has not flushed yet
+Expected: assertion 2, []
+Got: [ "the name of the folder 1 above it", ]
+
+--- a/packages/artifacts/src/folder.ts
++++ b/packages/artifacts/src/folder.ts
+@@ -60,13 +60,12 @@ export async function openFolder(path: string, disk: Disk = node): Promise<Files
+       }
+     }
+ 
+-    await flush(dirname(folder));
+-
+     if (remembered.size >= limits.rememberedFolders) {
+       remembered.clear();
+     }
+ 
+     remembered.add(folder);
++    await flush(dirname(folder));
+   }
+ 
+   async function namesIn(folder: string, what: "files" | "folders"): Promise<Array<string>> {

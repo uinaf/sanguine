@@ -3,7 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import type { Answer, Batch, EditId, Journal, Known } from "@sanguine.build/journal";
+import type {
+  Answer,
+  Batch,
+  EditId,
+  Elsewhere,
+  Journal,
+  Known,
+  Place,
+} from "@sanguine.build/journal";
 import type { Clients } from "@sanguine.build/room";
 import { array, instance, object, parse } from "valibot";
 
@@ -67,6 +75,30 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
     return canvases.get(wanted);
   };
 
+  const onlyLog = ({ canvas: wanted, log }: Pick<Place, "canvas" | "log">): Canvas | undefined => {
+    if (log !== "") {
+      throw new Error(`the case has no log "${log}"`);
+    }
+
+    return only(wanted);
+  };
+
+  function inPlace<Done>(from: Place, work: (canvas: Canvas) => Done): Done | Elsewhere {
+    const known = onlyLog(from);
+
+    if (known === undefined) {
+      throw new Error(`nobody has claimed the canvas "${from.canvas}"`);
+    }
+
+    if (from.history !== history) {
+      return { tag: "restored", history };
+    }
+
+    return from.fence === undefined || from.fence === known.fence
+      ? work(known)
+      : { tag: "other_fence", fence: known.fence };
+  }
+
   const journal: Journal = {
     claim: async (wanted) => {
       const known = only(wanted);
@@ -83,41 +115,22 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
 
       return { history, fence: next.fence, head: next.log.length };
     },
-    commit: async (batch) => store(only(batch.canvas), batch),
-    read: async (wanted, asked, after) => {
-      const known = only(wanted);
-
-      if (known === undefined) {
-        throw new Error(`nobody has claimed the canvas "${wanted}"`);
-      }
-
-      return asked === history
-        ? {
-            tag: "entries",
-            entries: known.log
-              .slice(after)
-              .map((entry, index) => ({ position: after + index + 1, entry: entry.slice() })),
-          }
-        : { tag: "restored", history };
-    },
-    find: async (wanted, asked, ids) => {
-      const known = only(wanted);
-
-      if (known === undefined) {
-        throw new Error(`nobody has claimed the canvas "${wanted}"`);
-      }
-
-      return asked === history
-        ? {
-            tag: "found",
-            edits: ids.map((id) =>
-              known.edits.find(
-                (edit) => edit.madeAt === id.madeAt && Buffer.compare(edit.random, id.random) === 0,
-              ),
-            ),
-          }
-        : { tag: "restored", history };
-    },
+    commit: async (batch) => store(onlyLog(batch), batch),
+    read: async (from, after) =>
+      inPlace(from, ({ log }) => ({
+        tag: "entries",
+        head: log.length,
+        entries: log
+          .slice(after)
+          .map((entry, index) => ({ position: after + index + 1, entry: entry.slice() })),
+      })),
+    find: async (from, wanted) =>
+      inPlace(from, ({ edits }) => ({
+        tag: "found",
+        edits: wanted.map(({ madeAt, random }) =>
+          edits.find((edit) => edit.madeAt === madeAt && Buffer.compare(edit.random, random) === 0),
+        ),
+      })),
     renew: async (owner) =>
       owner.history === history && owner.fence === only(owner.canvas)?.fence ? "held" : "lost",
   };

@@ -1,0 +1,18 @@
+Break: A log that has only its last entry left is an error
+Promise: saved-stays-saved
+Rule: J4
+Test: packages/journal/test/sqlite.test.ts > a log is read on from any position, also when its beginning or its end is gone
+Expected: assertion 5, starts at 5 | 5: 5
+Got: an error | 5: 5
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -285,7 +285,7 @@
+       const head = logOf(from)?.head ?? 0;
+       const { position: first } = parse(First, findFirst.get(canvas, log));
+ 
+-      if (first !== null && first > after + 1 && first <= head) {
++      if (first !== null && first > after + 1 && first < head) {
+         return { tag: "starts_at", position: first };
+       }
+ 

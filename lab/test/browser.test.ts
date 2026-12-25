@@ -12,6 +12,7 @@ import {
   placesIn,
   saySavedAtDrop,
   stallStorage,
+  textsIn,
   withPeople,
 } from "./people.ts";
 
@@ -34,6 +35,38 @@ test("a move in one tab appears in the other", { timeout: limitMs }, ({ task }) 
     await bob.drags(-50, 30);
     await bob.sees({ card: "230 210", status: "Saved" });
     await ann.sees({ card: "230 210" });
+  }),
+);
+
+const cut = (text: string, length: number): string =>
+  text.repeat(Math.ceil(length / text.length)).slice(0, length);
+
+const texts = [
+  cut("Мы вместе рисуем на одной доске. ", 301),
+  cut("نحن نرسم معا على لوحة واحدة. ", 301),
+  cut("אנחנו מציירים יחד על לוח אחד. ", 301),
+  cut("我们在同一块画板上一起画画。", 700),
+  cut("Élan créé à l’été ", 400),
+  cut("🩸 👩‍🎨 ağ漢 ", 416),
+];
+
+test("everybody sees the letters of a long text", { timeout: limitMs }, ({ task }) =>
+  withPeople(task.name, async ({ lab, opensTab }) => {
+    const ann = await opensTab("ann");
+    const bob = await opensTab("bob");
+
+    await bob.sees({ card: "80 80", status: "Nothing to save" });
+
+    for (const text of texts) {
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await ann.writes(text);
+      await ann.sees({ text, status: "Saved" });
+      await bob.sees({ text, status: "Nothing to save" });
+      await ann.reloads();
+      await ann.sees({ text, status: "Nothing to save" });
+    }
+
+    expect(textsIn(lab), "the texts in the file").toEqual(texts);
   }),
 );
 

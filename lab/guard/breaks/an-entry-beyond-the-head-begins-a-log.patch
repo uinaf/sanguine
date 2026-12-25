@@ -1,0 +1,18 @@
+Break: An entry beyond the head counts as the beginning of a log
+Promise: saved-stays-saved
+Rule: J4
+Test: packages/journal/test/sqlite.test.ts > a log is read on from any position, also when its beginning or its end is gone
+Expected: assertion 6, an error
+Got: starts at 9
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -285,7 +285,7 @@
+       const head = logOf(from)?.head ?? 0;
+       const { position: first } = parse(First, findFirst.get(canvas, log));
+ 
+-      if (first !== null && first > after + 1 && first <= head) {
++      if (first !== null && first > after + 1) {
+         return { tag: "starts_at", position: first };
+       }
+ 
