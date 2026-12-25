@@ -81,6 +81,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no check",
     "the closed tab only opens more cores, and no promise is about that",
   ],
+  "an-answer-must-come-before-the-log": [
+    "not seen",
+    "no check",
+    "the page only connects again sooner, and no story has a log that takes 10 s to arrive",
+  ],
 
   ...all(
     ["an-own-saved-card-disappears"],
@@ -103,6 +108,10 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["a-move-is-kept-before-the-write-ends", "a-full-disk-is-not-noticed"],
     ["not seen", "no input", "the IndexedDB of a story never fails while a write ends"],
+  ),
+  ...all(
+    ["a-long-log-is-one-message"],
+    ["not seen", "no input", "no story has a log of more than 64 KiB"],
   ),
   ...all(
     ["a-silent-storage-is-waited-for"],
