@@ -21,6 +21,8 @@ import {
   mostWriters,
 } from "./entries.ts";
 import { below, pick, seeded, type Random } from "./random.ts";
+import { times } from "./shapes.ts";
+import { longPlace, longPoint } from "./tree.ts";
 
 const longest = (random: Random, limit: number): string =>
   "x".repeat(random() < 0.8 ? limit : 1 + below(random, limit));
@@ -43,6 +45,9 @@ const value = (random: Random): Value =>
 
 const change = (random: Random, writer: () => number): StoredChange => {
   const objectId = longest(random, 64);
+  const place = longPlace;
+  const point = longPoint;
+  const { order } = place;
 
   const fields = Array.from({ length: below(random, 4) }, () => ({
     name: longest(random, 64),
@@ -50,7 +55,12 @@ const change = (random: Random, writer: () => number): StoredChange => {
   }));
 
   return pick<() => StoredChange>(random, [
-    () => ({ kind: { case: "created", value: { objectId, type: longest(random, 64), fields } } }),
+    () => ({
+      kind: {
+        case: "created",
+        value: { objectId, type: longest(random, 64), fields, place, point },
+      },
+    }),
     () => ({
       kind: {
         case: "deleted",
@@ -59,7 +69,12 @@ const change = (random: Random, writer: () => number): StoredChange => {
             id: objectId,
             type: longest(random, 64),
             fields: fields.map((field) => ({ ...field, writer: writer() })),
+            place,
+            placeWriter: writer(),
+            point,
+            pointWriter: writer(),
           },
+          ancestors: times(below(random, 64), { id: "x".repeat(64), point }),
         },
       },
     }),
@@ -71,6 +86,27 @@ const change = (random: Random, writer: () => number): StoredChange => {
           field: { name: longest(random, 64), value: value(random) },
           replaced: value(random),
           replacedWriter: writer(),
+        },
+      },
+    }),
+    () => ({
+      kind: {
+        case: "pointSet",
+        value: { objectId, point, replaced: point, replacedWriter: writer() },
+      },
+    }),
+    () => ({
+      kind: {
+        case: "orderSet",
+        value: { objectId, order, replaced: order, replacedWriter: writer() },
+      },
+    }),
+    () => ({
+      kind: {
+        case: "moved",
+        value: {
+          ...{ objectId, place, point, replacedPlace: place, replacedPoint: point },
+          ...{ replacedPlaceWriter: writer(), replacedPointWriter: writer() },
         },
       },
     }),
@@ -91,7 +127,7 @@ test("an entry of the largest size can be encoded", () => {
 
 test("an entry with the most different writers can be saved", () => {
   const entry = mostWriters();
-  assert.ok(entrySize(entry) + 258 > maxSize.entry, "one more change would fit");
+  assert.ok(entrySize(entry) + 257 > maxSize.entry, "one more change would fit");
   assert.equal(itemsInEntry(entry), maxItems.entry);
 
   const written = encodeEntry(entry);

@@ -11,6 +11,7 @@ import { around, heldBy, knownBytes, nameOf, pathsFrom, type Step } from "./path
 import { rootOf } from "./roots.ts";
 import { messageOf } from "./values.ts";
 import { schema } from "./schema.ts";
+import { atTop } from "./tree.ts";
 
 const roots = [
   "Edit",
@@ -146,7 +147,11 @@ test("the paths reach every message, and every root and list of bytes is here", 
 
   assert.deepEqual(bytes, [
     "Value.data: not a message",
+    "Place.order: not a message",
+    "SetOrder.order: not a message",
     "Edit.digest: not a message",
+    "OrderSet.order: not a message",
+    "OrderSet.replaced: not a message",
     "SavedEdit.digest: not a message",
     "Entries.entries: Entry",
     "Compressed.deflate: ServerMessage",
@@ -167,7 +172,7 @@ const store = (bytes: Uint8Array): Uint8Array => {
 
 test("a field that a core adds to a new entry is seen, though decodeEntry drops it", () => {
   const entry = encodeEntry({
-    format: 2,
+    format: 3,
     writers: [{ id: "a" }],
     savedAt: 1,
     kind: {
@@ -176,7 +181,9 @@ test("a field that a core adds to a new entry is seen, though decodeEntry drops 
         clientId: "c",
         number: 1,
         digest: new Uint8Array(32),
-        changes: [{ kind: { case: "created", value: { objectId: "o", type: "t", fields: [] } } }],
+        changes: [
+          { kind: { case: "created", value: { objectId: "o", type: "t", fields: [], ...atTop } } },
+        ],
       },
     },
   });

@@ -140,6 +140,10 @@ export class Reader {
       return this.stop("number_too_large", start);
     }
 
+    if (size > max) {
+      return this.stop("out_of_range", start);
+    }
+
     return negative ? -size : size;
   }
 

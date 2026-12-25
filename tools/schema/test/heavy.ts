@@ -27,8 +27,8 @@ export const MEBIBYTE = 1_048_576;
 const EMPTY = 2 * MEBIBYTE;
 
 /** What the comments in the schema promise, in bytes for each item and in MiB for the whole. */
-export const PER_ITEM = { edit: 1024, coreInput: 1280, entry: 1536 };
-export const PEAK = { clientMessage: 8, coreInput: 221, entry: 32, load: 131 };
+export const PER_ITEM = { edit: 1408, coreInput: 1408, entry: 1536 };
+export const PEAK = { clientMessage: 8, coreInput: 233, entry: 32, load: 132 };
 
 const rule = (bytes: number, items: number, perItem: number): number => 3 * bytes + perItem * items;
 
@@ -131,7 +131,7 @@ const entryOf = (
   changes: ReadonlyArray<StoredChange>,
   writers: ReadonlyArray<Author> = [{ id: "a" }],
 ): Entry => ({
-  format: 2,
+  format: 3,
   writers,
   savedAt: 1,
   kind: { case: "edit", value: { clientId: "c", number: 1, digest: new Uint8Array(32), changes } },
@@ -153,17 +153,17 @@ export const heaviestEntry = entryOf(
 );
 
 const smallEntry = entryOf([replace("o", 1498)]);
-const emptyChanges = entryOf(times(4060, { kind: { case: "unknown" } }));
+const emptyChanges = entryOf(times(4076, { kind: { case: "unknown" } }));
 
 const entries: ReadonlyArray<readonly [string, Entry]> = [
   ["heaviest", heaviestEntry],
   ["32 changes with two long texts", entryOf(times(32, replace("o", 65_000)))],
   ["127 changes with two texts of 16,385 bytes", entryOf(times(127, replace("o", 16_385)))],
-  ["4,060 small changes", entryOf(times(4060, replace(LONG_ID, 25)))],
-  ["4,060 empty changes", emptyChanges],
+  ["4,076 small changes", entryOf(times(4076, replace(LONG_ID, 25)))],
+  ["4,076 empty changes", emptyChanges],
   [
-    "4,061 writers and 4,060 small changes",
-    entryOf(times(4060, replace("o", 1)), times(4061, agent)),
+    "4,077 writers and 4,076 small changes",
+    entryOf(times(4076, replace("o", 1)), times(4077, agent)),
   ],
   ["1,025 changes with newer fields everywhere", entryOf(times(1025, replace("o", 1, newer)))],
   ["2,049 changes with newer fields everywhere", entryOf(times(2049, replace("o", 25, newer)))],
@@ -175,7 +175,7 @@ const loads: ReadonlyArray<readonly [string, ReadonlyArray<Entry>]> = [
   ["8,175 small entries and the heaviest one", [...times(8175, smallEntry), heaviestEntry]],
   ["3 of the heaviest entry", times(3, heaviestEntry)],
   ["10,000 small entries", times(10_000, smallEntry)],
-  ["4,000 entries of 4,060 empty changes", times(4000, emptyChanges)],
+  ["4,000 entries of 4,076 empty changes", times(4000, emptyChanges)],
 ];
 
 const client = ([what, value]: readonly [string, Edit]): Heavy => ({

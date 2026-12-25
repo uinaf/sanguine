@@ -7,6 +7,7 @@ import {
   type StoredField,
   type Value,
 } from "../../../proto/gen/v1.ts";
+import { heldAtTop, longPlace, longPoint, zero } from "./tree.ts";
 
 const length = (text: string): number => new TextEncoder().encode(text).length;
 
@@ -25,15 +26,25 @@ export const objectSize = (
 ): number =>
   fields.reduce(
     (size, field) => size + 256 + length(field.name) + valueSize(field.value),
-    256 + length(id) + length(type),
+    512 + length(id) + length(type),
   );
 
 const changeSize = ({ kind }: StoredChange): number => {
   switch (kind.case) {
     case "created":
       return objectSize(kind.value.objectId, kind.value.type, kind.value.fields);
-    case "deleted":
-      return objectSize(kind.value.object.id, kind.value.object.type, kind.value.object.fields);
+    case "deleted": {
+      const { object, ancestors } = kind.value;
+
+      return objectSize(object.id, object.type, object.fields) + 256 * ancestors.length;
+    }
+
+    case "pointSet":
+      return 256 + length(kind.value.objectId);
+    case "orderSet":
+      return 512 + length(kind.value.objectId);
+    case "moved":
+      return 768 + length(kind.value.objectId);
     case "fieldSet": {
       const { objectId, field, replaced } = kind.value;
 
@@ -60,7 +71,7 @@ export const longAuthor = (number: number): Author => ({
 });
 
 const entryOf = (writers: number, changes: ReadonlyArray<StoredChange>): Entry => ({
-  format: 2,
+  format: 3,
   writers: Array.from({ length: writers }, (_, at) => longAuthor(at)),
   savedAt: Number.MAX_SAFE_INTEGER,
   kind: {
@@ -74,26 +85,24 @@ const entryOf = (writers: number, changes: ReadonlyArray<StoredChange>): Entry =
   },
 });
 
-/** Deletes an object of which somebody else wrote each field. */
+/** Deletes an object on the deepest level, of which somebody else wrote each property. */
 export const deletion = (all: ReadonlyArray<StoredField>): Entry => {
   const fields = all.map((field, at) => ({ ...field, writer: at + 2 }));
 
-  return entryOf(1 + all.length, [
-    { kind: { case: "deleted", value: { object: { id: "o", type: "t", fields } } } },
-  ]);
-};
+  const object: CanvasObject = {
+    ...{ id: "o", type: "t", fields, place: longPlace, point: longPoint },
+    ...{ placeWriter: all.length + 2, pointWriter: all.length + 3 },
+  };
 
-const nothing: Value = { kind: { case: "nothing", value: {} } };
+  const ancestors = Array.from({ length: 63 }, () => ({ id: "x".repeat(64), point: longPoint }));
+
+  return entryOf(3 + all.length, [{ kind: { case: "deleted", value: { object, ancestors } } }]);
+};
 
 const smallest = (at: number): StoredChange => ({
   kind: {
-    case: "fieldSet",
-    value: {
-      objectId: "o",
-      field: { name: "n", value: nothing },
-      replaced: nothing,
-      replacedWriter: at + 2,
-    },
+    case: "pointSet",
+    value: { objectId: "o", point: longPoint, replaced: zero, replacedWriter: at + 2 },
   },
 });
 
@@ -109,7 +118,7 @@ export const mostWriters = (): Entry => {
 
 export const fill = (value: Value): ReadonlyArray<StoredField> => {
   const fields: Array<StoredField> = [];
-  let size = 256 + 2;
+  let size = 512 + 2;
 
   for (;;) {
     const field = { name: fields.length.toString(36), value, writer: 1 };
@@ -126,7 +135,7 @@ export const fill = (value: Value): ReadonlyArray<StoredField> => {
 type FullObject = readonly [what: string, value: Value, count: number];
 
 export const fullObjects: readonly [FullObject, FullObject] = [
-  ["as many fields as fit", { kind: { case: "whole", value: Number.MIN_SAFE_INTEGER } }, 1015],
+  ["as many fields as fit", { kind: { case: "whole", value: Number.MIN_SAFE_INTEGER } }, 1014],
   ["the largest values", { kind: { case: "text", value: "x".repeat(65_000) } }, 4],
 ];
 
@@ -160,7 +169,7 @@ export const largestObject = (): CanvasObject => {
   const full = ["a", "b", "c"].map((name) => field(name, 65_536));
   const last = maxSize.canvasObject - objectSize("o", "t", full) - 257;
 
-  return { id: "o", type: "t", fields: [...full, field("d", last)] };
+  return { id: "o", type: "t", fields: [...full, field("d", last)], ...heldAtTop };
 };
 
 export const fullEntries: ReadonlyArray<readonly [string, Entry]> = [

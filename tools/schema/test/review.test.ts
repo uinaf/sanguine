@@ -23,6 +23,7 @@ import {
 import { instance, is, number, parse } from "valibot";
 import { fill, fullObjects, largestObject, objectSize } from "./entries.ts";
 import { refusalOf } from "./values.ts";
+import { atTop, heldAtTop } from "./tree.ts";
 
 const digest = new Uint8Array(32).fill(7);
 const longText = "x".repeat(65_536);
@@ -33,6 +34,7 @@ const create = (id: string): Change => ({
     value: {
       objectId: id,
       type: "card",
+      ...atTop,
       fields: [{ name: "body", value: { kind: { case: "text", value: longText } } }],
     },
   },
@@ -113,7 +115,7 @@ const [[, manyFields]] = fullObjects;
 
 for (const [what, object] of [
   ["bytes", largestObject()],
-  ["number of fields", { id: "o", type: "t", fields: fill(manyFields) }],
+  ["number of fields", { id: "o", type: "t", fields: fill(manyFields), ...heldAtTop }],
 ] as const) {
   test(`the largest object by ${what} fits in one page`, () => {
     const size = objectSize(object.id, object.type, object.fields);
@@ -214,7 +216,7 @@ const batch = (entries: () => ReadonlyArray<Uint8Array>): CoreOutput => ({
 
 test("a getter that encodes does not disturb the message around it", () => {
   const entry: Entry = {
-    format: 2,
+    format: 3,
     writers: [{ id: "ann" }],
     savedAt: 1,
     kind: { case: "edit", value: { clientId: "c1", number: 1, digest, changes: [] } },
