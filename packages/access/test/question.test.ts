@@ -29,7 +29,7 @@ async function serve(listener: RequestListener): Promise<string> {
   return `http://127.0.0.1:${parse(object({ port: number() }), server.address()).port}`;
 }
 
-test.each(["", "/", "/behind/a/path", "/behind/a/path/?a=1#b"])(
+test.each(["", "/", "/behind/a/path", "/behind/a/path?a=1#b"])(
   "a backend asks the server at %j and gets a pass",
   async (at) => {
     const heard: Array<string | undefined> = [];
