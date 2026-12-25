@@ -6,8 +6,8 @@ Test: lab/test/browser.test.ts > a drop that the device cannot keep goes back
 diff --git a/packages/client/src/browser/device.ts b/packages/client/src/browser/device.ts
 --- a/packages/client/src/browser/device.ts
 +++ b/packages/client/src/browser/device.ts
-@@ -118,16 +118,13 @@ const deviceOf = (store: IDBDatabase, name: string): Device => ({
-     return record && read(record);
+@@ -131,16 +131,13 @@
+     return record.output && read(record.output);
    },
    keep: (kept, closed) =>
 -    new Promise((resolve, reject) => {

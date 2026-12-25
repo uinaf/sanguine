@@ -8,6 +8,7 @@ import {
   encodeClientMessage,
   encodeEditContent,
   type Entries,
+  ReconnectReason,
   RefusalReason,
   type Welcome,
 } from "@sanguine.build/proto/v1";
@@ -110,6 +111,11 @@ export type Picture = {
   connection: "offline" | "hello" | "live";
   /** The core stopped, and a new one did not open several times. The objects can be old. */
   isStuck: boolean;
+  /**
+   * Who is too old for the other. An old page tries no more until it loads again, and only the device
+   * keeps its open edits until then. For an old server, the page goes on trying.
+   */
+  tooOld?: "page" | "server" | undefined;
   /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
   isPaused: boolean;
   /** Who this page is for the server. Nobody knows it before the first welcome. */
@@ -218,6 +224,7 @@ export async function openClient(
   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let connection: Connection | undefined;
   let pause: symbol | undefined;
+  let tooOld: Picture["tooOld"];
   let turns: Promise<void> = Promise.resolve();
 
   function inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -683,6 +690,7 @@ export async function openClient(
   async function obey(now: Connection, kind: OpenServerMessage["kind"]): Promise<void> {
     switch (kind.case) {
       case "welcome":
+        tooOld = undefined;
         await welcome(now, kind.value);
         break;
       case "entries":
@@ -705,9 +713,25 @@ export async function openClient(
     }
   }
 
+  function learnWhy(reason: ReconnectReason): void {
+    if (reason === ReconnectReason.pageTooOld) {
+      tooOld = "page";
+    } else if (reason === ReconnectReason.serverTooOld) {
+      tooOld = "server";
+    } else {
+      return;
+    }
+
+    announce();
+  }
+
   async function receive(now: Connection, bytes: Uint8Array): Promise<void> {
     try {
       const message = await openServerMessage(bytes);
+
+      if (message.ok && message.value.kind.case === "reconnect") {
+        learnWhy(message.value.kind.value.reason);
+      }
 
       if (connection !== now) {
         return;
@@ -776,6 +800,10 @@ export async function openClient(
   }
 
   async function dial(): Promise<void> {
+    if (tooOld === "page") {
+      return;
+    }
+
     try {
       if (next !== undefined && next.core === undefined) {
         next = { ...next, core: await openNextCore() };
@@ -915,6 +943,7 @@ export async function openClient(
     picture: () => ({
       connection: connectionState(),
       isStuck: failedCores >= patience.coreTries,
+      tooOld,
       isPaused: pause !== undefined,
       you,
       objects: objects.all,
