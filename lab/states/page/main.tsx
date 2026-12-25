@@ -8,7 +8,7 @@ import { TaskCard } from "../../../examples/main-demo/page/TaskCard.tsx";
 import { Unsaved } from "../../../examples/main-demo/page/Unsaved.tsx";
 import { Plan, Task } from "../../../examples/main-demo/plan.ts";
 import "../../../examples/main-demo/page/style.css";
-import { List, listPath, type Setup, wirePath } from "../src/shape.ts";
+import { List, listPath, type Setup, shownPath, wirePath } from "../src/shape.ts";
 import { fillDevice, forgetVisits, leaveBehind, refuseDevice } from "./device.ts";
 
 const views = { task: TaskCard };
@@ -62,6 +62,14 @@ function Change({ change, changesOnce, device }: Setup) {
   return null;
 }
 
+function Tell({ visit }: { visit: string }) {
+  useEffect(() => {
+    fetch(`${shownPath}${encodeURIComponent(visit)}`, { method: "POST" }).catch(reportError);
+  }, [visit]);
+
+  return null;
+}
+
 type One = List[number];
 
 const One = ({ name, setup, visit }: One & { visit: string }) => (
@@ -74,6 +82,7 @@ const One = ({ name, setup, visit }: One & { visit: string }) => (
   >
     <Unsaved />
     <Bar />
+    <Tell visit={visit} />
     <Change {...setup} />
   </LiveCanvas>
 );

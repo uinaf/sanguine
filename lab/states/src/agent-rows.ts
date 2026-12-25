@@ -1,6 +1,19 @@
 import type { AgentRun } from "@sanguine.build/react";
 
-import { agents, demo, isOpen, line, noWayBack, room, type Row, stop, task, undo } from "./row.ts";
+import {
+  agents,
+  demo,
+  isOlder,
+  isOpen,
+  line,
+  noWayBack,
+  olderButtons,
+  room,
+  type Row,
+  stop,
+  task,
+  undo,
+} from "./row.ts";
 import {
   bensRemoval,
   bensWeek,
@@ -150,8 +163,8 @@ export const runStates: Record<RunState, Row> = {
   }),
   /** Nobody knows if its agent still lives, so a person can end it. A click after the restore counts. */
   from_before_a_restore: {
-    ...{ server: servers.restored, says: ["Saved", isOpen, noWayBack], hears: ["No connection"] },
-    buttons: [stop, undo],
+    ...{ server: servers.restored, says: ["Saved", isOlder, noWayBack], hears: ["No connection"] },
+    buttons: olderButtons,
     proof: room("restored.test.ts", "after a restore no older run goes on"),
   },
 };

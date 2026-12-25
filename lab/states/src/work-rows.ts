@@ -4,9 +4,11 @@ import { RefusalReason } from "@sanguine.build/proto/v1";
 import {
   type Button,
   demo,
+  isOlder,
   isOpen,
   lab,
   noWayBack,
+  olderButtons,
   type Proof,
   room,
   type Row,
@@ -35,6 +37,8 @@ type Refused = {
 };
 
 const withRun = { rest: ["Saved", isOpen, noWayBack], others: [stop, undo] };
+
+const withOlderRun = { rest: ["Saved", isOlder, noWayBack], others: olderButtons };
 
 function refused({ server, words, proof, ...more }: Refused): Row {
   const { what = "week 20", setup = onceLive("move"), rest = ["Saved"], others = [] } = more;
@@ -179,14 +183,14 @@ export const unsaved: Record<Code | Others, Row> = {
   }),
   restored: again(
     refused({
-      ...withRun,
+      ...withOlderRun,
       ...{ server: servers.restored, setup: { change: "move", changesOnce: "offline" } },
       words:
         "This was never sent, because the canvas was restored from an older copy. Send it now, or drop it. It can undo newer work.",
       proof: onlyClient,
     }),
     "Saving",
-    isOpen,
+    isOlder,
     noWayBack,
   ),
   restored_stop: refused({
@@ -195,7 +199,7 @@ export const unsaved: Record<Code | Others, Row> = {
       what: "the stop of an agent",
       words:
         "This was never sent, because the canvas was restored from an older copy. The canvas was restored since then. Look at the runs that it has now.",
-      ...withRun,
+      ...withOlderRun,
     },
     proof: onlyClient,
   }),

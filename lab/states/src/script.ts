@@ -28,6 +28,8 @@ export type Line = {
   /** Says it now, and again until the connection ends. */
   readonly repeat: (kind: ServerMessageKind) => void;
   readonly close: () => void;
+  /** Does it once the page shows the canvas. */
+  readonly whenShown: (act: () => void) => void;
 };
 
 /** What the server does with one message, on the connection with this number. The first is 1. */
@@ -81,6 +83,11 @@ export const openRun = [
       fieldSet("card-2", "week", 11, 10, "you"),
     ]),
   ),
+];
+
+const olderRun = [
+  ...openRun.slice(0, run),
+  bytesOf(entry("P2/p", planner, [fieldSet("card-1", "week", 11, 10, "you")])),
 ];
 
 const stranger = bytesOf(entry("S4/s", "you", [created("stranger", { title: "No week" }, "task")]));
@@ -137,7 +144,7 @@ const thenLoses = (next: Script, log: ReadonlyArray<Uint8Array> = cards): Script
     first(message, line, connection);
 
     if (message.case === "hello") {
-      setTimeout(line.close, 300);
+      line.whenShown(line.close);
     }
   };
 };
@@ -181,8 +188,8 @@ export const servers = {
     door: (connection) => connection !== 2,
     script: thenLoses((message, line) => {
       if (message.case === "hello") {
-        line.tell(welcome(openRun.length, "new", "restored"));
-        line.tell({ case: "entries", value: { after: 0, entries: [...openRun] } });
+        line.tell(welcome(olderRun.length, "new", "restored"));
+        line.tell({ case: "entries", value: { after: 0, entries: [...olderRun] } });
       }
     }, openRun),
   },
@@ -222,12 +229,12 @@ export const thenHears = (...news: ReadonlyArray<Entry>): Server => {
       first(message, line, connection);
 
       if (message.case === "hello" && message.value.position === 0) {
-        setTimeout(() => {
+        line.whenShown(() => {
           line.tell({
             case: "entries",
             value: { after: openRun.length, entries: news.map(bytesOf) },
           });
-        }, 300);
+        });
       }
     },
   };
