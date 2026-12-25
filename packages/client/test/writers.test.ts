@@ -125,9 +125,9 @@ test("an agent acts in the run that it started, and ends it", async () => {
 
   const ending = { kind: "end", target: 2, reason: "finished", run: 2 } as const;
 
-  await tab.client.add(ending);
+  await tab.client.add(ending, undefined, "history");
   expect(sentIn(server, 3)).toMatchObject({
-    run: 2,
+    ...{ run: 2, seenIn: "history" },
     request: { kind: { case: "endRun", value: { run: 2, reason: RunEnd.finished } } },
   });
   expect(tab.client.picture().list.map((item) => item.work)).toEqual([start, moved, ending]);
@@ -202,6 +202,37 @@ test.each([
     ]);
   },
 );
+
+async function liveFor(you: Sender) {
+  const tab = await newTab();
+  const server = await tab.line(0);
+
+  greets(server, you, "A");
+  server.tell(entries(0, card, bytesOf(entryOf("Z1/x", "bot 2/ann", () => runOfAnn))));
+  await sees(() => tab.client.picture().connection, "live");
+
+  return {
+    tab,
+    named: () =>
+      server.said.flatMap(({ kind }) => (kind.case === "edit" ? [kind.value.seenIn] : [])),
+  };
+}
+
+test("work about a run names the history of its number, and an agent has to say it", async () => {
+  const person = await liveFor({ id: "ann" });
+
+  await person.tab.client.add(work([set("card", "y", 1)]));
+  await person.tab.client.add(stop);
+  await person.tab.client.add(undo);
+  expect(person.named()).toEqual(["", "history", "history"]);
+
+  const agent = await liveFor(bot("ann"));
+
+  await agent.tab.client.add(inRun, undefined, "history");
+  await agent.tab.client.add(inRun);
+  await agent.tab.client.add(finish);
+  expect(agent.named()).toEqual(["history", "", ""]);
+});
 
 test("what is clicked while the next person signs in is nobody's work", async () => {
   const store: Store = { records: new Map(), locks: new Set() };

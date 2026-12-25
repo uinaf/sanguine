@@ -730,7 +730,7 @@
         "seenIn": {
           "type": "string",
           "maxLength": 64,
-          "description": "The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with changes always names it. The server takes an empty one for an unknown history. At most 64 bytes in UTF-8."
+          "description": "The history of every position in the edit: each seen_up_to, the run in which it acts, and the run that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one for an unknown history. At most 64 bytes in UTF-8."
         },
         "unknown": {
           "type": "string",

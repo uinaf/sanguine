@@ -187,7 +187,8 @@ export interface Client {
    * `isFromBefore`: after a restore, the number can mean another run.
    *
    * `runOf` is the history in which the run of this work began. After a restore, another run can have
-   * its number. So `add` then throws `RunIsOver`, and nothing is sent (E11).
+   * its number. So `add` then throws `RunIsOver`, and nothing is sent (E11). The server takes no work
+   * in a run without it.
    */
   readonly add: (work: Work, replaces?: string, runOf?: string) => Promise<string>;
   /** The history of the canvas, in which new work goes out. Empty before the first welcome. */
@@ -246,10 +247,10 @@ const isNot =
 
 type Content = Pick<Edit, "changes" | "run" | "request" | "seenIn">;
 
-function contentOf(work: Work): Content {
+function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
   switch (work.kind) {
     case "changes":
-      return { changes: work.changes, run: work.run ?? 0, seenIn: work.seenIn ?? "" };
+      return { changes: work.changes, run: work.run ?? 0, seenIn: work.seenIn ?? runOf };
     case "start": {
       const { name, plannedObjects } = work;
 
@@ -263,14 +264,15 @@ function contentOf(work: Work): Content {
       const { target, reason, run = 0 } = work;
 
       return {
-        ...{ changes: [], run, seenIn: "" },
+        ...{ changes: [], run, seenIn: run === 0 ? clickedIn : runOf },
         request: { kind: { case: "endRun", value: { run: target, reason: RunEnd[reason] } } },
       };
     }
 
     case "undo":
       return {
-        ...{ changes: [], run: work.run ?? 0, seenIn: "" },
+        ...{ changes: [], run: work.run ?? 0 },
+        seenIn: work.run === undefined ? clickedIn : runOf,
         request: { kind: { case: "undoRun", value: { run: work.target } } },
       };
   }
@@ -1236,6 +1238,7 @@ export async function openClient(
     item: Item,
     replaces: string | undefined,
     clickedIn: string,
+    runOf: string | undefined,
   ): Promise<string> {
     const { key, work } = item;
     const by = sender;
@@ -1260,7 +1263,7 @@ export async function openClient(
       }
     }
 
-    const asked = contentOf(work);
+    const asked = contentOf(work, clickedIn, runOf);
     const content = encodeEditContent(asked);
 
     if (!content.ok) {
@@ -1345,7 +1348,7 @@ export async function openClient(
 
           requireHistory();
 
-          return take(item, replaces, clickedIn);
+          return take(item, replaces, clickedIn, runOf);
         });
       } catch (error) {
         if (clickedAfter !== peopleBefore) {

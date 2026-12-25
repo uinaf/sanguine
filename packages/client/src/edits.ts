@@ -421,7 +421,12 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         return answer(id, refusal);
       }
 
-      const { key, item: settled } = await settle(work, { replaces: id });
+      const { key, item: settled } = await settle(
+        work,
+        work.kind === "start" || work.run === undefined
+          ? { replaces: id }
+          : { replaces: id, runOf: client.history() },
+      );
 
       return readFailure(key, settled) ?? { status: "saved", nodes: [] };
     }
