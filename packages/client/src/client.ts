@@ -123,6 +123,8 @@ export type Item = { key: string; work: Work } & (
 export type Picture = {
   /** `live` once the picture has every entry that the server had when it said welcome. */
   connection: "offline" | "hello" | "live";
+  /** The server has said welcome on this connection. Entries can still be missing. */
+  isWelcome: boolean;
   /** The core stopped, and a new one did not open several times. The objects can be old. */
   isStuck: boolean;
   /**
@@ -1079,6 +1081,7 @@ export async function openClient(
     announce,
     picture: () => ({
       connection: connectionState(),
+      isWelcome: connection?.state === "live",
       isStuck: failedCores >= patience.coreTries,
       tooOld,
       isPaused: pause !== undefined,
