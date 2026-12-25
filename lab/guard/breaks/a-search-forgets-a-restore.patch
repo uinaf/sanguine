@@ -1,0 +1,22 @@
+Break: A question from before a restore is answered from the present history
+Promise: every-edit-ends
+Rule: E11, #36
+Test: packages/journal/test/sqlite.test.ts > a question with another history finds nothing, and names the present one
+Expected: assertion 1, restored to history
+Got: 1
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -221,11 +221,7 @@
+ 
+   const findEdits = (id: string, history: string, ids: ReadonlyArray<EditId>): Finding =>
+     inOneSnapshot(() => {
+-      const canvas = claimedCanvas(id);
+-
+-      if (canvas.history !== history) {
+-        return { tag: "restored", history: canvas.history };
+-      }
++      claimedCanvas(id);
+ 
+       return {
+         tag: "found",
