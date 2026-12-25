@@ -303,6 +303,7 @@ test("agents that a page could not tell apart, or that have no canvas, are refus
     [".", "no page could ask for it"],
     ["..", "no page could ask for it"],
     ["\ud800", "surrogate pair"],
+    ["a\0b", "U+0000"],
   ] as const) {
     const agents = [{ ...maker, name }];
 

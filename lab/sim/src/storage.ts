@@ -12,6 +12,7 @@ import type {
   Known,
   Place,
 } from "@sanguine.build/journal";
+import type { Sender } from "@sanguine.build/proto/v1";
 import type { Clients } from "@sanguine.build/room";
 import { array, instance, object, parse } from "valibot";
 
@@ -33,6 +34,8 @@ type Canvas = {
   log: Array<Uint8Array>;
   edits: Array<EditId & Known>;
 };
+
+const ownerIn = ({ id, agent }: Sender): string => JSON.stringify([id, agent?.personId]);
 
 const isSame = (one: EditId, other: EditId): boolean =>
   one.madeAt === other.madeAt && Buffer.compare(one.random, other.random) === 0;
@@ -73,10 +76,10 @@ function store(canvas: Canvas | undefined, batch: Batch): Answer {
 
 /** Follows section 1 of `docs/rules.md` step by step. */
 export function openMemory(names: ReadonlyArray<string>): Disk {
-  const ids = new Map(names.map((name) => [name, new Set<string>()]));
+  const ids = new Map(names.map((name) => [name, new Map<string, string>()]));
   const canvases = new Map<string, Canvas>();
 
-  const idsOf = (wanted: string): Set<string> => {
+  const idsOf = (wanted: string): Map<string, string> => {
     const known = ids.get(wanted);
 
     if (known === undefined) {
@@ -154,9 +157,9 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
     open: () => ({
       journal,
       clients: {
-        knows: async (wanted, client) => idsOf(wanted).has(client),
-        remember: async (wanted, client) => {
-          idsOf(wanted).add(client);
+        knows: async (wanted, client, sender) => idsOf(wanted).get(client) === ownerIn(sender),
+        remember: async (wanted, client, sender) => {
+          idsOf(wanted).set(client, ownerIn(sender));
         },
       },
     }),
