@@ -23,12 +23,15 @@ import type { ClosedTabs } from "../page.ts";
 import { answerMs, reloadMs } from "./budget.ts";
 import { type Leave, newDoor } from "./door.ts";
 
+const State = picklist(["open", "sent", "saved"]);
+
 const Stored = object({
+  id: optional(string(), ""),
   person: optional(string(), ""),
   clientId: string(),
   historyId: string(),
   nextNumber: number(),
-  edits: array(object({ edit: instance(Uint8Array), state: picklist(["open", "sent", "saved"]) })),
+  edits: array(object({ edit: instance(Uint8Array), state: State })),
   unseen: array(
     object({
       edit: instance(Uint8Array),
@@ -43,6 +46,14 @@ const Stored = object({
 });
 
 type Stored = InferOutput<typeof Stored>;
+
+const Steps = object({ of: string(), states: array(State) });
+
+type Steps = InferOutput<typeof Steps>;
+
+const Both = object({ stored: optional(Stored), steps: optional(Steps) });
+
+const stepsOf = (name: string): string => `steps of ${name}`;
 
 function toBytes(edit: Edit): Uint8Array<ArrayBuffer> {
   const encoded = encodeEdit(edit);
@@ -68,17 +79,50 @@ function toEdit(bytes: Uint8Array): Edit {
   return decoded.value;
 }
 
-const write = ({ edits, unseen, ...rest }: Kept): Stored => ({
-  ...rest,
+const write = ({ edits, unseen, ...rest }: Kept, id: string): Stored => ({
+  ...{ ...rest, id },
   edits: edits.map(({ edit, state }) => ({ edit: toBytes(edit), state })),
   unseen: unseen.map(({ edit, ...end }) => ({ edit: toBytes(edit), ...end })),
 });
 
-const read = ({ edits, unseen, ...rest }: Stored): Kept => ({
+const read = ({ id: _, edits, unseen, ...rest }: Stored): Kept => ({
   ...rest,
   edits: edits.map(({ edit, state }) => ({ edit: toEdit(edit), state })),
   unseen: unseen.map(({ edit, ...end }) => ({ edit: toEdit(edit), ...end })),
 });
+
+function withSteps(stored: Stored, steps: Steps | undefined): Stored {
+  if (steps === undefined || steps.of !== stored.id) {
+    return stored;
+  }
+
+  if (steps.states.length !== stored.edits.length) {
+    throw new KeptUnreadable("the steps of a kept record are those of another one");
+  }
+
+  return {
+    ...stored,
+    edits: stored.edits.map(({ edit, state }, index) => ({
+      edit,
+      state: steps.states[index] ?? state,
+    })),
+  };
+}
+
+const areSame = (some: ReadonlyArray<unknown>, others: ReadonlyArray<unknown>): boolean =>
+  some.length === others.length && some.every((each, index) => each === others[index]);
+
+const differOnlyInSteps = (one: Kept, other: Kept): boolean =>
+  one.edits.length > 0 &&
+  one.person === other.person &&
+  one.clientId === other.clientId &&
+  one.historyId === other.historyId &&
+  one.nextNumber === other.nextNumber &&
+  areSame(one.unseen, other.unseen) &&
+  areSame(
+    one.edits.map(({ edit }) => edit),
+    other.edits.map(({ edit }) => edit),
+  );
 
 const lockOf = (name: string): string => `sanguine tab ${name}`;
 
@@ -135,12 +179,25 @@ async function hold(name: string, how: LockOptions): Promise<Free | undefined> {
 
 const Owner = fallback(object({ person: string() }), { person: "" });
 
-type Left = { readonly kept: Kept | undefined; readonly person: string; readonly problem?: Error };
+type Left = {
+  readonly id?: string;
+  readonly kept: Kept | undefined;
+  readonly person: string;
+  readonly problem?: Error;
+};
 
 async function readLeft(store: IDBDatabase, name: string): Promise<Left> {
-  const stored: unknown = await answerOf(reading(store).get(name));
+  const tabs = reading(store);
+
+  const asked: [Promise<unknown>, Promise<unknown>] = [
+    answerOf(tabs.get(name)),
+    answerOf(tabs.get(stepsOf(name))),
+  ];
+
+  const [stored, noted] = await Promise.all(asked);
+
   const { person } = parse(Owner, stored);
-  const record = safeParse(optional(Stored), stored);
+  const record = safeParse(Both, { stored, steps: noted });
 
   if (!record.success) {
     const cause = new ValiError(record.issues);
@@ -152,7 +209,11 @@ async function readLeft(store: IDBDatabase, name: string): Promise<Left> {
   }
 
   try {
-    return { kept: record.output && read(record.output), person };
+    return {
+      ...(record.output.stored && { id: record.output.stored.id }),
+      kept: record.output.stored && read(withSteps(record.output.stored, record.output.steps)),
+      person,
+    };
   } catch (error) {
     if (!Error.isError(error)) {
       throw error;
@@ -162,12 +223,18 @@ async function readLeft(store: IDBDatabase, name: string): Promise<Left> {
   }
 }
 
-const deviceOf = (store: IDBDatabase, name: string): Device => ({
+type Written = { id: string; kept?: Kept };
+
+const deviceOf = (store: IDBDatabase, name: string, written: Map<string, Written>): Device => ({
   load: async () => {
-    const { kept, problem } = await readLeft(store, name);
+    const { id = "", kept, problem } = await readLeft(store, name);
 
     if (problem !== undefined) {
       throw problem;
+    }
+
+    if (kept !== undefined) {
+      written.set(name, { id, kept });
     }
 
     return kept;
@@ -176,17 +243,38 @@ const deviceOf = (store: IDBDatabase, name: string): Device => ({
     new Promise((resolve, reject) => {
       const writing = store.transaction("tabs", "readwrite", { durability: "strict" });
       const tabs = writing.objectStore("tabs");
+      const { id = "", kept: last } = written.get(name) ?? {};
+      const areSteps = id !== "" && last !== undefined && differOnlyInSteps(last, kept);
+      const mine: Written = { id: areSteps ? id : crypto.randomUUID() };
+
+      written.set(name, mine);
 
       writing.addEventListener("complete", () => {
+        mine.kept = kept;
         resolve();
       });
       writing.addEventListener("abort", () => {
+        if (last !== undefined) {
+          Object.assign(mine, { id, kept: last });
+        }
+
         reject(new Error("the device did not keep the record", { cause: writing.error }));
       });
-      tabs.put(write(kept), name);
+
+      if (areSteps) {
+        tabs.put({ of: id, states: kept.edits.map(({ state }) => state) }, stepsOf(name));
+      } else {
+        tabs.put(write(kept, mine.id), name);
+        tabs.delete(stepsOf(name));
+      }
+
+      if (closed !== undefined) {
+        written.delete(closed.name);
+        tabs.delete(stepsOf(closed.name));
+      }
 
       if (closed?.kept !== undefined) {
-        tabs.put(write(closed.kept), closed.name);
+        tabs.put(write(closed.kept, crypto.randomUUID()), closed.name);
       } else if (closed !== undefined) {
         tabs.delete(closed.name);
       }
@@ -194,7 +282,9 @@ const deviceOf = (store: IDBDatabase, name: string): Device => ({
 });
 
 const namesIn = async (store: IDBDatabase): Promise<Array<string>> =>
-  parse(array(string()), await answerOf(reading(store).getAllKeys()));
+  parse(array(string()), await answerOf(reading(store).getAllKeys())).filter(
+    (key) => !key.startsWith(stepsOf("")),
+  );
 
 type Own = { readonly name: string; readonly free: Free };
 
@@ -260,6 +350,7 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
     let isOver = false;
     const held = [own.free];
     const writes = new Set<Promise<void>>();
+    const written = new Map<string, Written>();
     const withoutPerson = new Set<string>();
     let unreadableOf: ReadonlySet<string> = new Set();
 
@@ -314,8 +405,8 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
     return {
       device: {
         ...guarded({
-          load: () => deviceOf(store, own.name).load(),
-          keep: (...record) => deviceOf(store, own.name).keep(...record),
+          load: () => deviceOf(store, own.name, written).load(),
+          keep: (...record) => deviceOf(store, own.name, written).keep(...record),
         }),
         startAnew,
       },
@@ -356,6 +447,8 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
               continue;
             }
 
+            written.delete(name);
+
             const { kept } = await readLeft(store, name).catch(async (error: unknown) => {
               await free();
               throw error;
@@ -366,7 +459,7 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
             } else {
               held.push(free);
 
-              return { name, device: guarded(deviceOf(store, name)), free };
+              return { name, device: guarded(deviceOf(store, name, written)), free };
             }
           }
 

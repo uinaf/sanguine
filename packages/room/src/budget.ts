@@ -20,6 +20,15 @@ export const loadedCoreBytes = 16 * 1024 * 1024;
 /** More than the core gets with each edit: the longest name of an author and what is around it. */
 export const proposalBytes = 256;
 
+/**
+ * The number of an edit is less than this above the oldest open one of its client. The core keeps the
+ * answer to each saved edit from there on, so this is also how many answers one client can make it
+ * keep. Our page has at most about 1,000 open changes, after it took over the work of a closed tab.
+ * Its starts, ends and undos of runs have no limit. A client that goes further loses its connection,
+ * and gets further each time, as fast as `rate` lets its author save.
+ */
+export const openNumbers = 2000;
+
 /** How long the room answers no new edit of a client whose edit stopped a core (R3). */
 export const blockedMs = 60_000;
 
@@ -135,8 +144,17 @@ export const leastWindowBytes = markEach.bytes + roundBytes + leastMessageBytes;
 /** A page that sends no mark back for this long is gone. The client waits as long for a message. */
 export const silenceMs = 10_000;
 
+/**
+ * What a page may send while its room still opens. It is one message, its hello, and that has less than
+ * 200 bytes. The rest is for the fields of a newer page.
+ */
+export const helloBytes = 1024;
+
 /** How many edits of one connection the room decides before their answers are confirmed. */
 export const openEdits = 64;
+
+/** As many more for a Stop, as the page has for it. So it never waits for a confirmation (W4). */
+export const stopPlaces = 4;
 
 /** As many more may wait for their welcome. */
 export const maxConnections = 512;

@@ -69,6 +69,11 @@ type Helper = { closed: ClosedTab; client: Client; isEnding: boolean };
 const isWaiting = (item: Item): boolean =>
   item.state === "waiting" || (item.state === "saved" && item.position === undefined);
 
+const isSavedAs =
+  (key: string) =>
+  (item: Item): boolean =>
+    item.key === key && item.state === "saved";
+
 const itemOfHelper = (item: Item): Item =>
   item.state === "saved"
     ? item
@@ -121,6 +126,7 @@ export async function openPage(
   let peopleBefore = 0;
   let helpers: ReadonlyArray<Helper> = [];
   let saved: ReadonlyArray<Item> = [];
+  const settled = new Set<string>();
   let hasMore = false;
   let looked: { readonly person: string | undefined } | undefined;
   let isTooLarge = false;
@@ -137,6 +143,7 @@ export async function openPage(
     ending = Promise.allSettled([ending, ...closing]).then(() => {});
     [helpers, saved, hasMore, isTooLarge, isUnreadable] = [[], [], false, false, false];
     looked = undefined;
+    settled.clear();
     done = [...done, ...untouched];
     untouched = [];
   }
@@ -156,7 +163,7 @@ export async function openPage(
       ...saved,
       ...helpers
         .flatMap(({ client }) => client.picture().list.map(itemOfHelper))
-        .filter(({ key }) => !known.has(key)),
+        .filter(({ key }) => !known.has(key) && !settled.has(key)),
     ];
   }
 
@@ -176,7 +183,10 @@ export async function openPage(
       const { unseen } = (await closed.device.load()) ?? kept;
 
       await own.adopt(unseen, { name: closed.name, kept: undefined }, kept.person);
-      saved = [...saved, ...client.picture().list.filter(({ state }) => state === "saved")];
+      saved = [
+        ...saved,
+        ...client.picture().list.filter(({ key, state }) => state === "saved" && !settled.has(key)),
+      ];
       helpers = helpers.filter((other) => other !== helper);
       own.announce();
       await closed.free();
@@ -419,6 +429,11 @@ export async function openPage(
     },
     history: own.history,
     seen: async (key) => {
+      if (helpers.some(({ client }) => client.picture().list.some(isSavedAs(key)))) {
+        settled.add(key);
+        own.announce();
+      }
+
       if (saved.some((item) => item.key === key)) {
         saved = saved.filter((item) => item.key !== key);
         own.announce();
