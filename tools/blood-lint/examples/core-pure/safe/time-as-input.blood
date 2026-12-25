@@ -1,3 +1,0 @@
-namespace example
-
-fn expired(now: u64, end: u64) -> bool { now >= end }
