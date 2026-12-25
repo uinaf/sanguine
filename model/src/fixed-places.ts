@@ -346,7 +346,7 @@ const lateRun: ReadonlyArray<Op> = (() => {
     ask,
     { ...ask, after: "zero" },
     reloaded,
-    ...each(endOf(bot(257), 257), undo(ben, 257)),
+    ...each(edit(bot(257), put("o", "x")), endOf(bot(257), 257), undo(ben, 257)),
     decide([second]),
     reloaded,
     decide([second]),
@@ -355,9 +355,11 @@ const lateRun: ReadonlyArray<Op> = (() => {
 })();
 
 const farNumber: ReadonlyArray<Op> = (() => {
-  const { end: endOf } = new Story("A", 2 ** 32 + 300);
+  const { request, undo } = new Story("A", 2 ** 32 + 300);
+  const digest = Uint8Array.from({ length: 32 }, (_, at) => at + 1);
+  const ended = request(ann, { case: "endRun", value: { run: 1, reason: 1 } }, { digest });
 
-  return [...runsOf(bot(1)), ...each(endOf(ann, 1)), reloaded];
+  return [...runsOf(bot(1)), ...each(ended, undo(ann, 1)), reloaded];
 })();
 
 const isOfFrame = (kind: Damage): boolean => frameDamages.some((name) => name === kind);
@@ -376,7 +378,7 @@ export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "each kind of value in an undo": valuesInUndo,
   "a run that is only wrong above 8 or 32 bits": farRuns,
   "a run that starts above position 255": lateRun,
-  "the end of a run with a number above 32 bits": farNumber,
+  "the end and the undo of a run with numbers above 32 bits": farNumber,
   "a deleted id that is created again": comesBack,
   "changes of fields after the first 64": lateFields,
   "text and bytes as long as a value can be": longValues,

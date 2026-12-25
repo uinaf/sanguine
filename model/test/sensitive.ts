@@ -153,7 +153,7 @@ interface Sweep {
 export const sweep = (
   trials: ReadonlyArray<Trial>,
   from: ReadonlyArray<Source> = sources,
-  open: OpenCore = openCore,
+  open: OpenCore = () => openCore(),
 ): Sweep => {
   const results = new Map<string, Result>();
   const left = [...from];
