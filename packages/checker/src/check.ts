@@ -77,9 +77,11 @@ const failed = (why: Failure, message: string, isWorthAnother = false): Ended =>
 const elsewhere = ({ tag }: { tag: "restored" | "other_fence" }): Ended =>
   new Ended({ tag: "over", why: tag });
 
-async function answered<Said>(question: Promise<Said>): Promise<Said> {
+async function answered<Said>({ stopped }: Check, ask: () => Promise<Said>): Promise<Said> {
+  stopped.throwIfAborted();
+
   try {
-    return await question;
+    return await ask();
   } catch (error) {
     throw failed("journal", String(error), true);
   }
@@ -99,11 +101,12 @@ const describe = (output: CoreOutputKind): string =>
   output.case === "fault" ? `fault ${output.value}` : output.case;
 
 async function partOf(
-  { journal, place }: Check,
+  check: Check,
   { name }: Snapshot,
   number: number,
 ): Promise<Uint8Array | "damaged" | "gone"> {
-  const reading = await answered(journal.readPart(place, name, number));
+  const { journal, place } = check;
+  const reading = await answered(check, () => journal.readPart(place, name, number));
 
   if (reading.tag === "restored" || reading.tag === "other_fence") {
     throw elsewhere(reading);
@@ -150,14 +153,15 @@ async function opensFrom(check: Check, core: AwayCore, start: Snapshot): Promise
 }
 
 async function replay(
-  { journal, place }: Check,
+  check: Check,
   core: AwayCore,
   { from, to }: { from: number; to: number },
 ): Promise<void> {
+  const { journal, place } = check;
   let after = from;
 
   while (after < to) {
-    const reading = await answered(journal.read({ ...place, log: "" }, after));
+    const reading = await answered(check, () => journal.read({ ...place, log: "" }, after));
 
     if (reading.tag === "restored" || reading.tag === "other_fence") {
       throw elsewhere(reading);
@@ -219,8 +223,8 @@ async function compare(check: Check, core: AwayCore, snapshot: Snapshot): Promis
   return { tag: "good" };
 }
 
-const listOf = async ({ journal, place }: Check): Promise<SnapshotList> =>
-  answered(journal.listSnapshots(place));
+const listOf = async (check: Check): Promise<SnapshotList> =>
+  answered(check, () => check.journal.listSnapshots(check.place));
 
 async function checkOnce(check: Check, damaged: Set<string>): Promise<Outcome> {
   const list = await listOf(check);
@@ -248,6 +252,8 @@ async function checkOnce(check: Check, damaged: Set<string>): Promise<Outcome> {
   }
 
   for (const start of starts) {
+    check.stopped.throwIfAborted();
+
     await using core = check.openCore();
 
     const letGo = () => {
@@ -276,31 +282,48 @@ async function checkOnce(check: Check, damaged: Set<string>): Promise<Outcome> {
   );
 }
 
-/**
- * Compares a snapshot with what the log gives, in a core of its own (P2). It holds one page of the log
- * or one part at a time, and never writes. Give it one snapshot at a time: each check needs the memory
- * of a second core.
- */
-export async function checkSnapshot(check: Check): Promise<Checked> {
-  const damaged = new Set<string>();
-
-  for (let attempt = 1; ; attempt += 1) {
+async function attempt(check: Check, damaged: Set<string>): Promise<Outcome> {
+  for (let count = 1; ; count += 1) {
     try {
-      return { outcome: await checkOnce(check, damaged), damaged };
+      return await checkOnce(check, damaged);
     } catch (error) {
-      if (check.stopped.aborted) {
-        return { outcome: { tag: "over", why: "stopped" }, damaged };
-      }
-
       if (!isEnded(error)) {
         throw error;
       }
 
-      if (!error.isWorthAnother || attempt === attempts.most) {
-        return { outcome: error.outcome, damaged };
+      if (!error.isWorthAnother || count === attempts.most) {
+        return error.outcome;
       }
     }
 
     await check.sleep(attempts.betweenMs, check.stopped);
+  }
+}
+
+/**
+ * Compares a snapshot with what the log gives, in a core of its own (P2). It holds one page of the log
+ * or one part at a time, and never writes. Give it one snapshot at a time: each check needs the memory
+ * of a second core. A stop ends it at once, also while the journal gives no answer.
+ */
+export async function checkSnapshot(check: Check): Promise<Checked> {
+  const damaged = new Set<string>();
+  const stop = Promise.withResolvers<Outcome>();
+
+  const onStop = () => {
+    stop.resolve({ tag: "over", why: "stopped" });
+  };
+
+  if (check.stopped.aborted) {
+    onStop();
+  }
+
+  check.stopped.addEventListener("abort", onStop, { once: true });
+
+  try {
+    const outcome = await Promise.race([stop.promise, attempt(check, damaged)]);
+
+    return { outcome, damaged: new Set(damaged) };
+  } finally {
+    check.stopped.removeEventListener("abort", onStop);
   }
 }

@@ -1,8 +1,11 @@
 import { spawn } from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { once } from "node:events";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
+import { Worker } from "node:worker_threads";
 
+import { instance, object, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
@@ -33,6 +36,38 @@ test.each<[Habit, Lost["why"]]>([
   clearInterval(turning);
   expect(turns, "what this thread did in between").toBeGreaterThan(1);
   expect(await whyLost(core.step(new Uint8Array(1))), "asked again").toBe(why);
+});
+
+test("a thread whose heap is full is lost, and this thread goes on", async () => {
+  await using core = openThread(await tinyCore("never answers"), { ...threadLimits, heapMiB: 1 });
+
+  expect(await whyLost(core.step(new Uint8Array(1)))).toBe("memory");
+});
+
+test("a thread that cannot begin is lost", async () => {
+  await using core = openThread(await tinyCore("never answers"), {
+    ...{ ...threadLimits, coreBytes: Number.NaN },
+  });
+
+  expect(await whyLost(core.step(new Uint8Array(1)))).toBe("gone");
+});
+
+test("a thread that gives no answer in time is ended", async () => {
+  const ended = Promise.withResolvers<void>();
+
+  const onWorker = (message: unknown) => {
+    parse(object({ worker: instance(Worker) }), message).worker.once("exit", () => {
+      ended.resolve();
+    });
+  };
+
+  subscribe("worker_threads", onWorker);
+
+  const core = openThread(await tinyCore("never answers"), { ...threadLimits, answerMs: 500 });
+
+  unsubscribe("worker_threads", onWorker);
+  expect(await whyLost(core.step(new Uint8Array(1)))).toBe("silence");
+  await ended.promise;
 });
 
 test("a thread that is let go gives up its question", async () => {

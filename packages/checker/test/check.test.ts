@@ -360,6 +360,115 @@ test("a journal that does not answer is asked again", async () => {
   ).toEqual(good);
 });
 
+test("a log that starts later than before is no verdict, and the check begins again", async () => {
+  const canvas = await newCanvas();
+  const { journal } = canvas;
+  let asked = 0;
+
+  await addCards(canvas, 200);
+  await canvas.snapshot("a");
+  expect(
+    await canvas.check("a", {
+      journal: {
+        ...{ listSnapshots: journal.listSnapshots, readPart: journal.readPart },
+        read: async (from, after) => {
+          asked += 1;
+
+          return asked === 1 ? { tag: "starts_at", position: 50 } : journal.read(from, after);
+        },
+      },
+    }),
+  ).toEqual(good);
+});
+
+const never = async (): Promise<never> => Promise.withResolvers<never>().promise;
+
+test.each<[string, (canvas: Canvas, stop: () => void) => Partial<Check>]>([
+  [
+    "before it begins",
+    (_, stop) => {
+      stop();
+
+      return {};
+    },
+  ],
+  [
+    "while the journal lists the snapshots",
+    ({ journal }, stop) => ({
+      journal: {
+        ...{ read: journal.read, readPart: journal.readPart },
+        listSnapshots: async (from) => {
+          stop();
+
+          return journal.listSnapshots(from);
+        },
+      },
+    }),
+  ],
+  [
+    "while the journal gives no answer",
+    ({ journal }, stop) => ({
+      journal: {
+        ...{ read: journal.read, readPart: journal.readPart },
+        listSnapshots: async () => {
+          setImmediate(stop);
+
+          return never();
+        },
+      },
+    }),
+  ],
+  [
+    "between two attempts, by a sleep that ends early",
+    ({ journal }, stop) => ({
+      journal: {
+        ...{ read: journal.read, readPart: journal.readPart },
+        listSnapshots: () => {
+          throw new Error("the database is away");
+        },
+      },
+      sleep: async () => {
+        stop();
+      },
+    }),
+  ],
+  [
+    "between two attempts, by a sleep that throws",
+    ({ journal }, stop) => ({
+      journal: {
+        ...{ read: journal.read, readPart: journal.readPart },
+        listSnapshots: () => Promise.reject(new Error("the database is away")),
+      },
+      sleep: async () => {
+        stop();
+        throw new Error("the sleep was stopped");
+      },
+    }),
+  ],
+])("a check that is stopped %s ends, and opens no core", async (_, when) => {
+  const canvas = await newCanvas();
+  const stop = new AbortController();
+  let opened = 0;
+
+  await addCards(canvas, 200);
+  await canvas.snapshot("a");
+
+  const { outcome } = await canvas.check("a", {
+    stopped: stop.signal,
+    openCore: () => {
+      opened += 1;
+
+      return openThread(module);
+    },
+    ...when(canvas, () => {
+      stop.abort();
+    }),
+  });
+
+  await new Promise(setImmediate);
+  expect({ outcome, opened }).toEqual({ outcome: { tag: "over", why: "stopped" }, opened: 0 });
+});
+
 test("a check that is stopped lets its thread go", async () => {
   const canvas = await newCanvas();
   const stop = new AbortController();
