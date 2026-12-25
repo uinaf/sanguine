@@ -1,0 +1,22 @@
+Break: When one room ends, the server forgets the rooms of the other canvases
+Promise: same-canvas
+Rule: E9
+Script: lab/sim/main.ts --promise same-canvas --replay sim1_bY_NCoMwEITfZc45RC0e9lWKhzVZqOAfyWop4ruXSKMIve3hm_lmN0QRDyoMHPcDSMMiBsptBFUGUcIqIR5Az1HPI4JqawuDqDJH0HODn0DQwDMMWEGltTY3HLnX9AaBxw9288PFd3rDlduD7fzhZ6cgDNMqSAtDmnqG3ZKzjytbZY_rhce_pvpGJ9Mjm1wQ1stV7k2qGyR9WJjSlM3-BQ
+Expected: each page shows what the log gives
+Got: canvases differ: Bo sees: nothing The log gives: card card 2 { mark: edit 4 by Cem, place: edit 4 by Cem }
+
+diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
+index 5c3ddf3..42d71de 100644
+--- a/packages/room/src/rooms.ts
++++ b/packages/room/src/rooms.ts
+@@ -27,8 +27,8 @@ export function openRooms(host: Host): Rooms {
+     const remembered = traps.get(canvas) ?? newTraps();
+ 
+     const forget = () => {
+-      opening.delete(canvas);
+-      open.delete(canvas);
++      opening.clear();
++      open.clear();
+ 
+       if (remembered.alone.size + remembered.taken.size > 0) {
+         traps.set(canvas, remembered);

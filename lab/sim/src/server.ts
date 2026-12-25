@@ -7,15 +7,13 @@ import type { Judge } from "./judge.ts";
 import type { Address } from "./network.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
 import type { Disk } from "./storage.ts";
-import { poison, type Step } from "./story.ts";
+import { nameOfCanvas, poison, type Step } from "./story.ts";
 
 type Trouble = Extract<Step, { do: "journal" }>["how"];
 
 type Kill = Extract<Step, { do: "kill" }>;
 
 type Trap = Extract<Step, { do: "trap" }>["how"];
-
-export const canvas = "canvas";
 
 /** An error that a fault explains. */
 export class Planted extends Error {
@@ -27,16 +25,19 @@ export type Server = {
   readonly kill: (kill: Kill) => void;
   readonly trouble: (how: Trouble, times: number) => void;
   readonly trap: (how: Trap) => void;
-  readonly visit: () => void;
+  readonly visit: (canvas: string) => void;
   readonly heal: () => void;
-  readonly address: () => Address | undefined;
-  readonly state: () => ReturnType<Rooms["state"]> | "down";
+  readonly address: (canvas: string) => Address | undefined;
+  /** After each event. Counts what its rooms do. */
+  readonly look: () => void;
 };
 
 export type Setting = {
   readonly stage: Stage;
   readonly disk: Disk;
-  readonly judge: Judge;
+  /** By the name of the canvas. */
+  readonly judges: ReadonlyMap<string, Judge>;
+  readonly judgeOf: (canvas: string) => Judge;
   readonly module: WebAssembly.Module;
   readonly newId: () => string;
   readonly lost: (process: Process, quietly: boolean) => void;
@@ -58,13 +59,28 @@ const tagOf = (answer: Answer): string =>
   answer.tag === "failed" ? `failed ${answer.reason}` : answer.tag;
 
 export function newServer(number: number, setting: Setting): Server {
-  const { stage, disk, judge, module, newId, lost } = setting;
+  const { stage, disk, judges, judgeOf, module, newId, lost } = setting;
   const troubles: Array<Trouble> = [];
   let process: Process = { name: `server ${number}`, isAlive: false };
   let rooms: Rooms | undefined;
   let planned: Kill | undefined;
   let trap: Trap | undefined;
   let life = 0;
+  let wasOpen: ReadonlyArray<string> = [];
+
+  const stateOf = (canvas: string) => rooms?.state(canvas) ?? "down";
+
+  const openRoomsNow = (): ReadonlyArray<string> =>
+    [...judges.keys()].filter((canvas) => !["closed", "down"].includes(stateOf(canvas)));
+
+  function coreStops(proposals: ReadonlyArray<Proposal>): void {
+    for (const judge of judges.values()) {
+      judge.coreStops(
+        process.name,
+        proposals.map(({ edit }) => edit.digest),
+      );
+    }
+  }
 
   function end(kill: Kill): boolean {
     if (!kill.gently || rooms === undefined) {
@@ -77,7 +93,15 @@ export function newServer(number: number, setting: Setting): Server {
 
     planned = undefined;
     stage.saw(`stopped ${kill.when}`);
-    judge.stops(process.name);
+
+    if (openRoomsNow().length > 1) {
+      stage.saw("server closed with two rooms");
+    }
+
+    for (const judge of judges.values()) {
+      judge.stops(process.name);
+    }
+
     rooms.close();
     rooms = undefined;
     stage.after(graceMs, `${closing.name}: its time is over`, () => {
@@ -143,6 +167,7 @@ export function newServer(number: number, setting: Setting): Server {
         return;
       }
 
+      const judge = judgeOf(batch.canvas);
       const attempt = judge.sends(me.name, batch);
 
       const isGroup = batch.entries.length > 1;
@@ -248,10 +273,7 @@ export function newServer(number: number, setting: Setting): Server {
 
     if (proposals.some(isPoisoned)) {
       stage.saw("core stopped by an edit");
-      judge.coreStops(
-        process.name,
-        proposals.map(({ edit }) => edit.digest),
-      );
+      coreStops(proposals);
 
       return true;
     }
@@ -259,10 +281,7 @@ export function newServer(number: number, setting: Setting): Server {
     if (trap === "any" || (trap === "group" && proposals.length > 1)) {
       stage.saw(`core stopped by ${proposals.length > 1 ? "a group" : "chance"}`);
       trap = undefined;
-      judge.coreStops(
-        process.name,
-        proposals.map(({ edit }) => edit.digest),
-      );
+      coreStops(proposals);
 
       return true;
     }
@@ -309,20 +328,20 @@ export function newServer(number: number, setting: Setting): Server {
         return ask("claim", "claim fails", async () => {
           const claim = await journal.claim(wanted);
 
-          judge.claims(me.name, claim);
+          judgeOf(wanted).claims(me.name, claim);
 
           return claim;
         });
       },
       read: (wanted, history, after) => {
-        judge.asksToRead(me.name, wanted, history, after);
+        judgeOf(wanted).asksToRead(me.name, wanted, history, after);
         dieIf("at the read");
 
         return ask("read", "read fails", async () => {
           const reading = await journal.read(wanted, history, after);
 
           if (reading.tag === "entries") {
-            judge.hasRead(me.name, after + reading.entries.length);
+            judgeOf(wanted).hasRead(me.name, after + reading.entries.length);
           }
 
           return reading;
@@ -335,7 +354,7 @@ export function newServer(number: number, setting: Setting): Server {
       knows: (wanted, client) =>
         ask("client id", "client id fails", () => clients.knows(wanted, client)),
       remember: (wanted, client) => {
-        judge.remembers(me.name, client);
+        judgeOf(wanted).remembers(me.name, client);
         dieIf("at a new client id");
 
         return ask("new client id", "client id fails", () => clients.remember(wanted, client));
@@ -354,7 +373,7 @@ export function newServer(number: number, setting: Setting): Server {
       },
       report: (problem) => {
         if (me.isAlive) {
-          judge.reported(me.name, problem);
+          judgeOf(nameOfCanvas()).reported(me.name, problem);
         }
       },
     });
@@ -377,7 +396,7 @@ export function newServer(number: number, setting: Setting): Server {
     trap: (how) => {
       trap = how;
     },
-    visit: () => {
+    visit: (canvas) => {
       const seat = rooms?.join(canvas, { author: "stranger", send: () => {}, close: () => {} });
 
       stage.saw("stranger");
@@ -392,11 +411,27 @@ export function newServer(number: number, setting: Setting): Server {
       planned = undefined;
       trap = undefined;
     },
-    address: () => {
+    address: (canvas) => {
       const now = rooms;
 
       return now && { process, join: (peer) => now.join(canvas, peer) };
     },
-    state: () => rooms?.state(canvas) ?? "down",
+    look: () => {
+      const open = openRoomsNow();
+
+      for (const canvas of judges.keys()) {
+        stage.saw(`room ${stateOf(canvas)}`);
+      }
+
+      if (open.length > 1) {
+        stage.saw("two rooms open in one server");
+      }
+
+      if (open.length > 0 && wasOpen.some((canvas) => !open.includes(canvas))) {
+        stage.saw("room ended beside another");
+      }
+
+      wasOpen = open;
+    },
   };
 }
