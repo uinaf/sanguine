@@ -109,7 +109,7 @@ export const snapshotsCases: ReadonlyArray<Case> = [
   holds(
     "four entries, a damaged snapshot, a crash and a takeover",
     { faults: { damage: 1, crash: 1, takeover: 1 }, edits: 4, isWide: true },
-    [0, 0],
+    [4_948_400, 20_717_256],
   ),
   breaks(
     "a start takes a snapshot that nobody checked",
