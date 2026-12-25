@@ -2,6 +2,7 @@ import { deflateRawSync } from "node:zlib";
 
 import {
   encodeServerMessage,
+  LaterReason,
   RefusalReason,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
@@ -261,7 +262,7 @@ test("a page that only looks notices a dead connection, and is live again on the
   };
 
   expect(await passes(patience.quietMs - 1), "just before").toBe("live after ");
-  server.tell({ case: "later", value: { editNumber: 1 } });
+  server.tell({ case: "later", value: { editNumber: 1, reason: LaterReason.tooFast } });
   expect(await passes(patience.quietMs - 1), "a message starts the time again").toBe("live after ");
   expect(await passes(1), "after 15 s").toBe("live after ping");
   server.tell({ case: "pong", value: {} });

@@ -135,6 +135,23 @@ export type ReconnectReason = number;
 export const isKnownReconnectReason = (value: number): value is (typeof ReconnectReason)[keyof typeof ReconnectReason] =>
   Number.isInteger(value) && value >= 0 && value < 6;
 
+export const LaterReason = {
+  /** From a server that does not know the other reasons. It means too fast. */
+  unspecified: 0,
+  /** Their author saves more than the canvas can send to everybody. */
+  tooFast: 1,
+  /** The server does not know if the canvas is still its own (O3). */
+  quiet: 2,
+  /** The canvas can be read, and nobody can change it (R4). */
+  readOnly: 3,
+} as const;
+
+/** Also holds numbers that a newer peer sends. */
+export type LaterReason = number;
+
+export const isKnownLaterReason = (value: number): value is (typeof LaterReason)[keyof typeof LaterReason] =>
+  Number.isInteger(value) && value >= 0 && value < 4;
+
 /** A field that someone set to nothing. A field that nobody wrote is not listed at all. */
 export interface Nothing {
   readonly unknown?: Uint8Array | undefined;
@@ -663,9 +680,10 @@ export interface Pong {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+/** The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again. */
 export interface Later {
   readonly editNumber: number;
+  readonly reason: LaterReason;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -3802,6 +3820,7 @@ export const writePong = (writer: Writer, value: Pong): void => {
 
 export const readLater = (reader: Reader, end: number): Later => {
   let editNumber: number = 0;
+  let reason: LaterReason = 0;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -3814,19 +3833,26 @@ export const readLater = (reader: Reader, end: number): Later => {
         seen = reader.once(seen, 2, 2, start);
         editNumber = reader.unsigned(end, 1, 9007199254740991);
         break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        reason = reader.unsigned(end, 0, 2147483647);
+        break;
       default:
-        reader.skip(key, 2, start, end);
+        reader.skip(key, 6, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   if ((seen & 2) !== 2) return reader.stop("missing", end);
 
-  return { editNumber, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { editNumber, reason, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeLater = (writer: Writer, value: Later): void => {
-  writer.unknown(value.unknown, 2, "Later.unknown");
+  writer.unknown(value.unknown, 6, "Later.unknown");
+  if (value.reason !== 0) {
+    writer.unsigned(16, value.reason, 0, 2147483647, "Later.reason");
+  }
   {
     writer.unsigned(8, value.editNumber, 1, 9007199254740991, "Later.editNumber");
   }
@@ -4390,7 +4416,11 @@ export const hasUnknownPong = (value: Pong): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
 export const hasUnknownLater = (value: Later): boolean =>
-  (value.unknown !== undefined && value.unknown.length > 0);
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  !isKnownLaterReason(value.reason);
+
+export const hasUnknownKindLater = (value: Later): boolean =>
+  !isKnownLaterReason(value.reason);
 
 export const hasUnknownCompressed = (value: Compressed): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
@@ -4418,7 +4448,8 @@ export const hasUnknownKindServerMessage = (value: ServerMessage): boolean =>
   value.kind.case === "unknown" ||
   (value.kind.case === "answer" && hasUnknownKindAnswer(value.kind.value)) ||
   (value.kind.case === "reconnect" && hasUnknownKindReconnect(value.kind.value)) ||
-  (value.kind.case === "drag" && hasUnknownKindPeerDrag(value.kind.value));
+  (value.kind.case === "drag" && hasUnknownKindPeerDrag(value.kind.value)) ||
+  (value.kind.case === "later" && hasUnknownKindLater(value.kind.value));
 
 export const itemsInCanvasObject = (value: CanvasObject): number =>
   value.fields.length;

@@ -10,6 +10,7 @@ import {
   type Entries,
   type EntryPart,
   type Held,
+  LaterReason,
   ReconnectReason,
   RefusalReason,
   RunEnd,
@@ -32,6 +33,22 @@ export type { KeptPart, Run } from "./runs.ts";
 export type { WrittenObject } from "@sanguine.build/core";
 
 const protocol = 4;
+
+/** `too_fast`: this person or their agents save more than everybody can follow. `server_quiet`:
+ * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4). */
+export type WhyLate = "too_fast" | "server_quiet" | "read_only";
+
+function whyLateFor(reason: LaterReason): WhyLate {
+  switch (reason) {
+    case LaterReason.unspecified:
+    case LaterReason.tooFast:
+      return "too_fast";
+    case LaterReason.readOnly:
+      return "read_only";
+    default:
+      return "server_quiet";
+  }
+}
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
@@ -165,10 +182,10 @@ export type Picture = {
   /** The device takes nothing more. What it lacks waits on this page and is not sent. */
   isDeviceFull: boolean;
   /**
-   * The server has open edits of this page and saves them later, because their author saves more than
-   * everybody can follow. Nothing is lost, and the page need not send anything again.
+   * Why the server has open edits of this page and does not save them yet. Nothing is lost, and the
+   * page need not send anything again.
    */
-  isSlowed: boolean;
+  whyLate: WhyLate | null;
   /** Who this page is for the server. Nobody knows it before the first welcome. */
   you: Sender | undefined;
   /**
@@ -243,6 +260,7 @@ type Connection = {
   unfinished: Unfinished | undefined;
   parts: number;
   later: number;
+  whyLate: WhyLate;
   told: number;
   quiet: AbortController;
   over: AbortController;
@@ -1198,6 +1216,7 @@ export async function openClient(
         break;
       case "later":
         now.later = kind.value.editNumber;
+        now.whyLate = whyLateFor(kind.value.reason);
         now.told += 1;
         announce();
         break;
@@ -1355,7 +1374,7 @@ export async function openClient(
       newest: 0,
       loaded: Promise.withResolvers(),
       ...{ onWay: new Set(), late: new Set(), asked: new Set(), isAsking: false },
-      ...{ unfinished: undefined, parts: 0, later: 0, told: 0 },
+      ...{ unfinished: undefined, parts: 0, later: 0, whyLate: "too_fast", told: 0 },
       ...{ quiet: new AbortController(), over: new AbortController() },
     };
 
@@ -1547,7 +1566,7 @@ export async function openClient(
       isWelcome: connection?.state === "live",
       isStuck: failedCores >= patience.coreTries,
       ...{ tooOld, isFull },
-      isSlowed: connection !== undefined && hasSent(connection.later),
+      whyLate: connection !== undefined && hasSent(connection.later) ? connection.whyLate : null,
       isPaused: pause !== undefined,
       isDeviceFull: isKeepingLater,
       you: sender,

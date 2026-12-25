@@ -84,9 +84,36 @@ const runs = (rules: Rules, state: State, request: Request): Steps => {
     return stored(arrived, request, name);
   }
 
-  return journal.logs[request.log].length === request.head
-    ? stored(store(arrived, request), request, name)
-    : lost(rules, arrived, request, `${name} and answers conflict`, false);
+  if (journal.logs[request.log].length !== request.head) {
+    return lost(rules, arrived, request, `${name} and answers conflict`, false);
+  }
+
+  return [
+    ...stored(store(arrived, request), request, name),
+    ...(request.entry === "removal" && state.story.left.failure > 0
+      ? [
+          {
+            name: `${name} and answers failed`,
+            next: turnedDown(rules, spend(arrived, "failure"), request),
+          },
+        ]
+      : []),
+  ];
+};
+
+const turnedDown = (rules: Rules, state: State, batch: Batch): State => {
+  const waiter = waiterOf(state, batch);
+  const server = waiter && state.servers[waiter];
+
+  return !server ||
+    server.phase === "down" ||
+    rules.has("a removal that the database turns down is sent again")
+    ? state
+    : withServer(state, waiter, {
+        ...server,
+        isDoorClosed: false,
+        open: { ...server.open, canvas: null },
+      });
 };
 
 const store = (state: State, { log, entry, ...batch }: Request): State => {
