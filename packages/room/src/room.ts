@@ -158,6 +158,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   };
 
   function drop(connection: Connection): void {
+    if (connection.state === "live") {
+      drags.leaves(connection.client);
+    }
+
     connection.state = "offline";
     connections.delete(connection);
     connection.peer.close();
@@ -342,12 +346,21 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
-  const drags = relayDrags(clock, stopped.signal, (client, message) => {
-    for (const connection of connections) {
-      if (connection.state === "live" && connection.client !== client) {
-        sendBytes(connection, message);
-      }
-    }
+  const drags = relayDrags(clock, stopped.signal, (client) => {
+    const readers = [...connections].filter(
+      (each) => each.state === "live" && each.client !== client,
+    );
+
+    return {
+      count: readers.length,
+      send: (message) => {
+        for (const reader of readers) {
+          if (reader.state === "live") {
+            sendBytes(reader, message);
+          }
+        }
+      },
+    };
   });
 
   async function admit(connection: Connection, hello: Hello): Promise<void> {

@@ -1,7 +1,7 @@
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, set } from "../../core/test/words.ts";
-import { dragBytes, dragsMs } from "../src/budget.ts";
+import { dragBytes, dragObjects, dragRoomBytes, dragsMs } from "../src/budget.ts";
 import { becomes, eventually, hears, joined, openWorld, type Tab, type World } from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
@@ -110,30 +110,149 @@ test("all readers of one message get the same bytes, encoded once", async () => 
   expect(different() - 5, "one message with the drag for all").toBe(1);
 });
 
-test("one client cannot fill a round, and the next one is empty again", async () => {
+const objectsIn = (heard: Array<string>): Array<string> =>
+  heard.splice(0).map((line) => line.split(" ").slice(1, 3).join(" "));
+
+const showLarge = (tab: Tab, objectId: string, length: number): void => {
+  tab.say({
+    case: "drag",
+    value: {
+      objectId,
+      fields: [{ name: "x", value: { kind: { case: "text", value: "x".repeat(length) } } }],
+    },
+  });
+};
+
+test("what does not fit in a round goes out in the next one, and no object waits for ever", async () => {
   const here = openWorld();
   const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
-  const large = "x".repeat(dragBytes / 4);
+  const large = dragBytes / 4;
 
-  const show = (objectId: string) => {
-    ann.say({
-      case: "drag",
-      value: { objectId, fields: [{ name: "x", value: { kind: { case: "text", value: large } } }] },
-    });
-  };
-
-  const shown = () => bot.heard.splice(0).map((line) => line.split(" ").slice(0, 3).join(" "));
-
-  show("first");
-  shown();
+  showLarge(ann, "first", large);
+  objectsIn(bot.heard);
 
   for (const objectId of ["a", "b", "a", "b", "c", "d", "e"]) {
-    show(objectId);
+    showLarge(ann, objectId, large);
   }
 
   await round(here);
-  expect(shown()).toEqual(["A drags a", "A drags b", "A drags c"]);
-  show("e");
+  expect(objectsIn(bot.heard)).toEqual(["drags a", "drags b", "drags c"]);
+  showLarge(ann, "a", large);
   await round(here);
-  expect(shown()).toEqual(["A drags e"]);
+  expect(objectsIn(bot.heard)).toEqual(["drags d", "drags e", "drags a"]);
+  showLarge(ann, "a", dragBytes);
+  await round(here);
+  expect(objectsIn(bot.heard), "one that never fits is not shown").toEqual([]);
+});
+
+test("with many readers, one client sends less to each of them", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  const readers = [];
+
+  for (let index = 0; index < 64; index += 1) {
+    readers.push(await joined(here, `B${index}`, { author: "bot" }));
+  }
+
+  const [bot] = readers;
+  const large = dragRoomBytes / readers.length / 4;
+
+  showLarge(ann, "first", large);
+
+  for (const objectId of ["a", "b", "c", "d"]) {
+    showLarge(ann, objectId, large);
+  }
+
+  await round(here);
+  expect(objectsIn(bot?.heard ?? []).slice(1)).toEqual([
+    "drags first",
+    "drags a",
+    "drags b",
+    "drags c",
+  ]);
+});
+
+test("who saw a drag hears its end, also when the drop comes in the same round", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+
+  ann.edit(card);
+  await hears(ann, "A1 saved");
+  drag(ann, "card", 1, 2);
+  ends(ann, "card");
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 3)]));
+  await hears(ann, "A2 saved");
+  await round(here);
+  expect(bot.heard.slice(2)).toEqual([
+    "A drags card to 1",
+    "entry 2 is A2",
+    "A ends its drag of card",
+  ]);
+});
+
+test("the end of a drag does not overtake the entry of its drop", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+
+  ann.edit(card);
+  await hears(ann, "A1 saved");
+  drag(ann, "card", 1);
+  await round(here);
+  ann.edit(edit("A2/x", "ann", [set("card", "x", 3)]));
+  ends(ann, "card");
+  await hears(ann, "A2 saved");
+  await round(here);
+  expect(bot.heard.slice(3)).toEqual(["entry 2 is A2", "A ends its drag of card"]);
+});
+
+test("who saw a drag hears its end, also when the round is full", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+
+  drag(ann, "card", 1);
+  objectsIn(bot.heard);
+
+  for (const objectId of ["a", "b", "c", "d"]) {
+    showLarge(ann, objectId, dragBytes / 4);
+  }
+
+  ends(ann, "card");
+  await round(here);
+  expect(objectsIn(bot.heard)).toEqual(["ends its", "drags a", "drags b", "drags c"]);
+});
+
+test("the drags of a page that leaves end", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+
+  drag(ann, "card", 1, 2);
+  drag(ann, "other", 7);
+  ann.leaves();
+  await round(here);
+  expect(bot.heard.slice(1)).toEqual(["A drags card to 1", "A ends its drag of card"]);
+});
+
+test("one client moves a limited number of objects, and dropped ones make room", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+  const names = Array.from({ length: dragObjects }, (_, index) => `card${index}`);
+
+  for (let time = 0; time < 5000; time += 1) {
+    ends(ann, `never seen ${time}`);
+  }
+
+  for (const name of [...names, "one more"]) {
+    drag(ann, name, 1);
+  }
+
+  await round(here);
+  await round(here);
+  expect(objectsIn(bot.heard).slice(1)).toEqual(names.map((name) => `drags ${name}`));
+  ann.edit(edit("A1/x", "ann", [create("card0", { x: 0 })]));
+  await hears(ann, "A1 saved");
+  drag(ann, "one more", 2);
+  await round(here);
+  drag(ann, "one more", 3);
+  await round(here);
+  expect(bot.heard).toEqual(["entry 1 is A1", "A ends its drag of card0", "A drags one more to 3"]);
 });

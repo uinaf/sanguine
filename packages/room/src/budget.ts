@@ -34,7 +34,17 @@ export const maxTraps = 1000;
 export const dragsMs = 60;
 
 /**
- * What one client may drag in one round, about 100 objects with two fields each. For a reader this is
- * 2.2 Mbit/s. It is a guess, and #89 decides how a larger group moves.
+ * What one client may send to each reader in one round, on a link 2.2 Mbit/s. A drag of two fields
+ * takes about 150 bytes, so this is 100 objects.
  */
 export const dragBytes = 16 * 1024;
+
+/**
+ * The same for all readers together, and with more than 32 readers it is the smaller one. An honest
+ * page drags one object, which is 40 KiB for 270 readers. This is 13 times that, or 3,500 messages and
+ * about 20 ms of work. A larger group still moves, but not in each round. #89 decides how it should.
+ */
+export const dragRoomBytes = 512 * 1024;
+
+/** How many objects of one client can move at the same time. The others jump when they are dropped. */
+export const dragObjects = 100;
