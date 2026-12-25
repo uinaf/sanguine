@@ -1,6 +1,6 @@
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -631,6 +631,11 @@
+@@ -820,6 +820,11 @@
  
      connection.client = client;
      connection.state = "live";
@@ -10,5 +10,5 @@
 +    while (performance.now() < end) {}
 +
      connection.reader = openReader(after, {
-       ...{ pieces, clock, newMark: host.newMark },
+       ...{ pieces, clock, newMark: host.newMark, borrow },
        write: (message) => {
