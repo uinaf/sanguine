@@ -7,11 +7,11 @@ Got: 3
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -40,7 +40,6 @@ export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {
-       alone.add(nameOf(edit));
-     }
+@@ -55,7 +55,6 @@ export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {
+ 
+     forgetOldest(alone);
    } else if (only !== undefined) {
 -    taken.set(numberOf(only), only.digest.join());
+     forgetOldest(taken);
      void block(traps, only.clientId);
    }
- }

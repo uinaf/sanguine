@@ -7,9 +7,9 @@ Got: welcome ann as A at 0, A1 refused trapped, entry 1 is B1, entry 2 is B2
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -28,7 +28,6 @@ const numberOf = ({ clientId, number }: Edit): string => `${number} ${clientId}`
- async function block({ blocked, minute }: Traps, clientId: string): Promise<void> {
+@@ -41,7 +41,6 @@ async function block({ blocked, minute }: Traps, clientId: string): Promise<void
    blocked.add(clientId);
+   forgetOldest(blocked);
    await minute();
 -  blocked.delete(clientId);
  }
