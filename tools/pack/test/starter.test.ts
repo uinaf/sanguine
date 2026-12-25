@@ -3,10 +3,11 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type BrowserContext, chromium, type Page } from "playwright";
+import type { BrowserContext, Page } from "playwright";
 import { object, parse, record, string } from "valibot";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vite-plus/test";
 
+import { launchBrowser } from "../../launch.ts";
 import { root } from "../../built.ts";
 import { toolFolder, tools } from "../../toolchain.ts";
 import { packAll } from "../src/pack.ts";
@@ -61,7 +62,7 @@ beforeAll(async () => {
   );
   await writeFile(join(folder, "empty.npmrc"), "");
 
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
 
   closeBrowser = () => browser.close();
   people = [await browser.newContext(), await browser.newContext()];
