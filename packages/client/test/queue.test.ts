@@ -58,7 +58,8 @@ test("the page says who it is for the server, once the server said it", async ()
 
   expect(tab.client.picture().you).toBeUndefined();
   greet(line, "A", "history");
-  await sees(() => tab.client.picture().you, { id: "ann" });
+  await sees(() => tab.client.picture().you?.id, "ann");
+  expect(tab.client.picture().you).toEqual({ id: "ann" });
   line.cut();
   await settle();
   expect(tab.client.picture().you, "without a connection").toEqual({ id: "ann" });
@@ -130,4 +131,29 @@ test("what a closed tab left says from which history it is", async () => {
   ]);
   greet(line, "N", "restored");
   await sees(() => agesOf(page), ["A/1 left, from before", "B/1 left"]);
+});
+
+test("work with a history that nobody knows is not from before a restore", async () => {
+  const record = recordOf("A", "history");
+
+  const old: Kept = {
+    ...{ ...record, edits: [] },
+    unseen: record.edits.map(({ edit }) => ({ edit, how: { state: "unknown" }, historyId: "" })),
+  };
+
+  const tab = await newTab(newDevice(old));
+  const line = await tab.line(0);
+
+  await sees(() => agesOf(tab), ["A/1 unknown"]);
+  greet(line, "A", "history");
+  await sees(() => tab.client.picture().connection, "live");
+  expect(agesOf(tab), "the record of an older page").toEqual(["A/1 unknown"]);
+
+  const fresh = await newTab();
+  const first = await fresh.line(0);
+
+  await expect(fresh.client.add(move)).rejects.toThrow("the canvas has not loaded yet");
+  greet(first, "B", "history");
+  await sees(() => fresh.client.picture().connection, "live");
+  expect(agesOf(fresh), "a click before the first welcome").toEqual(["new/1 refused"]);
 });

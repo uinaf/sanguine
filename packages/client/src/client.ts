@@ -34,7 +34,7 @@ export type Problem =
   | { state: "unknown" }
   | { state: "left" };
 
-/** `historyId` is that of the click. A canvas that was restored since then has another one. */
+/** `historyId` is that of the click, or empty when the page did not know it. A restore changes it. */
 export type UnseenEdit = { edit: Edit; how: Problem; historyId: string };
 
 /** What the device keeps, so that no edit is lost when the page closes. */
@@ -826,7 +826,8 @@ export async function openClient(
       : "hello";
   }
 
-  const isFromBefore = (its: string): boolean => historyId !== "" && its !== historyId;
+  const isFromBefore = (its: string): boolean =>
+    its !== "" && historyId !== "" && its !== historyId;
 
   function listAll(): Array<Item> {
     const hidden = new Set([

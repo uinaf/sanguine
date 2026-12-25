@@ -611,6 +611,7 @@ test.for([
 ] as const)("another %s makes a sent edit unknown, never refused", async (row) => {
   const [, clientId, historyId, position, left] = row;
   const { client, clock, server, line, shows } = await liveTab();
+  const age = historyId === "restored" ? { isFromBefore: true } : {};
 
   await client.add(work([set("card", "x", 64)]));
   server.cut();
@@ -623,13 +624,13 @@ test.for([
   await settle();
   expect(client.picture().connection).toBe("live");
   expect([edit(client, 1), edit(client, 2)]).toEqual([
-    { state: "unknown" },
-    { state: "refused", reason: "not sent" },
+    { state: "unknown", ...age },
+    { state: "refused", reason: "not sent", ...age },
   ]);
   expect(await client.add(work([create("new")])), "a number names one edit only").toBe(
     `${clientId}/3`,
   );
-  expect(edit(client, 1)).toEqual({ state: "unknown" });
+  expect(edit(client, 1)).toEqual({ state: "unknown", ...age });
   expect(unseen(client)).toMatchObject([{ key: "A/1" }, { key: "A/2" }]);
   expect(shows()).toEqual({ ...left, new: {} });
   expect(wordsOf(again)).toEqual(["hello", "edit 3"]);

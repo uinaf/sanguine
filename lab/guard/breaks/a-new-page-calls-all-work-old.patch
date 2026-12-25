@@ -8,12 +8,12 @@ Got: "A/1 left, from before", "B/1 left, from before",
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -826,7 +826,7 @@ export async function openClient(
-       : "hello";
+@@ -827,7 +827,7 @@ export async function openClient(
    }
  
--  const isFromBefore = (its: string): boolean => historyId !== "" && its !== historyId;
-+  const isFromBefore = (its: string): boolean => its !== historyId;
+   const isFromBefore = (its: string): boolean =>
+-    its !== "" && historyId !== "" && its !== historyId;
++    its !== "" && its !== historyId;
  
    function listAll(): Array<Item> {
      const hidden = new Set([

@@ -311,7 +311,7 @@ export const numberIn = (key: string): number => Number(key.split("/")[1]);
 
 const numberOf = ({ key }: Item): number => numberIn(key);
 
-/** What the list says of one edit, without its content and its history. */
+/** What the list says of one edit, without its content. `isFromBefore` is there when it is true. */
 export function edit({ picture }: Shown, number: number) {
   const item = picture().list.find((each) => numberOf(each) === number);
 
@@ -319,9 +319,13 @@ export function edit({ picture }: Shown, number: number) {
     return undefined;
   }
 
-  const { key: _, work: __, isFromBefore: ___, ...how } = { isFromBefore: false, ...item };
+  const { key: _, work: __, isFromBefore, ...how } = { isFromBefore: false, ...item };
 
-  return how.state === "waiting" ? { state: how.step === "kept" ? "open" : how.step } : how;
+  if (how.state === "waiting") {
+    return { state: how.step === "kept" ? "open" : how.step };
+  }
+
+  return isFromBefore ? { ...how, isFromBefore } : how;
 }
 
 /** The edits of the list that nothing more happens to without the person. */

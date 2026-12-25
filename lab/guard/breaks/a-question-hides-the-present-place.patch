@@ -14,7 +14,7 @@ index ff92755..9589757 100644
      restart.hidden = !picture.isStuck;
      question.hidden = asked === undefined;
 -    questionText.textContent = asked === undefined ? "" : ask(asked, place);
-+    questionText.textContent = asked === undefined ? "" : ask(asked, placeIn(asked.changes));
++    questionText.textContent = asked === undefined ? "" : ask(asked, placeIn(asked.work.changes));
  
      if (asked?.key !== askedKey) {
        askedKey = asked?.key;
