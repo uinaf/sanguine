@@ -7,12 +7,12 @@ Got: ["a "," a","a\n","a/b","a/","../a","﻿a"]
 
 --- a/packages/journal/src/names.ts
 +++ b/packages/journal/src/names.ts
-@@ -7,7 +7,7 @@
-   if (
-     name.length > nameBytes ||
-     !name.isWellFormed() ||
--    name.includes("\0") ||
-+    /[\0\s/]/u.test(name) ||
-     encoder.encode(name).length > nameBytes
-   ) {
-     throw new Error(
+@@ -7,7 +7,7 @@ const encoder = new TextEncoder();
+ export const isName = (name: string): boolean =>
+   name.length <= nameBytes &&
+   name.isWellFormed() &&
+-  !name.includes("\0") &&
++  !/[\0\s/]/u.test(name) &&
+   encoder.encode(name).length <= nameBytes;
+ 
+ function requireName(name: string): string {

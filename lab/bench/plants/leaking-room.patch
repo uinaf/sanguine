@@ -1,6 +1,6 @@
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -75,6 +75,8 @@
+@@ -109,6 +109,8 @@
  };
  
  type Submission = Waiting & { from: Connection };
@@ -9,7 +9,7 @@
  
  type Decision = { released: Released | undefined; isOwner: boolean };
  
-@@ -511,6 +513,8 @@
+@@ -696,6 +698,8 @@
  
            const message = decodeClientMessage(bytes);
  

@@ -7,16 +7,16 @@ Got: entry 1 is A1,A1 saved,entry 1 is A1
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -289,6 +289,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-     const { expectedHead, entries } = output.value;
-     const head = expectedHead + entries.length;
+@@ -370,6 +370,8 @@
  
-+    release(releasedFrom(ask(core, { case: "stored", value: { head } })), group);
+       return setAside(group, "the core made an entry with other content");
+     }
 +
++    release(releasedFrom(ask(core, { case: "stored", value: { head } })), group);
+ 
      const outcome = await store(
        journal,
-       { ...owner, log: "", expectedHead, batchId: newId(), entries },
-@@ -308,9 +310,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -390,9 +392,7 @@
      state = "serving";
  
      if (outcome.tag === "stored") {

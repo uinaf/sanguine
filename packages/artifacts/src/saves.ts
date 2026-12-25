@@ -1,11 +1,11 @@
 import type { EditId, Known } from "@sanguine.build/journal";
+import { isName } from "@sanguine.build/journal/names";
 
 import { memory as limits } from "./budget.ts";
 import { type Bytes, digestForm, digestOf, fromHex, toHex } from "./digest.ts";
 import type { Files } from "./files.ts";
 import type { Logs } from "./logs.ts";
 import type { Memory, Slot } from "./memory.ts";
-import { isName } from "./names.ts";
 import { type CanvasSpace, type NoSpace, type Space, weigh } from "./quota.ts";
 import { digestRequest, nameRevision, type Revision, writeRevision } from "./revision.ts";
 import { openShelf, type Stored } from "./stored.ts";
@@ -123,8 +123,10 @@ function changedBetween(one: Map<string, string>, other: Map<string, string>): A
   return [...paths].filter((path) => one.get(path) !== other.get(path)).toSorted();
 }
 
+const isNamed = (name: string): boolean => name !== "" && isName(name);
+
 function findBad(save: Save): Refusal | undefined {
-  const what = (["author", "saveId", "runtime"] as const).find((word) => !isName(save[word]));
+  const what = (["author", "saveId", "runtime"] as const).find((word) => !isNamed(save[word]));
 
   if (what !== undefined) {
     return { tag: "bad_name", what };
@@ -265,7 +267,7 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
 
     goOn();
 
-    if (!isName(save.artifact)) {
+    if (!isNamed(save.artifact)) {
       return refuse({ tag: "bad_name", what: "artifact" });
     }
 

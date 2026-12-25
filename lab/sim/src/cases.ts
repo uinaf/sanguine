@@ -9,6 +9,7 @@ import {
   effects,
   moments,
   pageMoments,
+  questionTroubles,
   strikesAt,
   tampers,
   troubles,
@@ -74,6 +75,7 @@ const answers: Cases<string> = {
   ...{ "answer late: fenced": "rare", "answer lost: fenced": "rare" },
   "answer: fenced": { never: "it needs a second server that lives (#38)" },
   "answer: conflict": { never: "it needs a second server that lives (#38)" },
+  ...allOften(["question: held", "question: lost"]),
 };
 
 const others: Cases<string> = allOften([
@@ -88,6 +90,7 @@ const others: Cases<string> = allOften([
   ],
   ...["two rooms open in one server", "room ended beside another", "server closed with two rooms"],
   "author stored from two devices",
+  "refused again on one connection",
   ...["message of a silent server", "page left with a silent server"],
   ...["server died after it closed", "tab closed for good", "tab closed for good with open edits"],
   ...["device went back", "device went back to older numbers"],
@@ -125,7 +128,7 @@ const oneServer: Cases<string> = {
   ...allOften(cuts.map((how) => `cut ${how}`)),
   ...allOften(tampers.flatMap((how) => [`message ${how} up`, `message ${how} down`])),
   ...allOften(moments.map((when) => `killed ${when}`)),
-  ...allOften(troubles.map((how) => `journal: ${how}`)),
+  ...allOften([...troubles, ...questionTroubles].map((how) => `journal: ${how}`)),
   ...allOften(moments.map((when) => `stopped ${when}`)),
   ...allOf(onPages(pairs), "often"),
   ...allOf(onPages(triples), "rare"),
