@@ -750,8 +750,9 @@ export async function openClient(
 
   async function leaveTo(now: Connection, newcomer: Sender): Promise<void> {
     if (device.startAnew === undefined) {
+      report(new Broken("somebody else is signed in, and this device cannot start a new record"));
       now.socket?.close();
-      hangUp(now);
+      hangUp(now, patience.otherPersonMs);
 
       return;
     }
@@ -1064,7 +1065,7 @@ export async function openClient(
     void inTurn(dial);
   }
 
-  function hangUp(now: Connection): void {
+  function hangUp(now: Connection, pauseMs?: number): void {
     if (connection !== now) {
       return;
     }
@@ -1072,11 +1073,11 @@ export async function openClient(
     connection = undefined;
     now.over.abort();
     announce();
-    void dialLater();
+    void dialLater(pauseMs);
   }
 
-  async function dialLater(): Promise<void> {
-    await clock.sleep(random() * patience.longestPauseMs, stopped.signal);
+  async function dialLater(pauseMs = random() * patience.longestPauseMs): Promise<void> {
+    await clock.sleep(pauseMs, stopped.signal);
 
     if (!stopped.signal.aborted) {
       await inTurn(dial);
@@ -1102,6 +1103,10 @@ export async function openClient(
 
   async function dial(): Promise<void> {
     if (tooOld === "page") {
+      return;
+    }
+
+    if (connection !== undefined) {
       return;
     }
 

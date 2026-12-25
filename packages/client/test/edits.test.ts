@@ -548,7 +548,7 @@ test("what one closed tab sent waits until the edits of another one have room", 
     locks: new Set(),
   };
 
-  const plan = await openPlan(newDevice(), store);
+  const plan = await openPlan(newDevice(undefined, store), store);
   const refuse = { case: "refused", value: { reason: RefusalReason.canvasFull } } as const;
 
   greet(await plan.line(0));
