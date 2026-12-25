@@ -2,8 +2,8 @@ Break: The server does not end while a timer of the planner still runs
 Promise: an-agent-waits-to-be-asked
 Rule: #57
 Test: lab/test/board.test.ts > only one planner works at a time, and none on top of its own work
-Expected: assertion 7, true
-Got: false
+Expected: assertion 7, ended
+Got: still runs
 
 diff --git a/lab/agent.ts b/lab/agent.ts
 --- a/lab/agent.ts
