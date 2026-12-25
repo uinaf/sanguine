@@ -206,13 +206,14 @@ const lists = [
     exports: {
       ".": { types: "./src/effect.d.ts", default: "./src/effect.js" },
       "./browser": { types: "./src/browser.d.ts", default: "./src/browser.js" },
+      "./server": { types: "./src/server.d.ts", default: "./src/server.js" },
     },
     files: [
       "LICENSE",
       "README.md",
       "package.json",
-      ...["agent", "browser", "canvas", "define", "effect", "errors", "open"].flatMap((name) =>
-        module(`src/${name}`),
+      ...["agent", "browser", "canvas", "define", "effect", "errors", "open", "server"].flatMap(
+        (name) => module(`src/${name}`),
       ),
     ],
   },
@@ -541,7 +542,7 @@ async function findLoaded(name: string, wanted: RegExp): Promise<Record<string, 
   return Object.fromEntries(loads.filter(([, found]) => found.length > 0));
 }
 
-test("only the browser entry of a package loads what only a browser has", async () => {
+test("only its own entry loads what only a browser or only a server has", async () => {
   const ofClient = /(?:browser\/|core\/url$|^(?:react|effect)\b)/u;
 
   expect(await findLoaded("@sanguine.build/client", ofClient)).toEqual({
@@ -553,9 +554,12 @@ test("only the browser entry of a package loads what only a browser has", async 
       "src/browser/door.js",
     ],
   });
-  expect(await findLoaded("@sanguine.build/effect", /browser|core\/url$|^react\b/u)).toEqual({
-    "./browser": ["@sanguine.build/client/browser", "src/browser.js"],
-  });
+  expect(await findLoaded("@sanguine.build/effect", /browser|core\/url$|^react\b|server/u)).toEqual(
+    {
+      "./browser": ["@sanguine.build/client/browser", "src/browser.js"],
+      "./server": ["@sanguine.build/server/inside", "src/server.js"],
+    },
+  );
 });
 
 const compile = (project: string) => run(join(root, "node_modules/.bin/tsc"), ["-p", "."], project);
