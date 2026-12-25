@@ -623,7 +623,7 @@ export const known: ReadonlyArray<Known> = [
       { do: "close", at: 6000, tab: 2, lasts: 0, crashes: true, forGood: false },
     ]),
     seen: [
-      "canvases differ, missing: Ann sees:\nnothing\nThe log gives:\ncard card 2 { mark: edit 1 by Bo in run 1 for Ann, place: edit 1 by Bo in run 1 for Ann }",
+      "canvases differ, missing: Ann sees:\nnothing\nThe log gives:\ncard card 2 { mark: edit 1 by Bo, place: edit 1 by Bo }",
       "never live again: Bo is hello",
     ],
   },

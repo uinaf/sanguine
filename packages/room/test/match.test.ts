@@ -103,6 +103,8 @@ test.each(Object.entries(others))(
   },
 );
 
+const end = (isRight: boolean | undefined): string => (isRight === true ? "stored" : "held");
+
 const begun = [
   asks("S1/s", "bot for ann", startRun("one")),
   asks("S2/s", "bot for ann", startRun("two")),
@@ -139,8 +141,8 @@ test.each([
     theirs(asks("A1/x", "ann", endRun(1)), asks("A1/x", "ann", undoRun(1))),
   ],
 ])("an entry with %s is not the one of the edit", async (_, { of, wrong }) => {
-  expect(areOf(await entriesOf([of], { begun }), [of], begun.length)).toBe(true);
-  expect(areOf(await entriesOf([wrong], { begun }), [of], begun.length)).toBe(false);
+  expect(end(areOf(await entriesOf([of], { begun }), [of], begun.length))).toBe("stored");
+  expect(end(areOf(await entriesOf([wrong], { begun }), [of], begun.length))).toBe("held");
 });
 
 const withAgent =
@@ -166,15 +168,15 @@ test.each([
 ])("an entry with %s is not the one of an agent", async (_, right, change) => {
   const [entry] = await entriesOf([right], { begun });
 
-  expect(entry && areOf([entry], [right], begun.length)).toBe(true);
-  expect(areOf([changed(entry, change)], [right], begun.length)).toBe(false);
+  expect(end(entry && areOf([entry], [right], begun.length))).toBe("stored");
+  expect(end(areOf([changed(entry, change)], [right], begun.length))).toBe("held");
 });
 
 test("an entry with another time is not the one of the edit", async () => {
   const right = edit("A1/x", "ann", [create("card")]);
 
-  expect(areOf(await entriesOf([right]), [right])).toBe(true);
-  expect(areOf(await entriesOf([right], { savedAt: usualTime + 1 }), [right])).toBe(false);
+  expect(end(areOf(await entriesOf([right]), [right]))).toBe("stored");
+  expect(end(areOf(await entriesOf([right], { savedAt: usualTime + 1 }), [right]))).toBe("held");
 });
 
 const start = create("card", { x: 1, data: new Uint8Array([1, 2]) });
