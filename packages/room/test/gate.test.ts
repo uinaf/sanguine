@@ -1,0 +1,236 @@
+import { ReconnectReason } from "@sanguine.build/proto/v1";
+import { expect, test } from "vite-plus/test";
+
+import { otherSecret, secret, signByHand } from "../../access/test/by-hand.ts";
+import { create, edit, set } from "../../core/test/words.ts";
+import { holdMs } from "../src/budget.ts";
+import type { Passes } from "../src/rooms.ts";
+import { becomes, hears, joined, newTab, openWorld, settle, type World } from "./harness.ts";
+
+const passNeeded = "reconnect";
+const minute = 60_000;
+
+const usual: Passes = { secrets: [secret], watches: true, reach: "this_computer" };
+
+function world(passes: Partial<Passes> = {}) {
+  const cost = { claims: 0, reads: 0, questions: 0 };
+
+  const here = openWorld({
+    passes: { ...usual, ...passes },
+    clients: {
+      knows: async () => {
+        cost.questions += 1;
+
+        return true;
+      },
+      remember: async () => {
+        cost.questions += 1;
+      },
+    },
+  });
+
+  here.beforeClaim(async () => {
+    cost.claims += 1;
+  });
+  here.reads((from, after, really) => {
+    cost.reads += 1;
+
+    return really(from, after);
+  });
+
+  return { here, cost };
+}
+
+type Claims = Parameters<typeof signByHand>[0];
+
+function passOf({ clock }: World, claims: Claims = {}, key = secret): string {
+  const iat = Math.floor(clock.now() / 1000);
+
+  return signByHand(
+    {
+      ...{ sub: "ann", name: "Ann", canvas: "canvas", history: "history", scope: "view edit" },
+      ...{ position: 0, iat, exp: iat + 600, ...claims },
+    },
+    undefined,
+    key,
+  );
+}
+
+function visits(here: World, pass: string, clientId = "A") {
+  const tab = newTab(here, null);
+
+  tab.say({
+    case: "hello",
+    value: { protocol: 4, clientId, historyId: "", position: 0, pass },
+  });
+
+  return tab;
+}
+
+async function enters(here: World, claims: Claims = {}, clientId = "A") {
+  const tab = visits(here, passOf(here, claims), clientId);
+
+  await becomes(() => tab.heard.some((line) => line.startsWith("rights")), true);
+
+  return tab;
+}
+
+test.each([
+  ["no pass", () => "", ["not_ours"]],
+  ["a wrong signature", (here: World) => passOf(here, {}, otherSecret), ["not_ours"]],
+  ["a pass that has ended", (here: World) => passOf(here, { iat: -1200, exp: -600 }), []],
+  [
+    "a pass for another canvas",
+    (here: World) => passOf(here, { canvas: "other" }),
+    ["other_canvas"],
+  ],
+])("a stranger with %s costs no claim, no load and no question", async (_name, pass, told) => {
+  const { here, cost } = world();
+  const tab = visits(here, pass(here));
+
+  await becomes(tab.connection, "closed");
+  await settle();
+  expect(tab.heard).toEqual([passNeeded]);
+  expect(tab.reason()).toBe(ReconnectReason.passNeeded);
+  expect(cost).toEqual({ claims: 0, reads: 0, questions: 0 });
+  expect(here.rooms.state("canvas")).toBe("closed");
+  expect(here.problems.map(({ error }) => error.message)).toEqual(
+    told.map((why) => `a page needs a new pass: ${why}`),
+  );
+  expect(here.clock.sleeping()).toEqual([]);
+});
+
+test("a pass says who somebody is and what they may do", async () => {
+  const { here } = world();
+  const ann = await enters(here);
+
+  const bot = await enters(
+    here,
+    { act: { sub: "planner", name: "Planner" }, scope: "view comment" },
+    "B",
+  );
+
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "rights canView canEdit"]);
+  expect(bot.heard).toEqual(["welcome planner for ann as B at 0", "rights canView canComment"]);
+});
+
+test.each([
+  ["of another history", { history: "older" }],
+  ["from a position that the canvas has not reached", { position: 1 }],
+])("a pass %s ends once the canvas is open", async (_name, claims) => {
+  const { here, cost } = world();
+  const tab = visits(here, passOf(here, claims));
+
+  await becomes(tab.connection, "closed");
+  expect(tab.heard).toEqual([passNeeded]);
+  expect(tab.reason()).toBe(ReconnectReason.passNeeded);
+  expect(cost.questions).toBe(0);
+});
+
+test("without a timer, nothing goes to somebody whose pass is over", async () => {
+  const { here } = world({ watches: false });
+  const ann = await enters(here);
+  const ben = await joined(here, "B", { author: "ben" });
+
+  ben.edit(edit("B1/x", "ben", [create("card")]));
+  await hears(ann, "entry 1 is B1");
+
+  const before = ann.heard.length;
+
+  here.clock.pass(10 * minute);
+  expect(ann.connection(), "nobody has looked yet").toBe("open");
+  ben.edit(edit("B2/x", "ben", [set("card", "x", 1)]));
+  await hears(ben, "B2 saved");
+  expect(ann.heard.slice(before)).toEqual([passNeeded]);
+  expect(ann.reason()).toBe(ReconnectReason.passNeeded);
+  expect(ann.connection()).toBe("closed");
+});
+
+test("with a timer, a quiet page is asked once and then its connection ends", async () => {
+  const { here } = world();
+  const ann = await enters(here);
+  const before = ann.heard.length;
+
+  here.clock.pass(9 * minute);
+  await becomes(() => ann.heard.slice(before), ["passWanted"]);
+  here.clock.pass(minute);
+  await becomes(() => ann.heard.slice(before), ["passWanted", passNeeded]);
+  expect(ann.connection()).toBe("closed");
+});
+
+test("an edit that waits when its pass ends is neither saved nor refused, and is saved once later", async () => {
+  const { here } = world({ watches: false });
+  const iat = here.clock.now() / 1000;
+  const ann = await enters(here, { iat, exp: iat + 4 });
+  const ben = await joined(here, "B", { author: "ben" });
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ben.edit(edit("B1/x", "ben", [create("card")]));
+  await becomes(() => here.batches.length, 1);
+  ann.edit(edit("A1/x", "ann", [set("card", "x", 1)]));
+  await settle();
+  here.clock.pass(4000);
+  stored.resolve(undefined);
+  await hears(ben, "B1 saved");
+  await settle();
+  expect(here.batches.at(-1)?.expectedHead).toBe(0);
+  expect(ann.heard.at(-1)).toBe(passNeeded);
+
+  const again = await enters(here);
+
+  again.edit(edit("A1/x", "ann", [set("card", "x", 1)]));
+  await hears(again, "A1 saved");
+});
+
+test("each new pass that is taken is answered with its rights, also when they are the same", async () => {
+  const { here } = world();
+  const ann = await enters(here);
+
+  const renews = (claims: Claims = {}, key = secret) => {
+    ann.say({ case: "newPass", value: { pass: passOf(here, claims, key) } });
+  };
+
+  renews();
+  await becomes(() => ann.heard.slice(1), ["rights canView canEdit", "rights canView canEdit"]);
+  renews({ scope: "view" });
+  await becomes(() => ann.heard.at(-1), "rights canView");
+  renews({}, otherSecret);
+  await becomes(ann.connection, "closed");
+  expect(ann.heard.at(-1)).toBe(passNeeded);
+
+  const again = await enters(here);
+
+  expect(again.heard.at(-1)).toBe("rights canView canEdit");
+});
+
+test("who may only look sends no drag and holds nothing, also what they held before", async () => {
+  const { here } = world();
+  const ben = await joined(here, "B", { author: "ben" });
+  const ann = await enters(here);
+  const hold = { grab: 1, objectIds: ["card"], over: false };
+
+  ann.say({ case: "hold", value: hold });
+  await hears(ann, `hold 1 for ${holdMs}`);
+  ann.say({ case: "newPass", value: { pass: passOf(here, { scope: "view" }) } });
+  await becomes(() => ann.heard.at(-1), "rights canView");
+  ann.say({ case: "hold", value: { ...hold, grab: 2 } });
+  ann.say({
+    case: "drag",
+    value: { objectId: "card", fields: [], nextEdit: 1 },
+  });
+  await settle();
+  expect(ann.heard.at(-1)).toBe("rights canView");
+  expect(ben.heard).toEqual(["welcome ben as B at 0"]);
+  expect(ann.connection()).toBe("open");
+});
+
+test("until the core checks what a pass allows, a server with passes opens to no network", () => {
+  expect(() => openWorld({ passes: { ...usual, reach: "network" } })).toThrow(
+    "may only listen on this computer",
+  );
+});

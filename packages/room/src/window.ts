@@ -27,7 +27,7 @@ type Mark = { token: Uint8Array; sent: number; answers: number };
 /** What one connection still gets, and how much of it may be on its way (W1 to W6). */
 export type Reader = {
   /** The first message, and then the log. */
-  readonly begin: (welcome: ServerMessageKind) => void;
+  readonly begin: (welcome: ServerMessageKind, rights?: () => ServerMessageKind) => void;
   /** Sends what fits. The log can be longer than it was. */
   readonly more: () => void;
   /** Goes out at once, ahead of the entries that wait. */
@@ -37,6 +37,8 @@ export type Reader = {
   /** Waits for space. A page that reads nothing misses some, and hears again when it renews. */
   readonly granted: (value: HoldGranted) => void;
   readonly pong: () => void;
+  /** Waits for space. A newer one of the same kind takes its place. */
+  readonly note: (kind: "rights" | "passWanted", make: () => ServerMessageKind) => void;
   /** Goes out at once. The room says it every few seconds, and only while edits wait. */
   readonly later: (editNumber: number, reason: LaterReason) => void;
   /**
@@ -93,6 +95,7 @@ export function openReader(
 ): Reader {
   const refused: Array<{ after: number; value: Answer; held: ReadonlyArray<Held> }> = [];
   const grants = new Map<number, HoldGranted>();
+  const notes = new Map<string, () => ServerMessageKind>();
   let marks: ReadonlyArray<Mark> = [];
   let place: Place = { position: after, offset: 0 };
   let isOpen = true;
@@ -189,6 +192,13 @@ export function openReader(
         post(encode({ case: "pong", value: {} }));
       }
 
+      for (const [kind, make] of notes) {
+        if (has(leastMessageBytes)) {
+          notes.delete(kind);
+          post(encode(make()));
+        }
+      }
+
       for (const [grab, value] of has(leastMessageBytes) ? grants : []) {
         if (has(leastMessageBytes)) {
           grants.delete(grab);
@@ -215,8 +225,13 @@ export function openReader(
   }
 
   return {
-    begin: (welcome) => {
+    begin: (welcome, rights) => {
       post(encode(welcome));
+
+      if (rights !== undefined) {
+        notes.set("rights", rights);
+      }
+
       more();
     },
     more,
@@ -232,6 +247,10 @@ export function openReader(
     },
     answerAfter: (position, value, held = []) => {
       refused.push({ after: position, value, held });
+    },
+    note: (kind, make) => {
+      notes.set(kind, make);
+      more();
     },
     pong: () => {
       hasPing = true;

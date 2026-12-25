@@ -2,6 +2,7 @@ export {
   type Clock,
   type HeldPass,
   type HoldOptions,
+  type OpenCanvas,
   holdPass,
   tellSeldom,
   type WhyEnded,

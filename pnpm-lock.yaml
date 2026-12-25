@@ -761,6 +761,9 @@ importers:
 
   packages/room:
     dependencies:
+      '@sanguine.build/access':
+        specifier: workspace:*
+        version: link:../access
       '@sanguine.build/core':
         specifier: workspace:*
         version: link:../core

@@ -445,6 +445,11 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
 
     case "mark":
       return [];
+    case "rights": {
+      const can = Object.entries(kind.value).filter(([, may]) => may === true);
+
+      return [`rights ${can.map(([name]) => name).join(" ")}`];
+    }
 
     case "holdGranted":
       return [`hold ${kind.value.grab} for ${kind.value.lifeMs}`];
@@ -476,7 +481,7 @@ function numberOf(bytes: Uint8Array): number {
   return number;
 }
 
-export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab {
+export function newTab({ rooms }: World, author: string | null = "ann", canvas = "canvas"): Tab {
   let isBroken = false;
   const heard: Array<string> = [];
   const savedAt: Array<string> = [];
@@ -488,7 +493,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   let connection: "open" | "closed" = "open";
 
   const seat = rooms.join(canvas, {
-    sender: senderOf(author).sender,
+    ...(author === null ? null : { sender: senderOf(author).sender }),
     send: (bytes) => {
       if (isBroken) {
         isBroken = false;

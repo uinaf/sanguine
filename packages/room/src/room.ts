@@ -61,6 +61,7 @@ import {
   nameOf,
   type Traps,
 } from "./traps.ts";
+import type { Passes, PeerPass } from "./gate.ts";
 import { type Line, newTurns } from "./turns.ts";
 import { openReader, type Reader, windowsOf } from "./window.ts";
 
@@ -100,6 +101,8 @@ export type Host = {
    */
   readonly nextTurn: () => Promise<void>;
   readonly report: (problem: Problem) => void;
+  /** With it, somebody without a `sender` can join with a signed pass. */
+  readonly passes?: Passes | undefined;
   /** Without it, the canvas gets no snapshots. */
   readonly snapshots?: SnapshotHost | undefined;
 };
@@ -111,6 +114,8 @@ export type Peer = {
    * agent says in each edit in which run it acts, and the core checks that.
    */
   readonly sender: Sender;
+  /** Without it, the host answers for this person, and they may do everything. */
+  readonly pass?: PeerPass;
   /** Several peers get the same bytes, so nobody may change them. */
   readonly send: (message: Uint8Array) => void;
   readonly close: () => void;
@@ -423,6 +428,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     }
 
     connection.reader?.close();
+    peer.pass?.leave();
     peer.close();
   }
 
@@ -430,7 +436,36 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     sendBytes(connection, encode(kind));
   }
 
+  const isWelcome = ({ peer }: Connection): boolean =>
+    peer.pass === undefined || peer.pass.may("read") === "yes";
+
+  function endOfPass(connection: Connection): void {
+    if (connection.state === "live") {
+      forgetWaiting(connection.client);
+    }
+
+    drop(connection);
+  }
+
+  const rightsOf =
+    ({ rights }: PeerPass) =>
+    (): ServerMessageKind => ({ case: "rights", value: rights() });
+
+  async function renew(connection: Connection, pass: PeerPass, signed: string): Promise<void> {
+    if ((await pass.renew(signed)) && connection.state === "live") {
+      if (pass.may("hold") !== "yes") {
+        holds.leaves(connection);
+      }
+
+      connection.reader?.note("rights", rightsOf(pass));
+    }
+  }
+
   function sendBytes(connection: Connection, message: Uint8Array): void {
+    if (!isWelcome(connection)) {
+      return;
+    }
+
     try {
       connection.peer.send(message);
     } catch (error) {
@@ -802,6 +837,10 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
     let isConfirmed = false;
 
     while (waiting.length > 0 && !isConfirmed) {
+      for (const from of new Set(waiting.map((each) => each.from))) {
+        isWelcome(from);
+      }
+
       const group = takeGroup(waiting);
 
       for (const each of group) {
@@ -889,7 +928,7 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
   }
 
   async function admit(connection: Connection, hello: Hello): Promise<void> {
-    const { sender } = connection.peer;
+    const { sender, pass } = connection.peer;
     const isKnown = hello.clientId !== "" && (await clients.knows(canvas, hello.clientId, sender));
     const client = isKnown ? hello.clientId : newId();
 
@@ -934,13 +973,16 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
         turnAway(connection, ReconnectReason.tooSlow);
       },
     });
-    connection.reader.begin({
-      case: "welcome",
-      value: {
-        ...{ you: sender, clientId: client },
-        ...{ historyId: claim.history, position: log.length },
+    connection.reader.begin(
+      {
+        case: "welcome",
+        value: {
+          ...{ you: sender, clientId: client },
+          ...{ historyId: claim.history, position: log.length },
+        },
       },
-    });
+      pass === undefined ? undefined : rightsOf(pass),
+    );
   }
 
   function payAndTake(connection: Connection, { proposal, bytes }: Arrived): void {
@@ -1140,6 +1182,11 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
 
   function take(connection: Connection, message: ClientMessage, bytes: number): void {
     const { kind, oldestOpenEdit } = message;
+    const { pass } = connection.peer;
+
+    if (!isWelcome(connection)) {
+      return;
+    }
 
     if (kind.case === "hello" && connection.state === "hello" && kind.value.protocol === protocol) {
       connection.state = "joining";
@@ -1154,6 +1201,17 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
 
       send(connection, { case: "reconnect", value: { reason } });
       drop(connection);
+    } else if (kind.case === "newPass" && connection.state === "live" && pass !== undefined) {
+      renew(connection, pass, kind.value.pass).catch((cause: unknown) => {
+        report(new Broken("a new pass could not be read", { cause }));
+        turnAway(connection, ReconnectReason.passNeeded);
+      });
+    } else if (
+      pass !== undefined &&
+      ((kind.case === "drag" && pass.may("drag") !== "yes") ||
+        (kind.case === "hold" && !kind.value.over && pass.may("hold") !== "yes"))
+    ) {
+      return;
     } else if (kind.case === "drag" && connection.state === "live") {
       const [sender, clientId] = [connection.peer.sender, connection.client];
 
@@ -1261,6 +1319,25 @@ function runRoom({ canvas, claim, core, log, host, traps, place }: Start): Room 
       );
 
       connection.line = line;
+
+      const isIn = peer.pass?.enter(
+        { history: claim.history, position: () => log.length },
+        {
+          wanted: () => {
+            queueMicrotask(() => {
+              connection.reader?.note("passWanted", () => ({ case: "passWanted", value: {} }));
+            });
+          },
+          ended: () => {
+            endOfPass(connection);
+          },
+        },
+      );
+
+      if (isIn === false) {
+        drop(connection);
+      }
+
       connection.debtor = debts.open(
         peer.sender,
         () => connection.client,
