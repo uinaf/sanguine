@@ -1,7 +1,7 @@
 Break: The published package of the core has an entry that its source does not show
 Promise: the-core-keeps-its-messages
 Rule: #23
-Test: tools/pack/test/packed.test.ts > a user of the packed packages/core gets only what is on this list
+Test: tools/pack/test/packed.test.ts > a user of the packed @sanguine.build/core gets only what is on this list
 Expected: assertion 1, exports: (nothing)
 Got: "./codec": "./gen/core.ts",
 

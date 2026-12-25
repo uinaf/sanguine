@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { cp, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, symlink } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,12 +25,9 @@ async function takeInstalled(owner: string, name: string): Promise<Entry> {
   const stage = await mkdtemp(join(tmpdir(), "sanguine-installed-"));
 
   try {
-    await cp(await realpath(join(root, owner, "node_modules", name)), join(stage, "package"), {
-      recursive: true,
-      filter: (path) => !path.endsWith("/node_modules"),
-    });
+    await symlink(await realpath(join(root, owner, "node_modules", name)), join(stage, "package"));
 
-    const { code, problems } = await run("tar", ["-czf", "it.tgz", "package"], stage);
+    const { code, problems } = await run("tar", ["-czhf", "it.tgz", "package"], stage);
 
     if (code !== 0) {
       throw new CouldNotRun(`cannot pack ${name}: ${problems}`);
