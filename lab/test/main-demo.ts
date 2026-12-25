@@ -13,7 +13,7 @@ type Fact = { what: string; wanted: string; got: string };
 
 type Scene = Story & { ann: BoardTab; other: BoardTab };
 
-type Step = { name: string; play: (scene: Scene) => AsyncGenerator<Fact> };
+type Step<S> = { name: string; play: (scene: S) => AsyncGenerator<Fact> };
 
 const five = [3, 11, 18, 25, 36];
 
@@ -42,7 +42,7 @@ const missing = (what: string, wanted: string): Fact => ({
 
 const movedLater = "35 on week 11, 5 on week 20";
 
-const steps: ReadonlyArray<Step> = [
+const steps: ReadonlyArray<Step<Scene>> = [
   {
     name: "Ann adds 40 cards",
     async *play(scene) {
@@ -132,17 +132,28 @@ const steps: ReadonlyArray<Step> = [
 
 export const stepCount = steps.length;
 
-/** Plays the demo up to the first thing that is not as it must be. */
-export async function playDemo(story: Story): Promise<{ reached: number; next: string }> {
-  const scene = { ...story, ann: await story.opens(), other: await story.opens() };
+type Outcome = { reached: number; next: string };
 
-  for (const [reached, { play }] of steps.entries()) {
+/** Plays the steps up to the first thing that is not as it must be. */
+export async function playSteps<S>(all: ReadonlyArray<Step<S>>, scene: S): Promise<Outcome> {
+  for (const [reached, { play }] of all.entries()) {
+    let count = 0;
+
     for await (const { what, wanted, got } of play(scene)) {
       if (got !== wanted) {
         return { reached, next: `step ${reached + 1}, ${what}: wanted ${wanted}, got ${got}` };
       }
+
+      count += 1;
+    }
+
+    if (count === 0) {
+      return { reached, next: `step ${reached + 1} compares nothing` };
     }
   }
 
-  return { reached: steps.length, next: "nothing" };
+  return { reached: all.length, next: "nothing" };
 }
+
+export const playDemo = async (story: Story): Promise<Outcome> =>
+  playSteps(steps, { ...story, ann: await story.opens(), other: await story.opens() });
