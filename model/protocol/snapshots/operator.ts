@@ -49,7 +49,7 @@ const goesBack = (rules: Rules, state: State): Steps => {
   return Array.from({ length: journal.log.length }, (_, position) => position).flatMap(
     (position) => {
       const before = checkedOf(journal).filter((each) => each.position <= position);
-      const whole = before.filter(isWhole);
+      const whole = before.filter((each) => isWhole(each) && isAfterStart(journal, each.position));
       const canOpen = whole.length > 0 || isAfterStart(journal, 0);
 
       if (!canOpen && rules.has("nobody goes back to where the canvas cannot open")) {

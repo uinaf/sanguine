@@ -107,6 +107,40 @@ export const snapshotsCases: ReadonlyArray<Case> = [
     { faults: { damage: 1, crash: 1, takeover: 1 }, edits: 4, isWide: true },
     [4_090_618, 17_293_474],
   ),
+  holds("a backup comes back", { faults: { restore: 1 } }, [0, 0]),
+  holds("the canvas goes back", { faults: { goBack: 1 } }, [0, 0]),
+  holds("a backup comes back twice", { faults: { restore: 2 }, hasReader: false }, [0, 0]),
+  holds("the canvas goes back twice", { faults: { goBack: 2 }, hasReader: false }, [0, 0]),
+  holds(
+    "a backup comes back and a snapshot is damaged",
+    { faults: { restore: 1, damage: 1 }, hasReader: false },
+    [0, 0],
+  ),
+  holds(
+    "the canvas goes back, a snapshot is damaged and a server crashes",
+    { faults: { goBack: 1, damage: 1, crash: 1 }, hasReader: false },
+    [0, 0],
+  ),
+  holds(
+    "a backup comes back and the canvas goes back",
+    { faults: { restore: 1, goBack: 1 }, hasReader: false, isWide: true },
+    [0, 0],
+  ),
+  holds(
+    "a backup comes back twice, with a wrong snapshot and a crash",
+    { faults: { restore: 2, wrong: 1, crash: 1 }, hasReader: false, isWide: true },
+    [0, 0],
+  ),
+  holds(
+    "the canvas goes back twice, with two damaged snapshots and a crash",
+    { faults: { goBack: 2, damage: 2, crash: 1 }, hasReader: false, isWide: true },
+    [0, 0],
+  ),
+  holds(
+    "a backup comes back, with a takeover and a lost answer",
+    { faults: { restore: 1, takeover: 1, lostAnswer: 1 }, hasReader: false, isWide: true },
+    [0, 0],
+  ),
   breaks(
     "a start takes a snapshot that nobody checked",
     { faults: { wrong: 1, takeover: 1 } },
@@ -187,5 +221,30 @@ export const snapshotsCases: ReadonlyArray<Case> = [
     "a late server drops one of the last two snapshots",
     { faults: { damage: 2, crash: 1, takeover: 1 }, edits: 4, isWide: true },
     "every step checks the fence",
+  ),
+  breaks(
+    "a server from before a restore moves the start of the log",
+    { faults: { restore: 1 } },
+    "every step checks the history id",
+  ),
+  breaks(
+    "a snapshot gets the name of one from before a restore",
+    { faults: { restore: 1, wrong: 1, crash: 1 } },
+    "a name is never used twice",
+  ),
+  breaks(
+    "a server deletes before a start that it remembers",
+    { faults: { restore: 1 } },
+    "a piece is deleted only before the start in the database",
+  ),
+  breaks(
+    "a later snapshot stays when the canvas goes back",
+    { faults: { goBack: 1 } },
+    "going back takes away every later snapshot",
+  ),
+  breaks(
+    "the canvas goes back too far",
+    { faults: { goBack: 1 } },
+    "nobody goes back to where the canvas cannot open",
   ),
 ];
