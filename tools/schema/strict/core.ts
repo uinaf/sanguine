@@ -30,7 +30,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     kinds: [],
     fields: new Map([
       [1, {"name":"head","wire":0}],
-      [2, {"name":"reason","wire":0,"values":[0,1,2,3]}],
+      [2, {"name":"reason","wire":0,"values":[0,1,2]}],
     ]),
   }],
   ["ShowOpenEdits", {

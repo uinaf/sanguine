@@ -308,6 +308,7 @@ enum RefusalReason {
   REFUSAL_REASON_FIELD_TWICE = 7;
   REFUSAL_REASON_OBJECT_TOO_LARGE = 8;
   REFUSAL_REASON_EDIT_TOO_LARGE = 9;
+  // Reserved. No server sends it any more, and no other reason may ever take this number.
   REFUSAL_REASON_UNAVAILABLE = 10;
   REFUSAL_REASON_TOO_LARGE = 11;
   // The core stopped on this edit. Only the host gives this reason.
