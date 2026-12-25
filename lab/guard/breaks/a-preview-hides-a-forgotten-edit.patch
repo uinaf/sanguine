@@ -1,7 +1,7 @@
 Break: A preview does not say that an open edit is forgotten
 Promise: every-edit-ends
 Rule: SPEC 3
-Script: model/src/guard.ts every-edit-ends 3470
+Script: model/src/guard.ts every-edit-ends 3501
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
