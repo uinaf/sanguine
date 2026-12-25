@@ -349,6 +349,11 @@ export const promises: Array<Promised> = [
     ],
   },
   {
+    id: "two-versions-do-not-mix",
+    promise: "A core of another version takes no input, and the error names both versions",
+    planned: [],
+  },
+  {
     id: "the-core-keeps-its-messages",
     promise: "No release and no other package gets the messages between the core and its host",
     alsoIn: [

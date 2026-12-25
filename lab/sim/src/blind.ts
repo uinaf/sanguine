@@ -723,6 +723,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no page of a story uses the definitions of an app",
   ],
   ...all(
+    ["a-core-of-another-version-answers", "the-core-says-another-version"],
+    ["not seen", "no input", "all code of a story has one version"],
+  ),
+  ...all(
     [
       ...["a-left-out-node-is-not-counted", "a-canvas-has-loaded-too-early"],
       ...["a-canvas-that-nobody-waits-for-ends-the-process"],

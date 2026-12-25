@@ -84,6 +84,7 @@ export async function trappingCore(isPoison: (input: CoreInputKind) => boolean):
   const core = await newCore();
 
   return {
+    ...core,
     step: (bytes) => {
       const input = decodeCoreInput(bytes);
 
@@ -111,6 +112,7 @@ export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Pro
   const core = await newCore();
 
   return {
+    ...core,
     step: (bytes) => {
       const input = decodeCoreInput(bytes);
 

@@ -250,7 +250,7 @@ test.for<{
 
     cores.push(step);
 
-    return { step };
+    return { ...core, step };
   });
 
   const sights = new Set<string>();
@@ -706,6 +706,7 @@ test("an edit that traps the core is not taken, and the tab goes on with a new c
     const core = await newCore();
 
     return {
+      ...core,
       step: (input) => {
         if (isPoison) {
           throw new CoreTrapped("planted");
@@ -753,6 +754,7 @@ test("an edit that the device has keeps its number, also when the core stops rig
     const core = await newCore();
 
     return {
+      ...core,
       step: (input) => {
         if (isPoison) {
           throw new CoreTrapped("planted");
