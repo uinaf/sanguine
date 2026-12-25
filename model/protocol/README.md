@@ -13,12 +13,13 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **With every guard,** all promises hold, and the number of states is the expected one. A mistake that hides a part of the search changes this number.
 - **Without one guard,** a promise breaks after the expected number of steps. The shortest story is saved in `stories.ts`. A test plays it again with the guard. Then one of its steps is not possible any more, or nothing breaks.
 
-## The three parts
+## The four parts
 
 | Folder           | Who is in it                                                                                                                                      | Rules                                                                                                  |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | [`room`](room)   | Two servers, two people and a journal. Messages and batches arrive as late as they like                                                           | `claim`, `commit` and `read` of section 1 with J1, J2, J3, J5 and J7, O1, R2, E2 to E9, S1, S4 and S5  |
 | [`logs`](logs)   | Two servers, two people who save an artifact, a removal, a restored backup, an older copy of the database, and a follower that reads the artifact | J4, J7, E11, E12, P6, S1, S5 and [the rule for artifacts](https://github.com/uinaf/sanguine/issues/80) |
+| [`owner`](owner) | Two or three servers that claim one canvas, two people, a Stop at each server. No time and no fences                                              | `claim`, O2, O5 and S2                                                                                 |
 | [`lease`](lease) | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks                                          | H1 to H6, O3, S3, S4, and an undo against a hold                                                       |
 
 `room` has no clock. A server can think for ever that it owns the canvas, and only the journal can tell it. In `lease` time runs, and faults have no limit. `Guard` in each `state.ts` has every sentence of the rules that a case can take out.
@@ -30,6 +31,15 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **An owner needs the fence of a read, and not only its head.** `claim` names the head of the canvas, so a server can see that the canvas comes from an older copy. It knows no head of an artifact. In the case "an owner looks only at the head", it takes an artifact without the save of Ann, and tells Ann "not saved" although the save is stored. A lower fence is an older copy, so the server reads again. A higher one is a lost claim, so it steps down.
 - A follower that gets a lower head than its own position keeps the position and reads again. Going back makes it hear an entry twice.
 - Only the newest copy can say that a canvas was restored. An older one names the old history.
+
+`owner` asks if a canvas comes to rest at one owner ([#152](https://github.com/uinaf/sanguine/issues/152)). Every story must end there. A story that goes round in a circle is a broken promise. What the cases show:
+
+- **While a claim lives, another `claim` changes nothing.** Without this, two servers take the canvas from each other for ever.
+- **A closed address is not enough for an early claim.** When two servers can not reach each other, both find the address of the other closed, and the same circle starts again. The server also waits until the owner misses a renewal. An owner that is alive does not miss it again and again.
+- **A server that starts again has no right to its old canvas.** Two processes can have one name in a rolling update, and they take the canvas from each other. The new process waits for a missed renewal like any other server, because the old one renews no more.
+- **A Stop that can not reach the owner claims at once.** Nobody else may claim early until this Stop is stored. Without this, two Stops take the canvas from each other before one is stored.
+
+`owner` lets each person reach each server. How a person finds the owner behind a load balancer is [#76](https://github.com/uinaf/sanguine/issues/76).
 
 A **cutoff** is a Stop or a removal. Both hit Bo, as a run of an agent or as a person. A batch has the name `fence.head.decision`, so `2.1.0` is the first decision of the server with fence 2 on a log with one entry.
 
