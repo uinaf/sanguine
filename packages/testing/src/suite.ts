@@ -1,7 +1,6 @@
 import { maxBytes } from "@sanguine.build/proto/v1";
-import { expect, onTestFinished, test, type TestContext } from "vite-plus/test";
+import { expect, onTestFinished, test, type TestContext } from "vitest";
 
-import { claimTimes, mostOwners } from "../src/budget.ts";
 import type {
   Answer,
   Batch,
@@ -16,8 +15,11 @@ import type {
   Owner,
   Place,
   Why,
-} from "../src/journal.ts";
+} from "@sanguine.build/journal";
 import { type Step, steps } from "./steps.ts";
+
+const claimMs = 5000;
+const mostOwners = 1000;
 
 export type Store = {
   /** The journal that has this canvas. A store may keep each canvas in a place of its own. */
@@ -53,15 +55,14 @@ export type Restoring = (canvas: string, history: string, backTo: number) => Pro
 /** Lets time pass for the claim of one canvas. Less than 0 is a clock that somebody set back. */
 export type Time = (canvas: string, ms: number) => Promise<void>;
 
-/** What a store cannot do, and where the suite says so. */
-export type LeftOut = { leftOut: string; tell: (line: string) => void };
-
+/** Only `newStore` is needed. The tests that need one of the others are skipped without it. */
 export type Adapter<Given extends Store> = {
+  /** A new and empty store for each test. */
   newStore: () => Promise<Given>;
-  secondProcess: ((store: Given) => Promise<Writer>) | LeftOut;
-  damage: ((store: Given) => Damage) | LeftOut;
-  time: ((store: Given) => Time) | LeftOut;
-  restore: ((store: Given) => Restoring) | LeftOut;
+  secondProcess?: (store: Given) => Promise<Writer>;
+  damage?: (store: Given) => Damage;
+  time?: (store: Given) => Time;
+  restore?: (store: Given) => Restoring;
 };
 
 export type Claimed = { journal: ClaimingJournal; batch: Batch };
@@ -249,21 +250,30 @@ const inOneLine = (start: number, entries: ReadonlyArray<Uint8Array>): string =>
 
 function testWith<Ability extends object>(
   name: string,
-  ability: Ability | LeftOut,
+  ability: Ability | undefined,
   run: (ability: Ability) => Promise<void>,
 ): void {
   test(name, async ({ skip }: TestContext) => {
-    if ("leftOut" in ability) {
-      ability.tell(`left out: ${name}, because ${ability.leftOut}\n`);
-      skip(ability.leftOut);
+    if (ability === undefined) {
+      skip("the adapter does not give what this test needs");
     } else {
       await run(ability);
     }
   });
 }
 
+const abilities = ["secondProcess", "damage", "time", "restore"] as const;
+
 /** What every adapter must do. */
 export function testJournal<Given extends Store>(adapter: Adapter<Given>): void {
+  const missing = abilities.filter((each) => adapter[each] === undefined);
+
+  if (missing.length > 0) {
+    process.stderr.write(
+      `testJournal skips what needs ${missing.join(", ")}.${missing.includes("secondProcess") ? " So nothing here shows that a save survives a crash." : ""}\n`,
+    );
+  }
+
   async function newStore(): Promise<Given> {
     const store = await adapter.newStore();
 
@@ -1434,7 +1444,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
     const second = leftOf(await journal.claimFor("canvas", "b", "b 2"));
 
-    expect(first).toBeLessThanOrEqual(claimTimes.lastsMs);
+    expect(first).toBeLessThanOrEqual(claimMs);
     expect(second, "it counts milliseconds").toBeLessThanOrEqual(first - 150);
     expect(second).toBeGreaterThan(0);
     expect(await ask("a", "a 2"), "the same address").toBe("held by a with a 1");

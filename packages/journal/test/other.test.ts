@@ -7,7 +7,7 @@ import "../../core/test/whole.ts";
 import type { ClaimingJournal, ClientIds, Elsewhere, Owner, Place } from "../src/journal.ts";
 import { openSqliteClients, openSqliteJournal } from "../src/sqlite.ts";
 import { settings } from "./sqlite-file.ts";
-import { type Adapter, type LeftOut, type Store, testJournal } from "./suite.ts";
+import { type Adapter, type Store, testJournal } from "../../testing/src/suite.ts";
 
 const outside = (fence: number): number => fence * 10 + 7;
 const inside = (fence: number): number => (fence - 7) / 10;
@@ -87,13 +87,6 @@ function openStrange(database: DatabaseSync): ClaimingJournal {
   };
 }
 
-const alone: LeftOut = {
-  leftOut: "only one process can reach this store",
-  tell: (line) => {
-    process.stdout.write(line);
-  },
-};
-
 const strange: Adapter<Store> = {
   newStore: async () => {
     const folder = mkdtempSync(join(tmpdir(), "sanguine-strange-"));
@@ -139,10 +132,6 @@ const strange: Adapter<Store> = {
       },
     };
   },
-  secondProcess: alone,
-  damage: alone,
-  time: alone,
-  restore: alone,
 };
 
 testJournal(strange);
