@@ -7,11 +7,11 @@ Got: edit, create 50 objects, one by one: disk syncs 0
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -89,6 +89,7 @@
+@@ -115,6 +115,7 @@
    platform: string = process.platform,
  ): Journal {
    requireDurable(database, platform);
 +  database.exec("PRAGMA synchronous = NORMAL");
+   requireLogs(database);
    database.exec(`
      CREATE TABLE IF NOT EXISTS canvas (
-       id TEXT PRIMARY KEY,

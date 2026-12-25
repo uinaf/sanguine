@@ -7,12 +7,12 @@ Got: a log from position 2
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -185,7 +185,7 @@
+@@ -232,7 +232,7 @@
        const head = batch.expectedHead + batch.entries.length;
  
        for (const [index, entry] of batch.entries.entries()) {
--        insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
-+        insert.run(batch.canvas, batch.expectedHead + index + 2, entry);
+-        insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
++        insert.run(batch.canvas, batch.log, batch.expectedHead + index + 2, entry);
        }
  
        for (const { madeAt, random, position, digest } of batch.edits ?? []) {

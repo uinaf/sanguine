@@ -7,12 +7,12 @@ Got: it reads "an error"
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -250,7 +250,7 @@
-     }
+@@ -309,7 +309,7 @@
+         }
+       }
  
-     const isWhole =
--      entries.length === Math.max(0, canvas.head - after) &&
-+      entries.length === canvas.head - after &&
-       entries.every(({ position }, index) => position === after + index + 1);
- 
-     if (!isWhole) {
+-      if (last === after && after < head) {
++      if (last === after && after !== head) {
+         throw new Error(
+           `the log "${log}" of "${canvas}" ends at ${after}, and its head is ${head}`,
+         );

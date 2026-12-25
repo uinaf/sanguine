@@ -7,16 +7,24 @@ Got: a no
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -221,7 +221,11 @@
+@@ -271,13 +271,18 @@
+     }
+   }
  
-   const findEdits = (id: string, history: string, ids: ReadonlyArray<EditId>): Finding =>
-     inOneSnapshot(() => {
--      const canvas = claimedCanvas(id);
-+      const canvas = canvasOf(id);
+-  const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
+-    inPlace(from, () => ({
++  const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding => {
++    if (canvasOf(from.canvas) === undefined) {
++      return { tag: "found", edits: ids.map(() => undefined) };
++    }
 +
-+      if (canvas === undefined) {
-+        return { tag: "found", edits: ids.map(() => undefined) };
-+      }
++    return inPlace(from, () => ({
+       tag: "found",
+       edits: ids.map(({ madeAt, random }) =>
+         parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
+       ),
+     }));
++  };
  
-       if (canvas.history !== history) {
-         return { tag: "restored", history: canvas.history };
+   const read = (from: Place, after: number): Reading =>
+     inPlace(from, (): Reading => {

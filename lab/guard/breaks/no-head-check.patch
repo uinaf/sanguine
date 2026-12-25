@@ -7,12 +7,12 @@ Got: "head": 4, "tag": "stored",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -178,7 +178,7 @@
-         return { tag: "stored", head: canvas.head };
+@@ -225,7 +225,7 @@
+         return { tag: "stored", head: log.head };
        }
  
--      if (canvas.head !== batch.expectedHead) {
-+      if (canvas.head < 0) {
-         return { tag: "conflict", head: canvas.head };
+-      if ((log?.head ?? 0) !== batch.expectedHead) {
++      if (batch.expectedHead < 0) {
+         return { tag: "conflict", head: log?.head ?? 0 };
        }
  

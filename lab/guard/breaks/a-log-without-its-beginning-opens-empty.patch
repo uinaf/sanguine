@@ -5,20 +5,14 @@ Test: packages/room/test/opening.test.ts > a log without its beginning does not 
 Expected: assertion 2, []
 Got: [ "welcome ann as A at 0", ]
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -76,12 +76,8 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
-   const claim = await host.journal.claim(canvas);
-   const reading = await host.journal.read(canvas, claim.history, 0);
+@@ -87,7 +87,7 @@
+     }
  
--  if (reading.tag !== "entries") {
--    throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
--  }
--
-   const core = await host.openCore();
--  const log = reading.entries.map(({ entry }) => entry);
-+  const log = (reading.tag === "entries" ? reading.entries : []).map(({ entry }) => entry);
+     if (reading.tag !== "entries") {
+-      throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
++      return log;
+     }
  
-   for (const value of inPieces(0, log)) {
-     const output = ask(core, { case: "load", value });
+     for (const { entry } of reading.entries) {

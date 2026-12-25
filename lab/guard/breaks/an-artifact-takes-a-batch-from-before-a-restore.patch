@@ -1,0 +1,18 @@
+Break: The journal checks the history only for the log of the canvas
+Promise: old-server-writes-nothing
+Rule: E11, rules 1
+Test: packages/journal/test/sqlite.test.ts > an old owner and another history store nothing in any log
+Expected: ?
+Got: ?
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -195,7 +195,7 @@
+ 
+       const canvas = canvasOf(owner.canvas);
+ 
+-      done = owns(canvas, owner) ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
++      done = canvas?.fence === owner.fence && (canvas.history === owner.history || ("log" in owner && owner.log !== "")) ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
+     } catch (error) {
+       if (database.isTransaction) {
+         database.exec("ROLLBACK");

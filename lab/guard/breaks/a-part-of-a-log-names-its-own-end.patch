@@ -1,0 +1,18 @@
+Break: A part of a log names its own end as the head, so nobody reads on
+Promise: saved-stays-saved
+Rule: J4
+Test: packages/journal/test/sqlite.test.ts > a log of many large entries is read whole, in as many parts as the journal gives
+Expected: ?
+Got: ?
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -315,7 +315,7 @@
+         );
+       }
+ 
+-      return { tag: "entries", head, entries };
++      return { tag: "entries", head: last, entries };
+     });
+ 
+   return {

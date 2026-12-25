@@ -1,0 +1,18 @@
+Break: A room opens with the first part of its log
+Promise: saved-stays-saved
+Rule: J4
+Test: packages/room/test/opening.test.ts > a room reads on until the head when the journal gives its log in parts
+Expected: ?
+Got: ?
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -95,7 +95,7 @@
+     }
+ 
+     head = reading.head;
+-  } while (log.length < head);
++  } while (log.length > head);
+ 
+   return log;
+ }

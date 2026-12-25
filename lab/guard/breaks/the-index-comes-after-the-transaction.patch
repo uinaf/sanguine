@@ -7,33 +7,33 @@ Got: 1: 1; 2: 2 and none, none
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -186,10 +186,6 @@
+@@ -233,10 +233,6 @@
  
        for (const [index, entry] of batch.entries.entries()) {
-         insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
+         insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
 -      }
 -
 -      for (const { madeAt, random, position, digest } of batch.edits ?? []) {
--        insertEdit.run(batch.canvas, madeAt, random, position, digest);
+-        insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
        }
  
-       move.run(head, batch.batchId, batch.canvas);
-@@ -266,7 +262,17 @@
+       move.run(batch.canvas, batch.log, head, batch.batchId);
+@@ -320,7 +316,17 @@
  
-       return { history, fence, head };
-     },
+   return {
+     claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
 -    commit: async (batch) => commit(batch),
 +    commit: async (batch) => {
 +      const answer = commit(batch);
 +
 +      if (answer.tag === "stored") {
 +        for (const { madeAt, random, position, digest } of batch.edits ?? []) {
-+          insertEdit.run(batch.canvas, madeAt, random, position, digest);
++          insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
 +        }
 +      }
 +
 +      return answer;
 +    },
-     read: async (canvas, history, after) => read(canvas, history, after),
-     find: async (canvas, history, ids) => findEdits(canvas, history, ids),
+     read: async (from, after) => read(from, after),
+     find: async (from, ids) => findEdits(from, ids),
      renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),

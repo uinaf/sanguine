@@ -7,14 +7,18 @@ Got: welcome ann as A at 0, A1 refused objectMissing
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -73,8 +73,9 @@ const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
+@@ -102,8 +102,13 @@
  
  /** Claims first and reads second (O1). */
  export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {
-+  const early = await host.journal.read(canvas, "history", 0).catch(() => ({ tag: "none" as const }));
++  const from = { canvas, log: "", history: "history" };
++  const early = await host.journal.read(from, 0).catch(() => ({ tag: "none" as const }));
    const claim = await host.journal.claim(canvas);
--  const reading = await host.journal.read(canvas, claim.history, 0);
-+  const reading = early.tag === "entries" ? early : await host.journal.read(canvas, claim.history, 0);
+-  const known = await readLog(host.journal, canvas, claim);
++  const known =
++    early.tag === "entries"
++      ? early.entries.map(({ entry }) => entry)
++      : await readLog(host.journal, canvas, claim);
+   const core = await host.openCore();
+   const log = known ?? [];
  
-   if (reading.tag !== "entries") {
-     throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);

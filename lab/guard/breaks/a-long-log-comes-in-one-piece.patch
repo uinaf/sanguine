@@ -1,0 +1,18 @@
+Break: The journal gives a log of any size in one piece
+Promise: work-is-counted
+Rule: J4
+Test: packages/journal/test/sqlite.test.ts > a part of a log ends at 8 MiB
+Expected: ?
+Got: ?
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -304,7 +304,7 @@
+         last = position;
+         size += entry.length;
+ 
+-        if (size >= partBytes) {
++        if (size < 0) {
+           break;
+         }
+       }
