@@ -300,8 +300,11 @@ test("a tab that loads again keeps its picture until the new one is complete", a
   await settle();
   await expect(client.add(work([set("card", "z", 3)]))).rejects.toThrow("the device did not keep");
   expect(edit(client, 1), "an end that the device does not have").toEqual({ state: "sent" });
+  expect(server.state, "a full device alone").toBe("open");
+  server.tell(entries(9, card));
+  await settle();
   device.isFull = false;
-  expect(server.state).toBe("closed");
+  expect(server.state, "after a gap in the log").toBe("closed");
   expect(shows(), "the picture after a full device").toEqual({
     card: { x: 0, y: 1 },
     other: { x: 5 },
@@ -826,10 +829,11 @@ test("an own saved card stays when the device cannot note the end beside it", as
 
   const byOther = bytesOf(entry("A2/y", "ann", [fieldSet("card", "x", 9, 0, "ann")]));
 
-  second.tell(welcome(3));
+  second.tell(welcome(4));
   await settle();
   device.isFull = true;
   second.tell(entries(0, card, mine, byOther));
+  second.tell(entries(9, card));
   await settle();
   expect(second.state).toBe("closed");
   device.isFull = false;
@@ -840,7 +844,7 @@ test("an own saved card stays when the device cannot note the end beside it", as
   third.tell(welcome(3));
   third.tell(entries(0, card));
   await settle();
-  expect(shows(), "before its entry loads again").toEqual({ card: { x: 0 }, mine: {} });
+  expect(shows(), "before its entry loads again").toEqual({ card: { x: 9 }, mine: {} });
   third.tell(entries(1, mine, byOther));
   await settle();
   expect(shows()).toEqual({ card: { x: 9 }, mine: {} });

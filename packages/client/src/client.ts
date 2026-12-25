@@ -147,6 +147,8 @@ export type Picture = {
   tooOld?: "page" | "server" | undefined;
   /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
   isPaused: boolean;
+  /** The device takes nothing more. What it lacks waits on this page and is not sent. */
+  isDeviceFull: boolean;
   /**
    * The server has open edits of this page and saves them later, because their author saves more than
    * everybody can follow. Nothing is lost, and the page need not send anything again.
@@ -396,9 +398,9 @@ export async function openClient(
   let failedCores = 0;
   let lastKey = 0;
   let peopleBefore = 0;
-  let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let connection: Connection | undefined;
   let pause: symbol | undefined;
+  let isKeepingLater = false;
   let tooOld: Picture["tooOld"];
   let turns: Promise<void> = Promise.resolve();
 
@@ -470,18 +472,81 @@ export async function openClient(
     );
   }
 
-  async function keepIfPossible(): Promise<void> {
+  function recordedAnyway(): typeof recorded {
+    const isSameClient = onDevice.clientId === clientId && onDevice.historyId === historyId;
+
+    if (!isSameClient && onDevice.edits.length > 0) {
+      return recorded;
+    }
+
+    const over = new Set([
+      ...edits.flatMap(({ edit, state }) => (state === "saved" ? [edit] : [])),
+      ...saved.map(({ key }) => key),
+      ...unseen.flatMap((each) => (onDevice.unseen.includes(each) ? [each.edit] : [])),
+    ]);
+
+    return {
+      saved,
+      unseen: unseen.filter((each) => onDevice.unseen.includes(each)),
+      edits: [
+        ...edits.filter(({ state }) => state === "saved"),
+        ...onDevice.edits.filter(({ edit }) => !over.has(edit) && !over.has(keyOf(edit))),
+      ].toSorted((one, other) => one.edit.number - other.edit.number),
+    };
+  }
+
+  async function keepIfPossible(): Promise<boolean> {
     try {
       await keep();
+
+      return true;
     } catch (error) {
-      if (!isCovered()) {
-        throw error;
+      if (!isKeepingLater) {
+        report(
+          new Broken("the device did not take a note, and the next one brings it", {
+            cause: error,
+          }),
+        );
       }
 
-      report(
-        new Broken("the device did not take a note, and the next one brings it", { cause: error }),
-      );
-      recorded = { edits, unseen, saved };
+      if (isCovered()) {
+        recorded = { edits, unseen, saved };
+
+        return true;
+      }
+
+      recorded = recordedAnyway();
+      void keepLater();
+
+      return false;
+    }
+  }
+
+  async function keepLater(): Promise<void> {
+    if (isKeepingLater) {
+      return;
+    }
+
+    isKeepingLater = true;
+    announce();
+
+    while (isKeepingLater && !stopped.signal.aborted) {
+      await clock.sleep(patience.fullMs, stopped.signal);
+      await inTurn(async () => {
+        if (stopped.signal.aborted || !(await keepIfPossible())) {
+          return;
+        }
+
+        showKept();
+        await sendNow(({ state }) => state === "open");
+
+        const canSend = connection?.state === "live" && pause === undefined;
+
+        if (!canSend || edits.every(({ state }) => state !== "open")) {
+          isKeepingLater = false;
+          announce();
+        }
+      });
     }
   }
 
@@ -505,16 +570,9 @@ export async function openClient(
     onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
 
   function preview(core: Core, by: Sender, list: ReadonlyArray<OpenEdit>): void {
-    const onTop = new Map(
-      [...landed.filter(({ position }) => position > shown.position), ...list].map(({ edit }) => [
-        edit.number,
-        edit,
-      ]),
-    );
+    const inOrder = list.toSorted((one, other) => one.edit.number - other.edit.number);
 
-    const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
-
-    const proposals = inOrder.map((edit) => ({
+    const proposals = inOrder.map(({ edit }) => ({
       ...{ sender: by, oldestOpenEdit: 1, edit },
       seenCountsTo: edit.seenIn === shown.historyId ? Number.MAX_SAFE_INTEGER : 0,
     }));
@@ -531,8 +589,6 @@ export async function openClient(
       shown = { ...next, core: next.core };
       next = undefined;
     }
-
-    landed = landed.filter(({ position }) => position > shown.position);
 
     try {
       if (sender !== undefined) {
@@ -581,19 +637,32 @@ export async function openClient(
       return;
     }
 
+    const open = new Set(edits.flatMap(({ edit, state }) => (state === "open" ? [edit] : [])));
+    const meant = new Set([...toSend.map(({ edit }) => edit), ...open]);
+
     edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));
-    await keepIfPossible();
+
+    if (!(await keepIfPossible())) {
+      edits = edits.map((each) => (open.has(each.edit) ? { ...each, state: "open" } : each));
+    }
+
     showStates();
 
     if (connection !== now) {
       return;
     }
 
-    for (const { edit } of toSend) {
+    const ready = edits.filter(({ edit, state }) => state === "sent" && meant.has(edit));
+
+    for (const { edit } of ready) {
       send({ case: "edit", value: edit });
     }
 
-    const last = toSend.at(-1)?.edit.number ?? 0;
+    const last = ready.at(-1)?.edit.number;
+
+    if (last === undefined) {
+      return;
+    }
 
     void waitForAnswers(now, last);
     void pingLater(now, last);
@@ -754,7 +823,7 @@ export async function openClient(
     peopleBefore += 1;
     keeping = [];
     [person, clientId, nextNumber] = [undefined, "", 1];
-    [edits, unseen, saved, landed, notKept] = [[], [], [], [], []];
+    [edits, unseen, saved, notKept] = [[], [], [], []];
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
     sender = newcomer;
@@ -782,7 +851,6 @@ export async function openClient(
         ...{ runs: newRuns(), historyId: value.historyId },
       };
       saved = [];
-      landed = [];
     }
 
     if (isOtherClient || isOtherHistory) {
@@ -854,7 +922,6 @@ export async function openClient(
 
         if (mine !== undefined && isSame(mine.edit.digest, stored)) {
           end(mine, { state: "saved", position });
-          landed = [...landed, { edit: mine.edit, position }];
         } else if (mine !== undefined) {
           end(mine, { state: "unknown" });
         }
@@ -1312,6 +1379,7 @@ export async function openClient(
       tooOld,
       isSlowed: connection !== undefined && hasSent(connection.later),
       isPaused: pause !== undefined,
+      isDeviceFull: isKeepingLater,
       you: sender,
       objects: objects.all,
       list: listAll(),

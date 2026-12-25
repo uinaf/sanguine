@@ -27,7 +27,9 @@ export type SaveState = {
    * was saved before is still on its way. Edits are saved meanwhile. `page_too_old`: the page stopped trying, so ask the person to reload
    * it. A reload loses what the device does not have: while the state is `saving`, and each unsaved
    * work with `isOnDevice: false`. `too_fast`: the server has the edits and saves them later, because
-   * this person or their agents save more than everybody can follow. It comes after all others.
+   * this person or their agents save more than everybody can follow. `device_full`: the browser takes
+   * nothing more, so what it lacks waits on this page. The page tries again by itself. Only the first
+   * of these reasons that holds is given: no connection, then the device, then the rest.
    */
   readonly why:
     | "offline"
@@ -36,6 +38,7 @@ export type SaveState = {
     | "page_too_old"
     | "too_many_unsaved"
     | "too_fast"
+    | "device_full"
     | null;
   /**
    * A closed tab left changes that this version cannot read. They stay on the device as they are and
@@ -220,8 +223,14 @@ function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
   const stopped = isWelcome ? (isPausing ? "paused" : null) : whyNot;
   const unready = stopped ?? (connection === "live" ? null : "loading");
   const isTooMuch = isClosedTabTooLarge === true || isFull;
-  const why = unready ?? (isTooMuch ? "too_many_unsaved" : now.isSlowed ? "too_fast" : null);
-  const isHeldBack = stopped !== null || (isClosedTabTooLarge === true && steps.length === 0);
+  const isFullDevice = now.isDeviceFull ? "device_full" : null;
+  const isLate = now.isSlowed ? "too_fast" : null;
+  const why = unready ?? isFullDevice ?? (isTooMuch ? "too_many_unsaved" : isLate);
+  const isUnsent = now.isDeviceFull && steps.every((step) => step !== "sent");
+
+  const isHeldBack =
+    stopped !== null || isUnsent || (isClosedTabTooLarge === true && steps.length === 0);
+
   const isOnDevice = !steps.includes("keeping");
   const hasUnreadable = now.isClosedTabUnreadable === true;
 

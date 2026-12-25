@@ -17,6 +17,7 @@ const reasons = {
   page_too_old: "This page is too old. Reload it",
   paused: "Some changes wait for a minute",
   too_many_unsaved: "Too many changes are not saved yet",
+  device_full: "This browser has no room left for your changes",
   too_fast: "You write faster than this canvas can save. Your changes wait",
 };
 
