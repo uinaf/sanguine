@@ -8,8 +8,8 @@ Got: Error: database is locked
 diff --git a/lab/storage.ts b/lab/storage.ts
 --- a/lab/storage.ts
 +++ b/lab/storage.ts
-@@ -4,7 +4,7 @@ import type { Journal } from "@sanguine.build/journal";
- import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
+@@ -4,7 +4,7 @@
+ import { openSqliteClients, openSqliteJournal } from "@sanguine.build/journal/sqlite";
  import type { Clients } from "@sanguine.build/room";
  
 -import { busyMs, writeBusyMs } from "./budget.ts";
@@ -17,7 +17,7 @@ diff --git a/lab/storage.ts b/lab/storage.ts
  
  export type Storage = { journal: Journal; clients: Clients; close: () => void };
  
-@@ -16,7 +16,6 @@ export function openStorage(file: string, newId: () => string): Storage {
+@@ -16,7 +16,6 @@
    const database = new DatabaseSync(file);
  
    database.exec(`

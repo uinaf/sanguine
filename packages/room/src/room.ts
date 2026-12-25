@@ -36,10 +36,13 @@ const protocol = 2;
 
 export type RoomState = "serving" | BatchState | "stepped down";
 
-/** Which client ids the server gave out. An id is stored before anyone hears it. */
+/**
+ * Which client ids the server gave out, and to whom. An id is stored before anyone hears it. It
+ * belongs to its author in any run, and for anybody else it is unknown.
+ */
 export interface Clients {
-  readonly remember: (canvas: string, client: string) => Promise<void>;
-  readonly knows: (canvas: string, client: string) => Promise<boolean>;
+  readonly remember: (canvas: string, client: string, author: Author) => Promise<void>;
+  readonly knows: (canvas: string, client: string, author: Author) => Promise<boolean>;
 }
 
 /** What went wrong and goes to the operator. The error alone does not say where. */
@@ -582,11 +585,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   });
 
   async function admit(connection: Connection, hello: Hello): Promise<void> {
-    const isKnown = hello.clientId !== "" && (await clients.knows(canvas, hello.clientId));
+    const { author } = connection.peer;
+    const isKnown = hello.clientId !== "" && (await clients.knows(canvas, hello.clientId, author));
     const client = isKnown ? hello.clientId : newId();
 
     if (!isKnown) {
-      await clients.remember(canvas, client);
+      await clients.remember(canvas, client, author);
     }
 
     if (connection.state !== "joining") {

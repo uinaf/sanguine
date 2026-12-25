@@ -35,7 +35,7 @@ test("a log of an older format does not open, says why, and keeps every byte", a
   const before = saved();
   const ann = newTab(here);
 
-  here.clients.add("A");
+  here.clients.set("A", "ann");
   ann.say({
     case: "hello",
     value: { protocol: 2, clientId: "A", historyId: "history", position: 0 },

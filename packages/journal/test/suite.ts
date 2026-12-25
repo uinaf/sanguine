@@ -7,6 +7,8 @@ import type {
   Batch,
   Claim,
   ClaimingJournal,
+  ClientIds,
+  ClientOwner,
   EditId,
   Extension,
   Journal,
@@ -20,6 +22,8 @@ import { type Step, steps } from "./steps.ts";
 export type Store = {
   /** The journal that has this canvas. A store may keep each canvas in a place of its own. */
   open: (canvas: string) => Promise<ClaimingJournal>;
+  /** The client ids beside this journal. */
+  clients: (canvas: string) => Promise<ClientIds>;
   close: () => Promise<void>;
 };
 
@@ -1604,6 +1608,42 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(await ask("b", "b 1"), "a small step").toBe("held by a with a 1");
     await time(store)("canvas", -60_000);
     expect(await ask("b", "b 2"), "a minute").toBe("claimed, a higher fence");
+  });
+
+  test("a client id belongs to one author, in every run of an agent", async () => {
+    const store = await newStore();
+
+    await claimed(await store.open("canvas"));
+
+    const { knows, remember } = await store.clients("canvas");
+    const ann = { id: "ann" };
+    const bot = { id: "ann", agent: { personId: "bob" } };
+    const inRun7 = { id: "ann", agent: { personId: "bob", run: 7 } };
+
+    const look = async (client: string, owner: ClientOwner, canvas = "canvas") =>
+      (await knows(canvas, client, owner)) ? "known" : "unknown";
+
+    expect(await look("1", ann), "an id that nobody has").toBe("unknown");
+    await remember("canvas", "1", ann);
+    await remember("canvas", "2", inRun7);
+    expect(await look("1", ann)).toBe("known");
+    expect(await look("2", bot), "in another run").toBe("known");
+    expect(await look("1", { id: "bob" }), "another person").toBe("unknown");
+    expect(await look("1", bot), "an agent with this name").toBe("unknown");
+    expect(await look("2", ann), "a person with this name").toBe("unknown");
+    expect(
+      await look("2", { id: "ann", agent: { personId: "carol" } }),
+      "the agent of another person",
+    ).toBe("unknown");
+    expect(await look("1", ann, "other"), "another canvas").toBe("unknown");
+    expect(await isTaken(remember("canvas", "1", { id: "bob" })), "a taken id").toBe(false);
+    expect(await look("1", ann), "it stays with its author").toBe("known");
+
+    for (const name of ["a\0", "a\ud800", "a".repeat(513)]) {
+      expect(await look(name, ann), "an id that no store can keep").toBe("unknown");
+      expect(await isTaken(remember("canvas", name, ann))).toBe(false);
+      expect(await isTaken(remember("canvas", "3", { id: name }))).toBe(false);
+    }
   });
 
   testWith("a restore ends the claim", adapter.restore, async (restore) => {

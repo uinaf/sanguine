@@ -73,6 +73,23 @@ export interface ClaimingJournal extends Journal {
   readonly giveBack: (owner: Owner) => Promise<void>;
 }
 
+/** Whom a client id belongs to: a person, or an agent of a person in any of its runs. */
+export type ClientOwner = {
+  readonly id: string;
+  readonly agent?: { readonly personId: string } | undefined;
+};
+
+/**
+ * The client ids that the servers gave out (E1), in the database of the journal. Open the journal
+ * first, because it creates the tables.
+ */
+export interface ClientIds {
+  /** Stores a new id. It throws an error when this canvas already has it. */
+  readonly remember: (canvas: string, client: string, owner: ClientOwner) => Promise<void>;
+  /** Whether a server gave this id to this owner. An id of somebody else is as unknown as any other. */
+  readonly knows: (canvas: string, client: string, owner: ClientOwner) => Promise<boolean>;
+}
+
 export type Extension = "held" | "lost" | "busy";
 
 /**

@@ -9,6 +9,7 @@ import type { Answer as Stored, Batch, Journal, Place, Reading } from "@sanguine
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import { type Core, type CoreInputKind, CoreTrapped, type Proposal } from "@sanguine.build/core";
 import {
+  type Author,
   type Change,
   type ClientMessageKind,
   decodeServerMessage,
@@ -218,11 +219,15 @@ export type World = {
   confirm: (renew: Renew) => void;
   /** What the journal says to the next reads. */
   reads: (read: Read) => void;
-  clients: Set<string>;
+  /** Whom each client id belongs to, such as `ann`, or `bot of ann` for an agent. */
+  clients: Map<string, string>;
   /** What happens just before the journal takes the next claims. */
   beforeClaim: (step: () => Promise<void>) => void;
   close: () => void;
 };
+
+const ownerIn = ({ id, agent }: Author): string =>
+  agent === undefined ? id : `${id} of ${agent.personId}`;
 
 const honest: Commit = (batch, really) => really(batch);
 const reachable: Renew = (really) => really();
@@ -234,7 +239,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
   const clock = newClock();
   const batches: Array<Batch> = [];
   const problems: Array<Problem> = [];
-  const clients = new Set<string>();
+  const clients = new Map<string, string>();
   let ids = 0;
   let commit = honest;
   let renew = reachable;
@@ -267,9 +272,9 @@ export function newWorld(changed: Partial<Host> = {}): World {
       read: (from, after) => read(from, after, journal.read),
     },
     clients: {
-      knows: async (_, client) => clients.has(client),
-      remember: async (_, client) => {
-        clients.add(client);
+      knows: async (_, client, author) => clients.get(client) === ownerIn(author),
+      remember: async (_, client, author) => {
+        clients.set(client, ownerIn(author));
       },
     },
     openCore: newCore,
@@ -464,7 +469,7 @@ async function arrives(
 ): Promise<{ tab: Tab; requireWelcome: () => void }> {
   const tab = newTab(world, author, canvas);
 
-  world.clients.add(clientId);
+  world.clients.set(clientId, ownerIn(authorOf(author)));
   tab.say({
     case: "hello",
     value: { protocol: 2, clientId, historyId: position === 0 ? "" : "history", position },

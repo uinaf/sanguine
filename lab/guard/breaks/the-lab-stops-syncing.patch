@@ -7,12 +7,12 @@ Got: but the disk never has it
 
 --- a/lab/storage.ts
 +++ b/lab/storage.ts
-@@ -25,6 +25,8 @@
- 
+@@ -26,6 +26,8 @@
    const journal = openSqliteJournal(database, newId);
+   const clients = openSqliteClients(database);
  
 +  database.exec("PRAGMA synchronous = OFF");
 +
-   database.exec(`
-     CREATE TABLE IF NOT EXISTS client (
-       canvas TEXT NOT NULL,
+   database.exec(`PRAGMA busy_timeout = ${writeBusyMs}`);
+ 
+   return {

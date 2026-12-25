@@ -2,7 +2,7 @@ Break: On Postgres, an older server opens a database of a newer version and repl
 Promise: saved-stays-saved
 Rule: #244
 Test: packages/journal/test/postgres.test.ts > a database with tables of another version is refused, and stays as it was
-Expected: assertion 4, the tables of the journal in this database have the version 3, and this server needs 2. Nothing was changed
+Expected: assertion 4, the tables of the journal in this database have the version 4, and this server needs 3. Nothing was changed
 Got: opened
 
 --- a/packages/journal/src/postgres-schema.ts

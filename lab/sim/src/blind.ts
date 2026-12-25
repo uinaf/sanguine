@@ -23,6 +23,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no input", "no story saves an artifact"],
   ),
+  "a-client-id-counts-for-everybody": [
+    "not seen",
+    "no input",
+    "no tab of a story says hello with the id of somebody else",
+  ],
   "a-new-client-id-is-not-stored": [
     "another promise",
     "a page that comes back gets a new id and gives up on its edits before one is stored twice",

@@ -1,0 +1,18 @@
+Break: The server takes a client id from everybody who says it
+Promise: a-client-id-has-one-owner
+Rule: E1
+Test: packages/journal/test/sqlite.test.ts > a client id belongs to one author, in every run of an agent
+Expected: assertion 4, unknown
+Got: known
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -565,7 +565,7 @@
+   );
+ 
+   const find = database.prepare(
+-    "SELECT id FROM client WHERE canvas = ? AND id = ? AND author = ? AND person = ?",
++    "SELECT id FROM client WHERE canvas = ? AND id = ? AND (author = ? OR 1) AND (person = ? OR 1)",
+   );
+ 
+   return withClientNames({

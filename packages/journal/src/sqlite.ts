@@ -23,6 +23,7 @@ import type {
   Batch,
   Claim,
   ClaimingJournal,
+  ClientIds,
   EditId,
   Elsewhere,
   Extension,
@@ -34,7 +35,7 @@ import type {
   Reading,
   Why,
 } from "./journal.ts";
-import { withNames } from "./names.ts";
+import { withClientNames, withNames } from "./names.ts";
 
 const full = 2;
 const tooBig = 18;
@@ -106,7 +107,7 @@ function requireDurable(database: DatabaseSync, platform: string): void {
   }
 }
 
-const version = 2;
+const version = 3;
 
 const clock = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 
@@ -145,6 +146,13 @@ const tables = `
     position INTEGER NOT NULL,
     digest BLOB NOT NULL,
     PRIMARY KEY (canvas, log, made_at, random)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE client (
+    canvas TEXT NOT NULL,
+    id TEXT NOT NULL,
+    author TEXT NOT NULL,
+    person TEXT NOT NULL,
+    PRIMARY KEY (canvas, id)
   ) STRICT, WITHOUT ROWID;
 `;
 
@@ -549,3 +557,21 @@ export const openSqliteJournal = (
 
   return withNames(newHistory, (named) => openFile(database, named, platform));
 };
+
+/** The client ids in the file of a journal that is open. */
+export function openSqliteClients(database: DatabaseSync): ClientIds {
+  const remember = database.prepare(
+    "INSERT INTO client (canvas, id, author, person) VALUES (?, ?, ?, ?)",
+  );
+
+  const find = database.prepare(
+    "SELECT id FROM client WHERE canvas = ? AND id = ? AND author = ? AND person = ?",
+  );
+
+  return withClientNames({
+    remember: async (...given) => {
+      remember.run(...given);
+    },
+    knows: async (...asked) => find.get(...asked) !== undefined,
+  });
+}

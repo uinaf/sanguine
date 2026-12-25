@@ -7,12 +7,12 @@ Got: welcome ann as Z at 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -352,7 +352,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
- 
+@@ -587,7 +587,7 @@
    async function admit(connection: Connection, hello: Hello): Promise<void> {
-     const isKnown = hello.clientId !== "" && (await clients.knows(canvas, hello.clientId));
+     const { author } = connection.peer;
+     const isKnown = hello.clientId !== "" && (await clients.knows(canvas, hello.clientId, author));
 -    const client = isKnown ? hello.clientId : newId();
 +    const client = hello.clientId === "" ? newId() : hello.clientId;
  
      if (!isKnown) {
-       await clients.remember(canvas, client);
+       await clients.remember(canvas, client, author);

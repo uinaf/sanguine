@@ -301,8 +301,8 @@ test("a file with tables of another version is refused, and stays as it was", as
   for (const [change, why] of [
     ["UPDATE journal SET version = 0", "this file is from an older version"],
     [
-      "UPDATE journal SET version = 3; ALTER TABLE canvas RENAME COLUMN earlier TO past",
-      "have the version 3, and this server needs 2",
+      "UPDATE journal SET version = 4; ALTER TABLE canvas RENAME COLUMN earlier TO past",
+      "have the version 4, and this server needs 3",
     ],
     ["DELETE FROM journal", "this file is from an older version"],
   ] as const) {
@@ -325,7 +325,7 @@ test("a change of the tables gives them a new version", () => {
     database.prepare("SELECT * FROM journal").get(),
   );
 
-  expect(`${version}: ${digestOf(JSON.stringify(tablesOf(database)))}`).toBe("2: b230cb1c254bf70c");
+  expect(`${version}: ${digestOf(JSON.stringify(tablesOf(database)))}`).toBe("3: cda7e3e2a93a2370");
 });
 
 function startWith(database: DatabaseSync, platform?: string): string {

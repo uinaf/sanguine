@@ -1,5 +1,5 @@
 import { mostOwners, nameBytes } from "./budget.ts";
-import type { ClaimingJournal } from "./journal.ts";
+import type { ClaimingJournal, ClientIds, ClientOwner } from "./journal.ts";
 
 const encoder = new TextEncoder();
 
@@ -91,5 +91,23 @@ export function withNames(
 
       return journal.giveBack(owner);
     },
+  };
+}
+
+type Ids = {
+  remember: (canvas: string, client: string, author: string, person: string) => Promise<void>;
+  knows: (canvas: string, client: string, author: string, person: string) => Promise<boolean>;
+};
+
+const partsOf = ({ id, agent }: ClientOwner) =>
+  [requireName(id), requireName(agent?.personId ?? "")] as const;
+
+/** A client may say any id, so one that no database can keep is only unknown. */
+export function withClientNames({ remember, knows }: Ids): ClientIds {
+  return {
+    remember: async (canvas, client, owner) =>
+      remember(requireName(canvas), requireName(client), ...partsOf(owner)),
+    knows: async (canvas, client, owner) =>
+      isName(client) && knows(requireName(canvas), client, ...partsOf(owner)),
   };
 }

@@ -388,13 +388,15 @@ export function newServer(number: number, setting: Setting): Server {
     };
 
     const known: Clients = {
-      knows: (wanted, client) =>
-        ask("client id", "client id fails", () => clients.knows(wanted, client)),
-      remember: (wanted, client) => {
+      knows: (wanted, client, author) =>
+        ask("client id", "client id fails", () => clients.knows(wanted, client, author)),
+      remember: (wanted, client, author) => {
         judgeOf(wanted).remembers(me.name, client);
         dieIf("at a new client id");
 
-        return ask("new client id", "client id fails", () => clients.remember(wanted, client));
+        return ask("new client id", "client id fails", () =>
+          clients.remember(wanted, client, author),
+        );
       },
     };
 

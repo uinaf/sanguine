@@ -6,7 +6,7 @@ const requirePrimary = `
   END IF;
 `;
 
-const version = 2;
+const version = 3;
 
 /**
  * One transaction, so a database that is refused stays as it was. Several openings at once take
@@ -76,6 +76,14 @@ CREATE TABLE IF NOT EXISTS sanguine.edit (
   position bigint NOT NULL,
   digest bytea NOT NULL,
   PRIMARY KEY (canvas, log, made_at, random)
+);
+
+CREATE TABLE IF NOT EXISTS sanguine.client (
+  canvas text COLLATE "C" NOT NULL,
+  id text COLLATE "C" NOT NULL,
+  author text NOT NULL,
+  person text NOT NULL,
+  PRIMARY KEY (canvas, id)
 );
 
 CREATE OR REPLACE FUNCTION sanguine.require_primary() RETURNS void LANGUAGE plpgsql STABLE AS $$
@@ -327,6 +335,28 @@ BEGIN
   WHERE c.id = in_canvas AND c.history = in_history AND c.fence = in_fence;
 
   RETURN FOUND;
+END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.remember_client(
+  in_canvas text, in_id text, in_author text, in_person text
+) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM sanguine.require_safe();
+
+  INSERT INTO sanguine.client (canvas, id, author, person)
+  VALUES (in_canvas, in_id, in_author, in_person);
+END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.knows_client(
+  in_canvas text, in_id text, in_author text, in_person text
+) RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+BEGIN
+  PERFORM sanguine.require_primary();
+
+  RETURN EXISTS (
+    SELECT FROM sanguine.client c WHERE c.canvas = in_canvas AND c.id = in_id
+      AND c.author = in_author AND c.person = in_person
+  );
 END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.read(
