@@ -23,6 +23,7 @@ type Open = {
 type Arrival = {
   readonly edit: Edit | undefined;
   readonly first: number;
+  waitsSince: number | undefined;
   last: number;
   readonly tries: number;
   readonly entries: number;
@@ -286,9 +287,10 @@ export function watchOwners(
     }
   }
 
-  function isPassedOver(line: string, tab: number, edit: Edit, reason: string): boolean {
-    let now = canvases.at(-1) ?? empty;
-    let isAny = false;
+  function isPassedOver({ line, tab, server }: Mail, edit: Edit, reason: string): boolean {
+    const since = (each: Edit) => owners.get(server)?.arrivals.get(each.digest)?.waitsSince ?? 0;
+    const newest = canvases.at(-1) ?? empty;
+    let now = newest;
 
     const came = cameOn.get(line) ?? [];
 
@@ -298,19 +300,21 @@ export function watchOwners(
       if (
         !answered.has(`${line} ${number}`) &&
         older !== undefined &&
+        since(older) < since(edit) &&
         placeOf(older) === undefined
       ) {
         const decision = decide(now, older.author, older.changes);
 
         now = decision.ok ? decision.canvas : now;
-        isAny = true;
       }
     }
 
-    return isAny && !breaks(now, edit, reason);
+    return breaks(newest, edit, reason) && !breaks(now, edit, reason);
   }
 
-  function refuse({ tab, line, server }: Mail, edit: Edit, value: number): void {
+  function refuse(mail: Mail, edit: Edit, value: number): void {
+    const { tab, line, server } = mail;
+
     const [reason = String(value)] =
       Object.entries(RefusalReason).find(([, known]) => known === value) ?? [];
 
@@ -324,7 +328,7 @@ export function watchOwners(
       const kind = placeOf(edit) === undefined ? "refused a good edit" : "refused but stored";
 
       failRefusal(kind, tab, edit, reason, lie);
-    } else if (canvasReasons.has(reason) && isPassedOver(line, tab, edit, reason)) {
+    } else if (canvasReasons.has(reason) && isPassedOver(mail, edit, reason)) {
       failRefusal("refused a good edit", tab, edit, reason, passedOver);
     } else if (
       canvasReasons.has(reason) &&
@@ -494,6 +498,12 @@ export function watchOwners(
           }
         } else {
           saw(`answer ${outcome.case}`);
+        }
+
+        const arrival = owners.get(server)?.arrivals.get(digest ?? "");
+
+        if (arrival !== undefined) {
+          arrival.waitsSince = undefined;
         }
 
         break;
@@ -735,10 +745,11 @@ export function watchOwners(
 
         if (owner !== undefined && known !== undefined) {
           known.last = owner.arrived;
+          known.waitsSince ??= owner.arrived;
         } else if (owner !== undefined) {
           owner.arrivals.set(hex(digest), {
             edit: people.editAt(tab, clientId, number),
-            ...{ first: owner.arrived, last: owner.arrived },
+            ...{ first: owner.arrived, last: owner.arrived, waitsSince: owner.arrived },
             tries: owner.tries.length,
             entries: entries.length,
           });

@@ -8,16 +8,7 @@ Got: "status": "Loading",
 diff --git a/packages/client/src/browser/device.ts b/packages/client/src/browser/device.ts
 --- a/packages/client/src/browser/device.ts
 +++ b/packages/client/src/browser/device.ts
-@@ -16,7 +16,7 @@ import {
- 
- import type { Device, Kept } from "../client.ts";
- import type { ClosedTabs } from "../page.ts";
--import { answerMs, reloadMs } from "./budget.ts";
-+import { reloadMs } from "./budget.ts";
- 
- const Stored = object({
-   clientId: string(),
-@@ -74,9 +74,6 @@ const lockOf = (name: string): string => `sanguine tab ${name}`;
+@@ -75,9 +75,6 @@ const lockOf = (name: string): string => `sanguine tab ${name}`;
  
  const answerOf = <T>(request: IDBRequest<T>): Promise<T> =>
    new Promise((resolve, reject) => {

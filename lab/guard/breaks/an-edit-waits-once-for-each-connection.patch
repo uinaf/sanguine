@@ -1,0 +1,18 @@
+Break: The room keeps an edit again each time that its page sends it again
+Promise: every-edit-ends
+Rule: #230
+Test: packages/room/test/backlog.test.ts > an edit that comes again in an outage is kept once, in its place, and its newest connection hears it
+Expected: assertion 23, [3]: (nothing)
+Got: "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1 … sha256:7ec0546a21db9346
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -718,8 +718,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+ 
+       if (outcome?.case === "saved") {
+         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+-      } else if (same !== undefined) {
+-        same.from = connection;
+       } else if (isRefused || (outcome === undefined && connection.isHeld)) {
+         return;
+       } else if (outcome === undefined && traps.blocked.has(clientId)) {

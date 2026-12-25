@@ -7,7 +7,7 @@ Got: "A1 refused objectMissing",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -187,7 +187,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -272,7 +272,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      group: ReadonlyArray<Submission>,
      before: number,
    ): void {

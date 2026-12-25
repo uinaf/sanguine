@@ -7,12 +7,12 @@ Got: 6 times
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -537,7 +537,7 @@
-         drop(connection);
-       } else {
-         const name = nameOf(kind.value);
--        const isAlone = traps.alone.has(name) || traps.held.has(name);
-+        const isAlone = traps.held.has(name);
+@@ -737,7 +737,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
-         waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });
-         void answerAll();
+           const next = {
+             proposal,
+-            bytes: isAlone ? Infinity : bytes,
++            bytes,
+             from: connection,
+             name,
+             free,
