@@ -52,7 +52,7 @@ interface Journal {
   // Ends the claim in a planned stop (O9).
   giveBack(owner: Owner): Promise<void>
 
-  // P2, P7 and P8 say what each one does. Only SQLite has them yet (#41).
+  // P2, P7 and P8 say what each one does. No room takes a snapshot yet (#41).
   beginSnapshot(owner: Owner, name: string, position: number): Promise<Done>
   writePart(part: { canvas: string; name: string; number: number; bytes: Uint8Array }): Promise<Done>
   publishSnapshot(owner: Owner, name: string, parts: number): Promise<Done>

@@ -48,7 +48,7 @@ In the first way, every standby in the list has to confirm, and no other standby
 
 **When your pool has a `max`, writes never take its last connection,** so the server that owns a canvas can always read it. A pool that does not say its `max` keeps no connection for reads. With one, `max: 2` means one write at a time, and the journal refuses `max: 1` when it opens. **Leave `max` at the 10 of `pg` or above for real work.** Each write that hangs keeps a connection, and `extend` needs one too. So when `max - 1` canvases hang at once, the server loses the claims of all others after 5 seconds. A write that gets no connection within `connectionTimeoutMillis` fails, and the room tries again.
 
-**A server that only follows a canvas waits for the standby too.** `read` waits when there is something new, and `find` waits each time. Otherwise it could show an entry that a failover loses. So while a standby is away that has to confirm, such a server gets nothing new.
+**A server that only follows a canvas waits for the standby too.** `read` waits when there is something new, and `find` and `listSnapshots` wait each time. Otherwise it could show an entry that a failover loses. So while a standby is away that has to confirm, such a server gets nothing new.
 
 **Do not end such a save with `pg_cancel_backend` or `pg_terminate_backend`.** Postgres then keeps it on the primary alone and shows it to everybody, and a failover loses it. A restart of Postgres does the same. The journal still calls nothing saved before a standby has it, because every claim and every repeated save waits for one. With `synchronous_commit = local` nothing waits, so none of this holds. The journal reports that when it opens.
 

@@ -984,6 +984,32 @@ test("a server that is not there makes a commit fail, and it can be sent again",
   expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
 });
 
+test("a part that comes while its snapshot is published changes nothing in it", async () => {
+  const { store, client } = await opened();
+  const name = "a late part";
+  const pool = new pg.Pool({ ...poolTimes, ...cluster.at(store.database), application_name: name });
+
+  onTestFinished(() => pool.end());
+
+  const journal = await openPostgresJournal(pool, () => "history", fail);
+  const { batch } = await claimed(journal);
+  const part = { canvas: "canvas", name: "a", number: 0, bytes: bytes(1) };
+
+  await journal.commit(batch);
+  await journal.beginSnapshot(batch, "a", 2);
+  await journal.writePart(part);
+  await client.query("BEGIN");
+  await client.query("SELECT sanguine.publish_snapshot('canvas', $1, $2, 'a', 1)", [
+    ...[batch.history, batch.fence],
+  ]);
+
+  const late = journal.writePart({ ...part, bytes: bytes(2) });
+
+  await pidOf(client, name, true).finally(() => client.query("COMMIT"));
+  expect(await late).toEqual({ tag: "not_now" });
+  expect(await journal.readPart(batch, "a", 0)).toEqual({ tag: "part", bytes: bytes(1) });
+});
+
 test("a commit that the database takes back at its end is a failure, and can be sent again", async () => {
   const { journal, batch, client } = await opened();
 
