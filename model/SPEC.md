@@ -80,6 +80,7 @@ The core keeps two copies of the same shape, **decided** and **confirmed** (R1).
 
 - A settled number has the digest and the first answer: saved at a position, refused with a reason, or undone at a position (E4).
 - The floor is the oldest number that the client may still ask about. No settled number below the floor is kept (E4). It is the number in the last entry of this client, so every core that has read the same entries has the same floor. Nothing else moves it.
+- **The core keeps the newest 10,000 refusals and answers `undone`, of all clients together** (#128). It remembers in which order it settled them. Whenever no group is open, only the newest 10,000 are left, and the core has forgotten the numbers of the older ones. A client record without a settled number is then gone too.
 
 **A run record** has the author of the run and its state: **open**, **ended** or **undone** with the position of the undo. It exists from the start of the run. An ended run never opens again. Only an undo changes the state of an ended run, and nothing changes that of an undone one.
 
@@ -161,7 +162,7 @@ A `load` without a fault always ends the preview, also with no entries: the show
 1. If a group is open, the fault is `batch_open` (J1).
 2. Decide the edits in order, each on the decided copy that the edit before it left behind (section 4). Each edit gives exactly one answer.
 3. If there is at least one entry, the group is now open. The output has the entries under **to store** and nothing else. Each of them has the time of this `decide`. All answers are held back, also refusals and repeated answers, because they can depend on an entry that is not stored yet (R2). **Chosen here.**
-4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one. The output has all answers. No group is open.
+4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one, and the oldest refusals above 10,000 go (section 4). The output has all answers. No group is open.
 
 An empty group is allowed. Its output is empty, and it opens nothing.
 
@@ -182,7 +183,7 @@ An empty group is allowed. Its output is empty, and it opens nothing.
 
 1. If no group is open, the fault is `no_batch`.
 2. If the head is not the decided head, the fault is `wrong_head`. The answer belongs to an older batch.
-3. The confirmed copy becomes equal to the decided one. The group closes.
+3. The confirmed copy becomes equal to the decided one. The group closes, and the oldest refusals above 10,000 go (section 4).
 4. The output has the held answers and, under **to send**, the entries of the group.
 
 ### `dropped`
@@ -196,7 +197,7 @@ An empty group is allowed. Its output is empty, and it opens nothing.
 2. If the head is not the decided head, the fault is `wrong_head`.
 3. The decided copy becomes equal to the confirmed one. The group closes.
 4. With `forget`, the output is empty. The core has forgotten every trace of the group, also the floors of its entries. So a number that such an entry made it forget has its answer again.
-5. With `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with `too_large`. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one. The output has the answers.
+5. With `too_large`, decide the same edits again in the same order, with one difference: directly after step 3 of section 4, refuse with `too_large`. This refusal settles the number before the next edit of the group is decided, so a second copy of the edit in the same group gets the same answer again. The confirmed copy becomes equal to the decided one, and the oldest refusals above 10,000 go (section 4). The output has the answers.
 
 **Chosen here:** the core gives these refusals itself, so that it can repeat them (E3).
 
@@ -299,14 +300,22 @@ Take these steps in order. The first one that gives an answer ends the work on t
 10. **Is the entry too large?** If its size (section 6) is above the entry limit, refuse the whole edit with `edit_too_large`, in the same way. This holds for an undo too.
 11. **Save.** The head goes up by 1. The entry gets the new head as its position, and the floor of step 3. The answer is saved, with that position. The client now has this floor, and every settled number below it is forgotten (E4).
 
-**Only an entry moves a floor.** A refusal, the answer `undone`, a repeated edit and a dropped group store nothing, so a new core could not know that they had moved it. The price: a client whose edits are all refused keeps these refusals until one of its edits is saved. #128 limits them.
+**Only an entry moves a floor.** A refusal, the answer `undone`, a repeated edit and a dropped group store nothing, so a new core could not know that they had moved it. The price: a client whose edits are all refused keeps these refusals until one of its edits is saved, or until newer ones take their place.
 
 **Permission checks belong in the core, directly after step 2.** The lab has none yet. #31 and #47 add them there. Checked earlier, they could hide the truth: an edit can be saved, its answer lost, and the permission removed before the client asks again. That client must still hear "saved" (E3, S5).
 
 What the core remembers:
 
 - The answers of steps 4 to 11 settle the number, with the edit's digest. Among them is the answer `undone`. So does the refusal `too_large` from `dropped`.
-- `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer.
+- `forgotten` and `number_reused` settle nothing. A settled number keeps its first digest and its first answer, for as long as the core remembers it.
+
+**Which refusals stay.** `undone` counts as a refusal here, and a saved answer never does.
+
+- The order is that in which the edits were decided. A repeated answer does not make a refusal newer. The refusals of `dropped` with `too_large` count in the order in which that step decides them.
+- Refusals go only when a group closes, or when a `decide` opens none. So inside a group every copy of an edit gets the same answer. `forget` goes back to the confirmed copy, and with it to the refusals and the order that this one had.
+- A refusal below a floor that moved is gone, and does not count any more.
+- An edit whose refusal has gone is new: the core decides it again, as after a restart. It can now be saved, or refused with another reason, also with another digest. Its refusal is then the newest one.
+- A `preview` forgets nothing. The shown copy may have more than 10,000.
 
 More about step 2:
 
@@ -552,6 +561,7 @@ These follow from the sections above. A test can check them without the model.
 - While a group is open, the confirmed copy does not change.
 - The same inputs in the same order give the same answers, entries, faults, views and joined answers to `changes`, on every host that reads each of them to its last page.
 - Load all entries from position 1 to the confirmed head into a new core. It then has the same head, objects and deleted ids as the confirmed copy, and the same floor and the same saved numbers for each client. It has no refusals and no answers `undone`. A client without an entry has no record there, and its floor in the confirmed copy is 1.
+- While no group is open, the confirmed copy has at most 10,000 refusals and answers `undone`, and each client in it has a settled number.
 - `preview` changes nothing that lasts. Add `preview` steps anywhere, but not between two pages of a reading: the answers to clients, the entries, and the views of the decided and the confirmed copy stay the same. The answers to `changes` can differ, because they are about the shown copy.
 - `read` changes nothing. Add `read` steps anywhere, but not between two pages of a reading: the answers, the entries, all three views and the answers to `changes` stay the same.
 - **The old view with the changes is the new view.** Take the objects that a host has, if it keeps the rules of section 3. Replace or add the objects of the next answer, and take away its removed ids. The result is exactly the view of the shown copy. For a whole answer, start with no objects.

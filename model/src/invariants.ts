@@ -29,6 +29,7 @@ export const invariants = {
   lightRead: "reads change nothing",
   lightChanges: "reading what changed changes nothing",
   oldAndChanges: "the old view with the changes is the new view",
+  fewRefusals: "only the newest refusals stay while no group is open",
   shownResets: "the shown copy is the confirmed one unless a preview is in use",
   lastPreview: "an older preview leaves no trace",
   savedOnce: "an edit is saved at most once",
@@ -246,6 +247,10 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
       return broken(step, invariants.equalCopies, seen.confirmed, seen.decided);
     }
 
+    if (!isOpen && !keepsFewRefusals(seen.confirmed)) {
+      return broken(step, invariants.fewRefusals, "at most 10,000, and no empty client", "more");
+    }
+
     if (isOpen && !same(confirmed, seen.confirmed)) {
       return broken(step, invariants.stillConfirmed, confirmed, seen.confirmed);
     }
@@ -268,6 +273,11 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
 
   return null;
 };
+
+const keepsFewRefusals = ({ clients }: CopyView): boolean =>
+  clients.every(({ settled }) => settled.length > 0) &&
+  clients.flatMap(({ settled }) => settled).filter(({ outcome }) => outcome.case !== "saved")
+    .length <= 10_000;
 
 const checkDelete = (before: CopyView | null, { op, sent, seen }: Step): Failure | null => {
   if (!before || sent?.kind?.case !== "decide" || seen.output.fault !== null) {
