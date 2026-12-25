@@ -1,5 +1,6 @@
 import { defineConfig } from "vite-plus";
 
+import { replay } from "../tools/replay.ts";
 import { verifyRange } from "./src/verify-range.ts";
 
 const { seed, sequences } = verifyRange;
@@ -12,7 +13,7 @@ export default defineConfig({
       verify: {
         command: `node model/src/main.ts --core model/src/blood.ts --seed ${seed} --sequences ${sequences}`,
         cwd: "..",
-        cache: false,
+        cache: replay,
         dependsOn: ["@sanguine.build/blood#build"],
       },
       wide: {
