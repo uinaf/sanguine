@@ -214,6 +214,7 @@ test("Bun installs all packages in an empty folder, and an edit is still there a
 
   const installed = await run(bun, ["add", ...names()], project, {
     HOME: project,
+    XDG_CONFIG_HOME: project,
     BUN_CONFIG_REGISTRY: registry.url,
     BUN_INSTALL_CACHE_DIR: join(project, ".bun"),
   });
