@@ -3,16 +3,17 @@ Promise: same-canvas
 Rule: SPEC 5
 Test: packages/core/test/limits.test.ts > each field of an object with as many fields as it can have is found again
 Expected: assertion 2, 1014
-Got: 0
+Got: 1
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -106,7 +106,7 @@ priv fn WrittenField.size(field: WrittenField) -> u64 {
- /// Where the field is, or where it would have to be.
- priv fn Object.find(object: Object, name: str) -> (bool, u64) {
-     let low: u64 = 0
--    let high = object.fields.len()
-+    let high: u64 = if object.fields.len() > 64 { 64 } else { object.fields.len() }
-     while low < high {
-         let middle = low + (high - low) / 2
-         match object.fields[middle].name.cmp(name) {
+@@ -238,7 +238,8 @@ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.w
+ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, id: str, name: str, move value: Value, mut writers: core.writers.Listing) -> u32 fails { Refusal } {
+     let object = d.take(base, mut top, id)?
+     let after = value.size()
+-    let (found, at) = object.find(name)
++    let (known, at) = object.find(name)
++    let found = known && at < 64
+     let before = if found { object.fields[at].value.size() } else { 0 }
+     let size = object.size + after - before
+     if !found { size += FIELD_BASE + name.len() }

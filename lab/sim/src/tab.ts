@@ -99,6 +99,20 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
       return [set(objectId, "mark", mark), set(objectId, poison, mark)];
     case "nothing":
       return [];
+    case "spoil good changes": {
+      const other = `card of ${id}`;
+
+      return [
+        {
+          kind: {
+            case: "create",
+            value: { objectId: other, type: "card", fields: [field("mark", mark)] },
+          },
+        },
+        ...[set(other, "place", mark), set(objectId, "mark", mark), set(objectId, "note", mark)],
+        ...[remove, set(objectId, "mark", mark)],
+      ];
+    }
   }
 }
 
@@ -376,6 +390,7 @@ export function newTab(number: number, room: Room): Tab {
     const closedTabs: Opened["closedTabs"] = {
       areWaiting: () =>
         answerLater(stage, me, 1, "looks for closed tabs", () => own().closedTabs.areWaiting()),
+      free: (written) => own().closedTabs.free(written),
       take: () =>
         answerLater(stage, me, 1, "takes a closed tab", async () => {
           const closed = await own().closedTabs.take();

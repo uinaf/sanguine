@@ -64,6 +64,7 @@ export async function store(
         return answer;
       case "fenced":
       case "conflict":
+      case "known":
         return { tag: "stepped down" };
       case "unknown":
         isUnsure = true;

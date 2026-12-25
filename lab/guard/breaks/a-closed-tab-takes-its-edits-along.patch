@@ -5,15 +5,14 @@ Test: lab/test/browser.test.ts > old moves of closed tabs wait for the person
 Expected: assertion 10, "status": "Needs your answer",
 Got: "status": "Checking the work of a closed tab",
 
-diff --git a/lab/page/device.ts b/lab/page/device.ts
---- a/lab/page/device.ts
-+++ b/lab/page/device.ts
-@@ -180,7 +180,7 @@ export async function openDevice(): Promise<{ device: Device; closedTabs: Closed
-         );
-       },
-       take: async () => {
--        for (const name of await namesIn(store)) {
-+        for (const name of (await namesIn(store)).slice(0, 0)) {
-           if (await holds(name, { ifAvailable: true })) {
-             return { name, device: deviceOf(store, name) };
-           }
+--- a/packages/client/src/browser/device.ts
++++ b/packages/client/src/browser/device.ts
+@@ -270,7 +270,7 @@ export function newOpener(): (id: string) => Promise<Opened> {
+           );
+         },
+         take: async () => {
+-          for (const name of await namesIn(store)) {
++          for (const name of (await namesIn(store)).slice(0, 0)) {
+             const free = await hold(name, { ifAvailable: true });
+ 
+             if (free !== undefined) {

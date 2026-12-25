@@ -7,10 +7,11 @@ Got: A1 refused objectExists
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -264,6 +264,5 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: str, id: str,
- pub fn Draft.delete(mut d: Draft, base: Document, top: Layer, id: str) -> Object fails { Refusal } {
-     let object = d.take(base, top, id)?
+@@ -268,7 +268,6 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
+ pub fn Draft.delete(mut d: Draft, base: Document, mut top: Layer, id: str) fails { Refusal } {
+     let object = d.take(base, mut top, id)?
      d.size += object.size
--    let _ = d.layer.deleted.insert(id.clone())
-     object
+-    let _ = top.deleted.insert(id.clone())
+     d.notes.push(.Deleted(move object))
  }
+ 

@@ -5,15 +5,18 @@ Test: lab/test/browser.test.ts > a copied tab never uses a number again
 Expected: assertion 3, 2
 Got: 1
 
-diff --git a/lab/page/device.ts b/lab/page/device.ts
---- a/lab/page/device.ts
-+++ b/lab/page/device.ts
-@@ -146,7 +146,7 @@ async function claimName(): Promise<string> {
+--- a/packages/client/src/browser/device.ts
++++ b/packages/client/src/browser/device.ts
+@@ -161,8 +161,10 @@ async function claimOwn(key: string, wasOpen: boolean): Promise<Own> {
    const [navigation] = performance.getEntriesByType("navigation");
-   const isAgain = is(object({ type: literal("reload") }), navigation);
+   const isAgain = wasOpen || is(object({ type: literal("reload") }), navigation);
  
--  if (last !== null && isAgain && (await holds(last, { signal: AbortSignal.timeout(reloadMs) }))) {
-+  if (last !== null && (isAgain || !isAgain)) {
-     return last;
-   }
+-  if (last !== null && isAgain) {
+-    const free = await hold(last, { signal: AbortSignal.timeout(reloadMs) });
++  if (last !== null) {
++    const free = isAgain
++      ? await hold(last, { signal: AbortSignal.timeout(reloadMs) })
++      : async () => {};
  
+     if (free !== undefined) {
+       return { name: last, free };

@@ -14,7 +14,7 @@ catalog:
   "@types/spdx-expression-parse": 4.0.0
   "@uinaf/oxlint-config": 1.0.6
   ajv: 8.20.0
-  effect: 4.2.1
+  effect: 4.2.2
   pg: 8.23.1
   playwright: 1.66.1
   protobufjs: 8.8.1
