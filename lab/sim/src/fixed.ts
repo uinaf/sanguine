@@ -356,6 +356,17 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "a server has forgotten the older edit of a device that goes back",
+    rule: "E4",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "create", 1),
+      edit(1001, "Ann", 2, "create", 2),
+      { do: "old copy", at: 1015, tab: 1, lasts: 9000 },
+      { do: "journal", at: 1025, server: 1, how: "stored, answer late", times: 1 },
+      { do: "cut", at: 1100, tab: 1, how: "clean" },
+    ]),
+  },
+  {
     name: "a room that stops leaves the room of another canvas alone",
     rule: "E9",
     story: {
