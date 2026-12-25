@@ -47,6 +47,10 @@ export const promises: Array<Promised> = [
     promise: "A late write from an old server is refused",
   },
   {
+    id: "a-client-id-has-one-owner",
+    promise: "Nobody takes the connection of another person",
+  },
+  {
     id: "no-claim-no-sending",
     promise: "A server whose claim ran out sends no more changes",
   },

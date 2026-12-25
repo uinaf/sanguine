@@ -8,7 +8,21 @@ import { expect, test } from "vite-plus/test";
 import { WebSocket } from "ws";
 
 import { describe } from "../src/words.ts";
-import { ask, comeIn, freePort, newFolder, open, openTab, sees } from "./harness.ts";
+import {
+  addTask,
+  ask,
+  comeIn,
+  freePort,
+  isSaved,
+  newDevice,
+  newFolder,
+  open,
+  openTab,
+  readLog,
+  sees,
+  titles,
+} from "./harness.ts";
+import { Plan } from "./plan.ts";
 import { newMaker, Weeks } from "./planner.ts";
 
 const people = [{ name: "Ada" }, { name: "Ben" }] as const;
@@ -92,6 +106,31 @@ async function freePair(): Promise<number> {
   }
 }
 
+test("a port that gets another name sends nothing of the person before", async () => {
+  const { server, file, ada } = await openForTwo({ canvases: [Plan] });
+  const device = newDevice();
+  const tab = await openTab(ada, "plan", device);
+
+  await sees(() => tab.picture().connection, "live");
+  await addTask(tab, "saved by Ada");
+  await sees(() => tab.picture().list.length === 1 && isSaved(tab), true);
+  await server[Symbol.asyncDispose]();
+  await addTask(tab, "never sent");
+
+  const next = await open({ people: [people[1]], port: ada, file });
+
+  await sees(() => [tab.picture().you, tab.picture().connection], [{ id: "Ben" }, "live"]);
+  await addTask(tab, "saved by Ben");
+  await sees(() => tab.picture().list.length === 1 && isSaved(tab), true);
+  expect(titles(tab).toSorted()).toEqual(["saved by Ada", "saved by Ben"]);
+  expect(device.left.map(({ person, edits }) => `${person}: ${edits.length}`)).toEqual(["Ada: 1"]);
+  await next.server[Symbol.asyncDispose]();
+  expect(readLog(file)).toEqual([
+    "1: Ada undefined for undefined, edit",
+    "2: Ben undefined for undefined, edit",
+  ]);
+});
+
 test("when the port of the second person is taken, the first one gets none either", async () => {
   const port = await freePair();
   const file = join(newFolder(), "canvas.db");
@@ -113,6 +152,7 @@ test("people that nobody could tell apart are refused", async () => {
   await expect(open({ people: [{ name: "" }] })).rejects.toThrow("1 to 64 bytes");
   await expect(open({ people: [{ name: "é".repeat(33) }] })).rejects.toThrow("1 to 64 bytes");
   await expect(open({ people: [{ name: "Ada \uD83D" }] })).rejects.toThrow("surrogate pair");
+  await expect(open({ people: [{ name: "A\0da" }] })).rejects.toThrow("U+0000");
 
   const file = join(newFolder(), "canvas.db");
 
