@@ -43,6 +43,7 @@ await startLocalServer({ canvases: [Plan], agents: [planner] });
 - **It works in this process, on the same canvas as the pages.** Its edits carry its name, and `you` as the person behind it. The command prints how it ended, what was refused and what it returned.
 - **Let the person start it only when `saveState().waiting` is 0.** Otherwise the agent does not see the newest edits of that page.
 - **Ctrl+C ends `stopped`, and `edit` fails from then on.** An agent has two seconds to end. After that, the server ends without it. Only a loop without `await` can hold it up.
+- **The canvas keeps each run:** when it began, with the `task` as its name, and how it ended. That is `finished`, or `stopped` after an error or Ctrl+C. After a crash, the end is missing. A `task` has at most 128 bytes.
 - **You cannot stop or undo a run yet** ([#44](https://github.com/uinaf/sanguine/issues/44)). When a person changes the same field in the same moment, the later edit wins.
 
 ## Who can come in

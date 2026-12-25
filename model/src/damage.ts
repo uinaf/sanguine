@@ -1,6 +1,15 @@
 import { objectSize } from "./document.ts";
-import { encodeEntry, maxSize } from "./messages.ts";
-import type { Author, Entry, StoredChange, StoredField, Value } from "./messages.ts";
+import { encodeEntry, KeptReason, maxSize, valueLimit } from "./messages.ts";
+import type {
+  Author,
+  Entry,
+  FieldBack,
+  Kept,
+  StoredChange,
+  StoredField,
+  UndoneObject,
+  Value,
+} from "./messages.ts";
 import { badFrames, entryWith, isBadFrame } from "./raw.ts";
 import type { BadFrame } from "./raw.ts";
 import { nothing, valueOf } from "./values.ts";
@@ -39,8 +48,8 @@ const oneChange = [
 
 /** What is only wrong in the frame around the changes, or in the list of writers. */
 export const frameDamages = [
-  "format_1",
-  "format_3",
+  "format_2",
+  "format_4",
   "unknown_entry",
   "author_other",
   "author_twice",
@@ -56,6 +65,63 @@ export const frameDamages = [
   ...badFrames,
 ] as const;
 
+/** What is only wrong in an entry of a run: its start, its end, its undo, or an edit in it. */
+export const runDamages = [
+  "acting_run_other",
+  "acting_agent_other",
+  "acting_person_other",
+  "acting_run_of_before",
+  "start_by_hand",
+  "start_at_another_place",
+  "target_run_missing",
+  "target_run_of_before",
+  "end_reason_unknown",
+  "end_writer_more",
+  "undo_line_added",
+  "undo_line_twice",
+  "undo_line_empty",
+  "undo_lines_swapped",
+  "undo_line_of_nothing",
+  "undo_line_as_deleted",
+  "undo_deleted_with_back",
+  "undo_deleted_with_two",
+  "undo_deleted_with_name",
+  "undo_deleted_reason",
+  "undo_deleted_reason_unknown",
+  "undo_deleted_writer",
+  "undo_back_swapped",
+  "undo_back_twice",
+  "undo_back_missing_field",
+  "undo_back_of_another",
+  "undo_back_replaced",
+  "undo_back_without_writer",
+  "undo_back_without_value",
+  "undo_back_to_the_run",
+  "undo_kept_swapped",
+  "undo_kept_twice",
+  "undo_kept_missing_field",
+  "undo_kept_of_the_run",
+  "undo_kept_without_name",
+  "undo_kept_deleted",
+  "undo_kept_reason_unknown",
+  "undo_kept_writer_other",
+  "undo_kept_without_writer",
+  "undo_in_back_and_kept",
+  "undo_run_listed",
+  "undo_writer_twice",
+  "undo_kept_writers_first",
+  "undo_above_object_limit",
+  "undo_value_longer",
+] as const;
+
+/** These are taken as they are stored, because the core does not check more about an undo. */
+export const runsAsStored = [
+  "undo_earlier_value",
+  "undo_line_missing",
+  "undo_kept_missing",
+  "undo_unknown_inner_field",
+] as const;
+
 export const lateDamages = [
   "last_field_content",
   "last_field_renamed",
@@ -69,12 +135,16 @@ export const damages = [
   ...generatedDamages,
   ...frameDamages,
   ...lateDamages,
+  ...runDamages,
+  ...runsAsStored,
   "created_deleted_id",
 ] as const;
 
 export type Damage = (typeof damages)[number];
 
 type ChangeDamage = (typeof oneChange | typeof lateDamages)[number];
+
+type RunDamage = (typeof runDamages | typeof runsAsStored)[number];
 
 type FrameDamage = Exclude<(typeof frameDamages)[number], BadFrame>;
 
@@ -89,7 +159,7 @@ export const damage = (entries: ReadonlyArray<Entry>, kind: Damage): ReadonlyArr
 
   const bytes = isBadFrame(kind)
     ? entryWith(encoded(last), kind)
-    : encoded(damageEntry(last, before.at(-1), kind));
+    : encoded(damageEntry(last, before, kind));
 
   return [...before.map(encoded), kind === "cut_short" ? bytes.slice(0, -1) : bytes];
 };
@@ -210,10 +280,10 @@ const damageFrame = (entry: Entry, kind: FrameDamage): Entry => {
   const { writers } = entry;
 
   switch (kind) {
-    case "format_1":
-      return { ...entry, format: 1 };
-    case "format_3":
-      return { ...entry, format: 3 };
+    case "format_2":
+      return { ...entry, format: 2 };
+    case "format_4":
+      return { ...entry, format: 4 };
     case "unknown_entry":
       return { ...entry, kind: { case: "unknown" }, unknown: strangeField };
     case "author_other":
@@ -265,11 +335,20 @@ const damageFrame = (entry: Entry, kind: FrameDamage): Entry => {
 const isFrameDamage = (kind: Damage): kind is FrameDamage =>
   !isBadFrame(kind) && frameDamages.some((name) => name === kind);
 
+const isRunDamage = (kind: Damage): kind is RunDamage =>
+  [...runDamages, ...runsAsStored].some((name) => name === kind);
+
 const damageEntry = (
   entry: Entry,
-  before: Entry | undefined,
+  others: ReadonlyArray<Entry>,
   kind: Exclude<Damage, BadFrame>,
 ): Entry => {
+  const before = others.at(-1);
+
+  if (isRunDamage(kind)) {
+    return damageRun(entry, others, kind);
+  }
+
   if (isFrameDamage(kind)) {
     return damageFrame(entry, kind);
   }
@@ -303,16 +382,363 @@ const damageEntry = (
   }
 };
 
-const withNumberOf = (entry: Entry, before: Entry | undefined): Entry => {
+const runOf = ({ kind, writers }: Entry): number | undefined =>
+  kind.case === "runEnded" || kind.case === "undo" ? kind.value.run : writers[0]?.agent?.run;
+
+const withTarget = (entry: Entry, run: number): Entry => {
   const { kind } = entry;
 
-  if (kind.case !== "edit" || before?.kind.case !== "edit") {
+  if (kind.case === "runEnded") {
+    return { ...entry, kind: { case: "runEnded", value: { ...kind.value, run } } };
+  }
+
+  return kind.case === "undo"
+    ? { ...entry, kind: { case: "undo", value: { ...kind.value, run } } }
+    : entry;
+};
+
+const withAuthor = (
+  entry: Entry,
+  change: Partial<Author>,
+  run: Partial<Author["agent"]>,
+): Entry => {
+  const [author] = entry.writers;
+
+  return author?.agent
+    ? {
+        ...entry,
+        writers: entry.writers.with(0, {
+          ...author,
+          ...change,
+          agent: { ...author.agent, ...run },
+        }),
+      }
+    : entry;
+};
+
+const damageRun = (entry: Entry, before: ReadonlyArray<Entry>, kind: RunDamage): Entry => {
+  const { writers } = entry;
+  const [author] = writers;
+  const other = before.map(runOf).findLast((run) => run !== undefined);
+
+  switch (kind) {
+    case "acting_run_other":
+      return withAuthor(entry, {}, { run: (author?.agent?.run ?? 0) + 2 ** 32 });
+    case "acting_agent_other":
+      return withAuthor(entry, { id: nobody.id }, {});
+    case "acting_person_other":
+      return withAuthor(entry, {}, { personId: nobody.id });
+    case "acting_run_of_before":
+      return other === undefined ? entry : withAuthor(entry, {}, { run: other });
+    case "start_by_hand":
+      return entry.kind.case === "runStarted" && author
+        ? { ...entry, writers: [{ id: author.id }] }
+        : entry;
+    case "start_at_another_place":
+      return entry.kind.case === "runStarted"
+        ? withAuthor(entry, {}, { run: (author?.agent?.run ?? 0) + 1 })
+        : entry;
+    case "target_run_missing":
+      return withTarget(entry, (runOf(entry) ?? 0) + 2 ** 32);
+    case "target_run_of_before":
+      return other === undefined ? entry : withTarget(entry, other);
+    case "end_reason_unknown":
+      return entry.kind.case === "runEnded"
+        ? { ...entry, kind: { case: "runEnded", value: { ...entry.kind.value, reason: 3 } } }
+        : entry;
+    case "end_writer_more":
+      return entry.kind.case === "runEnded" ? { ...entry, writers: [...writers, nobody] } : entry;
+    default:
+      return damageUndo(entry, before, kind);
+  }
+};
+
+type UndoDamage = Extract<RunDamage, `undo_${string}`>;
+
+const withLines = (
+  entry: Entry,
+  objects: ReadonlyArray<UndoneObject>,
+  writers: ReadonlyArray<Author>,
+  used: ReadonlyArray<number> = [],
+): Entry => {
+  const { kind } = entry;
+
+  if (kind.case !== "undo") {
     return entry;
   }
 
+  const places = new Map([[1, 1]]);
+
+  const placeOf = (writer: number): number => {
+    const place = places.get(writer) ?? places.size + 1;
+
+    if (writer !== 0) {
+      places.set(writer, place);
+    }
+
+    return writer === 0 ? 0 : place;
+  };
+
+  used.forEach(placeOf);
+
+  const lines = objects.map((line): UndoneObject => ({
+    ...line,
+    back: line.back.map((one) => ({ ...one, writer: placeOf(one.writer) })),
+    keptParts: line.keptParts.map((one) => ({ ...one, writer: placeOf(one.writer) })),
+  }));
+
+  return {
+    ...entry,
+    writers: [...places.keys()].flatMap((writer) => writers[writer - 1] ?? []),
+    kind: { case: "undo", value: { ...kind.value, objects: lines } },
+  };
+};
+
+const swapped = <T>([first, second, ...rest]: ReadonlyArray<T>): ReadonlyArray<T> | null =>
+  first && second ? [second, first, ...rest] : null;
+
+const damageUndo = (entry: Entry, before: ReadonlyArray<Entry>, kind: UndoDamage): Entry => {
+  if (entry.kind.case !== "undo") {
+    return entry;
+  }
+
+  const { run, objects } = entry.kind.value;
+  const start = before.find((one) => one.kind.case === "runStarted" && runOf(one) === run);
+  const writers = [...entry.writers, nobody, ...(start?.writers ?? [])];
+  const stranger = entry.writers.length + 1;
+  const ofTheRun = stranger + 1;
+
+  const lines = (next: ReadonlyArray<UndoneObject> | null, used?: ReadonlyArray<number>): Entry =>
+    next ? withLines(entry, next, writers, used) : entry;
+
+  const line = (change: (one: UndoneObject) => Partial<UndoneObject> | null): Entry => {
+    const at = objects.findIndex((one) => change(one) !== null);
+    const found = objects[at];
+    const next = found && change(found);
+
+    return next ? lines(objects.with(at, { ...found, ...next })) : entry;
+  };
+
+  const back = (change: (one: FieldBack) => Partial<FieldBack> | null): Entry =>
+    line(({ back: all }) => {
+      const at = all.findIndex((one) => change(one) !== null);
+      const found = all[at];
+      const next = found && change(found);
+
+      return next ? { back: all.with(at, { ...found, ...next }) } : null;
+    });
+
+  const kept = (change: (one: Kept) => Partial<Kept> | null): Entry =>
+    line(({ keptParts: all }) => {
+      const at = all.findIndex((one) => one.field !== "" && change(one) !== null);
+      const found = all[at];
+      const next = found && change(found);
+
+      return next ? { keptParts: all.with(at, { ...found, ...next }) } : null;
+    });
+
+  const deleted = (change: (one: Kept) => Partial<UndoneObject>): Entry =>
+    line(({ keptParts: [one] }) => (one?.field === "" ? change(one) : null));
+
+  const gone: Kept = { field: "", reason: KeptReason.deleted, writer: 0 };
+  const changed = { reason: KeptReason.changed, writer: stranger };
+  const added: FieldBack = { name: "~", writer: 0, replaced: nothing };
+
+  switch (kind) {
+    case "undo_line_added":
+      return lines([...objects, { objectId: "~~~", back: [], keptParts: [gone] }]);
+    case "undo_line_twice":
+      return lines(objects.flatMap((one, at) => (at === 0 ? [one, one] : [one])));
+    case "undo_line_empty":
+      return line((one) => (one.keptParts[0]?.field === "" ? null : { back: [], keptParts: [] }));
+    case "undo_lines_swapped":
+      return lines(swapped(objects));
+    case "undo_line_of_nothing":
+      return lines([
+        ...objects,
+        { objectId: "~~~", back: [], keptParts: [{ field: "x", ...changed }] },
+      ]);
+    case "undo_line_as_deleted":
+      return line((one) =>
+        one.keptParts[0]?.field === "" ? null : { back: [], keptParts: [gone] },
+      );
+    case "undo_line_missing":
+      return lines(objects.length > 1 ? objects.slice(0, -1) : null);
+    case "undo_deleted_with_back":
+      return deleted(() => ({ back: [added] }));
+    case "undo_deleted_with_two":
+      return deleted((one) => ({ keptParts: [one, one] }));
+    case "undo_deleted_with_name":
+      return deleted((one) => ({ keptParts: [{ ...one, field: "x" }] }));
+    case "undo_deleted_reason":
+      return deleted((one) => ({ keptParts: [{ ...one, reason: KeptReason.changed }] }));
+    case "undo_deleted_reason_unknown":
+      return deleted((one) => ({ keptParts: [{ ...one, reason: 3 }] }));
+    case "undo_deleted_writer":
+      return deleted((one) => ({ keptParts: [{ ...one, writer: 1 }] }));
+    case "undo_back_swapped":
+      return line((one) => {
+        const next = swapped(one.back);
+
+        return next && { back: next };
+      });
+    case "undo_back_twice":
+      return line((one) => (one.back[0] ? { back: [one.back[0], ...one.back] } : null));
+    case "undo_back_missing_field":
+      return line((one) => (one.back.length > 0 ? { back: [...one.back, added] } : null));
+    case "undo_back_of_another":
+      return line(({ back: all, keptParts: [one, ...rest] }) =>
+        one && one.field !== "" && all.length === 0
+          ? { back: [{ ...added, name: one.field }], keptParts: rest }
+          : null,
+      );
+    case "undo_back_replaced":
+      return back(({ replaced }) => ({ replaced: otherValue(replaced) }));
+    case "undo_back_without_writer":
+      return back(({ writer }) => (writer === 0 ? null : { writer: 0 }));
+    case "undo_back_without_value":
+      return line(({ back: all }) => {
+        const at = all.findIndex(({ value }) => value !== undefined);
+        const found = all[at];
+
+        return found
+          ? {
+              back: all.with(at, {
+                name: found.name,
+                writer: found.writer,
+                replaced: found.replaced,
+              }),
+            }
+          : null;
+      });
+    case "undo_back_to_the_run":
+      return start ? back(({ value }) => (value ? { writer: ofTheRun } : null)) : entry;
+    case "undo_earlier_value":
+      return back(({ value }) => (value ? { value: otherValue(value) } : null));
+    case "undo_kept_swapped":
+      return line((one) => {
+        const next = swapped(one.keptParts);
+
+        return next && { keptParts: next };
+      });
+    case "undo_kept_twice":
+      return line(({ keptParts: [one, ...rest] }) =>
+        one && one.field !== "" ? { keptParts: [one, one, ...rest] } : null,
+      );
+    case "undo_kept_missing":
+      return line(({ keptParts: all, back: { length } }) =>
+        all.length + length > 1 && all.length > 0 ? { keptParts: all.slice(0, -1) } : null,
+      );
+    case "undo_kept_missing_field":
+      return line(({ keptParts: all }) =>
+        all[0]?.field === "" ? null : { keptParts: [...all, { field: "~", ...changed }] },
+      );
+    case "undo_kept_of_the_run":
+      return start
+        ? line(({ back: [one, ...rest], keptParts }) =>
+            one && keptParts.length === 0
+              ? {
+                  back: rest,
+                  keptParts: [{ ...changed, field: one.name, writer: ofTheRun }],
+                }
+              : null,
+          )
+        : entry;
+    case "undo_kept_without_name":
+      return kept(() => ({ field: "" }));
+    case "undo_kept_deleted":
+      return kept(() => ({ reason: KeptReason.deleted }));
+    case "undo_kept_reason_unknown":
+      return kept(() => ({ reason: 3 }));
+    case "undo_kept_writer_other":
+      return kept(() => ({ writer: stranger }));
+    case "undo_kept_without_writer":
+      return kept(() => ({ writer: 0 }));
+    case "undo_in_back_and_kept":
+      return line(({ back: [one], keptParts }) =>
+        one && keptParts.length === 0 ? { keptParts: [{ field: one.name, ...changed }] } : null,
+      );
+    case "undo_run_listed":
+      return start ? { ...entry, writers: [...entry.writers, ...start.writers] } : entry;
+    case "undo_writer_twice": {
+      const uses = objects.flatMap(({ back: all }) => all.map(({ writer }) => writer));
+      const writer = uses.findLast((one, at) => one > 1 && uses.indexOf(one) < at);
+      const author = entry.writers[(writer ?? 0) - 1];
+      let left = uses.filter((one) => one === writer).length;
+
+      const next = objects.map((one) => ({
+        ...one,
+        back: one.back.map((field) => {
+          left -= field.writer === writer ? 1 : 0;
+
+          return field.writer === writer && left === 0
+            ? { ...field, writer: entry.writers.length + 1 }
+            : field;
+        }),
+      }));
+
+      return author ? withLines(entry, next, [...entry.writers, author]) : entry;
+    }
+
+    case "undo_kept_writers_first": {
+      const used = objects.flatMap(({ back: all, keptParts }) =>
+        [...keptParts, ...all].map(({ writer }) => writer),
+      );
+
+      return lines(objects, used);
+    }
+
+    case "undo_above_object_limit": {
+      const value = valueOf({ case: "text", value: "x".repeat(valueLimit) });
+
+      return line(({ back: all }) =>
+        all.length > 3
+          ? { back: all.map((one) => ({ ...one, value, writer: one.writer || 1 })) }
+          : null,
+      );
+    }
+
+    case "undo_value_longer":
+      return back(({ value }) =>
+        value?.kind.case === "text" && value.kind.value.length < valueLimit
+          ? { value: valueOf({ case: "text", value: `${value.kind.value}x` }) }
+          : null,
+      );
+    case "undo_unknown_inner_field": {
+      const unknown = strangeField;
+
+      const next = objects.map(({ objectId, back: all, keptParts }) => ({
+        objectId,
+        back: all.map((one) => ({ ...one, unknown })),
+        keptParts: keptParts.map((one) => ({ ...one, unknown })),
+        unknown,
+      }));
+
+      return lines(next);
+    }
+  }
+};
+
+const withNumberOf = (entry: Entry, before: Entry | undefined): Entry => {
+  if (before === undefined || before.kind.case === "unknown") {
+    return entry;
+  }
+
+  const { kind } = entry;
   const { clientId, number } = before.kind.value;
 
-  return { ...entry, kind: { case: "edit", value: { ...kind.value, clientId, number } } };
+  switch (kind.case) {
+    case "edit":
+      return { ...entry, kind: { case: "edit", value: { ...kind.value, clientId, number } } };
+    case "runStarted":
+      return { ...entry, kind: { case: "runStarted", value: { ...kind.value, clientId, number } } };
+    case "runEnded":
+      return { ...entry, kind: { case: "runEnded", value: { ...kind.value, clientId, number } } };
+    case "undo":
+      return { ...entry, kind: { case: "undo", value: { ...kind.value, clientId, number } } };
+    case "unknown":
+      return entry;
+  }
 };
 
 const withUnknownParts = (entry: Entry): Entry => {

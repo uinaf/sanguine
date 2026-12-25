@@ -1,8 +1,8 @@
 export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
 
 /**
- * One group for the core. Each edit fits alone. To read a group, the core needs up to three times
- * its bytes and 1 KiB for each item, so less than 56 MiB.
+ * One group for the core. Each edit fits alone. To read a group, the core needs less than 56 MiB: the
+ * heaviest one that we could make took 41 MiB. Three undos of the largest kind took 7 MiB.
  */
 export const limits = { proposals: 256, items: 32_000, bytes: 8 * 1024 * 1024 };
 

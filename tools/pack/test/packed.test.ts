@@ -255,6 +255,7 @@ test("the package of the core gives out no codec of its messages", async () => {
     "maxItems",
     "openCore",
     "savedEditIn",
+    "settledIn",
     "withWriters",
   ]);
 });
@@ -576,7 +577,7 @@ const writeConfig = (project: string): Promise<void> =>
 test("the types of every entry fit a strict project, and a wrong use is found", async () => {
   const project = await newProject("types");
 
-  await installStrictly(project, names());
+  await installStrictly(project, [...names(), "@types/react"]);
   await writeConfig(project);
   await writeFile(
     join(project, "every.ts"),

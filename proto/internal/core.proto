@@ -10,7 +10,7 @@ import "v1/sanguine.proto";
 
 // An edit with what the host knows about its sender.
 message Proposal {
-  sanguine.v1.Author author = 1 [(sanguine.limits.field) = {required: true}];
+  sanguine.v1.Sender sender = 1 [(sanguine.limits.field) = {required: true}];
   uint64 oldest_open_edit = 2 [(sanguine.limits.field) = {min: 1}];
   sanguine.v1.Edit edit = 3 [(sanguine.limits.field) = {required: true}];
 }
@@ -29,8 +29,7 @@ message Stored {
 enum DropReason {
   DROP_REASON_UNSPECIFIED = 0;
   DROP_REASON_FORGET = 1;
-  DROP_REASON_UNAVAILABLE = 2;
-  DROP_REASON_TOO_LARGE = 3;
+  DROP_REASON_TOO_LARGE = 2;
 }
 
 message Dropped {
@@ -83,10 +82,10 @@ message ReadChanges {
 // load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
 // this.
 //
-// Reading an input takes at most three times its bytes and 1.25 KiB for each item, so any input
-// takes less than 221 MiB. That does not count what the core reads from the entries of a load.
+// Reading an input takes at most three times its bytes and 1.75 KiB for each item, so any input
+// takes less than 269 MiB. That does not count what the core reads from the entries of a load.
 //
-// A whole load takes less than 131 MiB, but only if the core frees each entry before it reads the
+// A whole load takes less than 135 MiB, but only if the core frees each entry before it reads the
 // next one. All entries at once can need more than 4 GiB.
 message CoreInput {
   option (sanguine.limits.message) = {root: true, max_bytes: 33555456, max_depth: 10, max_items: 100000};
@@ -146,6 +145,7 @@ message SettledNumber {
   oneof outcome {
     sanguine.v1.Saved saved = 3;
     sanguine.v1.Refused refused = 4;
+    sanguine.v1.Undone undone = 5;
   }
 }
 

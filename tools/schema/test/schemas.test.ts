@@ -435,7 +435,7 @@ test("Effect counts all items and all bytes, which JSON Schema cannot", SLOW, ()
 });
 
 const wholeIn = (digits: string): string =>
-  `{"changes":[{"kind":{"case":"setField","value":{"objectId":"o","field":{"name":"n","value":{"kind":{"case":"whole","value":${digits}}}}}}}]}`;
+  `{"changes":[{"kind":{"case":"setField","value":{"objectId":"o","field":{"name":"n","value":{"kind":{"case":"whole","value":${digits}}}}}}}],"run":0}`;
 
 const numbers: ReadonlyArray<readonly [digits: string, becomes: number | undefined]> = [
   ["9007199254740991", 9_007_199_254_740_991],
