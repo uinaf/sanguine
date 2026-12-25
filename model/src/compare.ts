@@ -71,10 +71,9 @@ export const compare = (
   ops: ReadonlyArray<Op>,
   watcher?: Watcher,
 ): Failure | null => {
-  const attempt = {};
   const model = new Run(openModel);
   let opened: Run<ReturnType<OpenCore>> | null = null;
-  const core = () => (opened ??= new Run(() => open(attempt), watcher));
+  const core = () => (opened ??= new Run(open, watcher));
 
   for (const [step, op] of ops.entries()) {
     const check = (expected: Seen, got: () => Seen): Failure | null => {

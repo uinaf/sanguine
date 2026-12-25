@@ -13,10 +13,6 @@ concurrency:
 
 jobs:
   model:
-    strategy:
-      fail-fast: false
-      matrix:
-        task: [wide-compare, wide-cases, wide-test]
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
@@ -39,11 +35,9 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
 
-      - name: Run it
-        env:
-          TASK: ${{ matrix.task }}
-        run: pnpm exec vp run "@sanguine.build/model#$TASK"
-        # wide-test took 5 to 24 minutes. wide-compare and wide-cases took 19 to 34 as one job
+      - name: Compare new sequences
+        run: pnpm exec vp run "@sanguine.build/model#wide"
+        # it took 24 minutes
         timeout-minutes: 50
 
   protocol:
