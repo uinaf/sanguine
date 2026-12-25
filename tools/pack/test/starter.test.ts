@@ -221,7 +221,9 @@ test("a copy of the starter runs with one command, and a person and the agent ch
   await expect.poll(() => cat.getByRole("status").textContent()).toBe("Saved");
   expect(await cat.getByRole("alert").count()).toBe(0);
 
-  const unreadable = cat.getByText("A closed tab has changes that this page cannot read.");
+  const unreadable = cat
+    .getByRole("alert")
+    .filter({ hasText: "A closed tab has changes that this page cannot read." });
 
   expect(await unreadable.count()).toBe(0);
   await leaveUnreadable(cat);

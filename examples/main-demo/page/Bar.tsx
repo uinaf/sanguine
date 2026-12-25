@@ -57,7 +57,9 @@ export function Bar() {
       </div>
       {answer !== null && <p role="alert">{answer}</p>}
       {hasUnreadable && (
-        <p>A closed tab has changes that this page cannot read. They stay on this device.</p>
+        <p role="alert">
+          A closed tab has changes that this page cannot read. They stay on this device.
+        </p>
       )}
       {leftOut > 0 && <p>Saved cards that do not fit plan.ts, so they are not shown: {leftOut}</p>}
       {!hasTasks && leftOut === 0 && (
