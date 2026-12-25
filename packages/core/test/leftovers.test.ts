@@ -208,6 +208,27 @@ test("a client with one settled number takes less than 400 bytes", async () => {
   expect(bytes < 400 ? "takes less" : "takes 400 bytes or more").toBe("takes less");
 });
 
+test("a writer whose last field has a new writer leaves nothing behind", async () => {
+  const count = 6000;
+
+  const sizes = await memoryAfterEach(
+    ...save("A1/x", "a", 1),
+    ...Array.from({ length: count }, (_, at) => {
+      const number = at + 2;
+      const author = String(at).padStart(64, "p");
+
+      return [
+        bytesOf(decide(edit(`A${number}/x`, author, [set("A1/x", "text", at)], number))),
+        bytesOf(stored(number)),
+      ];
+    }).flat(),
+  );
+
+  const kib = ((sizes.at(-1) ?? 0) - (sizes[200] ?? 0)) / 1024;
+
+  expect(kib < 128 ? "nothing" : "128 KiB or more").toBe("nothing");
+});
+
 test("a reading takes room for one page of deleted ids, not for all of them", async () => {
   const [groups, size] = [300, 1000];
 

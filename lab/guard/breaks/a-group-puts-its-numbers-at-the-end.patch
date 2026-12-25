@@ -7,7 +7,7 @@ Got: "A9 refused objectExists", "A5 refused objectMissing", "A6 refused objectEx
 
 --- a/blood/core/state.blood
 +++ b/blood/core/state.blood
-@@ -120,7 +120,7 @@ priv fn Client.forget_below(mut client: Client, floor: u64) {
+@@ -131,7 +131,7 @@ priv fn Client.forget_below(mut client: Client, floor: u64) {
  priv fn joined(move below: Vec<Numbered>, move above: Vec<Numbered>) -> Vec<Numbered> {
      if above.len() == 0 { return move below }
      if below.len() == 0 { return move above }

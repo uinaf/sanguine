@@ -1,10 +1,11 @@
 # The bench
 
-Counts the work that a fixed set of workloads costs, and compares it with [`budget.json`](budget.json). `pnpm verify` fails when a count changes, up or down, and names the step with its old and new number.
+Counts the work that a fixed set of workloads costs, and compares it with [`budget.json`](budget.json). `pnpm verify` fails when a count changes, up or down, and names the step with its old and new number. It also fails when `core.wasm` is larger than its limit, because every page downloads it.
 
 ```sh
 pnpm exec vp run @sanguine.build/bench#verify      # build the core and compare everything
 node lab/bench/main.ts check edit                  # compare one workload
+node lab/bench/main.ts size                        # compare the bytes of core.wasm with their limit
 node lab/bench/main.ts repeat 10                   # show that every run gives the same numbers
 node lab/bench/main.ts accept "why it is right"    # take the new numbers
 node lab/bench/main.ts remove "STEP" "why"         # take out a step that is gone
@@ -14,9 +15,10 @@ The comparison takes about 19 seconds on a Linux machine with 4 cores. A Mac nee
 
 ## Accept a new number
 
-Run `accept` in the change that causes the new number. The reason goes next to each step that changed, so a reviewer sees both in the diff of `budget.json`. Read the whole diff, because `accept` counts every workload. Do not edit the file by hand.
+Run `accept` in the change that causes the new number. The reason goes next to each step that changed, so a reviewer sees both in the diff of `budget.json`. Read the whole diff, because `accept` counts every workload. Do not edit the counts by hand.
 
 - Another version of Node, SQLite or Blood can change a count. A failure prints the three versions. Run `repeat` before `accept`, to see that the new number stays the same.
+- `mostBytesOfTheCore` is a limit and no count. `accept` never changes it. Raise it by hand, and say in the pull request what the new bytes give a person.
 - `accept` refuses when a step or a count is gone. Take each one out with `remove`, which keeps the reason under `removed`. It refuses what the bench still counts.
 
 ## Workloads

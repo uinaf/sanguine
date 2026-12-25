@@ -1,4 +1,8 @@
 {
+  "mostBytesOfTheCore": {
+    "plain": 400000,
+    "brotli": 100000
+  },
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
@@ -11,7 +15,7 @@
           "writes to the devices": 1,
           "disk syncs": 3,
           "database rows written": 1,
-          "allocations in the server's core": 1109,
+          "allocations in the server's core": 2091,
           "allocations in the tabs' cores": 5
         }
       },
@@ -26,7 +30,7 @@
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 2143
+          "allocations in the tabs' cores": 3145
         }
       },
       "the server stops at the end": {
@@ -46,8 +50,8 @@
       "the whole workload": {
         "why": "a tab asks its core only for the objects that changed",
         "counts": {
-          "peak KiB of the server's core": 1664,
-          "peak KiB of the largest tab's core": 1792
+          "peak KiB of the server's core": 1600,
+          "peak KiB of the largest tab's core": 1664
         }
       }
     },
@@ -62,8 +66,8 @@
           "writes to the devices": 200,
           "disk syncs": 50,
           "database rows written": 100,
-          "allocations in the server's core": 2355,
-          "allocations in the tabs' cores": 9413
+          "allocations in the server's core": 2581,
+          "allocations in the tabs' cores": 10005
         }
       },
       "move 100 objects, one by one": {
@@ -76,8 +80,8 @@
           "writes to the devices": 400,
           "disk syncs": 100,
           "database rows written": 200,
-          "allocations in the server's core": 4100,
-          "allocations in the tabs' cores": 16767
+          "allocations in the server's core": 4700,
+          "allocations in the tabs' cores": 18410
         }
       },
       "write 50 texts, one by one": {
@@ -90,8 +94,8 @@
           "writes to the devices": 200,
           "disk syncs": 50,
           "database rows written": 100,
-          "allocations in the server's core": 2251,
-          "allocations in the tabs' cores": 9190
+          "allocations in the server's core": 2551,
+          "allocations in the tabs' cores": 10024
         }
       },
       "delete 20 objects, one by one": {
@@ -104,8 +108,8 @@
           "writes to the devices": 80,
           "disk syncs": 20,
           "database rows written": 40,
-          "allocations in the server's core": 892,
-          "allocations in the tabs' cores": 3361
+          "allocations in the server's core": 913,
+          "allocations in the tabs' cores": 3470
         }
       },
       "change 40 objects in one edit": {
@@ -118,8 +122,8 @@
           "writes to the devices": 4,
           "disk syncs": 1,
           "database rows written": 2,
-          "allocations in the server's core": 157,
-          "allocations in the tabs' cores": 1294
+          "allocations in the server's core": 366,
+          "allocations in the tabs' cores": 1781
         }
       },
       "the server stops at the end": {
@@ -137,7 +141,7 @@
         }
       },
       "the whole workload": {
-        "why": "a tab asks its core only for the objects that changed",
+        "why": "Each confirmed object is one packed block. That is about 5 more allocations for each object that an edit changes. The largest canvas takes 59% less memory in the server's core and 39% less in a tab's",
         "counts": {
           "peak KiB of the server's core": 1536,
           "peak KiB of the largest tab's core": 1600
@@ -155,8 +159,8 @@
           "writes to the devices": 26,
           "disk syncs": 2,
           "database rows written": 11,
-          "allocations in the server's core": 244,
-          "allocations in the tabs' cores": 2161
+          "allocations in the server's core": 299,
+          "allocations in the tabs' cores": 2452
         }
       },
       "move 1 object, and 64 in the batch after it": {
@@ -169,8 +173,8 @@
           "writes to the devices": 138,
           "disk syncs": 2,
           "database rows written": 67,
-          "allocations in the server's core": 1419,
-          "allocations in the tabs' cores": 32802
+          "allocations in the server's core": 1811,
+          "allocations in the tabs' cores": 36722
         }
       },
       "refuse 10 edits on 400 objects": {
@@ -197,8 +201,8 @@
           "writes to the devices": 14,
           "disk syncs": 2,
           "database rows written": 5,
-          "allocations in the server's core": 107,
-          "allocations in the tabs' cores": 801
+          "allocations in the server's core": 125,
+          "allocations in the tabs' cores": 894
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
@@ -211,8 +215,8 @@
           "writes to the devices": 37,
           "disk syncs": 2,
           "database rows written": 9,
-          "allocations in the server's core": 224,
-          "allocations in the tabs' cores": 2273
+          "allocations in the server's core": 266,
+          "allocations in the tabs' cores": 2520
         }
       },
       "the server stops at the end": {
@@ -232,8 +236,8 @@
       "the whole workload": {
         "why": "a tab asks its core only for the objects that changed",
         "counts": {
-          "peak KiB of the server's core": 1856,
-          "peak KiB of the largest tab's core": 2496
+          "peak KiB of the server's core": 1664,
+          "peak KiB of the largest tab's core": 1984
         }
       }
     },
@@ -299,7 +303,7 @@
           "writes to the devices": 2,
           "disk syncs": 3,
           "database rows written": 1,
-          "allocations in the server's core": 1847,
+          "allocations in the server's core": 2440,
           "allocations in the tabs' cores": 8
         }
       },
@@ -313,8 +317,8 @@
           "writes to the devices": 4,
           "disk syncs": 1,
           "database rows written": 2,
-          "allocations in the server's core": 42,
-          "allocations in the tabs' cores": 168
+          "allocations in the server's core": 48,
+          "allocations in the tabs' cores": 184
         }
       },
       "the server stops at the end": {
@@ -350,8 +354,8 @@
           "writes to the devices": 4,
           "disk syncs": 1,
           "database rows written": 2,
-          "allocations in the server's core": 2674,
-          "allocations in the tabs' cores": 16005
+          "allocations in the server's core": 4657,
+          "allocations in the tabs' cores": 21176
         }
       },
       "move 10 objects, one by one": {
@@ -364,8 +368,8 @@
           "writes to the devices": 40,
           "disk syncs": 10,
           "database rows written": 20,
-          "allocations in the server's core": 412,
-          "allocations in the tabs' cores": 1695
+          "allocations in the server's core": 472,
+          "allocations in the tabs' cores": 1855
         }
       },
       "the server stops at the end": {
@@ -385,7 +389,7 @@
       "the whole workload": {
         "why": "a tab asks its core only for the objects that changed",
         "counts": {
-          "peak KiB of the server's core": 2880,
+          "peak KiB of the server's core": 2816,
           "peak KiB of the largest tab's core": 3072
         }
       }
@@ -401,8 +405,8 @@
           "writes to the devices": 100,
           "disk syncs": 25,
           "database rows written": 50,
-          "allocations in the server's core": 80404,
-          "allocations in the tabs' cores": 437734
+          "allocations in the server's core": 128551,
+          "allocations in the tabs' cores": 556624
         }
       },
       "move 10 objects, one by one": {
@@ -415,8 +419,8 @@
           "writes to the devices": 40,
           "disk syncs": 10,
           "database rows written": 20,
-          "allocations in the server's core": 412,
-          "allocations in the tabs' cores": 1696
+          "allocations in the server's core": 472,
+          "allocations in the tabs' cores": 1856
         }
       },
       "a new person opens 10,000 objects": {
@@ -430,7 +434,7 @@
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 96995
+          "allocations in the tabs' cores": 155272
         }
       },
       "restart the server, and three people come back": {
@@ -443,7 +447,7 @@
           "writes to the devices": 3,
           "disk syncs": 5,
           "database rows written": 1,
-          "allocations in the server's core": 49062,
+          "allocations in the server's core": 104179,
           "allocations in the tabs' cores": 13
         }
       },
@@ -478,8 +482,8 @@
       "the whole workload": {
         "why": "a tab asks its core only for the objects that changed",
         "counts": {
-          "peak KiB of the server's core": 13632,
-          "peak KiB of the largest tab's core": 17536
+          "peak KiB of the server's core": 5632,
+          "peak KiB of the largest tab's core": 8704
         }
       }
     }
