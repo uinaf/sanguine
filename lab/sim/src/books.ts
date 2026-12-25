@@ -8,6 +8,7 @@ import {
   type Canvas,
   decide,
   empty,
+  isDoneBy,
   marksOf,
   readStored,
   say,
@@ -67,6 +68,8 @@ export type Books = {
   readonly add: (tab: number, id: number, task: Task, replaces: Edit | undefined) => void;
   readonly editsOf: (tab: number) => Array<Edit>;
   readonly placeOf: (edit: Edit) => number | undefined;
+  /** Where somebody did what this edit asks about a run. */
+  readonly donePlacesOf: (edit: Edit) => ReadonlyArray<number>;
   readonly who: (edit: Edit) => string;
   /** The oldest number that a client can ask about, as its last entry up to a position says it (E4). */
   readonly floorOf: (client: string, position: number) => number;
@@ -111,6 +114,7 @@ export function openBooks(
   const devices = new Map<string, Set<number>>();
   const numbers = new Map<string, { position: number; digest: string }>();
   const who = ({ id, tab }: Edit): string => `edit ${id} of ${nameOf(tab)}`;
+  const order = ({ id }: Edit): number => [...edits.keys()].indexOf(id);
 
   function check(edit: Edit, entry: Stored, position: number): void {
     const { tab, id, sender, task } = edit;
@@ -166,13 +170,29 @@ export function openBooks(
     } else if (!decision.ok) {
       fail(
         "stored a wrong edit",
-        `${who(edit)} is entry ${position}, and it must be refused: ${[...decision.reasons].join(", ")}`,
+        `${who(edit)} is entry ${position}, and ${decision.undoneAt === undefined ? `it must be refused: ${[...decision.reasons].join(", ")}` : `entry ${decision.undoneAt} undid the run before`}`,
         about,
       );
     } else if (decision.stored.join("; ") !== sayEntry(entry)) {
       fail(
         "stored something else",
         `entry ${position} says "${sayEntry(entry)}", and it did "${decision.stored.join("; ")}"`,
+        about,
+      );
+    }
+
+    const undo = [...edits.values()].find(
+      (other) =>
+        other.tab === tab &&
+        other.task.request?.kind.case === "undoRun" &&
+        places.has(other.id) &&
+        order(other) > order(edit),
+    );
+
+    if (undo !== undefined && !edit.isRestored && task.request?.kind.case !== "endRun") {
+      fail(
+        "an undo went first",
+        `${who(edit)} is entry ${position}, and ${who(undo)} came after it and is entry ${places.get(undo.id)}`,
         about,
       );
     }
@@ -225,6 +245,10 @@ export function openBooks(
     floorOf: (client, position) =>
       entries.slice(0, position).findLast(({ entry }) => entry.clientId === client)?.entry
         .oldestOpenEdit ?? 1,
+    donePlacesOf: ({ task }) =>
+      task.request === undefined
+        ? []
+        : entries.flatMap(({ entry }, index) => (isDoneBy(task, entry) ? [index + 1] : [])),
     readNew: () => {
       for (const bytes of read(entries.length)) {
         const position = entries.length + 1;

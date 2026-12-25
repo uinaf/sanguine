@@ -71,6 +71,14 @@ export const promises: Array<Promised> = [
     promise: "Undo keeps later work and lists it",
   },
   {
+    id: "undo-waits-its-turn",
+    promise: "An undo never overtakes an earlier change of the same person",
+  },
+  {
+    id: "one-click-counts",
+    promise: "A second click on Undo or Stop makes no second edit",
+  },
+  {
     id: "removed-means-out",
     promise: "After a removal, the person receives and saves nothing",
     alsoIn: ["lab/server.ts"],

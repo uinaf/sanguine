@@ -145,6 +145,27 @@ const acts: Record<string, () => Promise<void>> = {
     status.textContent = `${noted}, then ${saySteps(await device.load())}`;
     await close();
   },
+  meanwhile: async () => {
+    const { device, close } = await openTab({ url: "/canvas", id: "meanwhile", report: say });
+    const [one, two] = [newEdit(1), newEdit(2)];
+
+    await device.keep(keptWith({ edit: one, state: "open" }));
+
+    const reading = device.load();
+
+    const writing = device.keep(
+      keptWith({ edit: one, state: "open" }, { edit: two, state: "open" }),
+    );
+
+    const before = await reading;
+
+    await writing;
+    await device.keep(
+      keptWith(...(before?.edits ?? []).map(({ edit }) => ({ edit, state: "sent" }) as const)),
+    );
+    status.textContent = saySteps(await device.load());
+    await close();
+  },
   overlap: async () => {
     const { device, close } = await openTab({ url: "/canvas", id: "overlap", report: say });
     const [one, two] = [newEdit(1), newEdit(2)];

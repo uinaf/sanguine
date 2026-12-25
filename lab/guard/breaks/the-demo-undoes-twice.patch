@@ -1,0 +1,16 @@
+Break: In the main demo, the undo of the second tab gets an entry of its own
+Promise: no-edit-twice
+Rule: U3
+Test: examples/main-demo/test/demo.test.ts > Promise on SQLite: the main demo gets exactly as far as its mark
+
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -102,7 +102,7 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
+         match request.kind {
+             .StartRun(_) => { is_start = true }
+             .UndoRun(undo) => {
+-                if core.runs.stage_of(base, top, undo.run) is .Some(.Undone(position)) { return Decided { outcome: .Undone(position), saved: .None } }
++                if core.runs.stage_of(base, top, undo.run) is .Some(.Undone(position)) { if position == 0 { return Decided { outcome: .Undone(position), saved: .None } } }
+             }
+             _ => {}
+         }
