@@ -7,12 +7,13 @@ import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promi
 import { openCore } from "@sanguine.build/core";
 import { maxBytes } from "@sanguine.build/proto/v1";
 import { type Clock, openRooms } from "@sanguine.build/room";
+import pg from "pg";
 import { instance, parse } from "valibot";
 import { WebSocketServer } from "ws";
 
 import { openAgent } from "./agent.ts";
 import { person, planner } from "./authors.ts";
-import { agentPauseMs, agentWaitMs } from "./budget.ts";
+import { agentPauseMs, agentWaitMs, poolTimes } from "./budget.ts";
 import { bundlePages } from "./bundle.ts";
 import { openPostgresStorage } from "./postgres.ts";
 import { openStorage } from "./storage.ts";
@@ -38,14 +39,18 @@ function setting(name: string): string {
 const checkout = setting("SANGUINE_CHECKOUT");
 const port = Number(setting("SANGUINE_PORT"));
 const newId = () => randomUUID();
-const postgres = process.env["SANGUINE_POSTGRES"];
+const connectionString = process.env["SANGUINE_POSTGRES"];
 
 const storage =
-  postgres === undefined
+  connectionString === undefined
     ? openStorage(join(setting("SANGUINE_STORAGE"), "lab.db"), newId)
-    : await openPostgresStorage(postgres, newId, (problem) => {
-        console.error(problem);
-      });
+    : await openPostgresStorage(
+        new pg.Pool({ connectionString, ...poolTimes }),
+        newId,
+        (problem) => {
+          console.error(problem);
+        },
+      );
 
 const core = await readFile(join(import.meta.dirname, "../blood/dist/core.wasm"));
 const module = await WebAssembly.compile(core);

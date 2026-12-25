@@ -152,7 +152,7 @@ async function startIn(folder: string, tool: Tool): Promise<Omit<Cluster, "stop"
 
         return;
       } catch (error) {
-        if (Date.now() > end || child().exitCode !== null) {
+        if (Date.now() > end || child().exitCode !== null || child().signalCode !== null) {
           throw new Error(`Postgres did not start:\n${said.join("")}`, { cause: error });
         }
 
