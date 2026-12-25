@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { subscribe, unsubscribe } from "node:diagnostics_channel";
+import { type ChannelListener, subscribe, unsubscribe } from "node:diagnostics_channel";
 import { once } from "node:events";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
@@ -39,7 +39,7 @@ test.each<[Habit, Lost["why"]]>([
 });
 
 test("a thread whose heap is full is lost, and this thread goes on", async () => {
-  await using core = openThread(await tinyCore("never answers"), { ...threadLimits, heapMiB: 1 });
+  await using core = openThread(await tinyCore("never answers"), { ...threadLimits, heapMiB: 6 });
 
   expect(await whyLost(core.step(new Uint8Array(1)))).toBe("memory");
 });
@@ -55,7 +55,7 @@ test("a thread that cannot begin is lost", async () => {
 test("a thread that gives no answer in time is ended", async () => {
   const ended = Promise.withResolvers<void>();
 
-  const onWorker = (message: unknown) => {
+  const onWorker: ChannelListener = (message) => {
     parse(object({ worker: instance(Worker) }), message).worker.once("exit", () => {
       ended.resolve();
     });
