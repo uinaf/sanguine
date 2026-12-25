@@ -98,7 +98,7 @@ const fullPage = (): ReadonlyArray<Op> => {
 const emptyValues = (): ReadonlyArray<Op> => {
   const { edit, start: begin } = new Story();
   const empty = textOf("");
-  const names = Array.from({ length: 650 }, (_, at) => String(at).padStart(idLimit, "n"));
+  const names = Array.from({ length: 500 }, (_, at) => String(at).padStart(idLimit, "n"));
   const ids = ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => id.repeat(idLimit));
   const agent = bot(ids.length + 1);
 
