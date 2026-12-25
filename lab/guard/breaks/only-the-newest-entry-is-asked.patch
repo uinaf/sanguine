@@ -8,7 +8,7 @@ Got: welcome ann as A at 2, A1 refused trapped
 diff --git a/packages/room/src/traps.ts b/packages/room/src/traps.ts
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -48,6 +48,10 @@ export function answerFromLog(
+@@ -61,6 +61,10 @@ export function answerFromLog(
    const reused = { case: "refused", value: { reason: RefusalReason.numberReused } } as const;
  
    for (const [index, bytes] of log.entries()) {

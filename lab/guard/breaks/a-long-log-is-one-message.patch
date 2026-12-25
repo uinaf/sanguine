@@ -8,7 +8,7 @@ Got: not open after 2 connections
 diff --git a/packages/room/src/budget.ts b/packages/room/src/budget.ts
 --- a/packages/room/src/budget.ts
 +++ b/packages/room/src/budget.ts
-@@ -12,7 +12,7 @@ export const maxEntries = 10_000;
+@@ -15,7 +15,7 @@ export const maxEntries = 10_000;
   * 0.5 s on a link of 1 Mbit/s, where a client leaves after 10 s without a whole message. The core
   * also loads pieces of this size, and never gives the memory of its largest message back.
   */

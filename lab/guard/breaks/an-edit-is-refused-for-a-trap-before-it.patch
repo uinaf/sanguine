@@ -1,0 +1,25 @@
+Break: The room refuses the other edits of a sender for a minute
+Promise: a-trap-holds-back-its-sender
+Rule: R3
+Test: packages/room/test/together.test.ts > after a trap, a real client loses no edit, and its next one is saved after a minute
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -367,7 +367,14 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+ 
+       if (outcome !== undefined) {
+         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+-      } else if (!traps.blocked.has(clientId)) {
++      } else if (traps.blocked.has(clientId)) {
++        const refused = { case: "refused", value: { reason: 1 } } as const;
++
++        send(connection, {
++          case: "answer",
++          value: { clientId, editNumber: number, outcome: refused },
++        });
++      } else {
+         const isAlone = traps.alone.has(nameOf(kind.value));
+ 
+         waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });

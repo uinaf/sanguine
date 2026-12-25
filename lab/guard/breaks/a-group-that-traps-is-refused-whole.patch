@@ -7,7 +7,7 @@ Got: welcome ann as A at 1, A2 refused trapped, A3 refused trapped
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -25,7 +25,7 @@ export function blame({ alone, taken }: Traps, edits: ReadonlyArray<Edit>): void
+@@ -37,7 +37,7 @@ export function blame({ alone, taken }: Traps, edits: ReadonlyArray<Edit>): void
  
    if (edits.length > 1) {
      for (const edit of edits) {

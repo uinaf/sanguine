@@ -1,5 +1,8 @@
 export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
 
+/** How long the room answers no new edit of a client whose edit stopped a core (R3). */
+export const blockedMs = 60_000;
+
 /**
  * One group for the core. Each edit fits alone. To read a group, the core needs up to three times
  * its bytes and 1 KiB for each item, so less than 56 MiB.

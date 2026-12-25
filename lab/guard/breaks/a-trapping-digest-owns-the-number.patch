@@ -8,7 +8,7 @@ Got: "A1 saved", "A1 refused numberReused",
 diff --git a/packages/room/src/traps.ts b/packages/room/src/traps.ts
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -55,7 +55,7 @@ export function answerFromLog(
+@@ -68,7 +68,7 @@ export function answerFromLog(
        entry.value.clientId === edit.clientId &&
        entry.value.editNumber === edit.number
      ) {

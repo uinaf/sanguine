@@ -7,7 +7,7 @@ Got: welcome ann as A at 1, A2 refused trapped, entry 2 is B1, entry 3 is A2, A2
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -40,7 +40,7 @@ export function answerFromLog(
+@@ -53,7 +53,7 @@ export function answerFromLog(
  ): AnswerOutcome | undefined {
    const trapped = taken.get(numberOf(edit));
  

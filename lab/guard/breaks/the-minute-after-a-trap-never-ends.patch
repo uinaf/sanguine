@@ -1,0 +1,17 @@
+Break: The room never answers a client again after its edit trapped
+Promise: a-trap-holds-back-its-sender
+Rule: R3
+Test: packages/room/test/room.test.ts > for a minute after a trap, only the new edits of its sender get no answer
+Expected: assertion 7, A2 saved
+Got: welcome ann as A at 0, A1 refused trapped, entry 1 is B1, entry 2 is B2
+
+--- a/packages/room/src/traps.ts
++++ b/packages/room/src/traps.ts
+@@ -28,7 +28,6 @@ const numberOf = ({ clientId, number }: Edit): string => `${number} ${clientId}`
+ async function block({ blocked, minute }: Traps, clientId: string): Promise<void> {
+   blocked.add(clientId);
+   await minute();
+-  blocked.delete(clientId);
+ }
+ 
+ export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {

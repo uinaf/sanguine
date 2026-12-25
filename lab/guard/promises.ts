@@ -276,6 +276,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "a-trap-holds-back-its-sender",
+    promise:
+      "After an edit stopped the core, the other edits of its sender wait for a minute. Everybody else goes on, and no edit is lost",
+    planned: [],
+  },
+  {
     id: "loading-leaves-little",
     promise: "A canvas that was loaded takes the memory of its objects, and not of its long log",
     planned: [],
