@@ -4,7 +4,7 @@ import type { Files } from "./files.ts";
 /** Bytes that one save may still put. */
 export type Space = {
   readonly tag: "reserved";
-  /** Fails as `put` of the files does. Then its canvas counts the file until it opens again. */
+  /** Fails as `put` of the files does. Then its canvas counts the file until the next count. */
   readonly put: (name: string, content: Uint8Array) => Promise<void>;
   /** Gives back what no `put` was called for. */
   readonly release: () => void;
@@ -41,6 +41,7 @@ type Canvas = {
   opening: symbol | undefined;
   used: number;
   running: number;
+  failedSinceCount: number;
   readonly names: Set<string>;
   counted: Set<string> | undefined;
 };
@@ -104,7 +105,7 @@ export async function openQuota(
     };
   }
 
-  async function count(id: string, counted: Set<string>): Promise<number> {
+  async function list(id: string, counted: Set<string>): Promise<number> {
     let used = 0;
 
     for await (const page of files.list(id)) {
@@ -116,17 +117,14 @@ export async function openQuota(
 
   return async (id) => {
     const canvas: Canvas = canvases.get(id) ?? {
-      ...{ opening: undefined, used: 0, running: 0 },
+      ...{ opening: undefined, used: 0, running: 0, failedSinceCount: 0 },
       ...{ names: new Set(), counted: undefined },
     };
 
     const opening = Symbol(id);
-    const counted = new Set(canvas.names);
 
     canvases.set(id, canvas);
     canvas.opening = opening;
-    canvas.used = canvas.running;
-    canvas.counted = counted;
 
     const isOver = (): boolean => canvas.opening !== opening;
 
@@ -146,15 +144,49 @@ export async function openQuota(
       }
     };
 
-    try {
-      const listed = await count(id, counted);
-
+    const goOn = (): void => {
       if (isOver()) {
         throw new Error("this opening of the canvas is over");
       }
+    };
 
-      canvas.used += listed;
-      canvas.counted = undefined;
+    async function countFiles(): Promise<void> {
+      const { used: usedBefore, running: runningBefore, failedSinceCount } = canvas;
+      const counted = new Set(canvas.names);
+
+      canvas.counted = counted;
+      canvas.failedSinceCount = 0;
+
+      try {
+        const listed = await list(id, counted);
+
+        goOn();
+
+        const changedMeanwhile = canvas.used - usedBefore;
+
+        canvas.used = listed + runningBefore + changedMeanwhile;
+        canvas.counted = undefined;
+      } catch (error) {
+        canvas.failedSinceCount += failedSinceCount;
+
+        throw error;
+      }
+    }
+
+    let counting: Promise<void> | undefined;
+
+    async function countAfterFailure(): Promise<void> {
+      if (counting === undefined && canvas.failedSinceCount > 0) {
+        counting = countFiles().finally(() => {
+          counting = undefined;
+        });
+      }
+
+      await counting;
+    }
+
+    try {
+      await countFiles();
     } catch (error) {
       close();
 
@@ -164,11 +196,14 @@ export async function openQuota(
     return {
       reserve: async (sizes) => {
         const bytes = weighAll(sizes);
+
+        if (canvas.used + bytes > limits.canvasBytes) {
+          await countAfterFailure();
+        }
+
         const refuse = await measure();
 
-        if (isOver()) {
-          throw new Error("this opening of the canvas is over");
-        }
+        goOn();
 
         const left = limits.canvasBytes - canvas.used;
 
@@ -203,6 +238,10 @@ export async function openQuota(
 
             try {
               await files.put(name, content);
+            } catch (error) {
+              canvas.failedSinceCount += weight;
+
+              throw error;
             } finally {
               canvas.names.delete(name);
               end(canvas, weight);

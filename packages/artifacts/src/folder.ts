@@ -1,7 +1,7 @@
 import node from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { is, literal, object } from "valibot";
+import { is, literal, object, picklist } from "valibot";
 
 import { folder as limits } from "./budget.ts";
 import { type Files, requireCanvas, requireName, type Sized } from "./files.ts";
@@ -29,11 +29,20 @@ export type Disk = {
 const Exists = object({ code: literal("EEXIST") });
 const Missing = object({ code: literal("ENOENT") });
 
+const CannotFlush = object({ code: picklist(["EACCES", "EPERM", "EINVAL", "ENOTSUP"]) });
+
+export type FolderHost = {
+  /** Hears once, at the start, which folders above the place cannot be flushed. */
+  readonly tell: (problem: string) => void;
+  readonly disk?: Disk;
+};
+
 /**
  * Only the server may write in this folder, because links in it are followed. Fails when the folder
- * is not there, or when it or a folder above it cannot be flushed.
+ * is not there, when it cannot be flushed, and when the flush of a folder above it goes wrong. A
+ * folder above it that this process may not open was made by someone else, so that is no error.
  */
-export async function openFolder(path: string, disk: Disk = node): Promise<Files> {
+export async function openFolder(path: string, { tell, disk = node }: FolderHost): Promise<Files> {
   const root = await disk.realpath(path);
   const remembered = new Set<string>();
 
@@ -107,13 +116,28 @@ export async function openFolder(path: string, disk: Disk = node): Promise<Files
     }
   }
 
-  let above = root;
+  await flush(root);
 
-  await flush(above);
+  const skipped: Array<string> = [];
 
-  while (above !== dirname(above)) {
+  for (let above = root; above !== dirname(above);) {
     above = dirname(above);
-    await flush(above);
+
+    try {
+      await flush(above);
+    } catch (error) {
+      if (!is(CannotFlush, error)) {
+        throw error;
+      }
+
+      skipped.push(above);
+    }
+  }
+
+  if (skipped.length > 0) {
+    tell(
+      `this server cannot flush ${skipped.join(" and ")}. If a folder in there is new, a power cut can take it with all files of artifacts`,
+    );
   }
 
   return {

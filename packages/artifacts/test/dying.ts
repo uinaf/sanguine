@@ -18,7 +18,13 @@ const disk = watchedDisk((step) => {
 });
 
 let isReady = false;
-const files = await openFolder(root, disk);
+
+const files = await openFolder(root, {
+  disk,
+  tell: (problem) => {
+    throw new Error(problem);
+  },
+});
 
 isReady = true;
 

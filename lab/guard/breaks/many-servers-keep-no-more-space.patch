@@ -7,7 +7,7 @@ Got: reserved
 
 --- a/packages/artifacts/src/quota.ts
 +++ b/packages/artifacts/src/quota.ts
-@@ -64,7 +64,7 @@ export async function openQuota(
+@@ -65,7 +65,7 @@ export async function openQuota(
      Math.max(
        limits.freeBytes,
        size * limits.freeShare,

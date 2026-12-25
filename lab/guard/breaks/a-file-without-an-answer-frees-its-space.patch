@@ -1,20 +1,18 @@
 Break: A file that got no answer gives its bytes back to its canvas at once
 Promise: files-leave-room
 Rule: #80
-Test: packages/artifacts/test/quota.test.ts > a canvas counts a failed file until it opens again: it landed
-Expected: assertion 2, the canvas is full
+Test: packages/artifacts/test/quota.test.ts > a full canvas counts again after a failed file: it landed
+Expected: assertion 4, the canvas is full
 Got: reserved
 
 --- a/packages/artifacts/src/quota.ts
 +++ b/packages/artifacts/src/quota.ts
-@@ -203,6 +203,10 @@ export async function openQuota(
- 
+@@ -239,7 +239,7 @@ export async function openQuota(
              try {
                await files.put(name, content);
-+            } catch (error) {
+             } catch (error) {
+-              canvas.failedSinceCount += weight;
 +              canvas.used -= weight;
-+
-+              throw error;
+ 
+               throw error;
              } finally {
-               canvas.names.delete(name);
-               end(canvas, weight);

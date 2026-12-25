@@ -7,7 +7,7 @@ Got: reserved
 
 --- a/packages/artifacts/src/quota.ts
 +++ b/packages/artifacts/src/quota.ts
-@@ -94,7 +94,7 @@ export async function openQuota(
+@@ -95,7 +95,7 @@ export async function openQuota(
          return undefined;
        }
  
