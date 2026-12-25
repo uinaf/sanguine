@@ -26,7 +26,8 @@ export type SaveState = {
    * Why nothing can be saved now, also when nothing waits. `loading`: there is a connection, and what
    * was saved before is still on its way. Edits are saved meanwhile. `page_too_old`: the page stopped trying, so ask the person to reload
    * it. A reload loses what the device does not have: while the state is `saving`, and each unsaved
-   * work with `isOnDevice: false`. `too_fast`: the server has the edits and saves them later, because
+   * work with `isOnDevice: false`. `too_many_people`: nobody else fits on this canvas, and the page goes
+   * on trying until a place is free. `too_fast`: the server has the edits and saves them later, because
    * this person or their agents save more than everybody can follow. It comes after all others.
    */
   readonly why:
@@ -34,6 +35,7 @@ export type SaveState = {
     | "loading"
     | "paused"
     | "page_too_old"
+    | "too_many_people"
     | "too_many_unsaved"
     | "too_fast"
     | null;
@@ -220,7 +222,8 @@ function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
   const steps = list.flatMap((item) => (item.state === "waiting" ? [item.step] : []));
   const waiting = steps.length + (hasMore === true ? 1 : 0);
   const isPausing = isPaused || isClosedTabPaused === true;
-  const whyNot = now.tooOld === "page" ? "page_too_old" : "offline";
+  const whyNotYet = now.isFull === true ? "too_many_people" : "offline";
+  const whyNot = now.tooOld === "page" ? "page_too_old" : whyNotYet;
   const stopped = isWelcome ? (isPausing ? "paused" : null) : whyNot;
   const unready = stopped ?? (connection === "live" ? null : "loading");
   const isTooMuch = isClosedTabTooLarge === true || isFull;

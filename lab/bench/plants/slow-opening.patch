@@ -1,6 +1,6 @@
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -823,6 +823,11 @@
+@@ -874,6 +874,11 @@
  
      connection.client = client;
      connection.state = "live";
