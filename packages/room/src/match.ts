@@ -1,4 +1,4 @@
-import type { Proposal } from "@sanguine.build/core";
+import type { CoreOutputKind, Proposal } from "@sanguine.build/core";
 import { format } from "./format.ts";
 import {
   type Author,
@@ -11,6 +11,8 @@ import {
   type StoredChange,
   type Value,
 } from "@sanguine.build/proto/v1";
+
+type Batch = Extract<CoreOutputKind, { case: "toStore" }>["value"];
 
 const isSameBytes = (one: Uint8Array, other: Uint8Array): boolean =>
   one.length === other.length && one.every((byte, index) => byte === other[index]);
@@ -59,8 +61,6 @@ function isResultOf({ kind: stored }: StoredChange, { kind: asked }: Change): bo
     stored.value.object.id === asked.value.objectId
   );
 }
-
-type Given = { readonly savedAt: number; readonly head: number };
 
 function isAuthor(author: Author, { sender, edit }: Proposal, position: number): boolean {
   const { id, agent } = sender;
@@ -120,23 +120,43 @@ function isEntryOf(entry: Entry, asked: Proposal, savedAt: number, position: num
 }
 
 /**
- * Whether each entry has the changes or the request, the author and the time of its own edit, in the order of the
- * group. An edit without an entry was refused or saved before. Earlier writers, replaced values and
+ * Whether the core decided exactly the edits of the group, in their order, and each new entry has the
+ * changes or the request, the author and the time of its own edit. Earlier writers, replaced values and
  * the content of a deleted object come from the core alone, so nobody can compare them here. Nor can
  * they compare what an undo puts back.
  */
-export function areOf(
-  entries: ReadonlyArray<Uint8Array>,
+export function findWrongBatch(
+  { expectedHead, entries, decided }: Batch,
   proposals: ReadonlyArray<Proposal>,
-  { savedAt, head }: Given,
-): boolean {
-  const left = proposals.values();
+  savedAt: number,
+): string | undefined {
+  const areTheirs = proposals.every(({ edit }, index) => {
+    const named = decided[index];
 
-  return entries.every((bytes, index) => {
-    const entry = decodeEntry(bytes);
-
-    return (
-      entry.ok && left.some((asked) => isEntryOf(entry.value, asked, savedAt, head + index + 1))
-    );
+    return named?.clientId === edit.clientId && named.editNumber === edit.number;
   });
+
+  if (decided.length !== proposals.length || !areTheirs) {
+    return "the core decided another edit";
+  }
+
+  let head = expectedHead;
+
+  const areOfThem = proposals.every((asked, index) => {
+    const position = decided[index]?.position ?? 0;
+
+    if (position === 0) {
+      return true;
+    }
+
+    const entry = decodeEntry(entries[head - expectedHead] ?? new Uint8Array());
+
+    head += 1;
+
+    return entry.ok && position === head && isEntryOf(entry.value, asked, savedAt, position);
+  });
+
+  return areOfThem && head === expectedHead + entries.length
+    ? undefined
+    : "the core made an entry with other content";
 }
