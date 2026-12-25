@@ -30,9 +30,13 @@ const Canvas = object({
 
 const Rows = array(object({ position: number(), entry: instance(Uint8Array) }));
 
+type Owner = Pick<Batch, "canvas" | "history" | "fence">;
+
+type NotDone = Exclude<Answer, { tag: "stored" | "conflict" }>;
+
 type Canvas = { history: string; fence: number; head: number; batch: string | null };
 
-function requireDurable(database: DatabaseSync): void {
+function requireDurable(database: DatabaseSync, platform: string): void {
   const { synchronous } = parse(
     object({ synchronous: number() }),
     database.prepare("PRAGMA synchronous").get(),
@@ -46,6 +50,17 @@ function requireDurable(database: DatabaseSync): void {
   if (synchronous < full) {
     throw new Error(
       `SQLite may confirm before the disk has the data: synchronous is ${synchronous}, and it must be FULL (${full}) or more`,
+    );
+  }
+
+  const { fullfsync } = parse(
+    object({ fullfsync: number() }),
+    database.prepare("PRAGMA fullfsync").get(),
+  );
+
+  if (platform === "darwin" && fullfsync === 0) {
+    throw new Error(
+      "SQLite may confirm before the disk has the data: on macOS a flush can stop in the cache of the drive. Turn on PRAGMA fullfsync",
     );
   }
 
@@ -65,8 +80,12 @@ function requireDurable(database: DatabaseSync): void {
 const TooBig = object({ errcode: literal(tooBig) });
 
 /** Refuses a database that may confirm before the disk has the data (J6). */
-export function openSqliteJournal(database: DatabaseSync, newHistory: () => string): Journal {
-  requireDurable(database);
+export function openSqliteJournal(
+  database: DatabaseSync,
+  newHistory: () => string,
+  platform: string = process.platform,
+): Journal {
+  requireDurable(database, platform);
   database.exec(`
     CREATE TABLE IF NOT EXISTS canvas (
       id TEXT PRIMARY KEY,
@@ -100,44 +119,21 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
 
   const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
 
-  function refusal(batch: Batch): Answer | undefined {
-    const canvas = canvasOf(batch.canvas);
-
-    if (canvas?.history !== batch.history || canvas.fence !== batch.fence) {
-      return { tag: "fenced", fence: canvas?.fence ?? 0 };
-    }
-
-    if (canvas.batch === batch.batchId) {
-      return { tag: "stored", head: canvas.head };
-    }
-
-    return canvas.head === batch.expectedHead ? undefined : { tag: "conflict", head: canvas.head };
-  }
-
-  function write(batch: Batch): Answer {
-    const refused = refusal(batch);
-
-    if (refused !== undefined) {
-      return refused;
-    }
-
-    const head = batch.expectedHead + batch.entries.length;
-
-    for (const [index, entry] of batch.entries.entries()) {
-      insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
-    }
-
-    move.run(head, batch.batchId, batch.canvas);
-
-    return { tag: "stored", head };
-  }
-
-  function commit(batch: Batch): Answer {
-    let answer: Answer;
+  function asOwner<Done>(
+    { canvas: id, history, fence }: Owner,
+    work: (canvas: Canvas) => Done,
+  ): Done | NotDone {
+    let done: Done | NotDone;
 
     try {
       database.exec("BEGIN IMMEDIATE");
-      answer = write(batch);
+
+      const canvas = canvasOf(id);
+
+      done =
+        canvas?.history === history && canvas.fence === fence
+          ? work(canvas)
+          : { tag: "fenced", fence: canvas?.fence ?? 0 };
     } catch (error) {
       if (database.isTransaction) {
         database.exec("ROLLBACK");
@@ -156,8 +152,29 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
       return { tag: "unknown" };
     }
 
-    return answer;
+    return done;
   }
+
+  const commit = (batch: Batch): Answer =>
+    asOwner(batch, (canvas): Answer => {
+      if (canvas.batch === batch.batchId) {
+        return { tag: "stored", head: canvas.head };
+      }
+
+      if (canvas.head !== batch.expectedHead) {
+        return { tag: "conflict", head: canvas.head };
+      }
+
+      const head = batch.expectedHead + batch.entries.length;
+
+      for (const [index, entry] of batch.entries.entries()) {
+        insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
+      }
+
+      move.run(head, batch.batchId, batch.canvas);
+
+      return { tag: "stored", head };
+    });
 
   function read(id: string, history: string, after: number): Reading {
     const canvas = canvasOf(id);

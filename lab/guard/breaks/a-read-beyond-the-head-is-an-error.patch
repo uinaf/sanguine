@@ -1,0 +1,18 @@
+Break: A read from beyond the head is an error
+Promise: same-canvas
+Rule: J4
+Test: packages/journal/test/sqlite.test.ts > a read beyond the head answers with nothing
+Expected: assertion 1, it reads ""
+Got: it reads "an error"
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -195,7 +195,7 @@
+     }
+ 
+     const isWhole =
+-      entries.length === Math.max(0, canvas.head - after) &&
++      entries.length === canvas.head - after &&
+       entries.every(({ position }, index) => position === after + index + 1);
+ 
+     if (!isWhole) {

@@ -153,8 +153,16 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "no disk fails while SQLite ends a transaction"],
   ),
   ...all(
-    ["the-disk-may-be-late", "a-database-without-a-journal-is-used"],
+    ["the-disk-may-be-late", "a-database-without-a-journal-is-used", "no-disk-flush"],
     ["not seen", "no input", "the lab always opens SQLite with the right setting"],
+  ),
+  ...all(
+    ["an-entry-replaces-the-one-at-its-position", "an-entry-is-skipped-at-a-taken-position"],
+    ["not seen", "no input", "the log of a story is never damaged, so the next position is free"],
+  ),
+  ...all(
+    ["the-lock-comes-too-late", "the-head-moves-in-a-second-transaction"],
+    ["not seen", "no input", "a story lets each commit end before anything else happens"],
   ),
   ...all(
     [
@@ -328,6 +336,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no effect",
     "SQLite reads a table by its key, so the entries come in order anyway",
   ],
+  ...all(
+    ["an-unclaimed-canvas-reads-as-empty", "a-read-beyond-the-head-is-an-error"],
+    ["not seen", "no effect", "a room claims before it reads (O1), and reads from the beginning"],
+  ),
   "a-new-owner-does-not-know-the-last-batch": [
     "not seen",
     "no effect",
