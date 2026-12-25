@@ -40,3 +40,14 @@ export const lookMs = 1000;
  * long.
  */
 export const unsaved = { edits: 500, bytes: 512 * 1024 };
+
+/**
+ * How a page asks the backend of the app for a pass. `turnMs`: how long it waits for the other tabs of
+ * its origin before it asks beside them, so that one tab whose call hangs holds up nobody.
+ * `answerMs`: after this time a call counts as failed, but its pass is still taken when it comes.
+ * `warnedMs`: how long before the end of a pass the server wants a new one, or half of a shorter pass.
+ */
+export const asking = {
+  ...{ turnMs: 2000, answerMs: 30_000, warnedMs: 60_000 },
+  ...{ firstPauseMs: 1000, longestPauseMs: 60_000 },
+};
