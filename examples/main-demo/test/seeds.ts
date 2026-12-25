@@ -1,7 +1,8 @@
 import { parseArgs } from "node:util";
 
+import { Random } from "../../../model/src/random.ts";
 import { startCluster } from "../../../packages/journal/test/cluster.ts";
-import { CouldNotRun, runMain } from "../../../tools/exit.ts";
+import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { tools } from "../../../tools/toolchain.ts";
 import { allMoments, countCommits, type Kill, playWithKill, type Story } from "./crash.ts";
 import { type Name, names, setUp } from "./setups.ts";
@@ -13,38 +14,27 @@ const usage = `node examples/main-demo/test/seeds.ts [options]
   --pair <name>  only this one: ${names.join(", ")}`;
 
 const atOnce = 4;
-const broken = 20;
-
-function numbersOf(seed: number) {
-  let state = seed >>> 0;
-
-  return (from: number, to: number): number => {
-    state = (state + 0x6d_2b_79_f5) >>> 0;
-
-    let mixed = Math.imul(state ^ (state >>> 15), state | 1);
-
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
-
-    return from + (((mixed ^ (mixed >>> 14)) >>> 0) % (to - from + 1));
-  };
-}
 
 function storyOf(seed: number): { readonly story: Story; readonly kill: Kill } {
-  const pick = numbersOf(seed);
-  const cards = pick(1, 8);
+  const random = new Random(seed);
+  const cards = random.between(1, 8);
 
   const story = {
     cards,
-    changes: Array.from({ length: pick(0, 4) }, (_, index) => ({
-      ...{ card: pick(0, cards - 1), week: 20 + index, after: pick(0, cards + 2) },
+    changes: Array.from({ length: random.between(0, 4) }, (_, index) => ({
+      ...{
+        card: random.between(0, cards - 1),
+        week: 20 + index,
+        after: random.between(0, cards + 2),
+      },
     })),
   };
 
   return {
     story,
     kill: {
-      ...{ position: pick(1, countCommits(story)), isByAnn: pick(0, 1) === 1 },
-      moment: allMoments[pick(0, allMoments.length - 1)] ?? "during",
+      ...{ position: random.between(1, countCommits(story)), isByAnn: random.chance(50) },
+      moment: random.pick(allMoments),
     },
   };
 }
@@ -126,5 +116,5 @@ await runMain(async () => {
 
   process.stdout.write(failures === 0 ? "Every promise was kept.\n" : `${failures} failed.\n`);
 
-  return failures === 0 ? 0 : broken;
+  return failures === 0 ? exit.ok : exit.promiseBroken;
 });

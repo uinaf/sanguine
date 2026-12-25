@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
-import { changesIn, weeksIn } from "./log.ts";
+import { changesIn, linesIn, undosIn, weeksIn } from "./log.ts";
 import { onSqlite } from "./places.ts";
 import { lookFor, setStage } from "./stage.ts";
 
@@ -64,4 +64,65 @@ test("a kill in the middle of a run stops the agent for good, and each change of
   expect(Object.values(weeks).filter((week) => week === 10)).toHaveLength(35);
   expect(await ann.weeks(), "what Ann sees").toEqual(weeks);
   expect(await other.weeks(), "what her second tab shows").toEqual(weeks);
+});
+
+test("an undo whose answer got lost with the server is there once, and the page says so", async () => {
+  const { log, ann, other, kill, start } = await setStage(onSqlite);
+
+  await ann.clicks("Add 40 cards");
+  await ann.clicks("Move every task one week later");
+
+  const finished = "Planner, for you: Move every task one week later. 40 cards. Finished | Undo";
+
+  expect(await lookFor(ann.run, finished)).toBe(finished);
+
+  ann.goesDeaf();
+  await ann.clicks("Undo");
+
+  const undone =
+    "Planner, for you: Move every task one week later. Undone by you. 40 cards are back";
+
+  expect(await lookFor(other.run, undone), "stored").toBe(undone);
+  expect(await ann.run(), "Ann hears nothing").toContain("Undoing");
+  await kill();
+  expect(await lookFor(ann.status, offline)).toBe(offline);
+  await start();
+  expect(await lookFor(ann.run, undone)).toBe(undone);
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await kill();
+  expect(undosIn(await log())).toBe("1 undo, then nothing");
+  expect(await ann.weeks()).toEqual(weeksIn(await log()));
+});
+
+test("a run whose agent died before its first change can be stopped, and the agent can start again", async () => {
+  const { ann, log, slowDown, speedUp, kill, start } = await setStage(onSqlite);
+
+  await kill();
+  await slowDown(3);
+  await start();
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await ann.clicks("Add 40 cards");
+  await ann.clicks("Move every task one week later");
+
+  const cutOff = "Planner, for you: Move every task one week later. 0 cards. Not finished | Stop";
+
+  expect(await lookFor(ann.run, cutOff)).toBe(cutOff);
+  await kill();
+  expect(linesIn(await log()).map(({ kind }) => kind)).toEqual(["edit", "runStarted"]);
+  await speedUp();
+  await start();
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  expect(await ann.run()).toBe(cutOff);
+  await ann.clicks("Stop");
+
+  const stopped = "Planner, for you: Move every task one week later. 0 cards. Stopped by you";
+
+  expect(await lookFor(ann.run, stopped)).toBe(stopped);
+  await ann.clicks("Move every task one week later");
+
+  const again = "Planner, for you: Move every task one week later. 40 cards. Finished | Undo";
+
+  expect(await lookFor(ann.run, again)).toBe(again);
+  await kill();
+  expect(Object.values(weeksIn(await log())).every((week) => week === 11)).toBe(true);
 });

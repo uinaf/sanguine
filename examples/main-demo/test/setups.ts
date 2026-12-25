@@ -14,12 +14,12 @@ export type Name = (typeof names)[number];
 /** Each story gets a new database. */
 export const setUp = async (name: Name, cluster: Cluster): Promise<Setup> =>
   ({
-    "Promise on SQLite": async () => ({ place: await onSqlite(), program: "server.ts" }),
+    "Promise on SQLite": async () => ({ place: await onSqlite(), program: "promise-server.ts" }),
     "Promise on Postgres": async () => ({
-      ...{ place: await onCluster(cluster), program: "postgres.ts" },
+      ...{ place: await onCluster(cluster), program: "promise-server.ts" },
     }),
-    "Effect on SQLite": async () => ({ place: await onSqlite(), program: "effect/server.ts" }),
+    "Effect on SQLite": async () => ({ place: await onSqlite(), program: "effect-server.ts" }),
     "Effect on Postgres": async () => ({
-      ...{ place: await onCluster(cluster), program: "test/effect-postgres.ts" },
+      ...{ place: await onCluster(cluster), program: "effect-server.ts" },
     }),
   })[name]();

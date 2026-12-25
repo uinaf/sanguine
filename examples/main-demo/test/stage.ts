@@ -36,6 +36,9 @@ export type Stage = {
   readonly other: Tab;
   readonly kill: () => Promise<void>;
   readonly start: () => Promise<void>;
+  /** The insert of this entry takes long from the next start on. Only for a killed server. */
+  readonly slowDown: (position: number) => Promise<void>;
+  readonly speedUp: () => Promise<void>;
 };
 
 /** Looks until it finds what is wanted, and gives what it saw last. */
@@ -121,7 +124,7 @@ async function tabOf(page: Page): Promise<Tab> {
 
 /** The demo in two real tabs of one browser, with a real server and a real database. */
 export async function setStage(openPlace: () => Promise<Place>): Promise<Stage> {
-  const { program, settings, readLog } = await openPlace();
+  const { program, settings, readLog, slowDown, speedUp } = await openPlace();
   const app = await startApp(new URL(`../${program}`, import.meta.url), { env: settings });
 
   onTestFinished(() => app[Symbol.asyncDispose]());
@@ -148,5 +151,7 @@ export async function setStage(openPlace: () => Promise<Place>): Promise<Stage> 
     ann: await open(),
     other: await open(),
     ...{ kill: app.kill, start: app.start },
+    slowDown: (position) => slowDown(app.folder, position),
+    speedUp: () => speedUp(app.folder),
   };
 }

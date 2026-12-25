@@ -52,7 +52,7 @@ const wantedIn = ({ cards, changes }: Story): Weeks =>
     ]),
   );
 
-/** The demo, written with one SDK and started on one kind of storage. */
+/** The demo, written with one SDK and started on one kind of storage. No page: a kill would break the cache of Vite. */
 export type Setup = { readonly place: Place; readonly program: string };
 
 type Told = {
@@ -160,7 +160,7 @@ async function play(
   { cards, changes }: Story,
   { position, moment, isByAnn }: Kill,
 ): Promise<Told> {
-  await using app = await startApp(new URL(`../${program}`, import.meta.url), {
+  await using app = await startApp(new URL(program, import.meta.url), {
     env: place.settings,
   });
 
