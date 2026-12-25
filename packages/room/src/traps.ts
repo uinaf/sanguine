@@ -14,12 +14,12 @@ export type Traps = {
   /** The digest of each edit that trapped alone, by its number. No core gets that number again. */
   readonly taken: Map<string, string>;
   /** The clients whose edit trapped alone less than a minute ago. Each has a number in `taken`. */
-  readonly blocked: Set<string>;
+  readonly blocked: Map<string, symbol>;
   readonly minute: () => Promise<void>;
 };
 
 export const newTraps = (minute: () => Promise<void>): Traps => ({
-  ...{ alone: new Set(), taken: new Map(), blocked: new Set(), minute },
+  ...{ alone: new Set(), taken: new Map(), blocked: new Map(), minute },
 });
 
 export const nameOf = ({ clientId, number, digest }: Edit): string =>
@@ -27,7 +27,7 @@ export const nameOf = ({ clientId, number, digest }: Edit): string =>
 
 const numberOf = ({ clientId, number }: Edit): string => `${number} ${clientId}`;
 
-function forgetOldest(names: Set<string> | Map<string, string>): void {
+function forgetOldest(names: Set<string> | Map<string, unknown>): void {
   for (const oldest of names.keys()) {
     if (names.size <= maxTraps) {
       return;
@@ -38,10 +38,15 @@ function forgetOldest(names: Set<string> | Map<string, string>): void {
 }
 
 async function block({ blocked, minute }: Traps, clientId: string): Promise<void> {
-  blocked.add(clientId);
+  const pause = Symbol("pause");
+
+  blocked.set(clientId, pause);
   forgetOldest(blocked);
   await minute();
-  blocked.delete(clientId);
+
+  if (blocked.get(clientId) === pause) {
+    blocked.delete(clientId);
+  }
 }
 
 export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {

@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 
 import { edit, remove } from "../../core/test/words.ts";
 import { blame, nameOf, newTraps } from "../src/traps.ts";
+import { settle } from "./harness.ts";
 
 const editOf = (index: number): Edit => ({
   ...edit("A1/x", "ann", [remove("none")]).edit,
@@ -46,4 +47,28 @@ test("a canvas remembers only the newest 1,000 edits that trapped together", () 
     groupOf(5).every((each) => traps.alone.has(nameOf(each))),
     "the whole newest group",
   ).toBe(true);
+});
+
+test("the end of a forgotten minute does not end a newer one of the same client", async () => {
+  const minutes: Array<() => void> = [];
+
+  const traps = newTraps(
+    () =>
+      new Promise((resolve) => {
+        minutes.push(resolve);
+      }),
+  );
+
+  for (let index = 0; index <= 1000; index += 1) {
+    blame(traps, [editOf(index)]);
+  }
+
+  expect(traps.blocked.has("client 0"), "forgotten early").toBe(false);
+  blame(traps, [editOf(0)]);
+  minutes[0]?.();
+  await settle();
+  expect(traps.blocked.has("client 0"), "after its first minute").toBe(true);
+  minutes[1001]?.();
+  await settle();
+  expect(traps.blocked.has("client 0"), "after its second minute").toBe(false);
 });
