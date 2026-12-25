@@ -33,7 +33,7 @@ const page = await openPage(tab, () => draw());
 - **Close the page when a person leaves the canvas.** `page.close()` waits until the device has every change, and then gives the record back. If the same page opens the canvas again, it waits for that and goes on with the same unsent work. A part that opens a canvas that is still open gets an error.
 - **An error with the name `DeviceUnavailable`** says that this browser keeps nothing for the page, for example in a private window.
 - **An error with the name `KeptUnreadable`** comes from `openPage` and `openOn`. The device has work of this page that this version cannot read, and it stays there as it is.
-- **Work of a closed tab that this version cannot read** stays on the device too, and the page goes on. `picture().isClosedTabUnreadable` is true then, and with `openOn` it is `saveState().hasUnreadable`. Tell the person.
+- **Work of a closed tab that this version cannot read** stays on the device too, and the page goes on. `picture().isClosedTabUnreadable` is true then, but only for the person who made the change.
 
 ## Saving a change
 
@@ -45,6 +45,7 @@ if (answer.status !== "saved") {
 }
 ```
 
+- **Look at `saveState().hasUnreadable` too, not only at `state`.** The state can be `saved` while a closed tab still has work that this version cannot read. Show: "A closed tab has changes that this page cannot read. They stay on this device."
 - **Do not wait for the answer in a click.** The change shows at once. Without a network, the answer can take hours.
 - **Nothing that was refused goes away by itself.** `unsaved()` has it until the person calls `drop(id)` or `sendAgain(id)`, also after the page was closed. Only with `isOnDevice: false` is it lost with the page.
 - **Show `next` before `sendAgain`.** An edit with the status `undecided` was never sent, or it may already be saved, and then sending it again saves it twice.
