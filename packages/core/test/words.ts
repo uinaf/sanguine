@@ -55,10 +55,7 @@ const module = await WebAssembly.compile(
 /** For a clock, which must not count what `newCore` does with an output. */
 export const bareCore = (): Promise<Core> => openCore(module);
 
-/**
- * Looks at the bytes of each output, because decoding drops what the schema does not know. A good
- * output is no assertion, or the guard's numbers of the assertions would change with every step.
- */
+/** Looks at the bytes of each output, because decoding drops what the schema does not know. */
 export async function newCore(): Promise<Core> {
   const core = await bareCore();
 
@@ -67,11 +64,7 @@ export async function newCore(): Promise<Core> {
     step: (input) => {
       const output = core.step(input);
 
-      const unknown = findUnknown("CoreOutput", output);
-
-      if (unknown.length > 0) {
-        expect(unknown, "what the schema does not know").toEqual([]);
-      }
+      expect(findUnknown("CoreOutput", output), "what the schema does not know").toEqual([]);
 
       return output;
     },

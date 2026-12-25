@@ -2,8 +2,6 @@ Break: The shown copy keeps a group that was dropped with `forget`
 Promise: a-guess-stays-a-guess
 Rule: SPEC 3
 Script: model/src/guard.ts a-guess-stays-a-guess 3343
-Expected: shown.length 0
-Got: shown.length 2
 
 diff --git a/blood/core/core.blood b/blood/core/core.blood
 --- a/blood/core/core.blood
