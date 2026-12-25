@@ -27,7 +27,6 @@ type State =
   | { readonly name: "failed"; readonly keepsNothing: boolean };
 
 type Opening = {
-  /** Begins to use the canvas. Whoever calls this leaves it later. */
   readonly use: () => Use<Opened>;
   readonly report: (problem: Error) => void;
 };

@@ -29,7 +29,6 @@ const share = newShare<Opened>();
 const numbers = new WeakMap<AnyCanvas, number>();
 let newest = 0;
 
-/** A development server can put a new definition of the same name in place of the old one. */
 function numberOf(canvas: AnyCanvas): number {
   const known = numbers.get(canvas);
 

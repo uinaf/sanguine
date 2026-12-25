@@ -10,7 +10,14 @@ import { entries, newDevice, newWires, welcome } from "../../client/test/harness
 import { bytesOf, created, deleted, entry, fieldSet, object } from "../../core/test/words.ts";
 import { offlineAfterMs } from "../src/budget.ts";
 import type { Opened } from "../src/hooks.ts";
-import { LiveCanvas, useCanvas, useLeftOut, useNode, useNodes, useSaveState } from "../src/react.ts";
+import {
+  LiveCanvas,
+  useCanvas,
+  useLeftOut,
+  useNode,
+  useNodes,
+  useSaveState,
+} from "../src/react.ts";
 import { newShare } from "../src/share.ts";
 import { Shown } from "../src/shown.ts";
 
@@ -119,7 +126,8 @@ async function newPage({ children, isStrict = false }: Options = {}) {
     createElement(
       Shown,
       {
-        ...{ key, views, use: () => share({ id: "plan", key: key.split(" ")[0] ?? "" }, open) },
+        key,
+        ...{ views, use: () => share({ id: "plan", key: key.split(" ")[0] ?? "" }, open) },
         report: ({ message }) => void problems.push(message),
       },
       children,
@@ -152,7 +160,7 @@ async function newPage({ children, isStrict = false }: Options = {}) {
       }
 
       await vi.waitFor(() => {
-        expect(place.querySelector("[role=status]")).toBeNull();
+        expect(place.querySelectorAll("[role=status]").length).toBe(0);
       });
     });
 
@@ -281,7 +289,7 @@ test("another canvas with the same id does not open beside the first, and the pa
   ]);
   expect(page.events).toEqual(["open 0"]);
   await page.show("other");
-  expect(page.events).toEqual(["open 0"]);
+  expect(page.events).toEqual(["open 0", "closed 0"]);
   await page.show();
   await page.show("other");
   expect(page.events).toEqual(["open 0", "closed 0", "open 1"]);
