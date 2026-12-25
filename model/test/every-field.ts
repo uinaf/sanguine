@@ -19,10 +19,9 @@ const invisible: ReadonlyArray<readonly [RegExp, string]> = [
     "it needs a log of 2^32 entries",
   ],
   [
-    /^CoreOutput\.(?:view|shown)\.more, always yes$/u,
-    "no is a field left out, and a mistake adds it",
+    /^CoreInput\.(?:read|changes)\.page, (?:at most 3|without its lowest bit)$/u,
+    "it needs an answer of 4 pages",
   ],
-  [/^CoreInput\.read\.page, (?:at most 3|without its lowest bit)$/u, "it needs a view of 4 pages"],
   [
     /^CoreInput\.(?:load|preview)\b.*\.(?:create|created)\.fields, backwards$/u,
     "the answer has no entry, and a copy has its fields in their own order",

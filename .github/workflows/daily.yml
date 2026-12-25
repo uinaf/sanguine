@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [wide-compare, wide-test]
+        task: [wide-compare, wide-cases, wide-test]
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
@@ -43,7 +43,7 @@ jobs:
         env:
           TASK: ${{ matrix.task }}
         run: pnpm exec vp run "@sanguine.build/model#$TASK"
-        # wide-test took 5 to 24 minutes, and wide-compare 19 to 34
+        # wide-test took 5 to 24 minutes. wide-compare and wide-cases took 19 to 34 as one job
         timeout-minutes: 50
 
   protocol:

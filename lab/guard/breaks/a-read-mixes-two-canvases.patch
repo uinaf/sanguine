@@ -8,7 +8,7 @@ Got: an error
 diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -115,7 +115,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -134,7 +134,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
    const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
  
    const list = database.prepare(

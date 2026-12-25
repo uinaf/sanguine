@@ -7,12 +7,12 @@ Got: "a", "ab", "b", "￮",
 
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood
-@@ -53,7 +53,7 @@ pub fn Reading.start(copy: schema.v1.StateCopy, base: core.state.State, top: cor
-     let above = top.document.objects.keys_cloned()
-     let objects: Vec<str> = []
+@@ -54,7 +54,7 @@ pub fn ids_of(base: core.document.Document, top: core.document.Document) -> Vec<
+     let above = top.objects.keys_cloned()
+     let ids: Vec<str> = []
      for id in merged(move below, above) {
--        if !top.document.deleted.contains(id) { objects.push(id.clone()) }
-+        if true { objects.push(id.clone()) }
+-        if !top.deleted.contains(id) { ids.push(id.clone()) }
++        if true { ids.push(id.clone()) }
      }
-     let deleted_left: u64 = 0
-     let clients: Vec<str> = []
+     ids
+ }

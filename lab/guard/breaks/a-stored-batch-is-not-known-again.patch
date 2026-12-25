@@ -7,7 +7,7 @@ Got: "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -155,7 +155,7 @@
+@@ -174,7 +174,7 @@
  
    const commit = (batch: Batch): Answer =>
      asOwner(batch, (canvas): Answer => {

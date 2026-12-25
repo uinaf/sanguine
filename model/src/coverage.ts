@@ -7,14 +7,22 @@ import {
   DropReason,
   Fault,
   lastNumber,
+  maxCount,
   maxSize,
   RefusalReason,
   valueLimit,
 } from "./messages.ts";
-import type { CanvasObject, Change, Proposal, StoredChange, Value } from "./messages.ts";
+import type {
+  CanvasObject,
+  Change,
+  CoreInputKind,
+  Proposal,
+  StoredChange,
+  Value,
+} from "./messages.ts";
 import { applyFitting, clientOf, decideEdit } from "./model.ts";
-import type { Copy } from "./model.ts";
-import { badTurns, strangeInputs } from "./run.ts";
+import type { Copy, State } from "./model.ts";
+import { badTurns, changesTurns, strangeInputs } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
 import { hasUnknownKind } from "./unknown.ts";
 import { byBytes, same, textSize } from "./values.ts";
@@ -51,7 +59,7 @@ const interrupting = [
   "undecodable",
 ] as const;
 
-const longCopies = ["confirmed", "decided", "shown"] as const;
+const longCopies = ["confirmed", "decided", "shown", "changes"] as const;
 
 const cases = [
   "answer saved",
@@ -83,6 +91,7 @@ const cases = [
   ...interrupting.flatMap((input) =>
     longCopies.map((copy) => `${input} between two pages of ${copy}` as const),
   ),
+  ...changesTurns.map((turn) => `page of changes out of turn: ${turn}` as const),
   "page that ends with a deleted id",
   "client on two pages",
   "client above floor 1 on two pages",
@@ -177,6 +186,44 @@ const cases = [
   "empty load that ends a preview",
   "decide that ends a preview",
 
+  "known saved",
+  "known refused",
+  "known number reused",
+  "known forgotten",
+  "known twice",
+  "known beside an edit that is open",
+
+  "load that lists ids",
+  "preview that lists ids",
+  "stored that lists ids",
+  "dropped while ids are listed",
+  "decide that lists the ids of a preview",
+  "group stays unlisted while it is open",
+  "preview from before the first answer ends after it",
+  "preview ends after an answer",
+  "preview with a refused edit that names another object",
+  "fault while ids are listed",
+  "as many listed ids as the limit",
+  "too many listed ids",
+  "too many listed ids by a preview",
+
+  "changes: the first of a core",
+  "changes: the first of a core for a host with a number",
+  "changes: everything on purpose",
+  "changes: after a lost answer",
+  "changes: after a number that the core never had",
+  "changes: number 1 after the largest",
+  "changes: nothing",
+  "changes: whole and empty",
+  "changes: whole with deleted ids on the canvas",
+  "changes: objects and removed ids",
+  "changes: a removed id that the host never had",
+  "changes: an object that is as before",
+  "changes: ids that JavaScript sorts in another order",
+  "changes: while a group is open",
+  "changes: while a preview is shown",
+  "changes: after more than one input",
+
   "new core",
   "new core with an open group that was stored",
   "new core with an open group that was lost",
@@ -208,12 +255,14 @@ export class Coverage implements Watcher {
   changes = 0;
   #isPreviewed = false;
   #lastHead = 0;
+  #listing = 0;
   readonly #loadedDeleted = new Set<string>();
 
   startSequence(): void {
     this.#loadedDeleted.clear();
     this.#isPreviewed = false;
     this.#lastHead = 0;
+    this.#listing = 0;
   }
 
   totals(): Totals {
@@ -261,9 +310,23 @@ export class Coverage implements Watcher {
     this.startSequence();
   };
 
-  readonly readOutOfTurn: Watcher["readOutOfTurn"] = (turn, more) => {
+  readonly readOutOfTurn: Watcher["readOutOfTurn"] = (copy, turn, more) => {
     this.#saw("fault readInterrupted");
-    this.#saw(`page out of turn: ${turn}`);
+
+    if (copy === "changes") {
+      const wanted = changesTurns.find((one) => one === turn);
+
+      const isProof = more || wanted === "no_start" || wanted === "past_the_end";
+
+      return wanted && this.#saw(`page of changes out of turn: ${wanted}`, isProof);
+    }
+
+    const wanted = badTurns.find((one) => one === turn);
+
+    if (wanted) {
+      this.#saw(`page out of turn: ${wanted}`);
+    }
+
     this.#saw("input between two pages, and more would follow", more && turn === "interrupted");
     this.#saw("page skipped, and more would follow", more && turn === "skipped");
     this.#saw("page of another copy, and more would follow", more && turn === "other_copy");
@@ -301,7 +364,103 @@ export class Coverage implements Watcher {
     this.#saw("client above floor 1 on two pages", floor > 1);
   };
 
-  readonly stepped: Watcher["stepped"] = (whole, sent, before, seen) => {
+  readonly asked: Watcher["asked"] = ({ after }, held, { watched, confirmed, open }, seen) => {
+    const { changes } = seen.output;
+
+    if (!changes) {
+      return;
+    }
+
+    const { number, whole, objects, removedIds } = changes;
+    const isFirst = watched.number === null && this.#listing === 0;
+    this.#saw("changes: the first of a core", isFirst);
+    this.#saw("changes: the first of a core for a host with a number", isFirst && number > 1);
+    const isLiving = watched.number !== null;
+    this.#saw("changes: everything on purpose", isLiving && after === "zero");
+    this.#saw("changes: after a lost answer", isLiving && whole && after === "own" && number > 1);
+    const isNever = watched.number !== null && number > watched.number + 1;
+    this.#saw("changes: after a number that the core never had", isNever && whole);
+    this.#saw("changes: number 1 after the largest", number === 1 && after === "own" && !whole);
+    const isEmpty = objects.length + removedIds.length === 0;
+    this.#saw("changes: nothing", isEmpty && !whole);
+    this.#saw("changes: whole and empty", isEmpty && whole);
+    const isDeleted = whole && confirmed.document.deleted.size > 0;
+    this.#saw("changes: whole with deleted ids on the canvas", isDeleted);
+    this.#saw("changes: objects and removed ids", objects.length > 0 && removedIds.length > 0);
+
+    if (!whole && after === "own") {
+      const isNew = (id: string): boolean => !held.has(id);
+      this.#saw("changes: a removed id that the host never had", removedIds.some(isNew));
+      const isBefore = objects.some((object) => same(object, held.get(object.id)));
+      this.#saw("changes: an object that is as before", isBefore);
+      this.#saw("changes: after more than one input", this.#listing > 1);
+    }
+
+    const isOther = !whole && sortsDifferently(objects);
+    this.#saw("changes: ids that JavaScript sorts in another order", isOther);
+    this.#saw("changes: while a group is open", open !== null);
+    this.#saw("changes: while a preview is shown", this.#isPreviewed);
+    this.#listing = 0;
+  };
+
+  #sawListing(kind: CoreInputKind, before: State, after: State): void {
+    const { number, listed, previewed } = before.watched;
+    const isPreview = kind.case === "preview";
+
+    if (isPreview && kind.value.proposals.length > 0) {
+      const applied = after.watched.previewed;
+      const isUnlisted = objectIdsOf(kind.value.proposals).some((id) => !applied.has(id));
+      this.#saw("preview with a refused edit that names another object", isUnlisted);
+    }
+
+    if (number === null) {
+      return;
+    }
+
+    const isMore = after.watched.listed.size > listed.size;
+    this.#listing += isMore ? 1 : 0;
+    this.#saw("load that lists ids", kind.case === "load" && isMore);
+    this.#saw("preview that lists ids", isPreview && isMore);
+    this.#saw("stored that lists ids", kind.case === "stored" && isMore);
+    this.#saw("dropped while ids are listed", kind.case === "dropped" && listed.size > 0);
+    this.#saw("decide that lists the ids of a preview", kind.case === "decide" && isMore);
+    this.#saw(
+      "group stays unlisted while it is open",
+      kind.case === "decide" && after.open !== null,
+    );
+    const isLate = [...previewed].some((id) => !listed.has(id));
+    this.#saw("preview ends after an answer", isLate);
+    this.#saw("preview from before the first answer ends after it", isLate && number === 1);
+    const { listedIds } = maxCount;
+    this.#saw("as many listed ids as the limit", after.watched.listed.size === listedIds);
+    this.#saw("too many listed ids", after.watched.number === null);
+    this.#saw("too many listed ids by a preview", isPreview && after.watched.number === null);
+  }
+
+  #sawKnown({ confirmed }: State, proposals: ReadonlyArray<Proposal>, seen: Seen): void {
+    const { known } = seen.output;
+
+    for (const { outcome } of known) {
+      this.#saw("known saved", outcome.case === "saved");
+      this.#saw("known forgotten", outcome.case === "forgotten");
+      const reason = outcome.case === "refused" ? outcome.value.reason : null;
+      this.#saw("known number reused", reason === RefusalReason.numberReused);
+      this.#saw("known refused", reason !== null && reason !== RefusalReason.numberReused);
+    }
+
+    const numbers = known.map(({ clientId, editNumber }) => JSON.stringify([clientId, editNumber]));
+    this.#saw("known twice", new Set(numbers).size < numbers.length);
+
+    const isOpen = proposals.some(({ edit: { clientId, number } }) => {
+      const { floor, settled } = clientOf(confirmed, clientId);
+
+      return number >= floor && !settled.has(number);
+    });
+
+    this.#saw("known beside an edit that is open", known.length > 0 && isOpen);
+  }
+
+  readonly stepped: Watcher["stepped"] = (whole, sent, before, seen, after) => {
     const op = whole.tag === "interrupt" ? whole.by : whole;
     const { output } = seen;
     this.inputs += 1;
@@ -309,6 +468,7 @@ export class Coverage implements Watcher {
     if (output.fault !== null) {
       this.#saw(`fault ${nameIn(Fault, faultNames, output.fault)}`);
       this.#saw("fault while a preview is shown", this.#isPreviewed);
+      this.#saw("fault while ids are listed", before.watched.listed.size > 0);
       this.#sawFault(op, sent, before.confirmed, output.fault);
 
       return;
@@ -322,6 +482,14 @@ export class Coverage implements Watcher {
       if (outcome.case === "refused") {
         this.#saw(`refused ${nameIn(RefusalReason, reasonNames, outcome.value.reason)}`);
       }
+    }
+
+    if (sent.kind) {
+      this.#sawListing(sent.kind, before, after);
+    }
+
+    if (sent.kind?.case === "preview") {
+      this.#sawKnown(before, sent.kind.value.proposals, seen);
     }
 
     this.#sawInput(op, sent, before.confirmed, seen);
@@ -684,6 +852,11 @@ const isFullEntry = (bytes: Uint8Array): boolean => {
 
   return entry.ok && entrySize(entry.value.changes) === maxSize.entry;
 };
+
+const objectIdsOf = (proposals: ReadonlyArray<Proposal>): ReadonlyArray<string> =>
+  proposals.flatMap(({ edit }) =>
+    edit.changes.flatMap(({ kind }) => (kind.case === "unknown" ? [] : [kind.value.objectId])),
+  );
 
 const sortsDifferently = (objects: ReadonlyArray<CanvasObject>): boolean => {
   const ids = objects.map(({ id }) => id);

@@ -7,8 +7,8 @@ Got: "head": 2, "log": "an error",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -169,6 +169,8 @@
-         insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
+@@ -192,6 +192,8 @@
+         insertEdit.run(batch.canvas, madeAt, random, position, digest);
        }
  
 +      database.exec("COMMIT");

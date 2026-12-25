@@ -1,17 +1,22 @@
 import {
+  ChangesReader,
   CopyReader,
   encodeInput,
   itemsOf,
   quiet,
+  readChanges,
+  readChangesPage,
   readPage,
   readShown,
   readView,
   send,
 } from "./core.ts";
-import type { Core, CopyName, CopyView, Output, Page } from "./core.ts";
+import type { Changed, Core, CopyName, CopyView, Output, Page } from "./core.ts";
 import { damage, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { RuleBroken } from "./failure.ts";
+import { Host } from "./host.ts";
+import type { Question } from "./host.ts";
 import { decodeEntry, DropReason, encodeEntry, Fault, StateCopy } from "./messages.ts";
 import type { CanvasObject, ClientRecord, CoreInputKind, Entry, Proposal } from "./messages.ts";
 import { aboveCounts, inputAbove } from "./raw.ts";
@@ -30,6 +35,7 @@ export const strangeInputs = [
   "unknown_in_dropped",
   "unknown_in_preview",
   "unknown_in_read",
+  "unknown_in_changes",
   "unknown_in_proposal",
   "unknown_in_author",
   "unknown_in_shown_proposal",
@@ -49,25 +55,57 @@ const shortTurns = [
   "interrupted",
   "started_again",
   "other_started",
+  "changes_started",
+  "changes_skipped",
 ] as const;
 
 /** Ways to ask for a page that is not the next one. Each must give the fault readInterrupted. */
 export const badTurns = [...shortTurns, "after_a_wrong_page", "page_again"] as const;
+
+export const changesTurns = [
+  "no_start",
+  "past_the_end",
+  "skipped",
+  "other_copy",
+  "other_after",
+  "interrupted",
+  "started_again",
+  "other_started",
+  "after_a_wrong_page",
+  "page_again",
+  "last_page_again",
+  "other_number_started",
+] as const;
 
 /** The generator makes short copies, where the other turns prove nothing. */
 export const generatedTurns = shortTurns;
 
 const mostPages = 100_000;
 
-export type BadTurn = (typeof badTurns)[number];
+export type BadTurn = (typeof badTurns)[number] | (typeof changesTurns)[number];
+
+/** What a reading in pages reads. */
+export type Target = CopyName | "changes";
+
+/** What a reading of `changes` had given when it was left. */
+export interface Begun {
+  readonly after: number;
+  readonly answer: Changed;
+  readonly more: boolean;
+}
+
+interface Long {
+  readonly isLong?: boolean;
+}
 
 export type DropAnswer = "forget" | "unavailable" | "tooLarge";
 
 export type Op =
   | InputOp
   | { readonly tag: "restart"; readonly landed: boolean; readonly chunk: number }
-  | { readonly tag: "read"; readonly copy: CopyName; readonly turn: BadTurn }
-  | { readonly tag: "interrupt"; readonly copy: CopyName; readonly by: InputOp };
+  | ({ readonly tag: "changes" } & Question)
+  | ({ readonly tag: "read"; readonly copy: Target; readonly turn: BadTurn } & Long)
+  | ({ readonly tag: "interrupt"; readonly copy: Target; readonly by: InputOp } & Long);
 
 export type InputOp =
   | { readonly tag: "decide"; readonly proposals: ReadonlyArray<Proposal> }
@@ -84,12 +122,12 @@ export type InputOp =
   | { readonly tag: "strange"; readonly what: StrangeInput };
 
 /** An input on its way to a core. A strange one has bytes that no message describes. */
-export interface Sent {
+export interface Sent extends Long {
   readonly bytes: Uint8Array;
   readonly kind: CoreInputKind | null;
   readonly isDamaged: boolean;
-  /** The copy whose reading it interrupts. */
-  readonly during?: CopyName;
+  /** The reading that it interrupts. */
+  readonly during?: Target;
 }
 
 /** Told what only the pages of a core show. */
@@ -126,6 +164,9 @@ export class Run<C extends Core> {
   log: ReadonlyArray<Uint8Array> = [];
   open: ReadonlyArray<Uint8Array> = [];
   forgotten: ReadonlyArray<Uint8Array> = [];
+  readonly host = new Host();
+  /** The readings of `changes` that the last input or the last reading out of turn left. */
+  begun: ReadonlyArray<Begun> = [];
 
   readonly #watcher: PageWatcher | undefined;
 
@@ -177,11 +218,13 @@ export class Run<C extends Core> {
       case "strange":
         return { fresh: false, inputs: [this.#strange(op.what)] };
       case "read":
+      case "changes":
         return { fresh: false, inputs: [] };
       case "interrupt": {
         const { fresh, inputs } = this.plan(op.by);
+        const { copy: during, isLong = false } = op;
 
-        return { fresh, inputs: inputs.map((sent) => ({ ...sent, during: op.copy })) };
+        return { fresh, inputs: inputs.map((sent) => ({ ...sent, during, isLong })) };
       }
     }
   }
@@ -196,12 +239,14 @@ export class Run<C extends Core> {
   }
 
   send(sent: Sent): Seen {
-    const { bytes, kind, during } = sent;
-    const reading = during && this.#read(during, 1);
+    const { bytes, kind, during, isLong = false } = sent;
+    this.begun = [];
+    const reading = during && this.#read(during, 1, isLong);
     const { output, entries } = send(this.core, bytes);
 
-    if (reading) {
-      this.#expectNoPage(reading.copy, 1);
+    if (during && reading) {
+      this.#expectNoPage(during, 1);
+      this.#leftOff(during, reading, isLong);
       this.#watcher?.interrupted(sent, reading.more);
     }
 
@@ -228,19 +273,39 @@ export class Run<C extends Core> {
     return this.look(output);
   }
 
+  /** Asks the question and gives the joined answer to it. */
+  ask(question: Question): Seen {
+    const after = this.host.start(question);
+    const changes = readChanges(this.core, after);
+    this.host.end(question, changes);
+
+    return this.look({ ...quiet, changes });
+  }
+
   /**
    * Ends with the wrong page and gives the answer to it. The pages before that must be the beginning
    * of the view that a whole reading gives.
    */
-  readOutOfTurn(copy: CopyName, turn: BadTurn): OutOfTurn {
+  readOutOfTurn(copy: Target, turn: BadTurn, isLong = false): OutOfTurn {
     const other = copy === "shown" ? "confirmed" : "shown";
+    this.begun = [];
     const readings: Array<Reading> = [];
+    const after = this.host.after();
+    const otherNumber = after === 0 ? 1 : 0;
+
+    const start = (target: Target, most: number, number = after): void => {
+      const reading = this.#read(target, most, isLong, number);
+      readings.push(reading);
+      this.#leftOff(target, reading, isLong);
+    };
 
     if (turn === "no_start") {
       this.#interrupt();
     } else {
-      const most = turn === "past_the_end" ? mostPages : turn === "page_again" ? 2 : 1;
-      readings.push(this.#read(copy, most));
+      const isWhole = turn === "past_the_end" || turn === "last_page_again";
+      const most = isWhole ? mostPages : turn === "page_again" ? 2 : 1;
+      const isOther = turn === "other_number_started";
+      start(copy, most, isOther ? otherNumber : after);
     }
 
     if (turn === "after_a_wrong_page") {
@@ -248,7 +313,11 @@ export class Run<C extends Core> {
     }
 
     if (turn === "started_again" || turn === "other_started") {
-      readings.push(this.#read(turn === "started_again" ? copy : other, 1));
+      start(turn === "started_again" ? copy : other, 1);
+    }
+
+    if (turn === "changes_started") {
+      start("changes", 1);
     }
 
     if (turn === "interrupted") {
@@ -256,31 +325,91 @@ export class Run<C extends Core> {
     }
 
     const [first] = readings;
+    const pages = first?.pages ?? 1;
 
     const next = {
       no_start: 1,
-      past_the_end: first?.pages ?? 1,
+      past_the_end: pages,
+      last_page_again: pages > 1 ? pages - 1 : pages,
+      other_number_started: 1,
       skipped: 2,
       other_copy: 1,
       interrupted: 1,
       started_again: 2,
       other_started: 1,
+      changes_started: 1,
+      changes_skipped: 1,
+      other_after: 1,
       after_a_wrong_page: 1,
       page_again: 1,
     }[turn];
 
-    const last = readPage(this.core, turn === "other_copy" ? other : copy, next);
+    const asked = turn === "changes_skipped" ? "changes" : turn === "other_copy" ? other : copy;
+    const last = this.#page(asked, next, turn === "other_after" ? after + 1 : after);
+
+    const isAboutChanges = copy === "changes" || asked === "changes";
+
+    if (isAboutChanges && (asked !== copy || turn === "other_after")) {
+      this.#expectNoPage(copy, 1);
+    }
+
     const fault = last.tag === "fault" ? last.fault : null;
     const seen = this.look(quiet);
 
     for (const reading of readings) {
-      checkBeginning(reading, seen[reading.copy]);
+      if (reading.copy !== "changes") {
+        checkBeginning(reading, seen[reading.copy]);
+      }
     }
 
-    return { fault, more: first?.more ?? false, seen };
+    const more = turn === "last_page_again" ? pages > 1 : (first?.more ?? false);
+
+    return { fault, more, seen };
   }
 
-  #read(copy: CopyName, most: number): Reading {
+  #page(target: Target, page: number, after = this.host.after()) {
+    return target === "changes"
+      ? readChangesPage(this.core, after, page)
+      : readPage(this.core, target, page);
+  }
+
+  #leftOff(target: Target, { pages }: Reading, isLong: boolean): void {
+    if (target === "changes" && !(isLong && pages === 1)) {
+      this.host.leftOff();
+    }
+  }
+
+  #read(target: Target, most: number, isLong: boolean, after = this.host.after()): Reading {
+    if (target !== "changes") {
+      return this.#readCopy(target, most);
+    }
+
+    const reader = new ChangesReader();
+    let more = true;
+    let pages = 0;
+
+    while (more && pages < most) {
+      const reply = readChangesPage(this.core, after, pages);
+
+      if (reply.tag === "fault") {
+        throw new RuleBroken("pages.changes: the page that follows", "a page", reply.fault);
+      }
+
+      reader.add(reply.page);
+      ({ more } = reply.page);
+      pages += 1;
+    }
+
+    if (isLong && pages === 1 && !more) {
+      throw new RuleBroken("pages.changes: more when a part is left", true, false);
+    }
+
+    this.begun = [...this.begun, { after, answer: reader.answer(), more }];
+
+    return { copy: target, more, pages };
+  }
+
+  #readCopy(copy: CopyName, most: number): Reading {
     const reader = new CopyReader(copy);
     let more = true;
     let pages = 0;
@@ -300,8 +429,8 @@ export class Run<C extends Core> {
     return { copy, view: reader.view(), more, pages };
   }
 
-  #expectNoPage(copy: CopyName, page: number): void {
-    const reply = readPage(this.core, copy, page);
+  #expectNoPage(copy: Target, page: number): void {
+    const reply = this.#page(copy, page);
     const got = reply.tag === "fault" ? reply.fault : "a page";
 
     if (got !== Fault.readInterrupted) {
@@ -363,6 +492,8 @@ export class Run<C extends Core> {
       unknown_in_preview: () => encodeInput({ case: "preview", value: { proposals: [], unknown } }),
       unknown_in_read: () =>
         encodeInput({ case: "read", value: { copy: StateCopy.shown, page: 0, unknown } }),
+      unknown_in_changes: () =>
+        encodeInput({ case: "changes", value: { after: this.host.after(), page: 1, unknown } }),
       unknown_in_proposal: () => withProposal("decide", { ...emptyProposal, unknown }),
       unknown_in_author: () =>
         withProposal("decide", { ...emptyProposal, author: { id: "ann", unknown } }),
@@ -381,15 +512,19 @@ export class Run<C extends Core> {
   }
 }
 
-interface Reading {
+interface ReadingOfCopy {
   readonly copy: CopyName;
   readonly view: Omit<Page, "more">;
   readonly more: boolean;
   readonly pages: number;
 }
 
+type Reading =
+  | ReadingOfCopy
+  | (Omit<ReadingOfCopy, "copy" | "view"> & { readonly copy: "changes" });
+
 const checkBeginning = (
-  { copy, view, more }: Reading,
+  { copy, view, more }: ReadingOfCopy,
   seen: CopyView | ReadonlyArray<CanvasObject>,
 ): void => {
   const isShown = "length" in seen;

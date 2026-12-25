@@ -1,0 +1,18 @@
+Break: A question that names an edit twice gets one answer for both
+Promise: every-edit-ends
+Rule: #36
+Test: packages/journal/test/sqlite.test.ts > an edit is found by both its position and its random bytes
+Expected: assertion 5, 2, 2
+Got: 2
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -229,7 +229,7 @@
+ 
+       return {
+         tag: "found",
+-        edits: ids.map(({ madeAt, random }) =>
++        edits: [...new Set(ids)].map(({ madeAt, random }) =>
+           parse(optional(Known), findEdit.get(id, madeAt, random)),
+         ),
+       };
