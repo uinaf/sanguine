@@ -212,7 +212,7 @@ test("clients with an id of 64 bytes and 1 refusal, as many as fit in one page a
   const recordsOf = (count: number): Array<ClientRecord> =>
     numbers(0, count).map((at) => ({
       clientId: wide(length, at),
-      floor: lastNumber,
+      floor: 1,
       settled: [refusedAt(lastNumber)],
     }));
 
@@ -230,7 +230,7 @@ test("clients with an id of 64 bytes and 1 refusal, as many as fit in one page a
 
   for (const count of [most - 1, most, most + 1]) {
     inGroups(
-      records.slice(done, count).map(({ clientId }) => editOf(clientId, lastNumber, lastNumber)),
+      records.slice(done, count).map(({ clientId }) => editOf(clientId, lastNumber)),
       (group) => ask(core, decide(...group)),
     );
     done = count;

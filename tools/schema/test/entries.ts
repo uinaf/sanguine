@@ -73,7 +73,7 @@ export const longAuthor = (number: number): Author => ({
 });
 
 const entryOf = (writers: number, changes: ReadonlyArray<StoredChange>): Entry => ({
-  format: 3,
+  format: 4,
   writers: Array.from({ length: writers }, (_, at) => longAuthor(at)),
   savedAt: Number.MAX_SAFE_INTEGER,
   kind: {
@@ -82,6 +82,7 @@ const entryOf = (writers: number, changes: ReadonlyArray<StoredChange>): Entry =
       clientId: "x".repeat(64),
       number: Number.MAX_SAFE_INTEGER,
       digest: new Uint8Array(32),
+      oldestOpenEdit: Number.MAX_SAFE_INTEGER,
       changes,
     },
   },
@@ -140,6 +141,7 @@ export const undoOf = (objects: number, fields: number, deleted: number): Entry 
         clientId: "x".repeat(64),
         number: Number.MAX_SAFE_INTEGER,
         digest: new Uint8Array(32),
+        oldestOpenEdit: Number.MAX_SAFE_INTEGER,
         run: 1,
         objects: shortTexts.slice(0, objects + deleted).map((objectId, at) => ({
           objectId,

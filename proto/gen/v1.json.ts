@@ -221,7 +221,7 @@ export type EntryKindJson =
 
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
 export interface EntryJson {
-  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 3. */
+  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 4. */
   readonly format: number;
   /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. */
   readonly writers: readonly AuthorJson[];
@@ -232,12 +232,13 @@ export interface EntryJson {
   readonly unknown?: string;
 }
 
-/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
+/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export interface SavedEditJson {
   readonly clientId: string;
   readonly number: number;
   readonly digest: string;
   readonly changes: readonly StoredChangeJson[];
+  readonly oldestOpenEdit: number;
   readonly unknown?: string;
 }
 
@@ -247,6 +248,7 @@ export interface RunStartedJson {
   readonly number: number;
   readonly digest: string;
   readonly name: string;
+  readonly oldestOpenEdit: number;
   readonly plannedObjects: number;
   readonly unknown?: string;
 }
@@ -256,6 +258,7 @@ export interface RunEndedJson {
   readonly number: number;
   readonly digest: string;
   readonly run: number;
+  readonly oldestOpenEdit: number;
   /** 1 finished, 2 stopped, 3 failed. */
   readonly reason: number;
   readonly unknown?: string;
@@ -295,6 +298,7 @@ export interface UndoJson {
   readonly number: number;
   readonly digest: string;
   readonly run: number;
+  readonly oldestOpenEdit: number;
   /** Every object of which the run wrote a field, sorted by the bytes of the ids. */
   readonly objects: readonly UndoneObjectJson[];
   readonly unknown?: string;
@@ -345,7 +349,7 @@ export interface AnswerJson {
 }
 
 export interface HelloJson {
-  /** The protocol that the client speaks. This file is 3. */
+  /** The protocol that the client speaks. This file is 4. */
   readonly protocol: number;
   /** Empty on a first visit. The server then gives one out. */
   readonly clientId: string;
@@ -862,13 +866,14 @@ const readEntry = (r: JsonReader, json: Json): v1.Entry => {
 const readSavedEdit = (r: JsonReader, json: Json): v1.SavedEdit => {
   const from = r.fields(json);
 
-  r.only(from, "clientId", "number", "digest", "changes", "unknown");
+  r.only(from, "clientId", "number", "digest", "changes", "oldestOpenEdit", "unknown");
 
   return {
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
     number: r.inside(from, "number", (r, json) => r.whole(json, 1, 9007199254740991)),
     digest: r.inside(from, "digest", (r, json) => r.bytes(json, 32, 32)),
     changes: r.inside(from, "changes", (r, json) => r.list(json, 4060, readStoredChange)),
+    oldestOpenEdit: r.inside(from, "oldestOpenEdit", (r, json) => r.whole(json, 1, 9007199254740991)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -876,13 +881,14 @@ const readSavedEdit = (r: JsonReader, json: Json): v1.SavedEdit => {
 const readRunStarted = (r: JsonReader, json: Json): v1.RunStarted => {
   const from = r.fields(json);
 
-  r.only(from, "clientId", "number", "digest", "name", "plannedObjects", "unknown");
+  r.only(from, "clientId", "number", "digest", "name", "oldestOpenEdit", "plannedObjects", "unknown");
 
   return {
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
     number: r.inside(from, "number", (r, json) => r.whole(json, 1, 9007199254740991)),
     digest: r.inside(from, "digest", (r, json) => r.bytes(json, 32, 32)),
     name: r.inside(from, "name", (r, json) => r.text(json, 1, 128)),
+    oldestOpenEdit: r.inside(from, "oldestOpenEdit", (r, json) => r.whole(json, 1, 9007199254740991)),
     plannedObjects: r.inside(from, "plannedObjects", (r, json) => r.whole(json, 0, 4294967295)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
@@ -891,13 +897,14 @@ const readRunStarted = (r: JsonReader, json: Json): v1.RunStarted => {
 const readRunEnded = (r: JsonReader, json: Json): v1.RunEnded => {
   const from = r.fields(json);
 
-  r.only(from, "clientId", "number", "digest", "run", "reason", "unknown");
+  r.only(from, "clientId", "number", "digest", "run", "oldestOpenEdit", "reason", "unknown");
 
   return {
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
     number: r.inside(from, "number", (r, json) => r.whole(json, 1, 9007199254740991)),
     digest: r.inside(from, "digest", (r, json) => r.bytes(json, 32, 32)),
     run: r.inside(from, "run", (r, json) => r.whole(json, 1, 9007199254740991)),
+    oldestOpenEdit: r.inside(from, "oldestOpenEdit", (r, json) => r.whole(json, 1, 9007199254740991)),
     reason: r.inside(from, "reason", (r, json) => r.whole(json, 1, 2147483647)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
@@ -946,13 +953,14 @@ const readUndoneObject = (r: JsonReader, json: Json): v1.UndoneObject => {
 const readUndo = (r: JsonReader, json: Json): v1.Undo => {
   const from = r.fields(json);
 
-  r.only(from, "clientId", "number", "digest", "run", "objects", "unknown");
+  r.only(from, "clientId", "number", "digest", "run", "oldestOpenEdit", "objects", "unknown");
 
   return {
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
     number: r.inside(from, "number", (r, json) => r.whole(json, 1, 9007199254740991)),
     digest: r.inside(from, "digest", (r, json) => r.bytes(json, 32, 32)),
     run: r.inside(from, "run", (r, json) => r.whole(json, 1, 9007199254740991)),
+    oldestOpenEdit: r.inside(from, "oldestOpenEdit", (r, json) => r.whole(json, 1, 9007199254740991)),
     objects: r.inside(from, "objects", (r, json) => r.list(json, 4053, readUndoneObject)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
@@ -1478,6 +1486,7 @@ const writeSavedEdit = (value: v1.SavedEdit): SavedEditJson => ({
   number: value.number,
   digest: base64(value.digest),
   changes: value.changes.map(writeStoredChange),
+  oldestOpenEdit: value.oldestOpenEdit,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -1486,6 +1495,7 @@ const writeRunStarted = (value: v1.RunStarted): RunStartedJson => ({
   number: value.number,
   digest: base64(value.digest),
   name: value.name,
+  oldestOpenEdit: value.oldestOpenEdit,
   plannedObjects: value.plannedObjects,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
@@ -1495,6 +1505,7 @@ const writeRunEnded = (value: v1.RunEnded): RunEndedJson => ({
   number: value.number,
   digest: base64(value.digest),
   run: value.run,
+  oldestOpenEdit: value.oldestOpenEdit,
   reason: value.reason,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
@@ -1526,6 +1537,7 @@ const writeUndo = (value: v1.Undo): UndoJson => ({
   number: value.number,
   digest: base64(value.digest),
   run: value.run,
+  oldestOpenEdit: value.oldestOpenEdit,
   objects: value.objects.map(writeUndoneObject),
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });

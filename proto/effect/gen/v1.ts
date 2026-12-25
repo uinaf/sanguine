@@ -315,15 +315,16 @@ export const StoredChange: Schema.Codec<v1.StoredChange, StoredChangeJson> = mes
   ]),
 });
 
-/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
+/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export type SavedEdit = v1.SavedEdit;
 
-/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
+/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
 export const SavedEdit: Schema.Codec<v1.SavedEdit, SavedEditJson> = message("SavedEdit", {
   clientId: text(1, 64),
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   changes: list(StoredChange, 4060),
+  oldestOpenEdit: whole(1, 9007199254740991),
 });
 
 /** Its position is the number of the run, also in its first writer. */
@@ -335,6 +336,7 @@ export const RunStarted: Schema.Codec<v1.RunStarted, RunStartedJson> = message("
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   name: text(1, 128),
+  oldestOpenEdit: whole(1, 9007199254740991),
   plannedObjects: whole(0, 4294967295),
 });
 
@@ -345,6 +347,7 @@ export const RunEnded: Schema.Codec<v1.RunEnded, RunEndedJson> = message("RunEnd
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   run: whole(1, 9007199254740991),
+  oldestOpenEdit: whole(1, 9007199254740991),
   reason: whole(1, 2147483647),
 });
 
@@ -382,6 +385,7 @@ export const Undo: Schema.Codec<v1.Undo, UndoJson> = message("Undo", {
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   run: whole(1, 9007199254740991),
+  oldestOpenEdit: whole(1, 9007199254740991),
   objects: list(UndoneObject, 4053),
 });
 
