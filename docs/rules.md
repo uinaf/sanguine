@@ -15,7 +15,7 @@ Each rule needs that test before the first release. `pnpm guard --list` lists th
 | Core | The code that decides edits on the server and previews them in each client. It knows no clock, network or disk. It is written in [Blood](https://github.com/anomalyco/blood), a language that compiles to WebAssembly |
 | Client | One open editor with its own client id, such as a tab (E1) |
 | Room | One canvas in the memory of its server, with the two copies of R1 |
-| Claim | What makes one server the **owner** of a canvas, for a limited time (O2). A newer claim takes it over |
+| Claim | What makes one server the **owner** of a canvas, for a limited time (O2). A newer claim takes it over, but not at any time (O9) |
 | Fence | A claim number that increases within one canvas history. After a restore the number can repeat, so the journal checks the history id too |
 | Edit | What a client asks to change |
 | Entry | What the log keeps: the result of a saved edit, or something else that must last, such as a stop (S1) |
@@ -34,11 +34,11 @@ Each rule needs that test before the first release. `pnpm guard --list` lists th
 
 ```ts
 interface Journal {
-  claim(canvas: string): Promise<{ history: string; fence: number; head: number }>
+  claim(canvas: string, address: string, why?: Why): Promise<Claim | Held>
   commit(batch: Batch): Promise<Answer>
   read(from: Place, after: number): Promise<Reading>
 
-  // Not written yet. The model in model/protocol has it.
+  // Asks if the claim still holds, and stores nothing (J8).
   renew(owner: Owner): Promise<"held" | "lost">
 
   // Modelled in issue #35 before they are written.
@@ -47,6 +47,14 @@ interface Journal {
 }
 
 type Owner = { canvas: string; history: string; fence: number }
+type Claim = { tag: "claimed"; history: string; fence: number; head: number }
+
+// The address of the owner, and the time until its claim runs out, on the clock of the database.
+type Held = { tag: "held"; address: string; leftMs: number }
+
+// The reasons of O9 to claim while another claim lives. `stop` is for a Stop and for a removal,
+// and the server gives it also when no claim lives (O10).
+type Why = { tag: "again"; owner: Owner } | { tag: "no_owner_there" } | { tag: "stop" }
 
 // `log` is empty for the canvas, or the id of an artifact.
 // Only an owner gives a fence. Without one, `read` does not check the fence.
@@ -99,7 +107,7 @@ type Answer =
   - `read` throws an error when nobody has claimed the canvas. It also throws when the position is below the head, but no entry comes after it. A hole between two entries is an error too. So none of these ever looks like an empty log or like the end.
 - J5. Not finding a batch in the log proves nothing. It can still land.
 - J6. An adapter refuses to start when the database may confirm before the disk has the data. Postgres with `synchronous_commit = off` lost 5,082 saved batches in the test. SQLite below `synchronous = FULL` is refused too.
-- J7. The journal has no access version. Stop, removal and undo are log entries, so the head check covers them in the log of the canvas. In the log of an artifact, S9 covers a Stop and a removal, and undo changes only the canvas. An object of the canvas can name a revision of an artifact, which is one entry in the log of the artifact. That name is a value like any other, so an undo puts the earlier name back by U4, and the log keeps every revision. **The permission race and all fault runs must pass with this contract.**
+- J7. The journal has no access version. Stop, removal and undo are log entries, so the head check covers them in the log of the canvas. In the log of an artifact, S9 covers a Stop and a removal, and undo changes only the canvas. An object of the canvas can name a revision of an artifact, which is one entry in the log of the artifact. That name is a value like any other, so an undo puts the earlier name back by U4. It takes no revision out of the log. **The permission race and all fault runs must pass with this contract.**
 - J8. **A server refuses an edit only after the journal has said that its claim still holds.** An older owner cannot know that the newer one stored this edit. The server asks after it has decided to refuse, and an earlier answer does not count, because a newer owner can have claimed since then. `held` from `renew` says that the claim holds, and so does `stored` for other edits of the same decision. After `lost` the server steps down and refuses nothing. This check comes before each refusal, also before one that the server repeats.
 - J9. A refusal goes only to a connection that was open when the server asked. A client that connected later may come from a newer owner, which stored the edit. It hears nothing of this refusal. It has sent its open edits again when it connected (E6), so the server asks the journal again and then answers.
 - J10. **An owner reads with its fence.** If the fence in the database is another one, the answer is `other_fence`. A lower one means an older copy of the database: the owner reads again. A higher one means that its claim is lost: it steps down. After `restored` it steps down too and claims again, and that claim names the current history id. The head alone does not show this, because `claim` names the head of the canvas and not the heads of its artifacts.
@@ -108,13 +116,20 @@ type Answer =
 ## 2. Ownership
 
 - O1. Claim first, read second.
-- O2. A claim lasts 5 seconds, on Postgres and on SQLite. Each `commit` extends it. A timer extends it when nobody edits. On Cloudflare the same 5 seconds are the longest time between two checks of O6.
+- O2. A claim lasts 5 seconds, on Postgres and on SQLite. Each `commit` extends it. A timer extends it every second when nobody edits. **While a claim lives, `claim` from another server changes nothing and answers `held`,** except in the cases of O9. How the client then finds the owner is [#76](https://github.com/uinaf/sanguine/issues/76). On Cloudflare the same 5 seconds are the longest time between two checks of O6.
 - O3. When its claim runs out, a server stops sending other people's changes, live drags included. Clients stay connected, can keep working and see "not saved". The outage test must cover this.
 - O7. A server that cannot reach the database for 30 seconds tells its clients to look for another one. This number is a guess.
 - O4. After a database outage, a standby waits 1.5 seconds before it claims.
-- O5. A refused connection to the old server is a reason to claim early. It is never proof that the old server is gone.
-- O6. On Cloudflare the object itself is the claim. There is no claim row and no renewal. An instance is current only if a write or an awaited `storage.get` succeeds. A plain SQL read proves nothing. Before it sends canvas content on a stream that stays open, it checks this at least once per claim lifetime, and ends the stream if the check fails. It also checks before anything that acts outside the object: a webhook, a file, a publication, a call to another object or an MCP answer. Renewing a hold may keep a canvas awake.
+- O5. A refused connection to the owner is only one half of a reason to claim early (O9). It is never proof that the owner is gone. Two servers that cannot reach each other both see it, and would take the canvas from each other for ever.
+- O6. On Cloudflare the object itself is the claim. There is no claim row and no renewal, so nothing answers `held`, and O9 and O10 do not apply. An instance is current only if a write or an awaited `storage.get` succeeds. A plain SQL read proves nothing. Before it sends canvas content on a stream that stays open, it checks this at least once per claim lifetime, and ends the stream if the check fails. It also checks before anything that acts outside the object: a webhook, a file, a publication, a call to another object or an MCP answer. Renewing a hold may keep a canvas awake.
 - O8. **A new fence never goes on an old decision.** A server that loses its claim drops everything that waits or is half done, also when it claims the canvas again. The clients send it again, and it is decided again.
+- O9. **When no claim lives, any server may claim.** A claim ends when it runs out, when the owner gives the canvas back in a planned stop, or when a backup is restored. **Every `claim` that succeeds gives a new fence, higher than all before it under this history id,** also in case 1, so a batch from before it is `fenced`. While a claim lives, `claim` succeeds in exactly three cases. The database checks what it can see, under the lock and with its own clock: the history id and the fence in case 1, the 2 seconds in case 2, and O10.
+  1. **The owner claims again,** for example after a trap (R3). It names the history id and the fence that its own `claim` gave it, and both are still the newest. The database does not compare the address. A server that reads a newer fence in an answer of the journal has lost its claim, and never names that fence here. If its claim was for a Stop or a removal that is not stored yet, the new one is too.
+  2. **The owner is gone.** Both of these are true: nobody at its address answers as the owner of this canvas, **and** nothing has extended the claim for 2 seconds, no `commit` and no timer. The 2 seconds are a guess. [#38](https://github.com/uinaf/sanguine/issues/38) measures them.
+  3. **A Stop or a removal cannot reach the owner** (S2).
+
+  In every other case the server waits until the claim runs out. That includes a server that starts again: its name and its address give it no right to its old canvas, because two processes can have the same ones during an update. Case 2 is enough for it.
+- O10. A claim for a Stop or a removal cannot be taken by case 2 or 3 until that is stored, or until it runs out. This counts for every claim with the reason `stop`, also when no other claim lived. Without this, two of them can take the canvas from each other before one is stored. The journal cannot read an entry. So the Stop or the removal is in the first batch of this claim, in the log of the canvas, and the server sends no batch before it to any log. It has nothing to wait for in S9, because it dropped all older work (O8). The journal takes the first `stored` as the end. A claim for another Stop or removal hears `held` until then, and that request is tried again with its own id, as in S2.
 
 ## 3. State in a room
 
@@ -136,7 +151,7 @@ type Answer =
 - E9. A client applies entries in order. Within one history id, a client that is ahead of its server never goes back. The server signs each position that it sends. Only a signed position counts here, so nobody can lock a canvas with a false one. The server steps down and reads again. If it is still behind after a fresh read, the canvas opens read-only and raises an alert, because someone restored a database by hand.
 - E10. **Forgetting a client is an entry.** The server stores when it last saw each client, at most once an hour while the client is connected. The owner writes the entry when 24 hours have passed since then, plus one hour. So a client can be forgotten late but never early, and a new owner does not start counting again. The server's clock decides, never the device's. The same entry forgets old deleted ids.
 - E11. Each canvas has a history id. Restoring a backup creates a new one. `claim`, `commit`, `renew`, the client's first message and every pass carry it. So do `read` and the stored position of every follower, which starts again after a restore. A client with an old history id is disconnected when it reaches the restored canvas, or when its old server learns that it lost its claim. It then follows E12. The server that signs passes for the team's app also gives it the current history id. A late write from before the restore is refused, even when its fence and head match.
-- E12. A server that does not know a client id answers `expired`, and never saves under it again. The client gets a new id and loads the canvas. Edits that it never sent, it shows to the person, who sends or drops them. For each edit that it sent without an answer, the server looks up the old id and number in the log and history. Found means saved. Not found means not saved, but only if the history still reaches back to when the edit was sent. After a restore, or when that history is gone, the answer is `unknown`, and the person is told that it may already be saved. A save of an artifact names the history id that its author had when it started. If the server has another history id, it never decides the save, also when it arrives for the first time. Nobody can see from two history ids which one is newer, so the server asks the journal with `renew`. After `lost` it steps down, and the save stays open. After `held` the save is from before a restore, and the server looks only in the restored log: found means saved, and not found means `unknown`. So a save that was "saved" before the restore can now be `unknown`, and here this rule goes before the first answer of E3. A server that has not learned of the restore yet can still answer a save of its own history id from its old log.
+- E12. A server that does not know a client id answers `expired`, and never saves under it again. The client gets a new id and loads the canvas. Edits that it never sent, it shows to the person, who sends or drops them. For each edit that it sent without an answer, the server looks up the old id and number in the log and history. Found means saved. Not found means not saved, but only if the history still reaches back to when the edit was sent. After a restore, or when that history is gone, the answer is `unknown`, and the person is told that it may already be saved. A save of an artifact names the history id that its author had when it started. If the server has another history id, it never decides the save, also when it arrives for the first time. Nobody can see from two history ids which one is newer, so the server asks the journal with `renew`. After `lost` it steps down, and the save stays open. After `held` the save is from before a restore, and the server looks only in the restored log: found means saved, and not found means `unknown`. So a save that was "saved" before the restore can now be `unknown`, and here this rule goes before the first answer of E3. A server that has not learned of the restore yet can still say "saved" about a save that is in its old log. If the save is not there, it decides it, and the journal answers `fenced`.
 - E13. **Each entry stores the value that it replaced, and who wrote that value.** A delete stores the whole object. Undo then never needs an entry from before the run.
 
 ## 5. Stop, removal and passes
@@ -214,9 +229,10 @@ type Answer =
 - Power loss. The tests killed processes. No disk lost power.
 - Undoing an undo, two undos, undo inside shared text.
 - Snapshots, history, cutting, forgetting and restore: P1 to P9, E10 to E13 and J4. [#35](https://github.com/uinaf/sanguine/issues/35) models them before they are written.
+- `held` in O2, O9 and O10. The model shows that a canvas comes to rest at one owner. It has no fence, no answer `held` with its values, and no restore, and a removal is the same as a Stop there. Today every `claim` succeeds. [#36](https://github.com/uinaf/sanguine/issues/36) builds `claim` in the journal, with its 5 seconds and the call that extends it, and [#38](https://github.com/uinaf/sanguine/issues/38) builds the reasons to claim early, measures the 2 seconds, and adds the call with which an owner gives a canvas back. The model lets each person reach each server, and [#76](https://github.com/uinaf/sanguine/issues/76) has to make that true.
 - How an adapter can tell that it reads an older copy (J11). On Postgres, `pg_is_in_recovery()` finds a standby. It does not find an old primary that still runs after a failover. On Cloudflare the check in O6 is meant for it. [#36](https://github.com/uinaf/sanguine/issues/36) decides it for each adapter.
 - J10, J11, O8, S9 and logs of artifacts. The model has them. [#36](https://github.com/uinaf/sanguine/issues/36) adds `log`, the head and the fence to the journal, [#37](https://github.com/uinaf/sanguine/issues/37) builds the door in the room, and [#38](https://github.com/uinaf/sanguine/issues/38) builds the takeover. The model has a removal, but no Stop beside an artifact, no wait of one claim lifetime, no removal that the database turns down, and no log that is cut.
-- J8, J9, and the answers to `failed`. The model has them. Today a server has no `renew` and also refuses after `unavailable`. [#36](https://github.com/uinaf/sanguine/issues/36) adds `renew` to the journal, and [#37](https://github.com/uinaf/sanguine/issues/37) uses it in the room.
+- J8, J9, and the answers to `failed`. The model has them. The journal has `renew`, but the room does not use it yet and still refuses after `unavailable`. [#37](https://github.com/uinaf/sanguine/issues/37) changes that.
 - Going quiet after a lost claim (O3) while clients stay connected, and O7. [#38](https://github.com/uinaf/sanguine/issues/38) tests both.
 - The 4-second hold and H4, in [#45](https://github.com/uinaf/sanguine/issues/45). T5 above 2,000 entries and T8, in [#60](https://github.com/uinaf/sanguine/issues/60).
 - O6 and H5 on Cloudflare. They were measured on a real deployment, and [#71](https://github.com/uinaf/sanguine/issues/71) models them. Nobody can cut the network between Cloudflare's machines in a test.

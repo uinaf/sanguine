@@ -88,6 +88,8 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
           }
         : { tag: "restored", history };
     },
+    renew: async (owner) =>
+      owner.history === history && owner.fence === only(owner.canvas)?.fence ? "held" : "lost",
   };
 
   return {

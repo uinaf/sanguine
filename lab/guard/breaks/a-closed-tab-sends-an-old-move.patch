@@ -7,7 +7,7 @@ Got: [ "hello", "edit 1", ], [ "hello", "edit 1", ], [ "hello", "edit 2", ],
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -110,7 +110,7 @@ export async function openPage(
+@@ -112,7 +112,7 @@ export async function openPage(
      }
  
      const { edits, unseen, ...rest } = kept;

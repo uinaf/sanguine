@@ -7,7 +7,7 @@ Got: "status": "Not saved yet. No connection",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -125,7 +125,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
+@@ -133,7 +133,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
      return `${isAsked ? "Needs your answer" : "Not saved yet"}${warning}`;
    }
  

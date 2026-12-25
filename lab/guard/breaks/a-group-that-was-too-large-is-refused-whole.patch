@@ -8,7 +8,7 @@ Got: welcome ann as A at 0, entry 1 is A1, A1 saved, A2 refused unavailable, A3 
 diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -64,7 +64,7 @@ export async function store(
+@@ -60,7 +60,7 @@ export async function store(
          onState("unsure");
          break;
        case "failed":

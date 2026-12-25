@@ -7,7 +7,7 @@ Got: "A/1 waiting", "B/1 waiting",
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -88,6 +88,8 @@ export async function openPage(
+@@ -90,6 +90,8 @@ export async function openPage(
      for (const helper of helpers) {
        if (!helper.client.picture().list.some(isWaiting)) {
          await finish(helper);
