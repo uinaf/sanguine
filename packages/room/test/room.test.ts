@@ -122,11 +122,33 @@ test("a client keeps its connection only while its numbers stay near its oldest 
 
   ann.edit(far(2003, 3));
   expect(ann.connection()).toBe("closed");
+  expect(here.database.prepare("SELECT count(*) AS entries FROM entry").get()).toEqual({
+    entries: 2,
+  });
 
   const again = await joined(here, "A", { position: 2 });
 
   again.edit(far(2003, 2003));
   await until(again.heard, "A2003 saved");
+});
+
+test("a client with too many open edits gets further each time that it connects", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+
+  for (let number = 1; ann.connection() === "open"; number += 1) {
+    ann.edit(far(number, 1));
+  }
+
+  const count = () =>
+    here.database.prepare("SELECT count(*) AS entries FROM entry").get()?.["entries"];
+
+  await eventually("all before the last one are saved", () => count() === 2000);
+
+  const again = await joined(here, "A", { position: 2000 });
+
+  again.edit(far(2001, 2001));
+  await until(again.heard, "A2001 saved");
 });
 
 test("nobody hears anything before the batch is stored", async () => {

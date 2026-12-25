@@ -23,8 +23,9 @@ export const proposalBytes = 256;
 /**
  * The number of an edit is less than this above the oldest open one of its client. The core keeps the
  * answer to each saved edit from there on, so this is also how many answers one client can make it
- * keep. Our page has at most about 1,000 open edits, after it took over the work of a closed tab. A
- * client that goes further loses its connection.
+ * keep. Our page has at most about 1,000 open changes, after it took over the work of a closed tab.
+ * Its starts, ends and undos of runs have no limit. A client that goes further loses its connection,
+ * and what it sent before that is decided, so it gets further each time.
  */
 export const openNumbers = 2000;
 
