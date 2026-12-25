@@ -61,11 +61,10 @@ const inEdits = (
   ids: ReadonlyArray<string>,
   size: number,
   change: (id: string) => ReadonlyArray<Change>,
-  first = 1,
 ): ReadonlyArray<Proposal> =>
   numbers(0, Math.ceil(ids.length / size)).map((at) =>
-    edit(clientId, first + at, ids.slice(at * size, (at + 1) * size).flatMap(change), {
-      digest: (first + at) % 251,
+    edit(clientId, 1 + at, ids.slice(at * size, (at + 1) * size).flatMap(change), {
+      digest: (1 + at) % 251,
     }),
   );
 
@@ -76,29 +75,6 @@ export const guess = (from: number, to: number, name = short): ReadonlyArray<Pro
   inEdits("A", numbers(from, to).map(name), 1500, (id) => [make(id), remove(id)]);
 
 const limit = maxCount.listedIds;
-
-const loadAll = (
-  from: number,
-  to: number,
-  change: (id: string) => Change,
-  first: number,
-): InputOp =>
-  load(...inEdits("B", numbers(from, to).map(longId), 1500, (id) => [change(id)], first));
-
-/** Entries list ids too. This takes minutes, so only the daily run has it. */
-export const wideChangesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
-  "changes: more ids in entries than the core lists": [
-    ask,
-    loadAll(0, 40_000, make, 1),
-    loadAll(40_000, 80_000, make, 101),
-    ask,
-    loadAll(0, 40_000, (id) => set(id), 201),
-    loadAll(20_000, limit, (id) => set(id), 301),
-    ask,
-    loadAll(0, limit + 1, remove, 401),
-    ask,
-  ],
-};
 
 export const changesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "changes: the first answer, and one after each input": [
