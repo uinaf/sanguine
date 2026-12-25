@@ -196,13 +196,13 @@ type Decision = {
   positions: ReadonlyArray<number>;
 };
 
-const rightsOf =
-  ({ rights }: PeerPass) =>
-  (): ServerMessageKind => ({ case: "rights", value: rights() });
-
 const nobody: Peer = { sender: { id: "" }, send: () => {}, close: () => {} };
 
 const nothing: Decision = { released: undefined, isOwner: false, positions: [] };
+
+const rightsOf =
+  ({ rights }: PeerPass) =>
+  (): ServerMessageKind => ({ case: "rights", value: rights() });
 
 const nameForOperator = ({ clientId, number }: Pick<Edit, "clientId" | "number">): string =>
   `edit ${number} of client "${clientId}"`;
