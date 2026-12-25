@@ -53,7 +53,7 @@ const page = await context.newPage();
 page.setDefaultTimeout(15_000);
 
 const { screencast } = page;
-const status = page.locator("header [role=status]");
+const status = page.locator(".bar [role=status]");
 const button = (name: string) => page.getByRole("button", { name }).first();
 const week = (title: string) => page.getByLabel(`Week of ${title}`, { exact: true });
 

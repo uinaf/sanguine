@@ -2,7 +2,7 @@
 
 An agent changes 40 cards and a person changes five of them. The server is killed and comes back. One click undoes the work of the agent, keeps the five and lists them.
 
-You need [Node](https://nodejs.org) and [pnpm](https://pnpm.io/installation):
+You need [Node](https://nodejs.org), in the version of [`.node-version`](../../.node-version), and [pnpm](https://pnpm.io/installation):
 
 ```sh
 git clone https://github.com/uinaf/sanguine
@@ -13,9 +13,13 @@ pnpm demo
 The first start takes longer, because it installs and builds everything. It uses only the public packages, on SQLite.
 
 1. Open <http://localhost:4000> in two tabs, and press **Add 40 cards**.
-2. Press **Move every task one week later**. While the agent works, choose another week for a few cards in the second tab. The agent leaves out a card that somebody changes at the same moment, and names it in the terminal when it ends.
-3. Press **Undo** beside the work of the agent. Its changes go back, and your weeks stay.
+2. Press **Move every task one week later**. Wait until it has finished. That takes about three seconds. Then choose another week for five cards in the second tab.
+3. Press **Undo** beside the work of the agent. Its changes go back, your five weeks stay, and the page lists them. An undo puts changed fields back, and not yet cards that an agent created or deleted ([#46](https://github.com/uinaf/sanguine/issues/46)).
 4. Ask the agent again, and stop the server with Ctrl+C while it works. Start it with `pnpm demo`: every saved card is there, and the agent does not go on by itself.
+
+You can edit while the agent works, too. It leaves out a card that somebody changes at the same moment, and names it in the terminal when it ends. **To begin again,** stop the server and delete the folder `examples/main-demo/.sanguine`.
+
+Everybody who opens the page is you. Another person would appear with an id and no name, until passes come ([#47](https://github.com/uinaf/sanguine/issues/47)).
 
 After a change in the code, reload the page. For a change in the canvas, the agent or the server, start the server again. The page does not reload itself, so that you can see it live through a server that stops.
 
