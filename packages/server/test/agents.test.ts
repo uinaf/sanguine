@@ -27,8 +27,8 @@ const agentTab = (port: number) => openTab(port, "weeks");
 
 const listed = (isWorking: boolean) =>
   JSON.stringify([
-    { name: "Maker", task: "Make tasks", isWorking: false },
-    { name: "Pretend planner", task: "Move every task one week later", isWorking },
+    { name: "Maker", task: "Make tasks", canvas: "weeks", isWorking: false },
+    { name: "Pretend planner", task: "Move every task one week later", canvas: "weeks", isWorking },
   ]);
 
 test("an agent works when a person asks it, once at a time, and says how it ended", async () => {

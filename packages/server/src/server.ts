@@ -198,7 +198,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
       response.end(
         JSON.stringify(
           agents.map((agent) => ({
-            ...{ name: agent.name, task: agent.task },
+            ...{ name: agent.name, task: agent.task, canvas: agent.canvas.name },
             isWorking: runs.isWorking(agent),
           })),
         ),

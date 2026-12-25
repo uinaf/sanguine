@@ -39,7 +39,7 @@ const planner = defineAgent(Plan, {
 await startLocalServer({ canvases: [Plan], agents: [planner] });
 ```
 
-- **An agent begins only when a page of this server asks for it:** `POST /sanguine/agents/Planner`. The answer is 202, or 409 while it still works. `GET /sanguine/agents` has `name`, `task` and `isWorking` of each agent, for your buttons and for a page that was loaded again. After a crash, no agent goes on by itself.
+- **An agent begins only when a page of this server asks for it:** `POST /sanguine/agents/Planner`. The answer is 202, or 409 while it still works. `GET /sanguine/agents` has `name`, `task`, `canvas` and `isWorking` of each agent, for your buttons and for a page that was loaded again. It lists the agents of all canvases, so show only those of yours. After a crash, no agent goes on by itself.
 - **It works in this process, on the same canvas as the pages.** Its edits carry its name, and `you` as the person behind it. The command prints how it ended, what was refused and what it returned.
 - **Let the person start it only when `saveState().waiting` is 0.** Otherwise the agent does not see the newest edits of that page.
 - **Ctrl+C ends `stopped`, and `edit` fails from then on.** An agent has two seconds to end. After that, the server ends without it. Only a loop without `await` can hold it up.
