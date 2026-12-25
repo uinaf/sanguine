@@ -67,6 +67,8 @@ const item = client.picture().list.find((each) => each.key === key);
 - **`isFromBefore`** says that the canvas was restored after the click. It is `false` when the page did not know the history at the click.
 - **`picture().tooOld` is `page`** when the server has a newer protocol. The page stops trying and never reloads by itself, so ask the person to reload it. Its open work stays on the device and goes out after that. Do not offer the reload while an item is at the step `keeping` or `refused` as `not kept`, because only the page has it. With `openOn` this is `saveState().why`, which is `page_too_old`.
 - **It is `server`** when the server has the older protocol. The page goes on trying.
+- **`picture().isFull`** says that the canvas has as many people as the server takes. The page goes on trying, and an open place lets it in.
+- **At most 64 edits are on their way at once.** The others are at the step `kept`, and a stop goes before them ([W4](../../docs/rules.md)).
 
 ### Stop and undo a run
 

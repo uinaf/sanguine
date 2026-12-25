@@ -336,7 +336,7 @@ type Answer =
 
 ## 10. Not proven yet
 
-- W9, and in W4 the 64 edits and the four places of the page. The page does not say yet that the canvas is full (W8). [#40](https://github.com/uinaf/sanguine/issues/40) builds them. The models of section 11 are not in this repository yet. They leave out the time in W6, the limits of W4, more than one reader (W8) and the encoded pieces (W1).
+- W9. [#40](https://github.com/uinaf/sanguine/issues/40) builds it. The models of section 11 are not in this repository yet. They leave out the time in W6, the limits of W4, more than one reader (W8) and the encoded pieces (W1).
 - The numbers of section 11 on a real network. They come from a trial on one machine, where a program between the sockets lost packets. Cloudflare needs smaller ones, and nobody has tried a room there that sleeps while a mark is out.
 - All rules together on Sanguine code. The first models and test cores passed. The real core now runs beside [the model](../model/README.md), and the real server and client loops run in [the simulator](../lab/sim/README.md), but only with the rules that are built.
 - Power loss. The tests killed processes. No disk lost power.

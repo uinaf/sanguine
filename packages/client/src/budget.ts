@@ -8,6 +8,13 @@ export const patience = {
   trappedMs: 60_000,
 };
 
+/**
+ * What a page has on its way without an answer. A stop and the undo of a run have places of their own,
+ * so a person can end the work of an agent while 64 changes wait (W4). The room decides as many ahead
+ * of a page that confirms nothing.
+ */
+export const places = { edits: 64, requests: 4 };
+
 export const lookMs = 1000;
 
 /**
