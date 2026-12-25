@@ -1,7 +1,8 @@
 /** Each guard is a sentence of the rules. A case takes some of them out. */
 export const guards = [
   "the server sends no more than the window",
-  "a socket that is full gets nothing",
+  "nobody can guess a mark",
+  "each connection has marks of its own",
   "a saved edit is told before the next part",
   "a refusal waits for the entries before it",
   "the right to read is checked before each part",
@@ -20,21 +21,26 @@ export interface Config {
   readonly window: number;
   /** How much the network and the system under the socket hold. The server can not see it. */
   readonly network: number;
-  /** The page confirms when it has read this much since the last time. */
-  readonly confirmAfter: number;
+  /** The server adds a mark when it has sent this much since the last one. */
+  readonly markAfter: number;
   readonly drop: number;
   readonly removal: number;
-  /** The page confirms what it did not read, or more than there was. */
+  /** How often the page names a mark that did not come on this connection, or an old one again. */
   readonly lie: number;
-  /** A confirmation above what was sent ends the connection. */
-  readonly endsOnLie: boolean;
   readonly without: ReadonlySet<Guard>;
 }
 
 export type Message =
   | { readonly tag: "part"; readonly entry: number; readonly part: number; readonly size: number }
+  | { readonly tag: "mark"; readonly at: number }
   | { readonly tag: "saved" }
   | { readonly tag: "refused" };
+
+/** `at` is how much the server had sent when it made the mark. */
+export interface Echo {
+  readonly at: number;
+  readonly from: "this connection" | "a guess" | "another tab";
+}
 
 export type Told = "not yet" | "due" | "told";
 
@@ -44,6 +50,8 @@ export interface Connection {
   readonly entry: number;
   readonly part: number;
   readonly sent: number;
+  /** What was sent at the newest mark, and at the newest one that came back. */
+  readonly marked: number;
   readonly confirmed: number;
   readonly saved: Told;
   readonly refused: Told;
@@ -52,8 +60,8 @@ export interface Connection {
 export interface Page {
   readonly applied: number;
   readonly parts: number;
-  readonly received: number;
-  readonly said: number;
+  /** The newest mark that it read. */
+  readonly mark: number;
   readonly hasSaved: boolean;
   readonly hasRefused: boolean;
 }
@@ -69,7 +77,7 @@ export interface State {
   readonly mayRead: boolean;
   readonly connection: Connection | null;
   readonly down: ReadonlyArray<Message>;
-  readonly up: ReadonlyArray<number>;
+  readonly up: ReadonlyArray<Echo>;
   readonly page: Page;
   readonly left: { readonly drop: number; readonly removal: number; readonly lie: number };
   readonly slips: ReadonlyArray<Slip>;
@@ -81,7 +89,7 @@ export const startOf = ({ drop, removal, lie }: Config): State => ({
   connection: null,
   down: [],
   up: [],
-  page: { applied: 0, parts: 0, received: 0, said: 0, hasSaved: false, hasRefused: false },
+  page: { applied: 0, parts: 0, mark: 0, hasSaved: false, hasRefused: false },
   left: { drop, removal, lie },
   slips: [],
 });

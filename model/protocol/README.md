@@ -22,7 +22,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 | [`snapshots`](snapshots) | Two servers that take snapshots of a canvas and delete its old entries, a checker, a disk that loses a part, somebody who reads from the first entry, and an operator who restores a backup or takes the canvas back | P2, P4, P6 to P8, P10, and the start of the log in J4                                                   |
 | [`owner`](owner)         | Two or three servers that claim one canvas, two people, a Stop at each server. No time and no fences                                                                                                                 | `claim`, O2, O5, O9, O10 and S2                                                                         |
 | [`lease`](lease)         | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks                                                                                                             | H1 to H6, O3, S3, S4, and an undo against a hold                                                        |
-| [`readers`](readers)     | One reader who gets the log in parts, with a window. One edit of the reader is saved and one refused. A connection is lost, the reader is removed, and it confirms bytes that it did not get                         | W1 to W8 (a draft for [#40](https://github.com/uinaf/sanguine/issues/40)), S4 and S5                    |
+| [`readers`](readers)     | One reader who gets the log in parts, with a window. One edit of the reader is saved and one refused. A connection is lost, the reader is removed, and it names marks that it did not get                            | W1 to W8 (a draft for [#40](https://github.com/uinaf/sanguine/issues/40)), S4 and S5                    |
 | [`drags`](drags)         | One person who drags an object, drops it and lets it go, and one reader who watches                                                                                                                                  | W9 (the same draft)                                                                                     |
 
 `room` has no clock. A server can think for ever that it owns the canvas, and only the journal can tell it. In `lease` time runs, and faults have no limit. `Guard` in each `state.ts` has every sentence of the rules that a case can take out.
@@ -66,12 +66,12 @@ A canvas may refuse to open in one case only: every usable snapshot was damaged 
 
 `readers` asks how much waits for one reader, and if the reader hears something too late or too early. Every story must end. What the cases show:
 
-- **A window alone is not enough.** A page can confirm bytes that it did not get. The server looks at its own socket too, and then holds no more than one window, whatever the page says.
-- **Nobody has to notice that lie.** The case "nobody checks if a confirmation is too high" holds. To end the connection is only tidy.
+- **A confirmation must prove itself.** The server puts a random mark into the stream, and the page sends it back. So nobody can confirm what did not come, and the server never has to ask how much its socket holds. When a page can guess a mark, the server holds more than the window.
+- **Each connection needs marks of its own.** Otherwise a tab that reads tells them to a tab that does not.
 - **"Saved" goes before the next part.** A refusal waits until the reader was sent the entries that explain it.
 - **The right to read is checked before each part,** and not once for an entry. A person who was removed still hears about the own edits (S5).
 - **A page goes on after its last whole entry,** never after the last part that came.
-- **Two sizes must fit together.** A page confirms after half a window at the latest, and a part has at most half a window. Otherwise the server waits for the page, the page waits for the server, and no deadline is wrong.
+- **Two sizes must fit together.** The server sets a mark after half a window at the latest, and a part has at most half a window. Otherwise the server waits for a mark that it never sent, and no deadline is wrong.
 
 `drags` asks if the reader ever sees an older place again, and if every drag ends on the screen. What the cases show:
 
@@ -119,7 +119,7 @@ Two designs are here that the rules do not use, because they show the reason: a 
   - A server that sends its clients away after 30 seconds without the database (O7).
   - All of Cloudflare: the object as the claim and its checks (O6), and the wait after each start (H5).
 - **Parts of O9, O10 and S2.** `owner` has no fence or history id that a claim can get wrong, no answer `held` with an address and a time, no restore, and no database that is away. A removal is the same as a Stop. A server looks if somebody answers at the address of the owner, but nothing breaks without that: a missed renewal is enough to come to rest.
-- **Parts of W1 to W9.** `readers` has one reader, so the bounds for all readers and for the encoded blocks are missing. It has no time, so the deadline (W6) is missing, and a story that waits for ever stands for it. It has two answers and no limit for them (W4). `drags` has one object, one reader and no limits, and nobody restarts the server: then every reader has a new connection.
+- **Parts of W1 to W9.** `readers` has one reader, so the bounds for all readers and for the encoded blocks are missing. It has no time, so the deadline (W6) is missing, and a story that waits for ever stands for it. It has two answers and no limit for them (W4), and it does not count them in the window. `drags` has one object, one reader and no limits, and nobody restarts the server: then every reader has a new connection.
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
 - **What an entry does to the document.** That is in [the other model](../README.md).
 - **Parts of section 9.** In `snapshots` a snapshot is right or wrong as a whole, and has two parts. So what a snapshot holds (P3) is missing, and so is a mistake that replay and snapshot share. A server reads a snapshot in one step, and only a reader without a claim can lose it. When a snapshot is taken (P1), the 90 days, a clock that jumps, undo (P5), and the alerts are missing too. When no snapshot is usable and the log does not start at entry 1, the owner keeps the damaged ones, as P8 says. Nothing can check its next one, because the mark "not checked" is missing. A reader waits there until a snapshot is usable. It tells nobody of a damaged part, so a snapshot that is damaged and one that is gone look the same to it.

@@ -1,5 +1,5 @@
 import type { Step } from "../search.ts";
-import type { Config, Connection, Guard, Message, Page, Slip, State, Told } from "./state.ts";
+import type { Config, Connection, Echo, Guard, Message, Page, Slip, State, Told } from "./state.ts";
 
 type Has = (guard: Guard) => boolean;
 
@@ -32,12 +32,11 @@ const connect = ({ savedAt, refusedAt }: Config, has: Has, state: State): State 
     connection: {
       entry: page.applied + (isBelieved ? 2 : 1),
       part: 1,
-      sent: 0,
-      confirmed: 0,
+      ...{ sent: 0, marked: 0, confirmed: 0 },
       saved: toldAt(head, savedAt, page.hasSaved),
       refused: toldAt(head, refusedAt, page.hasRefused),
     },
-    page: { ...page, parts: 0, received: 0, said: 0 },
+    page: { ...page, parts: 0, mark: 0 },
   };
 };
 
@@ -63,18 +62,19 @@ const sendPart = (config: Config, has: Has, state: State, now: Connection): Arra
   const isLast = part === parts.length;
   const mayRead = state.mayRead || !has("the right to read is checked before each part");
   const isFull = sent - confirmed + (size ?? 0) > config.window;
-  const isSocketFull = heldBySocket(config, state) + (size ?? 0) > config.window;
 
   if (
     size === undefined ||
     entry > state.head ||
     !mayRead ||
     (isFull && has("the server sends no more than the window")) ||
-    (isSocketFull && has("a socket that is full gets nothing")) ||
     (saved === "due" && has("a saved edit is told before the next part"))
   ) {
     return [];
   }
+
+  const at = sent + size;
+  const hasMark = at - now.marked >= config.markAfter;
 
   const next: State = {
     ...state,
@@ -82,9 +82,14 @@ const sendPart = (config: Config, has: Has, state: State, now: Connection): Arra
       ...now,
       entry: isLast ? entry + 1 : entry,
       part: isLast ? 1 : part + 1,
-      sent: sent + size,
+      sent: at,
+      marked: hasMark ? at : now.marked,
     },
-    down: [...state.down, { tag: "part", entry, part, size }],
+    down: [
+      ...state.down,
+      { tag: "part", entry, part, size },
+      ...(hasMark ? [{ tag: "mark" as const, at }] : []),
+    ],
   };
 
   return [
@@ -130,55 +135,60 @@ const tellSteps = (config: Config, has: Has, state: State, now: Connection): Arr
   ];
 };
 
-const confirmSteps = ({ endsOnLie }: Config, state: State, now: Connection): Array<Step<State>> => {
-  const [total, ...up] = state.up;
+const isBelieved = (has: Has, { from }: Echo): boolean => {
+  switch (from) {
+    case "this connection":
+      return true;
+    case "a guess":
+      return !has("nobody can guess a mark");
+    case "another tab":
+      return !has("each connection has marks of its own");
+  }
+};
 
-  if (total === undefined) {
+const echoSteps = (has: Has, state: State, now: Connection): Array<Step<State>> => {
+  const [echo, ...up] = state.up;
+
+  if (echo === undefined) {
     return [];
   }
 
-  const isLie = total > now.sent && endsOnLie;
-
   return [
-    {
-      name: `the server hears that ${total} came`,
-      next: isLie
-        ? cut(state)
-        : { ...state, up, connection: { ...now, confirmed: Math.max(now.confirmed, total) } },
-    },
+    isBelieved(has, echo)
+      ? {
+          name: `the server hears the mark at ${echo.at}`,
+          next: {
+            ...state,
+            up,
+            connection: { ...now, confirmed: Math.max(now.confirmed, echo.at) },
+          },
+        }
+      : { name: "the server hears a mark that it did not send here", next: cut(state) },
   ];
 };
 
 const readPart = (
   config: Config,
   state: State,
-  { entry, part, size }: Extract<Message, { tag: "part" }>,
+  { entry, part }: Extract<Message, { tag: "part" }>,
 ): State => {
   const { page } = state;
   const follows = entry === page.applied + 1 && part === page.parts + 1;
   const isWhole = part === config.entries[entry - 1]?.length;
-  const received = page.received + size;
-  const says = received - page.said >= config.confirmAfter;
   const isOwn = isWhole && entry === config.savedAt;
 
   const next: Page = {
     ...page,
     ...(follows ? { applied: isWhole ? entry : page.applied, parts: isWhole ? 0 : part } : null),
-    received,
-    said: says ? received : page.said,
     hasSaved: page.hasSaved || (follows && isOwn),
   };
 
-  return withSlip(
-    { ...state, page: next, up: says ? [...state.up, received] : state.up },
-    "a page gets a part that does not follow",
-    !follows,
-  );
+  return withSlip({ ...state, page: next }, "a page gets a part that does not follow", !follows);
 };
 
 const readSteps = (config: Config, state: State): Array<Step<State>> => {
   const [message, ...down] = state.down;
-  const { page, mayRead } = state;
+  const { page, mayRead, up } = state;
 
   if (message === undefined) {
     return [];
@@ -191,6 +201,21 @@ const readSteps = (config: Config, state: State): Array<Step<State>> => {
       {
         name: `the page reads part ${message.part} of entry ${message.entry}`,
         next: readPart(config, rest, message),
+      },
+    ];
+  }
+
+  if (message.tag === "mark") {
+    const { at } = message;
+
+    return [
+      {
+        name: `the page sends the mark at ${at} back`,
+        next: {
+          ...rest,
+          page: { ...page, mark: at },
+          up: [...up, { at, from: "this connection" }],
+        },
       },
     ];
   }
@@ -210,11 +235,11 @@ const readSteps = (config: Config, state: State): Array<Step<State>> => {
 };
 
 const faultSteps = (state: State, now: Connection): Array<Step<State>> => {
-  const { left, up } = state;
+  const { left, up, page } = state;
 
-  const lies = (total: number) => ({
+  const lies = (at: number, from: Echo["from"]) => ({
     ...state,
-    up: [...up, total],
+    up: [...up, { at, from }],
     left: { ...left, lie: left.lie - 1 },
   });
 
@@ -229,8 +254,9 @@ const faultSteps = (state: State, now: Connection): Array<Step<State>> => {
       : []),
     ...(left.lie > 0
       ? [
-          { name: "the page confirms what it did not read", next: lies(now.sent) },
-          { name: "the page confirms more than there was", next: lies(now.sent + 1) },
+          { name: "the page guesses the next mark", next: lies(now.marked, "a guess") },
+          { name: "the page takes a mark from another tab", next: lies(now.marked, "another tab") },
+          { name: "the page sends an old mark again", next: lies(page.mark, "this connection") },
         ]
       : []),
   ];
@@ -256,7 +282,7 @@ export const readerSteps = (config: Config, has: Has, state: State): Array<Step<
       : [
           ...sendPart(config, has, state, connection),
           ...tellSteps(config, has, state, connection),
-          ...confirmSteps(config, state, connection),
+          ...echoSteps(has, state, connection),
           ...readSteps(config, state),
           ...faultSteps(state, connection),
         ]),

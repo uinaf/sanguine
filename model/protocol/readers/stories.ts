@@ -13,7 +13,7 @@ export const readersStories: SavedStories = {
       "the server sends part 2 of entry 2",
     ],
   },
-  "only the confirmation counts": {
+  "a page guesses a mark": {
     promise: "the server holds more than the window for one reader",
     story: [
       "entry 1 is stored",
@@ -21,8 +21,22 @@ export const readersStories: SavedStories = {
       "the page connects",
       "the server sends part 1 of entry 1",
       "the server sends part 1 of entry 2",
-      "the page confirms what it did not read",
-      "the server hears that 3 came",
+      "the page guesses the next mark",
+      "the server hears the mark at 3",
+      "the server sends part 2 of entry 2",
+      "the server sends part 3 of entry 2",
+    ],
+  },
+  "two tabs have the same marks": {
+    promise: "the server holds more than the window for one reader",
+    story: [
+      "entry 1 is stored",
+      "entry 2 is stored",
+      "the page connects",
+      "the server sends part 1 of entry 1",
+      "the server sends part 1 of entry 2",
+      "the page takes a mark from another tab",
+      "the server hears the mark at 3",
       "the server sends part 2 of entry 2",
       "the server sends part 3 of entry 2",
     ],
@@ -72,7 +86,7 @@ export const readersStories: SavedStories = {
       "the page reads `refused`",
     ],
   },
-  "a page confirms too late for its window": {
+  "a mark comes too late for its window": {
     promise: "somebody waits for ever",
     story: [
       "entry 1 is stored",
@@ -81,8 +95,10 @@ export const readersStories: SavedStories = {
       "the page connects",
       "the server says `saved`",
       "the server sends part 1 of entry 1",
+      "the server sends part 1 of entry 2",
       "the page reads `saved`",
       "the page reads part 1 of entry 1",
+      "the page reads part 1 of entry 2",
     ],
   },
   "a part of more than half a window": {
