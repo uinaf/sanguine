@@ -84,6 +84,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "another promise",
     "the person still looks at the picture from before, and that shows first",
   ],
+  "a-refused-size-stays": [
+    "stopped",
+    "the size of a card falls below zero, and there the core stops",
+  ],
   "an-older-connection-goes-on": [
     "stopped",
     "the judge sees the forbidden message (E7). The page ignores it, so no promise breaks",
@@ -108,6 +112,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     "the other log seems to have a gap, so its room does not open and no page there is live",
   ],
 
+  "only-the-first-entry-of-a-group-has-its-time": [
+    "case missing",
+    "no check",
+    "the room holds every group with two entries, so none is ever too large for the journal",
+  ],
   "a-stored-batch-is-not-known-again": [
     "case missing",
     "no check",
@@ -303,7 +312,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["each-part-of-a-log-starts-at-0", "a-large-message-is-read"],
       ...["a-page-goes-on-with-the-last-list", "every-page-has-the-writers-of-the-first"],
       ...["a-page-repeats-the-last-deleted-id", "writers-count-in-the-size"],
-      "a-text-at-the-limit-has-no-limit",
+      ...["a-text-at-the-limit-has-no-limit", "a-refused-field-still-counts"],
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
@@ -778,11 +787,6 @@ export const blind: Readonly<Record<string, Blind>> = {
     "not seen",
     "no effect",
     "it only makes the core larger. No id in a story is a web address",
-  ],
-  "an-edit-sees-the-card-before-its-group": [
-    "not seen",
-    "no input",
-    "no refused edit of a story changes a saved object before the change that is refused",
   ],
   "a-preview-knows-its-own-edits": [
     "not seen",

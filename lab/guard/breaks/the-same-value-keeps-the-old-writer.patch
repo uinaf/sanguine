@@ -5,16 +5,15 @@ Test: packages/core/test/writers.test.ts > a set to the value that is already th
 Expected: assertion 1, [0].fields[0]: "value": { "kind": { "case": "whole", "value": 1, }, }, "writer": "bob", }, ], "id": "card", "type": "card",
 Got: "unknown": undefined, "value": { "kind": { "case": "whole", "value": 1, }, "unknown": undefined, }, "writer": "ann", }, ], "id": "card", "type": "card", "unknown": undefined,
 
-diff --git a/blood/core/document.blood b/blood/core/document.blood
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -244,7 +244,8 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: str, id: str,
-     let by = object.place_of(author)
-     let replaced = if found {
-         let old = std.mem.replace(mut object.fields[at].value, move value)
--        let writer = std.mem.replace(mut object.fields[at].writer, by)
+@@ -251,7 +251,8 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
+     let place: u32 = 0
+     if found {
+         old = std.mem.replace(mut object.fields[at].value, move value)
+-        let known = std.mem.replace(mut object.fields[at].writer, by)
 +        let same = old == object.fields[at].value
-+        let writer = if same { object.fields[at].writer.clone() } else { std.mem.replace(mut object.fields[at].writer, by) }
-         Replaced { value: move old, writer: .Some(object.writers[writer].clone()) }
++        let known = if same { object.fields[at].writer.clone() } else { std.mem.replace(mut object.fields[at].writer, by) }
+         writer = .Some(known)
+         place = writers.place_of(object.writers[known])
      } else {
-         let field = WrittenField { name: name.clone(), value: move value, writer: by }
