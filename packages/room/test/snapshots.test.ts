@@ -453,6 +453,7 @@ test("once the operator allows it, the canvas gets a snapshot again", async () =
   const work = worksOn(here, await filled(here));
 
   await eventually("three alerts", () => here.problems.length === 3);
+  await work(600_000);
   isWrong = false;
 
   const list = await here.journal.listSnapshots(place);

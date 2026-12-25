@@ -89,6 +89,8 @@ class Failed extends Error {
   }
 }
 
+const twoWrong = "two wrong";
+
 const isFailed = (error: Error): error is Failed => error.name === "Failed";
 
 const sizeOf = (entries: ReadonlyArray<Uint8Array>): number =>
@@ -347,7 +349,7 @@ export function keepSnapshots(parts: Parts): Keeper {
         const names = wrong.map(({ name }) => `"${name}"`).join(" and ");
 
         throw new Failed(
-          "two wrong",
+          twoWrong,
           `the snapshots ${names} are wrong, so the canvas gets no more until the operator allows it (P2)`,
         );
       }
@@ -372,7 +374,7 @@ export function keepSnapshots(parts: Parts): Keeper {
       isFailed(error) ? error.kind : error.message,
       new Broken(`the canvas gets no snapshot for now: ${error.message}`, { cause: error }),
     );
-    failures += 1;
+    failures = isFailed(error) && error.kind === twoWrong ? 1 : failures + 1;
     failedAt = clock.now();
   }
 
