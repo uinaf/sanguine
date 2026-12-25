@@ -36,15 +36,18 @@ export function fillDevice(): void {
   });
 }
 
-/** Empties the device of an earlier visit, and can leave a record there of a version to come. */
-export async function leaveUnreadable(name: string, isWanted: boolean): Promise<void> {
-  await ended(indexedDB.deleteDatabase(name));
-
-  if (!isWanted) {
-    return;
+/** Throws away what earlier visits left. A tab that is still open keeps its own until it closes. */
+export async function forgetVisits(): Promise<void> {
+  for (const { name = "" } of await indexedDB.databases()) {
+    if (name.startsWith("sanguine ")) {
+      indexedDB.deleteDatabase(name);
+    }
   }
+}
 
-  const request = indexedDB.open(name, 1);
+/** Leaves the record of a closed tab that had a version to come. */
+export async function leaveUnreadable(id: string): Promise<void> {
+  const request = indexedDB.open(`sanguine ${id}`, 1);
 
   request.addEventListener("upgradeneeded", () => {
     request.result

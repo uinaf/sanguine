@@ -79,6 +79,19 @@ test.for(states)("$name says how it is, and a screen reader hears it", async (st
   await expect.poll(isHeard, { timeout: 5000, message: `heard: ${heard.join(" | ")}` }).toBe(true);
 });
 
+test("two tabs of one browser can show the same state", async () => {
+  const context = await (browser ?? expect.fail("no browser runs")).newContext();
+
+  onTestFinished(() => context.close());
+
+  for (const _ of ["first", "second"]) {
+    const page = await context.newPage();
+
+    await page.goto(`${url}/?state=why-offline`);
+    await expect.poll(() => wordsOf(page), { timeout: 15_000 }).toEqual(["No connection"]);
+  }
+});
+
 test.for(states.filter(({ buttons = [] }) => buttons.length > 0))(
   "in $name, each button can be pressed without a mouse, and the focus stays",
   async (state) => {
