@@ -1,3 +1,0 @@
-namespace example
-
-fn now() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() }
