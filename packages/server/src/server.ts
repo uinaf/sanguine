@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import {
   createServer,
@@ -185,6 +185,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
   const rooms = openRooms({
     ...{ journal, clients, clock, newId: randomUUID, nextTurn, report: options.report },
+    newMark: () => new Uint8Array(randomBytes(8)),
     openCore: () => openCore(module),
   });
 
