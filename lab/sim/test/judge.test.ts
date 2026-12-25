@@ -157,7 +157,7 @@ function court(authors?: Array<number>) {
 
   let picture: PagePicture = {
     ...{ connection: "live", isStuck: false, isPaused: false, hasMore: false },
-    isClosedTabPaused: false,
+    ...{ isClosedTabPaused: false, isClosedTabTooLarge: false },
     ...{ you: Ann, objects: new Map(), list: [] },
   };
 
