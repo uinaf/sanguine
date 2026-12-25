@@ -19,6 +19,8 @@ export type ClosedTab = { name: string; device: Device };
 export interface ClosedTabs {
   /** Whether a closed tab of this person left something. Without a person: of anybody. */
   readonly areWaiting: (person?: string) => Promise<boolean>;
+  /** Whether the last look found work of this person that this version cannot read. */
+  readonly areUnreadable?: (person: string) => boolean;
   /** Takes the lock of the next closed tab of this person, and gives it only to this page. */
   readonly take: (person: string) => Promise<ClosedTab | undefined>;
   /**
@@ -43,6 +45,8 @@ export type PagePicture = Picture & {
    * closed tab sent (E14). Edits of this page need no waiting, because they go out in order.
    */
   mayUndo: "yes" | "saving first" | "no connection";
+  /** A closed tab left work that this version cannot read. It stays on the device as it is. */
+  isClosedTabUnreadable: boolean;
 };
 
 export interface Page {
@@ -97,7 +101,7 @@ export async function openPage(
     onChange(difference);
   };
 
-  const own = await openClient({ ...tab, device: ownDevice }, hear).catch(
+  const own = await openClient({ ...tab, device: ownDevice }, hear, checkUndo).catch(
     async (error: unknown) => {
       await closedTabs.free(Promise.resolve());
       throw error;
@@ -111,13 +115,14 @@ export async function openPage(
   let hasMore = false;
   let looked: { readonly person: string | undefined } | undefined;
   let isTooLarge = false;
+  let isUnreadable = false;
   let ending = Promise.resolve();
 
   function forgetAll(): void {
     const closing = helpers.map(({ client }) => client.close());
 
     ending = Promise.allSettled([ending, ...closing]).then(() => {});
-    [helpers, saved, hasMore, isTooLarge] = [[], [], false, false];
+    [helpers, saved, hasMore, isTooLarge, isUnreadable] = [[], [], false, false, false];
     looked = undefined;
     untouched.length = 0;
   }
@@ -257,16 +262,25 @@ export async function openPage(
     isTooLarge = untouched.length > 0;
   }
 
+  async function lookForMore(person: string | undefined): Promise<boolean> {
+    const areWaiting = await closedTabs.areWaiting(person);
+    const now = personNow();
+
+    isUnreadable = now !== undefined && closedTabs.areUnreadable?.(now) === true;
+
+    return areWaiting || untouched.length > 0;
+  }
+
   async function look(isSecond: boolean): Promise<void> {
     const person = personNow();
-    const before = [hasMore, isTooLarge].join();
+    const before = [hasMore, isTooLarge, isUnreadable].join();
 
     try {
-      hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
+      hasMore = await lookForMore(person);
 
       if (hasMore && isSecond && person !== undefined) {
         await takeAll(person);
-        hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
+        hasMore = await lookForMore(person);
       }
 
       looked = { person };
@@ -275,7 +289,7 @@ export async function openPage(
       report(new Error("the work of a closed tab is not on the list", { cause: error }));
     }
 
-    if ([hasMore, isTooLarge].join() !== before) {
+    if ([hasMore, isTooLarge, isUnreadable].join() !== before) {
       own.announce();
     }
   }
@@ -305,7 +319,7 @@ export async function openPage(
 
   function mayUndo(): PagePicture["mayUndo"] {
     const hasLooked =
-      looked !== undefined && (looked.person === undefined || looked.person === personNow());
+      looked !== undefined && looked.person !== undefined && looked.person === personNow();
 
     if (
       hasLooked &&
@@ -316,6 +330,21 @@ export async function openPage(
     }
 
     return own.picture().isWelcome ? "saving first" : "no connection";
+  }
+
+  async function checkUndo(): Promise<void> {
+    if (await lookForMore(personNow())) {
+      hasMore = true;
+      own.announce();
+    }
+
+    requireUndo();
+  }
+
+  function requireUndo(): void {
+    if (mayUndo() !== "yes") {
+      throw new Error("the edits of a closed tab are saved first, and then this can be undone");
+    }
   }
 
   await look(false);
@@ -339,11 +368,12 @@ export async function openPage(
         isClosedTabPaused: helpers.some(({ client }) => client.picture().isPaused),
         isClosedTabTooLarge: isTooLarge,
         mayUndo: mayUndo(),
+        isClosedTabUnreadable: isUnreadable,
       };
     },
     add: async (work, ...rest) => {
-      if (work.kind === "undo" && mayUndo() !== "yes") {
-        throw new Error("the edits of a closed tab are saved first, and then this can be undone");
+      if (work.kind === "undo") {
+        requireUndo();
       }
 
       return own.add(work, ...rest);

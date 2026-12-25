@@ -348,6 +348,47 @@ test("an undo waits for what a closed tab sent, and not for what it never sent",
   expect(listOf(page)).toEqual(["A/2 left", "A/1 refused", "N/1 waiting"]);
 });
 
+test("an undo waits for a tab that closed since the last look", async () => {
+  const store = storeOf({});
+  const page = await newPage(store);
+  const server = await page.line(0);
+
+  greet(server, "N");
+  await sees(() => page.client.picture().mayUndo, "yes");
+  store.records.set("one", recordOf("A", { edits: [{ edit: moveOf("A", 1), state: "sent" }] }));
+  await expect(page.client.add(undo)).rejects.toThrow("saved first");
+  expect(page.client.picture().mayUndo).toBe("saving first");
+  expect(wordsOf(server)).toEqual(["hello"]);
+});
+
+test("a change that is clicked after an undo stays behind it", async () => {
+  const page = await newPage(storeOf({}));
+  const server = await page.line(0);
+
+  greet(server, "N");
+  await sees(() => page.client.picture().mayUndo, "yes");
+  await Promise.all([
+    page.client.add(undo),
+    page.client.add({ kind: "changes", changes: [set("one", "x", 7)] }),
+  ]);
+  expect(page.client.picture().list.map(({ work }) => work.kind)).toEqual(["undo", "changes"]);
+});
+
+test("a closed tab that this version cannot read does not hold back an undo", async () => {
+  const store = storeOf({});
+
+  store.unreadableOf = new Set(["ann"]);
+
+  const page = await newPage(store);
+  const server = await page.line(0);
+
+  greet(server, "N");
+  await sees(() => page.client.picture().isClosedTabUnreadable, true);
+  await sees(() => page.client.picture().mayUndo, "yes");
+  await page.client.add(undo);
+  await sees(() => wordsOf(server), ["hello", "edit 1"]);
+});
+
 test("while the canvas loads, an undo waits for a closed tab and not for a connection", async () => {
   const store = storeOf({
     one: recordOf("A", { edits: [{ edit: moveOf("A", 1), state: "sent" }] }),
@@ -591,3 +632,28 @@ test("an agent whose own run has ended did not stop another run", async () => {
   tab.server.tell(refused(1, "runEnded"));
   await sees(() => listOf(tab), ["A/1 refused"]);
 });
+
+test.each([
+  ["names no run", { ...stop }, "ann"],
+  ["names the run of an agent of somebody else", { ...stop, run: 2 }, "bob"],
+] satisfies Array<[string, Work, string]>)(
+  "a stop that is refused because its agent %s does not say saved",
+  async (_, work, personId) => {
+    const tab = await newTab(newDevice());
+    const server = await tab.line(0);
+
+    server.tell({
+      case: "welcome",
+      value: {
+        ...{ you: { id: "planner", agent: { personId } }, clientId: "A" },
+        ...{ historyId: "history", position: log.length },
+      },
+    });
+    server.tell(entries(0, ...log.map(bytesOf)));
+    await sees(() => tab.client.picture().connection, "live");
+    await tab.client.add(work);
+    server.tell(refused(1, "runEnded"));
+    await sees(() => listOf(tab), ["A/1 refused"]);
+    expect(stateOf(tab)).toBe("open");
+  },
+);

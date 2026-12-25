@@ -197,3 +197,45 @@ test.each([
     ]);
   },
 );
+
+test("what is clicked while the next person signs in is nobody's work", async () => {
+  const store: Store = { records: new Map(), locks: new Set() };
+  const device = newDevice(undefined, store);
+  const { startAnew } = device;
+  const [asked, given] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+
+  Object.assign(device, {
+    startAnew: async () => {
+      asked.resolve();
+      await given.promise;
+      await startAnew?.();
+    },
+  });
+
+  const tab = await newTab(device);
+  const first = await tab.line(0);
+
+  greets(first, { id: "ann" }, "A");
+  first.tell(entries(0, card, bytesOf(entryOf("Z1/x", "bot 2/ann", () => runOfAnn))));
+  await sees(() => tab.client.picture().connection, "live");
+  first.cut();
+  tab.clock.pass(patience.longestPauseMs);
+  greets(await tab.line(1), { id: "bob" }, "A");
+  await asked.promise;
+
+  const clicks = [work([set("card", "x", 1)]), stop, undo].map((each) =>
+    expect(tab.client.add(each)).rejects.toThrow("somebody else"),
+  );
+
+  given.resolve();
+  await Promise.all(clicks);
+  expect(tab.client.picture().list).toEqual([]);
+
+  const third = await tab.line(2);
+
+  greets(third, { id: "bob" }, "B");
+  await sees(() => tab.client.picture().connection, "live");
+  await settle();
+  expect(tab.client.picture().list).toEqual([]);
+  expect(third.said.map(({ kind }) => kind.case)).toEqual(["hello"]);
+});
