@@ -44,7 +44,7 @@ export const dragBytes = 16 * 1024;
  * page drags one object, which is 40 KiB for 270 readers. This is 13 times that, or 3,500 messages and
  * about 20 ms of work. A larger group still moves, but not in each round. #89 decides how it should.
  * One end goes out in each round also when it is larger than the share of a reader, or a drag could stay
- * on their screens for ever. The largest end has 271 bytes, so that needs more than 1,900 readers.
+ * on their screens for ever. The largest end has 283 bytes, so that needs more than 1,800 readers.
  */
 export const dragRoomBytes = 512 * 1024;
 

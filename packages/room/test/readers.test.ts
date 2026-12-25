@@ -333,8 +333,8 @@ test("small drags and their ends share one limit, and no end is lost", async () 
 
 test("long ends do not go past the limit either", async () => {
   const here = openWorld();
-  const author = "a".repeat(128);
-  const [ann, bot] = [await joined(here, "A", { author }), await joined(here, "B")];
+  const author = "a".repeat(64);
+  const [ann, bot] = [await joined(here, "A".repeat(64), { author }), await joined(here, "B")];
   const names = Array.from({ length: dragObjects }, (_, index) => `${index}`.padEnd(64, "x"));
 
   for (const name of names) {
