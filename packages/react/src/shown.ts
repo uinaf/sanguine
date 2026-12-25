@@ -93,25 +93,23 @@ const useIsLate = (ms: number): boolean => {
   return isLate;
 };
 
-const say = (text: string): ReactNode => createElement("p", { role: "status" }, text);
+const say = (words: ReactNode): ReactNode => createElement("p", { role: "status" }, words);
 
 function Loading({ open }: { readonly open: Opened }): ReactNode {
   const { why }: SaveState = useRead(open, open.saveState);
   const isLate = useIsLate(offlineAfterMs);
 
   if (why === "page_too_old") {
-    return say("This page is too old for its server. Load it again.");
+    return "This page is too old for its server. Load it again.";
   }
 
   if (why === "too_many_people") {
-    return say("Too many people are on this canvas. It opens as soon as somebody leaves.");
+    return "Too many people are on this canvas. It opens as soon as somebody leaves.";
   }
 
-  return say(
-    isLate && why === "offline"
-      ? "No connection. The canvas opens as soon as there is one."
-      : "Opening the canvas",
-  );
+  return isLate && why === "offline"
+    ? "No connection. The canvas opens as soon as there is one."
+    : "Opening the canvas";
 }
 
 const isView = <N extends AnyNode>(view: unknown, _: N): view is ComponentType<NodeProps<N>> =>
@@ -206,7 +204,7 @@ export function Shown({ use, report, views, children }: ShownProps): ReactNode {
     case "opening":
       return say("Opening the canvas");
     case "loading":
-      return createElement(Loading, { open: state.open });
+      return say(createElement(Loading, { open: state.open }));
     case "failed":
       return say(
         state.keepsNothing
