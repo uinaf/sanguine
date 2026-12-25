@@ -47,7 +47,7 @@ export default defineConfig({
       licenses: { command: "node tools/licenses.ts", cache: false },
       workflows: {
         command: [
-          "node tools/pinned.ts actionlint -shellcheck= -pyflakes=",
+          "node tools/pinned.ts arbitre --profile correctness --shellcheck= --pyflakes=",
           "node tools/pinned.ts zizmor --offline --no-progress .github",
         ],
         cache: false,
