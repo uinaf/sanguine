@@ -139,6 +139,80 @@ const changed = <T extends Tag>(tag: T, change: (item: Of<T>, items: Items) => I
     return null;
   });
 
+const renumbered = (bytes: Uint8Array, by: number): Uint8Array | null => {
+  const part = messageOf(bytes);
+
+  return encoded({ ...part, number: part.number + by });
+};
+
+const inPieces =
+  (cut: (items: Items) => ReadonlyArray<Items> | null) =>
+  (parts: Parts): Parts | null => {
+    for (const [at, bytes] of parts.entries()) {
+      const part = readPart(bytes);
+      const pieces = part && cut(part.items);
+
+      if (!part || !pieces) {
+        continue;
+      }
+
+      const next = pieces.flatMap((items, piece) => {
+        const about = { number: at + piece, more: part.more || piece + 1 < pieces.length };
+        const message = repack({ ...part, ...about }, () => items);
+
+        return (message && encoded(message)) ?? [];
+      });
+
+      const rest = parts.slice(at + 1).flatMap((one) => renumbered(one, pieces.length - 1) ?? []);
+
+      return [...parts.slice(0, at), ...next, ...rest];
+    }
+
+    return null;
+  };
+
+type Inner = "client" | "run";
+
+const goesOn = (tag: Inner, second: (head: Item, last: Item) => Items) =>
+  inPieces((items) => {
+    const groups = groupsOf(items);
+    const at = groups.findIndex((group) => group[0]?.tag === tag && group.length > 2);
+    const group = groups[at];
+    const [head] = group ?? [];
+    const last = group?.at(-1);
+
+    return group && head && last
+      ? [
+          [...groups.slice(0, at).flat(), ...group.slice(0, -1)],
+          [...second(head, last), ...groups.slice(at + 1).flat()],
+        ]
+      : null;
+  });
+
+const goesBack = (tag: Inner, by: 1 | 2) =>
+  inPieces((items) => {
+    const groups = groupsOf(items);
+    const at = groups.findIndex((group) => group[0]?.tag === tag && group.length > 2);
+    const group = groups[at];
+    const [head, ...inner] = group ?? [];
+    const again = inner.at(-by);
+
+    return group && head && again
+      ? [groups.slice(0, at + 1).flat(), [head, again, ...groups.slice(at + 1).flat()]]
+      : null;
+  });
+
+const comesBack = (tag: Tag) =>
+  inPieces((items) => {
+    const groups = groupsOf(items);
+    const at = groups.findIndex(([a], i) => a?.tag === tag && groups[i + 1]?.[0]?.tag === tag);
+    const back = groups[at];
+
+    return back
+      ? [groups.slice(0, at + 2).flat(), [...back, ...groups.slice(at + 2).flat()]]
+      : null;
+  });
+
 const above = 2 ** 40;
 
 const misfits = {
@@ -165,6 +239,32 @@ const misfits = {
 
     return more && empty ? [...parts.slice(0, -1), more, empty] : null;
   },
+  nothing_at_the_start: inPieces((items) => [[], items]),
+  nothing_in_the_middle: inPieces((items) => {
+    const [first, ...rest] = groupsOf(items);
+
+    return first && rest.length > 0 ? [first, [], rest.flat()] : null;
+  }),
+  client_goes_on_with_nothing: goesOn("client", (head) => [head]),
+  client_goes_on_with_the_same: goesBack("client", 1),
+  client_goes_back: goesBack("client", 2),
+  client_goes_on_with_another_floor: goesOn("client", (head, last) => [
+    head.tag === "client" ? { ...head, floor: head.floor + 1 } : head,
+    last,
+  ]),
+  client_comes_back: comesBack("client"),
+  run_goes_on_with_nothing: goesOn("run", (head) => [head]),
+  run_goes_on_with_the_same: goesBack("run", 1),
+  run_goes_back: goesBack("run", 2),
+  run_goes_on_in_another_stage: goesOn("run", (head, last) => [
+    head.tag === "run"
+      ? { ...head, stage: head.stage === RunStage.open ? RunStage.ended : RunStage.open }
+      : head,
+    last,
+  ]),
+  run_comes_back: comesBack("run"),
+  object_comes_back: comesBack("object"),
+  deleted_comes_back: comesBack("deleted"),
   unknown_field: (parts) => firstOf(parts, (part) => ({ ...part, unknown: strangeField })),
   unknown_field_inside: (parts) =>
     firstOf(parts, ({ clients: [client, ...rest], ...part }) =>

@@ -608,12 +608,12 @@ The output is empty after each part.
 
 **While a core is opening, every other input has the fault `opening`,** and that changes nothing. After `bad_part` it is still opening, and only part 0 goes on: with it, everything from the parts before is gone. So a damaged snapshot never looks like an empty canvas (P8).
 
-**A part can be read** when its bytes are a part of the schema, its format is 1, nothing in it is unknown, and its list of writers is right: each number is on the list, each author is there once, all are used, and the order is that of the first use. Only the writer of an earlier value can be 0, and it is 0 exactly when there is no value. Each client in it has at least one saved number.
+**A part can be read** when its bytes are a part of the schema, its format is 1, nothing in it is unknown, and its list of writers is right: each number is on the list, each author is there once, all are used, and the order is that of the first use. Only the writer of an earlier value can be 0, and it is 0 exactly when there is no value. Each client in it has at least one saved number. It has something, if it says more or if its number is not 0.
 
 **A part fits** when it can be read and all of these are true:
 
 - Its number is 0, or the next one after the last part that fitted. Its position is that of part 0.
-- It has something, if it says more or if its number is not 0. A client or a run that goes on has something that follows.
+- A client or a run that goes on has something that follows.
 - Everything is in the order from above, over all parts, and nothing comes twice. Only a client or a run that was cut comes again, as described above.
 - No deleted id is the id of an object. No object is above the object limit.
 - Each position is from 1 to the position of the snapshot. A gone position can be 0.
@@ -631,7 +631,7 @@ A checker loads the entries up to the position of the snapshot and then gives al
 3. The output says whether the part is **equal**. It is, when its position is the head of the confirmed copy and what it holds comes next in the snapshot that this core would give. The last part must also reach the end, and a part that says more must not.
 4. A part that is not equal ends the comparison, and so does the last part.
 
-So a snapshot is right exactly when each of its parts is equal and the last one was there. The comparison looks at states and never at bytes: another cut is no difference. The core that compares can also have decided edits. Its refusals do not count.
+So a snapshot is right exactly when each of its parts is equal and the last one was there. **Then `load_part` takes the same parts in the same order,** so no checked snapshot is one that a core cannot open. The comparison looks at states and never at bytes: another cut is no difference. The core that compares can also have decided edits. Its refusals do not count.
 
 `compare_part` changes no copy, opens and closes no group, and never ends a preview. It is allowed while a group is open.
 
@@ -657,8 +657,9 @@ These follow from the sections above. A test can check them without the model.
 - A core from the entries has the same positions as the confirmed copy. No view shows them, so only later answers can.
 - `snapshot`, `stop_snapshot` and `compare_part` change nothing else. Add such steps anywhere, but not between two pages of a reading: every other output stays the same.
 - **The joined parts are the confirmed copy at part 0,** whatever came in between. A core that has loaded the entries up to that position gives the same joined parts, and finds each part equal.
-- **A core that opens from a snapshot goes on as the one that gave it.** Load the entries after it, and give both the same inputs: they give the same entries, faults, views and answers. Only a number that was refused or answered with `undone` before the snapshot is decided again.
+- **A core that opens from a snapshot goes on as the one that gave it.** Load the entries after it, and give both the same inputs: they give the same entries, faults, views and answers. Only a number that was refused or answered with `undone` before the snapshot is decided again, and until then the views of the opened core do not have it.
 - Change one thing in the joined parts: `compare_part` finds a part that is not equal, or a part that cannot be read.
+- If `compare_part` finds every part equal and the last one was there, `load_part` takes the same parts in a new core.
 - An edit is saved at most once.
 - An object id is created at most once.
 - An edit that only deletes one existing object is never refused for its size.

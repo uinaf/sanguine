@@ -371,6 +371,7 @@ const cases = [
   "opened: with the last group",
   ...misfitNames.map((name) => `opened after a wrong one: ${name}` as const),
   "opened: fault opening",
+  "opened: fault unreadable",
   "opened: fault wrongPosition",
   "opened: fault batchOpen",
   "compared: equal",
@@ -722,6 +723,7 @@ export class Coverage implements Watcher {
 
     if (op.tag === "open") {
       this.#saw("opened: fault opening", output.fault === Fault.opening);
+      this.#saw("opened: fault unreadable", output.fault === Fault.unreadable);
       this.#saw(
         "opened: with entries after it",
         sent.kind?.case === "load" && output.fault === null,

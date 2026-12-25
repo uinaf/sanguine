@@ -12,6 +12,7 @@ import type { Core, CopyView, Entries, OpenCore, Output } from "./core.ts";
 import { failureOf, RuleBroken } from "./failure.ts";
 import type { Failure } from "./failure.ts";
 import {
+  decodeSnapshotPart,
   DropReason,
   Fault,
   lastNumber,
@@ -50,6 +51,7 @@ export const invariants = {
   sameSnapshot: "a replay finds each part of a snapshot equal",
   sameOpened: "a core from a snapshot has the same canvas as one from the log",
   wrongSnapshot: "a comparison finds each thing that is wrong",
+  usableSnapshot: "a core opens from each snapshot that a comparison finds right",
   ...runRules,
   lightTime: "a time changes nothing except the time of the entries",
 } as const;
@@ -187,7 +189,9 @@ const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
 
       const failure =
         (isWhole ? checkSnapshot(open, step, taken.parts, begunWith) : null) ??
-        (comparison ? checkVerdict(step, comparison) : null);
+        (comparison
+          ? (checkUsable(open, step, comparison) ?? checkVerdict(step, comparison))
+          : null);
 
       if (failure) {
         return { steps, log: run.log, failure };
@@ -229,6 +233,37 @@ const checkVerdict = (step: Step, { isWrong }: Comparison): Failure | null => {
   const rule = isWrong ? invariants.wrongSnapshot : invariants.sameSnapshot;
 
   return broken(step, rule, isWrong ? "a part that is not equal" : "only equal parts", compared);
+};
+
+const checkUsable = (open: () => Core, step: Step, comparison: Comparison): Failure | null => {
+  const compared = step.seen.output.compared ?? [];
+  const given = comparison.parts.flatMap((part) => (part === "a page" ? [] : [part]));
+
+  const read = given.flatMap((part) => {
+    const decoded = decodeSnapshotPart(part);
+
+    return decoded.ok ? [decoded.value] : [];
+  });
+
+  const parts = given.slice(read.findLastIndex(({ number }) => number === 0));
+
+  if (
+    read.length < given.length ||
+    read.at(-1)?.more !== false ||
+    compared.some((one) => one !== true)
+  ) {
+    return null;
+  }
+
+  const core = open();
+
+  const faults = parts.map(
+    (part) => send(core, encodeInput({ case: "loadPart", value: { part } })).output.fault,
+  );
+
+  return faults.every((fault) => fault === null)
+    ? null
+    : broken(step, invariants.usableSnapshot, "only parts that fit", faults);
 };
 
 const loadedWith = (open: () => Core, log: ReadonlyArray<Uint8Array>): Core => {
