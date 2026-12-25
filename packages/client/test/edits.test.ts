@@ -175,6 +175,7 @@ test("sending again makes a new edit and takes the old one off the list", async 
 test.for([
   ["trapped", "crashed"],
   ["objectDeleted", "missing"],
+  ["objectExists", "other"],
   ["objectTooLarge", "too_large"],
   ["editTooLarge", "too_large"],
 ] as const)("nobody can send an edit again that ended with %s", async ([reason, code]) => {

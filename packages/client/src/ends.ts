@@ -48,6 +48,8 @@ function readRefusal(reason: RefusalReason): End {
         "Something that this changes is not on the canvas any more.",
         "Drop this change.",
       );
+    case RefusalReason.objectExists:
+      return refused("other", "This was saved before.", "Drop this change.");
     case RefusalReason.objectTooLarge:
       return refused(
         "too_large",
