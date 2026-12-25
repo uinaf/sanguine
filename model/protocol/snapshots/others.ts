@@ -151,7 +151,9 @@ const startsLater = (rules: Rules, state: State): Steps => {
     ];
   }
 
-  const snapshot = checkedOf(journal).findLast(isWhole);
+  const snapshot = checkedOf(journal).findLast(
+    (each) => isWhole(each) && isAfterStart(journal, each.position),
+  );
 
   return snapshot
     ? [
@@ -166,11 +168,13 @@ const startsLater = (rules: Rules, state: State): Steps => {
 const readsSnapshot = (rules: Rules, state: State, name: number): Steps => {
   const snapshot = state.journal.snapshots.find((each) => each.name === name);
 
-  if (snapshot && isWhole(snapshot)) {
+  if (snapshot && (isWhole(snapshot) || !rules.has("a reader passes over a damaged snapshot"))) {
+    const read = withReader(state, { position: snapshot.position, next: asks });
+
     return [
       {
         name: `the reader has the snapshot at ${snapshot.position}`,
-        next: withReader(state, { position: snapshot.position, next: asks }),
+        next: isWhole(snapshot) ? read : slip(read, "a reader goes on from a damaged snapshot"),
       },
     ];
   }

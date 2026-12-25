@@ -69,7 +69,7 @@ export const snapshotsCases: ReadonlyArray<Case> = [
   holds("a takeover", { faults: { takeover: 1 } }, [7099, 21_501]),
   holds("a crash and a takeover", { faults: { crash: 1, takeover: 1 } }, [37_406, 123_910]),
   holds("a damaged snapshot and a takeover", damaged, [56_052, 192_970]),
-  holds("two damaged snapshots and a takeover", bothDamaged, [209_283, 794_547]),
+  holds("two damaged snapshots and a takeover", bothDamaged, [204_525, 774_001]),
   holds(
     "a lost answer, a crash and a takeover",
     { faults: { lostAnswer: 1, crash: 1, takeover: 1 } },
@@ -89,7 +89,7 @@ export const snapshotsCases: ReadonlyArray<Case> = [
   holds(
     "two damaged snapshots, a crash and a takeover",
     { faults: { damage: 2, crash: 1, takeover: 1 }, isWide: true },
-    [1_180_649, 4_722_227],
+    [1_156_045, 4_613_612],
   ),
   holds(
     "two wrong snapshots and one of each other fault",
@@ -175,6 +175,11 @@ export const snapshotsCases: ReadonlyArray<Case> = [
     "a snapshot goes while somebody reads it",
     { hasReader: true, edits: 5 },
     "a snapshot that goes while it is read is no damage",
+  ),
+  breaks(
+    "a reader goes on from a damaged snapshot",
+    { hasReader: true, faults: { damage: 1 } },
+    "a reader passes over a damaged snapshot",
   ),
   breaks(
     "a late server drops one of the last two snapshots",

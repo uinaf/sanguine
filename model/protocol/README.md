@@ -96,7 +96,13 @@ Two designs are here that the rules do not use, because they show the reason: a 
 - **Parts of O9, O10 and S2.** `owner` has no fence or history id that a claim can get wrong, no answer `held` with an address and a time, no restore, and no database that is away. A removal is the same as a Stop. A server looks if somebody answers at the address of the owner, but nothing breaks without that: a missed renewal is enough to come to rest.
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
 - **What an entry does to the document.** That is in [the other model](../README.md).
-- **Parts of section 9.** In `snapshots` a snapshot is right or wrong as a whole, and has two parts. So what a snapshot holds (P3) is missing, and so is a mistake that replay and snapshot share. A server reads a snapshot in one step, and only a reader without a claim can lose it. When a snapshot is taken (P1), the 90 days, a clock that jumps, undo (P5), and the alerts are missing too. Three sentences of P2 have no guard: a snapshot is published only with all its parts, because the checker finds a missing one too, a late part finds no place, and a verdict names its snapshot.
+- **Parts of section 9.** In `snapshots` a snapshot is right or wrong as a whole, and has two parts. So what a snapshot holds (P3) is missing, and so is a mistake that replay and snapshot share. A server reads a snapshot in one step, and only a reader without a claim can lose it. When a snapshot is taken (P1), the 90 days, a clock that jumps, undo (P5), and the alerts are missing too. When both checked snapshots are damaged and the log does not start at entry 1, the owner keeps them, as P8 says. Its new snapshot then only waits, because the mark "not checked" is missing.
+- **Sentences of section 9 without a guard.** The model obeys these, but no story shows what happens without them:
+  - P2: no other snapshot waits; the next one has a higher position; all parts are there; a late part finds no place; a new owner removes what another one left; the verdict names its snapshot; the operator allows it again.
+  - P4: the entry at the position of the older snapshot stays.
+  - P8: a snapshot stays when nothing is left from which the next one can be checked; a canvas that does not open says why.
+  - A step that is done again is tried only for writing, dropping and moving the start.
+- **Names of snapshots.** The model gives a name again, but only when nobody remembers it: no list, no server, also no late one, no checker and no reader. So such a name is as good as a new one, and there are fewer states.
 - `renew` on a timer (O2), a restore of a canvas with snapshots, forgetting a client, and a removal that the database turns down. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.
 
 ## When you change it
