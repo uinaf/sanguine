@@ -8,7 +8,8 @@ import { afterEach, expect, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { openSqliteJournal } from "../src/sqlite.ts";
-import { bytes, type Claimed, claimed, read, testJournal, whatItReads } from "./suite.ts";
+import { sqliteFile } from "./sqlite-file.ts";
+import { bytes, type Claimed, claimed, testJournal, whatItReads } from "./suite.ts";
 
 const files: Array<{ folder: string; databases: Array<DatabaseSync> }> = [];
 
@@ -28,12 +29,14 @@ function newFile() {
 
   files.push({ folder, databases });
 
-  return (mode = "WAL", synchronous = "FULL"): DatabaseSync => {
+  return (mode = "WAL", synchronous = "FULL", fullfsync = "ON"): DatabaseSync => {
     const database = new DatabaseSync(join(folder, "canvas.db"));
 
     databases.push(database);
     database.enableDefensive(mode !== "OFF");
-    database.exec(`PRAGMA journal_mode = ${mode}; PRAGMA synchronous = ${synchronous}`);
+    database.exec(
+      `PRAGMA journal_mode = ${mode}; PRAGMA synchronous = ${synchronous}; PRAGMA fullfsync = ${fullfsync}`,
+    );
 
     return database;
   };
@@ -45,7 +48,7 @@ async function opened(): Promise<Claimed & { database: DatabaseSync }> {
   return { ...(await claimed(openSqliteJournal(database, () => "history"))), database };
 }
 
-testJournal(() => openSqliteJournal(newFile()(), () => "history"));
+testJournal(sqliteFile);
 
 test("a batch that fails leaves nothing behind and can be sent again", async () => {
   const { journal, batch, database } = await opened();
@@ -55,7 +58,7 @@ test("a batch that fails leaves nothing behind and can be sent again", async () 
     BEGIN SELECT RAISE(ABORT, 'the disk is full'); END
   `);
   expect(await journal.commit(batch)).toEqual({ tag: "failed", reason: "unavailable" });
-  expect(await read(journal)).toEqual({ tag: "entries", entries: [] });
+  expect(await whatItReads(journal, batch)).toBe("");
   database.exec("DROP TRIGGER full");
   expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
 });
@@ -90,54 +93,22 @@ test("another process that holds the database makes a commit fail, not vanish", 
   expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 1 });
 });
 
-test("the largest entry fits, and one above the limit of SQLite is too large", async () => {
+test("an entry above the limit of SQLite is too large", async () => {
   const { journal, batch, database } = await opened();
-  const largest = new Uint8Array(maxBytes.entry).fill(7);
 
-  expect(await journal.commit({ ...batch, entries: [largest] })).toEqual({
-    tag: "stored",
-    head: 1,
-  });
-
-  const reading = await read(journal);
-  const [row] = reading.tag === "entries" ? reading.entries : [];
-
-  expect(Buffer.compare(row?.entry ?? bytes(), largest)).toBe(0);
   database.limits.length = 1000;
-  expect(
-    await journal.commit({
-      ...batch,
-      ...{ batchId: "two", expectedHead: 1, entries: [new Uint8Array(2000)] },
-    }),
-  ).toEqual({ tag: "failed", reason: "too_large" });
+  expect(await journal.commit({ ...batch, entries: [new Uint8Array(2000)] })).toEqual({
+    tag: "failed",
+    reason: "too_large",
+  });
 });
 
-test("a read says when the log starts later, has a gap or has another history", async () => {
+test("a log with a hole is refused, also when it has as many rows as the head says", async () => {
   const { journal, batch, database } = await opened();
 
   await journal.commit({ ...batch, entries: [bytes(1), bytes(2), bytes(3)] });
-  expect(await journal.read("canvas", "older", 0)).toEqual({ tag: "restored", history: "history" });
-  database.exec("DELETE FROM entry WHERE position = 2");
-  await expect(read(journal)).rejects.toThrow("has a gap after position 0");
-  database.exec("UPDATE canvas SET head = 2");
-
-  const answer = await read(journal).then(
-    ({ tag, ...rest }) =>
-      `${tag} at ${"entries" in rest ? rest.entries.map(({ position }) => position).join() : ""}`,
-    String,
-  );
-
-  expect(answer, "as many rows as the head says").toContain("has a gap");
-  database.exec("UPDATE canvas SET head = 3; DELETE FROM entry WHERE position = 1");
-  expect(await read(journal)).toEqual({ tag: "starts_at", position: 3 });
-});
-
-test("a log that lost its newest entry is not read as if it were whole", async () => {
-  const { journal, batch, database } = await opened();
-
-  await journal.commit(batch);
-  database.exec("DELETE FROM entry WHERE position = 2");
-  expect(await whatItReads(journal)).toBe('Error: the log of "canvas" has a gap after position 0');
+  database.exec("DELETE FROM entry WHERE position = 2; UPDATE canvas SET head = 2");
+  expect(await whatItReads(journal, batch)).toBe("an error");
 });
 
 test("a log is read in order, also when SQLite finds it with another index", async () => {
@@ -145,12 +116,12 @@ test("a log is read in order, also when SQLite finds it with another index", asy
 
   await journal.commit(batch);
   database.exec("CREATE INDEX other ON entry (canvas, position DESC, entry)");
-  expect(await whatItReads(journal)).toBe("1: 1; 2: 2");
+  expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
 });
 
-function startWith(database: DatabaseSync): string {
+function startWith(database: DatabaseSync, platform?: string): string {
   try {
-    openSqliteJournal(database, () => "history");
+    openSqliteJournal(database, () => "history", platform);
 
     return "the journal starts";
   } catch (error) {
@@ -168,6 +139,19 @@ test.for([
   const database = newFile()(mode, synchronous);
 
   expect(startWith(database)).toContain(message);
+});
+
+test("on macOS a journal starts only when a flush reaches the disk", () => {
+  const open = newFile();
+  const [safe, late] = [open(), open("WAL", "FULL", "OFF")];
+  const refusal = "Turn on PRAGMA fullfsync";
+
+  expect(startWith(late, "darwin")).toContain(refusal);
+  expect(startWith(safe, "darwin")).toBe("the journal starts");
+  expect(startWith(late, "linux")).toBe("the journal starts");
+  expect(startWith(late), "on this machine").toContain(
+    process.platform === "darwin" ? refusal : "the journal starts",
+  );
 });
 
 test("a journal starts only when the largest entry fits in a row", async () => {

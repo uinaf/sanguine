@@ -1,0 +1,18 @@
+Break: A canvas that nobody claimed reads as an empty one
+Promise: bad-log-is-refused
+Rule: O1, J4
+Test: packages/journal/test/sqlite.test.ts > a canvas that nobody claimed has no log to read
+Expected: assertion 1, it reads "an error"
+Got: it reads ""
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -180,7 +180,7 @@
+     const canvas = canvasOf(id);
+ 
+     if (canvas === undefined) {
+-      throw new Error(`nobody has claimed the canvas "${id}"`);
++      return { tag: "entries", entries: [] };
+     }
+ 
+     if (canvas.history !== history) {
