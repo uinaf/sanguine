@@ -9,7 +9,6 @@ async function countOnce(): Promise<number> {
   return queryObjects(Object, { format: "count" });
 }
 
-/** Some objects go only after the first count. What leaks is there in both. */
 async function countObjects(): Promise<number> {
   await countOnce();
 
