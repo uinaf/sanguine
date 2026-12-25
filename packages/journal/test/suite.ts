@@ -601,9 +601,10 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     }
 
     for (const log of ["artifact", ""]) {
-      expect(await whereItFinds(journal, { ...batch, log }, ids), `the log "${log}"`).toBe(
-        ids.map((_, index) => index + 1).join(", "),
-      );
+      const places = (await whereItFinds(journal, { ...batch, log }, ids)).split(", ");
+      const wrong = ids.filter((_, index) => places[index] !== `${index + 1}`);
+
+      expect(`${wrong.length} are not found`, `the log "${log}"`).toBe("0 are not found");
     }
   });
 
