@@ -1,7 +1,7 @@
 import node from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { is, literal, object, picklist } from "valibot";
+import { is, literal, object } from "valibot";
 
 import { folder as limits } from "./budget.ts";
 import { type Files, requireCanvas, requireName, type Sized } from "./files.ts";
@@ -16,7 +16,10 @@ export type Handle = {
 export type Disk = {
   readonly mkdir: (path: string) => Promise<void>;
   readonly open: (path: string, flags: string) => Promise<Handle>;
-  readonly readdir: (path: string) => Promise<Array<string>>;
+  readonly readdir: (
+    path: string,
+    options: { withFileTypes: true },
+  ) => Promise<Array<{ name: string; isFile: () => boolean; isDirectory: () => boolean }>>;
   readonly readFile: (path: string) => Promise<Uint8Array>;
   readonly realpath: (path: string) => Promise<string>;
   readonly stat: (path: string) => Promise<{ size: number }>;
@@ -25,9 +28,11 @@ export type Disk = {
 
 const Exists = object({ code: literal("EEXIST") });
 const Missing = object({ code: literal("ENOENT") });
-const NoFolder = object({ code: picklist(["ENOENT", "ENOTDIR"]) });
 
-/** Fails when the folder is not there, or when it or a folder above it cannot be flushed. */
+/**
+ * Only the server may write in this folder, because links in it are followed. Fails when the folder
+ * is not there, or when it or a folder above it cannot be flushed.
+ */
 export async function openFolder(path: string, disk: Disk = node): Promise<Files> {
   const root = await disk.realpath(path);
   const remembered = new Set<string>();
@@ -64,13 +69,18 @@ export async function openFolder(path: string, disk: Disk = node): Promise<Files
     remembered.add(folder);
   }
 
-  async function namesIn(folder: string, length: number): Promise<Array<string>> {
-    try {
-      const names = await disk.readdir(folder);
+  async function namesIn(folder: string, what: "files" | "folders"): Promise<Array<string>> {
+    const form = what === "files" ? /^[0-9a-f]{32}$/u : /^[0-9a-f]{64}$/u;
 
-      return names.filter((name) => name.length === length && /^[0-9a-f]+$/u.test(name));
+    try {
+      const found = await disk.readdir(folder, { withFileTypes: true });
+
+      return found
+        .filter((each) => (what === "files" ? each.isFile() : each.isDirectory()))
+        .map(({ name }) => name)
+        .filter((name) => form.test(name));
     } catch (error) {
-      if (is(NoFolder, error)) {
+      if (is(Missing, error)) {
         return [];
       }
 
@@ -81,8 +91,8 @@ export async function openFolder(path: string, disk: Disk = node): Promise<Files
   async function* list(canvas: string): AsyncGenerator<ReadonlyArray<Sized>> {
     requireCanvas(canvas);
 
-    for (const artifact of await namesIn(join(root, canvas), 64)) {
-      const names = await namesIn(join(root, canvas, artifact), 32);
+    for (const artifact of await namesIn(join(root, canvas), "folders")) {
+      const names = await namesIn(join(root, canvas, artifact), "files");
 
       for (let start = 0; start < names.length; start += limits.pageFiles) {
         yield await Promise.all(

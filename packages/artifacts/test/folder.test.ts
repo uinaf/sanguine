@@ -172,7 +172,7 @@ test("files that are not ours are not in a list", async () => {
 
   await files.put(name, bytes(1));
 
-  for (const file of [".DS_Store", "0", "g".repeat(32), "0".repeat(64)]) {
+  for (const file of [".DS_Store", "0", "g".repeat(32), "A".repeat(32), "0".repeat(64)]) {
     await node.writeFile(join(artifact, file), "x");
   }
 
@@ -182,8 +182,21 @@ test("files that are not ours are not in a list", async () => {
   }
 
   await node.writeFile(join(canvas, "0".repeat(64)), "x");
+  await node.mkdir(join(artifact, "d".repeat(32)));
+  await node.symlink(join(artifact, ".DS_Store"), join(artifact, "e".repeat(32)));
 
   expect(await allIn(files, "a")).toEqual({ [name]: 1 });
+});
+
+test("a folder that cannot be read is an error, and never looks empty", async () => {
+  const files = await openFolder(await rootOfTest(), {
+    ...node,
+    readdir: async () => {
+      throw Object.assign(new Error("the disk is broken"), { code: "EIO" });
+    },
+  });
+
+  await expect(allIn(files, "a")).rejects.toThrow("the disk is broken");
 });
 
 test("only the folder of a canvas can be listed", async () => {
@@ -273,11 +286,17 @@ const runUntil = (
   step: number,
   names: ReadonlyArray<string>,
 ): Promise<Array<string>> =>
-  new Promise((resolve) => {
+  new Promise((resolve, reject) => {
     const script = join(import.meta.dirname, "dying.ts");
 
-    execFile(process.execPath, [script, root, `${step}`, ...names], (_, output) => {
-      resolve(output.trim().split("\n"));
+    execFile(process.execPath, [script, root, `${step}`, ...names], (_, output, problem) => {
+      const lines = output.trim().split("\n");
+
+      if (/^(?:died|ended)/u.test(lines.at(-1) ?? "")) {
+        resolve(lines);
+      } else {
+        reject(new Error(`the process ended by itself: ${problem}`));
+      }
     });
   });
 

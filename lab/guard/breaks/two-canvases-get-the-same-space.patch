@@ -7,12 +7,12 @@ Got: "reserved",
 
 --- a/packages/artifacts/src/quota.ts
 +++ b/packages/artifacts/src/quota.ts
-@@ -96,7 +96,7 @@ export async function openQuota(
+@@ -94,7 +94,7 @@ export async function openQuota(
          return undefined;
        }
  
--      const left = disk.free - running - failed - (ended - before) - keptOn(disk.size);
-+      const left = disk.free - failed - (ended - before) - keptOn(disk.size);
+-      const left = disk.free - running - (ended - before) - keptOn(disk.size);
++      const left = disk.free - (ended - before) - keptOn(disk.size);
  
        if (left < bytes) {
          return { tag: "full", what: "disk", needs: bytes, left: Math.max(0, left) };

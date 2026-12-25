@@ -4,16 +4,16 @@ import type { Files } from "./files.ts";
 /** Bytes that one save may still put. */
 export type Space = {
   readonly tag: "reserved";
-  /** Fails as `put` of the files does. Then its bytes stay reserved, because it can still land. */
+  /** Fails as `put` of the files does. Then its canvas counts the file until it opens again. */
   readonly put: (name: string, content: Uint8Array) => Promise<void>;
   /** Gives back what no `put` was called for. */
   readonly release: () => void;
 };
 
 /**
- * Not now, and never "refused": the same save can come again. It needs `needs` bytes, and `left` are
- * left. A smaller save helps in both cases. On a full disk the host can also make space. `busy` ends
- * by itself, when other saves of this server are done.
+ * Not now, and never "refused": the same save can come again. `full`: it needs `needs` bytes, and
+ * `left` are left, so a smaller save helps, or more space on the disk. `busy`: other saves of this
+ * server are on their way to the disk, and it is enough to wait for them.
  */
 export type NoSpace =
   | {
@@ -41,7 +41,6 @@ type Canvas = {
   opening: symbol | undefined;
   used: number;
   running: number;
-  failed: number;
   readonly names: Set<string>;
   counted: Set<string> | undefined;
 };
@@ -78,20 +77,12 @@ export async function openQuota(
 
   const canvases = new Map<string, Canvas>();
   let running = 0;
-  let failed = 0;
   let ended = 0;
 
   function end(canvas: Canvas, bytes: number): void {
     canvas.running -= bytes;
     running -= bytes;
     ended += bytes;
-  }
-
-  function fail(canvas: Canvas, bytes: number): void {
-    canvas.running -= bytes;
-    running -= bytes;
-    canvas.failed += bytes;
-    failed += bytes;
   }
 
   async function measure(): Promise<(bytes: number) => NoSpace | undefined> {
@@ -103,7 +94,7 @@ export async function openQuota(
         return undefined;
       }
 
-      const left = disk.free - running - failed - (ended - before) - keptOn(disk.size);
+      const left = disk.free - running - (ended - before) - keptOn(disk.size);
 
       if (left < bytes) {
         return { tag: "full", what: "disk", needs: bytes, left: Math.max(0, left) };
@@ -125,24 +116,22 @@ export async function openQuota(
 
   return async (id) => {
     const canvas: Canvas = canvases.get(id) ?? {
-      ...{ opening: undefined, used: 0, running: 0, failed: 0 },
+      ...{ opening: undefined, used: 0, running: 0 },
       ...{ names: new Set(), counted: undefined },
     };
 
     const opening = Symbol(id);
-    const { failed: failedBefore } = canvas;
     const counted = new Set(canvas.names);
 
     canvases.set(id, canvas);
     canvas.opening = opening;
-    canvas.failed = 0;
     canvas.used = canvas.running;
     canvas.counted = counted;
 
     const isOver = (): boolean => canvas.opening !== opening;
 
     const forget = (): void => {
-      const isUnused = canvas.opening === undefined && canvas.running === 0 && canvas.failed === 0;
+      const isUnused = canvas.opening === undefined && canvas.running === 0;
 
       if (isUnused && canvases.get(id) === canvas) {
         canvases.delete(id);
@@ -167,14 +156,10 @@ export async function openQuota(
       canvas.used += listed;
       canvas.counted = undefined;
     } catch (error) {
-      canvas.failed += failedBefore;
       close();
 
       throw error;
     }
-
-    failed -= failedBefore;
-    ended += failedBefore;
 
     return {
       reserve: async (sizes) => {
@@ -218,16 +203,11 @@ export async function openQuota(
 
             try {
               await files.put(name, content);
-            } catch (error) {
-              fail(canvas, weight);
-
-              throw error;
             } finally {
               canvas.names.delete(name);
+              end(canvas, weight);
+              forget();
             }
-
-            end(canvas, weight);
-            forget();
           },
           release: () => {
             canvas.used -= unused;

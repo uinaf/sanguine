@@ -7,7 +7,7 @@ Got: reserved
 
 --- a/packages/artifacts/src/quota.ts
 +++ b/packages/artifacts/src/quota.ts
-@@ -102,7 +102,7 @@ export async function openQuota(
+@@ -100,7 +100,7 @@ export async function openQuota(
          return { tag: "full", what: "disk", needs: bytes, left: Math.max(0, left) };
        }
  

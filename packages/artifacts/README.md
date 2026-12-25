@@ -12,8 +12,9 @@ Files and the database are often on one disk. The files stop first, so that ever
 - 5% of the disk
 - 512 MiB, and 64 MiB for each server that puts files on this disk
 
-So 1 GiB is enough for 8 servers, and 20 servers need 1,792 MiB. A server does not see the others. **With more than 8 on one disk, give each one the number of all of them** (`servers`).
+The third one is 1 GiB for 8 servers and 1,792 MiB for 20. On a disk of more than 20 GiB, 5% is more than 1 GiB. A server does not see the others. **With more than 8 on one disk, give each one the number of all of them** (`servers`).
 
-- When the disk has no more than that free at the start, the server says so once. Then it saves edits, but no files.
-- Each server has at most 64 MiB on its way to the disk. The others do not see those bytes, so the free space can go below the line: with N servers by N - 1 times 64 MiB. At least 576 MiB are left when the number is right and nothing else fills the disk.
+- When the disk has no more than that free at the start, the server says so once. It saves edits all the time, and files only while there is more.
+- Each server has at most 64 MiB on its way to the disk. The others do not see those bytes, so the free space can go below the line: with N servers by N - 1 times 64 MiB. About 576 MiB are left when the number is right and nothing else fills the disk. Folders and the notes of the file system take a little of that: 0.1 MiB in a test with 9 servers.
 - "Full" and "busy" mean "not now". The same save can come again.
+- Only the server may write in the folder of the files. Links in it are followed.
