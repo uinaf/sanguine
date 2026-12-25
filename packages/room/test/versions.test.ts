@@ -9,15 +9,15 @@ import { expect, test } from "vite-plus/test";
 import { becomes, openWorld } from "./harness.ts";
 
 test.for([
-  [1, ReconnectReason.pageTooOld],
-  [3, ReconnectReason.serverTooOld],
+  [2, ReconnectReason.pageTooOld],
+  [4, ReconnectReason.serverTooOld],
   [4_294_967_295, ReconnectReason.serverTooOld],
 ] as const)("a page of protocol %i hears who is too old", async ([protocol, reason]) => {
   const here = openWorld();
   const heard: Array<ServerMessageKind | "closed"> = [];
 
   const seat = here.rooms.join("canvas", {
-    author: { id: "ann" },
+    sender: { id: "ann" },
     send: (bytes) => {
       const message = decodeServerMessage(bytes);
 

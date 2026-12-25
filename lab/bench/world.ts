@@ -231,13 +231,13 @@ export async function openWorld(): Promise<Watched> {
     for (const { author, changes } of old) {
       const number = entries.length + 1;
 
-      const edit = { clientId: "before", number, digest: new Uint8Array(32), changes };
+      const edit = { clientId: "before", number, run: 0, digest: new Uint8Array(32), changes };
 
       const output = ask(core, {
         case: "decide",
         value: {
           savedAt: 1,
-          proposals: [{ author: { id: author }, oldestOpenEdit: number, edit }],
+          proposals: [{ sender: { id: author }, oldestOpenEdit: number, edit }],
         },
       });
 

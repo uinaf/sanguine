@@ -56,7 +56,7 @@ function must(
 const digestOf = (changes: ReadonlyArray<Change>): Uint8Array =>
   new Uint8Array(
     createHash("sha256")
-      .update(must(encodeEditContent({ changes })))
+      .update(must(encodeEditContent({ changes, run: 0 })))
       .digest(),
   );
 
@@ -127,7 +127,7 @@ function entryOf(
   const { changes, writers } = storedAs(asked, author, before);
   const edit = { clientId: "id", number, digest: digestOf(asked), changes, ...other };
 
-  return must(encodeEntry({ format: 2, writers, savedAt, kind: { case: "edit", value: edit } }));
+  return must(encodeEntry({ format: 3, writers, savedAt, kind: { case: "edit", value: edit } }));
 }
 
 const mailOf = (kind: ServerMessageKind) => ({
@@ -194,7 +194,7 @@ function court(authors?: Array<number>) {
   };
 
   const recordOf = (more: Partial<Kept>): Kept => ({
-    ...{ clientId: "id", historyId: "history", nextNumber: 9, edits, unseen },
+    ...{ person: "ann", clientId: "id", historyId: "history", nextNumber: 9, edits, unseen },
     ...more,
   });
 
@@ -252,7 +252,7 @@ function court(authors?: Array<number>) {
   };
 
   const greets = (hello: Partial<Hello> = {}, oldestOpenEdit = edits[0]?.edit.number ?? 9) => {
-    const value = { protocol: 2, clientId: "id", historyId: "history", position: 0, ...hello };
+    const value = { protocol: 3, clientId: "id", historyId: "history", position: 0, ...hello };
     const bytes = must(encodeClientMessage({ oldestOpenEdit, kind: { case: "hello", value } }));
 
     judge.leavesPage({ tab: 1, client: 1, line, bytes });
@@ -277,7 +277,7 @@ function court(authors?: Array<number>) {
     ...{ judge, log, keeps, draws, slips, hears, greets, welcomes, run, listed, recordOf, counts },
     asks: (number: number, act: Act, on = 1) => {
       const changes = changesOf(act, on, number);
-      const edit = { clientId: "id", number, digest: digestOf(changes), changes };
+      const edit = { clientId: "id", number, digest: digestOf(changes), changes, run: 0 };
 
       judge.asks(1, number, changes);
       keeps([...edits, { edit, state: "open" }]);
@@ -621,7 +621,10 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
 
     now.judge.asks(1, 1, changesOf("move", 1, 1));
     now.keeps([
-      { edit: { clientId: "id", number: 1, digest: digestOf(changes), changes }, state: "open" },
+      {
+        edit: { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0 },
+        state: "open",
+      },
     ]);
   },
   "the device holds an edit twice": (now) => {
@@ -665,7 +668,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
           oldestOpenEdit: 2,
           kind: {
             case: "hello",
-            value: { protocol: 2, clientId: "id", historyId: "history", position: 0 },
+            value: { protocol: 3, clientId: "id", historyId: "history", position: 0 },
           },
         }),
       ),
@@ -1232,7 +1235,7 @@ test.for([
 ])("a page without a core $name", ({ isDrawn, found }) => {
   const now = court();
   const changes = changesOf("create", 1, 1);
-  const edit = { clientId: "id", number: 1, digest: digestOf(changes), changes };
+  const edit = { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0 };
   const item = { key: "id/1", work: { kind: "changes", changes } } as const;
 
   now.losesItsCore();
@@ -1526,7 +1529,7 @@ const nextServer: Record<string, { act: Act; does: (now: Court) => void; found: 
     act: "create",
     does: (now) => {
       const changes = changesOf("move", 1, 1);
-      const value = { clientId: "id", number: 1, digest: digestOf(changes), changes };
+      const value = { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0 };
       const bytes = must(encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value } }));
 
       now.judge.arrives({ tab: 1, client: 1, line: "line", server: "server", bytes });
@@ -1694,7 +1697,7 @@ test("a page that took the answer to a trap may not send that edit again on a ne
   const now = court();
 
   const changes = changesOf("trap", 1, 1);
-  const edit = { clientId: "id", number: 1, digest: digestOf(changes), changes };
+  const edit = { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0 };
 
   now.asks(1, "trap");
   now.sends(1);
@@ -1736,7 +1739,7 @@ test("a page that sends one trapped edit again still waits for another one", () 
 test("a number that trapped counts also when a new client id has the same number open", () => {
   const now = court();
   const changes = changesOf("create", 2, 2);
-  const edit = { clientId: "new", number: 1, digest: digestOf(changes), changes };
+  const edit = { clientId: "new", number: 1, digest: digestOf(changes), changes, run: 0 };
 
   trapsOne(now);
   now.judge.keeps(

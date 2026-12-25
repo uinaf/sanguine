@@ -4,7 +4,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 import { bytesOf, created, entry, set, withEdit } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { keptEachTime } from "../../room/test/kept.ts";
-import { unsaved as limits } from "../src/budget.ts";
+import { patience, unsaved as limits } from "../src/budget.ts";
 import type { Kept } from "../src/client.ts";
 import { newEdits } from "../src/edits.ts";
 import {
@@ -178,6 +178,7 @@ test.for([
   ["objectExists", "other"],
   ["objectTooLarge", "too_large"],
   ["editTooLarge", "too_large"],
+  ["runEnded", "other"],
 ] as const)("nobody can send an edit again that ended with %s", async ([reason, code]) => {
   const plan = await livePlan(task("one"));
   const answered = plan.canvas.edit(Task.update(first(plan), { week: 4 }));
@@ -277,6 +278,29 @@ test("a change before the canvas has loaded can be sent later", async () => {
   expect(plan.canvas.unsaved()).toEqual([]);
 });
 
+test("somebody else who signs in gets no list and no answer of the person before", async () => {
+  const plan = await livePlan(task("one"));
+
+  await plan.canvas.edit(Task.update(first(plan), { week: 54 }));
+
+  const answered = plan.canvas.edit(Task.update(first(plan), { week: 4 }));
+
+  await arrives(plan.server, 1);
+  expect(briefly(plan)).toEqual(["refused invalid"]);
+  plan.server.cut();
+  plan.clock.pass(patience.longestPauseMs);
+  (await plan.line(1)).tell(welcome(1, "A", "history", "bob"));
+
+  const next = await plan.line(2);
+
+  next.tell(welcome(1, "B", "history", "bob"));
+  await sees(() => plan.canvas.saveState().state, "saved");
+  expect(plan.canvas.unsaved()).toEqual([]);
+  expect(first(plan).week).toBe(1);
+  expect(await answered).toMatchObject({ status: "undecided", id: "A/1" });
+  expect(sentTo(next)).toEqual([]);
+});
+
 test("a change that the device could not keep says so, and nothing is sent", async () => {
   const plan = await livePlan(task("one"));
 
@@ -294,10 +318,10 @@ test("a change that the device could not keep says so, and nothing is sent", asy
 });
 
 const endedEdits = (count: number, texts = 1, text = "x", clientId = "A"): Kept => ({
-  ...{ clientId, historyId: "history", nextNumber: count + 1, edits: [] },
+  ...{ person: "ann", clientId, historyId: "history", nextNumber: count + 1, edits: [] },
   unseen: Array.from({ length: count }, (_, index) => ({
     edit: {
-      ...{ clientId, number: index + 1, digest: new Uint8Array(32) },
+      ...{ clientId, number: index + 1, run: 0, digest: new Uint8Array(32) },
       changes: Array.from({ length: texts }, (_each, at) => set("one", `text${at}`, text)),
     },
     how: { state: "unknown" },
@@ -421,7 +445,7 @@ test("after a restore, nobody knows about a sent edit, and an edit that never we
 
 test("a page that the server forgot does not speak of a restore", async () => {
   const device = newDevice({
-    ...{ clientId: "A", historyId: "history", nextNumber: 2, unseen: [] },
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 2, unseen: [] },
     edits: endedEdits(1).unseen.map(({ edit }) => ({ edit, state: "open" })),
   });
 
@@ -436,11 +460,11 @@ test("a page that the server forgot does not speak of a restore", async () => {
 
 test("what a closed tab never sent waits for the person", async () => {
   const old: Kept = {
-    ...{ clientId: "O", historyId: "history", nextNumber: 2, unseen: [] },
+    ...{ person: "ann", clientId: "O", historyId: "history", nextNumber: 2, unseen: [] },
     edits: [
       {
         edit: {
-          ...{ clientId: "O", number: 1, digest: new Uint8Array(32) },
+          ...{ clientId: "O", number: 1, digest: new Uint8Array(32), run: 0 },
           changes: [set("one", "week", 7)],
         },
         state: "open",
@@ -454,10 +478,27 @@ test("what a closed tab never sent waits for the person", async () => {
 
   greet(server);
   await plan.canvas.loaded;
-  expect(briefly(plan)).toEqual(["undecided never_sent"]);
+  await sees(() => briefly(plan), ["undecided never_sent"]);
+
+  const again = await plan.line(1);
+
+  greet(again);
   void plan.canvas.sendAgain("O/1");
-  await arrives(server, 1);
+  await arrives(again, 1);
   expect(first(plan).week).toBe(7);
+});
+
+test("a change that is sent again stays in its run", async () => {
+  const { unseen, ...rest } = endedEdits(1);
+  const ofRun = unseen.map((each) => ({ ...each, edit: { ...each.edit, run: 7 } }));
+  const plan = await openPlan(newDevice({ ...rest, unseen: ofRun }));
+  const server = await plan.line(0);
+
+  greet(server);
+  await plan.canvas.loaded;
+  void plan.canvas.sendAgain("A/1");
+  await arrives(server, 1);
+  expect(sentTo(server)[0]?.run).toBe(7);
 });
 
 test("a closed tab that does not fit keeps its work until there is room", async () => {
@@ -503,6 +544,7 @@ test("what one closed tab sent waits until the edits of another one have room", 
 
   greet(await plan.line(0));
   await plan.canvas.loaded;
+  await sees(() => plan.canvas.saveState().waiting, 301);
   expect(plan.canvas.saveState()).toMatchObject({ waiting: 301, why: "too_many_unsaved" });
   expect(store.records.get("two")).toEqual(two);
 

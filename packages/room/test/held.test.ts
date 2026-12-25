@@ -1,7 +1,7 @@
-import type { Proposal } from "@sanguine.build/core";
+import { type Proposal, settledIn } from "@sanguine.build/core";
 import { expect, test } from "vite-plus/test";
 
-import { create, edit, readEdits, set } from "../../core/test/words.ts";
+import { asks, create, edit, set, startRun, undoRun } from "../../core/test/words.ts";
 import { heldMs } from "../src/budget.ts";
 import {
   becomes,
@@ -20,7 +20,8 @@ const card = edit("O1/x", "owner", [create("card")]);
 const writes = (name: string, text: string, author = "ann"): Proposal =>
   edit(`${name}/x`, author, [set("card", "text", text)]);
 
-const wrongText = ({ edit: { changes } }: Proposal): boolean =>
+const wrongText = ({ edit: { changes, request } }: Proposal): boolean =>
+  (request?.kind.case === "startRun" && request.kind.value.name.startsWith("Мы")) ||
   changes.some(
     ({ kind }) =>
       kind.case === "setField" &&
@@ -29,9 +30,13 @@ const wrongText = ({ edit: { changes } }: Proposal): boolean =>
   );
 
 const storedIn = ({ batches }: World): Array<string> =>
-  readEdits(batches.flatMap(({ entries }) => entries)).map(
-    ({ clientId, number }) => `${clientId}${number}`,
-  );
+  batches
+    .flatMap(({ entries }) => entries)
+    .map((entry) => {
+      const saved = settledIn(entry);
+
+      return `${saved?.clientId}${saved?.number}`;
+    });
 
 const answersOf = ({ heard }: Tab): Array<string> =>
   heard.filter((line) => /^[A-Z]+\d+ /u.test(line));
@@ -41,11 +46,14 @@ const messagesOf = ({ problems }: World): Array<string> =>
 
 type Server = { damage: Damage };
 
-async function brokenWorld(damage: Damage): Promise<{ here: World; server: Server }> {
+async function brokenWorld(
+  damage: Damage,
+  isWrong: (proposal: Proposal) => boolean = wrongText,
+): Promise<{ here: World; server: Server }> {
   const server = { damage };
 
   const here = openWorld({
-    openCore: () => damagedCore((each) => (wrongText(each) ? server.damage : undefined)),
+    openCore: () => damagedCore((each) => (isWrong(each) ? server.damage : undefined)),
   });
 
   const owner = await joined(here, "O", { author: "owner" });
@@ -99,6 +107,31 @@ test.each([
   expect(messagesOf(here)).toEqual([
     `canvas: "canvas" does not store edit 1 of client "A": ${why}`,
   ]);
+});
+
+test.each([
+  ["the name of a start", asks("A1/x", "bot for ann", startRun("three"))],
+  ["the run of an undo", asks("A1/x", "ann", undoRun(2))],
+])("a request that reaches the core damaged is not stored: %s", async (_, asked) => {
+  const { here } = await brokenWorld("another text", ({ edit: { clientId } }) => clientId === "A");
+  const bot = await joined(here, "B", { author: "bot for ann" });
+
+  bot.edit(asks("B1/x", "bot for ann", startRun("one")));
+  bot.edit(asks("B2/x", "bot for ann", startRun("two")));
+  await hears(bot, "B2 saved");
+
+  const { id, agent } = asked.sender;
+
+  const other = await joined(here, "A", {
+    author: agent === undefined ? id : `${id} for ${agent.personId}`,
+  });
+
+  other.edit(asked);
+  await becomes(() => here.problems.length, 1);
+  bot.edit(edit("B3/x", "bot 2/ann", [set("card", "x", 1)]));
+  await hears(bot, "B3 saved");
+  expect(storedIn(here), "what the journal got").toEqual(["O1", "B1", "B2", "B3"]);
+  expect(answersOf(other)).toEqual([]);
 });
 
 test("the later edits of a page wait behind its held one, and the page still hears the others", async () => {
@@ -231,12 +264,22 @@ const holdsFor = async (here: World, name: string, author: string): Promise<Tab>
 
 test.each([
   ["three tabs of a person", ["ann", "ann", "ann"]],
-  ["a person and two agents of theirs", ["ann", "bot 7/ann", "cat 8/ann"]],
+  ["a person and two agents of theirs", ["ann", "bot for ann", "cat for ann"]],
 ] as const)("%s do not close the canvas", async (who, authors) => {
   const { here } = await brokenWorld("another text");
 
   for (const [index, author] of authors.entries()) {
-    await holdsFor(here, ["A", "B", "C"][index] ?? "", author);
+    const name = ["A", "B", "C"][index] ?? "";
+
+    if (author === "ann") {
+      await holdsFor(here, name, author);
+    } else {
+      const agent = await joined(here, name, { author });
+      const before = here.problems.length;
+
+      agent.edit(asks(`${name}1/x`, author, startRun("Мы вместе")));
+      await becomes(() => here.problems.length > before, true);
+    }
   }
 
   expect(`${who}: ${here.rooms.state("canvas")}`).toBe(`${who}: serving`);
@@ -270,7 +313,7 @@ test("three people with a held edit close the canvas until the server starts aga
   let closed = 0;
 
   const late = here.rooms.join("canvas", {
-    author: { id: "ann" },
+    sender: { id: "ann" },
     send: () => {},
     close: () => {
       closed += 1;

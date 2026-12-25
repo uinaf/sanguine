@@ -20,8 +20,8 @@ const host = "127.0.0.1";
 const board = "board";
 
 const places = new Map([
-  ["/canvas", { canvas: "lab", author: { id: "visitor" } }],
-  ["/board/canvas", { canvas: board, author: person }],
+  ["/canvas", { canvas: "lab", sender: { id: process.env["SANGUINE_VISITOR"] ?? "visitor" } }],
+  ["/board/canvas", { canvas: board, sender: person }],
 ]);
 
 function setting(name: string): string {
@@ -58,7 +58,7 @@ const rooms = openRooms({
 });
 
 const agent = openAgent({
-  join: (peer) => rooms.join(board, { author: planner, ...peer }),
+  join: (peer) => rooms.join(board, { sender: planner, ...peer }),
   openCore: () => openCore(module),
   clock,
   pauseMs: Number(process.env["SANGUINE_AGENT_PAUSE_MS"] ?? agentPauseMs),
@@ -123,7 +123,7 @@ server.on("upgrade", (request, socket, head) => {
 
   sockets.handleUpgrade(request, socket, head, (connection) => {
     const seat = rooms.join(place.canvas, {
-      author: place.author,
+      sender: place.sender,
       send: (message) => {
         connection.send(message);
       },

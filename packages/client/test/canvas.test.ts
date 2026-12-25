@@ -281,11 +281,11 @@ test("a process that waits only after the close still sees why", async () => {
 });
 
 const keptEdit = (clientId: string, state: "open" | "sent"): Kept => ({
-  ...{ clientId, historyId: "history", nextNumber: 2, unseen: [] },
+  ...{ person: "ann", clientId, historyId: "history", nextNumber: 2, unseen: [] },
   edits: [
     {
       edit: {
-        ...{ clientId, number: 1, digest: new Uint8Array(32) },
+        ...{ clientId, number: 1, run: 0, digest: new Uint8Array(32) },
         changes: [set("one", "week", 2)],
       },
       state,

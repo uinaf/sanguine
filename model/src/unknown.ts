@@ -1,13 +1,24 @@
+import { KeptReason, RunEnd } from "./messages.ts";
 import type { CoreInput } from "./messages.ts";
 import { isList, isRecord, partsOf } from "./values.ts";
 import type { Part } from "./values.ts";
 
 type Test = (record: ReadonlyMap<string, Part>) => boolean;
 
-const isUnknownKind: Test = (record) => record.get("case") === "unknown";
+const isOneOf = (reasons: object, reason: Part): boolean =>
+  Object.values(reasons).some((known) => known === reason);
+
+const isUnknownReason: Test = (record) =>
+  record.has("reason") && !isOneOf(record.has("field") ? KeptReason : RunEnd, record.get("reason"));
+
+const isNoCase: Test = (record) => record.get("case") === "unknown";
+
+const isUnknownKind: Test = (record) => isNoCase(record) || isUnknownReason(record);
 
 const isUnknownPart: Test = (record) =>
   isUnknownKind(record) || record.get("unknown") !== undefined;
+
+const isUnknownOutside: Test = (record) => isNoCase(record) || record.get("unknown") !== undefined;
 
 const someRecord = (message: Part, test: Test, without?: string): boolean => {
   if (isList(message)) {
@@ -31,4 +42,4 @@ export const hasUnknownKind = (message: object): boolean => someRecord(message, 
 export const hasUnknownPart = (message: object): boolean => someRecord(message, isUnknownPart);
 
 export const hasUnknownOutsideEdits = (input: CoreInput): boolean =>
-  someRecord(input, isUnknownPart, "edit");
+  someRecord(input, isUnknownOutside, "edit");

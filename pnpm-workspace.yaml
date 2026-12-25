@@ -7,6 +7,7 @@ packages:
   - "lab/*"
   - "packages/*"
   - "apps/*"
+  - "examples/*"
   - "tools/*"
 catalog:
   "@types/node": 26.6.12
@@ -34,4 +35,5 @@ overrides:
   vitest@*: "catalog:"
 minimumReleaseAgeExclude:
   - "@uinaf/*"
+linkWorkspacePackages: true
 verifyDepsBeforeRun: install
