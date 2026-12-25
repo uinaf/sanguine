@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Entry, Value } from "@sanguine.build/proto/v1";
-import { type BrowserContext, chromium, type Page } from "playwright";
+import type { BrowserContext, Page } from "playwright";
 
+import { launchBrowser } from "../../tools/launch.ts";
 import { viewObjects } from "../../model/src/document.ts";
 import { newState, step } from "../../model/src/model.ts";
 import { readEntries } from "../../packages/core/test/words.ts";
@@ -206,7 +207,7 @@ export async function withBoard<T>(
 ): Promise<T> {
   const lab = await newLab(undefined, undefined, env);
   const saved = () => savedIn(lab);
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
 
   later(() => browser.close());
 

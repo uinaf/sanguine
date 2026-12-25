@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { inspect } from "node:util";
+import { inspect, isDeepStrictEqual } from "node:util";
 import { is, number, string } from "valibot";
 import { test } from "vite-plus/test";
 import type { Encoded, WriteRefusal } from "../../../proto/gen/v1.ts";
@@ -12,6 +12,7 @@ import {
   fieldAt,
   isList,
   isObject,
+  inJsonOf,
   type Json,
   jsonOf,
   jsonSchemaTakes,
@@ -84,8 +85,13 @@ const compare = (name: string, value: Plain, what: string): Encoded => {
   const read = effect.fromJson(text);
   assert.equal(read.ok, written.ok, `${what}: Effect and the codec, on the JSON`);
   const taken = jsonSchemaTakes(name, text);
+  const mine = inJsonOf(name).read(text);
+  const out = inJsonOf(name).write(value);
+  assert.equal(mine.ok, written.ok, `${what}: the reader without Effect`);
+  assert.equal(out.ok, written.ok, `${what}: the writer without Effect`);
 
   if (!written.ok) {
+    assert.deepEqual(out.ok || out.refusal, written.refusal, what);
     assert.ok(
       !taken || isGap(written.refusal, json),
       `${what}: ${JSON.stringify(written.refusal)}`,
@@ -95,8 +101,10 @@ const compare = (name: string, value: Plain, what: string): Encoded => {
   }
 
   assert.ok(taken, `${what}: JSON Schema refuses what the codec takes`);
-  assert.ok(read.ok);
+  assert.ok(read.ok && mine.ok && out.ok);
   assert.deepEqual(rootOf(name).encode(read.value), written, what);
+  assert.deepEqual(rootOf(name).encode(plainOf(mine.value)), written, what);
+  assert.deepEqual(sent(out.json), effect.toJson(value), what);
   assert.deepEqual(sent(json), effect.toJson(value), what);
 
   return written;
@@ -182,6 +190,11 @@ for (const name of effects.keys()) {
       assert.ok(!byCodec || isForCodec(written.refusal), `${what}: only the codec saw it`);
       const inValue = placesOf(name, json, faultsInValue(value));
       assert.deepEqual(inValue, [field], `${what}: Effect, on the value`);
+      const mine = inJsonOf(name).read(json);
+      assert.ok(!mine.ok);
+      assert.equal(mine.refusal.reason, reason, what);
+      assert.deepEqual(mine.refusal.path, faults[0]?.path, `${what}: the reader without Effect`);
+      assert.equal(mine.refusal.field, byCodec ? field : undefined, what);
       const paths = pathsInJsonSchema(name, json);
 
       if (paths.length === 0) {
@@ -282,6 +295,20 @@ for (const name of effects.keys()) {
       const json = sent(broken(jsonOf(schema, message, value), random));
       const what = `round ${round}: ${JSON.stringify(json)}`;
       const read = effectOf(name).fromJson(json);
+      const mine = inJsonOf(name).read(json);
+      assert.equal(mine.ok, read.ok, what);
+
+      if (!mine.ok && mine.refusal.field === undefined) {
+        const places = effectOf(name).faultsInJson(json);
+        const { path: place } = mine.refusal;
+        const aroundCase = place.at(-1) === "case" ? place.slice(0, -1) : place;
+
+        const isThere = places.some(
+          ({ path }) => isDeepStrictEqual(path, place) || isDeepStrictEqual(path, aroundCase),
+        );
+
+        assert.ok(isThere, `${what}: ${JSON.stringify(mine.refusal)}`);
+      }
 
       if (!jsonSchemaTakes(name, json)) {
         assert.equal(read.ok, false, what);
@@ -460,6 +487,7 @@ for (const [digits, becomes] of numbers) {
     assert.equal(jsonSchemaTakes("EditContent", json), becomes !== undefined);
     const read = effectOf("EditContent").fromJson(json);
     assert.equal(read.ok, becomes !== undefined);
+    assert.equal(inJsonOf("EditContent").read(json).ok, becomes !== undefined);
 
     if (read.ok && becomes !== undefined) {
       const wanted = effectOf("EditContent").fromJson(readJson(wholeIn(String(becomes))));
