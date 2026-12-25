@@ -80,6 +80,18 @@ export const rate = {
   ...{ waitingBytes: 2 * 1024 * 1024, tellMs: 5000 },
 };
 
+/** How long a hold lasts after its page asked or renewed it. The page renews it every second (H8). */
+export const holdMs = 4000;
+
+/** What one connection may hold or ask for at the same time. It is as many as it can drag. */
+export const holdObjects = 100;
+
+/** What everybody on a canvas may hold together. The core takes no longer list. */
+export const mostHeldObjects = 10_000;
+
+/** So many held objects a refusal names. */
+export const toldHolds = 8;
+
 /** How often the newest place of each dragged object goes out. In the trial for #40 it was the same. */
 export const dragsMs = 60;
 

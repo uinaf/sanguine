@@ -10,6 +10,8 @@ import {
 } from "@sanguine.build/core";
 import type { Claim, EditId, Journal, Known, Owner } from "@sanguine.build/journal";
 import {
+  type Held as HeldObject,
+  type HoldGranted,
   type Answer,
   type AnswerOutcome,
   type ClientMessage,
@@ -35,6 +37,8 @@ import {
 import { type Clock, later, withOwnSignals } from "./clock.ts";
 import { type BatchState, stillOwns, store } from "./commit.ts";
 import { relayDrags } from "./drags.ts";
+import { newHolds } from "./holds.ts";
+import { newPending } from "./pending.ts";
 import { explainFormat } from "./format.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { findWrongBatch } from "./match.ts";
@@ -168,6 +172,7 @@ type Submission = Waiting & {
   readonly name: string;
   readonly free: () => void;
   readonly cost: Cost;
+  held: ReadonlyArray<HeldObject>;
 };
 
 type Refusal = { readonly to: Connection; readonly value: Answer; readonly free: () => void };
@@ -348,6 +353,13 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   let isDeciding = false;
   let borrowed = 0;
   const windows = windowsOf(host.windows);
+  const pending = newPending();
+  const holds = newHolds(clock.now, pending);
+
+  function answered(edit: Edit, isSaved: boolean): void {
+    pending.answered(edit);
+    drags.answered(edit, isSaved);
+  }
 
   const report = (error: Error) => {
     host.report({ canvas, error });
@@ -368,7 +380,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const { peer } = connection;
 
     if (connection.state === "live") {
+      pending.leaves(connection.client);
       drags.leaves(connection.client);
+      holds.leaves(connection);
     }
 
     connection.state = "offline";
@@ -429,18 +443,20 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   );
 
   function tell(
-    { reader }: Connection,
+    connection: Connection,
     answers: ReadonlyArray<Answer>,
-    isMine: (index: number) => boolean,
+    group: ReadonlyArray<Submission>,
     before: number,
   ): void {
+    const { reader } = connection;
+    const isMine = (index: number): boolean => group[index]?.from === connection;
     let decided = before;
 
     for (const [index, value] of answers.entries()) {
       if (value.outcome.case === "saved") {
         decided = Math.max(decided, value.outcome.value.position);
       } else if (isMine(index)) {
-        reader?.answerAfter(decided, value);
+        reader?.answerAfter(decided, value, group[index]?.held);
       }
     }
 
@@ -466,12 +482,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     for (const connection of connections) {
       if (connection.state === "live") {
-        tell(
-          connection,
-          wrong === undefined ? answers : [],
-          (index) => group[index]?.from === connection,
-          before,
-        );
+        tell(connection, wrong === undefined ? answers : [], group, before);
       }
     }
 
@@ -492,7 +503,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       }
 
       letGo(traps, proposal.edit);
-      drags.answered(proposal.edit, outcome?.case === "saved");
+      answered(proposal.edit, outcome?.case === "saved");
     }
   }
 
@@ -504,7 +515,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const value = { clientId, editNumber: number, outcome };
 
     letGo(traps, proposal.edit);
-    drags.answered(proposal.edit, outcome.case === "saved");
+    answered(proposal.edit, outcome.case === "saved");
     cost(0);
 
     if (outcome.case !== "saved") {
@@ -631,7 +642,16 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }));
 
     try {
-      const output = ask(core, { case: "decide", value: { proposals, savedAt, heldIds: [] } });
+      const held = holds.opened(proposals);
+
+      for (const each of group) {
+        each.held = held.of(each.proposal.edit);
+      }
+
+      const output = ask(core, {
+        case: "decide",
+        value: { proposals, savedAt, heldIds: held.ids },
+      });
 
       for (const edit of edits) {
         traps.alone.delete(nameOf(edit));
@@ -762,6 +782,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
       const { released, isOwner, positions } = await decide(group);
 
+      holds.closed();
+
       isConfirmed = isOwner;
 
       if (released !== undefined && decided.length === 0 && released.answers.every(isSaved)) {
@@ -810,10 +832,15 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
-  const drags = relayDrags(clock, stopped.signal, report, () =>
-    [...connections].flatMap(({ state: isAt, client, reader }) =>
-      isAt === "live" && reader !== undefined ? [{ client, send: reader.openRound() }] : [],
-    ),
+  const drags = relayDrags(
+    clock,
+    stopped.signal,
+    report,
+    () =>
+      [...connections].flatMap(({ state: isAt, client, reader }) =>
+        isAt === "live" && reader !== undefined ? [{ client, send: reader.openRound() }] : [],
+      ),
+    pending,
   );
 
   function borrow(): (() => void) | undefined {
@@ -890,6 +917,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     if (isStop || !isNew(connection, edit)) {
       queue(connection, { proposal, bytes, cost: () => {} }, isStop);
     } else if (!connection.isFull) {
+      pending.arrives(edit);
+
       const goOn = () => {
         const cost = connection.debtor?.charge(bytes) ?? (() => {});
 
@@ -973,7 +1002,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       letPass();
       connection.reader?.expectAnswer();
       connection.reader?.answer({ clientId, editNumber: number, outcome });
-      drags.answered(edit, true);
+      answered(edit, true);
     } else if (same !== undefined) {
       letPass();
 
@@ -1022,7 +1051,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     connection.reader?.expectAnswer();
 
     if (outcome !== undefined) {
-      drags.answered(edit, false);
+      answered(edit, false);
       cost(0);
       refusals.set(name, {
         ...{ to: connection, free },
@@ -1036,12 +1065,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     const next = {
       ...{ proposal, bytes: isAlone ? Infinity : bytes },
-      ...{ from: connection, name, free, cost },
+      ...{ from: connection, name, free, cost, held: [] },
     };
 
     waiting.push(next);
     waitingByName.set(name, next);
-    drags.willAnswer(edit);
+    pending.willAnswer(edit);
   }
 
   function takeHeld(connection: Connection): void {
@@ -1065,7 +1094,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
   function forget({ from, free, proposal }: Submission): void {
     free();
-    drags.answered(proposal.edit, false);
+    answered(proposal.edit, false);
     from.reader?.expectNoAnswer();
   }
 
@@ -1089,6 +1118,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       const [sender, clientId] = [connection.peer.sender, connection.client];
 
       drags.take({ sender, clientId, drag: kind.value }, bytes);
+    } else if (kind.case === "hold" && connection.state === "live") {
+      const { client, reader } = connection;
+      const tell = (granted: HoldGranted) => reader?.granted(granted);
+
+      holds.ask(connection, { client, sender: connection.peer.sender, tell }, kind.value);
     } else if (kind.case === "ping" && connection.state === "live") {
       connection.reader?.pong();
     } else if (kind.case === "mark" && connection.reader?.confirm(kind.value.bytes) === true) {
@@ -1104,7 +1138,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       drags.passedBy(kind.value);
 
       payAndTake(connection, { proposal, bytes, cost: () => {} });
-    } else if (kind.case !== "drag") {
+    } else if (kind.case !== "drag" && kind.case !== "hold") {
       drop(connection);
     }
   }
