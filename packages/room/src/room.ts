@@ -16,6 +16,7 @@ import {
   decodeClientMessage,
   type Edit,
   type Hello,
+  LaterReason,
   ReconnectReason,
   RunEnd,
   type RunRequestKind,
@@ -1295,7 +1296,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps, place }: Start):
         peer.sender,
         () => connection.client,
         (editNumber) => {
-          connection.reader?.later(editNumber);
+          connection.reader?.later(editNumber, LaterReason.tooFast);
         },
       );
 

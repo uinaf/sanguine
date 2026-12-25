@@ -2570,13 +2570,43 @@
       "additionalProperties": false
     },
     "Later": {
-      "description": "The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again.",
+      "description": "The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again.",
       "type": "object",
       "properties": {
         "editNumber": {
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "const": 0,
+              "title": "unspecified",
+              "description": "From a server that does not know the other reasons. It means too fast."
+            },
+            {
+              "const": 1,
+              "title": "tooFast",
+              "description": "Their author saves more than the canvas can send to everybody."
+            },
+            {
+              "const": 2,
+              "title": "quiet",
+              "description": "The server does not know if the canvas is still its own (O3)."
+            },
+            {
+              "const": 3,
+              "title": "readOnly",
+              "description": "The canvas can be read, and nobody can change it (R4)."
+            },
+            {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
         },
         "unknown": {
           "type": "string",
@@ -2586,7 +2616,8 @@
         }
       },
       "required": [
-        "editNumber"
+        "editNumber",
+        "reason"
       ],
       "additionalProperties": false
     },
