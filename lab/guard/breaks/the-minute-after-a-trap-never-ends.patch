@@ -7,13 +7,13 @@ Got: open
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -44,9 +44,6 @@ async function block({ blocked, minute }: Traps, clientId: string): Promise<void
+@@ -61,9 +61,6 @@
    forgetOldest(blocked);
-   await minute();
+   await sleep(blockedMs, closed.signal);
  
 -  if (blocked.get(clientId) === pause) {
 -    blocked.delete(clientId);
 -  }
  }
  
- export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {
+ async function count({ heldBy, closed, sleep }: Traps, person: string, newest: Held) {

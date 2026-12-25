@@ -2,7 +2,7 @@ import type { Edit } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { edit, remove } from "../../core/test/words.ts";
-import { blame, nameOf, newTraps } from "../src/traps.ts";
+import { blame, hold, nameOf, newTraps } from "../src/traps.ts";
 import { settle } from "./harness.ts";
 
 const editOf = (index: number): Edit => ({
@@ -74,4 +74,20 @@ test("the end of a forgotten minute does not end a newer one of the same client"
   minutes[1001]?.();
   await settle();
   expect(waiting(), "after its second minute").toEqual(["client 1000"]);
+});
+
+test("a canvas remembers only the newest 1,000 edits that are held", () => {
+  const traps = newTraps(minuteThatLasts);
+
+  for (let index = 1; index <= 1500; index += 1) {
+    hold(traps, "ann", editOf(index));
+  }
+
+  expect(traps.held.size).toBe(1000);
+  expect([500, 501, 1500].map((index) => traps.held.has(nameOf(editOf(index))))).toEqual([
+    false,
+    true,
+    true,
+  ]);
+  expect(traps.heldBy.size).toBe(1);
 });

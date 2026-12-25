@@ -19,7 +19,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-save-has-no-name-in-the-journal", "the-door-takes-a-moment-to-send"],
       ...["a-room-outlives-a-save-that-lost-the-claim", "the-door-of-an-ended-room-is-open"],
       ...["a-closed-server-opens-a-door", "a-room-that-ended-while-it-opened-has-a-door"],
-      "a-save-without-a-name-goes-into-the-canvas",
+      ...["a-save-without-a-name-goes-into-the-canvas", "a-canvas-kept-closed-has-a-door"],
     ],
     ["not seen", "no input", "no story saves an artifact"],
   ),
@@ -160,6 +160,24 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["a-reader-stops-the-server", "a-write-waits-for-a-busy-file"],
     ["not seen", "no input", "no other program locks the file of a story"],
   ),
+  ...all(
+    [
+      ...["each-reader-gets-a-copy-of-a-drag", "every-drag-goes-out", "an-older-drag-wins"],
+      ...["one-client-fills-a-round", "a-room-without-a-drag-wakes-up"],
+      ...["a-drag-comes-after-its-drop", "an-object-waits-for-ever", "one-client-fills-the-room"],
+      ...["a-drop-hides-the-end-of-a-drag", "an-end-comes-before-its-drop"],
+      ...["a-page-that-left-still-drags", "an-unseen-drag-has-an-end"],
+      ...["one-client-moves-every-object", "dropped-objects-make-no-room"],
+      ...["small-drags-cost-nothing", "all-ends-go-out-at-once", "a-drag-for-nobody-has-an-end"],
+      ...["a-failed-round-stops-all-drags", "an-edit-takes-out-one-place"],
+    ],
+    ["not seen", "no input", "no page sends a drag yet (#89)"],
+  ),
+  "each-reader-has-its-own-encoding": [
+    "not seen",
+    "no effect",
+    "every reader gets the same entries, and nobody asks how often they are encoded",
+  ],
   ...all(
     ["a-paused-client-hangs-up"],
     ["not seen", "no check", "the page connects again without need, and still sends nothing"],
@@ -403,6 +421,24 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
   ),
   ...all(
+    [
+      ...["a-damaged-edit-is-stored", "an-unreadable-edit-stops-the-room"],
+      ...["a-new-edit-overtakes-a-held-one", "later-edits-overtake-a-held-one"],
+      ...["a-held-edit-hangs-up", "a-held-edit-counts-forever", "three-tabs-close-a-canvas"],
+      ...["three-agents-close-a-canvas", "an-entry-with-another-run-is-stored"],
+      ...["an-entry-for-another-person-is-stored", "an-entry-with-another-time-is-stored"],
+      ...["a-broken-server-goes-on", "a-closed-canvas-opens-again"],
+      ...[
+        "a-saved-edit-still-counts",
+        "a-refused-edit-still-counts",
+        "an-edit-overtakes-one-with-a-wrong-answer",
+      ],
+      ...["a-page-hears-the-answer-of-another", "each-try-starts-a-timer"],
+      ...["a-timer-outlives-a-closed-canvas", "another-format-is-stored"],
+    ],
+    ["not seen", "no input", "no story has a server that damages an edit"],
+  ),
+  ...all(
     ["a-second-trap-does-not-count"],
     ["not seen", "no input", "in that minute, the room decides no other edit of the client"],
   ),
@@ -521,12 +557,20 @@ export const blind: Readonly<Record<string, Blind>> = {
   ),
   ...all(
     [
-      ...["a-name-is-counted-in-letters", "a-name-may-have-a-zero", "a-strange-name-is-refused"],
+      ...["a-name-is-counted-in-letters", "a-name-may-have-a-zero"],
       ...["small-and-large-letters-are-one-canvas", "two-forms-of-a-letter-are-one-canvas"],
       ...["two-odd-names-are-one-canvas", "a-new-history-may-have-any-name"],
     ],
-    ["not seen", "no input", "a story has one canvas, and its names are short and plain"],
+    [
+      "not seen",
+      "no input",
+      "the names in a story are short and plain, and none of these breaks changes them",
+    ],
   ),
+  "a-strange-name-is-refused": [
+    "another promise",
+    "the second canvas of a story has a space in its name, so its room never opens for a page",
+  ],
   "a-restored-canvas-hides-its-past": [
     "not seen",
     "no input",
@@ -696,6 +740,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no input",
     "no page of a story uses the definitions of an app",
   ],
+  ...all(
+    ["a-core-of-another-version-answers", "the-core-says-another-version"],
+    ["not seen", "no input", "all code of a story has one version"],
+  ),
   ...all(
     [
       ...["another-site-uses-our-address", "another-page-opens-the-socket"],
