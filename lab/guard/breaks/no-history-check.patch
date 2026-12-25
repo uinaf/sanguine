@@ -7,12 +7,12 @@ Got: "head": 3, "tag": "stored",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -103,7 +103,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
-   function refusal(batch: Batch): Answer | undefined {
-     const canvas = canvasOf(batch.canvas);
+@@ -131,7 +131,7 @@
+       const canvas = canvasOf(id);
  
--    if (canvas?.history !== batch.history || canvas.fence !== batch.fence) {
-+    if (canvas?.fence !== batch.fence) {
-       return { tag: "fenced", fence: canvas?.fence ?? 0 };
-     }
- 
+       done =
+-        canvas?.history === history && canvas.fence === fence
++        canvas?.fence === fence
+           ? work(canvas)
+           : { tag: "fenced", fence: canvas?.fence ?? 0 };
+     } catch (error) {

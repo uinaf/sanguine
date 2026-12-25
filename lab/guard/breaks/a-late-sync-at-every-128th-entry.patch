@@ -12,10 +12,13 @@ Got: edit, move 100 objects, one by one: disk syncs 101
  import type { DatabaseSync } from "node:sqlite";
  
  import { maxBytes } from "@sanguine.build/proto/v1";
-@@ -148,6 +149,15 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -211,7 +212,20 @@
  
-     try {
-       database.exec("COMMIT");
+       return { history, fence, head };
+     },
+-    commit: async (batch) => commit(batch),
++    commit: async (batch) => {
++      const answer = commit(batch);
 +
 +      if ((batch.expectedHead + batch.entries.length) % 128 === 0) {
 +        setTimeout(() => {
@@ -25,6 +28,9 @@ Got: edit, move 100 objects, one by one: disk syncs 101
 +          closeSync(file);
 +        }, 1);
 +      }
-     } catch {
-       if (database.isTransaction) {
-         database.exec("ROLLBACK");
++
++      return answer;
++    },
+     read: async (canvas, history, after) => read(canvas, history, after),
+   };
+ }

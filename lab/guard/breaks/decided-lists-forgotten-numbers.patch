@@ -7,10 +7,10 @@ Got: 1, 2,
 
 --- a/blood/core/state.blood
 +++ b/blood/core/state.blood
-@@ -56,7 +56,7 @@ pub fn numbers_of(base: State, top: State, id: str) -> Vec<u64> {
-     if base.clients.get_view(id) is .Some(client) { numbers = client.settled.keys_cloned() }
+@@ -84,7 +84,7 @@ pub fn numbers_of(base: State, top: State, id: str) -> Vec<u64> {
+     if base.clients.get_view(id) is .Some(client) { numbers = numbers_in(client.settled) }
      let .Some(changed) = top.clients.get_view(id) else { return numbers }
-     let all = changed.settled.keys_cloned()
+     let all = numbers_in(changed.settled)
 -    for number in numbers { if number >= changed.floor { all.push(number) } }
 +    for number in numbers { all.push(number) }
      all.sort()

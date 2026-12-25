@@ -5,13 +5,12 @@ Script: lab/bench/main.ts check edit
 Expected: edit, create 50 objects, one by one: disk syncs 50
 Got: edit, create 50 objects, one by one: disk syncs 0
 
-diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -67,6 +67,7 @@
- /** Refuses a database that may confirm before the disk has the data (J6). */
- export function openSqliteJournal(database: DatabaseSync, newHistory: () => string): Journal {
-   requireDurable(database);
+@@ -86,6 +86,7 @@
+   platform: string = process.platform,
+ ): Journal {
+   requireDurable(database, platform);
 +  database.exec("PRAGMA synchronous = NORMAL");
    database.exec(`
      CREATE TABLE IF NOT EXISTS canvas (
