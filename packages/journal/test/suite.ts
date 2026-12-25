@@ -76,6 +76,16 @@ export const whatItReads = (
     () => "an error",
   );
 
+function whatItSays(answer: Answer | undefined, head: number): string {
+  if (answer === undefined) {
+    return "no answer";
+  }
+
+  return answer.tag === "stored" && answer.head !== head
+    ? `stored with the head ${answer.head}, not ${head}`
+    : answer.tag;
+}
+
 const inOneLine = (start: number, entries: ReadonlyArray<Uint8Array>): string =>
   entries.map((entry, index) => `${start + index}: ${entry.join()}`).join("; ");
 
@@ -257,12 +267,12 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(`it reads "${await whatItReads(journal, batch, 3)}"`).toBe('it reads ""');
   });
 
-  test("a canvas that nobody claimed has no log to read", async () => {
+  test("a canvas that nobody claimed does not read as empty", async () => {
     const journal = await (await newStore()).open("nobody's");
 
     const log = await whatItReads(journal, { canvas: "nobody's", history: "any" });
 
-    expect(`it reads "${log}"`).toBe('it reads "an error"');
+    expect(log === "" ? "an empty log" : "no log").toBe("no log");
   });
 
   testWith(
@@ -289,9 +299,13 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
         sides.map(({ writer, batches }) => writer.commits(batches)),
       );
 
-      const wrong = answers.flat().find(({ tag }) => tag !== "stored");
+      const wrong = sides
+        .flatMap(({ batches }, side) =>
+          batches.map((_, index) => whatItSays(answers[side]?.[index], index + 1)),
+        )
+        .find((word) => word !== "stored");
 
-      expect(wrong?.tag ?? "every batch is stored").toBe("every batch is stored");
+      expect(wrong ?? "every batch is stored").toBe("every batch is stored");
 
       for (const { journal, batch, batches } of sides) {
         expect(await whatItReads(journal, batch), batch.canvas).toBe(

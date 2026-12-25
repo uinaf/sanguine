@@ -54,19 +54,30 @@ const alone: LeftOut = {
 const strange: Adapter<Store> = {
   newStore: async () => {
     const folder = mkdtempSync(join(tmpdir(), "sanguine-strange-"));
-    const databases = new Map<string, DatabaseSync>();
+    const databases: Array<DatabaseSync> = [];
+    const journals = new Map<string, Journal>();
 
     return {
       open: async (canvas) => {
-        const database = new DatabaseSync(join(folder, `${databases.size}.db`));
+        const known = journals.get(canvas);
 
-        databases.set(canvas, database);
+        if (known !== undefined) {
+          return known;
+        }
+
+        const database = new DatabaseSync(join(folder, `${databases.length}.db`));
+
+        databases.push(database);
         database.exec(settings);
 
-        return openStrange(database);
+        const journal = openStrange(database);
+
+        journals.set(canvas, journal);
+
+        return journal;
       },
       close: async () => {
-        for (const database of databases.values()) {
+        for (const database of databases) {
           database.close();
         }
 

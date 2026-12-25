@@ -109,6 +109,9 @@ test("a log with a hole is refused, also when it has as many rows as the head sa
   await journal.commit({ ...batch, entries: [bytes(1), bytes(2), bytes(3)] });
   database.exec("DELETE FROM entry WHERE position = 2; UPDATE canvas SET head = 2");
   expect(await whatItReads(journal, batch)).toBe("an error");
+  await expect(journal.read("canvas", batch.history, 0)).rejects.toThrow(
+    'the log of "canvas" has a gap after position 0',
+  );
 });
 
 test("a log is read in order, also when SQLite finds it with another index", async () => {
