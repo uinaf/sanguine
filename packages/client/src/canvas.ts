@@ -8,6 +8,7 @@ import type {
   OneOrMore,
   ResultsOf,
 } from "@sanguine.build/core/define";
+import type { Sender } from "@sanguine.build/proto/v1";
 
 export type Code =
   | "invalid"
@@ -15,10 +16,22 @@ export type Code =
   | "too_large"
   | "canvas_full"
   | "changed"
+  | "held"
   | "crashed"
   | "unavailable"
   | "too_many_unsaved"
   | "other";
+
+/**
+ * A person has this node in the hand. Nobody knows when they let go. It is free after `leftMs`, unless
+ * their page asks for more time before that, and it does so every second.
+ */
+export type HeldNode = {
+  /** Fits `get` with each type of the canvas. */
+  readonly node: NodeId<never>;
+  readonly by: Sender;
+  readonly leftMs: number;
+};
 
 /**
  * `next` says what a person can do now. `id` finds the edit in the list of unsaved work. It is null
@@ -32,6 +45,8 @@ export type EditResult<Nodes> =
       readonly code: Code;
       readonly message: string;
       readonly next: string;
+      /** Only with the code `held`, which only an agent gets: up to 8 of the nodes. */
+      readonly held?: ReadonlyArray<HeldNode>;
     }
   | {
       readonly status: "undecided";

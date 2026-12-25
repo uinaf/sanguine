@@ -567,14 +567,44 @@ message HoldGranted {
   uint32 life_ms = 2 [(sanguine.limits.field) = {min: 1}];
 }
 
+// Somebody holds objects of an agent's edit, so the edit is refused (H9). It is the whole refusal: the
+// room sends either this or an Answer with REFUSAL_REASON_HELD, and never both for one edit on one
+// connection. The Answer comes when nobody knows the holds any more, for example after a reconnect. The
+// client does the same for both, and shows no list then. The core does not know who holds something, so
+// this is no field of Refused.
+message RefusedHeld {
+  string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  uint64 edit_number = 2 [(sanguine.limits.field) = {min: 1}];
+  // The first 8 of them.
+  repeated Held held = 3 [(sanguine.limits.field) = {max_count: 8}];
+}
+
+message Held {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  Sender holder = 2 [(sanguine.limits.field) = {required: true}];
+  // The hold ends after this time, unless its page renews it before.
+  uint32 left_ms = 3 [(sanguine.limits.field) = {min: 1}];
+}
+
 // The answer to Ping. It says nothing about any edit.
 message Pong {}
 
-// The server has the edits of this client up to this number, and they wait, because their author saves
-// more than the canvas can send to everybody. It says so again while they wait. So the client neither
-// hangs up nor sends them again.
+enum LaterReason {
+  // From a server that does not know the other reasons. It means too fast.
+  LATER_REASON_UNSPECIFIED = 0;
+  // Their author saves more than the canvas can send to everybody.
+  LATER_REASON_TOO_FAST = 1;
+  // The server does not know if the canvas is still its own (O3).
+  LATER_REASON_QUIET = 2;
+  // The canvas can be read, and nobody can change it (R4).
+  LATER_REASON_READ_ONLY = 3;
+}
+
+// The server has the edits of this client up to this number, and they wait. It says so again while
+// they wait. So the client neither hangs up nor sends them again.
 message Later {
   uint64 edit_number = 1 [(sanguine.limits.field) = {min: 1}];
+  LaterReason reason = 2;
 }
 
 // Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a
@@ -605,5 +635,6 @@ message ServerMessage {
     DragsOver drags_over = 10;
     Mark mark = 11;
     HoldGranted hold_granted = 12;
+    RefusedHeld refused_held = 13;
   }
 }

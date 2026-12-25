@@ -9,6 +9,8 @@ import {
   encodeEditContent,
   type Entries,
   type EntryPart,
+  type Held,
+  LaterReason,
   ReconnectReason,
   RefusalReason,
   RunEnd,
@@ -32,6 +34,22 @@ export type { WrittenObject } from "@sanguine.build/core";
 
 const protocol = 4;
 
+/** `too_fast`: this person or their agents save more than everybody can follow. `server_quiet`:
+ * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4). */
+export type WhyLate = "too_fast" | "server_quiet" | "read_only";
+
+function whyLateFor(reason: LaterReason): WhyLate {
+  switch (reason) {
+    case LaterReason.unspecified:
+    case LaterReason.tooFast:
+      return "too_fast";
+    case LaterReason.readOnly:
+      return "read_only";
+    default:
+      return "server_quiet";
+  }
+}
+
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
  * the list when its entry loads or when it is refused.
@@ -40,7 +58,7 @@ export type OpenEdit = { edit: Edit; state: "open" | "sent" | "saved" };
 
 /** Nobody saved it, or nobody knows. `left` and `not sent` never reached a server. */
 export type Problem =
-  | { state: "refused"; reason: RefusalReason | "not sent" }
+  | { state: "refused"; reason: RefusalReason | "not sent"; held?: ReadonlyArray<Held> }
   | { state: "unknown" }
   | { state: "left" };
 
@@ -137,6 +155,8 @@ export type Item = { key: string; work: Work } & (
   | {
       state: "refused";
       reason: RefusalReason | "not sent" | "not kept";
+      /** Only when somebody holds an object of the edit. */
+      held?: ReadonlyArray<Held>;
       isFromBefore: boolean;
     }
   | { state: "unknown"; isFromBefore: boolean }
@@ -162,10 +182,10 @@ export type Picture = {
   /** The device takes nothing more. What it lacks waits on this page and is not sent. */
   isDeviceFull: boolean;
   /**
-   * The server has open edits of this page and saves them later, because their author saves more than
-   * everybody can follow. Nothing is lost, and the page need not send anything again.
+   * Why the server has open edits of this page and does not save them yet. Nothing is lost, and the
+   * page need not send anything again.
    */
-  isSlowed: boolean;
+  whyLate: WhyLate | null;
   /** Who this page is for the server. Nobody knows it before the first welcome. */
   you: Sender | undefined;
   /**
@@ -240,6 +260,7 @@ type Connection = {
   unfinished: Unfinished | undefined;
   parts: number;
   later: number;
+  whyLate: WhyLate;
   told: number;
   quiet: AbortController;
   over: AbortController;
@@ -622,7 +643,12 @@ export async function openClient(
 
     try {
       if (sender !== undefined) {
-        preview(shown.core, sender, recorded.edits);
+        const areFromBefore =
+          onDevice.edits.length > 0 &&
+          onDevice.historyId !== historyId &&
+          shown.historyId === historyId;
+
+        preview(shown.core, sender, areFromBefore ? [] : recorded.edits);
       }
 
       objects.follow(shown.core);
@@ -1092,6 +1118,7 @@ export async function openClient(
   async function hear(
     now: Connection,
     { clientId: to, editNumber, outcome }: Answer,
+    held?: ReadonlyArray<Held>,
   ): Promise<void> {
     const mine = edits.find(({ edit }) => edit.number === editNumber);
 
@@ -1105,7 +1132,7 @@ export async function openClient(
     if (outcome.case === "saved" || isDone(work, outcome, sender, run)) {
       edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
     } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {
-      end(mine, { state: "refused", reason: outcome.value.reason });
+      end(mine, { state: "refused", reason: outcome.value.reason, ...(held && { held }) });
     } else {
       end(mine, { state: "unknown" });
     }
@@ -1148,6 +1175,7 @@ export async function openClient(
     } catch (error) {
       ({ edits, unseen, saved } = before);
       showKept();
+      void keepLater();
       lost.add(item);
       throw new Broken("the device did not keep the edit", { cause: error });
     }
@@ -1194,12 +1222,21 @@ export async function openClient(
         break;
       case "later":
         now.later = kind.value.editNumber;
+        now.whyLate = whyLateFor(kind.value.reason);
         now.told += 1;
         announce();
         break;
       case "answer":
         await hear(now, kind.value);
         break;
+      case "refusedHeld": {
+        const { clientId: to, editNumber, held } = kind.value;
+        const outcome = { case: "refused", value: { reason: RefusalReason.held } } as const;
+
+        await hear(now, { clientId: to, editNumber, outcome }, held);
+        break;
+      }
+
       case "reconnect":
         now.socket?.close();
         hangUp(now);
@@ -1343,7 +1380,7 @@ export async function openClient(
       newest: 0,
       loaded: Promise.withResolvers(),
       ...{ onWay: new Set(), late: new Set(), asked: new Set(), isAsking: false },
-      ...{ unfinished: undefined, parts: 0, later: 0, told: 0 },
+      ...{ unfinished: undefined, parts: 0, later: 0, whyLate: "too_fast", told: 0 },
       ...{ quiet: new AbortController(), over: new AbortController() },
     };
 
@@ -1535,7 +1572,7 @@ export async function openClient(
       isWelcome: connection?.state === "live",
       isStuck: failedCores >= patience.coreTries,
       ...{ tooOld, isFull },
-      isSlowed: connection !== undefined && hasSent(connection.later),
+      whyLate: connection !== undefined && hasSent(connection.later) ? connection.whyLate : null,
       isPaused: pause !== undefined,
       isDeviceFull: isKeepingLater,
       you: sender,
