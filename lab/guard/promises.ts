@@ -125,6 +125,11 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "a-revision-never-changes",
+    promise: "A revision never changes, and its name never finds another one",
+    planned: [],
+  },
+  {
     id: "a-guess-stays-a-guess",
     promise: "What a screen shows before the answer never becomes a saved fact",
     planned: [],

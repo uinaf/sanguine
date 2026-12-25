@@ -27,6 +27,7 @@ export const guards = [
   "a removal waits for the open batch of every log",
   "a server looks for a save before it decides",
   "a save from before a restore is not decided again",
+  "a pass or a run from before a restore does not count",
   "a read checks the history",
   "a read checks the history before the fence",
   "a read is one snapshot",
@@ -121,6 +122,8 @@ export interface Save {
   readonly result: Result;
   /** The history in which it was started. */
   readonly history: number;
+  /** It was started after the restore, with the pass or in the run from before it. */
+  readonly hasOldPass: boolean;
 }
 
 export interface Follower {
@@ -135,6 +138,7 @@ export interface Follower {
 export type Slip =
   | "a save of a removed person is stored"
   | "a save from before a restore is stored"
+  | "what was removed or stopped before a restore saves after it"
   | "a follower goes back to an older history";
 
 export interface State {
@@ -183,6 +187,8 @@ export const newServer = ({ history, fence, logs }: Copy): UpServer => ({
   open: { canvas: null, page: null },
 });
 
+const untouched: Save = { result: "none", history: 1, hasOldPass: false };
+
 /** Server A owns an empty canvas with an empty artifact. */
 export const startOf = ({ budget }: Config): State => {
   const copy: Copy = { history: 1, fence: 1, logs: empty };
@@ -190,7 +196,7 @@ export const startOf = ({ budget }: Config): State => {
   return {
     journal: { ...copy, last: { canvas: null, page: null }, requests: [], before: null },
     servers: { A: { ...newServer(copy), phase: "serving" }, B: { phase: "down", kept: null } },
-    saves: { Ann: { result: "none", history: 1 }, Bo: { result: "none", history: 1 } },
+    saves: { Ann: untouched, Bo: untouched },
     follower: { history: 1, position: 0, heard: [], hasChecked: false },
     story: {
       oldCopy: null,
