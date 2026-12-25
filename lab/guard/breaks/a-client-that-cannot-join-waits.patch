@@ -7,8 +7,8 @@ Got: nothing happened
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -461,7 +461,6 @@
-       connection.state = "joining";
+@@ -522,7 +522,6 @@
+       connection.stopWaiting();
        admit(connection, kind.value).catch((error: unknown) => {
          report(new Broken("a client could not join", { cause: error }));
 -        drop(connection);

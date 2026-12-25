@@ -48,6 +48,8 @@ export type Host = {
   readonly clients: Clients;
   readonly openCore: () => Promise<Core>;
   readonly newId: () => string;
+  /** Eight random bytes that no page can guess, for `Mark`. */
+  readonly newMark: () => Uint8Array;
   readonly clock: Clock;
   readonly report: (problem: Problem) => void;
 };
@@ -462,7 +464,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     connection.client = client;
     connection.state = "live";
     connection.reader = openReader(after, {
-      ...{ pieces, clock },
+      ...{ pieces, clock, newMark: host.newMark },
       write: (message) => {
         sendBytes(connection, message);
       },

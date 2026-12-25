@@ -195,6 +195,21 @@ test("readers that are behind at the same place share their bytes", async () => 
   expect(shared.length, "parts that both got").toBe(partsOfLarge);
 });
 
+test("a reader that is behind does not keep the server busy", async () => {
+  const { here, ann, bot } = await behind();
+  const late = newTab(here);
+
+  bot.leaves();
+  await joined(here, "C", { position: 2 });
+  here.clients.add("D");
+  late.isDeaf(true);
+  late.say({ case: "hello", value: { protocol: 2, clientId: "D", historyId: "", position: 0 } });
+  await hears(late, "entry 1 is A1");
+  ann.leaves();
+  await settle();
+  expect(partsIn(late).length, "the parts of one window").toBe(3);
+});
+
 test("the 513th person hears that the canvas is full, and one of the others can come back", async () => {
   const here = openWorld();
 

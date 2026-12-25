@@ -11,7 +11,7 @@ import {
 import { type Clock, later } from "./clock.ts";
 import { encode, type Pieces, type Place } from "./sending.ts";
 
-type Mark = { token: Uint8Array<ArrayBuffer>; sent: number; answers: number };
+type Mark = { token: Uint8Array; sent: number; answers: number };
 
 /** What one connection still gets, and how much of it may be on its way (W1 to W6). */
 export type Reader = {
@@ -42,6 +42,7 @@ export type Reader = {
 type Way = {
   readonly pieces: Pieces;
   readonly clock: Clock;
+  readonly newMark: () => Uint8Array;
   readonly write: (message: Uint8Array) => void;
   readonly isSilent: () => void;
 };
@@ -53,7 +54,7 @@ const roundBytes = dragBytes + 4 * leastMessageBytes;
 const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
   one.length === other.length && one.every((byte, index) => byte === other[index]);
 
-export function openReader(after: number, { pieces, clock, write, isSilent }: Way): Reader {
+export function openReader(after: number, { pieces, clock, newMark, write, isSilent }: Way): Reader {
   const refused: Array<{ after: number; value: Answer }> = [];
   let marks: ReadonlyArray<Mark> = [];
   let place: Place = { position: after, offset: 0 };
@@ -90,15 +91,18 @@ export function openReader(after: number, { pieces, clock, write, isSilent }: Wa
       return;
     }
 
-    const token = crypto.getRandomValues(new Uint8Array(8));
+    const token = newMark();
 
-    put(encode({ case: "mark", value: { bytes: token } }));
-    [sentAtMark, answersAtMark] = [sent, answers];
-    marks = [...marks, { token, sent, answers }];
+    const mark = encode({ case: "mark", value: { bytes: token } });
 
-    if (stopWaiting === undefined && isOpen) {
+    [sentAtMark, answersAtMark] = [sent + costOf(mark), answers];
+    marks = [...marks, { token, sent: sentAtMark, answers }];
+
+    if (marks.length === 1) {
       waitAgain();
     }
+
+    put(mark);
   }
 
   function postAnswer(value: Answer): void {
@@ -106,13 +110,15 @@ export function openReader(after: number, { pieces, clock, write, isSilent }: Wa
     post(encode({ case: "answer", value }));
   }
 
-  const takesRound = (): boolean => isOpen && has(roundBytes) && pieces.at(place) === undefined;
+  const takesRound = (): boolean => isOpen && has(roundBytes) && pieces.isEnd(place);
+
+  const nextRefused = () =>
+    refused[0] !== undefined && refused[0].after <= place.position ? refused.shift() : undefined;
 
   function more(): void {
     while (isOpen) {
-      while (refused[0] !== undefined && refused[0].after <= place.position) {
-        postAnswer(refused[0].value);
-        refused.shift();
+      for (let next = nextRefused(); next !== undefined; next = nextRefused()) {
+        postAnswer(next.value);
       }
 
       if (hasPing && has(leastMessageBytes)) {
@@ -182,7 +188,7 @@ export function openReader(after: number, { pieces, clock, write, isSilent }: Wa
 
       return true;
     },
-    isBehind: () => pieces.at(place) !== undefined,
+    isBehind: () => !pieces.isEnd(place),
     close: () => {
       isOpen = false;
       stopWaiting?.();

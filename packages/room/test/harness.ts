@@ -177,6 +177,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
     },
     openCore: newCore,
     newId: () => `id-${(ids += 1)}`,
+    newMark: () => crypto.getRandomValues(new Uint8Array(8)),
     clock,
     report: (problem) => {
       problems.push(problem);

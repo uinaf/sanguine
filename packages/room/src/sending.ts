@@ -24,6 +24,7 @@ export type Piece = { readonly bytes: Uint8Array; readonly next: Place };
 export type Pieces = {
   /** What goes to a reader at this place, or nothing at the end of the log. */
   readonly at: (place: Place) => Piece | undefined;
+  readonly isEnd: (place: Place) => boolean;
   /** Forgets what is encoded, when nobody needs it any more. */
   readonly tidy: () => void;
 };
@@ -114,6 +115,7 @@ export function sharePieces(log: ReadonlyArray<Uint8Array>, isBehind: () => bool
 
   return {
     tidy,
+    isEnd: ({ position }) => position >= log.length,
     at: (place) => {
       const name = nameOf(place);
       const old = known.get(name);
