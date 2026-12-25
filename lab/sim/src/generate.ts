@@ -14,8 +14,6 @@ import {
   troubles,
 } from "./story.ts";
 
-const isBuilt = { openWhenFull: false };
-
 type Fault = Exclude<Step["do"], "edit" | "run" | "old copy" | "decide">;
 
 const faults: readonly [Fault, ...Array<Fault>] = [
@@ -406,20 +404,9 @@ export function newStory(seed: number, servers: number): Story {
   const lasts = Math.max(lengthMs, ...steps.map(({ at }) => at)) + between(1, 3000);
   const agent = newAgent(seed, { tabs, authors, lengthMs, firstId: editCount + steps.length + 1 });
 
-  const canHaveOpenEdits = ({ at, tab }: { at: number; tab: number }) =>
-    [...edits, ...steps].some(
-      (step) =>
-        (step.do === "old copy" && step.tab === tab) ||
-        (step.do === "edit" && step.tab === tab && step.at <= at),
-    );
-
   const decided = steps.map((step, index): Step => {
     if (step.do === "visit" && homes !== undefined) {
       return { ...step, canvas: luckOf(seed, `visit ${index}`) < 0.5 ? 1 : 2 };
-    }
-
-    if (step.do === "full") {
-      return { ...step, stays: step.stays && (isBuilt.openWhenFull || !canHaveOpenEdits(step)) };
     }
 
     if (step.do !== "decide") {
