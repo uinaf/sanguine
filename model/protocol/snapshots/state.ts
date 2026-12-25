@@ -158,3 +158,7 @@ export const checkedOf = ({ snapshots }: Journal): ReadonlyArray<Snapshot> =>
 /** What `read` can give after this position: every entry up to the head, or `starts_at`. */
 export const isAfterStart = ({ start }: Journal, position: number): boolean =>
   position + 1 >= start;
+
+/** It can open a canvas, start a check and serve a reader. */
+export const isUsable = (journal: Journal, snapshot: Snapshot): boolean =>
+  snapshot.tag === "checked" && isWhole(snapshot) && isAfterStart(journal, snapshot.position);

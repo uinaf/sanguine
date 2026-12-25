@@ -1,6 +1,6 @@
 import { changeSnapshot, slip, spend, withReader, withStory } from "./change.ts";
 import type { Steps } from "./change.ts";
-import { checkedOf, isAfterStart, isWhole } from "./state.ts";
+import { checkedOf, isAfterStart, isUsable, isWhole } from "./state.ts";
 import type { Reader, Rules, State } from "./state.ts";
 
 /** Reads one snapshot, replays the log from an older one, and compares. It has no claim. */
@@ -19,6 +19,7 @@ export const checkerSteps = (rules: Rules, state: State): Steps => {
         each !== snapshot &&
         each.position <= snapshot.position &&
         isWhole(each) &&
+        isAfterStart(journal, each.position) &&
         (each.tag === "checked" || !rules.has("a check starts from a checked snapshot")),
     );
 
@@ -151,9 +152,7 @@ const startsLater = (rules: Rules, state: State): Steps => {
     ];
   }
 
-  const snapshot = checkedOf(journal).findLast(
-    (each) => isWhole(each) && isAfterStart(journal, each.position),
-  );
+  const snapshot = checkedOf(journal).findLast((each) => isUsable(journal, each));
 
   return snapshot
     ? [

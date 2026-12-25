@@ -51,7 +51,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **A program that makes every snapshot wrong** tries for ever, if two wrong ones in a row do not stop it.
 - **A damaged snapshot does not count as wrong.** Otherwise two damaged parts stop all further snapshots, although the program makes no mistake.
 - **One mark is enough.** A room opens from a snapshot and reads what comes after it. So nothing depends on where new entries end and old ones begin.
-- **Every step checks the fence.** Otherwise a late server drops the oldest of three snapshots, after the new owner has removed a damaged one and deleted entries. Then one is left, and one damaged part is enough. This needs four entries, so only the daily run searches for it. Each pull request plays the saved story.
+- **Every step checks the fence.** Otherwise a late server drops the oldest of three snapshots, while the new owner has removed a damaged one and moves the start of the log. Then one is left, and one damaged part is enough. This needs four entries, so only the daily run searches for it. Each pull request plays the saved story.
 - An owner looks at both snapshots once, and not again in the step that moves the start or drops the oldest. It does one step at a time, so only the disk can change something in between. A second look would only make that time shorter.
 
 A canvas may refuse to open in one case only: both snapshots were damaged after the last look, and the log does not start at entry 1 any more.
@@ -96,12 +96,14 @@ Two designs are here that the rules do not use, because they show the reason: a 
 - **Parts of O9, O10 and S2.** `owner` has no fence or history id that a claim can get wrong, no answer `held` with an address and a time, no restore, and no database that is away. A removal is the same as a Stop. A server looks if somebody answers at the address of the owner, but nothing breaks without that: a missed renewal is enough to come to rest.
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
 - **What an entry does to the document.** That is in [the other model](../README.md).
-- **Parts of section 9.** In `snapshots` a snapshot is right or wrong as a whole, and has two parts. So what a snapshot holds (P3) is missing, and so is a mistake that replay and snapshot share. A server reads a snapshot in one step, and only a reader without a claim can lose it. When a snapshot is taken (P1), the 90 days, a clock that jumps, undo (P5), and the alerts are missing too. When both checked snapshots are damaged and the log does not start at entry 1, the owner keeps them, as P8 says. Its new snapshot then only waits, because the mark "not checked" is missing.
+- **Parts of section 9.** In `snapshots` a snapshot is right or wrong as a whole, and has two parts. So what a snapshot holds (P3) is missing, and so is a mistake that replay and snapshot share. A server reads a snapshot in one step, and only a reader without a claim can lose it. When a snapshot is taken (P1), the 90 days, a clock that jumps, undo (P5), and the alerts are missing too. When no snapshot is usable and the log does not start at entry 1, the owner keeps the damaged ones, as P8 says. Nothing can check its next one, because the mark "not checked" is missing. A reader waits there until a snapshot is usable. It tells nobody of a damaged part, so a snapshot that is damaged and one that is gone look the same to it.
 - **Sentences of section 9 without a guard.** The model obeys these, but no story shows what happens without them:
-  - P2: no other snapshot waits; the next one has a higher position; all parts are there; a late part finds no place; a new owner removes what another one left; the verdict names its snapshot; the operator allows it again.
-  - P4: the entry at the position of the older snapshot stays.
-  - P8: a snapshot stays when nothing is left from which the next one can be checked; a canvas that does not open says why.
-  - A step that is done again is tried only for writing, dropping and moving the start.
+  - P2: no other snapshot waits; the next one has a higher position; all parts are there; a late part finds no place; a new owner removes what another one left; the checker has no claim and starts from a usable snapshot, or from entry 1 if the log starts there; the owner stores the verdict, under the name of the snapshot.
+  - P4: each piece reads the start of the log itself, which only a restore can show; the entry at the position of the older snapshot stays; both snapshots must be usable, and not only whole.
+  - P6: a follower starts again from a usable snapshot.
+  - P8: a damaged snapshot stays when nothing is left from which the next one can be checked.
+  - A step can be done again. The model tries it only for writing, dropping and moving the start.
+- **Sentences of section 9 that are not in the model:** the operator allows snapshots again after two wrong ones (P2), a follower hears that there is no snapshot (P6), and a canvas that does not open says why (P8).
 - **Names of snapshots.** The model gives a name again, but only when nobody remembers it: no list, no server, also no late one, no checker and no reader. So such a name is as good as a new one, and there are fewer states.
 - `renew` on a timer (O2), a restore of a canvas with snapshots, forgetting a client, and a removal that the database turns down. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.
 

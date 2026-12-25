@@ -71,6 +71,11 @@ export const snapshotsCases: ReadonlyArray<Case> = [
   holds("a damaged snapshot and a takeover", damaged, [56_052, 192_970]),
   holds("two damaged snapshots and a takeover", bothDamaged, [204_525, 774_001]),
   holds(
+    "four entries, two damaged snapshots and a crash",
+    { faults: { damage: 2, crash: 1 }, edits: 4, hasReader: false },
+    [86_080, 198_959],
+  ),
+  holds(
     "a lost answer, a crash and a takeover",
     { faults: { lostAnswer: 1, crash: 1, takeover: 1 } },
     [92_175, 341_202],
