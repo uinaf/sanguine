@@ -136,6 +136,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["a-long-log-is-one-message", "a-log-loads-in-large-pieces"],
     ["not seen", "no input", "no story has a log of more than 64 KiB"],
   ),
+  "a-long-text-loses-its-end": [
+    "not seen",
+    "no input",
+    "every text of a story is short and in ASCII (#227)",
+  ],
   ...all(
     ["a-silent-storage-is-waited-for"],
     ["not seen", "no input", "the IndexedDB of a story always answers"],
