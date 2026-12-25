@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { openSqliteJournal } from "../src/sqlite.ts";
 import { serve } from "./serve.ts";
 import { settings } from "./sqlite-file.ts";
-import type { Step } from "./steps.ts";
+import type { Step } from "../../testing/src/steps.ts";
 
 let last: Step | undefined;
 
