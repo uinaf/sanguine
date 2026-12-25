@@ -446,14 +446,24 @@ const fullOfBytes: ReadonlyArray<Op> = (() => {
   );
 
   const sets = all.flatMap((id) => names.map((name) => set(id, name, nothing)));
-  const before = [...inEdits(tale, ann, creates, 3), ...inEdits(tale, bot(1), sets, 12)];
+  const lastObject = all.at(-1) ?? "";
+  const longer = set(lastObject, "d", textOf("x".repeat(lastSize + 1)));
+
+  const before = [
+    ...inEdits(tale, ann, creates, 3),
+    tale.edit(ann, longer),
+    ...inEdits(tale, bot(1), sets.slice(0, -1), 12),
+  ];
+
   const above = set("more", "x", nothing);
 
   return [
     ...runsOf(bot(1)),
     ...each(...before, tale.edit(ann, make("more"))),
+    decide(tale.edit(bot(1), set(lastObject, "d", nothing))),
+    ...each(tale.edit(bot(1), ...sets.slice(-1))),
     decide(tale.edit(bot(1), above)),
-    ...andThen(tale, before.length + 2, above),
+    ...andThen(tale, before.length + 3, above),
   ];
 })();
 
@@ -531,7 +541,7 @@ export const undoCases: Readonly<Record<string, ReadonlyArray<Op>>> = Object.fro
   ...named("a limit", {
     "the object has no room": noRoom,
     "as many items as fit, and one more": fullOfItems,
-    "as many bytes as fit, and more": fullOfBytes,
+    "as many bytes as fit, and one more": fullOfBytes,
     "10,000 moves": manyMoves,
     "no room for every writer": noRoomForWriters,
     "a long run beside 1,001 short ones": longBesideShort,
