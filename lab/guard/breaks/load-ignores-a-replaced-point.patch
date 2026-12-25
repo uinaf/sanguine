@@ -1,0 +1,17 @@
+Break: `load` does not compare the point that a set point replaced
+Promise: bad-log-is-refused
+Rule: E13, SPEC 6
+Test: packages/core/test/tree.test.ts > an entry with a wrong part, a point that it replaced, does not fit, and the tree stays
+Expected: assertion 1, fault badEntry
+Got: nothing
+
+--- a/blood/core/load.blood
++++ b/blood/core/load.blood
+@@ -29,7 +29,6 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
+         .PointSet(set) => {
+             let point = core.document.point_from(set.point)
+             let old = d.set_point(base.document, top.document, author, set.object_id, .None, point)?
+-            fits(old.point == core.document.point_from(set.replaced))?
+             fits(writers.place_of(old.writer) == set.replaced_writer)?
+         }
+         .OrderSet(set) => {

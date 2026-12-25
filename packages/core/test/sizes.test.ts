@@ -6,6 +6,8 @@ import {
   bytesOf,
   create,
   created,
+  createdIn,
+  createIn,
   decide,
   edit,
   entry,
@@ -14,8 +16,11 @@ import {
   newCore,
   object,
   deleted,
+  moveTo,
   remove,
   set,
+  setOrder,
+  setPoint,
   stored,
   tell,
 } from "./words.ts";
@@ -132,6 +137,53 @@ test("an entry may be as large as the limit, and no larger", async () => {
   expect(tell(core, stored(2))).toMatchObject({
     answers: ["A1 refused editTooLarge", "A2 refused objectMissing", "A3 saved at 2"],
   });
+});
+
+const levels = 64;
+const nameAt = (level: number): string => `level${level}`.padEnd(8, "-");
+
+const chain = Array.from({ length: levels }, (_, at) =>
+  createdIn(nameAt(at + 1), at === 0 ? "top 80" : `${nameAt(at)} 80`),
+);
+
+const [deepest, above] = [nameAt(levels), nameAt(levels - 1)];
+
+test.for<[string, number, Change]>([
+  ["a set point", 256 + 8, setPoint(deepest, above, [1, 1])],
+  ["a set order", 512 + 8, setOrder(deepest, `${above} ${"ff".repeat(64)}`)],
+  ["a move", 768 + 8, moveTo(deepest, above, `${nameAt(1)} 80`)],
+  ["a create", 512 + 3 + 4, createIn("new", `${above} 80`)],
+  ["a delete with 63 ancestors", 512 + 8 + 4 + 63 * 256, remove(deepest, above)],
+])("%s counts %i in the size of an entry", async ([, size, change]) => {
+  const core = await newCore();
+  const rest = left - size;
+
+  tell(core, load(0, bytesOf(entry("S1/s", "ann", [created("card"), ...chain]))));
+  expect(
+    tell(
+      core,
+      decide(
+        edit("A1/x", "ann", [...full(rest + 1), change]),
+        edit("A2/x", "ann", [...full(rest), change]),
+      ),
+    ),
+  ).toMatchObject({ after: 1 });
+  expect(tell(core, stored(2))).toMatchObject({
+    answers: ["A1 refused editTooLarge", "A2 saved at 2"],
+  });
+});
+
+test("the largest object on the last level can be deleted", async () => {
+  const core = await newCore();
+  const whole = maxSize.canvasObject - 520 - 4 * 257 - 3 * longest;
+  const object = create("deep", fields(whole), "card", `${above} 80`);
+
+  tell(core, load(0, bytesOf(entry("S1/s", "ann", chain.slice(0, -1)))));
+  expect(brief(core, decide(edit("A1/x", "ann", [object])))).toBe("1 to store after 1");
+  tell(core, stored(2));
+  expect(brief(core, decide(edit("A2/x", "ann", [remove("deep", above)])))).toBe(
+    "1 to store after 2",
+  );
 });
 
 test("a stored entry above a limit is never applied", async () => {

@@ -1,0 +1,18 @@
+Break: A delete does not count its ancestors in the size of the entry
+Promise: wrong-edits-change-nothing
+Rule: SPEC 6
+Test: packages/core/test/sizes.test.ts > a delete with 63 ancestors counts 16652 in the size of an entry
+Expected: assertion 2, answers[0]: "A1 refused editTooLarge", "A2 saved at 2",
+Got: "A1 saved at 2", "A2 refused objectDeleted",
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -430,7 +430,7 @@ pub fn Draft.delete(mut d: Draft, base: Document, top: Layer, mut tree: core.tre
+     object.is_still_in(from)?
+     if tree.has_children(object.at) { fail refusal(.HasChildren) }
+     let above = tree.level(tree.parent(object.at))
+-    d.size += object.size + above * ANCESTOR_BASE
++    d.size += object.size
+     let ancestors: Vec<schema.v1.Ancestor> = if d.is_too_large() { [] } else { d.ancestors_from(base, top, object.parent, above) }
+     d.layer.steps.push(tree.delete(object.at))
+     let _ = d.layer.deleted.insert(id.clone())

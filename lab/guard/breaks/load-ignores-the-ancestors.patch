@@ -1,0 +1,18 @@
+Break: `load` does not compare the ancestors of a deleted object
+Promise: bad-log-is-refused
+Rule: SPEC 6
+Test: packages/core/test/tree.test.ts > an entry with a wrong part, a missing ancestor, does not fit, and the tree stays
+Expected: assertion 2, fault badEntry
+Got: nothing
+
+--- a/blood/core/load.blood
++++ b/blood/core/load.blood
+@@ -24,7 +24,7 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
+         }
+         .Deleted(delete) => {
+             let gone = d.delete(base.document, top.document, mut tree, delete.object.id, .None)?
+-            fits(gone.object.is_equal(delete.object, mut writers) && gone.ancestors == delete.ancestors)?
++            fits(gone.object.is_equal(delete.object, mut writers))?
+         }
+         .PointSet(set) => {
+             let point = core.document.point_from(set.point)

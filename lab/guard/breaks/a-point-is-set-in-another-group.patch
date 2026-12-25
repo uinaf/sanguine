@@ -1,0 +1,17 @@
+Break: A point is set although the object lies elsewhere now
+Promise: wrong-edits-change-nothing
+Rule: SPEC 5
+Test: packages/core/test/tree.test.ts > a point of an object that lies elsewhere is refused with moved and changes nothing
+Expected: assertion 1, refused moved
+Got: saved
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -376,7 +376,6 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: core.writers.
+ 
+ pub fn Draft.set_point(mut d: Draft, base: Document, top: Layer, author: core.writers.Writer, id: str, from: Option<str>, point: Point) -> ReplacedPoint fails { Refusal } {
+     let object = d.take(base, top, id)?
+-    object.is_still_in(from)?
+     let by = object.place_of(author)
+     let writer = std.mem.replace(mut object.point_writer, by)
+     let replaced = ReplacedPoint { point: object.point, writer: object.writers[writer].clone() }

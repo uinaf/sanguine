@@ -1,0 +1,17 @@
+Break: A refused edit leaves its changes in the tree
+Promise: wrong-edits-change-nothing
+Rule: SPEC 5
+Test: packages/core/test/tree.test.ts > a delete before its new child is refused with hasChildren and changes nothing
+Expected: assertion 3, saved
+Got: refused hasChildren
+
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -109,7 +109,6 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, mut tree: core.t
+     let writers = core.writers.Listing.new()
+     let changes = try { change_all(mut d, base, top, mut tree, asked, mut writers)? } catch {
+         core.document.Refusal { reason } => {
+-            tree.take_back(d.layer.steps)
+             top.document.keep_open(base.document, d)
+             fail core.document.Refusal { reason }
+         }

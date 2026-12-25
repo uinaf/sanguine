@@ -1,0 +1,18 @@
+Break: A move counts only the level of the object itself, not of what lies inside
+Promise: wrong-edits-change-nothing
+Rule: SPEC 5
+Test: packages/core/test/tree.test.ts > level 64 is the last one, for a create and for what a moved object has inside
+Expected: assertion 5, refused tooDeep
+Got: saved
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -404,7 +404,7 @@ pub fn Draft.put_in(mut d: Draft, base: Document, top: Layer, mut tree: core.tre
+     if place.parent_id == id { fail refusal(.WouldLoop) }
+     let parent = d.find_parent(base, top, place.parent_id)?
+     if tree.lies_in(parent, object.at) { fail refusal(.WouldLoop) }
+-    within_levels(tree.level(parent) + tree.height(object.at))?
++    within_levels(tree.level(parent) + 1)?
+     d.layer.steps.push(tree.put_in(object.at, parent))
+     let by = object.place_of(author)
+     let place_writer = std.mem.replace(mut object.place_writer, by)

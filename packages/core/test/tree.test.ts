@@ -602,7 +602,9 @@ test("a field of a moved object keeps its writer", async () => {
   expect(save("dan", set("c", "x", 2)).entry).toEqual(
     entry("A4/x", "dan", [fieldSet("c", "x", 2, 1, "bot")]),
   );
-  expect(view(core, "confirmed").whole.objects.find(({ id }) => id === "c")).toEqual(
-    object("c", { x: [2, "dan"] }, "card", ["top 80", "cat", [5, 5], "cat"]),
-  );
+
+  const found = view(core, "confirmed").whole.objects.find(({ id }) => id === "c");
+
+  expect(found?.placeWriter).toBe("cat");
+  expect(found).toEqual(object("c", { x: [2, "dan"] }, "card", ["top 80", "cat", [5, 5], "cat"]));
 });

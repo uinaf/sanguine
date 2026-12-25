@@ -1,0 +1,17 @@
+Break: A group that is dropped leaves its changes in the tree
+Promise: wrong-edits-change-nothing
+Rule: SPEC 3
+Test: packages/core/test/tree.test.ts > a group that is dropped takes its moves back
+Expected: assertion 1, refused hasChildren
+Got: saved
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -148,7 +148,6 @@ priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails {
+ 
+ priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalReason>) -> schema.v1.CoreOutputKind fails { Failed } {
+     let group = c.close(head)?
+-    c.tree.take_back(c.layer.document.steps)
+     let layer = core.state.Layer.new(c.confirmed.head)
+     let answers: Vec<schema.v1.Answer> = []
+     if always is .Some(_) {

@@ -1,0 +1,18 @@
+Break: An object can lie on level 65
+Promise: wrong-edits-change-nothing
+Rule: SPEC 5
+Test: packages/core/test/tree.test.ts > level 64 is the last one, for a create and for what a moved object has inside
+Expected: assertion 2, refused tooDeep
+Got: saved
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -302,7 +302,7 @@ priv fn Object.is_still_in(object: Object, from: Option<str>) fails { Refusal }
+ }
+ 
+ priv fn within_levels(level: u64) fails { Refusal } {
+-    if level > schema.v1.MAX_CANVAS_OBJECT_LEVELS { fail refusal(.TooDeep) }
++    if level > schema.v1.MAX_CANVAS_OBJECT_LEVELS + 1 { fail refusal(.TooDeep) }
+ }
+ 
+ priv fn within(size: u64) fails { Refusal } {

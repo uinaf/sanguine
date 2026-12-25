@@ -170,7 +170,6 @@ export const promises: Array<Promised> = [
   {
     id: "no-orphans",
     promise: "No child exists without its parent",
-    isPlanned: true,
     planned: [
       {
         name: "undo-removes-a-used-parent",

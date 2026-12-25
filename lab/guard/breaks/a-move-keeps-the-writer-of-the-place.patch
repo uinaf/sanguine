@@ -1,0 +1,18 @@
+Break: A move does not write who made it into the place
+Promise: same-canvas
+Rule: SPEC 5
+Test: packages/core/test/tree.test.ts > a field of a moved object keeps its writer
+Expected: assertion 2, cat
+Got: ann
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -407,7 +407,7 @@ pub fn Draft.put_in(mut d: Draft, base: Document, top: Layer, mut tree: core.tre
+     within_levels(tree.level(parent) + tree.height(object.at))?
+     d.layer.steps.push(tree.put_in(object.at, parent))
+     let by = object.place_of(author)
+-    let place_writer = std.mem.replace(mut object.place_writer, by)
++    let place_writer = object.place_writer
+     let point_writer = std.mem.replace(mut object.point_writer, by)
+     let old_parent = std.mem.replace(mut object.parent, place.parent_id.clone())
+     let old_order = std.mem.replace(mut object.order, place.order.clone())

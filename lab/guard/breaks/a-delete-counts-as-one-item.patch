@@ -1,0 +1,18 @@
+Break: A delete does not count the ancestors that the core writes
+Promise: every-edit-ends
+Rule: #30
+Test: packages/room/test/groups.test.ts > a delete counts 64 items more, because the core writes 63 ancestors and the object
+Expected: assertion 1, 434
+Got: 15872
+
+--- a/packages/room/src/groups.ts
++++ b/packages/room/src/groups.ts
+@@ -8,7 +8,7 @@ export type Waiting = { proposal: Proposal; bytes: number };
+ function weightOf({ edit }: Proposal): number {
+   const deletes = edit.changes.filter(({ kind }) => kind.case === "delete").length;
+ 
+-  return 1 + itemsInEdit(edit) + itemsOfDelete * deletes;
++  return 1 + itemsInEdit(edit) + deletes;
+ }
+ 
+ /** Takes the edits of the next group out of the list, in order and at least one. */
