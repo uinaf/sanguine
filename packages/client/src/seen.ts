@@ -11,7 +11,7 @@ type Listed = {
 
 export type Seen = {
   readonly one: (id: string, position: number) => void;
-  /** Everything of one type that the canvas showed. It must keep the list as it is. */
+  /** Everything of one type, when the agent got all of it. The canvas must keep the list as it is. */
   readonly all: (type: string, nodes: Listed["nodes"], position: number) => void;
   /** Says in each change up to where the agent had seen its object (E15). */
   readonly sign: (changes: ReadonlyArray<Change>) => ReadonlyArray<Change>;

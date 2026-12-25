@@ -19,12 +19,12 @@ export type SaveState = {
    */
   readonly waiting: number;
   /**
-   * Why nothing can be saved now, also when nothing waits. `offline` until the canvas has loaded, and
-   * it comes before the others. `page_too_old`: the page stopped trying, so ask the person to reload
+   * Why nothing can be saved now, also when nothing waits. `loading`: there is a connection, and what
+   * was saved before is still on its way. Edits are saved meanwhile. `page_too_old`: the page stopped trying, so ask the person to reload
    * it. A reload loses what the device does not have: while the state is `saving`, and each unsaved
    * work with `isOnDevice: false`.
    */
-  readonly why: "offline" | "paused" | "page_too_old" | "too_many_unsaved" | null;
+  readonly why: "offline" | "loading" | "paused" | "page_too_old" | "too_many_unsaved" | null;
 };
 
 export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
@@ -105,9 +105,17 @@ export async function startRun<C extends AnyCanvas>(
       list: (type, where) => {
         const nodes = canvas.list(type);
 
-        seen.all(type.name, nodes, shows());
+        if (where === undefined) {
+          seen.all(type.name, nodes, shows());
 
-        return where === undefined ? nodes : nodes.filter(where);
+          return nodes;
+        }
+
+        const found = nodes.filter(where);
+
+        found.forEach(({ id }) => seen.one(id, shows()));
+
+        return found;
       },
       edit: edits.editIn({ run, runOf, seen }),
     },
@@ -119,13 +127,17 @@ export async function startRun<C extends AnyCanvas>(
 
 function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
   const now = picture();
-  const { connection, isPaused, isClosedTabPaused, isClosedTabTooLarge, hasMore, list } = now;
+
+  const { connection, isWelcome, isPaused, isClosedTabPaused, isClosedTabTooLarge, hasMore, list } =
+    now;
+
   const steps = list.flatMap((item) => (item.state === "waiting" ? [item.step] : []));
   const waiting = steps.length + (hasMore === true ? 1 : 0);
   const isPausing = isPaused || isClosedTabPaused === true;
   const whyNot = now.tooOld === "page" ? "page_too_old" : "offline";
-  const stopped = connection === "live" ? (isPausing ? "paused" : null) : whyNot;
-  const why = stopped ?? (isClosedTabTooLarge === true || isFull ? "too_many_unsaved" : null);
+  const stopped = isWelcome ? (isPausing ? "paused" : null) : whyNot;
+  const unready = stopped ?? (connection === "live" ? null : "loading");
+  const why = unready ?? (isClosedTabTooLarge === true || isFull ? "too_many_unsaved" : null);
   const isHeldBack = stopped !== null || (isClosedTabTooLarge === true && steps.length === 0);
   const isOnDevice = !steps.includes("keeping");
 

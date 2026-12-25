@@ -11,7 +11,7 @@ import {
 import type { Change as SavedChange } from "@sanguine.build/proto/v1";
 
 import type { EditResult } from "./canvas.ts";
-import type { Client, Item, Picture, Work } from "./client.ts";
+import { type Client, type Item, personOf, type Picture, type Work } from "./client.ts";
 import { type End, invalid, notLoaded, readEnd, type Refusal, runIsOver, tooMany } from "./ends.ts";
 import type { Seen } from "./seen.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
@@ -34,7 +34,9 @@ type Node = { readonly id: string; readonly type: string };
 
 type Parts = {
   readonly canvas: AnyCanvas;
-  readonly client: Pick<Client, "add" | "seen" | "confirmed"> & { readonly picture: () => Picture };
+  readonly client: Pick<Client, "add" | "seen" | "confirmed" | "history"> & {
+    readonly picture: () => Picture;
+  };
   readonly find: (id: string) => Node | undefined;
   readonly report: (problem: Error) => void;
   readonly announce: () => void;
@@ -124,6 +126,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   let lastId = 0;
   let adding = 0;
   let isClosed = false;
+  let person: string | undefined;
 
   const held = (): Array<number> => [
     ...sizesIn(client.picture().list),
@@ -145,7 +148,29 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     return answer(id, end);
   }
 
+  function letGo(): void {
+    for (const resolve of waiting.values()) {
+      resolve(undefined);
+    }
+
+    waiting.clear();
+  }
+
+  function noticePerson(): void {
+    const { you } = client.picture();
+    const now = you && personOf(you);
+
+    if (person !== undefined && person !== now) {
+      untaken = [];
+      letGo();
+    }
+
+    person = now;
+  }
+
   function look(): void {
+    noticePerson();
+
     for (const item of client.picture().list) {
       const { key, state } = item;
 
@@ -344,11 +369,24 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     untaken = untaken.filter((each) => each !== own);
 
-    const ended = await send(work, { replaces: own === undefined ? id : undefined });
+    const replaces = own === undefined ? id : undefined;
 
-    return ended.status === "saved"
-      ? { status: "saved", nodes: ended.nodes.map((each) => find(each) ?? null) }
-      : ended;
+    try {
+      const ended = await send(
+        work,
+        work.run === undefined ? { replaces } : { replaces, runOf: client.history() },
+      );
+
+      return ended.status === "saved"
+        ? { status: "saved", nodes: ended.nodes.map((each) => find(each) ?? null) }
+        : ended;
+    } catch (error) {
+      if (Error.isError(error) && error.name === "RunIsOver") {
+        return answer(id, runIsOver);
+      }
+
+      throw error;
+    }
   }
 
   function readUnsaved(): ReadonlyArray<Unsaved> {
@@ -418,12 +456,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     isFull: (): boolean => isFull(held()),
     close: (): void => {
       isClosed = true;
-
-      for (const resolve of waiting.values()) {
-        resolve(undefined);
-      }
-
-      waiting.clear();
+      letGo();
     },
   };
 }

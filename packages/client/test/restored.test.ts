@@ -4,7 +4,7 @@ import { expect, test } from "vite-plus/test";
 import { bytesOf, entryOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import { openOn, startRun } from "../src/inside.ts";
-import { entries, type Line, newWires, sees, type welcome } from "./harness.ts";
+import { entries, type Line, newWires, refused, sees, type welcome } from "./harness.ts";
 import { Plan, stored, Task, task } from "./plan.ts";
 
 const editsIn = ({ said }: Line): Array<Edit> =>
@@ -19,7 +19,14 @@ const greeting = (clientId: string, historyId: string) =>
 const startOf = ({ digest }: Edit): Entry =>
   entryOf("A1/x", "bot 2/ann", () => ({
     case: "runStarted",
-    value: { clientId: "A", number: 1, digest, name: "Tidy up", plannedObjects: 0 },
+    value: {
+      clientId: "A",
+      number: 1,
+      oldestOpenEdit: 1,
+      digest,
+      name: "Tidy up",
+      plannedObjects: 0,
+    },
   }));
 
 async function working() {
@@ -40,7 +47,7 @@ async function working() {
 
   return {
     ...{ canvas, run, server },
-    restore: async () => {
+    restore: async (atOnce?: () => void) => {
       server.cut();
       clock.pass(patience.longestPauseMs);
 
@@ -48,6 +55,7 @@ async function working() {
 
       again.tell(greeting("B", "restored"));
       again.tell(entries(0, first));
+      atOnce?.();
       await sees(() => canvas.saveState().why, null);
 
       return again;
@@ -93,5 +101,40 @@ test("nobody can send the work of an older run again after a restore", async () 
   }
 
   expect(canvas.unsaved().length).toBe(2);
+  expect(editsIn(again)).toEqual([]);
+});
+
+test("a restore that arrives while work is sent again keeps it on the page", async () => {
+  const { canvas, run, server, restore } = await working();
+  const late = run.canvas.edit(Task.create({ title: "late" }));
+
+  await sees(() => editsIn(server).length, 2);
+  server.tell(refused(2, "unavailable"));
+  expect(await late).toMatchObject({ status: "refused", code: "unavailable" });
+
+  const [id = ""] = canvas.unsaved().map((each) => each.id);
+  let answer: ReturnType<typeof canvas.sendAgain> | undefined;
+
+  const again = await restore(() => {
+    answer = canvas.sendAgain(id);
+  });
+
+  expect(await answer).toMatchObject({ status: "refused", id, message: over });
+  expect(editsIn(again)).toEqual([]);
+  expect(canvas.unsaved()).toMatchObject([{ id, message: over, canSendAgain: false }]);
+});
+
+test("the end of a run that nobody answered before a restore says that the run is over", async () => {
+  const { run, server, restore } = await working();
+
+  const ending = expect(run.end("finished")).rejects.toThrow(
+    "its run is over since the canvas was restored",
+  );
+
+  await sees(() => editsIn(server).length, 2);
+
+  const again = await restore();
+
+  await ending;
   expect(editsIn(again)).toEqual([]);
 });

@@ -40,6 +40,7 @@ import {
   nameOf,
   type Traps,
 } from "./traps.ts";
+import { type Line, newTurns } from "./turns.ts";
 
 export type { Clock } from "./clock.ts";
 
@@ -62,6 +63,11 @@ export type Host = {
   readonly openCore: () => Promise<Core>;
   readonly newId: () => string;
   readonly clock: Clock;
+  /**
+   * Resolves after the host has read its other connections, such as `setImmediate` of Node. A
+   * microtask is too early: then one connection holds up all others.
+   */
+  readonly nextTurn: () => Promise<void>;
   readonly report: (problem: Problem) => void;
 };
 
@@ -121,6 +127,7 @@ type Connection = {
   hasDropped: boolean;
   isFull: boolean;
   isHeld: boolean;
+  line: Line | undefined;
 };
 
 type Submission = Waiting & { from: Connection; readonly name: string; readonly free: () => void };
@@ -257,6 +264,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const shares = newShares();
   const inThisHistory = forgetOldRuns(claim);
   const stopped = new AbortController();
+
+  const turns = newTurns(host.nextTurn, shares, (problem) => {
+    report(problem);
+    stepDown();
+  });
+
   const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
 
   let state: RoomState = "serving";
@@ -286,6 +299,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     connection.state = "offline";
     connection.peer = nobody;
+    connection.line?.close();
     connections.delete(connection);
     forgetRefusals(connection);
     peer.close();
@@ -821,6 +835,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         hasDropped: false,
         isFull: false,
         isHeld: false,
+        line: undefined,
       };
 
       if (state === "stepped down") {
@@ -829,18 +844,32 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         connections.add(connection);
       }
 
-      return {
-        receive: (bytes) => {
-          if (connection.state === "offline") {
-            return;
-          }
-
+      const line = turns.open(
+        () => connection.client,
+        (bytes) => {
           const message = decodeClientMessage(bytes);
 
           if (message.ok) {
             take(connection, message.value, bytes.length);
           } else {
             drop(connection);
+          }
+        },
+        (bytes) => {
+          const message = decodeClientMessage(bytes);
+
+          if (!message.ok || message.value.kind.case !== "edit") {
+            drop(connection);
+          }
+        },
+      );
+
+      connection.line = line;
+
+      return {
+        receive: (bytes) => {
+          if (connection.state !== "offline") {
+            line.arrive(bytes);
           }
         },
         leave: () => {

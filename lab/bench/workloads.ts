@@ -291,7 +291,7 @@ const crowded = define({
 
     const ann = await world.openTab();
 
-    return { random: newRandom(), ann, tabs: [ann, await world.openTab()] };
+    return { random: newRandom(), ann, tabs: [await world.openTab()] };
   },
   steps: [
     {

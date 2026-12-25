@@ -88,7 +88,7 @@ async function working() {
         seen: sent.changes.map(({ seenUpTo }) => seenUpTo),
       };
     },
-    moves: async () => {
+    moves: async (personWritesToo = false) => {
       const answered = agent.edit(Task.update(nodes.one, { week: 8 }));
 
       await sees(() => editsIn(server).length, 2);
@@ -96,9 +96,14 @@ async function working() {
       const { digest } = editsIn(server).at(-1) ?? expect.fail("the agent sent nothing");
       const saved = entry("A2/x", "bot 2/ann", [fieldSet("one", "week", 8, 1, "ann")]);
 
-      server.tell(entries(head, bytesOf(withEdit(saved, { digest }))));
-      head += 1;
-      expect(await answered).toMatchObject({ status: "saved", nodes: [{ id: "one", week: 8 }] });
+      const later = personWritesToo
+        ? [bytesOf(entry("Z1/z", "ann", [fieldSet("one", "week", 33, 8, "bot 2/ann")]))]
+        : [];
+
+      server.tell(entries(head, bytesOf(withEdit(saved, { digest })), ...later));
+      head += 1 + later.length;
+
+      return answered;
     },
   };
 }
@@ -125,7 +130,7 @@ test("a list counts for each of its nodes, up to the moment of the reading", asy
   await personWrites("two", 6);
   expect((await says()).seen, "nobody has read again").toEqual([2, 2, 0]);
   agent.list(Task, ({ week }) => week === 6);
-  expect((await says()).seen, "the question saw them all").toEqual([4, 4, 0]);
+  expect((await says()).seen, "the agent got only two").toEqual([2, 4, 0]);
 });
 
 test("get counts for one node, and an older list stays", async () => {
@@ -142,8 +147,15 @@ test("get counts for one node, and an older list stays", async () => {
 test("the answer to an edit shows its nodes, and that counts too", async () => {
   const { moves, says } = await working();
 
-  await moves();
+  expect(await moves()).toMatchObject({ status: "saved", nodes: [{ id: "one", week: 8 }] });
   expect((await says()).seen).toEqual([3, 0, 0]);
+});
+
+test("the answer shows what a person wrote right after the edit, so that is seen too", async () => {
+  const { moves, says } = await working();
+
+  expect(await moves(true)).toMatchObject({ status: "saved", nodes: [{ id: "one", week: 33 }] });
+  expect((await says()).seen).toEqual([4, 0, 0]);
 });
 
 test("what a person reads on the same canvas does not count for the agent", async () => {

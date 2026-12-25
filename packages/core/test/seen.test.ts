@@ -139,6 +139,7 @@ const bot = (seen: number, ...asked: ReadonlyArray<Change>) =>
 
 test.each<[what: string, asked: Proposal, answer: string]>([
   ["above the head before the edit", bot(3, week(11)), "refused changed"],
+  ["above the head, and deletes", bot(3, remove("card")), "refused changed"],
   ["at the head", bot(2, week(11)), "saved at 3"],
   ["at the write", bot(1, week(11)), "saved at 3"],
   ["before the write", bot(0, week(11)), "refused changed"],
