@@ -9,6 +9,10 @@ export type { Unpacked } from "./inflate.ts";
  * in it and never the packed bytes.
  */
 export const packPart = async (part: Uint8Array): Promise<Uint8Array> => {
+  if (part.length > plainPartBytes) {
+    throw new RangeError(`a part has at most ${plainPartBytes} bytes, and not ${part.length}`);
+  }
+
   const packed = new Blob([new Uint8Array(part)])
     .stream()
     .pipeThrough(new CompressionStream("gzip"));
@@ -16,10 +20,18 @@ export const packPart = async (part: Uint8Array): Promise<Uint8Array> => {
   return new Uint8Array(await new Response(packed).arrayBuffer());
 };
 
+const sizeAtTheEnd = ({ buffer, byteOffset, length }: Uint8Array): number =>
+  new DataView(buffer, byteOffset, length).getUint32(length - 4, true);
+
 /**
  * What the core takes. Whatever is not `ok` is a damaged part: it is cut short or changed, something
  * follows it, or it has more than 256 KiB. A small one can hold gigabytes, so it is never unpacked to
  * the end.
  */
-export const unpackPart = (packed: Uint8Array): Promise<Unpacked> =>
-  unpackUpTo(packed, "gzip", plainPartBytes);
+export const unpackPart = async (packed: Uint8Array): Promise<Unpacked> => {
+  const unpacked = await unpackUpTo(packed, "gzip", plainPartBytes);
+
+  return unpacked.ok && unpacked.bytes.length !== sizeAtTheEnd(packed)
+    ? { ok: false, reason: "broken" }
+    : unpacked;
+};

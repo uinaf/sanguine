@@ -39,6 +39,7 @@ const cases: ReadonlyArray<readonly [string, Uint8Array, string]> = [
   ["a changed byte in its check number", changed(packed.length - 8), "broken"],
   ["a changed byte in its size", changed(packed.length - 1), "broken"],
   ["a second part behind the first", Buffer.concat([packed, packed]), "broken"],
+  ["an empty part behind the first", Buffer.concat([packed, gzipSync("")]), "broken"],
   ["a byte after the part", Buffer.concat([packed, Uint8Array.of(0)]), "broken"],
   ["a plain part", plain, "broken"],
 ];
@@ -62,6 +63,10 @@ test("a part is the same after it was packed, and any gzip can read it", async (
     assert.ok(gunzipSync(once).equals(part));
     assert.ok(once.length <= 257 * 1024, "the journal takes it");
   }
+});
+
+test("a part above the limit is not packed, because nobody could unpack it", async () => {
+  await assert.rejects(packPart(new Uint8Array(most + 1)), RangeError);
 });
 
 test("the limit is the one that the core has for a part", async () => {
