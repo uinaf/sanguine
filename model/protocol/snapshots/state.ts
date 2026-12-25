@@ -207,3 +207,7 @@ export const isAfterStart = ({ start }: Journal, position: number): boolean =>
 /** Not a step of the model: the truth about a snapshot. */
 export const isRight = ({ log }: Journal, snapshot: Snapshot): boolean =>
   isWhole(snapshot) && !snapshot.isWrong && log.startsWith(snapshot.log);
+
+/** It can open a canvas, start a check and serve a reader. */
+export const isUsable = (journal: Journal, snapshot: Snapshot): boolean =>
+  snapshot.tag === "checked" && isWhole(snapshot) && isAfterStart(journal, snapshot.position);

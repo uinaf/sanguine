@@ -1,6 +1,6 @@
 import { spend, withJournal, withStory } from "./change.ts";
 import type { Steps } from "./change.ts";
-import { checkedOf, isAfterStart, isWhole } from "./state.ts";
+import { checkedOf, isAfterStart, isUsable } from "./state.ts";
 import type { Rules, State } from "./state.ts";
 
 /** A person at the side of the operator. Both ways to an earlier canvas create a new history id. */
@@ -49,7 +49,7 @@ const goesBack = (rules: Rules, state: State): Steps => {
   return Array.from({ length: journal.log.length }, (_, position) => position).flatMap(
     (position) => {
       const before = checkedOf(journal).filter((each) => each.position <= position);
-      const whole = before.filter((each) => isWhole(each) && isAfterStart(journal, each.position));
+      const whole = before.filter((each) => isUsable(journal, each));
       const canOpen = whole.length > 0 || isAfterStart(journal, 0);
 
       if (!canOpen && rules.has("nobody goes back to where the canvas cannot open")) {

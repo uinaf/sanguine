@@ -10,7 +10,15 @@ import {
   withStory,
 } from "./change.ts";
 import type { Steps } from "./change.ts";
-import { checkedOf, isAfterStart, isRight, isWhole, noDamage, serverNames } from "./state.ts";
+import {
+  checkedOf,
+  isAfterStart,
+  isRight,
+  isUsable,
+  isWhole,
+  noDamage,
+  serverNames,
+} from "./state.ts";
 import type { Claim, Job, Rules, Server, ServerName, Serving, Snapshot, State } from "./state.ts";
 
 export const serverSteps = (rules: Rules, state: State): Steps =>
@@ -321,7 +329,9 @@ const installs = (rules: Rules, state: State, name: ServerName): OwnSteps => {
 const finds = (state: State, name: ServerName): OwnSteps => {
   const checked = checkedOf(state.journal);
   const damaged = checked.find((each) => !isWhole(each));
-  const canCheckNext = checked.some(isWhole) || isAfterStart(state.journal, 0);
+
+  const canCheckNext =
+    checked.some((each) => isUsable(state.journal, each)) || isAfterStart(state.journal, 0);
 
   return damaged && canCheckNext
     ? [
@@ -340,7 +350,7 @@ const looks = (rules: Rules, state: State, name: ServerName): OwnSteps => {
   const [newer, older] = checked.toReversed();
   const canSkip = !rules.has("both snapshots are looked at before anything is deleted");
 
-  if (!newer || !older || !(canSkip || (isWhole(newer) && isWhole(older)))) {
+  if (!newer || !older || !(canSkip || (isUsable(journal, newer) && isUsable(journal, older)))) {
     return [];
   }
 
