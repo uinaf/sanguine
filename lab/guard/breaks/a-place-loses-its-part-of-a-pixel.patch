@@ -2,8 +2,6 @@ Break: A place on the canvas loses its part of a pixel
 Promise: a-node-reads-as-written
 Rule: #49
 Test: packages/core/test/define.test.ts > a node that is written and read again > stands where it was put, in steps of 1/64 pixel
-Expected: assertion 1, kind: "value": -672,
-Got: "value": -640,
 
 diff --git a/packages/core/src/define/translate.ts b/packages/core/src/define/translate.ts
 --- a/packages/core/src/define/translate.ts

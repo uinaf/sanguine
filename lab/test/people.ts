@@ -156,7 +156,7 @@ function holdDigests(): void {
   });
 }
 
-function fillDevice(how: FullDevice): void {
+export function fillDevice(how: FullDevice): void {
   const { put } = Object.getOwnPropertyDescriptors(IDBObjectStore.prototype);
 
   Object.defineProperty(IDBObjectStore.prototype, "put", {
@@ -184,7 +184,7 @@ function fillDevice(how: FullDevice): void {
 
 const hasNoOpenEdit = (): Promise<boolean> =>
   new Promise((resolve, reject) => {
-    const opening = indexedDB.open("sanguine");
+    const opening = indexedDB.open("sanguine lab");
 
     opening.addEventListener("error", () => {
       reject(new Error("the device does not open", { cause: opening.error }));
@@ -881,7 +881,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
 
     await follow(who, page);
     await page.addInitScript(() => {
-      if (sessionStorage.getItem("tab") === null) {
+      if (sessionStorage.getItem("sanguine lab") === null) {
         dispatchEvent(new Event("digests wait"));
       }
     });

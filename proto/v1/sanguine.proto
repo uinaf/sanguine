@@ -1,9 +1,8 @@
 syntax = "proto3";
 
-// Protocol 3. It is not frozen before the first release. The freeze task of tools/schema freezes it,
-// and from then on verify refuses every change except comments. Until then holds, passes, shared text
-// and signed positions are added to it. An undo of 10,000 changes gets limits of its own. The limits of
-// Edit and Entry promise nothing about it.
+// Protocol 3. It can change until the first release. Until then holds, passes, shared text and signed
+// positions are added to it. An undo of 10,000 changes gets limits of its own. The limits of Edit and
+// Entry promise nothing about it.
 package sanguine.v1;
 
 import "limits.proto";
@@ -403,7 +402,7 @@ message Welcome {
 }
 
 message PeerDrag {
-  Author author = 1 [(sanguine.limits.field) = {required: true}];
+  Sender sender = 1 [(sanguine.limits.field) = {required: true}];
   string client_id = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   DragPreview drag = 3 [(sanguine.limits.field) = {required: true}];
 }
@@ -412,6 +411,10 @@ enum ReconnectReason {
   RECONNECT_REASON_UNSPECIFIED = 0;
   RECONNECT_REASON_STEPPED_DOWN = 1;
   RECONNECT_REASON_TOO_SLOW = 2;
+  // The page speaks an older protocol than the server. Only a newer page gets in.
+  RECONNECT_REASON_PAGE_TOO_OLD = 3;
+  // The server speaks an older protocol than the page.
+  RECONNECT_REASON_SERVER_TOO_OLD = 4;
 }
 
 message Reconnect {

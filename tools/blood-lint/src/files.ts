@@ -100,21 +100,7 @@ async function readMembers(manifest: string, parser: Parser): Promise<Array<stri
   return files.flat();
 }
 
-function packageOf(file: string, packages: Set<string>): string | undefined {
-  for (let folder = dirname(file); folder !== dirname(folder); folder = dirname(folder)) {
-    if (packages.has(folder)) {
-      return folder;
-    }
-  }
-
-  return undefined;
-}
-
-export async function readSources(
-  paths: Array<string>,
-  hosts: Array<string>,
-  parser: Parser,
-): Promise<Array<Source>> {
+export async function readSources(paths: Array<string>, parser: Parser): Promise<Array<Source>> {
   const listed = (await Promise.all(paths.map((path) => listFiles(resolve(path), built)))).flat();
 
   const members = await Promise.all(
@@ -123,31 +109,15 @@ export async function readSources(
       .map((manifest) => readMembers(manifest, parser)),
   );
 
-  const files = [...new Set([...listed, ...members.flat()])].toSorted();
+  const files = [...new Set([...listed, ...members.flat()])]
+    .filter((file) => !manifests.has(basename(file)))
+    .toSorted();
 
   if (files.length === 0) {
     throw new CouldNotRun(`there is no Blood file in ${paths.join(", ")}`);
   }
 
-  const packages = new Set(
-    files.flatMap((file) => (basename(file) === "package.blood" ? [dirname(file)] : [])),
-  );
-
-  const hostPackages = new Set(hosts.map((host) => resolve(host)));
-
-  for (const host of hostPackages) {
-    if ((await lstat(join(host, "package.blood")).catch(() => undefined)) === undefined) {
-      throw new CouldNotRun(`the host package ${here(host)} has no package.blood`);
-    }
-  }
-
   return Promise.all(
-    files.map(async (file) => ({
-      path: here(file),
-      bytes: await readFile(file),
-      kind: manifests.has(basename(file)) ? ("manifest" as const) : ("source" as const),
-      core:
-        basename(file) !== "workspace.blood" && !hostPackages.has(packageOf(file, packages) ?? ""),
-    })),
+    files.map(async (file) => ({ path: here(file), bytes: await readFile(file) })),
   );
 }

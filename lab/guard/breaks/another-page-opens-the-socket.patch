@@ -1,0 +1,16 @@
+Break: Any website in the same browser opens the canvas and edits it
+Promise: only-our-own-page-comes-in
+Rule: #100
+Test: packages/server/test/server.test.ts > the socket takes only a page of this server
+
+--- a/packages/server/src/access.ts
++++ b/packages/server/src/access.ts
+@@ -25,7 +25,6 @@
+     isForUs,
+     isFromOurPage: (request) =>
+       isForUs(request) &&
+-      request.headers.origin !== undefined &&
+-      origins.includes(request.headers.origin),
++      request.headers.origin !== undefined,
+   };
+ }

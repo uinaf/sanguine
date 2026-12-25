@@ -4,11 +4,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { maxBytes } from "@sanguine.build/proto/v1";
+import { number, object, parse } from "valibot";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { openSqliteJournal } from "../src/sqlite.ts";
 import { sqliteFile } from "./sqlite-file.ts";
+import { digestOf } from "./digest.ts";
+import { testSnapshots } from "./snapshot-suite.ts";
 import { bytes, type Claimed, claimed, isTaken, testJournal, whatItReads } from "./suite.ts";
 
 const files: Array<{ folder: string; databases: Array<DatabaseSync> }> = [];
@@ -49,6 +52,27 @@ async function opened(): Promise<Claimed & { database: DatabaseSync }> {
 }
 
 testJournal(sqliteFile);
+
+testSnapshots(sqliteFile);
+
+test("a step of a snapshot whose commit fails at the end is unknown, and can be sent again", async () => {
+  const database = newFile()();
+  const journal = openSqliteJournal(database, () => "history");
+  const { batch } = await claimed(journal);
+
+  await journal.commit(batch);
+  await journal.beginSnapshot(batch, "a", 2);
+  await journal.writePart({ canvas: "canvas", name: "a", number: 0, bytes: bytes(1) });
+  database.exec(`
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE late (canvas TEXT REFERENCES canvas (id) DEFERRABLE INITIALLY DEFERRED) STRICT;
+    CREATE TRIGGER late AFTER UPDATE ON snapshot BEGIN INSERT INTO late VALUES ('nobody'); END
+  `);
+  expect(await journal.publishSnapshot(batch, "a", 1)).toEqual({ tag: "unknown" });
+  database.exec("DROP TRIGGER late");
+  expect(await journal.listSnapshots(batch)).toMatchObject({ snapshots: [] });
+  expect(await journal.publishSnapshot(batch, "a", 1)).toEqual({ tag: "done" });
+});
 
 test("a batch that fails leaves nothing behind and can be sent again", async () => {
   const { journal, batch, database } = await opened();
@@ -107,7 +131,7 @@ test("a store that does not answer neither keeps a claim nor ends it, and finds 
   expect(await search()).toBe("no answer");
   theirs.exec("ROLLBACK");
   expect(await journal.renew(batch)).toBe("held");
-  expect(await search()).toEqual({ tag: "found", start: 1, edits: [undefined] });
+  expect(await search()).toEqual({ tag: "found", head: 0, start: 1, edits: [undefined] });
 });
 
 test("a question about edits does not wait for a writer", async () => {
@@ -118,7 +142,7 @@ test("a question about edits does not wait for a writer", async () => {
   theirs.exec("BEGIN IMMEDIATE");
   expect(
     await journal.find(batch, [{ madeAt: 0, random: new Uint8Array(16) }]).catch(() => "no answer"),
-  ).toEqual({ tag: "found", start: 1, edits: [undefined] });
+  ).toEqual({ tag: "found", head: 0, start: 1, edits: [undefined] });
   theirs.exec("ROLLBACK");
 });
 
@@ -166,7 +190,10 @@ test("a question about edits is answered from one moment, also when the canvas i
 
     const restoreAt = (place: string): void => {
       if (place === restoredAt) {
-        theirs.exec("DELETE FROM edit; DELETE FROM entry; UPDATE canvas SET history = 'restored'");
+        theirs.exec(`
+          DELETE FROM edit; DELETE FROM entry; UPDATE log SET head = 5;
+          UPDATE canvas SET history = 'restored'
+        `);
       }
     };
 
@@ -198,10 +225,10 @@ test("a question about edits is answered from one moment, also when the canvas i
 
     expect(
       finding.tag === "found"
-        ? [finding.start, ...finding.edits.map((edit) => edit?.position)]
+        ? [finding.head, finding.start, ...finding.edits.map((edit) => edit?.position)]
         : finding,
       `restored just before it reads ${restoredAt}`,
-    ).toEqual([1, 1, 2]);
+    ).toEqual([2, 1, 1, 2]);
     expect(await journal.find(batch, [])).toEqual({
       ...{ tag: "restored", history: "restored", earlier: [] },
     });
@@ -278,11 +305,49 @@ test("a file with one log for each canvas is refused, and stays as it was", asyn
     ) STRICT, WITHOUT ROWID;
   `);
 
-  const tables = () => database.prepare("SELECT name, sql FROM sqlite_master ORDER BY name").all();
-  const before = tables();
+  const before = tablesOf(database);
 
   expect(startWith(database)).toContain("this file is from an older version");
-  expect(tables()).toEqual(before);
+  expect(tablesOf(database)).toEqual(before);
+});
+
+const tablesOf = (database: DatabaseSync) =>
+  database.prepare("SELECT name, sql FROM sqlite_schema ORDER BY name").all();
+
+test("a file with tables of another version is refused, and stays as it was", async () => {
+  const { database, journal, batch } = await opened();
+
+  await journal.commit(batch);
+  expect(startWith(database), "its own version").toBe("the journal starts");
+
+  for (const [change, why] of [
+    ["UPDATE journal SET version = 0", "this file is from an older version"],
+    [
+      "UPDATE journal SET version = 4; ALTER TABLE canvas RENAME COLUMN earlier TO past",
+      "have the version 4, and this server needs 3",
+    ],
+    ["DELETE FROM journal", "this file is from an older version"],
+  ] as const) {
+    database.exec(change);
+
+    const before = tablesOf(database);
+
+    expect(startWith(database), change).toContain(why);
+    expect(tablesOf(database), change).toEqual(before);
+  }
+});
+
+test("a change of the tables gives them a new version", () => {
+  const database = newFile()();
+
+  startWith(database);
+
+  const { version } = parse(
+    object({ version: number() }),
+    database.prepare("SELECT * FROM journal").get(),
+  );
+
+  expect(`${version}: ${digestOf(JSON.stringify(tablesOf(database)))}`).toBe("3: 5fd81d94f7e34db4");
 });
 
 function startWith(database: DatabaseSync, platform?: string): string {

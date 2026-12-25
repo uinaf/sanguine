@@ -1,0 +1,17 @@
+Break: An answer about changes lists an object that a preview deleted
+Promise: same-canvas
+Rule: SPEC 8
+Script: model/src/guard.ts same-canvas 3480
+
+diff --git a/blood/core/changes.blood b/blood/core/changes.blood
+--- a/blood/core/changes.blood
++++ b/blood/core/changes.blood
+@@ -38,7 +38,7 @@ pub fn Answer.start(after: u64, listed: Listed, base: core.document.Document, to
+     let removed: Vec<str> = []
+     if whole { objects = core.view.ids_of(base, top) } else {
+         listed.ids.for_each(|id: str| {
+-            let is_there = !top.deleted.contains(id) && (top.objects.contains(id) || base.objects.contains(id))
++            let is_there = (top.objects.contains(id) || base.objects.contains(id))
+             if is_there { objects.push(id.clone()) } else { removed.push(id.clone()) }
+         })
+     }

@@ -12,6 +12,7 @@ import { Planted } from "./server.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
 import { authorOf, type effects, nameOf, poison, type Step } from "./story.ts";
 import { textOf } from "./texts.ts";
+import { changesOf as changesIn } from "../../work.ts";
 
 type Act = Extract<Step, { do: "edit" }>["act"];
 
@@ -99,6 +100,20 @@ export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Cha
       return [set(objectId, "mark", mark), set(objectId, poison, mark)];
     case "nothing":
       return [];
+    case "spoil good changes": {
+      const other = `card of ${id}`;
+
+      return [
+        {
+          kind: {
+            case: "create",
+            value: { objectId: other, type: "card", fields: [field("mark", mark)] },
+          },
+        },
+        ...[set(other, "place", mark), set(objectId, "mark", mark), set(objectId, "note", mark)],
+        ...[remove, set(objectId, "mark", mark)],
+      ];
+    }
   }
 }
 
@@ -376,6 +391,7 @@ export function newTab(number: number, room: Room): Tab {
     const closedTabs: Opened["closedTabs"] = {
       areWaiting: () =>
         answerLater(stage, me, 1, "looks for closed tabs", () => own().closedTabs.areWaiting()),
+      free: (written) => own().closedTabs.free(written),
       take: () =>
         answerLater(stage, me, 1, "takes a closed tab", async () => {
           const closed = await own().closedTabs.take();
@@ -421,7 +437,7 @@ export function newTab(number: number, room: Room): Tab {
           const caller = {
             tab: number,
             client,
-            author: authorOf(stage.story, number),
+            sender: authorOf(stage.story, number),
             process: me,
           };
 
@@ -545,7 +561,7 @@ export function newTab(number: number, room: Room): Tab {
           return;
         }
 
-        change(again(chosen.work.changes, id), id, now, chosen.key);
+        change(again(changesIn(chosen.work), id), id, now, chosen.key);
 
         return;
       }

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { createServer, type IncomingMessage } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -12,7 +12,7 @@ import { WebSocketServer } from "ws";
 
 import { openAgent } from "./agent.ts";
 import { person, planner } from "./authors.ts";
-import { agentPauseMs } from "./budget.ts";
+import { agentPauseMs, agentWaitMs } from "./budget.ts";
 import { bundlePages } from "./bundle.ts";
 import { openStorage } from "./storage.ts";
 
@@ -20,8 +20,8 @@ const host = "127.0.0.1";
 const board = "board";
 
 const places = new Map([
-  ["/canvas", { canvas: "lab", author: { id: "visitor" } }],
-  ["/board/canvas", { canvas: board, author: person }],
+  ["/canvas", { canvas: "lab", sender: { id: "visitor" } }],
+  ["/board/canvas", { canvas: board, sender: person }],
 ]);
 
 function setting(name: string): string {
@@ -40,7 +40,7 @@ const newId = () => randomUUID();
 const storage = openStorage(join(setting("SANGUINE_STORAGE"), "lab.db"), newId);
 const core = await readFile(join(import.meta.dirname, "../blood/dist/core.wasm"));
 const module = await WebAssembly.compile(core);
-const files = (await bundlePages()).set("/core.wasm", { type: "application/wasm", body: core });
+const files = await bundlePages();
 const origins = new Set([`http://${host}:${port}`, `http://localhost:${port}`]);
 
 const clock: Clock = {
@@ -58,10 +58,11 @@ const rooms = openRooms({
 });
 
 const agent = openAgent({
-  join: (peer) => rooms.join(board, { author: planner, ...peer }),
+  join: (peer) => rooms.join(board, { sender: planner, ...peer }),
   openCore: () => openCore(module),
   clock,
   pauseMs: Number(process.env["SANGUINE_AGENT_PAUSE_MS"] ?? agentPauseMs),
+  waitMs: Number(process.env["SANGUINE_AGENT_WAIT_MS"] ?? agentWaitMs),
   report: (problem) => {
     console.error(problem);
   },
@@ -69,12 +70,28 @@ const agent = openAgent({
 
 const isOurs = ({ headers }: IncomingMessage): boolean => origins.has(headers.origin ?? "");
 
-function askAgent(request: IncomingMessage): number {
+async function askAgent(request: IncomingMessage, response: ServerResponse): Promise<void> {
   if (request.method !== "POST" || !isOurs(request)) {
-    return 403;
+    response.writeHead(403).end();
+
+    return;
   }
 
-  return agent.ask() ? 202 : 409;
+  const answer = agent.ask();
+
+  if (answer === undefined) {
+    response.writeHead(409).end();
+
+    return;
+  }
+
+  const moved = await answer;
+
+  if (moved === "failed") {
+    response.writeHead(500).end();
+  } else {
+    response.end(String(moved));
+  }
 }
 
 const server = createServer((request, response) => {
@@ -84,7 +101,7 @@ const server = createServer((request, response) => {
   if (url === "/health") {
     response.end(checkout);
   } else if (url === "/board/agent") {
-    response.writeHead(askAgent(request)).end();
+    void askAgent(request, response);
   } else if (file === undefined) {
     response.writeHead(404).end();
   } else {
@@ -106,7 +123,7 @@ server.on("upgrade", (request, socket, head) => {
 
   sockets.handleUpgrade(request, socket, head, (connection) => {
     const seat = rooms.join(place.canvas, {
-      author: place.author,
+      sender: place.sender,
       send: (message) => {
         connection.send(message);
       },

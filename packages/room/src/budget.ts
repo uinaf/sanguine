@@ -1,8 +1,8 @@
 export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000 };
 
 /**
- * One group for the core. Each edit fits alone. To read a group, the core needs up to three times
- * its bytes and 1 KiB for each item, so less than 56 MiB.
+ * One group for the core. Each edit fits alone. To read a group, the core needs less than 56 MiB: the
+ * heaviest one that we could make took 41 MiB. Three undos of the largest kind took 7 MiB.
  */
 export const limits = { proposals: 256, items: 32_000, bytes: 8 * 1024 * 1024 };
 
@@ -38,6 +38,18 @@ export const heldPeople = 3;
  * again, and a client that is forgotten waits no longer.
  */
 export const maxTraps = 1000;
+
+/**
+ * What a room keeps of edits and refusals without an answer, for example while the database is away:
+ * at most 32 MiB. Half of it is one small place for each client. What does not fit there goes into
+ * the half that all share. So nobody's small edits wait for the large ones of others, and an edit of
+ * 1 MiB still fits. Each edit counts with its message and `eachBytes` around it.
+ */
+export const backlog = {
+  sharedBytes: 16 * 1024 * 1024,
+  ...{ places: 512, placeBytes: 32 * 1024 },
+  eachBytes: 1536,
+};
 
 /** How often the newest place of each dragged object goes out. In the trial for #40 it was the same. */
 export const dragsMs = 60;

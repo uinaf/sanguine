@@ -32,6 +32,7 @@ export const acts = [
   "nothing",
   "set a field twice",
   "trap",
+  "spoil good changes",
 ] as const;
 
 /** The name of the field that stops the core of a server. */
@@ -244,17 +245,10 @@ export const nameOf = (tab: number): string => names[tab - 1] ?? `tab ${tab}`;
 const ownerOf = ({ authors }: Pick<Story, "authors">, tab: number): number =>
   authors?.[tab - 1] ?? tab;
 
-const agents: Readonly<Record<string, Author>> = {
-  Bo: { id: "Bo", agent: { run: 1, personId: "Ann" } },
-  Cem: { id: "Bo", agent: { run: 2, personId: "Ann" } },
-  Dee: { id: "Bo", agent: { run: 2, personId: "Eli" } },
-};
-
-export function authorOf(story: Pick<Story, "authors">, tab: number): Author {
-  const id = nameOf(ownerOf(story, tab));
-
-  return agents[id] ?? { id };
-}
+/** A page has no runs yet, so everybody works by hand. */
+export const authorOf = (story: Pick<Story, "authors">, tab: number): Author => ({
+  id: nameOf(ownerOf(story, tab)),
+});
 
 const whenKilled: Record<(typeof moments)[number], string> = {
   now: "",

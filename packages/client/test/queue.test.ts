@@ -108,7 +108,13 @@ const recordOf = (clientId: string, historyId: string): Kept => ({
   ...{ clientId, historyId, nextNumber: 2, unseen: [] },
   edits: [
     {
-      edit: { clientId, number: 1, digest: new Uint8Array(32), changes: move.changes },
+      edit: {
+        clientId,
+        number: 1,
+        digest: new Uint8Array(32),
+        changes: [set("card", "x", 1)],
+        run: 0,
+      },
       state: "open",
     },
   ],

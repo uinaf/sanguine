@@ -4,16 +4,48 @@ Keeps one open page in step with its server, and keeps each edit on the device u
 
 **Not on npm yet, and no name here is frozen.** Any of them can still change ([#49](https://github.com/uinaf/sanguine/issues/49)).
 
-| Entry     | What it has                                                                                                                     |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `.`       | `openClient`, the client of one page. The app brings the network, the clock and the storage                                     |
-| `/page`   | `openPage`, the same with the work that closed pages left on this device                                                        |
-| `/canvas` | The type `OpenCanvas`: `get`, `list` and `leftOut`, in the words of a definition from `@sanguine.build/core/define`             |
-| `/agent`  | `defineAgent`, an agent with the canvas that it works on                                                                        |
-| `/inside` | `openOn`, the client of one canvas as an `OpenCanvas`, with `loaded`, `subscribe` and `saveState`. For our own hooks and server |
+| Entry      | What it has                                                                                                                                               |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.`        | `openClient`, the client of one page. The app brings the network, the clock and the storage                                                               |
+| `/page`    | `openPage`, the same with the work that closed pages left on this device                                                                                  |
+| `/browser` | `openTab`, all that `openPage` needs of a browser. Only for pages, no other entry loads it                                                                |
+| `/canvas`  | The type `OpenCanvas`: `get`, `list`, `leftOut` and `edit`, in the words of a definition from `@sanguine.build/core/define`                               |
+| `/agent`   | `defineAgent`, an agent with the canvas that it works on                                                                                                  |
+| `/inside`  | `openOn`, the client of one canvas as an `OpenCanvas`, with `loaded`, `subscribe`, `saveState` and the list of unsaved work. For our own hooks and server |
 
 - **An empty list says nothing before `loaded`.** Wait for it before an agent starts, or the agent takes a full canvas for an empty one. When the network never comes, close the canvas: `loaded` then rejects.
 - **After that, look at `leftOut()` too.** It counts the saved nodes that do not fit the definition. `list` and `get` do not show them.
+
+## In a browser
+
+```ts
+import { openTab } from "@sanguine.build/client/browser";
+import { openPage } from "@sanguine.build/client/page";
+
+const tab = await openTab({ url: "/canvas", id: "main", report: reportError });
+const page = await openPage(tab, () => draw());
+```
+
+- **`id` keeps the unsent work of two canvases apart.** Give each canvas its own.
+- **`core.wasm` is found without a setting** in Vite 8 and on a page without a bundler. The dev server of Vite 7 does not find it. Then give its address: `import coreUrl from "@sanguine.build/core/core.wasm?url"`. The server must send it as `application/wasm`.
+- **Close the page when a person leaves the canvas.** `page.close()` waits until the device has every change, and then gives the record back. If the same page opens the canvas again, it waits for that and goes on with the same unsent work. A part that opens a canvas that is still open gets an error.
+- **An error with the name `DeviceUnavailable`** says that this browser keeps nothing for the page, for example in a private window.
+- **An error with the name `KeptUnreadable`** comes from `openPage` and `openOn`. The device has work of this page that this version cannot read, and it stays there as it is.
+
+## Saving a change
+
+```ts
+const answer = await plan.edit(Task.update(task, { week: 4 }));
+
+if (answer.status !== "saved") {
+  console.log(answer.message, answer.next);
+}
+```
+
+- **Do not wait for the answer in a click.** The change shows at once. Without a network, the answer can take hours.
+- **Nothing that was refused goes away by itself.** `unsaved()` has it until the person calls `drop(id)` or `sendAgain(id)`, also after the page was closed. Only with `isOnDevice: false` is it lost with the page.
+- **Show `next` before `sendAgain`.** An edit with the status `undecided` was never sent, or it may already be saved, and then sending it again saves it twice.
+- **A page takes new edits until 500 are unsaved, or 512 KiB of them.** Only one edit alone can be larger. After that, `edit` refuses with `too_many_unsaved`, and `saveState().why` says so, or `offline` without a network. Such an edit is not on the list, so keep what you asked for. `drop` and `sendAgain` still work. What a closed tab left waits on the device until it fits. [`src/budget.ts`](src/budget.ts) has the reason for the numbers.
 
 ## One list for all work
 
@@ -24,7 +56,10 @@ const key = await client.add({ kind: "changes", changes });
 const item = client.picture().list.find((each) => each.key === key);
 ```
 
-- **Look at `work.kind`.** It is always `changes` now. An undo and a stop come with [#44](https://github.com/uinaf/sanguine/issues/44).
+- **Look at `work.kind`.** It is `changes`, `start` or `end`. The undo of a run comes with [#46](https://github.com/uinaf/sanguine/issues/46).
+- **An agent starts a run first.** It adds `{ kind: "start", name, plannedObjects }` and waits until that is `saved`. Its `position` is the number of the run, and the agent names it as `run` in each later work. It ends the run with `{ kind: "end", target, reason, run }`.
 - **`add` rejects** before the first welcome, when a change is not allowed, and when the device did not keep the work. The list then has the work as `refused` with the reason `not kept`.
 - **`isFromBefore`** says that the canvas was restored after the click. It is `false` when the page did not know the history at the click.
+- **`picture().tooOld` is `page`** when the server has a newer protocol. The page stops trying and never reloads by itself, so ask the person to reload it. Its open work stays on the device and goes out after that. Do not offer the reload while an item is at the step `keeping` or `refused` as `not kept`, because only the page has it. With `openOn` this is `saveState().why`, which is `page_too_old`.
+- **It is `server`** when the server has the older protocol. The page goes on trying.
 - **`picture().you`** is who this page is for the server. It is absent before the first welcome.

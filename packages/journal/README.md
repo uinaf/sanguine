@@ -7,6 +7,8 @@ It stores what a canvas and its artifacts have saved. [The rules](../../docs/rul
 | `@sanguine.build/journal/sqlite`   | One server with a file        |
 | `@sanguine.build/journal/postgres` | A Postgres server of your own |
 
+The one for SQLite also keeps snapshots of a canvas. No room takes one yet ([#41](https://github.com/uinaf/sanguine/issues/41)).
+
 ## Postgres
 
 ```ts
@@ -14,7 +16,7 @@ import { Pool } from "pg";
 import { openPostgresJournal } from "@sanguine.build/journal/postgres";
 
 const journal = await openPostgresJournal(
-  new Pool({ connectionString }),
+  new Pool({ connectionString, connectionTimeoutMillis: 5000, statement_timeout: 8000 }),
   () => crypto.randomUUID(),
   (problem) => console.error(problem),
 );
@@ -22,7 +24,12 @@ const journal = await openPostgresJournal(
 
 - **Versions 15 to 19.** We follow the [support of the Postgres project](https://www.postgresql.org/support/versioning/): when it drops a version, we drop it too.
 - **You bring `pg` and its pool.** The journal keeps its tables and functions in the schema `sanguine` and creates them when it opens, so its user must be allowed to create a schema. Open it with the same user on every server, because Postgres lets only the owner of a function write it again.
+- **Set both times of the pool,** because `pg` has no limit when you leave them out. The journal reports each one that is missing when it opens. A connection can lose its network and hear nothing of it.
+  - The journal closes a connection that has not answered for 10 seconds, and nobody knows then if the save is stored. So the room sends it again.
+  - Without `connectionTimeoutMillis`, a connection that never opens keeps its place in the pool. When all places are lost, no canvas of this server saves any more, also after the network is back.
+  - Without `statement_timeout`, or with 10 seconds or more, a question that the journal has given up can still wait for a lock, and it keeps a connection of the server.
 - **It refuses a database that may lose a confirmed save:** one with `synchronous_commit = off` or `fsync = off`, and a copy of another database. Some hosts, [Neon](https://neon.com/docs/reference/compatibility) for example, turn `fsync` off because their own storage keeps the data. The journal cannot check that, so it refuses them too.
+- **Its tables have a version.** A server that needs another version refuses the database when it opens, and changes nothing. There is no way yet to move a database on ([#244](https://github.com/uinaf/sanguine/issues/244)).
 - **It needs the isolation level `read committed`,** which is what Postgres does when you change nothing.
 
 ### With a standby
@@ -35,6 +42,14 @@ After a failover, the old primary may still run. It must not be able to confirm 
 In the first way, every standby in the list has to confirm, and no other standby may become the primary. The price is that no save is confirmed while one of them is away.
 
 `ANY 1` is enough when a failover tool makes two things sure: it promotes only a standby that has every confirmed save, and it stops the old primary first. Patroni 5.0 does the first with [`synchronous_mode: quorum`](https://patroni.readthedocs.io/en/latest/replication_modes.html#quorum-commit-mode). It also stops the old primary. When Patroni itself crashes, only [a watchdog](https://patroni.readthedocs.io/en/latest/watchdog.html) does, and the mode `required` makes sure that there is one. The journal sees none of this, so it reports there too. It also reports a copy that follows and is not in the list, because it cannot know that this one never becomes the primary. A failover by hand can skip both.
+
+**While a standby is away, a save waits for it, and nothing in your pool ends that:** neither `statement_timeout` nor a closed connection. Until then nobody can read the save, and nobody can write to that canvas. Each such save keeps a connection of the server. So when 10 writes have waited for more than a second, Postgres refuses every other write of the journal, and the room tries again. Reads go on. When the standby is back, all of them end by themselves.
+
+**When the waiting writes hold every connection of the pool, this begins only after about 10 seconds:** until then reads wait too, and can fail. With 10 connections or fewer, 10 writes are enough for that. A larger `max` makes it less likely.
+
+**Do not end such a save with `pg_cancel_backend` or `pg_terminate_backend`.** Postgres then keeps it on the primary alone and shows it to everybody, and a failover loses it. A restart of Postgres does the same. The journal still calls nothing saved before a standby has it, because every claim and every repeated save waits for one. With `synchronous_commit = local` nothing waits, so none of this holds. The journal reports that when it opens.
+
+**With a standby, use at least Postgres 15.13, 16.9 or 17.5.** An older one [can confirm a write without its standby](https://www.postgresql.org/docs/release/17.5/) shortly after a start.
 
 ## Test an adapter
 

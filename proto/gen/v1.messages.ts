@@ -103,13 +103,17 @@ export const ReconnectReason = {
   unspecified: 0,
   steppedDown: 1,
   tooSlow: 2,
+  /** The page speaks an older protocol than the server. Only a newer page gets in. */
+  pageTooOld: 3,
+  /** The server speaks an older protocol than the page. */
+  serverTooOld: 4,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type ReconnectReason = number;
 
 export const isKnownReconnectReason = (value: number): value is (typeof ReconnectReason)[keyof typeof ReconnectReason] =>
-  Number.isInteger(value) && value >= 0 && value < 3;
+  Number.isInteger(value) && value >= 0 && value < 5;
 
 /** A field that someone set to nothing. A field that nobody wrote is not listed at all. */
 export interface Nothing {
@@ -480,7 +484,7 @@ export interface Welcome {
 }
 
 export interface PeerDrag {
-  readonly author: Author;
+  readonly sender: Sender;
   readonly clientId: string;
   readonly drag: DragPreview;
   readonly unknown?: Uint8Array | undefined;
@@ -2654,7 +2658,7 @@ export const writeWelcome = (writer: Writer, value: Welcome): void => {
 };
 
 export const readPeerDrag = (reader: Reader, end: number): PeerDrag => {
-  let author: Author | undefined = undefined;
+  let sender: Sender | undefined = undefined;
   let clientId: string = "";
   let drag: DragPreview | undefined = undefined;
   let seen = 0;
@@ -2667,7 +2671,7 @@ export const readPeerDrag = (reader: Reader, end: number): PeerDrag => {
     switch (key) {
       case 10:
         seen = reader.once(seen, 2, 2, start);
-        author = readAuthor(reader, reader.message(end, 9007199254740991));
+        sender = readSender(reader, reader.message(end, 9007199254740991));
         break;
       case 18:
         seen = reader.once(seen, 4, 4, start);
@@ -2684,10 +2688,10 @@ export const readPeerDrag = (reader: Reader, end: number): PeerDrag => {
   }
 
   if ((seen & 4) !== 4) return reader.stop("missing", end);
-  if (author === undefined) return reader.stop("missing", end);
+  if (sender === undefined) return reader.stop("missing", end);
   if (drag === undefined) return reader.stop("missing", end);
 
-  return { author, clientId, drag, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { sender, clientId, drag, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writePeerDrag = (writer: Writer, value: PeerDrag): void => {
@@ -2702,7 +2706,7 @@ export const writePeerDrag = (writer: Writer, value: PeerDrag): void => {
   }
   {
     const before = writer.used;
-    writeAuthor(writer, value.author);
+    writeSender(writer, value.sender);
     writer.message(10, before);
   }
 };
@@ -3166,7 +3170,7 @@ export const hasUnknownWelcome = (value: Welcome): boolean =>
 
 export const hasUnknownPeerDrag = (value: PeerDrag): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownAuthor(value.author) ||
+  hasUnknownSender(value.sender) ||
   hasUnknownDragPreview(value.drag);
 
 export const hasUnknownKindPeerDrag = (value: PeerDrag): boolean =>

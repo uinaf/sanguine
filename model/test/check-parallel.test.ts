@@ -1,17 +1,26 @@
 import { join } from "node:path";
 
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { check } from "../src/check.ts";
 import { checkParallel } from "../src/check-parallel.ts";
-import { openCore } from "./fixture-core.ts";
+import { openModel } from "../src/model.ts";
+import { stopsAtLargeInputs } from "./late-core.ts";
 
-const fixture = join(import.meta.dirname, "fixture-core.ts");
+const broken = join(import.meta.dirname, "broken-core.ts");
+const late = join(import.meta.dirname, "late-core.ts");
 const plan = { seed: 1, sequences: 8, steps: 40, fixed: false };
 
+const breakWith = (how: string): void => {
+  vi.stubEnv("BREAK", how);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+};
+
 test("several threads count what one thread counts", async () => {
-  const { coverage, passed, found } = check(() => openCore(), plan);
-  const parallel = await checkParallel(fixture, undefined, plan, 3);
+  const { coverage, passed, found } = check(openModel, plan);
+  const parallel = await checkParallel(late, plan, 3);
 
   expect(found).toBeNull();
   expect(parallel.found).toBeNull();
@@ -20,18 +29,19 @@ test("several threads count what one thread counts", async () => {
 });
 
 test("several threads give the first failure of the plan, and the same short sequence", async () => {
-  const wrong = "deleted_id_returns";
-  const { found, passed } = check((attempt) => openCore(wrong, attempt), plan);
-  const parallel = await checkParallel(fixture, wrong, plan, 3);
+  breakWith("stops at large inputs");
+  const later = { ...plan, seed: 2 };
+  const { found, passed } = check(stopsAtLargeInputs, later);
+  const parallel = await checkParallel(late, later, 3);
 
-  expect(found).not.toBeNull();
+  expect(found?.source).toEqual({ tag: "seed", seed: 5 });
   expect(parallel.found).toEqual(found);
   expect(parallel.passed).toEqual(passed);
 });
 
 test("a failure does not wait for the sequences behind it", async () => {
-  const broken = join(import.meta.dirname, "broken-core.ts");
-  const { found, passed, troubles } = await checkParallel(broken, "hangs_behind_seed_one", plan, 3);
+  breakWith("hangs_behind_seed_one");
+  const { found, passed, troubles } = await checkParallel(broken, plan, 3);
 
   expect(found?.source).toEqual({ tag: "seed", seed: 1 });
   expect(passed.seeds).toBe(0);
@@ -39,11 +49,10 @@ test("a failure does not wait for the sequences behind it", async () => {
 });
 
 const endOf = async (wrong: string, waitMs?: number, sequences = 1): Promise<string> => {
-  const core = join(import.meta.dirname, "late-core.ts");
-  const some = { ...plan, sequences };
+  breakWith(wrong);
 
   try {
-    await checkParallel(core, wrong, some, 1, waitMs);
+    await checkParallel(late, { ...plan, sequences }, 1, waitMs);
 
     return "a clean run";
   } catch (error) {
@@ -76,12 +85,12 @@ test("a thread that hangs between two answers fails the run", async () => {
 });
 
 test.for([
-  ["broken-core.ts", "cannot_open", "this core cannot open"],
-  ["broken-core.ts", "ends_the_thread", "it ended with code 0. It still owed: Seed 1"],
-] as const)("a thread that breaks names its sequence: %s, %s", async ([name, wrong, message]) => {
-  await expect(
-    checkParallel(join(import.meta.dirname, name), wrong, plan, 3),
-  ).rejects.toMatchObject({
+  ["cannot_open", "this core cannot open"],
+  ["ends_the_thread", "it ended with code 0. It still owed: Seed 1"],
+] as const)("a thread that breaks names its sequence: %s", async ([wrong, message]) => {
+  breakWith(wrong);
+
+  await expect(checkParallel(broken, plan, 3)).rejects.toMatchObject({
     source: { tag: "seed", seed: 1 },
     message: expect.stringContaining(message),
   });
@@ -90,5 +99,5 @@ test.for([
 test("a core that is not there fails the run", async () => {
   const missing = join(import.meta.dirname, "no-such-core.ts");
 
-  await expect(checkParallel(missing, undefined, plan, 3)).rejects.toThrow("Cannot find module");
+  await expect(checkParallel(missing, plan, 3)).rejects.toThrow("Cannot find module");
 });

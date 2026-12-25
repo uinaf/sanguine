@@ -153,6 +153,10 @@ pub enum ReconnectReason {
     Unspecified
     SteppedDown
     TooSlow
+    /// The page speaks an older protocol than the server. Only a newer page gets in.
+    PageTooOld
+    /// The server speaks an older protocol than the page.
+    ServerTooOld
     /// A number that a newer peer sent.
     Other(u32)
 }
@@ -162,6 +166,8 @@ pub fn ReconnectReason.to_number(value: ReconnectReason) -> u32 {
         .Unspecified => 0,
         .SteppedDown => 1,
         .TooSlow => 2,
+        .PageTooOld => 3,
+        .ServerTooOld => 4,
         .Other(number) => number,
     }
 }
@@ -171,6 +177,8 @@ pub fn ReconnectReason.from_number(number: u32) -> ReconnectReason {
         0 => .Unspecified,
         1 => .SteppedDown,
         2 => .TooSlow,
+        3 => .PageTooOld,
+        4 => .ServerTooOld,
         other => .Other(other),
     }
 }
@@ -664,7 +672,7 @@ pub struct Welcome {
 
 @derive(Eq, Show)
 pub struct PeerDrag {
-    pub author: Author
+    pub sender: Sender
     pub client_id: str
     pub drag: DragPreview
     /// Fields that this schema does not have, as they arrived.
@@ -2709,7 +2717,7 @@ priv fn write_welcome(m: Welcome, mut w: schema.wire.Writer) fails { schema.wire
 }
 
 priv fn read_peer_drag(data: [u8], mut r: schema.wire.Reader, end: u64) -> PeerDrag fails { schema.wire.ReadRefused } {
-    let author_: Option<Author> = .None
+    let sender_: Option<Sender> = .None
     let client_id_: str = ""
     let drag_: Option<DragPreview> = .None
     let seen: u32 = 0
@@ -2722,8 +2730,8 @@ priv fn read_peer_drag(data: [u8], mut r: schema.wire.Reader, end: u64) -> PeerD
             10 => {
                 seen = schema.wire.once(seen, 2, 2, start)?
                 let stop = r.message(data, end, 9007199254740991)?
-                let value = read_author(data, mut r, stop)?
-                author_ = .Some(move value)
+                let value = read_sender(data, mut r, stop)?
+                sender_ = .Some(move value)
             }
             18 => {
                 seen = schema.wire.once(seen, 4, 4, start)?
@@ -2742,9 +2750,9 @@ priv fn read_peer_drag(data: [u8], mut r: schema.wire.Reader, end: u64) -> PeerD
         }
     }
     schema.wire.all_seen(seen, 4, end)?
-    let .Some(author_) = move author_ else { fail schema.wire.missing(end) }
+    let .Some(sender_) = move sender_ else { fail schema.wire.missing(end) }
     let .Some(drag_) = move drag_ else { fail schema.wire.missing(end) }
-    PeerDrag { author: move author_, client_id: move client_id_, drag: move drag_, unknown: r.unknown(data, from, end, 14, newer) }
+    PeerDrag { sender: move sender_, client_id: move client_id_, drag: move drag_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
 priv fn write_peer_drag(m: PeerDrag, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -2753,9 +2761,9 @@ priv fn write_peer_drag(m: PeerDrag, mut w: schema.wire.Writer) fails { schema.w
     write_drag_preview(m.drag, mut w)?
     w.message(26, before_drag)?
     w.text(18, m.client_id, 1, 64, "PeerDrag.client_id")?
-    let before_author = w.used()
-    write_author(m.author, mut w)?
-    w.message(10, before_author)?
+    let before_sender = w.used()
+    write_sender(m.sender, mut w)?
+    w.message(10, before_sender)?
 }
 
 priv fn read_reconnect(data: [u8], mut r: schema.wire.Reader, end: u64) -> Reconnect fails { schema.wire.ReadRefused } {
@@ -3514,7 +3522,7 @@ pub fn Welcome.has_unknown(m: Welcome) -> bool {
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn PeerDrag.has_unknown(m: PeerDrag) -> bool {
     if m.unknown.len() > 0 { return true }
-    if m.author.has_unknown() { return true }
+    if m.sender.has_unknown() { return true }
     if m.drag.has_unknown() { return true }
     false
 }

@@ -9,6 +9,7 @@ import {
 } from "./client.ts";
 import { lookMs } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
+import { hasRoomFor, sizesIn, weigh } from "./weight.ts";
 
 /** A tab that is gone, and the record that it left. Only the page with its lock has this. */
 export type ClosedTab = { name: string; device: Device };
@@ -18,6 +19,11 @@ export interface ClosedTabs {
   readonly areWaiting: () => Promise<boolean>;
   /** Takes the lock of the next closed tab, and gives it only to this page. */
   readonly take: () => Promise<ClosedTab | undefined>;
+  /**
+   * Gives back the record of this page and all that it took, once nothing writes any more. Call it as
+   * soon as the page closes, so that whoever opens the canvas next knows to wait.
+   */
+  readonly free: (written: Promise<void>) => Promise<void>;
 }
 
 export type PagePicture = Picture & {
@@ -25,6 +31,8 @@ export type PagePicture = Picture & {
   hasMore: boolean;
   /** An edit of a closed tab stopped the server. What that tab left waits, and this page still sends. */
   isClosedTabPaused: boolean;
+  /** What a closed tab left does not fit into the list. It waits on the device until there is room. */
+  isClosedTabTooLarge: boolean;
 };
 
 export interface Page {
@@ -53,18 +61,38 @@ export async function openPage(
   onChange: (difference: Difference) => void,
 ): Promise<Page> {
   const { closedTabs, report } = tab;
-  const own = await openClient(tab, onChange);
+
+  const own = await openClient(tab, onChange).catch(async (error: unknown) => {
+    await closedTabs.free(Promise.resolve());
+    throw error;
+  });
+
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
   const untouched: Array<ClosedTab> = [];
   let helpers: ReadonlyArray<Helper> = [];
   let saved: ReadonlyArray<Item> = [];
   let hasMore = false;
+  let isTooLarge = false;
+  let ending = Promise.resolve();
+
+  function listAll(): Array<Item> {
+    const { list } = own.picture();
+    const known = new Set(list.map(({ key }) => key));
+
+    return [
+      ...list,
+      ...saved,
+      ...helpers
+        .flatMap(({ client }) => client.picture().list.map(itemOfHelper))
+        .filter(({ key }) => !known.has(key)),
+    ];
+  }
 
   async function finish(helper: Helper): Promise<void> {
     const { client, closed } = helper;
     const kept = await closed.device.load();
 
-    if (helper.isEnding || kept === undefined) {
+    if (helper.isEnding || kept === undefined || stopped.signal.aborted) {
       return;
     }
 
@@ -85,12 +113,20 @@ export async function openPage(
     }
   }
 
-  async function finishAll(): Promise<void> {
+  async function finishEach(): Promise<void> {
     for (const helper of helpers) {
       if (!helper.client.picture().list.some(isWaiting)) {
         await finish(helper);
       }
     }
+  }
+
+  function finishAll(): Promise<void> {
+    const all = finishEach();
+
+    ending = Promise.allSettled([ending, all]).then(() => {});
+
+    return all;
   }
 
   async function goOn(closed: ClosedTab): Promise<void> {
@@ -103,11 +139,11 @@ export async function openPage(
     await finishAll();
   }
 
-  async function takeOver(closed: ClosedTab): Promise<void> {
+  async function takeOver(closed: ClosedTab): Promise<boolean> {
     const kept = await closed.device.load();
 
     if (kept === undefined) {
-      return;
+      return true;
     }
 
     const { edits, unseen, ...rest } = kept;
@@ -117,7 +153,17 @@ export async function openPage(
       .filter(({ state }) => state === "open")
       .map(({ edit }) => ({ edit, how: { state: "left" }, historyId: kept.historyId }) as const);
 
-    await own.adopt([...unseen, ...left], {
+    const asked = [...unseen, ...left];
+
+    const sizes = [...asked, ...sent].map(({ edit: { changes } }) =>
+      weigh({ kind: "changes", changes }),
+    );
+
+    if (sizes.length > 0 && !hasRoomFor(sizesIn(listAll()), sizes)) {
+      return false;
+    }
+
+    await own.adopt(asked, {
       name: closed.name,
       kept: sent.length === 0 ? undefined : { ...rest, edits: sent, unseen: [] },
     });
@@ -125,6 +171,8 @@ export async function openPage(
     if (sent.length > 0) {
       await goOn(closed);
     }
+
+    return true;
   }
 
   async function takeAll(): Promise<void> {
@@ -139,20 +187,23 @@ export async function openPage(
     }
 
     for (const closed of [...untouched]) {
-      await takeOver(closed);
-      untouched.shift();
+      if (await takeOver(closed)) {
+        untouched.splice(untouched.indexOf(closed), 1);
+      }
     }
+
+    isTooLarge = untouched.length > 0;
   }
 
   async function look(isSecond: boolean): Promise<void> {
-    const before = hasMore;
+    const before = [hasMore, isTooLarge].join();
 
     try {
       hasMore = untouched.length > 0 || (await closedTabs.areWaiting());
 
       if (hasMore && isSecond) {
         await takeAll();
-        hasMore = await closedTabs.areWaiting();
+        hasMore = untouched.length > 0 || (await closedTabs.areWaiting());
       }
 
       await finishAll();
@@ -160,7 +211,7 @@ export async function openPage(
       report(new Error("the work of a closed tab is not on the list", { cause: error }));
     }
 
-    if (hasMore !== before) {
+    if ([hasMore, isTooLarge].join() !== before) {
       own.announce();
     }
   }
@@ -176,24 +227,24 @@ export async function openPage(
   }
 
   await look(true);
-  void keepLooking();
+
+  const looking = keepLooking();
+
+  async function closeAll(): Promise<void> {
+    stopped.abort();
+    await looking;
+    await ending;
+    await Promise.all([own, ...helpers.map(({ client }) => client)].map(({ close }) => close()));
+  }
 
   return {
     picture: () => {
-      const picture = own.picture();
-      const known = new Set(picture.list.map(({ key }) => key));
-
       return {
-        ...picture,
-        list: [
-          ...picture.list,
-          ...saved,
-          ...helpers
-            .flatMap(({ client }) => client.picture().list.map(itemOfHelper))
-            .filter(({ key }) => !known.has(key)),
-        ],
+        ...own.picture(),
+        list: listAll(),
         hasMore,
         isClosedTabPaused: helpers.some(({ client }) => client.picture().isPaused),
+        isClosedTabTooLarge: isTooLarge,
       };
     },
     add: own.add,
@@ -205,9 +256,6 @@ export async function openPage(
 
       await own.seen(key);
     },
-    close: async () => {
-      stopped.abort();
-      await Promise.all([own, ...helpers.map(({ client }) => client)].map(({ close }) => close()));
-    },
+    close: () => closedTabs.free(closeAll()),
   };
 }

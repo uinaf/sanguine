@@ -13,10 +13,6 @@ concurrency:
 
 jobs:
   model:
-    strategy:
-      fail-fast: false
-      matrix:
-        task: [wide-compare, wide-cases, wide-test]
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
@@ -39,11 +35,9 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
 
-      - name: Run it
-        env:
-          TASK: ${{ matrix.task }}
-        run: pnpm exec vp run "@sanguine.build/model#$TASK"
-        # wide-test took 5 to 24 minutes. wide-compare and wide-cases took 19 to 34 as one job
+      - name: Compare new sequences
+        run: pnpm exec vp run "@sanguine.build/model#wide"
+        # it took 24 minutes
         timeout-minutes: 50
 
   protocol:
@@ -68,6 +62,43 @@ jobs:
         run: node --max-old-space-size=11000 model/protocol/main.ts --wide
         # it took 37 and 42 minutes and up to 6.6 GB of memory
         timeout-minutes: 75
+
+  time:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          standalone: true
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Compare with the day before
+        shell: bash
+        run: |
+          old=$(git rev-list -1 --before="24 hours ago" HEAD)
+          if [ "$old" = "$(git rev-parse HEAD)" ]; then
+            echo "No new commit since yesterday" | tee "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          pnpm install --frozen-lockfile
+          pnpm run setup
+          node lab/bench/time/main.ts "$old" | tee "$GITHUB_STEP_SUMMARY"
+        timeout-minutes: 50
 
   simulator:
     runs-on: ubuntu-26.04
@@ -106,40 +137,3 @@ jobs:
           name: simulator
           path: simulator.txt
           if-no-files-found: error
-
-  simulator-breaks:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4, 5, 6, 7]
-    runs-on: ubuntu-26.04
-    timeout-minutes: 70
-    permissions:
-      contents: read
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          standalone: true
-
-      - name: Set up Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-
-      - name: Say which processor this machine has
-        run: lscpu | grep -E "^CPU\(s\)|Model name" || true
-
-      - name: Plant every break in the simulator
-        env:
-          PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
-        run: timeout 60m pnpm exec vp run "@sanguine.build/sim#breaks" --part "$PART"
-        # 50 breaks took 21 minutes on an Intel Xeon 6975P-C, and 31 to 35 on an AMD EPYC 7763
-        timeout-minutes: 65

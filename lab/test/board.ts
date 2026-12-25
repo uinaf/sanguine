@@ -20,6 +20,8 @@ export type BoardTab = {
   page: Page;
   weeks: () => Promise<Weeks>;
   status: () => Promise<string>;
+  /** What stands below the button that asks the planner. */
+  note: () => Promise<string>;
   button: (id: "ask" | "undo") => Promise<"on" | "off">;
   clicks: (name: string) => Promise<void>;
   sets: (card: number, week: number) => Promise<void>;
@@ -27,7 +29,11 @@ export type BoardTab = {
   goesDeaf: () => Promise<void>;
 };
 
-export type Story = { lab: Lab; opens: () => Promise<BoardTab> };
+export type Story = {
+  lab: Lab;
+  /** The page can be prepared before it loads. */
+  opens: (prepare?: (page: Page) => Promise<void>) => Promise<BoardTab>;
+};
 
 function letGoDeaf(): void {
   globalThis.WebSocket = class extends WebSocket {
@@ -141,13 +147,19 @@ export function writersOf(moves: ReadonlyArray<Move>): string {
 
 const cardId = (card: number): string => `card-${String(card).padStart(2, "0")}`;
 
-async function openTab(context: BrowserContext, lab: Lab, notes: Array<string>): Promise<BoardTab> {
+async function openTab(
+  context: BrowserContext,
+  lab: Lab,
+  notes: Array<string>,
+  prepare?: (page: Page) => Promise<void>,
+): Promise<BoardTab> {
   const page = await context.newPage();
 
   page.setDefaultTimeout(deadlineMs);
   page.on("console", (message) => notes.push(`${message.type()}: ${message.text()}`));
   page.on("pageerror", (error) => notes.push(`error in the page: ${error.message}`));
   await page.addInitScript(letGoDeaf);
+  await prepare?.(page);
   await page.goto(`http://127.0.0.1:${lab.port}/board`);
 
   return {
@@ -164,6 +176,7 @@ async function openTab(context: BrowserContext, lab: Lab, notes: Array<string>):
           ),
       ),
     status: async () => (await page.locator("#status").textContent()) ?? "",
+    note: async () => (await page.locator("#ask-note").textContent()) ?? "",
     button: async (id) => ((await page.locator(`#${id}`).isEnabled()) ? "on" : "off"),
     clicks: (name) => page.getByRole("button", { name }).click(),
     sets: async (card, week) => {
@@ -193,7 +206,7 @@ export async function withBoard<T>(
   try {
     await lab.start();
 
-    return await play({ lab, opens: () => openTab(context, lab, notes) });
+    return await play({ lab, opens: (prepare) => openTab(context, lab, notes, prepare) });
   } catch (error) {
     const folder = join(evidence, name.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "-"));
 
