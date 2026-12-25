@@ -46,7 +46,8 @@ type Canvas = {
   counted: Set<string> | undefined;
 };
 
-const weigh = (size: number): number => Math.max(1, Math.ceil(size / limits.block)) * limits.block;
+export const weigh = (size: number): number =>
+  Math.max(1, Math.ceil(size / limits.block)) * limits.block;
 
 const weighAll = (sizes: ReadonlyArray<number>): number =>
   sizes.reduce((sum, size) => sum + weigh(size), 0);
@@ -61,6 +62,10 @@ export async function openQuota(
   files: Files,
   { servers = limits.servers, tell }: Host,
 ): Promise<(canvas: string) => Promise<CanvasSpace>> {
+  if (!Number.isSafeInteger(servers) || servers < 1) {
+    throw new Error(`"servers" is ${servers}, and it must be the number of servers on this disk`);
+  }
+
   const keptOn = (size: number): number =>
     Math.max(
       limits.freeBytes,

@@ -11,5 +11,5 @@ Got: [ "7-ec0953250ef1552bf709b43210a0a881b2bacebfdf8a010df1e7d34a85c8e69b", "7-
  
  /** After a restore a position can hold another entry, so its name has the digest too. */
  export const nameRevision = async (position: number, entry: Uint8Array): Promise<string> =>
--  `${position}-${await digestOf(entry)}`;
-+  `${position}-${await digestOf(entry.slice(0, 64))}`;
+-  `${position}-${await digestOf(new Uint8Array(entry))}`;
++  `${position}-${await digestOf(new Uint8Array(entry.slice(0, 64)))}`;
