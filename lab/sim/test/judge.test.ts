@@ -19,6 +19,7 @@ import {
 } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
+import { taskOf } from "../src/canvas.ts";
 import { newJudge } from "../src/judge.ts";
 import { newRun } from "../src/stage.ts";
 import { senderOf } from "../src/story.ts";
@@ -136,6 +137,16 @@ function entryOf(
   return must(encodeEntry({ format: 4, writers, savedAt, kind: { case: "edit", value: edit } }));
 }
 
+function requestOf(number: number, work: Parameters<typeof taskOf>[0]) {
+  const { changes, run, countsIn, request } = taskOf(work, "history");
+  const content = must(encodeEditContent({ changes: [...changes], run, countsIn, request }));
+
+  return {
+    ...{ clientId: "id", number, oldestOpenEdit: 1 },
+    digest: createHash("sha256").update(content).digest(),
+  };
+}
+
 const mailOf = (kind: ServerMessageKind) => ({
   ...{ tab: 1, client: 1, line: "line", server: "server" },
   bytes: must(encodeServerMessage({ kind })),
@@ -151,9 +162,10 @@ const mapOf = (objects: ReadonlyArray<WrittenObject>): PagePicture["objects"] =>
 
 function court(authors?: Array<number>) {
   const counts = new Map<string, number>();
+  const agents = [0, 0];
 
   const run = newRun(
-    { seed: 1, calm: true, tabs: 2, authors, servers: 1, last: 1, lasts: 1, steps: [] },
+    { seed: 1, calm: true, tabs: 2, authors, agents, servers: 1, last: 1, lasts: 1, steps: [] },
     counts,
     { keepLines: false, isLenient: false },
   );
@@ -166,7 +178,7 @@ function court(authors?: Array<number>) {
     ...{ connection: "live", isWelcome: true, isStuck: false, isPaused: false, hasMore: false },
     ...{ runs: [], mayUndo: "yes" },
     ...{ isClosedTabPaused: false, isClosedTabTooLarge: false, isClosedTabUnreadable: false },
-    ...{ isSlowed: false, you: Ann, objects: new Map(), list: [] },
+    ...{ isSlowed: false, isDeviceFull: false, you: Ann, objects: new Map(), list: [] },
   };
 
   let isWithoutCore = false;
@@ -280,6 +292,7 @@ function court(authors?: Array<number>) {
   };
 
   const now = {
+    agents,
     drawn: (id: string) => told.get(id),
     ...{ judge, log, keeps, draws, slips, hears, greets, welcomes, run, listed, recordOf, counts },
     asks: (number: number, act: Act, on = 1) => {
@@ -491,6 +504,29 @@ const batch = (fence: number) => ({
   entries: [new Uint8Array([1])],
 });
 
+function startsRun(now: Court) {
+  const start = { kind: "start", name: "edit 3", plannedObjects: 0 } as const;
+  const undo = { kind: "undo", target: 1 } as const;
+  const kept = { format: 3, savedAt: 2 };
+  const agent = { ...Bo, agent: { personId: Ann.id, run: 1 } };
+
+  now.agents[1] = 1;
+  now.judge.asks(2, 3, taskOf(start));
+  now.stores(
+    must(
+      encodeEntry({
+        ...{ ...kept, writers: [agent] },
+        kind: {
+          case: "runStarted",
+          value: { ...requestOf(3, start), clientId: "other", name: "edit 3", plannedObjects: 0 },
+        },
+      }),
+    ),
+  );
+
+  return { undo, kept, asked: taskOf(undo, "history") };
+}
+
 const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> = {
   "stored twice": (now) => {
     savesOne(now);
@@ -699,6 +735,31 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "names an ended edit as open": (now) => {
     savesOne(now);
     now.greets({}, 1);
+  },
+  "an undo went first": (now) => {
+    const { undo, asked, kept } = startsRun(now);
+
+    now.asks(1, "create");
+    now.judge.asks(1, 2, asked);
+    now.keeps([
+      ...now.recordOf({}).edits,
+      { edit: { ...asked, ...requestOf(2, undo) }, state: "open" },
+    ]);
+    now.draws({
+      list: [
+        ...now.listed(2, undefined),
+        { key: "id/2", work: undo, state: "waiting", step: "kept" },
+      ],
+    });
+    now.stores(
+      must(
+        encodeEntry({
+          ...{ ...kept, writers: [Ann] },
+          kind: { case: "undo", value: { ...requestOf(2, undo), run: 1, objects: [] } },
+        }),
+      ),
+    );
+    now.stores(entryOf(1, "create"));
   },
   "sent too soon after a trap": (now) => {
     trapsOne(now);
@@ -957,6 +1018,27 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
       now.sends(1);
       now.stores(entryOf(1, "create"));
       now.gives(0, true);
+      now.keeps([]);
+    },
+  },
+  "an undo leaves the device when only the log has it": {
+    found: "the device lost an edit",
+    play: (now) => {
+      const { undo, kept, asked } = startsRun(now);
+
+      now.gives();
+      now.judge.asks(1, 2, asked);
+      now.keeps([{ edit: { ...asked, ...requestOf(2, undo) }, state: "sent" }]);
+      now.draws({ list: [{ key: "id/2", work: undo, state: "waiting", step: "sent" }] });
+      now.stores(
+        must(
+          encodeEntry({
+            ...{ ...kept, writers: [Ann] },
+            kind: { case: "undo", value: { ...requestOf(2, undo), run: 1, objects: [] } },
+          }),
+        ),
+      );
+      now.gives(1, true);
       now.keeps([]);
     },
   },

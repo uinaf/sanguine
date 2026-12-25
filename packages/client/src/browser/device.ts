@@ -227,13 +227,14 @@ type Written = { id: string; kept?: Kept };
 
 const deviceOf = (store: IDBDatabase, name: string, written: Map<string, Written>): Device => ({
   load: async () => {
+    const before = written.get(name);
     const { id = "", kept, problem } = await readLeft(store, name);
 
     if (problem !== undefined) {
       throw problem;
     }
 
-    if (kept !== undefined) {
+    if (kept !== undefined && written.get(name) === before) {
       written.set(name, { id, kept });
     }
 
