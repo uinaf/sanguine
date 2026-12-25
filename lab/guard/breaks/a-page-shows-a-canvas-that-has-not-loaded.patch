@@ -1,0 +1,17 @@
+Break: A page shows a canvas as empty before it has loaded
+Promise: an-empty-list-is-true
+Test: packages/react/test/react.test.ts > a page shows nothing of the canvas before all of it is there
+Expected: assertion 1, x
+Got: y
+
+diff --git a/packages/react/src/shown.ts b/packages/react/src/shown.ts
+--- a/packages/react/src/shown.ts
++++ b/packages/react/src/shown.ts
+@@ -53,7 +53,6 @@ function useOpened({ use, report }: Opening): State {
+       const opened = await opening;
+ 
+       show({ name: "loading", open: opened });
+-      await opened.loaded;
+       show({ name: "live", open: opened });
+     }
+ 

@@ -738,4 +738,13 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no input", "a story opens the client, and not the open canvas around it"],
   ),
+  ...all(
+    [
+      ...["a-page-shows-a-canvas-that-has-not-loaded", "a-page-calls-each-start-offline"],
+      ...["a-page-that-left-keeps-the-canvas", "the-second-canvas-does-not-wait"],
+      ...["the-first-to-leave-closes-for-all", "a-new-definition-is-not-noticed"],
+      "one-change-renders-every-node",
+    ],
+    ["not seen", "no input", "a story has no page in React"],
+  ),
 };
