@@ -15,13 +15,13 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 
 ## The five parts
 
-| Folder           | Who is in it                                                                                                                                      | Rules                                                                                                   |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| [`room`](room)   | Two servers, two people and a journal. Messages and batches arrive as late as they like                                                           | `claim`, `commit` and `read` of section 1 with J1, J2, J5 and J7 to J9, O1, R2, E2 to E9, S1, S4 and S5 |
-| [`logs`](logs)   | Two servers, two people who save an artifact, a removal, a restored backup, an older copy of the database, and a follower that reads the artifact | J3, J4, J7, J10, J11, O8, E3, E11, E12, S1, S5 and S9                                                   |
-| [`cut`](cut)     | Two servers that take snapshots of a canvas and cut its log, a checker, a disk that loses a part, and somebody who reads from the first entry     | P2, P4, P6 to P8, and J4 with history                                                                   |
-| [`owner`](owner) | Two or three servers that claim one canvas, two people, a Stop at each server. No time and no fences                                              | `claim`, O2, O5, O9, O10 and S2                                                                         |
-| [`lease`](lease) | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks                                          | H1 to H6, O3, S3, S4, and an undo against a hold                                                        |
+| Folder                   | Who is in it                                                                                                                                             | Rules                                                                                                   |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| [`room`](room)           | Two servers, two people and a journal. Messages and batches arrive as late as they like                                                                  | `claim`, `commit` and `read` of section 1 with J1, J2, J5 and J7 to J9, O1, R2, E2 to E9, S1, S4 and S5 |
+| [`logs`](logs)           | Two servers, two people who save an artifact, a removal, a restored backup, an older copy of the database, and a follower that reads the artifact        | J3, J4, J7, J10, J11, O8, E3, E11, E12, S1, S5 and S9                                                   |
+| [`snapshots`](snapshots) | Two servers that take snapshots of a canvas and delete its old entries, a checker, a disk that loses a part, and somebody who reads from the first entry | P2, P4, P6 to P8, and the start of the log in J4                                                        |
+| [`owner`](owner)         | Two or three servers that claim one canvas, two people, a Stop at each server. No time and no fences                                                     | `claim`, O2, O5, O9, O10 and S2                                                                         |
+| [`lease`](lease)         | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks                                                 | H1 to H6, O3, S3, S4, and an undo against a hold                                                        |
 
 `room` has no clock. A server can think for ever that it owns the canvas, and only the journal can tell it. In `lease` time runs, and faults have no limit. `Guard` in each `state.ts` has every sentence of the rules that a case can take out.
 
@@ -40,20 +40,20 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - A follower that gets a lower head than its own position keeps the position and reads again. Going back makes it hear an entry twice.
 - Only the newest copy can say that a canvas was restored. An older one names the old history. A follower that believes it starts again in the wrong history. An owner loses only one more claim, as "an owner reads an older copy with an older history" shows, but J11 forbids that answer for both.
 
-`cut` asks if every entry can still be read, and if the canvas still opens, while the log is cut. Three entries are the fewest with which anything is cut. History can become old at any moment after the cut, so 90 days are a step and no number. What the cases show:
+`snapshots` asks if the canvas still opens, and if everybody who reads the log gets every entry or hears that some are gone. Three entries are the fewest with which anything is deleted. Entries can become old at any moment, so 90 days are a step and no number. What the cases show:
 
 - **A start takes only a checked snapshot,** and a check starts from a checked one. Otherwise two snapshots with the same mistake confirm each other, and the canvas opens with wrong content.
-- **A start reads the history too.** Then two damaged snapshots are no end, as long as the history reaches back to entry 1.
-- **The log is cut below the older snapshot, and only after a look at both.** Otherwise one damaged part is enough, and the canvas does not open when old history is deleted.
+- **A start without a snapshot begins with entry 1.** Then two damaged snapshots are no end, as long as the log starts there.
+- **Only entries below the older snapshot are deleted, and only after a look at both.** Otherwise one damaged part is enough, and the canvas does not open.
 - **A snapshot goes only when two newer ones are checked.** Otherwise one is left, and one damaged part is enough again.
-- **A copy is published before the cut, and read back before it is published.** Otherwise a crash or half a copy loses an entry.
-- **Each copy has a new name.** Otherwise a late server writes half a copy over the one of the new owner.
-- **A late server may not publish.** Without the fence, its old snapshot counts as the newest one, and the log is cut above it. This needs a database that calls the last one the newest. When the highest position is the newest, nothing breaks here without the fence. The rules ask for the fence in every step all the same. The part with a restore, which [#35](https://github.com/uinaf/sanguine/issues/35) adds next, has to show that it is needed with either order.
-- **A read sees the list of copies and the hot log at one moment.** Otherwise the cut comes between the two, and the reader finds a hole.
+- **The start of the log moves first, and then the entries go one by one.** The other way round a reader finds a hole. The same happens when a read does not obey the start, or looks at it a moment before it reads the entries.
+- **A reader can lose the snapshot that it reads.** That is no damage, and it begins again with the newest one.
 - **A program that makes every snapshot wrong** tries for ever, if two wrong ones in a row do not stop it.
-- An owner looks at both snapshots when it names the range, and not again right before it deletes the entries. It does not need to: it does one step at a time, so nobody else can call one of them damaged or remove it in between, and the fence stops an older owner.
+- **One mark is enough.** A room opens from a snapshot and reads what comes after it. So nothing depends on where new entries end and old ones begin.
+- **A late server without the fence breaks nothing here,** because the newest snapshot is the one with the highest position. The rules ask for the fence in every step all the same. The part with a restore, which [#35](https://github.com/uinaf/sanguine/issues/35) adds next, has to show the reason.
+- An owner looks at both snapshots once, and not again in the step that moves the start or drops the oldest. It does one step at a time, so only the disk can change something in between. A second look would only make that time shorter.
 
-A canvas may refuse to open in one case only: both snapshots were damaged after the last look, and the history does not reach back to entry 1.
+A canvas may refuse to open in one case only: both snapshots were damaged after the last look, and the log does not start at entry 1 any more.
 
 `owner` asks if a canvas comes to rest at one owner ([#152](https://github.com/uinaf/sanguine/issues/152)). Every story must end there. A story that goes round in a circle is a broken promise. What the cases show:
 
@@ -95,11 +95,11 @@ Two designs are here that the rules do not use, because they show the reason: a 
 - **Parts of O9, O10 and S2.** `owner` has no fence or history id that a claim can get wrong, no answer `held` with an address and a time, no restore, and no database that is away. A removal is the same as a Stop. A server looks if somebody answers at the address of the owner, but nothing breaks without that: a missed renewal is enough to come to rest.
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
 - **What an entry does to the document.** That is in [the other model](../README.md).
-- **Parts of section 9.** In `cut` a snapshot is right or wrong as a whole, and has two parts. So what a snapshot holds (P3) is missing, and so is a mistake that replay and snapshot share. Reading a snapshot is one step. No file of the history is damaged after it was published. When a snapshot is taken (P1), the 90 days, a clock that jumps, and the alerts are missing too. Two sentences of P2 have no guard: a snapshot is published only with all its parts, because the checker finds a missing one too, and a verdict names its snapshot.
+- **Parts of section 9.** In `snapshots` a snapshot is right or wrong as a whole, and has two parts. So what a snapshot holds (P3) is missing, and so is a mistake that replay and snapshot share. A server reads a snapshot in one step, and only a reader without a claim can lose it. When a snapshot is taken (P1), the 90 days, a clock that jumps, undo (P5), and the alerts are missing too. Three sentences of P2 have no guard: a snapshot is published only with all its parts, because the checker finds a missing one too, a late part finds no place, and a verdict names its snapshot.
 - `renew` on a timer (O2), a restore of a canvas with snapshots, forgetting a client, and a removal that the database turns down. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.
 
 ## When you change it
 
-- **A new rule** needs a guard, a case that breaks without it, and its saved story. A test fails when a guard has no such story. Only one guard has none: when an owner does not look for its batch in the log, nothing breaks.
+- **A new rule** needs a guard, a case that breaks without it, and its saved story. A test fails when a guard has no such story. Three guards have none, because nothing breaks without them: in `room` an owner looks for its batch in the log, in `logs` an owner reads again when a read has a lower head, and in `snapshots` every step checks the fence.
 - **A number of states changes** when you add a step or a field. Say in the pull request why. A smaller number can mean that the search does not reach something any more.
 - `forget` in [`room/change.ts`](room/change.ts) drops what can not matter any more, so that equal states become one. A mistake there can hide a broken promise. The numbers of most cases come from an older program in Blood. It took a gap in the stored numbers for a refusal, so the cases with a refusal, and "edits are taken in any order", have new numbers. So has "the journal fails twice", because `unavailable` refuses nothing any more. Another one in TypeScript, which stored states in another way, agreed on every case that both had. The new numbers come only from this program.

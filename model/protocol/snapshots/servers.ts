@@ -1,5 +1,4 @@
 import {
-  changeRange,
   changeSnapshot,
   dropSnapshots,
   newNameIn,
@@ -11,8 +10,7 @@ import {
   withStory,
 } from "./change.ts";
 import type { Steps } from "./change.ts";
-import { findAfter, hasEveryEntryAfter } from "./log.ts";
-import { checkedOf, isWhole, serverNames } from "./state.ts";
+import { checkedOf, isAfterStart, isWhole, serverNames } from "./state.ts";
 import type { Job, Rules, Server, ServerName, Serving, Snapshot, State } from "./state.ts";
 
 export const serverSteps = (rules: Rules, state: State): Steps =>
@@ -120,23 +118,21 @@ const stepsOf = (
   return [
     ...saves,
     ...(job ? goesOn(rules, state, name, job) : begins(rules, state, name, server)),
+    ...deletesOne(state, name),
   ];
 };
 
 const picks = (rules: Rules, state: State, name: ServerName, fence: number): OwnStep => {
   const { journal, story } = state;
 
-  const canReadAfter = (position: number): boolean =>
-    rules.has("a start reads the history too")
-      ? hasEveryEntryAfter(state, position)
-      : position + 1 >= journal.hotFrom;
+  const candidates = rules.has("a start takes only a checked snapshot")
+    ? checkedOf(journal)
+    : journal.snapshots.filter(({ tag }) => tag === "checked" || tag === "stored");
 
-  const snapshot = journal.snapshots.findLast(
+  const snapshot = candidates.findLast(
     (each) =>
-      (each.tag === "checked" ||
-        (each.tag === "stored" && !rules.has("a start takes only a checked snapshot"))) &&
       (isWhole(each) || !rules.has("a start passes over a damaged snapshot")) &&
-      canReadAfter(each.position),
+      isAfterStart(journal, each.position),
   );
 
   const position = snapshot?.position ?? 0;
@@ -153,7 +149,9 @@ const picks = (rules: Rules, state: State, name: ServerName, fence: number): Own
     };
   }
 
-  if (canReadAfter(0)) {
+  const isWholeLog = isAfterStart(journal, 0);
+
+  if (isWholeLog && rules.has("a start without a snapshot begins with entry 1")) {
     return {
       name: `${name} finds no snapshot and begins with entry 1`,
       next: withServer(state, name, next),
@@ -161,7 +159,7 @@ const picks = (rules: Rules, state: State, name: ServerName, fence: number): Own
     };
   }
 
-  if (!rules.has("a canvas that lacks its first entries does not open")) {
+  if (!isWholeLog && !rules.has("a canvas that lacks its first entries does not open")) {
     return {
       name: `${name} opens the canvas without its first entries`,
       next: slip(state, "a canvas opens with something else than its entries"),
@@ -169,7 +167,7 @@ const picks = (rules: Rules, state: State, name: ServerName, fence: number): Own
     };
   }
 
-  const isBothDamaged = story.damagedSinceLook >= 2 && !hasEveryEntryAfter(state, 0);
+  const isBothDamaged = story.damagedSinceLook >= 2 && !isWholeLog;
   const refused = withStory(state, { isRefused: true });
 
   return {
@@ -184,42 +182,31 @@ const readsOn = (
   name: ServerName,
   { fence, position }: Extract<Server, { phase: "reads the log" }>,
 ): OwnStep => {
-  const found = findAfter(state, position);
+  const { journal } = state;
 
-  if (found.tag === "copy") {
-    return {
-      name: `${name} reads the history up to ${found.to}`,
-      next: withServer(state, name, { phase: "reads the log", fence, position: found.to }),
-      needs: "claim",
-    };
-  }
-
-  if (found.tag === "starts later" || found.tag === "a hole") {
-    return {
-      name: `${name} finds that the entry ${position + 1} is gone`,
-      next: withServer(state, name, { phase: "picks a snapshot", fence }),
-      needs: "claim",
-    };
-  }
-
-  return {
-    name: `${name} opens the canvas`,
-    next: withServer(state, name, {
-      phase: "serving",
-      fence,
-      position: state.journal.head,
-      job: null,
-    }),
-    needs: "claim",
-  };
+  return isAfterStart(journal, position)
+    ? {
+        name: `${name} opens the canvas`,
+        next: withServer(state, name, {
+          phase: "serving",
+          fence,
+          position: journal.head,
+          job: null,
+        }),
+        needs: "claim",
+      }
+    : {
+        name: `${name} hears that the log starts later`,
+        next: withServer(state, name, { phase: "picks a snapshot", fence }),
+        needs: "claim",
+      };
 };
 
 const begins = (rules: Rules, state: State, name: ServerName, server: Serving): OwnSteps => [
   ...takesSnapshot(state, name, server),
   ...installs(rules, state, name),
   ...finds(state, name),
-  ...namesRange(rules, state, name),
-  ...dropsOldest(rules, state, name),
+  ...looks(rules, state, name),
 ];
 
 const takesSnapshot = (state: State, name: ServerName, { position }: Serving): OwnSteps => {
@@ -246,7 +233,7 @@ const takesSnapshot = (state: State, name: ServerName, { position }: Serving): O
 
     return {
       name: `${name} begins a ${isWrong ? "wrong " : ""}snapshot at ${position}`,
-      next: withJob(next, name, { tag: "snapshot", name: snapshot.name }),
+      next: withJob(next, name, { tag: "write", name: snapshot.name }),
       needs: "fence",
     };
   };
@@ -303,82 +290,49 @@ const finds = (state: State, name: ServerName): OwnSteps => {
     : [];
 };
 
-const keptBy = (rules: Rules, { journal }: State): readonly [Snapshot, Snapshot] | null => {
-  const [newer, older] = checkedOf(journal).toReversed();
+const looks = (rules: Rules, state: State, name: ServerName): OwnSteps => {
+  const { journal } = state;
+  const checked = checkedOf(journal);
+  const [newer, older] = checked.toReversed();
+  const canSkip = !rules.has("both snapshots are looked at before anything is deleted");
 
-  if (!newer || !older) {
-    return null;
-  }
-
-  const isGood =
-    (isWhole(newer) && isWhole(older)) || !rules.has("both snapshots are looked at before the cut");
-
-  return isGood ? [older, newer] : null;
-};
-
-const namesRange = (rules: Rules, state: State, name: ServerName): OwnSteps => {
-  const kept = keptBy(rules, state);
-
-  if (!kept) {
+  if (!newer || !older || !(canSkip || (isWhole(newer) && isWhole(older)))) {
     return [];
   }
 
-  const [older, newer] = kept;
-  const { hotFrom, ranges } = state.journal;
-  const below = rules.has("the log is cut below the older snapshot") ? older : newer;
-  const to = below.position - 1;
+  const looked = withStory(state, { damagedSinceLook: 0 });
+  const step = `${name} looks at both snapshots`;
+  const least = rules.has("a snapshot goes only when two newer ones are checked") ? 3 : 2;
+  const [oldest] = checked;
 
-  if (to < hotFrom) {
-    return [];
-  }
+  const drops: OwnSteps =
+    oldest && checked.length >= least
+      ? [
+          {
+            name: `${step} to drop the one at ${oldest.position}`,
+            next: withJob(looked, name, { tag: "drop", name: oldest.name }),
+            needs: "claim",
+          },
+        ]
+      : [];
 
-  const range = {
-    name: rules.has("each copy has a new name") ? newNameIn(state) : -to,
-    from: hotFrom,
-    to,
-    isPublished: false,
-    copy: "none",
-  } as const;
-
-  const next = withJournal(withStory(state, { damagedSinceLook: 0 }), {
-    ranges: [...ranges.filter((each) => each.name !== range.name), range],
-  });
+  const last = rules.has("only entries below the older snapshot are deleted") ? older : newer;
+  const count = Math.max(0, last.position - journal.start);
 
   return [
-    {
-      name: `${name} looks at both snapshots and begins to copy the entries up to ${to}`,
-      next: withJob(next, name, {
-        tag: "cut",
-        name: range.name,
-        to,
-        next: rules.has("the copy is published before the cut") ? "copy" : "cut",
+    ...drops,
+    ...Array.from({ length: count }, (_, before) => journal.start + before + 1).map(
+      (start): OwnStep => ({
+        name: `${step} to delete the entries before ${start}`,
+        next: withJob(looked, name, { tag: "delete", start }),
+        needs: "claim",
       }),
-      needs: "fence",
-    },
+    ),
   ];
 };
 
-const dropsOldest = (rules: Rules, state: State, name: ServerName): OwnSteps => {
-  const [oldest, newer, newest] = checkedOf(state.journal);
-  const last = rules.has("a snapshot goes only when two newer ones are checked") ? newest : newer;
-
-  return oldest && last && keptBy(rules, state)
-    ? [
-        {
-          name: `${name} looks at both snapshots and drops the one at ${oldest.position}`,
-          next: withStory(
-            dropSnapshots(state, (each) => each.name === oldest.name),
-            { damagedSinceLook: 0 },
-          ),
-          needs: "fence",
-        },
-      ]
-    : [];
-};
-
 const goesOn = (rules: Rules, state: State, name: ServerName, job: Job): OwnSteps => {
-  const steps =
-    job.tag === "snapshot" ? writes(state, name, job.name) : cuts(rules, state, name, job);
+  const steps = job.tag === "write" ? writes(state, name, job.name) : ends(rules, state, name, job);
 
   return state.story.left.lostAnswer > 0
     ? steps.flatMap((step) => [
@@ -424,63 +378,58 @@ const writes = (state: State, name: ServerName, snapshotName: number): OwnSteps 
       ];
 };
 
-const cuts = (
+const ends = (
   rules: Rules,
   state: State,
   name: ServerName,
-  job: Extract<Job, { tag: "cut" }>,
+  job: Exclude<Job, { tag: "write" }>,
 ): OwnSteps => {
-  const { hotFrom, ranges } = state.journal;
+  const idle = withJob(state, name, null);
 
-  if (job.next === "copy") {
-    const copied = withJob(state, name, { ...job, next: "publish" });
-
+  if (job.tag === "drop") {
     return [
       {
-        name: `${name} copies the entries up to ${job.to}`,
-        next: changeRange(copied, job.name, { copy: "whole" }),
-        needs: "nothing",
+        name: `${name} drops the oldest snapshot`,
+        next: dropSnapshots(idle, (each) => each.name === job.name),
+        needs: "fence",
       },
-      ...(state.story.left.halfCopy > 0
-        ? [
-            {
-              name: `${name} copies only half of the entries up to ${job.to}`,
-              next: changeRange(spend(copied, "halfCopy"), job.name, { copy: "half" }),
-              needs: "nothing",
-            } as const,
-          ]
-        : []),
     ];
   }
 
-  if (job.next === "publish") {
-    const isRight =
-      ranges.find((each) => each.name === job.name)?.copy === "whole" ||
-      !rules.has("a copy is read back before it is published");
+  const { start, firstEntry } = state.journal;
 
+  if (
+    firstEntry < job.start &&
+    !rules.has("the start of the log moves before an entry is deleted")
+  ) {
     return [
-      isRight
-        ? {
-            name: `${name} publishes the copy of the entries up to ${job.to}`,
-            next: withJob(changeRange(state, job.name, { isPublished: true }), name, {
-              ...job,
-              next: "cut",
-            }),
-            needs: "fence",
-          }
-        : {
-            name: `${name} finds that the copy is not whole`,
-            next: withJob(state, name, null),
-            needs: "nothing",
-          },
+      {
+        name: `${name} deletes entry ${firstEntry}`,
+        next: withJournal(state, { firstEntry: firstEntry + 1 }),
+        needs: "fence",
+      },
     ];
   }
 
   return [
     {
-      name: `${name} cuts the entries up to ${job.to}`,
-      next: withJob(withJournal(state, { hotFrom: Math.max(hotFrom, job.to + 1) }), name, null),
+      name: `${name} moves the start of the log to ${job.start}`,
+      next: withJournal(idle, { start: Math.max(start, job.start) }),
       needs: "fence",
     },
   ];
+};
+
+const deletesOne = (state: State, name: ServerName): OwnSteps => {
+  const { start, firstEntry } = state.journal;
+
+  return firstEntry < start
+    ? [
+        {
+          name: `${name} deletes entry ${firstEntry}`,
+          next: withJournal(state, { firstEntry: firstEntry + 1 }),
+          needs: "nothing",
+        },
+      ]
+    : [];
 };

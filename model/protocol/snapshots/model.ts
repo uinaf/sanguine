@@ -1,14 +1,13 @@
 import { pack, Register, unpack } from "../register.ts";
 import type { Book, Model } from "../search.ts";
 import { forget } from "./change.ts";
-import { hasEveryEntryAfter } from "./log.ts";
 import { checkerSteps, diskSteps, readerSteps } from "./others.ts";
 import { serverSteps } from "./servers.ts";
 import { startOf } from "./state.ts";
 import type { Config, Journal, Rules, Server, State } from "./state.ts";
 
-/** Two servers that take snapshots of one canvas and cut its log, a checker, and somebody who reads. */
-export const cutModel = (config: Config): Model<State> => {
+/** Two servers that take snapshots of one canvas and delete its old entries, a checker, and somebody who reads. */
+export const snapshotsModel = (config: Config): Model<State> => {
   const rules: Rules = { ...config, has: (guard) => !config.without.has(guard) };
 
   return {
@@ -22,10 +21,7 @@ export const cutModel = (config: Config): Model<State> => {
             ...diskSteps(state),
             ...readerSteps(rules, state),
           ].map(({ name, next }) => ({ name, next: forget(next) })),
-    broken: (state) =>
-      hasEveryEntryAfter(state, state.story.deletedTo)
-        ? state.story.slips
-        : [...state.story.slips, "an entry is gone before its time"],
+    broken: ({ story }) => story.slips,
     isDone: ({ journal, reader, story }) =>
       story.isRefused ||
       (journal.head === config.edits &&

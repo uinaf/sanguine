@@ -6,20 +6,19 @@ export type ServerName = (typeof serverNames)[number];
 export const guards = [
   "a start takes only a checked snapshot",
   "a start passes over a damaged snapshot",
-  "a start reads the history too",
+  "a start without a snapshot begins with entry 1",
   "a canvas that lacks its first entries does not open",
   "a check starts from a checked snapshot",
   "two wrong snapshots in a row are enough",
-  "the log is cut below the older snapshot",
-  "both snapshots are looked at before the cut",
+  "only entries below the older snapshot are deleted",
+  "both snapshots are looked at before anything is deleted",
   "a snapshot goes only when two newer ones are checked",
-  "the copy is published before the cut",
-  "a copy is read back before it is published",
-  "each copy has a new name",
-  "every step checks the fence",
-  "a read sees the ranges and the hot log at one moment",
-  "a copy that is gone is read again",
+  "the start of the log moves before an entry is deleted",
+  "a read obeys the start of the log",
+  "a read sees the start of the log and the entries at one moment",
   "a reader hears where the log starts",
+  "a snapshot that goes while it is read is no damage",
+  "every step checks the fence",
 ] as const;
 
 export type Guard = (typeof guards)[number];
@@ -32,8 +31,6 @@ export interface Budget {
   readonly lostAnswer: number;
   /** A part of a stored snapshot is lost on the disk. */
   readonly damage: number;
-  /** Only the first half of a copy arrives, and the server does not notice. */
-  readonly halfCopy: number;
   /** The program that writes a snapshot makes a mistake, always the same one. */
   readonly wrong: number;
 }
@@ -62,33 +59,22 @@ export interface Snapshot {
   readonly isDamaged: boolean;
 }
 
-/** Entries that are copied to the history. */
-export interface Range {
-  readonly name: number;
-  readonly from: number;
-  readonly to: number;
-  readonly isPublished: boolean;
-  readonly copy: "none" | "half" | "whole";
-}
-
 export interface Journal {
   readonly fence: number;
   readonly head: number;
-  /** The first position of the hot log. */
-  readonly hotFrom: number;
+  /** The mark: the position where the log starts. */
+  readonly start: number;
+  /** The first entry that is really there. Entries before the mark are deleted one after the other. */
+  readonly firstEntry: number;
   /** In the order in which they were taken. */
   readonly snapshots: ReadonlyArray<Snapshot>;
-  readonly ranges: ReadonlyArray<Range>;
 }
 
+/** The owner has looked at both snapshots before `drop` and `delete`. */
 export type Job =
-  | { readonly tag: "snapshot"; readonly name: number }
-  | {
-      readonly tag: "cut";
-      readonly name: number;
-      readonly to: number;
-      readonly next: "copy" | "publish" | "cut";
-    };
+  | { readonly tag: "write"; readonly name: number }
+  | { readonly tag: "drop"; readonly name: number }
+  | { readonly tag: "delete"; readonly start: number };
 
 export type Server =
   | { readonly phase: "down" }
@@ -117,11 +103,10 @@ export type Checker =
 /** Something that reads the log from its first entry, without a claim. */
 export interface Reader {
   readonly position: number;
-  /** What the list of ranges has for the next entry. */
-  readonly found:
-    | { readonly tag: "nothing yet" }
-    | { readonly tag: "no copy" }
-    | { readonly tag: "copy"; readonly name: number };
+  readonly next:
+    | { readonly tag: "asks" }
+    | { readonly tag: "reads entries" }
+    | { readonly tag: "reads a snapshot"; readonly name: number };
 }
 
 /** What happened and leaves no other trace. */
@@ -129,7 +114,8 @@ export type Slip =
   | "a canvas opens with something else than its entries"
   | "a canvas does not open, although it can"
   | "a reader finds a hole"
-  | "a reader misses entries and does not hear of it";
+  | "a reader misses entries and does not hear of it"
+  | "a reader calls a snapshot damaged that is not";
 
 export interface State {
   readonly journal: Journal;
@@ -138,8 +124,6 @@ export interface State {
   readonly reader: Reader;
   readonly story: {
     readonly left: Budget;
-    /** History up to here was old enough and is deleted. */
-    readonly deletedTo: number;
     /** Checked snapshots that were damaged since the owner last looked at both. */
     readonly damagedSinceLook: number;
     readonly isRefused: boolean;
@@ -149,18 +133,24 @@ export interface State {
 
 /** Server A owns an empty canvas. */
 export const startOf = ({ budget }: Config): State => ({
-  journal: { fence: 1, head: 0, hotFrom: 1, snapshots: [], ranges: [] },
+  journal: { fence: 1, head: 0, start: 1, firstEntry: 1, snapshots: [] },
   servers: {
     A: { phase: "serving", fence: 1, position: 0, job: null },
     B: { phase: "down" },
   },
   checker: { tag: "idle" },
-  reader: { position: 0, found: { tag: "nothing yet" } },
-  story: { left: budget, deletedTo: 0, damagedSinceLook: 0, isRefused: false, slips: [] },
+  reader: { position: 0, next: { tag: "asks" } },
+  story: { left: budget, damagedSinceLook: 0, isRefused: false, slips: [] },
 });
 
 export const isWhole = ({ parts, isDamaged }: Snapshot): boolean => parts === 2 && !isDamaged;
 
-/** The newest one is the last. */
+/** The newest one is the last, and it has the highest position. */
 export const checkedOf = ({ snapshots }: Journal): ReadonlyArray<Snapshot> =>
-  snapshots.filter(({ tag }) => tag === "checked");
+  snapshots
+    .filter(({ tag }) => tag === "checked")
+    .toSorted((one, other) => one.position - other.position);
+
+/** What `read` can give after this position: every entry up to the head, or `starts_at`. */
+export const isAfterStart = ({ start }: Journal, position: number): boolean =>
+  position + 1 >= start;

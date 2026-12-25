@@ -4,7 +4,6 @@ import type {
   Fault,
   Job,
   Journal,
-  Range,
   Reader,
   Server,
   ServerName,
@@ -51,13 +50,6 @@ export const changeSnapshot = (state: State, name: number, change: Partial<Snaps
 export const dropSnapshots = (state: State, isDropped: (snapshot: Snapshot) => boolean): State =>
   withJournal(state, { snapshots: state.journal.snapshots.filter((each) => !isDropped(each)) });
 
-export const changeRange = (state: State, name: number, change: Partial<Range>): State =>
-  withJournal(state, {
-    ranges: state.journal.ranges.map((each) =>
-      each.name === name ? { ...each, ...change } : each,
-    ),
-  });
-
 export const spend = (state: State, fault: Fault): State => {
   const { left } = state.story;
 
@@ -79,9 +71,10 @@ export const newNameIn = (state: State): number => {
   const { journal, checker, reader } = state;
 
   const used = new Set([
-    ...[...journal.snapshots, ...journal.ranges, ...jobsOf(state)].map(({ name }) => name),
+    ...journal.snapshots.map(({ name }) => name),
+    ...jobsOf(state).flatMap((job) => (job.tag === "delete" ? [] : [job.name])),
     ...(checker.tag === "idle" ? [] : [checker.name]),
-    ...(reader.found.tag === "copy" ? [reader.found.name] : []),
+    ...(reader.next.tag === "reads a snapshot" ? [reader.next.name] : []),
   ]);
 
   let name = 1;
@@ -95,21 +88,20 @@ export const newNameIn = (state: State): number => {
 
 /** Drops what nobody finishes any more, so that equal states become one. */
 export const forget = (state: State): State => {
-  const names = new Set(jobsOf(state).map(({ name }) => name));
+  const written = new Set(jobsOf(state).flatMap((job) => (job.tag === "write" ? [job.name] : [])));
+
   const { checker, journal } = state;
 
   const snapshots = journal.snapshots.filter(
-    ({ tag, name }) => tag !== "being written" || names.has(name),
+    ({ tag, name }) => tag !== "being written" || written.has(name),
   );
-
-  const ranges = journal.ranges.filter(({ isPublished, name }) => isPublished || names.has(name));
 
   const isLate =
     checker.tag !== "idle" &&
     !snapshots.some(({ name, tag }) => name === checker.name && tag === "stored");
 
   return {
-    ...withJournal(state, { snapshots, ranges }),
+    ...withJournal(state, { snapshots }),
     checker: isLate ? { tag: "idle" } : checker,
   };
 };
