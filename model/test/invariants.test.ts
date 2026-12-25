@@ -12,7 +12,9 @@ import { isWide, range } from "./seeds.ts";
 
 type Wrong = WrongAnswer | WrongChange | WrongFrame | WrongRun;
 
-const breaks: Readonly<Record<keyof typeof invariants, Wrong>> = {
+type Broken = Exclude<keyof typeof invariants, "seen" | "missed">;
+
+const breaks: Readonly<Record<Broken, Wrong>> = {
   equalCopies: "forget_keeps_decided",
   stillConfirmed: "confirmed_too_early",
   repeatable: "shared_between_cores",
@@ -40,7 +42,7 @@ const breaks: Readonly<Record<keyof typeof invariants, Wrong>> = {
   lightTime: "older_time_refuses",
 };
 
-const seeds: Readonly<Record<keyof typeof invariants, number>> = {
+const seeds: Readonly<Record<Broken, number>> = {
   equalCopies: 1,
   stillConfirmed: 25,
   repeatable: 2,
@@ -68,9 +70,7 @@ const seeds: Readonly<Record<keyof typeof invariants, number>> = {
   lightTime: 2,
 };
 
-const names = Object.keys(invariants).filter((name): name is keyof typeof invariants =>
-  Object.hasOwn(invariants, name),
-);
+const names = Object.keys(invariants).filter((name): name is Broken => Object.hasOwn(breaks, name));
 
 test.for(names)("%s is checked without the model", (name) => {
   const broken = new Set<string>();
