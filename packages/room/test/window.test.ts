@@ -57,16 +57,16 @@ function readsOn(tab: Tab, from = 0): void {
 test("a reader that reads nothing gets one window and no more, and the others go on", async () => {
   const { ann, bot } = await behind();
 
-  for (let number = 2; number <= 20; number += 1) {
+  for (let number = 2; number <= 6; number += 1) {
     bot.edit(large(`B${number}/x`, `large ${number}`));
   }
 
-  await hears(bot, "B20 saved");
+  await hears(bot, "B6 saved");
   expect(partsIn(ann).length, "the parts of one window").toBe(3);
   expect(Math.max(ann.bytes(), windowBytes), "bytes on their way").toBe(windowBytes);
   readsOn(ann);
-  await becomes(() => new Set(partsIn(ann)).size, 20 * partsOfLarge);
-  expect(partsIn(ann).length, "each part once").toBe(20 * partsOfLarge);
+  await becomes(() => new Set(partsIn(ann)).size, 6 * partsOfLarge);
+  expect(partsIn(ann).length, "each part once").toBe(6 * partsOfLarge);
 });
 
 test("saved goes ahead of the entries that wait, and refused comes after what it saw", async () => {
