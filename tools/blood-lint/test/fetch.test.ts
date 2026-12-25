@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { number, object, parse } from "valibot";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
@@ -62,10 +63,10 @@ test.each(["http", "https"])(
     vi.stubEnv("GIT_CONFIG_VALUE_0", "https://github.com/");
 
     try {
-      await expect(fetchCompiler(folder, 1000)).rejects.toThrow(
-        /^cannot fetch the source of Blood [\d.]+ in 1 s, try 2 of 2$/u,
+      await expect(fetchCompiler(folder, 3000)).rejects.toThrow(
+        /^cannot fetch the source of Blood [\d.]+ in 3 s, try 2 of 2$/u,
       );
-      expect(said.mock.calls).toEqual([[expect.stringMatching(/ in 1 s, try 1 of 2$/u)]]);
+      expect(said.mock.calls).toEqual([[expect.stringMatching(/ in 3 s, try 1 of 2$/u)]]);
       expect(calls).toBe(2);
       expect(await readdir(folder)).toEqual([]);
       await expect.poll(() => open, { timeout: 2000 }).toBe(0);
@@ -93,12 +94,17 @@ test("a fetch that ran out of time may work the second time", async () => {
   const git = join(root, "programs/git");
   const script = await readFile(git, "utf8");
 
-  await writeFile(git, script.replace("#!/bin/sh", "#!/bin/sh\nmkdir -p "$2/.git""));
+  await writeFile(git, script.replace("#!/bin/sh", '#!/bin/sh\nmkdir -p "$2/.git"'));
 
   const target = await fetchCompiler(folder, 1000);
 
   expect(await readdir(folder)).toEqual([target.split("/").at(-1)]);
   expect(said).toHaveBeenCalledTimes(1);
+
+  const kill = vi.spyOn(process, "kill");
+
+  await sleep(1200);
+  expect(kill, "after its time, when it is long over").not.toHaveBeenCalled();
 }, 20_000);
 
 test("a fetch that fails at once is not tried again", async () => {
