@@ -2,6 +2,9 @@
 /// specification.
 namespace core.writers
 
+/// More than an author takes in a message without its ids.
+const AUTHOR_SIZE: u64 = 24
+
 /// Two are the same only if every part is equal. Somebody who works by hand has run 0 and no person.
 @derive(Eq)
 pub struct Writer { pub id: str, pub run: u64, pub person: str }
@@ -30,11 +33,12 @@ priv fn Writer.to_schema(writer: Writer) -> schema.v1.Author {
     schema.v1.Author { id: writer.id.clone(), agent: move agent }
 }
 
-/// A run has one agent and one person, so its number is enough.
 priv fn Writer.cmp(writer: Writer, other: Writer) -> Ordering {
     let by_id = writer.id.cmp(other.id)
     if by_id != .Equal { return by_id }
-    writer.run.cmp(other.run)
+    let by_run = writer.run.cmp(other.run)
+    if by_run != .Equal { return by_run }
+    writer.person.cmp(other.person)
 }
 
 /// The core makes the author of an edit from its sender. A person has no run.
@@ -48,19 +52,32 @@ pub fn Writer.from_sender(sender: schema.v1.Sender, run: u64) -> Writer {
 
 pub fn Listing.new() -> Listing { Listing { writers: [], sorted: [], known: [] } }
 
-/// The place of a writer, who comes on the list with the first use.
-pub fn Listing.place_of(mut listing: Listing, writer: Writer) -> u32 {
+/// The place of a writer, or 0 and where the list in order needs him.
+priv fn Listing.find(listing: Listing, writer: Writer) -> (u32, u64) {
     let low: u64 = 0
     let high = listing.sorted.len()
     while low < high {
         let middle = low + (high - low) / 2
         let at = listing.sorted[middle]
         match listing.writers[at.to_u64()].cmp(writer) {
-            .Equal => return at + 1
+            .Equal => return (at + 1, middle)
             .Less => { low = middle + 1 }
             _ => { high = middle }
         }
     }
+    (0, low)
+}
+
+/// More than the list grows in a message when this writer is used.
+pub fn Listing.more_for(listing: Listing, writer: Writer) -> u64 {
+    let (place, _) = listing.find(writer)
+    if place != 0 || writer.id == "" { 0 } else { AUTHOR_SIZE + writer.id.len() + writer.person.len() }
+}
+
+/// The place of a writer, who comes on the list with the first use.
+pub fn Listing.place_of(mut listing: Listing, writer: Writer) -> u32 {
+    let (place, low) = listing.find(writer)
+    if place != 0 { return place }
     let at = listing.writers.len().to_u32()
     listing.writers.push(writer.clone())
     let placed = try { listing.sorted.insert_copy(low, at)?; true } catch { std.NotFound {} => false }
