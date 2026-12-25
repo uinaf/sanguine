@@ -380,7 +380,7 @@ BEGIN
   FROM sanguine.canvas c WHERE c.id = in_canvas;
 
   IF read.history IS DISTINCT FROM in_history OR read.fence <> in_fence THEN
-    IF in_fence IS NULL THEN
+    IF in_fence IS NULL AND read.history IS NOT NULL THEN
       PERFORM sanguine.wait_for_copies();
     END IF;
 
@@ -403,13 +403,13 @@ BEGIN
     EXIT WHEN size >= in_size;
   END LOOP;
 
-  IF in_fence IS NULL AND size > 0 THEN
+  IF in_fence IS NULL AND cardinality(positions) > 0 THEN
     PERFORM sanguine.wait_for_copies();
   END IF;
 END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.find(
-  in_canvas text, in_log text, in_made_at bigint[], in_random bytea[],
+  in_canvas text, in_log text, in_fence bigint, in_made_at bigint[], in_random bytea[],
   OUT history text, OUT fence bigint, OUT earlier text[], OUT head bigint, OUT start bigint,
   OUT positions bigint[], OUT digests bytea[]
 ) LANGUAGE plpgsql STABLE AS $$
@@ -424,6 +424,10 @@ BEGIN
 
   SELECT * INTO find.positions, find.digests
   FROM sanguine.places_of(in_canvas, in_log, in_made_at, in_random);
+
+  IF in_fence IS NULL AND find.history IS NOT NULL THEN
+    PERFORM sanguine.wait_for_copies();
+  END IF;
 END $$;
 
 SELECT sanguine.require_safe();

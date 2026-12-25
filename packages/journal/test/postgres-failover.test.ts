@@ -1,26 +1,37 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import pg from "pg";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { tools } from "../../../tools/toolchain.ts";
-import type { Answer, ClaimingJournal } from "../src/journal.ts";
+import type { Answer, ClaimingJournal, Finding, Reading } from "../src/journal.ts";
 import { openPostgresJournal } from "../src/postgres.ts";
-import { poolTimes } from "./budget.ts";
+import { patience, poolTimes } from "./budget.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
 import { fail, unconfirmed } from "./postgres-store.ts";
 import { bytes, claimed, whatItReads } from "./suite.ts";
 
 type Address = ReturnType<Cluster["at"]>;
 
-async function openAt(address: Address, name: string, max = 10): Promise<ClaimingJournal> {
+type Opening = { max?: number; report?: (problem: Error) => void };
+
+async function openAt(
+  address: Address,
+  name: string,
+  { max = 10, report = fail }: Opening = {},
+): Promise<ClaimingJournal> {
   const pool = new pg.Pool({ ...address, ...poolTimes, application_name: name, max });
 
   onTestFinished(() => pool.end());
 
-  return openPostgresJournal(pool, () => "history", fail);
+  return openPostgresJournal(pool, () => "history", report);
 }
 
-async function startThree() {
+const whatItIs = (answer: Reading | Finding): string =>
+  answer.tag === "entries" ? `${answer.entries.length} entries` : answer.tag;
+
+async function startThree(mustConfirm: 1 | 2, opening: Opening = {}) {
   const cluster = await startCluster(tools.postgres);
 
   onTestFinished(() => cluster.stop());
@@ -37,7 +48,7 @@ async function startThree() {
   client.on("error", () => {});
   await client.connect();
   onTestFinished(() => client.end());
-  await client.query("ALTER SYSTEM SET synchronous_standby_names = 'ANY 2 (a, b)'");
+  await client.query(`ALTER SYSTEM SET synchronous_standby_names = 'ANY ${mustConfirm} (a, b)'`);
   await client.query("SELECT pg_reload_conf()");
   await expect
     .poll(async () => {
@@ -49,10 +60,10 @@ async function startThree() {
     })
     .toBe(2);
 
-  const old = await openAt(cluster.at(database), "the old server");
+  const old = await openAt(cluster.at(database), "the old server", opening);
 
   return {
-    ...{ client, old, database, address: cluster.at(database) },
+    ...{ client, old, address: cluster.at(database) },
     ...(await claimed(old)),
     failOver: async () => {
       await first.promote();
@@ -63,7 +74,7 @@ async function startThree() {
 }
 
 test("after a failover the old primary confirms nothing, and the new one has each saved edit", async () => {
-  const { client, old, batch, failOver } = await startThree();
+  const { client, old, batch, failOver } = await startThree(2);
   const later = { ...batch, batchId: "later", expectedHead: 2, entries: [bytes(3)] };
 
   const alone = (ask: () => Promise<Answer | string>) => unconfirmed(client, "the old server", ask);
@@ -91,30 +102,57 @@ test("after a failover the old primary confirms nothing, and the new one has eac
   expect(await whatItReads(next, own)).toBe("1: 1; 2: 2; 3: 4");
 });
 
-test("a follower gets no entry that a failover loses", async () => {
-  const { client, old, batch, address, failOver } = await startThree();
+test("when one standby is enough, the old primary confirms a save that the new one never gets", async () => {
+  const reports: Array<string> = [];
+
+  const { old, batch, failOver } = await startThree(1, {
+    report: ({ message }) => {
+      reports.push(message);
+    },
+  });
+
+  expect(reports, "what the journal says about it").toHaveLength(1);
+  expect(await old.commit(batch)).toEqual({ tag: "stored", head: 2 });
+
+  const next = await failOver();
   const later = { ...batch, batchId: "later", expectedHead: 2, entries: [bytes(3)] };
+
+  expect(await old.commit(later), "from the old primary").toEqual({ tag: "stored", head: 3 });
+  expect((await next.claim("canvas")).head, "in the new one").toBeLessThan(3);
+});
+
+test("a follower gets no entry and no history that a failover loses", async () => {
+  const { client, old, batch, address, failOver } = await startThree(2);
+  const later = { ...batch, batchId: "later", expectedHead: 2, entries: [new Uint8Array()] };
   const follower = await openAt(address, "a follower");
-  const follows = (after: number) => () => whatItReads(follower, batch, after);
+  const place = { canvas: "canvas", log: "", history: batch.history };
+  const follows = () => follower.read(place, 2).then(whatItIs);
+  const alone = (ask: () => Promise<Answer | string>) => unconfirmed(client, "a follower", ask);
 
   expect(await old.commit(batch)).toEqual({ tag: "stored", head: 2 });
-  expect(await follows(0)(), "a saved entry").toBe("1: 1; 2: 2");
+  expect(await whatItReads(follower, batch), "saved entries").toBe("1: 1; 2: 2");
 
   const next = await failOver();
 
-  expect(await follows(2)(), "nothing new needs no standby").toBe("");
+  expect(await follows(), "nothing new needs no standby").toBe("0 entries");
+  await expect(follower.read({ ...place, canvas: "new" }, 0)).rejects.toThrow("nobody has claimed");
   expect(await unconfirmed(client, "the old server", () => old.commit(later))).toEqual({
     tag: "unknown",
   });
-  expect(await unconfirmed(client, "a follower", follows(2)), "from the old primary").toBe(
-    "an error",
+  expect(await alone(follows), "an empty entry").toBe("no answer");
+  expect(await alone(() => follower.find(place, []).then(whatItIs)), "a search").toBe("no answer");
+
+  await client.query("SET synchronous_commit = local");
+  await client.query(
+    "UPDATE sanguine.canvas SET history = 'second', earlier = '{history}', back_to = '{0}'",
   );
-  expect(await whatItReads(next, batch, 2), "from the new one").toBe("");
+  expect(await alone(follows), "another history").toBe("no answer");
+  expect(await next.read(place, 2).then(whatItIs), "from the new primary").toBe("0 entries");
 });
 
 test("an owner reads while its writes wait for a standby", async () => {
-  const { client, old, batch, address, failOver } = await startThree();
-  const small = await openAt(address, "a small pool", 3);
+  const { client, old, batch, address, failOver } = await startThree(2);
+  const small = await openAt(address, "a small pool", { max: 3 });
 
   const others = await Promise.all(
     ["1", "2", "3", "4"].map(async (canvas) => (await claimed(small, canvas)).batch),
@@ -123,7 +161,11 @@ test("an owner reads while its writes wait for a standby", async () => {
   expect(await old.commit(batch)).toEqual({ tag: "stored", head: 2 });
   await failOver();
 
-  const answers = others.map((each) => small.commit(each));
+  let isDone = false;
+
+  const answers = Promise.all(others.map((each) => small.commit(each))).finally(() => {
+    isDone = true;
+  });
 
   await expect
     .poll(async () => {
@@ -133,13 +175,23 @@ test("an owner reads while its writes wait for a standby", async () => {
 
       return rowCount;
     })
-    .toBeGreaterThan(0);
+    .toBe(2);
 
   const start = performance.now();
-  const reading = await small.read(batch, 0).then(({ tag }) => tag, String);
+  const reading = await small.read(batch, 0).then(whatItIs, String);
 
   expect(`${reading} ${performance.now() - start < 1000 ? "at once" : "late"}`).toBe(
-    "entries at once",
+    "2 entries at once",
   );
-  await Promise.all(answers);
+
+  while (!isDone) {
+    await client.query(
+      "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'a small pool' AND wait_event = 'SyncRep'",
+    );
+    await sleep(patience.betweenMs);
+  }
+
+  expect(await answers, "nobody calls one of them saved").toEqual(
+    others.map(() => ({ tag: "unknown" })),
+  );
 });

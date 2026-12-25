@@ -327,8 +327,8 @@ async function read(way: Way, from: Place, after: number): Promise<Reading> {
 }
 
 async function find(way: Way, ...[from, ids]: Parameters<Journal["find"]>): Promise<Finding> {
-  const found = await rowOf(way, Found, "SELECT * FROM sanguine.find($1, $2, $3, $4)", [
-    ...[from.canvas, from.log],
+  const found = await rowOf(way, Found, "SELECT * FROM sanguine.find($1, $2, $3, $4, $5)", [
+    ...[from.canvas, from.log, from.fence ?? null],
     ids.map(({ madeAt }) => madeAt),
     ids.map(({ random }) => random),
   ]);
@@ -389,7 +389,7 @@ export async function openPostgresJournal(
       rowOf(writes, Claimed, "SELECT * FROM sanguine.claim($1, $2)", [canvas, named()]),
     commit: (batch) => commit(writes, batch),
     read: (from, after) => read(from.fence === undefined ? writes : reads, from, after),
-    find: (from, ids) => find(reads, from, ids),
+    find: (from, ids) => find(from.fence === undefined ? writes : reads, from, ids),
     renew: async ({ canvas, history, fence }) => {
       const { held } = await rowOf(writes, Renewed, "SELECT sanguine.renew($1, $2, $3) AS held", [
         ...[canvas, history, fence],

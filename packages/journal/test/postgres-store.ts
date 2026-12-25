@@ -128,23 +128,26 @@ export async function unconfirmed(
   ask: () => Promise<Answer | string>,
 ): Promise<Answer | string> {
   let isAnswered = false;
+  let hasWaited = false;
 
   const answer = ask()
-    .catch(() => "no answer")
+    .catch(() => (hasWaited ? "no answer" : "an error at once"))
     .finally(() => {
       isAnswered = true;
     });
 
+  const waits = "FROM pg_stat_activity WHERE application_name = $1 AND wait_event = 'SyncRep'";
+
   await expect
     .poll(async () => {
-      const { rowCount } = await client.query(
-        "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND wait_event = 'SyncRep'",
-        [waiting],
-      );
+      const { rowCount } = await client.query(`SELECT ${waits}`, [waiting]);
 
-      return isAnswered || rowCount === 1;
+      hasWaited ||= rowCount === 1;
+
+      return isAnswered || hasWaited;
     })
     .toBe(true);
+  await client.query(`SELECT pg_cancel_backend(pid) ${waits}`, [waiting]);
 
   return answer;
 }

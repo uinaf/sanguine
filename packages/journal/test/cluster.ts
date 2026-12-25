@@ -62,7 +62,7 @@ export type Cluster = {
 const asUser = process.getuid?.() === 0 ? { uid: nobody, gid: nobody } : undefined;
 
 /**
- * Starts a Postgres server for the tests. It has a Unix socket and no port. The path of a socket may
+ * Starts a Postgres server for the tests. It has only Unix sockets, and no address in a network. The path of a socket may
  * have 103 bytes, and `TMPDIR` can be longer.
  */
 export async function startCluster(tool: Tool): Promise<Cluster> {
@@ -143,7 +143,7 @@ async function startIn(folder: string, tool: Tool): Promise<Omit<Cluster, "stop"
     }
   };
 
-  const isBack = async (where = at): Promise<void> => {
+  const isBack = async (where = at, child = (): ChildProcess => server): Promise<void> => {
     const end = Date.now() + patience.startMs;
 
     for (;;) {
@@ -152,7 +152,7 @@ async function startIn(folder: string, tool: Tool): Promise<Omit<Cluster, "stop"
 
         return;
       } catch (error) {
-        if (Date.now() > end || server.exitCode !== null) {
+        if (Date.now() > end || child().exitCode !== null) {
           throw new Error(`Postgres did not start:\n${said.join("")}`, { cause: error });
         }
 
@@ -200,8 +200,9 @@ async function startIn(folder: string, tool: Tool): Promise<Omit<Cluster, "stop"
         copies.map(async (copy) => {
           const there = atPort(copy.port);
 
-          startServer(copy.folder, copy.port);
-          await isBack(there);
+          const standby = startServer(copy.folder, copy.port);
+
+          await isBack(there, () => standby);
 
           return { at: there, promote: () => ask("SELECT pg_promote()", there) };
         }),
