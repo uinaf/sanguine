@@ -15,6 +15,7 @@ const reasons = {
   loading: "Loading the newest changes",
   offline: "No connection",
   page_too_old: "This page is too old. Reload it",
+  too_many_people: "Too many people are here. This page opens when somebody leaves",
   paused: "Some changes wait for a minute",
   too_many_unsaved: "Too many changes are not saved yet",
   too_fast: "You write faster than this canvas can save. Your changes wait",

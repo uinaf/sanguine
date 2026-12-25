@@ -9,6 +9,7 @@ import {
   type EntryPart,
   type Hello,
   RefusalReason,
+  RunEnd,
 } from "@sanguine.build/proto/v1";
 
 import { type Books, hex } from "./books.ts";
@@ -23,6 +24,9 @@ import { nameOf } from "./story.ts";
 type From = Pick<Caller, "tab" | "client">;
 
 const pauseMs = 60_000;
+
+const isStop = ({ request }: Asked): boolean =>
+  request?.kind.case === "endRun" && request.kind.value.reason === RunEnd.stopped;
 
 type Trapped = { clientId: string; number: number; line: string; at: number };
 
@@ -164,7 +168,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     const later = speaker.sent.find((each) => each > number);
 
-    if (later !== undefined && !speaker.sent.includes(number)) {
+    if (later !== undefined && !isStop(sent) && !speaker.sent.includes(number)) {
       fail(
         "sent out of order",
         `${nameOf(tab)} sends number ${number} after number ${later}, on one connection`,
@@ -172,7 +176,9 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       );
     }
 
-    speaker.sent = [...speaker.sent, number];
+    if (!isStop(sent)) {
+      speaker.sent = [...speaker.sent, number];
+    }
 
     const sameEdit = `${clientId} ${number}`;
 
@@ -203,6 +209,10 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     speaker.position += entries.length;
     speaker.reached.add(speaker.position);
+
+    const device = devices.of(tab);
+
+    device.readUpTo = Math.max(device.readUpTo, speaker.position);
 
     for (const bytes of entries) {
       const saved = settledIn(bytes);
@@ -255,6 +265,14 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     if (edit !== undefined && outcome.case === "saved") {
       edit.isKnownSaved = true;
+    }
+
+    const isDone =
+      outcome.case === "undone" ||
+      (outcome.case === "refused" && outcome.value.reason === RefusalReason.runEnded);
+
+    if (edit !== undefined && isDone) {
+      devices.of(from.tab).answered.add(edit);
     }
   }
 

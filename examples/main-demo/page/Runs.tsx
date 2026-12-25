@@ -123,7 +123,13 @@ export function Runs() {
               </button>
             )}
             {run.waiting !== null && (
-              <span>{waitingWords[why === "offline" ? "offline" : "sent"][run.waiting]}</span>
+              <span>
+                {
+                  waitingWords[why === "offline" || why === "too_many_people" ? "offline" : "sent"][
+                    run.waiting
+                  ]
+                }
+              </span>
             )}
             {run.state.case === "undone" && <Kept parts={run.state.kept} nameOf={nameOf} />}
           </li>
