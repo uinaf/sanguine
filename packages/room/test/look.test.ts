@@ -296,22 +296,37 @@ test("an edit keeps its turn when its page connects again and sends it again", a
   await takeOver(here, ann);
 
   const letGo = holdFinds(here);
-  const bob = await joined(here, "B", { page: 1 });
+  const [bob, eve] = [await joined(here, "B", { page: 1 }), await joined(here, "E", { page: 2 })];
 
   send(bob, note);
-  await eventually("a question", () => here.looks.length > 0);
+  send(eve, { ...other, clientId: "E" });
+  await becomes(() => here.looks, [2]);
 
   const again = await joined(here, "B", { page: 1 });
   const third = await joined(here, "B", { page: 1 });
 
-  letGo();
-  await settle();
   expect(again.connection()).toBe("closed");
-  expect(entriesIn(here), "it was not sent again yet").toBe(1);
   send(third, note);
+  letGo();
   await hears(third, "B1 saved");
-  expect(third.savedAt).toEqual(["B1 at 2"]);
-  expect(entriesIn(here)).toBe(2);
+  await hears(eve, "E1 saved");
+  expect([...third.savedAt, ...eve.savedAt]).toEqual(["B1 at 2", "E1 at 3"]);
+});
+
+test("an edit counts when another page with the same client id connects", async () => {
+  const { here, ann } = await withCard();
+
+  await takeOver(here, ann);
+
+  const letGo = holdFinds(here);
+
+  send(await joined(here, "B", { page: 1 }), note);
+  await becomes(() => here.looks, [1]);
+
+  const next = await joined(here, "B", { page: 2 });
+
+  letGo();
+  await hears(next, "entry 2 is B1");
 });
 
 test("a page that connects again and leaves takes back what it did not send again", async () => {
