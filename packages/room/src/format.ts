@@ -1,4 +1,4 @@
-import { formatIn } from "@sanguine.build/core";
+import { formatIn } from "@sanguine.build/core/inside";
 
 /** The format that this server writes and reads. */
 export const format = 4;

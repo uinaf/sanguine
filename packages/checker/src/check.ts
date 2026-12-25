@@ -1,10 +1,5 @@
-import {
-  askAway,
-  type CoreInputKind,
-  type CoreOutputKind,
-  Fault,
-  formatIn,
-} from "@sanguine.build/core";
+import { type CoreInputKind, type CoreOutputKind, Fault } from "@sanguine.build/core";
+import { askAway, formatIn } from "@sanguine.build/core/inside";
 import type {
   Journal,
   Snapshot,

@@ -1,15 +1,7 @@
-import {
-  type CoreInputKind,
-  type CoreOutputKind,
-  decodeCoreOutput,
-  encodeCoreInput,
-} from "../gen/core.ts";
+import type { CoreInputKind, CoreOutputKind } from "../gen/core.ts";
 import { bigint, function_ as callable, instance, object, parse } from "valibot";
+import { decoded, encoded } from "./messages.ts";
 import { version } from "./version.ts";
-
-export { formatIn } from "./format.ts";
-
-export { version } from "./version.ts";
 
 export {
   type Numbered,
@@ -48,7 +40,7 @@ export class CoreTrapped extends Error {
 }
 
 /** The core took more memory than its host allows. It gets no more inputs. */
-export class CoreTooLarge extends Error {
+class CoreTooLarge extends Error {
   override readonly name = "CoreTooLarge";
 }
 
@@ -125,42 +117,6 @@ export async function openCore(
   };
 }
 
-function encoded(kind: CoreInputKind, opened: string): Uint8Array {
-  if (opened !== version) {
-    throw new Error(
-      `@sanguine.build/core ${opened} opened this canvas, but the client or the room needs ${version}. Install the same version of all @sanguine.build packages. If a lock file holds an old one, run "npm install" or "pnpm add" with NAME@VERSION for each.`,
-    );
-  }
-
-  const input = encodeCoreInput({ kind });
-
-  if (!input.ok) {
-    const { reason, field } = input.refusal;
-
-    throw new RangeError(`the schema refuses this input: ${reason} in ${field}`);
-  }
-
-  return input.bytes;
-}
-
-function decoded(bytes: Uint8Array): CoreOutputKind {
-  const output = decodeCoreOutput(bytes);
-
-  if (!output.ok) {
-    const { reason, at } = output.refusal;
-
-    throw new RangeError(`the core gave an unreadable output: ${reason} at byte ${at}`);
-  }
-
-  return output.value.kind;
-}
-
 /** One step with messages in place of bytes. */
 export const ask = (core: Core, kind: CoreInputKind): CoreOutputKind =>
   decoded(core.step(encoded(kind, core.version)));
-
-/** The same for a core that is not in this thread. */
-export const askAway = async (
-  core: { readonly version: string; readonly step: (input: Uint8Array) => Promise<Uint8Array> },
-  kind: CoreInputKind,
-): Promise<CoreOutputKind> => decoded(await core.step(encoded(kind, core.version)));

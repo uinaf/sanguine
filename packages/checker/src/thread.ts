@@ -1,6 +1,6 @@
 import { Worker } from "node:worker_threads";
 
-import { version } from "@sanguine.build/core";
+import { version } from "@sanguine.build/core/inside";
 import { instance, is, literal, object, parse, string, union } from "valibot";
 
 import { threadLimits } from "./budget.ts";

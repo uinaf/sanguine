@@ -1,0 +1,11 @@
+import type { CoreInputKind, CoreOutputKind } from "../gen/core.ts";
+import { decoded, encoded } from "./messages.ts";
+
+export { formatIn } from "./format.ts";
+export { version } from "./version.ts";
+
+/** The same as `ask`, for a core that is not in this thread. */
+export const askAway = async (
+  core: { readonly version: string; readonly step: (input: Uint8Array) => Promise<Uint8Array> },
+  kind: CoreInputKind,
+): Promise<CoreOutputKind> => decoded(await core.step(encoded(kind, core.version)));
