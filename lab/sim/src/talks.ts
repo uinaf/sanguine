@@ -6,6 +6,7 @@ import {
   type Edit as Asked,
   type Entries,
   type Hello,
+  RefusalReason,
 } from "@sanguine.build/proto/v1";
 
 import { type Books, hex } from "./books.ts";
@@ -18,12 +19,16 @@ import { nameOf } from "./story.ts";
 
 type From = Pick<Caller, "tab" | "client">;
 
+/** What was on its way when the client heard of the trap may still leave. */
+const pause = { fromMs: 5000, toMs: 60_000 };
+
 type Speaker = {
   readonly reached: Set<number>;
   clientId: string;
   history: string;
   position: number;
   sent: ReadonlyArray<number>;
+  trappedAt: number;
   isLost: boolean;
   complaint: string | undefined;
 };
@@ -40,7 +45,7 @@ export type Talks = {
 
 /** Compares what the clients say with what their device has and with what they were told. */
 export function watchTalks(stage: Stage, { who }: Books, people: People): Talks {
-  const { fail, object } = stage;
+  const { fail, object, now } = stage;
   const speakers = new Map<string, Speaker>();
 
   const speakerOf = ({ tab, client }: From): Speaker => {
@@ -48,7 +53,7 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
 
     const speaker = speakers.get(key) ?? {
       ...{ reached: new Set([0]), clientId: "", history: "", position: 0, sent: [] },
-      ...{ isLost: false, complaint: undefined },
+      ...{ isLost: false, complaint: undefined, trappedAt: -Infinity },
     };
 
     speakers.set(key, speaker);
@@ -148,6 +153,16 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
     }
 
     speaker.sent = [...speaker.sent, number];
+
+    const since = now() - speaker.trappedAt;
+
+    if (since > pause.fromMs && since < pause.toMs) {
+      fail(
+        "sent too soon after a trap",
+        `${nameOf(tab)} sends number ${number} ${since} ms after it heard that an edit trapped`,
+        about,
+      );
+    }
   }
 
   function hearsEntries({ tab }: From, speaker: Speaker, { after, entries }: Entries): void {
@@ -171,8 +186,12 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
     }
   }
 
-  function hearsAnswer({ tab }: From, { clientId, editNumber, outcome }: Answer): void {
-    const edit = people.editAt(tab, clientId, editNumber);
+  function hearsAnswer(from: From, { clientId, editNumber, outcome }: Answer): void {
+    const edit = people.editAt(from.tab, clientId, editNumber);
+
+    if (outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped) {
+      speakerOf(from).trappedAt = now();
+    }
 
     if (edit !== undefined && outcome.case === "saved") {
       edit.isKnownSaved = true;

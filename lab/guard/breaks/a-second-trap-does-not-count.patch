@@ -1,0 +1,20 @@
+Break: The minute after a second trap ends with the first one
+Promise: every-edit-ends
+Rule: R3
+Test: packages/client/test/server.test.ts > a second trap begins the minute again
+Expected: x
+Got: y
+
+diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index aefd9b3..53ffc04 100644
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -426,7 +426,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+     pause = mine;
+     await clock.sleep(patience.trappedMs, stopped.signal);
+ 
+-    if (pause !== mine || stopped.signal.aborted) {
++    if (stopped.signal.aborted) {
+       return;
+     }
+ 
