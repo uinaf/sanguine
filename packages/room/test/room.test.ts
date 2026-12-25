@@ -107,6 +107,53 @@ test("nobody takes the connection of another person with the id of its client", 
   );
 });
 
+const far = (number: number, oldestOpenEdit: number) =>
+  edit(`A${number}/x`, "ann", [create(`card ${number}`, {})], oldestOpenEdit);
+
+test("a client keeps its connection only while its numbers stay near its oldest open edit", async () => {
+  const here = world();
+  const ann = await joined(here, "A");
+
+  ann.edit(far(2000, 1));
+  await until(ann.heard, "A2000 saved");
+  ann.edit(far(2001, 2));
+  await until(ann.heard, "A2001 saved");
+  expect(ann.connection()).toBe("open");
+
+  ann.edit(far(2003, 3));
+  expect(ann.connection()).toBe("closed");
+  expect(here.database.prepare("SELECT count(*) AS entries FROM entry").get()).toEqual({
+    entries: 2,
+  });
+
+  const again = await joined(here, "A", { position: 2 });
+
+  again.edit(far(2003, 2003));
+  await until(again.heard, "A2003 saved");
+});
+
+test("a client with too many open edits gets further each time that it connects", async () => {
+  const here = world();
+
+  const count = () =>
+    Number(here.database.prepare("SELECT count(*) AS entries FROM entry").get()?.["entries"]);
+
+  const sendsAll = async (saved: number) => {
+    const ann = await joined(here, "A", { position: saved });
+
+    for (let number = saved + 1; number <= saved + 2100; number += 1) {
+      ann.edit(far(number, saved + 1));
+    }
+
+    await eventually("the connection closes", () => ann.connection() === "closed");
+    await eventually("more is saved", () => count() > saved);
+  };
+
+  await sendsAll(0);
+  here.clock.pass(10_000);
+  await sendsAll(count());
+});
+
 test("nobody hears anything before the batch is stored", async () => {
   const here = world();
   const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
@@ -164,10 +211,10 @@ test("edits that arrive while a batch is open go together into the next one", as
     [1, 2],
   ]);
   expect(new Set(here.batches.map(({ batchId }) => batchId)).size).toBe(2);
-  expect(ann.heard.slice(3), "entries and refusals keep the order of the decisions").toEqual([
+  expect(ann.heard.slice(3), "the refusal comes after the entries before its decision").toEqual([
     "entry 2 is B1",
-    "A2 refused objectMissing",
     "entry 3 is B2",
+    "A2 refused objectMissing",
   ]);
   expect(
     bot.heard.filter((line) => line.endsWith("saved")),

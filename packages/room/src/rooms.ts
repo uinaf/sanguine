@@ -9,6 +9,7 @@ import {
   type Seat,
 } from "./room.ts";
 import { mustStay, newTraps, type Traps } from "./traps.ts";
+import { windowsOf } from "./window.ts";
 
 export type {
   Clients,
@@ -22,6 +23,8 @@ export type {
   Seat,
   Sending,
 } from "./room.ts";
+
+export type { Windows } from "./budget.ts";
 
 export interface Rooms {
   /** Messages that arrive while the room opens wait for it. */
@@ -39,6 +42,8 @@ export function openRooms(host: Host): Rooms {
   const traps = new Map<string, Traps>();
   const clock = withOwnSignals(host.clock);
   const closed = new AbortController();
+
+  windowsOf(host.windows);
 
   const sleep: Traps["sleep"] = (ms, stopped) =>
     clock.sleep(ms, AbortSignal.any([closed.signal, stopped]));

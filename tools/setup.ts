@@ -1,11 +1,21 @@
 import { repairBrowser } from "./browser.ts";
 import { thisCheckout } from "./checkout.ts";
-import { exit, runMain } from "./exit.ts";
+import { CouldNotRun, exit, runMain } from "./exit.ts";
 import { install, installSource, removeOldVersions } from "./install.ts";
 import { checkNode } from "./prerequisites.ts";
 import { currentPlatform, tools } from "./toolchain.ts";
 
+const usage = `Run: pnpm run setup, or: node tools/setup.ts --build
+Without --build, it installs everything that verify needs. With it, only what builds the core.`;
+
 await runMain(async () => {
+  const args = process.argv.slice(2);
+  const isForBuild = args.join(" ") === "--build";
+
+  if (args.length > 0 && !isForBuild) {
+    throw new CouldNotRun(`${args.join(" ")} is unknown. ${usage}`);
+  }
+
   const { root } = thisCheckout();
   const platform = currentPlatform();
   const node = await checkNode(root);
@@ -14,6 +24,13 @@ await runMain(async () => {
     console.error(`${node.name}: ${node.problem}. ${node.fix}`);
 
     return exit.failed;
+  }
+
+  if (isForBuild) {
+    await Promise.all([tools.blood, tools.wasi].map((tool) => install(root, tool, platform)));
+    await removeOldVersions(root, platform);
+
+    return exit.ok;
   }
 
   await Promise.all([
