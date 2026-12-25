@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { SavedEdit } from "@sanguine.build/proto/v1";
-import { array, instance, object, parse, string } from "valibot";
+import { array, instance, nullable, number, object, parse, string } from "valibot";
 
 import { readEdits } from "../../packages/core/test/words.ts";
 import { reservePort } from "../bench/port.ts";
@@ -140,6 +140,19 @@ export function bytesIn(lab: Stored): Array<Uint8Array> {
 }
 
 export const storedIn = (lab: Stored): Array<SavedEdit> => readEdits(bytesIn(lab));
+
+const Claimed = object({ address: string(), extended: nullable(number()) });
+
+/** Who has the canvas, and when that was last extended. Nothing after it was given back. */
+export function claimIn(lab: Lab) {
+  const database = new DatabaseSync(fileOf(lab), { readOnly: true, timeout: 5000 });
+
+  try {
+    return parse(Claimed, database.prepare("SELECT address, extended FROM canvas").get());
+  } finally {
+    database.close();
+  }
+}
 
 /** The client ids that the server gave out. */
 export function clientsIn(lab: Lab): Array<string> {
