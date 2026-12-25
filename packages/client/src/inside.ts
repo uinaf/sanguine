@@ -105,9 +105,17 @@ export async function startRun<C extends AnyCanvas>(
       list: (type, where) => {
         const nodes = canvas.list(type);
 
-        seen.all(type.name, nodes, shows());
+        if (where === undefined) {
+          seen.all(type.name, nodes, shows());
 
-        return where === undefined ? nodes : nodes.filter(where);
+          return nodes;
+        }
+
+        const found = nodes.filter(where);
+
+        found.forEach(({ id }) => seen.one(id, shows()));
+
+        return found;
       },
       edit: edits.editIn({ run, runOf, seen }),
     },
