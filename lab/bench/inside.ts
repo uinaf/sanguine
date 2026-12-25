@@ -5,7 +5,8 @@ import { syncBuiltinESMExports } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
-import { number, object, parse } from "valibot";
+import { decodeClientMessage } from "@sanguine.build/proto/v1";
+import { type InferOutput, instance, number, object, parse, union } from "valibot";
 import { WebSocket } from "ws";
 
 import { watchCores } from "./allocations.ts";
@@ -16,6 +17,7 @@ import { takeTimers } from "./timers.ts";
 const cores = watchCores();
 const open = new Set<DatabaseSync>();
 const Total = object({ rows: number() });
+const Data = union([instance(ArrayBuffer), instance(Uint8Array)]);
 
 function rowsIn(database: DatabaseSync): number {
   return parse(Total, database.prepare("SELECT total_changes() AS rows").get()).rows;
@@ -49,17 +51,82 @@ prototype.close = function watched() {
   real.close.value?.call(this);
 };
 
+const quietTurns = 20;
 const held: Array<() => void> = [];
+const marks: Array<() => void> = [];
 let isHolding = false;
+let isGivingMarks = false;
+let steps = 0;
+
+async function turns(): Promise<void> {
+  do {
+    await nextTurn();
+    await nextTurn();
+  } while (process.getActiveResourcesInfo().some((name) => name.startsWith("FSReq")));
+}
+
+async function idle(): Promise<void> {
+  for (let quiet = 0; quiet < quietTurns; quiet += 1) {
+    const before = steps;
+
+    await turns();
+    quiet = steps === before ? quiet : -1;
+  }
+}
+
+async function giveMarks(): Promise<void> {
+  if (isGivingMarks) {
+    return;
+  }
+
+  isGivingMarks = true;
+
+  while (marks.length > 0) {
+    await idle();
+
+    for (const deliver of marks.splice(0)) {
+      deliver();
+    }
+  }
+
+  isGivingMarks = false;
+}
+
+function isMark(data: InferOutput<typeof Data>): boolean {
+  const message = decodeClientMessage(new Uint8Array(data));
+
+  return message.ok && message.value.kind.case === "mark";
+}
+
+const realSend = Object.getOwnPropertyDescriptors(WebSocket.prototype).send.value;
+
+if (realSend === undefined) {
+  throw new Error("ws has no send");
+}
+
+WebSocket.prototype.send = function watched(message: Uint8Array) {
+  steps += 1;
+  realSend.call(this, message, {});
+};
 
 WebSocket.prototype.emit = function watched(name: string | symbol, ...given: Array<unknown>) {
-  if (!isHolding || name !== "message") {
+  if (name !== "message") {
     return EventEmitter.prototype.emit.call(this, name, ...given);
   }
 
-  held.push(() => {
+  const deliver = () => {
+    steps += 1;
     EventEmitter.prototype.emit.call(this, name, ...given);
-  });
+  };
+
+  if (isMark(parse(Data, given[0]))) {
+    marks.push(deliver);
+    void giveMarks();
+  } else if (isHolding) {
+    held.push(deliver);
+  } else {
+    deliver();
+  }
 
   return true;
 };
@@ -102,9 +169,8 @@ const look = (): Inside => {
 
 async function rest(): Promise<void> {
   do {
-    await nextTurn();
-    await nextTurn();
-  } while (process.getActiveResourcesInfo().some((name) => name.startsWith("FSReq")));
+    await turns();
+  } while (isGivingMarks);
 }
 
 process.on("message", (message) => {
