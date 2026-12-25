@@ -9,6 +9,7 @@ import type { Part } from "./pages.ts";
 import { needsAnother, Run } from "./run.ts";
 import type { Held, Question } from "./host.ts";
 import type {
+  Between,
   BadTurn,
   Begun,
   Comparison,
@@ -37,7 +38,7 @@ export interface Watcher extends PageWatcher {
   readonly compared: (op: Extract<Op, { readonly tag: "check" }>, comparison: Comparison) => void;
 }
 
-const checkParts = (copy: Copy, { parts, more }: Taken): void => {
+const checkParts = (copy: Copy, { parts, more }: Pick<Taken, "parts" | "more">): void => {
   let opening: Opening | null = null;
   let whole: Copy | null = null;
 
@@ -72,6 +73,17 @@ const checkParts = (copy: Copy, { parts, more }: Taken): void => {
 
   if (found) {
     throw new RuleBroken(`snapshot: ${found.path}`, found.model, found.core);
+  }
+};
+
+const checkBetween = (copy: Copy, expected: Between | null, got: Between): void => {
+  const { part, more, verdict } = got;
+  checkParts(copy, { parts: [part], more });
+  const wanted = expected?.verdict ? { ...expected.verdict, more } : null;
+  const found = findDifference(wanted, verdict);
+
+  if (found) {
+    throw new RuleBroken(`compared between two pages: ${found.path}`, found.model, found.core);
   }
 };
 
@@ -210,19 +222,16 @@ export const compare = async (
 
     if (op.tag === "read") {
       const before = model.core.state();
-      const { fault, between, seen } = model.readOutOfTurn(op, openModel());
+      const other = openModel();
+      const { fault, between, seen } = model.readOutOfTurn(op, other);
 
       const failure = await check({ ...seen, output: { ...quiet, fault } }, async (run) => {
         const { isUnsure } = run.host;
         const got = run.readOutOfTurn(op, needsAnother(op) ? await open() : undefined);
-        const found = findDifference(between, got.between);
 
-        if (found) {
-          throw new RuleBroken(
-            `snapshot between two pages: ${found.path}`,
-            found.model,
-            found.core,
-          );
+        if (got.between) {
+          const copy = op.turn === "compared_between" ? other.state().confirmed : before.confirmed;
+          checkBetween(copy, between, got.between);
         }
 
         watcher?.readOutOfTurn(op.copy, op.turn, got.more);
