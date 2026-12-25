@@ -7,11 +7,11 @@ Got: 13 of 13 calls take it
 
 --- a/packages/journal/src/names.ts
 +++ b/packages/journal/src/names.ts
-@@ -7,7 +7,6 @@
-   if (
-     name.length > nameBytes ||
-     !name.isWellFormed() ||
--    name.includes("\0") ||
-     encoder.encode(name).length > nameBytes
-   ) {
-     throw new Error(
+@@ -7,7 +7,6 @@ const encoder = new TextEncoder();
+ export const isName = (name: string): boolean =>
+   name.length <= nameBytes &&
+   name.isWellFormed() &&
+-  !name.includes("\0") &&
+   encoder.encode(name).length <= nameBytes;
+ 
+ function requireName(name: string): string {

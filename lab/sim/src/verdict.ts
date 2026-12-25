@@ -18,6 +18,10 @@ const findings = {
   "an answer that nobody gave": ["every-edit-ends", "the page says what the server said"],
   "two answers for one edit": ["every-edit-ends", "the list has each edit of the person once"],
   "refused a good edit": ["every-edit-ends", "a refusal is true"],
+  "refused without asking": [
+    "every-edit-ends",
+    "a server refuses only after the journal says that its claim still holds (J8)",
+  ],
   "the device holds another edit": [
     "every-edit-ends",
     "the device holds exactly what the person asked for",

@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
+import { bloodSource, sourceFolder } from "../blood-source.ts";
 import { toolFolder, tools } from "../toolchain.ts";
 
 const source = join(import.meta.dirname, "../..");
@@ -81,6 +82,10 @@ beforeEach(async () => {
       ],
     }),
   );
+
+  for (const folder of Object.keys(bloodSource.folders)) {
+    await mkdir(join(sourceFolder(root), folder), { recursive: true });
+  }
 
   for (const tool of Object.values(tools)) {
     for (const { path, reports } of tool.programs) {
