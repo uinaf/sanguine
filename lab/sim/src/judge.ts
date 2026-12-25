@@ -6,10 +6,9 @@ import type { Caller, Mail } from "./network.ts";
 import { type Owners, watchOwners } from "./owners.ts";
 import { type People, watchPeople, type Watched } from "./people.ts";
 import type { Stage } from "./stage.ts";
-import type { Disk } from "./storage.ts";
 import { type Talks, watchTalks } from "./talks.ts";
 
-/** Knows what was asked for, stored, sent and shown, each from its own copy. */
+/** One for each canvas. Knows what was asked for, stored, sent and shown, from its own copies. */
 export type Judge = Omit<
   People,
   ("look" | "mustBeLive" | "finish" | "editAt" | "listedAs") | ("own" | "recordsOf" | "isWelcome")
@@ -40,16 +39,17 @@ type From = Pick<Caller, "tab" | "client">;
 
 export type Court = {
   readonly stage: Stage;
-  readonly disk: Disk;
+  /** What the disk has of this canvas after a position. */
+  readonly read: (after: number) => ReadonlyArray<Uint8Array>;
   readonly canvas: string;
   readonly tabs: ReadonlyMap<number, Watched>;
   /** Did a fault of the story cause this error? */
   readonly isPlanted: (error: Error) => boolean;
 };
 
-export function newJudge({ stage, disk, canvas, tabs, isPlanted }: Court): Judge {
+export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge {
   const { object, saw } = stage;
-  const books = openBooks(stage, disk);
+  const books = openBooks(stage, read);
   const people = watchPeople(stage, books);
   const owners = watchOwners(stage, books, people, canvas);
   const talks = watchTalks(stage, books, people);

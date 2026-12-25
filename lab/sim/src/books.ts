@@ -5,7 +5,6 @@ import { type Change, decodeEntry, encodeEditContent, type Entry } from "@sangui
 
 import { type Canvas, decide, empty, marksOf, say, sayEntry } from "./canvas.ts";
 import type { Stage } from "./stage.ts";
-import type { Disk } from "./storage.ts";
 import { nameOf, poison } from "./story.ts";
 
 type State = "asking" | "not taken" | "waiting" | "saved" | "refused" | "unknown" | "left" | "gone";
@@ -89,7 +88,11 @@ const isPoison = ({ kind }: Change): boolean =>
 
 const sayDigest = (digest: string): string => digest.slice(0, 8);
 
-export function openBooks({ fail }: Stage, disk: Disk): Books {
+/** `read` gives what is stored after a position. */
+export function openBooks(
+  { fail }: Stage,
+  read: (after: number) => ReadonlyArray<Uint8Array>,
+): Books {
   const edits = new Map<number, Edit>();
   const entries: Array<{ entry: Entry; bytes: Uint8Array }> = [];
   const canvases: Array<Canvas> = [empty];
@@ -174,7 +177,7 @@ export function openBooks({ fail }: Stage, disk: Disk): Books {
     },
     placeOf: ({ id }) => places.get(id),
     readNew: () => {
-      for (const bytes of disk.read(entries.length)) {
+      for (const bytes of read(entries.length)) {
         const position = entries.length + 1;
         const decoded = decodeEntry(bytes);
 
@@ -215,7 +218,7 @@ export function openBooks({ fail }: Stage, disk: Disk): Books {
       }
     },
     checkAll: () => {
-      const all = disk.read(0);
+      const all = read(0);
 
       if (
         all.length !== entries.length ||

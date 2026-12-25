@@ -135,6 +135,59 @@ test("an edit without an answer is not forgotten when the one after it has one",
   expect(statesOf(tab)).toEqual(["saved", "saved", "gone"]);
 });
 
+test("the time for an answer begins when the canvas has loaded", async () => {
+  const tab = await liveTab();
+
+  tab.server.cut();
+  await tab.client.change([set("card", "x", 64)]);
+
+  const again = await reconnected(tab);
+  const third = bytesOf(entry("S3/s", "ann", [created("third")]));
+
+  again.tell(welcome(3));
+  await taken(tab);
+  expect(wordsOf(again)).toEqual(["hello", "edit 1"]);
+  tab.clock.pass(patience.answerMs - 1);
+  again.tell(entries(1, second));
+  await taken(tab);
+  tab.clock.pass(patience.answerMs - 1);
+  again.tell(entries(2, third));
+  await taken(tab);
+  await leavesAtTheLimit(tab, again);
+  expect(statesOf(tab)[0]).toBe("sent");
+});
+
+test("the time for an answer begins when a tab has loaded again", async () => {
+  const tab = await liveTab();
+
+  await tab.client.change([set("card", "x", 64)]);
+
+  const again = await loadingAgain(tab);
+
+  again.tell(welcome(1));
+  await taken(tab);
+  tab.clock.pass(patience.answerMs - 1);
+  again.tell(entries(0, card));
+  await taken(tab);
+  await leavesAtTheLimit(tab, again);
+});
+
+test("an edit of an older client is saved as soon as its entry loads", async () => {
+  const tab = await liveTab();
+
+  await tab.client.change([set("card", "x", 64)]);
+
+  const own = ownEntry(tab.server, 1, fieldSet("card", "x", 64, 0, "ann"));
+  const again = await reconnected(tab);
+
+  again.tell(welcome(3, "B"));
+  await taken(tab);
+  expect(statesOf(tab)[0], "under the new client id").toBe("unknown");
+  again.tell(entries(1, own));
+  await taken(tab);
+  expect(statesOf(tab)[0], "before the last entry").toBe("saved");
+});
+
 test("a server that goes silent is left, also while the tab loads again", async () => {
   const tab = await liveTab();
   const again = await loadingAgain(tab);

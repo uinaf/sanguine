@@ -5,9 +5,11 @@ Test: lab/test/browser.test.ts > a move of a closed tab that is in the file is n
 Expected: assertion 7, Checking the work of a closed tab
 Got: A closed tab has work that is not saved
 
+diff --git a/lab/page/page.ts b/lab/page/page.ts
+index ff92755..45632c0 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -134,7 +134,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
+@@ -138,7 +138,7 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen):
    }
  
    if (hasMore) {
@@ -15,4 +17,4 @@ Got: A closed tab has work that is not saved
 +    return "A closed tab has work that is not saved";
    }
  
-   return list.every(isCreation) ? "Nothing to save" : "Saved";
+   if (!wasLive) {

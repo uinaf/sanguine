@@ -6,9 +6,10 @@ Expected: an edit is on the list until it is settled and seen
 Got: the page forgot an edit: edit 1 of Ann is saved, and it is not on the list
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index 01ee13b..01b7713 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -430,6 +430,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -436,6 +436,8 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      now.state = "live";
      now.newest = value.position;
      void catchUp(now);
@@ -16,4 +17,4 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 +    saved = [];
      await keepIfPossible();
      show();
-     await sendEdits(
+ 
