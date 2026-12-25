@@ -1,8 +1,8 @@
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
-import { array, parse, string } from "valibot";
+import { array, is, parse, record, string, unknown } from "valibot";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 
 import { root } from "../../built.ts";
@@ -76,11 +76,27 @@ async function listFiles(name: string): Promise<Array<string>> {
     .toSorted();
 }
 
+const entryFields = new Set("exports imports bin main module browser types typings".split(" "));
+
+const readWorkspaceEntries = async (path: string) =>
+  Object.fromEntries(
+    Object.entries(
+      parse(
+        record(string(), unknown()),
+        JSON.parse(await readFile(join(root, path, "package.json"), "utf8")),
+      ),
+    ).filter(([field]) => entryFields.has(field)),
+  );
+
+const sourceOf = (entry: string | { default: string }): string =>
+  is(string(), entry) ? entry : entry.default.replace(/\.js$/u, ".ts");
+
 const module = (path: string): Array<string> => [`${path}.d.ts`, `${path}.js`];
 
 const lists = [
   {
     name: "@sanguine.build/proto",
+    folder: "proto",
     exports: {
       "./v1": { types: "./gen/v1.d.ts", default: "./gen/v1.js" },
       "./v1/open": { types: "./ts/open-v1.d.ts", default: "./ts/open-v1.js" },
@@ -102,6 +118,7 @@ const lists = [
   },
   {
     name: "@sanguine.build/core",
+    folder: "packages/core",
     exports: {
       ".": { types: "./src/core.d.ts", default: "./src/core.js" },
       "./core.wasm": "./core.wasm",
@@ -117,12 +134,17 @@ const lists = [
   },
 ];
 
-for (const { name, exports, files } of lists) {
+for (const { name, folder: path, exports, files } of lists) {
   test(`a user of the packed ${name} gets only what is on this list`, async () => {
     const manifest = packed.find((each) => each.manifest.name === name)?.manifest;
 
     expect(manifest?.exports, why).toEqual(exports);
     expect(await listFiles(name), why).toEqual(files.toSorted());
+    expect(await readWorkspaceEntries(path), why).toEqual({
+      exports: Object.fromEntries(
+        Object.entries(exports).map(([entry, target]) => [entry, sourceOf(target)]),
+      ),
+    });
   });
 }
 
