@@ -11,6 +11,7 @@ import { patience, poolTimes } from "./budget.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
 import { fail, unconfirmed } from "./postgres-store.ts";
 import { bytes, claimed, whatItReads } from "../../testing/src/suite.ts";
+import { takes } from "../../testing/src/takes.ts";
 
 type Address = ReturnType<Cluster["at"]>;
 
@@ -88,7 +89,7 @@ test("after a failover the old primary confirms nothing, and the new one has eac
     save: await alone(() => old.commit(later)),
     renewal: await alone(() => old.renew(batch)),
     extension: await alone(() => old.extend([batch]).then(String)),
-    claim: await alone(() => old.claim("canvas").then(() => "claimed")),
+    claim: await alone(() => old.claim("canvas", "a", "1", { tag: "stop" }).then(({ tag }) => tag)),
   }).toEqual({
     ...{ again: { tag: "unknown" }, save: { tag: "unknown" } },
     ...{ renewal: "no answer", extension: "no answer", claim: "no answer" },
@@ -118,7 +119,7 @@ test("when one standby is enough, the old primary confirms a save that the new o
   const later = { ...batch, batchId: "later", expectedHead: 2, entries: [bytes(3)] };
 
   expect(await old.commit(later), "from the old primary").toEqual({ tag: "stored", head: 3 });
-  expect((await next.claim("canvas")).head, "in the new one").toBeLessThan(3);
+  expect((await takes(next, "canvas")).head, "in the new one").toBeLessThan(3);
 });
 
 test("a follower gets no entry and no history that a failover loses", async () => {

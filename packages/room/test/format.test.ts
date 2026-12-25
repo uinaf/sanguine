@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
+import { newCore } from "../../core/test/words.ts";
 import { explainFormat } from "../src/format.ts";
 import { newTab, openWorld, reacts } from "./harness.ts";
 
@@ -13,22 +14,30 @@ const writtenInFormat1 = Buffer.from(
 );
 
 test("a log of an older format does not open, says why, and keeps every byte", async () => {
-  let cores = 0;
+  let steps = 0;
 
   const here = openWorld({
-    openCore: () => {
-      cores += 1;
+    openCore: async () => {
+      const core = await newCore();
 
-      return Promise.reject(new Error("a core for a log that it cannot read"));
+      return {
+        ...core,
+        step: (bytes) => {
+          steps += 1;
+
+          return core.step(bytes);
+        },
+      };
     },
   });
 
-  const { history, fence } = await here.journal.claim("canvas");
-  const batch = { canvas: "canvas", log: "", history, fence, expectedHead: 0, batchId: "old" };
+  await here.another(async (owner) => {
+    const batch = { ...owner, log: "", expectedHead: 0, batchId: "old" };
 
-  expect(await here.journal.commit({ ...batch, entries: [writtenInFormat1] })).toEqual({
-    tag: "stored",
-    head: 1,
+    expect(await here.journal.commit({ ...batch, entries: [writtenInFormat1] })).toEqual({
+      tag: "stored",
+      head: 1,
+    });
   });
 
   const saved = () => here.database.prepare("SELECT * FROM entry").all();
@@ -50,7 +59,7 @@ test("a log of an older format does not open, says why, and keeps every byte", a
   ]);
   expect(ann.heard).toEqual([]);
   expect(ann.connection()).toBe("closed");
-  expect(cores).toBe(0);
+  expect(steps, "what the core was asked").toBe(0);
   expect(before).toHaveLength(1);
   expect(saved()).toEqual(before);
 });
