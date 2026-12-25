@@ -4,7 +4,14 @@ import { fixed } from "../src/fixed.ts";
 import { newStory } from "../src/generate.ts";
 import { play } from "../src/play.ts";
 import { shrink } from "../src/shrink.ts";
-import { canvasesOf, fromToken, type Story, tell, toToken } from "../src/story.ts";
+import {
+  canvasesOf,
+  fromToken,
+  questionTroubles,
+  type Story,
+  tell,
+  toToken,
+} from "../src/story.ts";
 import { broken } from "../src/verdict.ts";
 import { runStory } from "../src/world.ts";
 import { module, sim } from "./run.ts";
@@ -114,6 +121,46 @@ test("the generator puts pages on one canvas or on two, and tells it", () => {
   expect(mixesOfThree).toEqual(["1,1,2", "1,2,1", "1,2,2", "2,1,1", "2,1,2", "2,2,1"]);
   expect(tell(twoCanvases)).toContain('Ann is on "canvas"\n  Bo is on "canvas 2"');
   expect(tell(twoCanvases)).toContain('so it opens "canvas 2"');
+});
+
+test("in a quarter of the stories, the question about the claim fails one to three times", () => {
+  const faults = Array.from({ length: 2000 }, (_, seed) => newStory(seed, 1)).flatMap(({ steps }) =>
+    steps.flatMap((step) =>
+      step.do === "journal" && questionTroubles.some((how) => how === step.how) ? [step] : [],
+    ),
+  );
+
+  const kinds = new Set(faults.map(({ how, times }) => `${how}, ${times} times`));
+
+  expect(faults.length).toBeGreaterThan(400);
+  expect(faults.length).toBeLessThan(600);
+  expect([...kinds].toSorted()).toEqual([
+    ...["question fails, 1 times", "question fails, 2 times", "question fails, 3 times"],
+    ...["question unanswered, 1 times", "question unanswered, 2 times"],
+    "question unanswered, 3 times",
+  ]);
+});
+
+async function lateBy(how: (typeof questionTroubles)[number]): Promise<number> {
+  const { lines } = await runStory(
+    {
+      ...{ seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 12_000 },
+      steps: [
+        { do: "journal", at: 900, server: 1, how, times: 1 },
+        { do: "edit", at: 1000, tab: 1, act: "move", card: 5, id: 1 },
+      ],
+    },
+    { module, keepLines: true },
+  );
+
+  const answered = lines.findLast((line) => line.includes("server 1.1: renew"));
+
+  return Number.parseInt(answered ?? "", 10) - 1000;
+}
+
+test("a room waits for a question without an answer, and not for one that fails", async () => {
+  expect(await lateBy("question fails")).toBeLessThan(1000);
+  expect(await lateBy("question unanswered")).toBeGreaterThanOrEqual(5000);
 });
 
 test("a canvas that only a stranger opens is a canvas of the story", () => {

@@ -11,7 +11,14 @@ import { nameOf } from "./story.ts";
 
 type Attempt = { heard: Answer["tag"] | undefined };
 
-type Open = { readonly batch: Batch; readonly attempts: Array<Attempt>; isTooLarge: boolean };
+type Question = { readonly at: number; isHeld: boolean };
+
+type Open = {
+  readonly batch: Batch;
+  readonly attempts: Array<Attempt>;
+  readonly question: Question;
+  isTooLarge: boolean;
+};
 
 type Arrival = {
   readonly edit: Edit | undefined;
@@ -34,6 +41,7 @@ type Owner = {
   readonly claim: Claim;
   readonly tries: Array<Open>;
   readonly arrivals: Map<string, Arrival>;
+  readonly questions: Array<Question>;
   refusals: ReadonlyArray<Refusal>;
   arrived: number;
   open: Open | undefined;
@@ -53,6 +61,8 @@ export type Owners = {
   ) => { readonly hears: (answer: Answer) => void; readonly isOld: () => boolean };
   /** The journal has answered a batch. Nothing else happened since the batch reached it. */
   readonly reached: (batch: Batch, before: number, answer: Answer) => void;
+  /** The server asks the journal if its claim still holds. Gives a way to say what it heard. */
+  readonly asksIfOwner: (server: string) => (isHeld: boolean) => void;
   readonly stops: (server: string) => void;
   /** A core stopped while it decided these edits. */
   readonly coreStops: (server: string, digests: ReadonlyArray<Uint8Array>) => void;
@@ -92,6 +102,8 @@ export function watchOwners(
   const reachOf = new Map<string, number>();
   const arrivals = new Map<string, string>();
   const answered = new Set<string>();
+  const cameAt = new Map<string, Array<number>>();
+  const refusedOn = new Map<string, number>();
   const cameOn = new Map<string, Array<number>>();
   const digestsOf = new Map<string, Set<string>>();
   const triesOf = new Map<string, Open>();
@@ -99,7 +111,31 @@ export function watchOwners(
   const floors = new Map<string, number>();
   const refusedBy = new Map<string, Map<string, { digest: string; hasTrapped: boolean }>>();
   let newest: Claim | undefined;
+  let steps = 0;
   let lastStored: string | undefined;
+
+  const newQuestion = (server: string): Question => {
+    const question = { at: (steps += 1), isHeld: false };
+
+    owners.get(server)?.questions.push(question);
+
+    return question;
+  };
+
+  function hasAsked(server: string, line: string, number: number): boolean {
+    const key = `${line} ${number}`;
+    const nth = refusedOn.get(key) ?? 0;
+    const came = cameAt.get(key) ?? [];
+    const since = came[nth] ?? came.at(-1) ?? 0;
+
+    refusedOn.set(key, nth + 1);
+
+    if (nth > 0) {
+      saw("refused again on one connection");
+    }
+
+    return owners.get(server)?.questions.some(({ at, isHeld }) => isHeld && at > since) === true;
+  }
 
   const expect = (isRight: boolean, why: string) => {
     if (!isRight) {
@@ -409,6 +445,14 @@ export function watchOwners(
           refusedBy.get(server)?.set(keyOf(clientId, editNumber), { digest, hasTrapped });
         }
 
+        if (outcome.case === "refused" && !hasAsked(server, line, editNumber)) {
+          fail(
+            "refused without asking",
+            `${server} refuses number ${editNumber} of ${nameOf(tab)}, and since that came, the journal has not said that ${server} still owns "${canvas}"`,
+            { tab, about: `number ${editNumber}` },
+          );
+        }
+
         if (outcome.case === "saved") {
           const { position } = outcome.value;
           const entry = entries[position - 1]?.entry;
@@ -484,7 +528,7 @@ export function watchOwners(
 
       refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
       owners.set(server, {
-        ...{ claim, tries: [], arrivals: new Map(), refusals: [], arrived: 0 },
+        ...{ claim, tries: [], arrivals: new Map(), questions: [], refusals: [], arrived: 0 },
         ...{ open: undefined, knows: read, surely: read },
       });
     },
@@ -552,7 +596,10 @@ export function watchOwners(
           `${server} sends ${batch.batchId} while nobody knows about ${open?.batch.batchId} (J1)`,
         );
         batches.add(batch.batchId);
-        owner.open = { batch: structuredClone(batch), attempts: [attempt], isTooLarge: false };
+        owner.open = {
+          ...{ batch: structuredClone(batch), attempts: [attempt] },
+          ...{ question: newQuestion(server), isTooLarge: false },
+        };
         owner.tries.push(owner.open);
         checkOrder(owner, owner.open);
       }
@@ -593,6 +640,10 @@ export function watchOwners(
 
           if (answer.tag === "failed" && answer.reason === "too_large" && now !== undefined) {
             now.isTooLarge = true;
+          }
+
+          if (answer.tag === "stored" && now !== undefined) {
+            now.question.isHeld = true;
           }
 
           if (answer.tag === "stored") {
@@ -641,6 +692,13 @@ export function watchOwners(
 
       lastStored = isNew ? batch.batchId : lastStored;
     },
+    asksIfOwner: (server) => {
+      const question = newQuestion(server);
+
+      return (isHeld) => {
+        question.isHeld = isHeld;
+      };
+    },
     stops: (server) => {
       stopped.add(server);
     },
@@ -673,6 +731,8 @@ export function watchOwners(
         if (!arrivals.has(`${line} ${number}`)) {
           cameOn.set(line, [...(cameOn.get(line) ?? []), number]);
         }
+
+        cameAt.set(`${line} ${number}`, [...(cameAt.get(`${line} ${number}`) ?? []), (steps += 1)]);
 
         arrivals.set(`${line} ${number}`, hex(digest));
         digestsOf.set(key, (digestsOf.get(key) ?? new Set()).add(hex(digest)));
