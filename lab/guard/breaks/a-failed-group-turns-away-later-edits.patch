@@ -17,7 +17,7 @@ index e5bd2c3..be42fb6 100644
    type ServerMessageKind,
  } from "@sanguine.build/proto/v1";
  
-@@ -112,6 +113,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -142,6 +143,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
    let state: RoomState = "serving";
    let isDeciding = false;
@@ -25,7 +25,7 @@ index e5bd2c3..be42fb6 100644
  
    function drop(connection: Connection): void {
      connection.state = "offline";
-@@ -272,6 +274,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -302,6 +304,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
              outcome.reason === "too_large" ? DropReason.tooLarge : DropReason.unavailable;
  
            releaseFrom(ask(core, { case: "dropped", value: { head, reason } }), group);
@@ -33,7 +33,7 @@ index e5bd2c3..be42fb6 100644
          }
  
          state = "serving";
-@@ -354,7 +357,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -384,7 +387,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        const { clientId, number } = kind.value;
        const proposal = { author: { id: connection.peer.author }, oldestOpenEdit, edit: kind.value };
  

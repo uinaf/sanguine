@@ -7,7 +7,7 @@ Got: idle, nobody does anything for an hour: disk syncs 70
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -369,6 +369,16 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -399,6 +399,16 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      }
    }
  
