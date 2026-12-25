@@ -1,0 +1,22 @@
+Break: The journal forgets a save of an artifact after 100 others
+Promise: no-edit-twice
+Rule: #36
+Test: packages/journal/test/sqlite.test.ts > a save of an artifact is found after many others, also when all are made at 0
+Expected: assertion 1, X
+Got: Y
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -240,6 +240,12 @@
+       }
+ 
+       move.run(batch.canvas, batch.log, head, batch.batchId);
++
++      if (batch.log !== "") {
++        database
++          .prepare("DELETE FROM edit WHERE canvas = ? AND log = ? AND position <= ?")
++          .run(batch.canvas, batch.log, head - 100);
++      }
+ 
+       return { tag: "stored", head };
+     });

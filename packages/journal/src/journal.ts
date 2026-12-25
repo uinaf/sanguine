@@ -9,6 +9,7 @@ export interface Journal {
    *
    * - It stores nothing, and neither waits for a commit nor holds one up.
    * - It answers from what `commit` stored, also when the entry has left the hot log.
+   * - In the log of an artifact, it never forgets an edit while that log exists.
    * - The history id is checked first. If it is not the present one, the answer is `restored`, also
    *   for a question without an edit. The fence of an owner is checked second, as in `read`.
    * - The history id, the fence and all answers come from one moment, so nothing is answered partly
@@ -26,6 +27,9 @@ export type Claim = { history: string; fence: number; head: number };
 /**
  * What an edit gets when a person makes it, and keeps on every try: the position in the log that
  * the page had then, and 16 random bytes. Only both together name an edit.
+ *
+ * The position may be 0 for any edit of any log, and for all of them. The save of an artifact always
+ * has 0, and its bytes come from a hash of its author and its save id.
  */
 export type EditId = { madeAt: number; random: Uint8Array };
 

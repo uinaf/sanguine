@@ -585,6 +585,28 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(await whereItFinds(journal, batch, [both, onlyOurs])).toBe("2, 1");
   });
 
+  test("a save of an artifact is found after many others, also when all are made at 0", async () => {
+    const { journal, batch } = await opened();
+    const ids = Array.from({ length: 200 }, () => newEditId(0));
+
+    for (const log of ["artifact", ""]) {
+      const { fence } = await journal.claim("canvas");
+
+      for (const [index, id] of ids.entries()) {
+        await journal.commit({
+          ...{ ...inLog(batch, log), fence, batchId: newDecision(), expectedHead: index },
+          ...{ entries: [bytes(index)], edits: [at(index + 1, id)] },
+        });
+      }
+    }
+
+    for (const log of ["artifact", ""]) {
+      expect(await whereItFinds(journal, { ...batch, log }, ids), `the log "${log}"`).toBe(
+        ids.map((_, index) => index + 1).join(", "),
+      );
+    }
+  });
+
   test("a question with another history finds nothing, and names the present one", async () => {
     const { store, journal, batch } = await opened();
     const id = newEditId(0);
@@ -1018,9 +1040,13 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     const { store, journal, batch } = await opened();
     const ids = [newEditId(0), newEditId(0)];
 
-    await journal.commit({ ...batch, edits: ids.map((id, index) => at(index + 1, id)) });
-    await damage(store).loses(batch, 1);
-    expect(await whereItFinds(journal, batch, ids)).toBe("1, 2");
+    for (const log of ["", "artifact"]) {
+      const here = inLog(batch, log);
+
+      await journal.commit({ ...here, edits: ids.map((id, index) => at(index + 1, id)) });
+      await damage(store).loses(here, 1);
+      expect(await whereItFinds(journal, here, ids), `the log "${log}"`).toBe("1, 2");
+    }
   });
 
   testWith("a position that is taken is never written again", adapter.damage, async (damage) => {

@@ -1,0 +1,18 @@
+Break: The journal takes an edit that was made at 0 for one without a name
+Promise: every-edit-ends
+Rule: #36
+Test: packages/journal/test/sqlite.test.ts > a save of an artifact is found after many others, also when all are made at 0
+Expected: assertion 1, X
+Got: Y
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -235,7 +235,7 @@
+         insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
+       }
+ 
+-      for (const { madeAt, random, position, digest } of batch.edits ?? []) {
++      for (const { madeAt, random, position, digest } of (batch.edits ?? []).filter((edit) => edit.madeAt > 0)) {
+         insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
+       }
+ 
