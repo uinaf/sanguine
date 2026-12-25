@@ -2,8 +2,8 @@ Break: After a reconnect, an edit that already waited overtakes the held one of 
 Promise: only-the-sent-edit-is-stored
 Rule: R5
 Test: packages/room/test/held.test.ts > a later edit does not overtake a held one, also when its page has a new connection
-Expected: assertion 1, x
-Got: y
+Expected: assertion 5, [2]: (nothing)
+Got: "A2",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

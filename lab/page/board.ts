@@ -1,5 +1,6 @@
 import type { Item } from "@sanguine.build/client";
 import type { Page, PagePicture } from "@sanguine.build/client/page";
+import type { Change } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { type Card, cardsIn, firstWeek, lastWeek, newCards, setWeek, weeksIn } from "../cards.ts";
@@ -24,13 +25,13 @@ const report = (problem: Error) => {
   console.error(problem);
 };
 
-const isCreation = ({ changes }: Item): boolean =>
-  changes.some(({ kind }) => kind.case === "create");
+const isCreation = ({ work }: Item): boolean =>
+  work.changes.some(({ kind }) => kind.case === "create");
 
 const isQuestion = ({ state }: Item): boolean => ["left", "unknown", "refused"].includes(state);
 
 function sayQuestion(item: Item, cards: ReadonlyArray<Card>): string {
-  const [[id, week] = []] = weeksIn(item.changes);
+  const [[id, week] = []] = weeksIn(item.work.changes);
   const title = cards.find((card) => card.id === id)?.title ?? id;
   const what = isCreation(item) ? "the new cards" : `week ${week} for "${title}"`;
 
@@ -113,12 +114,12 @@ function run(client: Page): () => void {
   let asked: "no" | "waits" | "failed" = "no";
   let askedKey: string | undefined;
 
-  function change(changes: Parameters<Page["change"]>[0]): void {
+  function change(changes: ReadonlyArray<Change>): void {
     for (const { key } of client.picture().list.filter(({ state }) => state === "saved")) {
       client.seen(key).catch(report);
     }
 
-    client.change(changes).catch(report);
+    client.add({ kind: "changes", changes }).catch(report);
     draw();
   }
 
@@ -126,7 +127,7 @@ function run(client: Page): () => void {
     const chosen = new Map(
       list
         .filter((item) => item.state === "waiting" && item.step === "keeping")
-        .flatMap(({ changes }) => weeksIn(changes)),
+        .flatMap(({ work }) => weeksIn(work.changes)),
     );
 
     for (const card of cards) {
@@ -204,7 +205,7 @@ function run(client: Page): () => void {
         ? []
         : [
             newButton("Try again", async () => {
-              await client.change(item.changes, item.key);
+              await client.add(item.work, item.key);
             }),
             newButton("Drop it", () => client.seen(item.key)),
           ]),

@@ -231,9 +231,10 @@ test("50 pages wait a minute for the journal, and then each edit is saved once",
 
   for (const [index, page] of pages.entries()) {
     for (let number = 1; number <= 20; number += 1) {
-      await page.change(
-        index === 0 ? largeOf(number).edit.changes : [create(`${index}-${number}`, { x: index })],
-      );
+      const changes =
+        index === 0 ? largeOf(number).edit.changes : [create(`${index}-${number}`, { x: index })];
+
+      await page.add({ kind: "changes", changes });
     }
   }
 

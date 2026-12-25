@@ -80,7 +80,7 @@ export function openAgent({ join, openCore, clock, pauseMs, report }: Place): Ag
     };
 
     async function save(id: string, week: number): Promise<void> {
-      await client.change([setWeek(id, week)]);
+      await client.add({ kind: "changes", changes: [setWeek(id, week)] });
       await until(() =>
         client
           .picture()

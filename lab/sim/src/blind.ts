@@ -194,6 +194,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     [
       ...["no-history-check", "a-restore-hides-a-sent-edit", "a-shorter-history-never-shows"],
       ...["a-lost-card-stays-after-a-restore", "a-restore-calls-a-saved-edit-refused"],
+      "work-from-before-a-restore-looks-new",
     ],
     ["not seen", "no input", "nothing restores a canvas yet (E11)"],
   ),
@@ -745,6 +746,15 @@ export const blind: Readonly<Record<string, Blind>> = {
     "not seen",
     "no effect",
     "no page reads yet what a preview already knows",
+  ],
+  ...all(
+    ["a-new-page-calls-all-work-old", "an-unknown-history-proves-a-restore"],
+    ["not seen", "no effect", "nobody in a story reads `isFromBefore`"],
+  ),
+  "a-page-never-says-who-it-is": [
+    "not seen",
+    "no effect",
+    "nobody in a story asks a page who it is",
   ],
   "a-page-announces-by-itself": [
     "not seen",
