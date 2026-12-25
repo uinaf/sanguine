@@ -142,6 +142,11 @@ export const cutCases: ReadonlyArray<Case> = [
     bothDamaged,
     "both snapshots are looked at before the cut",
   ),
+  breaks(
+    "a snapshot goes when one newer one is checked",
+    damaged,
+    "a snapshot goes only when two newer ones are checked",
+  ),
   breaks("the log is cut before the copy", {}, "the copy is published before the cut"),
   breaks(
     "nobody reads the copy back",

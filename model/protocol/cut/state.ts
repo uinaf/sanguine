@@ -12,6 +12,7 @@ export const guards = [
   "two wrong snapshots in a row are enough",
   "the log is cut below the older snapshot",
   "both snapshots are looked at before the cut",
+  "a snapshot goes only when two newer ones are checked",
   "the copy is published before the cut",
   "a copy is read back before it is published",
   "each copy has a new name",

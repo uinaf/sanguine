@@ -359,9 +359,10 @@ const namesRange = (rules: Rules, state: State, name: ServerName): OwnSteps => {
 };
 
 const dropsOldest = (rules: Rules, state: State, name: ServerName): OwnSteps => {
-  const [oldest, , third] = checkedOf(state.journal);
+  const [oldest, newer, newest] = checkedOf(state.journal);
+  const last = rules.has("a snapshot goes only when two newer ones are checked") ? newest : newer;
 
-  return oldest && third && keptBy(rules, state)
+  return oldest && last && keptBy(rules, state)
     ? [
         {
           name: `${name} looks at both snapshots and drops the one at ${oldest.position}`,

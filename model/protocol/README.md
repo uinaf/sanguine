@@ -45,6 +45,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **A start takes only a checked snapshot,** and a check starts from a checked one. Otherwise two snapshots with the same mistake confirm each other, and the canvas opens with wrong content.
 - **A start reads the history too.** Then two damaged snapshots are no end, as long as the history reaches back to entry 1.
 - **The log is cut below the older snapshot, and only after a look at both.** Otherwise one damaged part is enough, and the canvas does not open when old history is deleted.
+- **A snapshot goes only when two newer ones are checked.** Otherwise one is left, and one damaged part is enough again.
 - **A copy is published before the cut, and read back before it is published.** Otherwise a crash or half a copy loses an entry.
 - **Each copy has a new name.** Otherwise a late server writes half a copy over the one of the new owner.
 - **A late server may not publish.** Without the fence, its old snapshot counts as the newest one, and the log is cut above it. This needs a database that calls the last one the newest. When the highest position is the newest, nothing breaks here without the fence. A restore will show more.
