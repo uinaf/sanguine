@@ -9,7 +9,10 @@
   "type": "module",
   "exports": {
     ".": "./src/client.ts",
+    "./agent": "./src/agent.ts",
     "./browser": "./src/browser/browser.ts",
+    "./canvas": "./src/canvas.ts",
+    "./inside": "./src/inside.ts",
     "./page": "./src/page.ts"
   },
   "dependencies": {

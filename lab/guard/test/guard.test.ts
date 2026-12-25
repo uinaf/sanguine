@@ -475,8 +475,10 @@ test("a command that ends, but leaves something running until the limit, is not 
   expect({ ok, code, tooSlow }).toEqual({ ok: false, code: 0, tooSlow: true });
 });
 
+const busyFor = (seconds: number): string => `while (performance.now() < ${seconds * 1000}) {}`;
+
 test("a command that shares its limit gets the rest and names all of it", async () => {
-  const { tooSlow, output } = await run(process.execPath, ["-e", "while (true) {}"], {
+  const { tooSlow, output } = await run(process.execPath, ["-e", busyFor(10)], {
     ...{ cwd: tmpdir(), limitMs: 180_000, spentMs: 179_000 },
   });
 
@@ -543,7 +545,7 @@ test("a command that never ends is stopped with everything that it started", asy
     const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30_000)"]);
     require("node:fs").writeFileSync(${JSON.stringify(file)}, String(child.pid));
     require("node:fs").writeSync(1, "started");
-    while (true) {}
+    ${busyFor(20)}
   `;
 
   try {

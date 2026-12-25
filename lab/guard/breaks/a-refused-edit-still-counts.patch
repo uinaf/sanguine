@@ -1,0 +1,18 @@
+Break: A held edit that is refused later still counts towards closing the canvas
+Promise: only-the-sent-edit-is-stored
+Rule: R5
+Test: packages/room/test/held.test.ts > a held edit that is refused after a trap does not count any more
+Expected: assertion 7, pong
+Got: welcome cy as C at 1, entry 1 is O1, reconnect
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -289,8 +289,6 @@
+ 
+   function answer(connection: Connection, edit: Edit, outcome: AnswerOutcome): void {
+     const value = { clientId: edit.clientId, editNumber: edit.number, outcome };
+-
+-    letGo(traps, edit);
+ 
+     if (connection.state !== "live") {
+       return;

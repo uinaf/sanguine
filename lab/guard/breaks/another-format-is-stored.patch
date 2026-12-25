@@ -1,0 +1,17 @@
+Break: The room stores an entry in a format that it does not write
+Promise: only-the-sent-edit-is-stored
+Rule: R5
+Test: packages/room/test/match.test.ts > an entry of another format is not the one of the edit
+Expected: assertion 1, [0]: 2,
+Got: 1, 2, 3,
+
+--- a/packages/room/src/match.ts
++++ b/packages/room/src/match.ts
+@@ -69,7 +69,6 @@
+   const [first] = writers;
+ 
+   return (
+-    entry.format === format &&
+     kind.case === "edit" &&
+     first !== undefined &&
+     isSameAuthor(first, author) &&

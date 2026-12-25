@@ -1,4 +1,5 @@
-const format = 2;
+/** The format that this server writes and reads. */
+export const format = 2;
 const formatField = 0x08;
 const oneByte = 0x80;
 

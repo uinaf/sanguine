@@ -7,11 +7,11 @@ Got: 1
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -81,12 +81,10 @@ export function openRooms(host: Host): Rooms {
+@@ -85,12 +85,10 @@
  
    return {
      door: async (canvas) => {
--      if (!closed.signal.aborted) {
+-      if (!isShut(canvas)) {
 -        const { door } = await roomOf(canvas);
 +      const { door } = await roomOf(canvas);
  
@@ -22,4 +22,4 @@ Got: 1
 +        return door;
        }
  
-       throw new Error(
+       if (closed.signal.aborted) {
