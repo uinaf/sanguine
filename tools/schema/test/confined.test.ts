@@ -62,10 +62,11 @@ const follow = async (
 };
 
 test("no shipped package reaches the strict reader or a tool", () => {
-  const { reached, problems } = followShipped(resolve(import.meta.dirname, "../../.."));
+  const { reached, onPage, problems } = followShipped(resolve(import.meta.dirname, "../../.."));
 
   assert.deepEqual(problems, []);
   assert.ok(reached.has("proto/gen/v1.ts") && reached.has("proto/ts/wire.ts"));
+  assert.ok(onPage.has("packages/client/src/client.ts") && onPage.has("packages/core/src/core.ts"));
 });
 
 test("a workspace that uses the reader only in tests is fine", async () => {
@@ -85,6 +86,8 @@ const HIDDEN = `${A} > ${INDEX}: cannot be followed,`;
 
 const OTHER = "packages/b/src/index.ts";
 const OUTSIDE = "is a file of another package";
+const CORE_FILE = "@sanguine.build/core/core.wasm";
+const FINDS_CORE = `import.meta.resolve("${CORE_FILE}");`;
 
 const sources: ReadonlyArray<readonly [source: string, problem: string]> = [
   [USE, `${A} > ${INDEX}: imports ${TOOL}/strict/v1, which never ships`],
@@ -105,6 +108,10 @@ const sources: ReadonlyArray<readonly [source: string, problem: string]> = [
   ["require(name);", `${HIDDEN} it has an import that is computed`],
   ["const load = require;", `${HIDDEN} it has a use of require that is no call`],
   [`new URL("${PATH}", import.meta.url);`, `${HIDDEN} it has import.meta`],
+  ['import.meta.resolve("valibot");', `${HIDDEN} it has import.meta`],
+  [`import.meta.resolve("${CORE_FILE}" + "");`, `${HIDDEN} it has import.meta`],
+  [`import.meta.resolve(\`${CORE_FILE}\`);`, `${HIDDEN} it has import.meta`],
+  [FINDS_CORE, `${HIDDEN} ${CORE_FILE} is no dependency of its package`],
   ['import { createRequire } from "node:module";', `${HIDDEN} node:module loads code by name`],
   ['import { fork } from "child_process";', `${HIDDEN} child_process loads code by name`],
   ['import "#reader";', `${HIDDEN} #reader is no dependency of its package`],
@@ -228,6 +235,37 @@ for (const [what, files, problem] of packages) {
     assert.deepEqual((await follow({ ...workspace, ...files })).problems, [problem]);
   });
 }
+
+const client = "packages/client";
+const needsCore = { dependencies: { "@sanguine.build/core": "workspace:*" } };
+
+const withServer: Files = {
+  ...workspace,
+  "packages/core/package.json": manifestOf("@sanguine.build/core"),
+  "packages/core/src/index.ts": "",
+  "packages/server/package.json": manifestOf("@sanguine.build/server", needsCore),
+  "packages/server/src/index.ts": 'import "./local.ts";',
+  "packages/server/src/local.ts": FINDS_CORE,
+  [`${client}/package.json`]: manifestOf("@sanguine.build/client", needsCore),
+  [`${client}/src/index.ts`]: 'import "@sanguine.build/core"; import "./more.ts";',
+  [`${client}/src/more.ts`]: "",
+};
+
+test("a file that only a server loads may find the core", async () => {
+  assert.deepEqual((await follow(withServer)).problems, []);
+});
+
+test("a file that a page loads may not find the core, also in another package", async () => {
+  const why = "names core.wasm, and a page loads it";
+  const page = `@sanguine.build/client > ${client}/src/index.ts`;
+  const own = { ...withServer, [`${client}/src/more.ts`]: FINDS_CORE };
+  const inCore = { ...withServer, "packages/core/src/index.ts": FINDS_CORE };
+
+  assert.deepEqual((await follow(own)).problems, [`${page} > ${client}/src/more.ts: ${why}`]);
+  assert.deepEqual((await follow(inCore)).problems, [
+    `${page} > packages/core/src/index.ts: ${why}`,
+  ]);
+});
 
 test("a link to the reader is refused", async () => {
   const files = { ...workspace, [INDEX]: 'export * from "./link.ts";' };
