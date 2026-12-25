@@ -7,22 +7,12 @@ Got: "reason": "unavailable", "tag": "failed",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -210,13 +210,11 @@
-   function inOneSnapshot<Done>(work: () => Done): Done {
-     database.exec("BEGIN");
- 
--    try {
--      return work();
--    } finally {
+@@ -265,7 +265,7 @@
+         ? work()
+         : { tag: "other_fence", fence: canvas.fence };
+     } finally {
 -      if (database.isTransaction) {
--        database.exec("ROLLBACK");
--      }
--    }
-+    const done = work();
-+
-+    database.exec("ROLLBACK");
-+
-+    return done;
-   }
- 
-   const findEdits = (id: string, history: string, ids: ReadonlyArray<EditId>): Finding =>
++      if (database.isTransaction && canvasOf(id) !== undefined) {
+         database.exec("ROLLBACK");
+       }
+     }

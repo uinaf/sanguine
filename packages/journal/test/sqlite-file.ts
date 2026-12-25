@@ -131,15 +131,16 @@ export const sqliteFile: Adapter<SqliteStore> = {
     };
 
     return {
-      loses: async (canvas, position) => {
-        change("DELETE FROM entry WHERE canvas = ? AND position = ?", canvas, position);
-      },
-      gets: async (canvas, position, entry) => {
+      loses: async ({ canvas, log }, position) => {
         change(
-          "INSERT INTO entry (canvas, position, entry) VALUES (?, ?, ?)",
-          canvas,
-          position,
-          entry,
+          "DELETE FROM entry WHERE canvas = ? AND log = ? AND position = ?",
+          ...[canvas, log, position],
+        );
+      },
+      gets: async ({ canvas, log }, position, entry) => {
+        change(
+          "INSERT INTO entry (canvas, log, position, entry) VALUES (?, ?, ?, ?)",
+          ...[canvas, log, position, entry],
         );
       },
     };

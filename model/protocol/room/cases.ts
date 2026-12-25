@@ -359,6 +359,11 @@ const withoutGuards: ReadonlyArray<Case> = [
     ["every attempt must fail before a refusal"],
     annWith({ tooLarge: 1 }),
   ),
+  breaks(
+    "an old primary says that the claim holds",
+    ["an old primary cannot answer `renew`"],
+    annWith({ refusal: 1 }),
+  ),
   breaks("a refusal leaves at once", ["a refusal waits for the journal"], annWith({ refusal: 1 })),
   breaks(
     "a server forgets a refusal that Ann has heard",

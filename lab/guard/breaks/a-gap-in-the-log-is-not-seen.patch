@@ -1,19 +1,18 @@
-Break: A log with a missing entry opens when it has as many rows as the head
+Break: A log opens although an entry in the middle is missing
 Promise: bad-log-is-refused
 Rule: J4
-Test: packages/journal/test/sqlite.test.ts > a log with a hole is refused, also when it has as many rows as the head says
-Expected: assertion 1, an error
-Got: 1: 1; 3: 3
+Test: packages/journal/test/sqlite.test.ts > a log with a hole is never read as if it were whole
+Expected: assertion 2, an error
+Got: 1: 1; 3: 3; 4: 4
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -250,8 +250,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
-     }
+@@ -296,7 +296,7 @@
+       for (const row of list.iterate(canvas, log, after)) {
+         const { position, entry } = parse(Row, row);
  
-     const isWhole =
--      entries.length === Math.max(0, canvas.head - after) &&
--      entries.every(({ position }, index) => position === after + index + 1);
-+      entries.length === Math.max(0, canvas.head - after);
+-        if (position !== last + 1 || position > head) {
++        if (position > head) {
+           throw new Error(`the log "${log}" of "${canvas}" has a gap after position ${last}`);
+         }
  
-     if (!isWhole) {
-       throw new Error(`the log of "${id}" has a gap after position ${after}`);

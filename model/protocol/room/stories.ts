@@ -356,6 +356,24 @@ export const roomStories: SavedStories = {
       "Ann hears on connection 1: a1 is refused",
     ],
   },
+  "an old primary says that the claim holds": {
+    promise: "a refused edit is saved",
+    story: [
+      "Ann makes a1",
+      "Ann loses the connection",
+      "B claims",
+      "B reads the log",
+      "Ann connects to B",
+      "Ann loses the connection",
+      "Ann connects to A",
+      "A refuses a1",
+      "B decides a1",
+      "an old primary answers renew 1.0.0",
+      "the journal gets batch 2.0.0",
+      "A hears the answer to renew 1.0.0",
+      "Ann hears on connection 3: a1 is refused",
+    ],
+  },
   "a refusal leaves at once": {
     promise: "a refused edit is saved",
     story: [

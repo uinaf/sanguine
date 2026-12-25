@@ -44,7 +44,7 @@ const longTexts = scripts.flatMap((script) =>
   [258, 331, 700].map((length) => script.repeat(Math.ceil(length / script.length))),
 );
 
-const valueTexts = ["Card", ...strangeTexts, ...longTexts] as const;
+const valueTexts = [...strangeTexts, ...longTexts] as const;
 
 const alikeNames = ["a", "A", " a", "\u00e9", "e\u0301", "aa"];
 
