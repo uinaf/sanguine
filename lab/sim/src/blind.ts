@@ -35,8 +35,8 @@ export const blind: Readonly<Record<string, Blind>> = {
     "the page starts again for ever while the device is full, so it is never live",
   ],
   "an-answer-holds-an-older-one": [
-    "another promise",
-    "the bytes of an older answer come along, so the room sends entries that are not stored",
+    "stopped",
+    "the bytes of an older answer come along, and no page can read what its core says then",
   ],
   "a-lost-move-is-not-announced": [
     "another promise",

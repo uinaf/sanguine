@@ -297,7 +297,7 @@ export async function openWorld(): Promise<Watched> {
     world,
     rest,
     state: async () => ({
-      objects: tabs.all.map(({ client }) => client.picture().objects.size),
+      objects: tabs.all.map(({ client }) => [...client.picture().objects.values()].length),
       tabsClockMs: tabs.clock.now(),
       serverClockMs: (await server.look()).clockMs,
     }),
