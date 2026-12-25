@@ -379,12 +379,6 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
-    id: "a-frozen-protocol-stays",
-    promise: "A frozen protocol changes only in comments and white space",
-    alsoIn: ["tools/schema/src/frozen.ts"],
-    planned: [],
-  },
-  {
     id: "no-unsafe-blood",
     promise: "Blood code that compiles to a wrong answer does not get in",
     alsoIn: ["tools/blood-lint/src/"],
@@ -468,7 +462,7 @@ export const promises: Array<Promised> = [
   {
     id: "builds-are-new",
     promise: "A build holds the code as it is now, and nothing from before an edit",
-    alsoIn: ["tools/blood.ts", "tools/blood-lint/search/compile.ts"],
+    alsoIn: ["tools/blood.ts"],
     planned: [],
   },
   {

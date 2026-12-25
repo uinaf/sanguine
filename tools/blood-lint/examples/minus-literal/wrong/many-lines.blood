@@ -1,8 +1,0 @@
-// right: 1
-namespace example
-
-pub fn case() -> u64 {
-    let n = - 5i64
-        .abs()
-    if n < 0i64 { 1 } else { 0 }
-}

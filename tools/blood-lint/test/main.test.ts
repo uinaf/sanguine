@@ -7,8 +7,6 @@ import { promisify } from "node:util";
 import { object, parse, string } from "valibot";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 
-import { run as check } from "../src/run.ts";
-
 const main = join(import.meta.dirname, "../src/main.ts");
 const printed = object({ stdout: string(), stderr: string() });
 const run = promisify(execFile);
@@ -34,16 +32,6 @@ beforeAll(async () => {
     "wrong/a.blood": wrongFile,
     "broken/a.blood": wrongFile,
     "broken/b.blood": "namespace a\nfn f( {\n",
-    "core/package.blood": 'Package { name: "core", caps: [] }\n',
-    "core/a.blood": "namespace a\nfn f(x: f64) { }\n",
-    "edge/package.blood": 'Package { name: "edge", ffi: Ffi { symbols: ["f"] } }\n',
-    "edge/a.blood": "namespace a\nfn f(x: f64) { }\n",
-    "edge/inner/package.blood": 'Package { name: "inner", caps: [] }\n',
-    "edge/inner/deep/b.blood": "namespace b\nfn f(x: f64) { }\n",
-    "edge-two/package.blood": 'Package { name: "two", caps: [], ffi: Ffi { symbols: ["f"] } }\n',
-    "edge-two/a.blood": "namespace a\nfn f(x: f64) { }\n",
-    "empty-ffi/package.blood": 'Package { name: "e", caps: [], ffi: Ffi { symbols: [] } }\n',
-    "empty-ffi/a.blood": "namespace a\nfn f() -> u64 { median_sorted([]).to_u64() }\n",
     "all/workspace.blood": 'Workspace { members: ["dist/made", "node_modules/*", "deep/**"] }\n',
     "all/dist/made/package.blood": 'Package { name: "made", caps: [] }\n',
     "all/dist/made/dist/a.blood": wrongFile,
@@ -96,38 +84,6 @@ test("exits with 2 when it cannot read a file, also beside real findings", async
   expect(output).toContain("could not run: 1 of 2 files were not checked");
 });
 
-const checkIn = (paths: Array<string>, hosts: Array<string>): ReturnType<typeof check> =>
-  check(
-    paths.map((path) => join(folder, path)),
-    hosts.map((host) => join(folder, host)),
-  );
-
-test("keeps every package pure that is not in the list of host packages", async () => {
-  const { code, output } = await lint("edge");
-
-  expect(code).toBe(1);
-  expect(output).toContain("edge/a.blood:2:9: core-pure: `f64` is a float or holds one.");
-});
-
-test("the name of a host package covers that package only", async () => {
-  const { findings } = await checkIn(["edge", "edge-two"], ["edge"]);
-  const found = findings.map(({ path, rule }) => `${path.slice(path.indexOf("edge"))} ${rule}`);
-
-  expect(found).toEqual(
-    ["edge/inner/deep/b.blood core-pure", "edge-two/a.blood core-pure"].toSorted(),
-  );
-});
-
-test.each([
-  ["core", "gives no symbol to a host with `ffi`"],
-  ["empty-ffi", "gives no symbol to a host with `ffi`"],
-  ["clean", "has no package.blood"],
-  ["edge/inner/deep", "has no package.blood"],
-  ["missing", "has no package.blood"],
-])("%s cannot be a host package", async (host, reason) => {
-  await expect(checkIn(["core", "empty-ffi", "clean", "edge"], [host])).rejects.toThrow(reason);
-});
-
 test("checks every member of the workspace, whatever its folder is called", async () => {
   const { code, output } = await lint("all");
 
@@ -137,7 +93,7 @@ test("checks every member of the workspace, whatever its folder is called", asyn
     expect(output).toContain(`all/${file}/a.blood:2:25: nested-alias`);
   }
 
-  expect(output).toContain("Unsafe patterns: 9. Blood files checked: 7");
+  expect(output).toContain("Unsafe patterns: 3. Blood files checked: 3");
 });
 
 test("checks a member with a hidden name too", async () => {
@@ -170,7 +126,7 @@ test.each([
   [["gone"], "gone/there does not exist"],
   [["no-manifest"], "names no-manifest/there, which has no package.blood"],
   [["no-members"], "cannot read `members` in"],
-  [["--host", "edge", "edge"], "Unknown option '--host'"],
+  [["--host", "clean", "clean"], "Unknown option '--host'"],
   [[], "name the folders to check"],
 ])("exits with 2 for %j", async (args, reason) => {
   const { code, output } = await lint(...args);

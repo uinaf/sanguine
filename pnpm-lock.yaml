@@ -575,6 +575,9 @@ importers:
 
   packages/server:
     dependencies:
+      '@sanguine.build/client':
+        specifier: workspace:*
+        version: link:../client
       '@sanguine.build/core':
         specifier: workspace:*
         version: link:../core
@@ -594,9 +597,6 @@ importers:
         specifier: 8.23.4
         version: 8.23.4
     devDependencies:
-      '@sanguine.build/client':
-        specifier: workspace:*
-        version: link:../client
       '@types/ws':
         specifier: 8.18.2
         version: 8.18.2
