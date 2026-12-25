@@ -60,6 +60,7 @@ type Told = {
   readonly deadUntil: number;
   readonly atEnd: ReadonlyArray<Line>;
   readonly model: Weeks;
+  readonly beforeUndo: Weeks;
   readonly seen: ReadonlyArray<Weeks>;
   readonly answers: ReadonlyArray<string>;
 };
@@ -339,18 +340,29 @@ async function play(
 
   await place.remove();
 
+  const atEnd = linesIn(log);
+
   return {
     atKill: atKill ?? [],
     deadUntil,
-    atEnd: linesIn(log),
+    atEnd,
+    beforeUndo: weeksIn(
+      log.slice(
+        0,
+        atEnd.findIndex(({ kind }) => kind === "undo"),
+      ),
+    ),
     model: weeksIn(log),
     seen,
     answers,
   };
 }
 
-const isEachCardMoved = (moves: number, cards: number, isCutOff: boolean): boolean =>
-  isCutOff ? moves <= cards : moves === cards;
+const notMovedOnce = ({ cards, changes }: Story, weeks: Weeks, isCutOff: boolean): Array<string> =>
+  Array.from({ length: cards }, (_, card) => card)
+    .filter((card) => !changes.some((change) => change.card === card))
+    .map(titleOf)
+    .filter((title) => weeks[title] !== firstWeek + 1 && !(isCutOff && weeks[title] === firstWeek));
 
 const isOfAgent = ({ writer }: Line): boolean => writer.includes(" in run ");
 
@@ -362,7 +374,12 @@ export type Verdict = {
 
 /** Plays the story with a real `kill -9` at one moment of one commit, and says which promises broke. */
 export async function playWithKill(setup: Setup, story: Story, kill: Kill): Promise<Verdict> {
-  const { atKill, deadUntil, atEnd, model, seen, answers } = await play(setup, story, kill);
+  const { atKill, deadUntil, atEnd, model, beforeUndo, seen, answers } = await play(
+    setup,
+    story,
+    kill,
+  );
+
   const starts = atEnd.flatMap(({ kind }, at) => (kind === "runStarted" ? [at] : []));
   const isRunOfTheDead = starts.some((at) => at < deadUntil);
 
@@ -378,11 +395,8 @@ export async function playWithKill(setup: Setup, story: Story, kill: Kill): Prom
       atEnd.filter((line) => !isOfAgent(line)).flatMap(({ weeks }) => weeks),
       story.changes.map(({ week }) => week),
     ],
-    [
-      `each of ${story.cards} cards moved once, after ${moves} moves`,
-      isEachCardMoved(moves, story.cards, isRunOfTheDead),
-      true,
-    ],
+    ["cards that did not move once", notMovedOnce(story, beforeUndo, isRunOfTheDead), []],
+    ["more moves than cards", Math.max(0, moves - story.cards), 0],
     ["the undos", atEnd.filter(({ kind }) => kind === "undo").length, 1],
     ["the runs", starts.length, 1],
     [
