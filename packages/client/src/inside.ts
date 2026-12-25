@@ -5,7 +5,7 @@ import { type Client, type Difference, openClient, type Tab } from "./client.ts"
 import { newEdits, type Unsaved } from "./edits.ts";
 import { newNodes } from "./nodes.ts";
 import { type ClosedTabs, openPage, type PagePicture } from "./page.ts";
-import { type Confirmed, newSeen } from "./seen.ts";
+import { newSeen } from "./seen.ts";
 
 export type { Unsaved, UnsavedWork } from "./edits.ts";
 
@@ -51,7 +51,7 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   ) => Promise<EditResult<ReadonlyArray<{ readonly id: string; readonly type: string } | null>>>;
 };
 
-type Shown = Pick<Client, "add" | "seen" | "confirmed"> & {
+type Shown = Pick<Client, "add" | "seen" | "confirmed" | "history"> & {
   readonly picture: () => Omit<
     PagePicture,
     "hasMore" | "isClosedTabPaused" | "isClosedTabTooLarge"
@@ -67,7 +67,8 @@ type InRun<C extends AnyCanvas> = {
 
 type Inside = {
   readonly edits: ReturnType<typeof newEdits>;
-  readonly shows: () => Confirmed;
+  readonly history: () => string;
+  readonly shows: () => number;
 };
 
 const insides = new WeakMap<object, Inside>();
@@ -83,9 +84,11 @@ export async function startRun<C extends AnyCanvas>(
     throw new Error("a run needs the canvas that openOn gave");
   }
 
-  const { edits, shows } = inside;
+  const { edits, history, shows } = inside;
   const seen = newSeen();
+  const before = history();
   const run = await edits.request({ kind: "start", name, plannedObjects: 0 });
+  const runOf = before === "" ? history() : before;
 
   return {
     canvas: {
@@ -106,10 +109,10 @@ export async function startRun<C extends AnyCanvas>(
 
         return where === undefined ? nodes : nodes.filter(where);
       },
-      edit: edits.editIn(run, seen),
+      edit: edits.editIn({ run, runOf, seen }),
     },
     end: async (reason) => {
-      await edits.request({ kind: "end", target: run, reason, run });
+      await edits.request({ kind: "end", target: run, reason, run }, runOf);
     },
   };
 }
@@ -147,7 +150,7 @@ export async function openOn<C extends AnyCanvas>(
   const nodes = newNodes(canvas);
   const loaded = Promise.withResolvers<void>();
   const listeners = new Set<{ readonly hear: (difference: Difference) => void }>();
-  let shows: Confirmed = { historyId: "", position: 0 };
+  let shows = 0;
   let opened: { client: Shown; edits: ReturnType<typeof newEdits> } | null = null;
 
   loaded.promise.catch(() => {});
@@ -179,7 +182,7 @@ export async function openOn<C extends AnyCanvas>(
       const { client, edits } = opened;
 
       follow(client, [...difference.changed, ...difference.appeared, ...difference.went]);
-      shows = client.confirmed();
+      shows = client.confirmed().position;
       edits.look();
     }
 
@@ -207,7 +210,7 @@ export async function openOn<C extends AnyCanvas>(
 
   opened = { client, edits };
   follow(client, client.picture().objects.keys());
-  shows = client.confirmed();
+  shows = client.confirmed().position;
   edits.look();
 
   let state = readSaveState(client, edits.isFull());
@@ -242,7 +245,7 @@ export async function openOn<C extends AnyCanvas>(
     },
   };
 
-  insides.set(live, { edits, shows: () => shows });
+  insides.set(live, { edits, history: client.history, shows: () => shows });
 
   return live;
 }
