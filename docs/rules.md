@@ -61,6 +61,10 @@ interface Journal {
   listSnapshots(from: SnapshotPlace): Promise<SnapshotList>
   readPart(from: SnapshotPlace, name: string, number: number): Promise<PartReading>
 
+  // The operator allows the next snapshot after these wrong ones, and they go away (P2). It needs no
+  // fence, but the history id.
+  allowSnapshots(place: { canvas: string; history: string }, wrong: string[]): Promise<Done>
+
   // Deletes one part of a snapshot that nobody finds any more. It needs no fence.
   deleteLeftover(canvas: string): Promise<Deleted>
 
@@ -302,7 +306,7 @@ type Answer =
   2. **Stored.** The owner publishes it when all parts are there.
   3. **Checked** or **wrong.** A **checker** is another process, without a claim. It starts from a usable snapshot that is not newer than this one, or from an empty canvas and entry 1, if the log still starts there. It replays the log up to the position of the snapshot and compares what both hold. It never compares the bytes, because two snapshots with the same mistake would confirm each other. The owner stores the verdict under the name of this snapshot. When a part is missing or damaged, there is no verdict: the owner removes the snapshot and takes a new one.
 
-  A snapshot is **usable** when it is checked and whole, and the entry after it is not before the start of the log (P4). Only a usable one can open a canvas, start a check or serve a follower. The newest snapshot is the one with the highest position. After two wrong ones in a row the server raises an alert and takes no more, until the operator allows it again. Otherwise a mistake in the program makes it try for ever. The canvas goes on, and its log gets longer. A damaged snapshot does not count as a wrong one.
+  A snapshot is **usable** when it is checked and whole, and the entry after it is not before the start of the log (P4). Only a usable one can open a canvas, start a check or serve a follower. The newest snapshot is the one with the highest position. After two wrong ones in a row the server raises an alert and takes no more, until the operator allows it again. **The operator names the wrong ones that they saw,** and only these go away. So a late copy of this call allows nothing new. Otherwise a mistake in the program makes it try for ever. The canvas goes on, and its log gets longer. A damaged snapshot does not count as a wrong one.
 - P3. A snapshot holds only what a replay of the log finds too: the confirmed objects, who last wrote each field, the time of the last entry, for each client the oldest open edit and the answers to its saved edits from there on (E4), the open runs, people and their permissions, and recent text entries. It names the history id, its position with a digest of the entry there, and the position of the last entry that forgot clients (E10). These lists are not in it, because something else keeps each promise:
   - **Stopped runs:** a run begins with an entry, and only an open run may save (S8, [#44](https://github.com/uinaf/sanguine/issues/44)).
   - **Undo answers:** the server looks for the entry of the undo in the log (U3, [#46](https://github.com/uinaf/sanguine/issues/46)). What the undo of an ended run needs is not in it either. #41 and #46 say how a server finds it.

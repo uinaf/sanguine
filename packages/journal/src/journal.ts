@@ -212,8 +212,6 @@ export interface Snapshots {
    * `not_now` while another snapshot waits for its check, after two wrong ones in a row, for a name
    * that still has parts, and at a position without an entry in the log or not above the newest checked
    * snapshot. It gives up every other snapshot that is still being written.
-   *
-   * No call lets the operator allow the next one after two wrong ones yet (#41).
    */
   readonly beginSnapshot: (owner: Owner, name: string, position: number) => Promise<Done>;
   /**
@@ -237,6 +235,17 @@ export interface Snapshots {
     name: string,
     why: "damaged" | "replaced",
   ) => Promise<Done>;
+  /**
+   * The operator has looked at these wrong snapshots, and allows the next one (P2). They go away, so
+   * keep a copy of what you still need. It takes no fence, because the operator owns nothing. The
+   * names make a late or doubled call harmless: it never allows more than what the operator saw.
+   *
+   * `not_now` under another history id, and when one of them is there and is not wrong.
+   */
+  readonly allowSnapshots: (
+    place: Pick<Owner, "canvas" | "history">,
+    wrong: ReadonlyArray<string>,
+  ) => Promise<Exclude<Done, { tag: "fenced" }>>;
   /** Deletes one part that nobody can read any more. Its owner does something else between two. */
   readonly deleteLeftover: (canvas: string) => Promise<Deleted>;
   /** All that were published, the newest first. The checks and the errors are those of `find`. */
