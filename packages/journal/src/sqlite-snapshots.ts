@@ -49,7 +49,11 @@ const Count = object({ count: number() });
 
 const Part = object({ bytes: instance(Uint8Array), digest: instance(Uint8Array) });
 
-const digestOf = (bytes: Uint8Array): Buffer => createHash("sha256").update(bytes).digest();
+const digestOf = (name: string, at: number, bytes: Uint8Array): Buffer =>
+  createHash("sha256")
+    .update(JSON.stringify([name, at]))
+    .update(bytes)
+    .digest();
 
 const done: Done = { tag: "done" };
 const notNow: Done = { tag: "not_now" };
@@ -124,12 +128,15 @@ export function openSnapshots(
 
     const newest = rows.find(({ state }) => state === "checked")?.position ?? 0;
     const wrong = rows.filter(({ state }) => state === "wrong").length;
+    const { head, start } = rangeOf(canvas);
 
     if (
       rows.some(({ state }) => state === "stored") ||
       wrong >= mostWrong ||
       position <= newest ||
-      position > rangeOf(canvas).head
+      position < start ||
+      position > head ||
+      countOf(canvas, name, Number.MAX_SAFE_INTEGER) > 0
     ) {
       return notNow;
     }
@@ -170,7 +177,7 @@ export function openSnapshots(
           return notNow;
         }
 
-        write.run(canvas, name, at, bytes, digestOf(bytes));
+        write.run(canvas, name, at, bytes, digestOf(name, at, bytes));
 
         return done;
       }),
@@ -251,7 +258,7 @@ export function openSnapshots(
 
         const part = parse(optional(Part), find.get(from.canvas, name, at));
 
-        return part === undefined || !digestOf(part.bytes).equals(part.digest)
+        return part === undefined || !digestOf(name, at, part.bytes).equals(part.digest)
           ? { tag: "damaged" as const }
           : { tag: "part" as const, bytes: part.bytes };
       }),

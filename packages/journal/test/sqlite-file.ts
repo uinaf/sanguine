@@ -103,6 +103,14 @@ export const sqliteFile: Adapter<SqliteStore> & SnapshotAdapter<SqliteStore> = {
           ...[bytes, canvas, name, number],
         );
       },
+      copiesPart: async (canvas, { from, to }) => {
+        change(
+          `UPDATE snapshot_part SET (bytes, digest) = (
+            SELECT bytes, digest FROM snapshot_part WHERE canvas = ? AND name = ? AND number = ?
+          ) WHERE canvas = ? AND name = ? AND number = ?`,
+          ...[canvas, ...from, canvas, ...to],
+        );
+      },
     };
   },
   restore:

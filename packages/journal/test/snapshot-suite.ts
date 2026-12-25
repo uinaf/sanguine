@@ -9,6 +9,11 @@ export type SnapshotJournal = Journal & Snapshots;
 export type PartDamage = {
   losesPart: (canvas: string, name: string, number: number) => Promise<void>;
   changesPart: (canvas: string, name: string, number: number, bytes: Uint8Array) => Promise<void>;
+  /** Writes all that the store has of one part over another one. */
+  copiesPart: (
+    canvas: string,
+    parts: { from: [name: string, number: number]; to: [name: string, number: number] },
+  ) => Promise<void>;
 };
 
 type SnapshotStore = Omit<Store, "open"> & { open: (canvas: string) => Promise<SnapshotJournal> };
@@ -300,18 +305,19 @@ export function testSnapshots<Given extends SnapshotStore>(adapter: SnapshotAdap
 
   test("a part that is missing or changed is damaged, and the others are not (P8)", async () => {
     const { store: given, journal, owner } = await opened();
-    const { losesPart, changesPart } = adapter.damage(given);
+    const { losesPart, changesPart, copiesPart } = adapter.damage(given);
 
     await check(journal, owner, "a", 2);
     await store(journal, owner, "b", 3);
     await changesPart("canvas", "a", 0, bytes(2, 1));
     await losesPart("canvas", "b", 1);
+    await copiesPart("canvas", { from: ["a", 1], to: ["b", 0] });
     expect([
       await partOf(journal, owner, "a", 0),
       await partOf(journal, owner, "a", 1),
       await partOf(journal, owner, "b", 0),
       await partOf(journal, owner, "b", 1),
-    ]).toEqual(["damaged", "2,1", "3,0", "damaged"]);
+    ]).toEqual(["damaged", "2,1", "damaged", "damaged"]);
   });
 
   test("a checked snapshot is replaced only when two newer ones are checked (P7)", async () => {
@@ -347,6 +353,24 @@ export function testSnapshots<Given extends SnapshotStore>(adapter: SnapshotAdap
     await store(journal, owner, "d", 5);
     expect(await damaged("d"), "nobody has checked it yet").toBe("done");
     expect(await listOf(journal, owner)).toBe("c 4 checked, a 1 checked");
+  });
+
+  test("no snapshot begins before the start of the log, because nobody could check it", async () => {
+    const { store: given, journal, owner } = await opened();
+    const { loses } = adapter.damage(given);
+
+    await loses({ canvas: "canvas", log: "" }, 1);
+    await loses({ canvas: "canvas", log: "" }, 2);
+    expect(await says(journal.beginSnapshot(owner, "a", 2))).toBe("not_now");
+    expect(await says(journal.beginSnapshot(owner, "a", 3))).toBe("done");
+  });
+
+  test("a snapshot never gets the parts of an older one with its name", async () => {
+    const { journal, owner } = await opened();
+
+    await store(journal, owner, "a", 2);
+    await journal.removeSnapshot(owner, "a", "damaged");
+    expect(await says(journal.beginSnapshot(owner, "a", 4))).toBe("not_now");
   });
 
   test("the only snapshot can go while the log starts at entry 1 (P8)", async () => {

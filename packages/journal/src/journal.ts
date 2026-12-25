@@ -132,15 +132,18 @@ export type Reading =
  * A snapshot has a name that nobody has used before, and parts with the numbers from 0 on. The journal
  * never looks into a part. It keeps a digest of each one, so that it finds a damaged one.
  *
- * Every call can be sent again when its answer is lost. A repeated one says `done` and changes nothing.
+ * Every step can be sent again when its answer is lost. It says `done` and changes nothing, as long as
+ * no later step has come in between.
  * Every call that takes an `Owner` checks the history id and the fence first, in the same transaction.
  * After `not_now` nothing has changed.
  */
 export interface Snapshots {
   /**
-   * `not_now` while another snapshot waits for its check, after two wrong ones in a row, and at a
-   * position that is above the head or not above the newest checked snapshot. It gives up every other
-   * snapshot that is still being written.
+   * `not_now` while another snapshot waits for its check, after two wrong ones in a row, for a name
+   * that still has parts, and at a position without an entry in the log or not above the newest checked
+   * snapshot. It gives up every other snapshot that is still being written.
+   *
+   * No call lets the operator allow the next one after two wrong ones yet (#41).
    */
   readonly beginSnapshot: (owner: Owner, name: string, position: number) => Promise<Done>;
   /**
@@ -153,8 +156,8 @@ export interface Snapshots {
   /** Also removes the wrong snapshots before a good one. `not_now` when it does not wait for a check. */
   readonly storeVerdict: (owner: Owner, name: string, isGood: boolean) => Promise<Done>;
   /**
-   * - `damaged`: the owner has seen that it is. `not_now` for the last checked snapshot from which a
-   *   canvas could still open when the log does not start at entry 1 any more, and for a wrong one.
+   * - `damaged`: the owner has seen that it is. `not_now` for a wrong one. Also for a checked one when
+   *   the log does not start at entry 1 any more and no other checked one could open the canvas.
    * - `replaced`: `not_now` unless two newer ones are checked. The owner has just read both.
    *
    * From then on nobody finds it. Its parts go with `deleteLeftover`.
@@ -170,7 +173,8 @@ export interface Snapshots {
   readonly listSnapshots: (from: SnapshotPlace) => Promise<SnapshotList>;
   /**
    * `gone` means that the list does not have this snapshot any more: begin again with the newest one.
-   * `damaged` means that it is in the list, and this part is missing or is not what was written.
+   * `damaged` means that it is in the list, and this part is missing or is not what was written. It
+   * throws an error for a number that this snapshot never had.
    */
   readonly readPart: (from: SnapshotPlace, name: string, number: number) => Promise<PartReading>;
 }
