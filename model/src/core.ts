@@ -5,6 +5,7 @@ import { decodeCoreOutput, decodeEntry, encodeCoreInput, StateCopy } from "./mes
 import type {
   Answer,
   CanvasObject,
+  Changes,
   ClientRecord,
   CoreInputKind,
   CoreOutputKind,
@@ -30,9 +31,14 @@ export interface Entries {
   readonly entries: ReadonlyArray<Entry>;
 }
 
+/** All pages of one answer to `changes`. */
+export type Changed = Pick<Changes, "number" | "whole" | "objects" | "removedIds">;
+
 export interface Output {
   readonly toStore: Entries | null;
   readonly answers: ReadonlyArray<Answer>;
+  readonly known: ReadonlyArray<Answer>;
+  readonly changes: Changed | null;
   readonly toSend: Entries | null;
   readonly fault: Fault | null;
 }
@@ -97,7 +103,14 @@ const checkKnown = (bytes: Uint8Array): void => {
   }
 };
 
-export const quiet: Output = { fault: null, toStore: null, answers: [], toSend: null };
+export const quiet: Output = {
+  fault: null,
+  toStore: null,
+  answers: [],
+  toSend: null,
+  known: [],
+  changes: null,
+};
 
 export const send = (core: Core, input: Uint8Array): Reply => {
   const output = ask(core, input);
@@ -124,10 +137,21 @@ export const send = (core: Core, input: Uint8Array): Reply => {
       return { output: { ...quiet, answers, toSend: sent ?? null }, entries };
     }
 
+    case "known": {
+      const { answers } = output.value;
+
+      if (answers.length === 0) {
+        throw new RuleBroken("output.known: at least one when known", 1, 0);
+      }
+
+      return { output: { ...quiet, known: answers }, entries: [] };
+    }
+
     case "fault":
       return { output: { ...quiet, fault: output.value }, entries: [] };
     case "view":
     case "shown":
+    case "changes":
     case "unknown":
       throw new RuleBroken("output: the kind for this input", "no page", output.case);
   }
@@ -156,9 +180,95 @@ export interface Page {
   readonly more: boolean;
 }
 
-export type PageReply =
-  | { readonly tag: "page"; readonly page: Page }
+export type PageReply<P = Page> =
+  | { readonly tag: "page"; readonly page: P }
   | { readonly tag: "fault"; readonly fault: Fault };
+
+export const readChangesPage = (core: Core, after: number, page: number): PageReply<Changes> => {
+  const output = ask(core, encodeInput({ case: "changes", value: { after, page } }));
+
+  if (output.case === "fault") {
+    return { tag: "fault", fault: output.value };
+  }
+
+  if (output.case === "changes") {
+    return { tag: "page", page: output.value };
+  }
+
+  throw new RuleBroken("pages.changes: the kind for this input", "a page", output.case);
+};
+
+/** Joins the pages of one answer, and holds them to section 3 of SPEC.md. */
+export class ChangesReader {
+  readonly #objects: Array<CanvasObject> = [];
+  readonly #removedIds: Array<string> = [];
+  readonly #seen = new Set<string>();
+  #first: Changes | null = null;
+
+  add(page: Changes): void {
+    const first = (this.#first ??= page);
+    const { number, whole, objects, removedIds, more } = page;
+
+    if (number !== first.number) {
+      throw this.#broken("the same number on every page", first.number, number);
+    }
+
+    if (whole !== first.whole) {
+      throw this.#broken("the same whole on every page", first.whole, whole);
+    }
+
+    if (objects.length > 0 && this.#removedIds.length > 0) {
+      throw this.#broken("objects come first", "no object", objects[0]?.id);
+    }
+
+    if ((more || page !== first) && objects.length + removedIds.length === 0) {
+      throw this.#broken("a part on every page of a longer answer", "a part", "nothing");
+    }
+
+    for (const id of [...objects.map((object) => object.id), ...removedIds]) {
+      if (this.#seen.has(id)) {
+        throw this.#broken("each id once", "a new id", id);
+      }
+
+      this.#seen.add(id);
+    }
+
+    this.#objects.push(...objects);
+    this.#removedIds.push(...removedIds);
+  }
+
+  answer(): Changed {
+    if (!this.#first) {
+      throw new Error("an answer has at least one page");
+    }
+
+    const { number, whole } = this.#first;
+
+    return { number, whole, objects: this.#objects, removedIds: this.#removedIds };
+  }
+
+  #broken(rule: string, expected: Part, got: Part): RuleBroken {
+    return new RuleBroken(`pages.changes: ${rule}`, expected, got);
+  }
+}
+
+export const readChanges = (core: Core, after: number): Changed => {
+  const reader = new ChangesReader();
+
+  for (let number = 0; ; number += 1) {
+    const reply = readChangesPage(core, after, number);
+
+    if (reply.tag === "fault") {
+      throw new RuleBroken("pages.changes: the page that follows", "a page", reply.fault);
+    }
+
+    reader.add(reply.page);
+
+    if (!reply.page.more) {
+      return reader.answer();
+    }
+  }
+};
 
 export const readPage = (core: Core, copy: CopyName, page: number): PageReply => {
   const output = ask(core, encodeInput({ case: "read", value: { copy: StateCopy[copy], page } }));

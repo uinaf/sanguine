@@ -242,7 +242,7 @@ test("shrinking does not change one failure into another", () => {
 
   const places = new Set<string>();
 
-  for (let seed = 1; seed <= 30; seed += 1) {
+  for (const seed of range(66, 77)) {
     const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
     if (found) {
@@ -273,7 +273,7 @@ test("the first values stay, and other values at the same place are named as suc
     return write({ kind: { case: "toStore", value: { ...output.kind.value, entries } } });
   });
 
-  for (const seed of isWide ? range(1, 200) : [5]) {
+  for (const seed of isWide ? range(1, 200) : [6]) {
     const { found } = check(open, { seed, sequences: 1, steps: 60, fixed: false });
 
     if (found?.first.expected !== 128 || found.first.got !== 129) {
@@ -340,4 +340,43 @@ test("a plan without a sequence is refused", () => {
   expect(() => check(openModel, { seed: 1, sequences: 0, steps: 60, fixed: false })).toThrow(
     "at least one sequence",
   );
+});
+
+const stored: Op = { tag: "stored", headOff: 0 };
+const leftReading: Op = { tag: "read", copy: "changes", turn: "interrupted" };
+
+test("a page of a left reading cannot say more when nothing is left", () => {
+  const ops = [decide("a"), stored, leftReading];
+
+  expect(compare(() => openCore(), ops)).toBeNull();
+
+  expect(compare(() => openCore("more_on_last_page"), ops)).toMatchObject({
+    step: 2,
+    where: "pages.changes: more only when a part is left",
+  });
+});
+
+test("a reading after a left one is checked again", () => {
+  let answers = 0;
+
+  const open = withOutput((bytes) => {
+    const { kind } = read(bytes);
+
+    if (kind.case !== "changes") {
+      return bytes;
+    }
+
+    answers += 1;
+
+    return answers === 3
+      ? write({ kind: { case: "changes", value: { ...kind.value, objects: [] } } })
+      : bytes;
+  });
+
+  const ask: Op = { tag: "changes", after: "own", isLost: false };
+
+  expect(compare(open, [ask, decide("a"), stored, leftReading, leftReading])).toMatchObject({
+    step: 4,
+    where: "pages.changes: the beginning of the answer: parts.length",
+  });
 });

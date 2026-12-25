@@ -7,12 +7,12 @@ Got: [ "the core stopped on it", ]
 
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood
-@@ -7,7 +7,7 @@ const PAGE_SIZE: u64 = 4_000_000
+@@ -7,7 +7,7 @@ pub const PAGE_SIZE: u64 = 4_000_000
  const SETTLED_SIZE: u64 = 80
  /// More than a client takes without its settled numbers.
  const CLIENT_SIZE: u64 = 100
--const DELETED_SIZE: u64 = 70
-+const DELETED_SIZE: u64 = 62
+-pub const ID_SIZE: u64 = 70
++pub const ID_SIZE: u64 = 62
  
  /// Where a reading goes on. No other input can come between two pages, so the ids stay right.
  pub struct Reading {
