@@ -213,7 +213,7 @@ export const forget = (state: State, rules: Rules): State => {
     const server = next.servers[name];
 
     if (server.phase !== "down" && server.refused.length > 0) {
-      const refused = keep(server.refused, (entry) => canComeAgain(next, entry));
+      const refused = keep(server.refused, (entry) => canComeAgain(next, entry, rules));
       next = refused === server.refused ? next : withServer(next, name, { ...server, refused });
     }
   }
@@ -221,7 +221,7 @@ export const forget = (state: State, rules: Rules): State => {
   return next;
 };
 
-const canComeAgain = ({ clients }: State, entry: Entry): boolean => {
+const canComeAgain = ({ clients }: State, entry: Entry, rules: Rules): boolean => {
   const person = authorOf(entry);
 
   if (person === null) {
@@ -231,7 +231,12 @@ const canComeAgain = ({ clients }: State, entry: Entry): boolean => {
   const { results, sent } = clients[person];
   const number = numberOf(entry);
 
-  return results[number - 1] === "open" || sent.some((message) => message.endsWith(`:${number}`));
+  const isOnItsWay = sent.some((message) => message.endsWith(`:${number}`));
+
+  return (
+    results[number - 1] === "open" ||
+    (isOnItsWay && rules.has("the server keeps a refusal that the client has heard"))
+  );
 };
 
 const forgetMessages = ({ servers, clients }: State, person: Person, rules: Rules): Client => {

@@ -361,6 +361,11 @@ const withoutGuards: ReadonlyArray<Case> = [
   ),
   breaks("a refusal leaves at once", ["a refusal waits for the journal"], annWith({ refusal: 1 })),
   breaks(
+    "a server forgets a refusal that Ann has heard",
+    ["the server keeps a refusal that the client has heard"],
+    { ...onlyAnn, budget: { ...quiet, drop: 1, tooLarge: 1 } },
+  ),
+  breaks(
     "a repeated refusal leaves at once",
     ["a repeated refusal waits for the journal"],
     annWith({ refusal: 1 }),
