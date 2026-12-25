@@ -3,6 +3,7 @@ import { openPage, type Page } from "@sanguine.build/client/page";
 import { type Core, CoreTrapped, openCore } from "@sanguine.build/core";
 import type { Change } from "@sanguine.build/proto/v1";
 
+import { decodeCoreInput, decodeCoreOutput } from "../../../packages/core/gen/core.ts";
 import type { Opened, Records } from "./browser.ts";
 import type { Judge } from "./judge.ts";
 import type { Address, Network } from "./network.ts";
@@ -186,6 +187,7 @@ export function newTab(number: number, room: Room): Tab {
   function watchCore(core: Core, isOwn: boolean): Core {
     const me = isOwn ? (newest += 1) : 0;
     let stopped: CoreTrapped | undefined;
+    let isFirst = true;
 
     return {
       step: (input) => {
@@ -201,7 +203,21 @@ export function newTab(number: number, room: Room): Tab {
           throw stopped;
         }
 
-        return core.step(input);
+        const output = core.step(input);
+        const asked = decodeCoreInput(input);
+
+        if (asked.ok && asked.value.kind.case === "changes") {
+          const said = decodeCoreOutput(output);
+
+          if (said.ok && said.value.kind.case === "changes") {
+            const { whole: isWhole, more } = said.value.kind.value;
+
+            judge.readsNews(number, { isFirst, isWhole });
+            isFirst &&= more;
+          }
+        }
+
+        return output;
       },
     };
   }
@@ -428,9 +444,9 @@ export function newTab(number: number, room: Room): Tab {
         digest: async (content) => digest(content),
         random: () => stage.luck(`${name} waits`),
       },
-      () => {
+      (news) => {
         if (me.isAlive) {
-          judge.announces(number);
+          judge.announces(number, news, page?.picture());
         }
       },
     );

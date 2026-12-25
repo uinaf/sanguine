@@ -1,0 +1,20 @@
+Break: A change writes into the object that the page already has
+Promise: same-canvas
+Rule: #132
+Test: packages/client/test/objects.test.ts > a changed object is a new value, and all others stay the same value
+Expected: assertion 2, a new value
+Got: the same value
+
+diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
+index 471bf40d..a0d800f3 100644
+--- a/packages/client/src/objects.ts
++++ b/packages/client/src/objects.ts
+@@ -121,7 +121,7 @@ export function newObjects(): Objects {
+ 
+     const before = told.get(id);
+ 
+-    all.set(id, before !== undefined && isEqual(before, object) ? before : object);
++    all.set(id, old === undefined ? object : Object.assign(old, object));
+   };
+ 
+   return {

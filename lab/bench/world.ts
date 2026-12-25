@@ -16,7 +16,7 @@ import { array, type InferOutput, instance, number, object, parse } from "valibo
 
 import { readBuilt } from "../../tools/built.ts";
 import { type CoreWork, watchCores } from "./allocations.ts";
-import { apply, type Canvas, compare, type Difference } from "./canvas.ts";
+import { apply, type Canvas, compare, inByteOrder, type Difference } from "./canvas.ts";
 import { runOut } from "./clock.ts";
 import { readLoad, settleMemory } from "./load.ts";
 import type { Inside, Load } from "./orders.ts";
@@ -303,7 +303,7 @@ export async function openWorld(): Promise<Watched> {
     world,
     rest,
     state: async () => ({
-      objects: tabs.all.map(({ client }) => client.picture().objects.length),
+      objects: tabs.all.map(({ client }) => [...client.picture().objects.values()].length),
       tabsClockMs: tabs.clock.now(),
       serverClockMs: (await server.look()).clockMs,
     }),
@@ -335,7 +335,10 @@ export async function openWorld(): Promise<Watched> {
           };
         }
 
-        const difference = compare(expected, objects);
+        const difference = compare(
+          expected,
+          [...objects.values()].toSorted((one, other) => inByteOrder(one.id, other.id)),
+        );
 
         if (difference !== undefined) {
           return difference;

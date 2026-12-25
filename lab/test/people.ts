@@ -49,6 +49,8 @@ export type Person = {
   /** Starts to drag and keeps the button down. */
   grabs: (right: number, down: number) => Promise<void>;
   drops: () => Promise<void>;
+  /** The browser takes the drag away, as it does when a touch becomes a scroll. */
+  cancels: () => Promise<void>;
   /** Puts this text in place of the one before. */
   writes: (text: string) => Promise<void>;
   clicks: (button: string) => Promise<void>;
@@ -673,6 +675,11 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
       await page.mouse.up();
     };
 
+    const cancels = async () => {
+      await page.locator("#card").dispatchEvent("pointercancel");
+      await page.mouse.up();
+    };
+
     const leaves = async () => {
       const question = (await page.locator("#question-text").textContent()) ?? "";
 
@@ -690,6 +697,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     return {
       grabs,
       drops,
+      cancels,
       writes: async (text) => {
         letGo(who, sayText(text));
         await page

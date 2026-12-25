@@ -14,11 +14,13 @@ type Person = Frame["people"][number];
 const valueInWords = ({ kind }: Value): string =>
   kind.case === "text" || kind.case === "whole" ? String(kind.value) : (kind.case ?? "nothing");
 
-const cardsOf = (objects: ReadonlyArray<WrittenObject>): Person["cards"] =>
-  objects.map(({ id, fields }) => ({
-    id,
-    fields: fields.map(({ name, value }) => `${name}: ${valueInWords(value)}`),
-  }));
+const cardsOf = (objects: ReadonlyMap<string, WrittenObject>): Person["cards"] =>
+  [...objects.values()]
+    .map(({ id, fields }) => ({
+      id,
+      fields: fields.map(({ name, value }) => `${name}: ${valueInWords(value)}`),
+    }))
+    .toSorted((one, other) => one.id.localeCompare(other.id, "en"));
 
 const reasonInWords = (wanted: Extract<Item, { state: "refused" }>["reason"]): string =>
   Object.entries(RefusalReason).find(([, reason]) => reason === wanted)?.[0] ?? String(wanted);
