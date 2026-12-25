@@ -9,6 +9,15 @@ export const mostWrong = 2;
 /** Of one name. A row of an index in Postgres takes about 2,700 bytes, and four names fit in it. */
 export const nameBytes = 512;
 
+/**
+ * A claim lasts this long after somebody extended it (O2). After `goneMs` without that, another
+ * server may take it when nobody answers at the address of the owner (O9).
+ */
+export const claimTimes = { lastsMs: 5000, goneMs: 2000 };
+
+/** Of one question to `extend`. */
+export const mostOwners = 1000;
+
 /** The room already asks again after 5 s. An answer that comes after these 10 s helps nobody. */
 export const patience = { answerMs: 10_000 };
 

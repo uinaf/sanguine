@@ -104,6 +104,10 @@ export const promises: Array<Promised> = [
       "A canvas says when it has loaded, also to an app that never waits for it, and counts what it leaves out",
   },
   {
+    id: "an-old-page-says-so",
+    promise: "A page that is too old for its server says so and stops trying",
+  },
+  {
     id: "two-versions-do-not-mix",
     promise: "A core of another version takes no input, and the error names both versions",
   },

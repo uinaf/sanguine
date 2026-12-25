@@ -1,9 +1,9 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
 
-import type { Journal, Owner, Snapshots } from "../src/journal.ts";
+import type { ClaimingJournal, Owner, Snapshots } from "../src/journal.ts";
 import { bytes, claimed, type Damage, isTaken, type Restoring, type Store } from "./suite.ts";
 
-export type SnapshotJournal = Journal & Snapshots;
+export type SnapshotJournal = ClaimingJournal & Snapshots;
 
 /** Changes a part without the journal. */
 export type PartDamage = {

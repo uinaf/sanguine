@@ -1,5 +1,5 @@
-import { nameBytes } from "./budget.ts";
-import type { Journal, Snapshots } from "./journal.ts";
+import { mostOwners, nameBytes } from "./budget.ts";
+import type { ClaimingJournal, Snapshots } from "./journal.ts";
 
 const encoder = new TextEncoder();
 
@@ -32,12 +32,12 @@ function requirePlace(place: { canvas: string; history: string; log?: string }):
  */
 export function withNames(
   newHistory: () => string,
-  open: (newHistory: () => string) => Journal,
-): Journal {
+  open: (newHistory: () => string) => ClaimingJournal,
+): ClaimingJournal {
   return checkNames(open(() => requireName(newHistory())));
 }
 
-export function checkNames(journal: Journal): Journal {
+export function checkNames(journal: ClaimingJournal): ClaimingJournal {
   return {
     claim: async (canvas) => journal.claim(requireName(canvas)),
     commit: async (batch) => {
@@ -60,6 +60,38 @@ export function checkNames(journal: Journal): Journal {
       requirePlace(owner);
 
       return journal.renew(owner);
+    },
+    claimFor: async (canvas, address, attempt, why) => {
+      requireName(canvas);
+      requireName(address);
+
+      if (requireName(attempt) === "") {
+        throw new Error("a claim needs the id of its attempt");
+      }
+
+      if (why?.tag === "again") {
+        requirePlace(why.owner);
+
+        if (why.owner.canvas !== canvas) {
+          throw new Error("a claim names its owner of another canvas");
+        }
+      }
+
+      return journal.claimFor(canvas, address, attempt, why);
+    },
+    extend: async (owners) => {
+      owners.forEach(requirePlace);
+
+      if (owners.length > mostOwners) {
+        throw new Error(`one question extends at most ${mostOwners} claims, not ${owners.length}`);
+      }
+
+      return owners.length === 0 ? [] : journal.extend(owners);
+    },
+    giveBack: async (owner) => {
+      requirePlace(owner);
+
+      return journal.giveBack(owner);
     },
   };
 }

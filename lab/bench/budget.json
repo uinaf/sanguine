@@ -57,7 +57,7 @@
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 11104,
@@ -65,13 +65,13 @@
           "bytes to the tabs": 27108,
           "writes to the devices": 200,
           "disk syncs": 50,
-          "database rows written": 100,
+          "database rows written": 150,
           "allocations in the server's core": 2492,
           "allocations in the tabs' cores": 10063
         }
       },
       "move 100 objects, one by one": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 100,
           "bytes to the server": 13380,
@@ -79,13 +79,13 @@
           "bytes to the tabs": 39868,
           "writes to the devices": 400,
           "disk syncs": 100,
-          "database rows written": 200,
+          "database rows written": 300,
           "allocations in the server's core": 4500,
           "allocations in the tabs' cores": 18810
         }
       },
       "write 50 texts, one by one": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 16801,
@@ -93,13 +93,13 @@
           "bytes to the tabs": 42548,
           "writes to the devices": 200,
           "disk syncs": 50,
-          "database rows written": 100,
+          "database rows written": 150,
           "allocations in the server's core": 2451,
           "allocations in the tabs' cores": 10123
         }
       },
       "delete 20 objects, one by one": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 20,
           "bytes to the server": 1880,
@@ -107,13 +107,13 @@
           "bytes to the tabs": 19256,
           "writes to the devices": 80,
           "disk syncs": 20,
-          "database rows written": 40,
+          "database rows written": 60,
           "allocations in the server's core": 893,
           "allocations in the tabs' cores": 3364
         }
       },
       "change 40 objects in one edit": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 1171,
@@ -121,7 +121,7 @@
           "bytes to the tabs": 3102,
           "writes to the devices": 4,
           "disk syncs": 1,
-          "database rows written": 2,
+          "database rows written": 3,
           "allocations in the server's core": 350,
           "allocations in the tabs' cores": 1734
         }
@@ -150,7 +150,7 @@
     },
     "batch": {
       "move 1 object, and 8 in the batch after it": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 1199,
@@ -158,13 +158,13 @@
           "bytes to the tabs": 6582,
           "writes to the devices": 26,
           "disk syncs": 2,
-          "database rows written": 11,
+          "database rows written": 13,
           "allocations in the server's core": 282,
           "allocations in the tabs' cores": 2359
         }
       },
       "move 1 object, and 64 in the batch after it": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 65,
           "bytes to the server": 8664,
@@ -172,7 +172,7 @@
           "bytes to the tabs": 47406,
           "writes to the devices": 138,
           "disk syncs": 2,
-          "database rows written": 67,
+          "database rows written": 69,
           "allocations in the server's core": 1681,
           "allocations in the tabs' cores": 33094
         }
@@ -192,7 +192,7 @@
         }
       },
       "move 1 object, and 2 in the batch after it": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 403,
@@ -200,13 +200,13 @@
           "bytes to the tabs": 2238,
           "writes to the devices": 14,
           "disk syncs": 2,
-          "database rows written": 5,
+          "database rows written": 7,
           "allocations in the server's core": 119,
           "allocations in the tabs' cores": 892
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1334,
@@ -214,7 +214,7 @@
           "bytes to the tabs": 5303,
           "writes to the devices": 37,
           "disk syncs": 2,
-          "database rows written": 9,
+          "database rows written": 11,
           "allocations in the server's core": 258,
           "allocations in the tabs' cores": 2491
         }
@@ -243,7 +243,7 @@
     },
     "crowded": {
       "change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 918076,
@@ -251,13 +251,13 @@
           "bytes to the tabs": 2334161,
           "writes to the devices": 36,
           "disk syncs": 2,
-          "database rows written": 11,
+          "database rows written": 13,
           "allocations in the server's core": 505,
           "allocations in the tabs' cores": 5542
         }
       },
       "refuse 32 edits that each add 900 fields to a new card": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 33,
           "bytes to the server": 811506,
@@ -265,13 +265,13 @@
           "bytes to the tabs": 1801,
           "writes to the devices": 132,
           "disk syncs": 1,
-          "database rows written": 2,
+          "database rows written": 3,
           "allocations in the server's core": 1540,
           "allocations in the tabs' cores": 40150
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 33,
           "bytes to the server": 41269,
@@ -279,7 +279,7 @@
           "bytes to the tabs": 106341,
           "writes to the devices": 70,
           "disk syncs": 2,
-          "database rows written": 35,
+          "database rows written": 37,
           "allocations in the server's core": 1209,
           "allocations in the tabs' cores": 32708
         }
@@ -373,7 +373,7 @@
         }
       },
       "move one object": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 133,
@@ -381,7 +381,7 @@
           "bytes to the tabs": 396,
           "writes to the devices": 4,
           "disk syncs": 1,
-          "database rows written": 2,
+          "database rows written": 3,
           "allocations in the server's core": 46,
           "allocations in the tabs' cores": 188
         }
@@ -410,7 +410,7 @@
     },
     "small": {
       "create 400 objects in one edit": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 57284,
@@ -418,13 +418,13 @@
           "bytes to the tabs": 114666,
           "writes to the devices": 4,
           "disk syncs": 1,
-          "database rows written": 2,
+          "database rows written": 3,
           "allocations in the server's core": 4609,
           "allocations in the tabs' cores": 20462
         }
       },
       "move 10 objects, one by one": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1332,
@@ -432,7 +432,7 @@
           "bytes to the tabs": 3968,
           "writes to the devices": 40,
           "disk syncs": 10,
-          "database rows written": 20,
+          "database rows written": 30,
           "allocations in the server's core": 452,
           "allocations in the tabs' cores": 1895
         }
@@ -461,7 +461,7 @@
     },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 25,
           "bytes to the server": 1431400,
@@ -469,13 +469,13 @@
           "bytes to the tabs": 2865346,
           "writes to the devices": 100,
           "disk syncs": 25,
-          "database rows written": 50,
+          "database rows written": 75,
           "allocations in the server's core": 124907,
           "allocations in the tabs' cores": 544224
         }
       },
       "move 10 objects, one by one": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "Each saved batch also extends the claim of its canvas, which is one more row.",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1336,
@@ -483,7 +483,7 @@
           "bytes to the tabs": 3976,
           "writes to the devices": 40,
           "disk syncs": 10,
-          "database rows written": 20,
+          "database rows written": 30,
           "allocations in the server's core": 452,
           "allocations in the tabs' cores": 1896
         }
