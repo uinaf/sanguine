@@ -2,8 +2,8 @@ Break: Any website in the same browser opens the canvas and edits it
 Promise: only-our-own-page-comes-in
 Rule: #52
 Test: packages/server/test/server.test.ts > the socket takes only a page of this server
-Expected: assertion 1, x
-Got: y
+Expected: assertion 5, refused with 403
+Got: open
 
 --- a/packages/server/src/access.ts
 +++ b/packages/server/src/access.ts

@@ -4,7 +4,11 @@ import { createServer as createGate, connect } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { decodeServerMessage } from "@sanguine.build/proto/v1";
+import { instance, is } from "valibot";
+import { createServer } from "vite";
 import { expect, onTestFinished, test } from "vite-plus/test";
+import { WebSocket } from "ws";
 
 import { openLocalServer, type Options } from "../src/server.ts";
 import { ask, comeIn, freePort, knock, newFolder, openTab, startApp } from "./harness.ts";
@@ -210,7 +214,10 @@ const newPage = () => {
     return {
       middlewares: ({ url = "" }, response) => {
         asked.push(url);
-        response.end("the page");
+
+        if (url !== "/never") {
+          response.end("the page");
+        }
       },
       close: async () => {
         asked.push("closed");
@@ -235,6 +242,11 @@ test("a site that points its own name to this computer gets nothing", async () =
     );
   }
 
+  const { port: other } = await open({ page });
+
+  expect(await comeIn({ port: other, host: "evil.example", path: "/reload" })).toBe(
+    "refused with 403",
+  );
   expect(asked).toEqual([]);
 });
 
@@ -313,8 +325,12 @@ test("a socket that breaks off does not end the server", async () => {
   expect((await ask({ port })).status).toBe(200);
 });
 
-test("a connection that does not say goodbye does not hold up the end", async () => {
-  const { port, server } = await open();
+test("neither a silent page nor a request without an answer holds up the end", async () => {
+  const port = await freePort();
+  const app = startApp(newFolder(), String(port));
+
+  await app.ready;
+
   const socket = knock({ port, origin: `http://localhost:${port}` });
 
   await once(socket, "open");
@@ -322,8 +338,67 @@ test("a connection that does not say goodbye does not hold up the end", async ()
 
   const before = performance.now();
 
-  await server[Symbol.asyncDispose]();
+  app.kill("SIGTERM");
+  expect(await app.ended).toEqual({ code: 0, signal: null });
   expect(performance.now() - before).toBeLessThan(deadlineMs / 2);
+
+  const { page, asked } = newPage();
+  const { port: other, server } = await open({ page });
+  const answer = ask({ port: other, path: "/never" }).catch(String);
+
+  await sees(() => asked, ["/never"]);
+  await server[Symbol.asyncDispose]();
+  expect(await answer).toBe("Error: socket hang up");
+});
+
+test("a page hears that its server ends", async () => {
+  const { port, server } = await open();
+  const socket = knock({ port, origin: `http://localhost:${port}` });
+  const heard: Array<string> = [];
+
+  socket.binaryType = "arraybuffer";
+  socket.on("message", (data) => {
+    if (is(instance(ArrayBuffer), data)) {
+      const message = decodeServerMessage(new Uint8Array(data));
+
+      heard.push(message.ok ? message.value.kind.case : "damaged");
+    }
+  });
+  await once(socket, "open");
+  await server[Symbol.asyncDispose]();
+  await sees(() => heard, ["reconnect"]);
+});
+
+test("the dev server of Vite reloads its page on our port", async () => {
+  const folder = newFolder();
+
+  writeFileSync(join(folder, "index.html"), "<!doctype html><title>starter</title>\n");
+
+  const { port } = await open({
+    page: (server) =>
+      createServer({
+        ...{ root: folder, configFile: false, appType: "mpa", logLevel: "silent" },
+        server: { middlewareMode: true, ws: { server } },
+      }),
+  });
+
+  expect((await ask({ port })).text).toContain("<title>starter</title>");
+  expect((await ask({ port, path: "/missing.wasm" })).status).toBe(404);
+
+  const { text } = await ask({ port, path: "/@vite/client" });
+  const token = /wsToken = "(?<token>[^"]+)"/u.exec(text)?.groups?.["token"];
+
+  const socket = new WebSocket(`ws://localhost:${port}/?token=${token}`, "vite-hmr", {
+    origin: `http://localhost:${port}`,
+  });
+
+  onTestFinished(() => {
+    socket.terminate();
+  });
+
+  const [first] = await once(socket, "message");
+
+  expect(String(first)).toBe('{"type":"connected"}');
 });
 
 test("a file from an older version is refused, and not one byte of it changes", async () => {
@@ -339,6 +414,12 @@ test("a file from an older version is refused, and not one byte of it changes", 
     `${file} does not open: this file is from an older version, and nothing was changed in it. Move it away to start with a new one, or go on with the older version.`,
   );
   expect(readFileSync(file).equals(before)).toBe(true);
+
+  const again = new DatabaseSync(file);
+
+  again.exec("DROP TABLE canvas");
+  again.close();
+  await open({ file });
 });
 
 test("a file that is no canvas is refused by its name", async () => {

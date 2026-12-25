@@ -32,8 +32,8 @@ export type Options = {
   /** The id of each canvas is the name of its definition. */
   readonly canvases: readonly [AnyCanvas, ...ReadonlyArray<AnyCanvas>];
   /**
-   * Gets every request that does not begin with `/sanguine/`. It hears `upgrade` on the server for its
-   * own WebSocket, so it needs no port of its own.
+   * Gets every request that does not begin with `/sanguine/`. The server that it is given opens no
+   * port. It is there for the event `upgrade`, so the page needs no port of its own for a WebSocket.
    */
   readonly page?: (server: Server) => Promise<Page>;
   readonly port: number;
@@ -139,6 +139,8 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
 
   parts.defer(rooms.close);
 
+  const forPage = createServer();
+
   const server = createServer((request, response) => {
     if (door.access?.isForUs(request) !== true) {
       say(response, 403, "This server answers only to localhost.");
@@ -171,9 +173,9 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
         seat(rooms, canvas, connection);
       });
     } else if (
-      door.page === undefined ||
       isOurs(request) ||
-      door.access?.isForUs(request) !== true
+      door.access?.isForUs(request) !== true ||
+      !forPage.emit("upgrade", request, socket, head)
     ) {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", () => {
         socket.destroy();
@@ -182,7 +184,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
   });
 
   if (options.page !== undefined) {
-    const page = await options.page(server);
+    const page = await options.page(forPage);
 
     parts.defer(page.close);
     door.page = page;

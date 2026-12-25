@@ -14,7 +14,10 @@ await startLocalServer({
           middlewares: (_, response) => {
             response.end("the page");
           },
-          close: () => new Promise(() => {}),
+          close: () =>
+            new Promise(() => {
+              setInterval(() => {}, 1000);
+            }),
         }),
       }),
 });

@@ -16,7 +16,7 @@ await startLocalServer({
 });
 ```
 
-- **`page` answers everything that does not begin with `/sanguine/`.** It gets our server, because Vite opens a second port otherwise, on all addresses of your computer. Without `appType: "mpa"`, Vite answers a missing file with your page.
+- **`page` answers everything that does not begin with `/sanguine/`.** It gets a server that hands it only the WebSockets for the page. Without that, Vite opens a second port, on all addresses of your computer. Without `appType: "mpa"`, Vite answers a missing file with your page.
 - **The canvas `plan` is at `/sanguine/canvas/plan`,** as a WebSocket. The name is written with `encodeURIComponent`.
 - **`port` is 4000, and `file` is `.sanguine/canvas.db`,** when you name no other. Put `.sanguine/` in your `.gitignore`.
 - **Ctrl+C stops it.** Pages keep what is not saved yet and send it to the next server. A second Ctrl+C ends it at once, and what is saved stays too.

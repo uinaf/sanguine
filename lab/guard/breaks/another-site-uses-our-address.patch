@@ -2,8 +2,8 @@ Break: A site that lets its own name point to this computer reads what is on the
 Promise: only-our-own-page-comes-in
 Rule: #52
 Test: packages/server/test/server.test.ts > a site that points its own name to this computer gets nothing
-Expected: assertion 1, x
-Got: y
+Expected: assertion 1, "status": 403, "text": "This server answers only to localhost. ",
+Got: "status": 200, "text": "the page",
 
 --- a/packages/server/src/access.ts
 +++ b/packages/server/src/access.ts
