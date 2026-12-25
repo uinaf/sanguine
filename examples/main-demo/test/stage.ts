@@ -24,6 +24,8 @@ export type Tab = {
   /** Only this tab loses its connection, and gets none until `connects`. */
   readonly disconnects: () => Promise<void>;
   readonly connects: () => void;
+  /** The server hears this tab, and its answers get lost until the next connection. */
+  readonly goesDeaf: () => void;
   /** How often the page was loaded. */
   readonly loads: () => number;
 };
@@ -54,6 +56,7 @@ export async function lookFor(read: () => Promise<string>, wanted: string): Prom
 async function tabOf(page: Page): Promise<Tab> {
   const sockets = new Set<WebSocketRoute>();
   const newest = page.locator(".runs > li").first();
+  const deaf = new Set<WebSocketRoute>();
   let isCut = false;
   let loads = 0;
 
@@ -61,7 +64,13 @@ async function tabOf(page: Page): Promise<Tab> {
     if (isCut) {
       await socket.close();
     } else {
-      socket.connectToServer();
+      const server = socket.connectToServer();
+
+      server.onMessage((message) => {
+        if (!deaf.has(socket)) {
+          socket.send(message);
+        }
+      });
       sockets.add(socket);
     }
   });
@@ -99,6 +108,11 @@ async function tabOf(page: Page): Promise<Tab> {
     },
     connects: () => {
       isCut = false;
+    },
+    goesDeaf: () => {
+      for (const socket of sockets) {
+        deaf.add(socket);
+      }
     },
     clicks: (name) => page.getByRole("button", { name }).first().click(),
     sets: async (title, week) => {
