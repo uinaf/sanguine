@@ -2,7 +2,7 @@ Break: After an edit that was too large, the room refuses each later edit withou
 Promise: every-edit-ends
 Rule: rules 1
 Test: packages/room/test/trouble.test.ts > an edit that is too large does not turn away the next one
-Expected: assertion 3, A2 saved
+Expected: assertion 2, A2 saved
 Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
 
 --- a/packages/room/src/room.ts
