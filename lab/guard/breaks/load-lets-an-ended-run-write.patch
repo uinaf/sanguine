@@ -2,8 +2,8 @@ Break: `load` takes an edit of a run that is not open
 Promise: bad-log-is-refused
 Rule: S8, SPEC 6
 Test: packages/core/test/runs.test.ts > an entry with an edit by another agent does not fit, and nothing of it stays
-Expected: assertion 1, a
-Got: b
+Expected: assertion 2, fault badEntry
+Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood

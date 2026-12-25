@@ -2,8 +2,8 @@ Break: A run that made or deleted an object is undone without that
 Promise: undo-keeps-later-work
 Rule: U7, SPEC 5
 Test: packages/core/test/runs.test.ts > nobody undoes a run that wrote a field and made an object
-Expected: assertion 1, a
-Got: b
+Expected: assertion 2, "B1 refused fieldsOnly"
+Got: { "format": 3, "kind": { "case": "undo", "value": { "clientId": "B", "digest": Uint8Array [ 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, … sha256:dcf7aad7cbdca710
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood

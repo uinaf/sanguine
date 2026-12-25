@@ -2,8 +2,8 @@ Break: An undo gives back a value that the run itself wrote
 Promise: undo-keeps-later-work
 Rule: U4
 Test: packages/core/test/runs.test.ts > what comes back, as in the specification
-Expected: assertion 1, a
-Got: b
+Expected: assertion 17, 0 by ann
+Got: 1 by red 2/ann
 
 --- a/blood/core/runs.blood
 +++ b/blood/core/runs.blood

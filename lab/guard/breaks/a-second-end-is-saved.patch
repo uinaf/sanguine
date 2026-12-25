@@ -2,8 +2,8 @@ Break: A run that has ended can end again
 Promise: stop-is-final
 Rule: S8, SPEC 5
 Test: packages/core/test/runs.test.ts > an ended run takes no edit and no second end, and one click still puts it back
-Expected: assertion 1, a
-Got: b
+Expected: assertion 5, "B1 refused runEnded"
+Got: { "format": 3, "kind": { "case": "runEnded", "value": { "clientId": "B", "digest": Uint8Array [ 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, 97, … sha256:92ce15ddec99375d
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood

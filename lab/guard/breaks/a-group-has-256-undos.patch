@@ -2,8 +2,8 @@ Break: A group can have 256 undos of the largest kind
 Promise: messages-are-checked
 Rule: #44
 Test: packages/room/test/groups.test.ts > a group has at most three undos, because each one can make the largest entry
-Expected: assertion 1, a
-Got: b
+Expected: assertion 1, 3
+Got: 5
 
 --- a/packages/room/src/groups.ts
 +++ b/packages/room/src/groups.ts

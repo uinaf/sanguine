@@ -1,7 +1,7 @@
 Break: The room takes the client id of an edit as its author
 Promise: same-canvas
 Rule: SPEC 3
-Test: packages/room/test/times.test.ts > the room says who wrote an edit, with the run and the person of an agent
+Test: packages/room/test/times.test.ts > the room says who wrote an edit, and in which run an agent did
 Expected: assertion 4, [0][0]: "ann", ], [ "bot 7/ann", "ann",
 Got: "A", ], [ "bob 7/ann", "A",
 

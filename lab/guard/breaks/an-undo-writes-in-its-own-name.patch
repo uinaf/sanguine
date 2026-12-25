@@ -2,8 +2,8 @@ Break: A field that goes back gets the writer who asked for the undo
 Promise: undo-keeps-later-work
 Rule: U4
 Test: packages/core/test/runs.test.ts > one click puts a run back, as in the specification
-Expected: assertion 1, a
-Got: b
+Expected: assertion 12, [0].fields[0]: "writer": "ben", }, ], "id": "card 1", "type": "card", "unknown": undefined, }, { "fields": [ { "name": "week", "unknown": undefined, "value": { "kind": { "case": "whole", "value": 10, }, "unknown": u … sha256:ce82c70c791e3ede
+Got: "writer": "ann", }, ], "id": "card 1", "type": "card", "unknown": undefined, }, { "fields": [ { "name": "week", "unknown": undefined, "value": { "kind": { "case": "whole", "value": 10, }, "unknown": u … sha256:f81f636c671f770e
 
 --- a/blood/core/runs.blood
 +++ b/blood/core/runs.blood

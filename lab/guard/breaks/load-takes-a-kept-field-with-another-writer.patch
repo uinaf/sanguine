@@ -2,8 +2,8 @@ Break: `load` does not compare the writer of a field that an undo kept
 Promise: bad-log-is-refused
 Rule: SPEC 6
 Test: packages/core/test/runs.test.ts > an entry with a kept field with another writer does not fit, and nothing of it stays
-Expected: assertion 1, a
-Got: b
+Expected: assertion 2, fault badEntry
+Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood

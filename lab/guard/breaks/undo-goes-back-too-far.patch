@@ -2,8 +2,8 @@ Break: An undo gives back the value from before the first write of the run
 Promise: undo-keeps-later-work
 Rule: U4
 Test: packages/core/test/runs.test.ts > an undo gives back what stood under the last write of the run
-Expected: assertion 1, a
-Got: b
+Expected: assertion 2, kind.value.objects[0].back[0].replaced: }, "value": { "kind": { "case": "whole", "value": 3, }, }, "writer": 2, }, ], "keptParts": [], "objectId": "card", }, ], "run": 2, }, }, "savedAt": 1000, "writers": [ { "id": "cid", }, { "id": "ben",
+Got: "unknown": undefined, }, "unknown": undefined, "value": { "kind": { "case": "whole", "value": 1, }, "unknown": undefined, }, "writer": 2, }, ], "keptParts": [], "objectId": "card", "unknown": undefine … sha256:a4a2934b4b9d707e
 
 --- a/blood/core/runs.blood
 +++ b/blood/core/runs.blood

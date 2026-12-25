@@ -2,8 +2,8 @@ Break: The run of a start is the position before its entry
 Promise: no-edit-twice
 Rule: SPEC 1
 Test: packages/core/test/runs.test.ts > one click puts a run back, as in the specification
-Expected: assertion 1, a
-Got: b
+Expected: assertion 2, kind.value: }, }, "savedAt": 1000, "writers": [ { "agent": { "personId": "ann", "run": 4, }, "id": "planner",
+Got: "unknown": undefined, }, }, "savedAt": 1000, "unknown": undefined, "writers": [ { "agent": { "personId": "ann", "run": 3, "unknown": undefined, }, "id": "planner", "unknown": undefined,
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
