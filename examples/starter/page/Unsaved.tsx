@@ -1,6 +1,11 @@
 import { type UnsavedWork, useUnsaved } from "@sanguine.build/react";
 
-function describe({ changes }: UnsavedWork["work"]): string {
+function describe(work: UnsavedWork["work"]): string {
+  if (work.kind !== "changes") {
+    return "a click about the work of an agent";
+  }
+
+  const { changes } = work;
   const [first] = changes;
 
   return changes.length === 1 && first !== undefined
