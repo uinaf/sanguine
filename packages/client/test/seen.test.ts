@@ -1,7 +1,7 @@
 import { type Edit, type Entry, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { bytesOf, entryOf, fieldSet } from "../../core/test/words.ts";
+import { bytesOf, entry, entryOf, fieldSet, withEdit } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import type { OpenCanvas } from "../src/canvas.ts";
 import { openOn, startRun } from "../src/inside.ts";
@@ -77,6 +77,18 @@ async function working() {
         seen: sent.changes.map(({ seenUpTo }) => seenUpTo),
       };
     },
+    moves: async () => {
+      const answered = agent.edit(Task.update(nodes.one, { week: 8 }));
+
+      await sees(() => editsIn(server).length, 2);
+
+      const { digest } = editsIn(server).at(-1) ?? expect.fail("the agent sent nothing");
+      const saved = entry("A2/x", "bot 2/ann", [fieldSet("one", "week", 8, 1, "ann")]);
+
+      server.tell(entries(head, bytesOf(withEdit(saved, { digest }))));
+      head += 1;
+      expect(await answered).toMatchObject({ status: "saved", nodes: [{ id: "one", week: 8 }] });
+    },
     restore: async () => {
       server.cut();
       clock.pass(patience.longestPauseMs);
@@ -124,6 +136,13 @@ test("get counts for one node, and an older list stays", async () => {
   await personWrites("one", 5);
   agent.get(Task, nodes.one.id);
   expect((await says()).seen).toEqual([3, 2, 0]);
+});
+
+test("the answer to an edit shows its nodes, and that counts too", async () => {
+  const { moves, says } = await working();
+
+  await moves();
+  expect((await says()).seen).toEqual([3, 0, 0]);
 });
 
 test("what a person reads on the same canvas does not count for the agent", async () => {
