@@ -1,0 +1,32 @@
+Break: A question about edits takes the write lock
+Promise: every-edit-ends
+Rule: #36
+Test: packages/journal/test/sqlite.test.ts > a question about edits does not wait for a writer
+Expected: assertion 1, { "edits": [ undefined, ], "tag": "found", }
+Got: "no answer"
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -272,12 +272,16 @@
+   }
+ 
+   const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
+-    inPlace(from, () => ({
+-      tag: "found",
+-      edits: ids.map(({ madeAt, random }) =>
+-        parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
+-      ),
+-    }));
++    inPlace(from, () => {
++      database.exec("ROLLBACK; BEGIN IMMEDIATE");
++
++      return {
++        tag: "found",
++        edits: ids.map(({ madeAt, random }) =>
++          parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
++        ),
++      };
++    });
+ 
+   const read = (from: Place, after: number): Reading =>
+     inPlace(from, (): Reading => {

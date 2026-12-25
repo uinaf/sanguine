@@ -110,6 +110,20 @@ test("a store that does not answer neither keeps a claim nor ends it, and finds 
   expect(await search()).toEqual({ tag: "found", edits: [undefined] });
 });
 
+test("a question about edits does not wait for a writer", async () => {
+  const open = newFile();
+  const [ours, theirs] = [open(), open()];
+  const { journal, batch } = await claimed(openSqliteJournal(ours, () => "history"));
+
+  theirs.exec("BEGIN IMMEDIATE");
+  expect(
+    await journal
+      .find(batch, [{ madeAt: 0, random: new Uint8Array(16) }])
+      .catch(() => "no answer"),
+  ).toEqual({ tag: "found", edits: [undefined] });
+  theirs.exec("ROLLBACK");
+});
+
 test("an entry above the limit of SQLite is too large", async () => {
   const { journal, batch, database } = await opened();
 

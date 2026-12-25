@@ -470,6 +470,7 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     expect(await find({ ...second, madeAt: 1 }), "the bytes of another edit").toBe("none");
     expect(await find(newEditId(0)), "the position of another edit").toBe("none");
     expect(await find(newEditId(0), first, newEditId(1)), "between others").toBe("none, 1, none");
+    expect(await find(second, second), "the same edit twice").toBe("2, 2");
     expect(await find(), "no edit").toBe("");
   });
 
@@ -540,6 +541,13 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       "not stored",
     );
     expect(await whereItFinds(journal, batch, [twin])).toBe("none");
+    expect(await whatItReads(journal, batch), "nothing of that batch").toBe(
+      "1: 1; 2: 2; 3: 1; 4: 2",
+    );
+    expect(
+      await journal.commit({ ...batch, batchId: newDecision(), expectedHead: 4 }),
+      "the batch after it",
+    ).toEqual({ tag: "stored", head: 6 });
   });
 
   test("the same edit on two canvases is two edits", async () => {
@@ -1005,6 +1013,15 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       expect(await readsAfter(0, 4), "no entry at all").toBe("an error | an error");
     },
   );
+
+  testWith("an edit is found, also when its entry is gone", adapter.damage, async (damage) => {
+    const { store, journal, batch } = await opened();
+    const ids = [newEditId(0), newEditId(0)];
+
+    await journal.commit({ ...batch, edits: ids.map((id, index) => at(index + 1, id)) });
+    await damage(store).loses(batch, 1);
+    expect(await whereItFinds(journal, batch, ids)).toBe("1, 2");
+  });
 
   testWith("a position that is taken is never written again", adapter.damage, async (damage) => {
     const { store, journal, batch } = await opened();
