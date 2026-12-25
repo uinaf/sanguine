@@ -10,7 +10,7 @@ cd sanguine
 pnpm starter
 ```
 
-The first start takes some minutes, because it installs and builds everything. Later, a copy of this folder will need only `npm install` and `npm start`.
+The first start takes longer, because it installs and builds everything. Later, a copy of this folder will need only `npm install` and `npm start`.
 
 Open <http://localhost:4000>, add the cards and press **Move every task one week later**. Change a week while the agent works, and then press **Undo**: your change stays. Open a second tab to see both.
 
