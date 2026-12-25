@@ -242,14 +242,16 @@ test("comments can come before the syntax", () => {
   assert.throws(() => readSchema(NOTE.replace('syntax = "proto3";', "")), why);
 });
 
+const readCore = (source: string) =>
+  readSchema(source, { schema: readSchema(NOTE), version: "v1" });
+
 test("an enum skips a number only when it reserves it", () => {
   const skips = CORE_FILE.replace("WAY_UNSPECIFIED = 0;", "WAY_UNSPECIFIED = 0; WAY_UP = 2;");
   const reserves = skips.replace("WAY_UP", "reserved 1; WAY_UP");
-  const read = (source: string) => readSchema(source, { schema: readSchema(NOTE), version: "v1" });
 
-  assert.throws(() => read(skips), /Way: has no value 1, so it needs "reserved 1;"/u);
+  assert.throws(() => readCore(skips), /Way: has no value 1, so it needs "reserved 1;"/u);
   assert.deepEqual(
-    read(reserves)
+    readCore(reserves)
       .enums.find(({ name }) => name === "Way")
       ?.values.map(({ number }) => number),
     [0, 2],
