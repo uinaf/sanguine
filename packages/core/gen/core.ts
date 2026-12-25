@@ -79,7 +79,7 @@ export const isKnownFault = (value: number): value is (typeof Fault)[keyof typeo
 
 /** An edit with what the host knows about its sender. */
 export interface Proposal {
-  readonly author: v1.Author;
+  readonly sender: v1.Sender;
   readonly oldestOpenEdit: number;
   readonly edit: v1.Edit;
   readonly unknown?: Uint8Array | undefined;
@@ -136,7 +136,7 @@ export type CoreInputKind =
   | { readonly case: "changes"; readonly value: ReadChanges }
   | { readonly case: "unknown" };
 
-/** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries.  Its items are the proposals and everything that counts for the edits in them, or the entries to load. Any edit fits alone. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 1.25 KiB for each item, so any input takes less than 221 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 131 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. */
+/** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries.  Its items are the proposals and everything that counts for the edits in them, or the entries to load. Any edit fits alone. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 1.75 KiB for each item, so any input takes less than 269 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 135 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. */
 export interface CoreInput {
   readonly kind: CoreInputKind;
   readonly unknown?: Uint8Array | undefined;
@@ -172,6 +172,7 @@ export interface Known {
 export type SettledNumberOutcome =
   | { readonly case: "saved"; readonly value: v1.Saved }
   | { readonly case: "refused"; readonly value: v1.Refused }
+  | { readonly case: "undone"; readonly value: v1.Undone }
   | { readonly case: "unknown" };
 
 export interface SettledNumber {
@@ -240,7 +241,7 @@ export interface CoreOutput {
 }
 
 export const readProposal = (reader: Reader, end: number): Proposal => {
-  let author: v1.Author | undefined = undefined;
+  let sender: v1.Sender | undefined = undefined;
   let oldestOpenEdit: number = 0;
   let edit: v1.Edit | undefined = undefined;
   let seen = 0;
@@ -253,7 +254,7 @@ export const readProposal = (reader: Reader, end: number): Proposal => {
     switch (key) {
       case 10:
         seen = reader.once(seen, 2, 2, start);
-        author = v1.readAuthor(reader, reader.message(end, 9007199254740991));
+        sender = v1.readSender(reader, reader.message(end, 9007199254740991));
         break;
       case 16:
         seen = reader.once(seen, 4, 4, start);
@@ -270,10 +271,10 @@ export const readProposal = (reader: Reader, end: number): Proposal => {
   }
 
   if ((seen & 4) !== 4) return reader.stop("missing", end);
-  if (author === undefined) return reader.stop("missing", end);
+  if (sender === undefined) return reader.stop("missing", end);
   if (edit === undefined) return reader.stop("missing", end);
 
-  return { author, oldestOpenEdit, edit, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { sender, oldestOpenEdit, edit, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeProposal = (writer: Writer, value: Proposal): void => {
@@ -290,7 +291,7 @@ export const writeProposal = (writer: Writer, value: Proposal): void => {
   }
   {
     const before = writer.used;
-    v1.writeAuthor(writer, value.author);
+    v1.writeSender(writer, value.sender);
     writer.message(10, before);
   }
 };
@@ -808,15 +809,19 @@ export const readSettledNumber = (reader: Reader, end: number): SettledNumber =>
         digest = reader.bytes(end, 32, 32);
         break;
       case 26:
-        seen = reader.once(seen, 24, 8, start);
+        seen = reader.once(seen, 56, 8, start);
         outcome = { case: "saved", value: v1.readSaved(reader, reader.message(end, 9007199254740991)) };
         break;
       case 34:
-        seen = reader.once(seen, 24, 16, start);
+        seen = reader.once(seen, 56, 16, start);
         outcome = { case: "refused", value: v1.readRefused(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 42:
+        seen = reader.once(seen, 56, 32, start);
+        outcome = { case: "undone", value: v1.readUndone(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 30, start, end);
+        reader.skip(key, 62, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -827,7 +832,7 @@ export const readSettledNumber = (reader: Reader, end: number): SettledNumber =>
 };
 
 export const writeSettledNumber = (writer: Writer, value: SettledNumber): void => {
-  writer.unknown(value.unknown, 30, "SettledNumber.unknown");
+  writer.unknown(value.unknown, 62, "SettledNumber.unknown");
   switch (value.outcome.case) {
     case "saved": {
       const before = writer.used;
@@ -839,6 +844,12 @@ export const writeSettledNumber = (writer: Writer, value: SettledNumber): void =
       const before = writer.used;
       v1.writeRefused(writer, value.outcome.value);
       writer.message(34, before);
+      break;
+    }
+    case "undone": {
+      const before = writer.used;
+      v1.writeUndone(writer, value.outcome.value);
+      writer.message(42, before);
       break;
     }
     case "unknown":
@@ -1277,7 +1288,7 @@ export const writeCoreOutput = (writer: Writer, value: CoreOutput): void => {
 
 export const hasUnknownProposal = (value: Proposal): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  v1.hasUnknownAuthor(value.author);
+  v1.hasUnknownSender(value.sender);
 
 export const hasUnknownDecide = (value: Decide): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
@@ -1350,7 +1361,8 @@ export const hasUnknownSettledNumber = (value: SettledNumber): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.outcome.case === "unknown" ||
   (value.outcome.case === "saved" && v1.hasUnknownSaved(value.outcome.value)) ||
-  (value.outcome.case === "refused" && v1.hasUnknownRefused(value.outcome.value));
+  (value.outcome.case === "refused" && v1.hasUnknownRefused(value.outcome.value)) ||
+  (value.outcome.case === "undone" && v1.hasUnknownUndone(value.outcome.value));
 
 export const hasUnknownKindSettledNumber = (value: SettledNumber): boolean =>
   value.outcome.case === "unknown" ||

@@ -25,6 +25,7 @@ const edit = written(
     number: 1,
     digest: new Uint8Array(32).fill(7),
     changes: [{ kind: { case: "delete", value: { objectId: "o1" } } }],
+    run: 0,
   }),
 );
 

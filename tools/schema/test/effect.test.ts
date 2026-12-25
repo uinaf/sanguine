@@ -113,7 +113,7 @@ test("only the packages for Effect bring Effect along", async () => {
 const value = '{"kind":{"case":"flag","value":true}}';
 
 const editWith = (field: string): string =>
-  `{"changes":[{"kind":{"case":"setField","value":{"objectId":"o","field":${field}}}}]}`;
+  `{"changes":[{"kind":{"case":"setField","value":{"objectId":"o","field":${field}}}}],"run":0}`;
 
 const refused: ReadonlyArray<readonly [what: string, field: string, why: string]> = [
   [
@@ -146,7 +146,7 @@ test("what the codec alone can count is refused with its reason", () => {
   const field = `{"name":"n","value":{"kind":{"case":"unknown"}}}`;
   const create = `{"kind":{"case":"create","value":{"objectId":"o","type":"t","fields":[${Array(1015).fill(field).join()}]}}}`;
   const changes = [...Array(4).fill(create), ...Array(12).fill(change)].join();
-  const json = readJson(`{"changes":[${changes}]}`);
+  const json = readJson(`{"changes":[${changes}],"run":0}`);
 
   assert.deepEqual(effectOf("EditContent").fromJson(json), {
     ok: false,
