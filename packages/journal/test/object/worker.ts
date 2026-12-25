@@ -33,13 +33,17 @@ const Call = pipe(
 
 const Values = array(union([string(), number(), instance(Uint8Array)]));
 
+const longWait = 2e10;
+
 function waitForTheKill(step: Step): never {
   // oxlint-disable-next-line no-console -- Nothing else reaches the test while the object is busy.
   console.log(`dies ${step}`);
 
-  for (;;) {
-    Date.now();
+  for (let turn = 0; turn < longWait; turn += 1) {
+    Math.sqrt(turn);
   }
+
+  throw new Error(`nobody killed the object ${step}`);
 }
 
 function mortal(storage: ObjectStorage, last: Step | undefined): ObjectStorage {
