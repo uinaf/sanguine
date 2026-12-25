@@ -23,9 +23,11 @@ export const Task = defineNode("task", {
 export const Plan = defineCanvas("plan", { nodes: [Task] });
 
 Task.create({ title: "Paint the door" }, { x: 40, y: 40 }); // a value, it saves nothing yet
+Task.move(task, { x: 80 }); // `task` is a node that you read. Also y, width and height
 ```
 
 - **A place and a size are in pixels.** A canvas keeps them in steps of 1/64 pixel.
+- **A move changes only the parts that it names.** `x` and `y` are still separate values. So when one person moves a card with only `x` and another with only `y` at the same moment, both count, and the card stands where nobody put it. Name both, and the later move wins. [#30](https://github.com/uinaf/sanguine/issues/30) makes them one value.
 - **A number is whole.** A list or an object cannot be stored.
 - **A field can come from another library** with [Standard Schema](https://standardschema.dev), such as Valibot. It must check at once and must not change the value. If it throws an error for a saved value, that node does not fit.
 - **A default is also what an older saved node shows** for a field that it does not have. Without a default, such a node does not fit and is left out.
