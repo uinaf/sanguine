@@ -1,0 +1,7 @@
+/// Plays a tape with the core as a native program. A trial for #33, it never ships.
+Package {
+    name: "tape"
+    entry: "tape.main"
+    deps: [Dep { name: "core", source: .Path { path: "../core" }, caps: [] }]
+    caps: [.Fs, .Stdio, .Env]
+}

@@ -1,0 +1,5 @@
+# build.sh <out> : the players, from the core of this checkout
+set -e; cd "$(dirname "$0")/../.."; O=$1; mkdir -p $O; [ -d /srv/tape-tools ] || { mkdir /srv/tape-tools; (cd /srv/tape-tools; npm init -y > /dev/null; npm i esbuild workerd > /dev/null 2>&1); }
+cp blood/dist/core.wasm lab/tape/workerd.capnp $O; E=/srv/tape-tools/node_modules/.bin/esbuild
+$E lab/tape/node.ts --bundle --platform=node --format=esm --outfile=$O/node.mjs --log-level=error; $E lab/tape/workerd.ts --bundle --format=esm --external:core.wasm --outfile=$O/workerd.js --log-level=error; $E lab/tape/browser-worker.ts --bundle --format=esm --outfile=$O/browser-worker.js --log-level=error
+rm -rf /srv/native; mkdir /srv/native; cp -r blood/core blood/schema blood/tape /srv/native; cd /srv/native; echo 'Workspace { members: ["core", "schema", "tape"] }' > workspace.blood; export BLOOD_CC=$(command -v clang-19 || command -v clang-16); BLOOD_DB=/srv/native/store BLOOD_OBJ_CACHE=/srv/native/objects BLOOD_QUERY_V2_COLD=1 $(ls /srv/sanguine/.cache/toolchain/blood-0.0.22*/blood) build tape.main --release --opt=2 -o $O/native 2>&1 | tail -40

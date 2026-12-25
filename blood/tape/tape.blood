@@ -1,0 +1,77 @@
+namespace tape
+
+struct Cut {}
+struct Different { step: u64, why: str }
+
+struct Count { stories: u64, edits: u64, steps: u64, seed: u64, cores: u64, step: u64 }
+
+priv fn number(tape: [u8], at: u64) -> u64 fails { Cut } {
+    if at + 4 > tape.len() { fail Cut {} }
+    tape[at].to_u64() + tape[at + 1].to_u64() * 256 + tape[at + 2].to_u64() * 65536 + tape[at + 3].to_u64() * 16777216
+}
+
+priv fn step(mut canvas: core.Core, input: [u8], wanted: [u8], mut got: Vec<u8>) fails { Different } {
+    let length = canvas.step(input)
+    if length != wanted.len() { fail Different { step: 0, why: "$length bytes in place of ${wanted.len()}" } }
+    while got.len() < length { got.push(0) }
+    canvas.take_output(mut got.items.slice_mut(0, length))
+    for i in 0..length {
+        if got[i] != wanted[i] { fail Different { step: 0, why: "byte $i is ${got[i].to_u64()} and not ${wanted[i].to_u64()}" } }
+    }
+}
+
+fn play(tape: [u8], mut count: Count) fails { Cut, Different } {
+    let canvas = core.Core.new()
+    let got: Vec<u8> = []
+    let pieces: Vec<(u64, u64)> = []
+    let at: u64 = 4
+    while at < tape.len() {
+        let kind = tape[at]
+        at += 1
+        if kind == 1 {
+            count.seed = number(tape, at)?
+            count.edits += number(tape, at + 4)?
+            count.stories += 1
+            count.cores = 0
+            pieces.clear()
+            at += 8
+        } else if kind == 2 {
+            canvas = core.Core.new()
+            count.cores += 1
+            count.step = 0
+        } else if kind == 3 {
+            let input = number(tape, at)?
+            let output = number(tape, at + 4)?
+            if input >= pieces.len() || output >= pieces.len() { fail Cut {} }
+            let (from, to) = pieces[input]
+            let (first, last) = pieces[output]
+            count.step += 1
+            count.steps += 1
+            step(mut canvas, tape[from..to], tape[first..last], mut got)?
+            at += 8
+        } else if kind == 4 {
+            let length = number(tape, at)?
+            if at + 4 + length > tape.len() { fail Cut {} }
+            pieces.push((at + 4, at + 4 + length))
+            at += 4 + length
+        } else { fail Cut {} }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let failed: u8 = 0
+    for file in std.os.args() {
+        let tape = try { std.sys.Fs.read(file)? } catch { std.sys.IoError { .. } => return 2 }
+        let count = Count { stories: 0, edits: 0, steps: 0, seed: 0, cores: 0, step: 0 }
+        let wrong = try {
+            play(tape, mut count)?
+            "null"
+        } catch {
+            Cut { .. } => "\"the tape is cut short\"",
+            Different { why, .. } => "\"seed ${count.seed}, core ${count.cores}, step ${count.step}: $why\"",
+        }
+        if wrong != "null" || count.stories == 0 { failed = 1 }
+        let _ = try std.sys.Stdio.write_out("{\"host\":\"native\",\"file\":\"$file\",\"stories\":${count.stories},\"edits\":${count.edits},\"steps\":${count.steps},\"wrong\":$wrong}\n")
+    }
+    failed
+}
