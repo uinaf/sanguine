@@ -9,7 +9,7 @@ type Input = Partial<Omit<Config, "has" | "without">> & Partial<Config["has"]>;
 const configOf = (input: Input, without: ReadonlyArray<Guard>): Config => {
   const { claim = 2, hold = 2, margin = 0, missedTicks = 0, wait = claim + margin } = input;
   const { ann = true, vic = false, news = false, relay = false } = input;
-  const { undo = false, storedHolds = false } = input;
+  const { undo = false, storedHolds = false, drop = false, queue = false } = input;
 
   return {
     claim,
@@ -17,7 +17,7 @@ const configOf = (input: Input, without: ReadonlyArray<Guard>): Config => {
     margin,
     missedTicks,
     wait,
-    has: { ann, vic, news, relay, undo, storedHolds },
+    has: { ann, vic, news, relay, undo, storedHolds, drop, queue },
     without: new Set(without),
   };
 };
@@ -43,6 +43,8 @@ const seenByPeople: ReadonlyArray<LeasePromise> = [
   "a removed person gets something after the removal returned",
   "a server without a claim sends an agent's edit to a person",
   "a hold outlives its holder",
+  "an agent gets in between Ann's edit and her release",
+  "an agent goes before a hold that waits",
 ];
 
 const breaks = (
@@ -67,6 +69,9 @@ const withRelay: Input = { ...removal, relay: true };
 const watcher: Input = { ...removal, news: true };
 const undo: Input = { undo: true };
 const stored: Input = { storedHolds: true };
+
+const drop: Input = { drop: true };
+const queue: Input = { queue: true };
 
 const allGuards: ReadonlyArray<Case> = [
   holds("holds", {}, [56_138, 529_630]),
@@ -118,6 +123,14 @@ const allGuards: ReadonlyArray<Case> = [
     "stored holds, an undo and slow clocks",
     { ...stored, undo: true, missedTicks: 1, margin: 2 },
     [1_951_780, 23_224_965],
+    wide,
+  ),
+  holds("an edit just before the release", drop, [83_900, 774_344]),
+  holds("a hold that waits", queue, [68_328, 656_834]),
+  holds(
+    "an edit before the release, a hold that waits and an undo",
+    { ...drop, ...queue, undo: true },
+    [192_166, 1_769_078],
     wide,
   ),
 ];
@@ -206,6 +219,12 @@ const withoutGuards: ReadonlyArray<Case> = [
   }),
   breaks("a stored hold of an earlier grab", ["a stored hold belongs to one grab"], stored),
   breaks("a stored hold that outlasts the claim", ["a hold ends before the claim"], stored),
+  breaks("a release that overtakes an edit", ["a release waits for the edits before it"], drop),
+  breaks(
+    "a hold that waits behind every edit",
+    ["a hold that waits goes before the next group"],
+    queue,
+  ),
 ];
 
 export const leaseCases: ReadonlyArray<Case> = [...allGuards, ...notNeeded, ...withoutGuards];

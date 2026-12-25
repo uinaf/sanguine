@@ -38,6 +38,7 @@ export const stop = (state: State, name: ServerName): State => {
       at: ann.at === name ? "offline" : ann.at,
       question: ann.question?.to === name ? null : ann.question,
       releaseTo: ann.releaseTo === name ? null : ann.releaseTo,
+      edit: ann.edit?.to === name ? null : ann.edit,
     },
     vic: { ...vic, at: vic.at === name ? "offline" : vic.at },
   };
