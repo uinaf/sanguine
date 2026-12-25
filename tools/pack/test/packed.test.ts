@@ -157,7 +157,7 @@ const lists = [
       "gen/v1.schema.json",
       "limits.proto",
       "package.json",
-      ...["budget", "inflate", "json", "open-v1", "pack-v1", "wire"].flatMap((name) =>
+      ...["budget", "inflate", "json", "open-v1", "pack-v1", "quiet", "wire"].flatMap((name) =>
         module(`ts/${name}`),
       ),
       "v1/sanguine.proto",

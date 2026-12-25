@@ -1,5 +1,4 @@
-import { openTab } from "@sanguine.build/client/browser";
-import { openOn } from "@sanguine.build/client/inside";
+import { openCanvas } from "@sanguine.build/client/browser";
 import { Layer } from "effect";
 
 import { CanvasClient as Service } from "./open.ts";
@@ -16,18 +15,13 @@ export type BrowserOptions = {
 
 /** The same service as in the main entry, and the client of a browser for it. */
 export class CanvasClient extends Service {
-  static readonly browser = ({
-    url = (name) => `/sanguine/canvas/${encodeURIComponent(name)}`,
-    coreUrl,
-  }: BrowserOptions = {}): Layer.Layer<Service> =>
+  static readonly browser = ({ url, coreUrl }: BrowserOptions = {}): Layer.Layer<Service> =>
     Layer.succeed(Service, {
-      open: async (canvas, id, report) => {
-        const tab = await openTab({
-          ...{ url: url(canvas.name, id), id, report },
+      open: (canvas, id, report) =>
+        openCanvas(canvas, {
+          ...{ id, report },
+          ...(url === undefined ? null : { url: url(canvas.name, id) }),
           ...(coreUrl === undefined ? null : { coreUrl }),
-        });
-
-        return openOn(canvas, id, tab);
-      },
+        }),
     });
 }

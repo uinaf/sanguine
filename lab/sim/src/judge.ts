@@ -81,7 +81,12 @@ export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge
       edit.state = "not taken";
       saw("edit not taken");
 
-      if (!early.has(id) && !isPlanted(error)) {
+      const isHeldBack =
+        edit.task.request?.kind.case === "undoRun" && sayError(error).includes("are saved first");
+
+      if (isHeldBack) {
+        saw("undo turned away at the click");
+      } else if (!early.has(id) && !isPlanted(error)) {
         object("crashed", `${books.who(edit)}: ${sayError(error)}`);
       }
     },

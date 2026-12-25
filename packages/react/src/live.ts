@@ -1,5 +1,4 @@
-import { openTab } from "@sanguine.build/client/browser";
-import { openOn } from "@sanguine.build/client/inside";
+import { openCanvas } from "@sanguine.build/client/browser";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { createElement, type ReactNode } from "react";
 
@@ -47,14 +46,8 @@ export function LiveCanvas<C extends AnyCanvas>(props: LiveCanvasProps<C>): Reac
   const { canvas, views, children, coreUrl, id = canvas.name, report = reportError } = props;
   const url = String(props.url ?? `/sanguine/canvas/${encodeURIComponent(canvas.name)}`);
 
-  const open = async (): Promise<Opened> => {
-    const tab = await openTab({
-      ...{ url, id, report },
-      ...(coreUrl === undefined ? null : { coreUrl }),
-    });
-
-    return openOn(canvas, id, tab);
-  };
+  const open = (): Promise<Opened> =>
+    openCanvas(canvas, { ...{ url, id, report }, ...(coreUrl === undefined ? null : { coreUrl }) });
 
   const key = JSON.stringify([numberOf(canvas), id, url, String(coreUrl ?? "")]);
 
