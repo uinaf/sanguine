@@ -1,0 +1,18 @@
+Break: Each connection gets the same marks, so one tab can confirm for another
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > a page that sends back the mark of its other tab loses its connection
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/room/src/window.ts
++++ b/packages/room/src/window.ts
+@@ -94,7 +94,7 @@
+       return;
+     }
+ 
+-    const token = newMark();
++    const token = new Uint8Array(8).fill(marks.length);
+ 
+     const mark = encode({ case: "mark", value: { bytes: token } });
+ 

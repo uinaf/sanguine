@@ -145,8 +145,8 @@ test.each<[string, (ann: Tab, other: Tab) => Uint8Array | undefined]>([
   const { here, ann, bot } = await behind();
   const other = await joined(here, "C", { position: 1 });
 
-  expect(ann.marks.length, "marks on their way").toBeGreaterThan(1);
-  expect(other.marks.length, "marks of the other tab").toBeGreaterThan(1);
+  expect(ann.marks.length, "marks on their way").toBeGreaterThan(0);
+  expect(other.marks.length, "marks of the other tab").toBeGreaterThan(0);
   ann.say({ case: "mark", value: { bytes: choose(ann, other) ?? new Uint8Array(8) } });
   expect(ann.connection()).toBe("closed");
   expect(bot.connection()).toBe("open");

@@ -1,0 +1,17 @@
+Break: The page sends no mark back
+Promise: same-canvas
+Rule: #40
+Test: packages/client/test/client.test.ts > a mark goes back when everything before it is loaded, and not before
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -685,7 +685,6 @@
+         await loadPart(now, kind.value);
+         break;
+       case "mark":
+-        send({ case: "mark", value: kind.value });
+         break;
+       case "pong":
+         now.isAsking = false;

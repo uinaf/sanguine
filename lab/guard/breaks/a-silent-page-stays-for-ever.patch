@@ -1,0 +1,18 @@
+Break: The room waits for ever for a mark that does not come back
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > a page that sends no mark back for 10 seconds is gone, and one that sends them stays
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/room/src/window.ts
++++ b/packages/room/src/window.ts
+@@ -72,7 +72,7 @@
+ 
+   function waitAgain(): void {
+     stopWaiting?.();
+-    stopWaiting = marks.length > 0 ? later(clock, silenceMs, isSilent) : undefined;
++    stopWaiting = undefined;
+   }
+ 
+   function put(message: Uint8Array): void {

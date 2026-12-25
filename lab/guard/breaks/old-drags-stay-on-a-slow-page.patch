@@ -1,0 +1,17 @@
+Break: A reader that missed drags never hears that they are over
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > a reader that is behind gets no drags, and first hears that the old ones are over
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/room/src/window.ts
++++ b/packages/room/src/window.ts
+@@ -141,7 +141,6 @@
+ 
+     if (hasMissedDrags && takesRound()) {
+       hasMissedDrags = false;
+-      post(encode({ case: "dragsOver", value: {} }));
+     }
+   }
+ 

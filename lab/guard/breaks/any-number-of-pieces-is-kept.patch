@@ -1,0 +1,18 @@
+Break: The room keeps every encoded piece while one reader is behind
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/sending.test.ts > the room keeps the newest 8 MiB of pieces, and forgets the others
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/room/src/sending.ts
++++ b/packages/room/src/sending.ts
+@@ -88,7 +88,7 @@
+     kept += piece.bytes.length;
+ 
+     for (const [oldest, { bytes }] of known) {
+-      if (kept <= keptPieceBytes) {
++      if (kept <= Infinity) {
+         return;
+       }
+ 

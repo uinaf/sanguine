@@ -395,6 +395,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "a-slow-reader-costs-one-window",
+    promise:
+      "A reader that does not confirm what it got costs the server one window and no more. Saved goes ahead of what waits, everybody else goes on, and a silent page is gone after 10 seconds",
+    planned: [],
+  },
+  {
     id: "loading-leaves-little",
     promise: "A canvas that was loaded takes the memory of its objects, and not of its long log",
     planned: [],

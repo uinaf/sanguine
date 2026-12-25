@@ -1,0 +1,18 @@
+Break: The page puts an entry together from parts that do not follow each other
+Promise: same-canvas
+Rule: E6
+Test: packages/client/test/client.test.ts > a part that leaves something out ends the connection
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/client/src/parts.ts
++++ b/packages/client/src/parts.ts
+@@ -13,7 +13,7 @@
+   const follows =
+     known === undefined
+       ? offset === 0
+-      : offset === known.received && position === known.position && size === known.entry.length;
++      : position === known.position && size === known.entry.length;
+ 
+   if (!follows || received > size || size > maxBytes.entry) {
+     return undefined;

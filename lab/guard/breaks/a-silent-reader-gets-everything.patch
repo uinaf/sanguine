@@ -1,0 +1,18 @@
+Break: The room sends a reader all entries, also when it confirms nothing
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > a reader that reads nothing gets one window and no more, and the others go on
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/room/src/window.ts
++++ b/packages/room/src/window.ts
+@@ -68,7 +68,7 @@
+   let [edits, answers, answersAtMark, confirmedAnswers] = [0, 0, 0, 0];
+   let stopWaiting: (() => void) | undefined;
+ 
+-  const has = (bytes: number): boolean => sent - confirmed + bytes <= windowBytes;
++  const has = (bytes: number): boolean => sent - confirmed + bytes <= Infinity;
+ 
+   function waitAgain(): void {
+     stopWaiting?.();

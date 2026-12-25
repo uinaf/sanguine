@@ -26,7 +26,7 @@ test("the room keeps the newest 8 MiB of pieces, and forgets the others", () => 
   const pieces = sharePieces(log, () => true);
   const seen: Array<{ place: Place; bytes: Uint8Array }> = [];
 
-  for (let place = start; !pieces.isEnd(place); ) {
+  for (let place = start; !pieces.isEnd(place);) {
     const piece = pieces.at(place);
 
     if (piece === undefined) {

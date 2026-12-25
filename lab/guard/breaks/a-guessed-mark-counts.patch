@@ -1,0 +1,18 @@
+Break: The room takes a mark that it never sent as a confirmation
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > a page that guesses a mark loses its connection
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/room/src/window.ts
++++ b/packages/room/src/window.ts
+@@ -175,7 +175,7 @@
+       edits += 1;
+     },
+     confirm: (token) => {
+-      const index = marks.findIndex((mark) => isSame(mark.token, token));
++      const index = Math.max(0, marks.findIndex((mark) => isSame(mark.token, token)));
+       const mark = marks[index];
+ 
+       if (mark === undefined) {

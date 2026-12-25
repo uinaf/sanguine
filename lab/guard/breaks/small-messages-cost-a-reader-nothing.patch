@@ -1,0 +1,19 @@
+Break: A small message counts only its bytes, so a reader can make the server hold thousands
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > one answer to a ping waits, and later pings get no other
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/room/src/window.ts
++++ b/packages/room/src/window.ts
+@@ -156,8 +156,7 @@
+       refused.push({ after: position, value });
+     },
+     pong: () => {
+-      hasPing = true;
+-      more();
++      post(encode({ case: "pong", value: {} }));
+     },
+     openRound: () => {
+       const takesAll = !hasMissedDrags && takesRound();

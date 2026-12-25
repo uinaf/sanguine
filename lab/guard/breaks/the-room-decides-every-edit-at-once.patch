@@ -1,0 +1,18 @@
+Break: The room decides any number of edits of a page that confirms no answer
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > the room decides 64 edits ahead of a page that confirms no answer
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/room/src/window.ts
++++ b/packages/room/src/window.ts
+@@ -170,7 +170,7 @@
+         }
+       };
+     },
+-    takesEdit: () => isOpen && edits < openEdits,
++    takesEdit: () => isOpen,
+     expectAnswer: () => {
+       edits += 1;
+     },

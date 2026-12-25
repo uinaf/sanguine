@@ -1,0 +1,19 @@
+Break: A connection that never says hello stays open
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > no more than 512 connections wait for their hello, and none for more than 10 seconds
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -564,9 +564,6 @@
+       } else if (Array.from(early).length >= maxConnections) {
+         turnAway(connection, ReconnectReason.full);
+       } else {
+-        connection.stopWaiting = later(clock, silenceMs, () => {
+-          drop(connection);
+-        });
+         connections.add(connection);
+       }
+ 

@@ -1,0 +1,18 @@
+Break: Any number of connections can wait without a hello
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > no more than 512 connections wait for their hello, and none for more than 10 seconds
+Expected: assertion 1, x
+Got: y
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -561,7 +561,7 @@
+ 
+       if (state === "stepped down") {
+         drop(connection);
+-      } else if (Array.from(early).length >= maxConnections) {
++      } else if (Array.from(early).length >= Infinity) {
+         turnAway(connection, ReconnectReason.full);
+       } else {
+         connection.stopWaiting = later(clock, silenceMs, () => {
