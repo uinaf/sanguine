@@ -1,3 +1,4 @@
+import { CoreTrapped } from "@sanguine.build/core";
 import { findUnknown } from "@sanguine.build/schema-tool/strict/core";
 
 import { CoreStopped, RuleBroken } from "./failure.ts";
@@ -24,7 +25,8 @@ export interface Core {
   readonly step: (input: Uint8Array) => Uint8Array;
 }
 
-export type OpenCore = () => Core;
+/** The shipped host gives a promise, and the model needs none. */
+export type OpenCore = () => Core | Promise<Core>;
 
 export interface Entries {
   readonly after: number;
@@ -74,7 +76,8 @@ const ask = (core: Core, input: Uint8Array): CoreOutputKind => {
   try {
     bytes = core.step(input);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const trap = error instanceof CoreTrapped ? error.cause : error;
+    const message = trap instanceof Error ? trap.message : String(trap);
     throw new CoreStopped(message, { cause: error });
   }
 

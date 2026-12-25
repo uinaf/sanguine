@@ -11,7 +11,7 @@ let isPlanned = false;
 const later = (act: () => void): void => {
   if (!isPlanned) {
     isPlanned = true;
-    queueMicrotask(act);
+    setImmediate(act);
   }
 };
 

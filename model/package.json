@@ -9,6 +9,7 @@
     "compare": "node src/main.ts --core src/blood.ts"
   },
   "dependencies": {
+    "@sanguine.build/core": "workspace:*",
     "@sanguine.build/proto": "workspace:*",
     "valibot": "catalog:"
   },

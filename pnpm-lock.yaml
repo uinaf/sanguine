@@ -505,6 +505,9 @@ importers:
 
   model:
     dependencies:
+      '@sanguine.build/core':
+        specifier: workspace:*
+        version: link:../packages/core
       '@sanguine.build/proto':
         specifier: workspace:*
         version: link:../proto
