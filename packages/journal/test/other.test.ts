@@ -13,7 +13,7 @@ const outside = (fence: number): number => fence * 10 + 7;
 const inside = (fence: number): number => (fence - 7) / 10;
 
 function openStrange(database: DatabaseSync): Journal {
-  const { claim, commit, read, renew } = openSqliteJournal(database, () => crypto.randomUUID());
+  const { claim, commit, find, read, renew } = openSqliteJournal(database, () => crypto.randomUUID());
 
   return {
     claim: async (canvas) => {
@@ -25,6 +25,18 @@ function openStrange(database: DatabaseSync): Journal {
       const answer = await commit({ ...batch, fence: inside(batch.fence) });
 
       return answer.tag === "fenced" ? { tag: "fenced", fence: outside(answer.fence) } : answer;
+    },
+    find: async (canvas, history, ids) => {
+      const finding = await find(canvas, history, ids);
+
+      return finding.tag === "found"
+        ? {
+            tag: "found",
+            edits: finding.edits.map(
+              (edit) => edit && { ...edit, digest: Buffer.from(edit.digest) },
+            ),
+          }
+        : finding;
     },
     renew: (owner) => renew({ ...owner, fence: inside(owner.fence) }),
     read: async (canvas, history, after) => {

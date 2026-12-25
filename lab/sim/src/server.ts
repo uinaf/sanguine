@@ -348,6 +348,8 @@ export function newServer(number: number, setting: Setting): Server {
         });
       },
       commit: (batch) => commit(journal, me, batch),
+      find: (canvas, history, ids) =>
+        answerLater(stage, me, stage.delay("read"), "find", () => journal.find(canvas, history, ids)),
       renew: (owner) =>
         answerLater(stage, me, stage.delay("renew"), "renew", () => journal.renew(owner)),
     };

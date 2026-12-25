@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import type { Answer, Batch, Journal } from "@sanguine.build/journal";
+import type { Answer, Batch, EditId, Journal, Known } from "@sanguine.build/journal";
 import type { Clients } from "@sanguine.build/room";
 import { array, instance, object, parse } from "valibot";
 
@@ -19,7 +19,12 @@ export type Disk = {
   readonly close: () => void;
 };
 
-type Canvas = { fence: number; batch: string | undefined; log: Array<Uint8Array> };
+type Canvas = {
+  fence: number;
+  batch: string | undefined;
+  log: Array<Uint8Array>;
+  edits: Array<EditId & Known>;
+};
 
 function store(canvas: Canvas | undefined, batch: Batch): Answer {
   if (canvas === undefined || batch.history !== history || batch.fence !== canvas.fence) {
@@ -35,6 +40,7 @@ function store(canvas: Canvas | undefined, batch: Batch): Answer {
   }
 
   canvas.log.push(...batch.entries.map((entry) => entry.slice()));
+  canvas.edits.push(...(batch.edits ?? []));
   canvas.batch = batch.batchId;
 
   return { tag: "stored", head: canvas.log.length };
@@ -65,7 +71,7 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
     claim: async (wanted) => {
       const known = only(wanted);
 
-      const next = { batch: undefined, log: [], ...known, fence: (known?.fence ?? 0) + 1 };
+      const next = { batch: undefined, log: [], edits: [], ...known, fence: (known?.fence ?? 0) + 1 };
 
       canvases.set(wanted, next);
 
@@ -85,6 +91,24 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
             entries: known.log
               .slice(after)
               .map((entry, index) => ({ position: after + index + 1, entry: entry.slice() })),
+          }
+        : { tag: "restored", history };
+    },
+    find: async (wanted, asked, ids) => {
+      const known = only(wanted);
+
+      if (known === undefined) {
+        throw new Error(`nobody has claimed the canvas "${wanted}"`);
+      }
+
+      return asked === history
+        ? {
+            tag: "found",
+            edits: ids.map((id) =>
+              known.edits.find(
+                (edit) => edit.madeAt === id.madeAt && Buffer.compare(edit.random, id.random) === 0,
+              ),
+            ),
           }
         : { tag: "restored", history };
     },
