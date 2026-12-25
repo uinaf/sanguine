@@ -5,7 +5,7 @@ Test: packages/room/test/memory.test.ts > an open room keeps nothing of a page t
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -240,6 +240,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -271,6 +271,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
    const clock = withOwnSignals(host.clock);
    const nextTime = newTimes(clock.now, log);
    const connections = new Set<Connection>();
@@ -13,7 +13,7 @@ Test: packages/room/test/memory.test.ts > an open room keeps nothing of a page t
    const waiting: Array<Submission> = [];
    const waitingByName = new Map<string, Submission>();
    const refusals = new Map<string, Refusal>();
-@@ -284,6 +285,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -316,6 +317,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      connection.stopWaiting();
      connection.line?.close();
      connections.delete(connection);

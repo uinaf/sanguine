@@ -5,7 +5,7 @@ Test: packages/room/test/room.test.ts > for a minute after a trap, only the new 
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -766,7 +766,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -804,7 +804,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        }
      } else if (isRefused || (outcome === undefined && connection.isHeld)) {
        paid?.();
