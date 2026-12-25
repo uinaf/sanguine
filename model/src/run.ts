@@ -175,8 +175,10 @@ export interface OutOfTurn {
   readonly seen: Seen;
 }
 
+export const loadsFromElsewhere = (op: Op): boolean =>
+  op.tag === "load" || (op.tag === "interrupt" && loadsFromElsewhere(op.by));
+
 export class Run<C extends Core> {
-  readonly #open: () => C;
   core: C;
   log: ReadonlyArray<Uint8Array> = [];
   open: ReadonlyArray<Uint8Array> = [];
@@ -187,13 +189,13 @@ export class Run<C extends Core> {
 
   readonly #watcher: PageWatcher | undefined;
 
-  constructor(open: () => C, watcher?: PageWatcher) {
-    this.#open = open;
+  constructor(core: C, watcher?: PageWatcher) {
     this.#watcher = watcher;
-    this.core = open();
+    this.core = core;
   }
 
-  plan(op: Op): Work {
+  /** `another` is a new core. Only an op that `loadsFromElsewhere` needs it. */
+  plan(op: Op, another?: Core): Work {
     switch (op.tag) {
       case "decide":
         return one(groupOf(op));
@@ -208,7 +210,7 @@ export class Run<C extends Core> {
       }
 
       case "load": {
-        const good = this.#elsewhere(op);
+        const good = this.#elsewhere(op, another);
         const entries = damage(good, op.damage);
         const isDamaged = !same(entries, damage(good, "none"));
         const after = Math.max(0, this.log.length + op.afterOff);
@@ -239,7 +241,7 @@ export class Run<C extends Core> {
       case "changes":
         return { fresh: false, inputs: [] };
       case "interrupt": {
-        const { fresh, inputs } = this.plan(op.by);
+        const { fresh, inputs } = this.plan(op.by, another);
         const { copy: during, isLong = false } = op;
 
         return { fresh, inputs: inputs.map((sent) => ({ ...sent, during, isLong })) };
@@ -247,8 +249,8 @@ export class Run<C extends Core> {
     }
   }
 
-  restart(): Seen {
-    this.core = this.#open();
+  restart(core: C): Seen {
+    this.core = core;
     this.log = [];
     this.open = [];
     this.forgotten = [];
@@ -480,8 +482,11 @@ export class Run<C extends Core> {
     return Math.max(1, this.log.length + this.open.length + off);
   }
 
-  #elsewhere(group: Group): ReadonlyArray<Entry> {
-    const other = this.#open();
+  #elsewhere(group: Group, other: Core | undefined): ReadonlyArray<Entry> {
+    if (!other) {
+      throw new Error("a load from elsewhere needs another core");
+    }
+
     send(other, load(0, this.log).bytes);
     const decide = encodeInput(groupOf(group));
 
