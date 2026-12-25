@@ -49,12 +49,6 @@ function check({ agents, canvases }: Parts): void {
       );
     }
 
-    if (name.includes("\0")) {
-      throw new Refusal(
-        `The name of an agent has a U+0000, and no journal can keep it: ${JSON.stringify(name)}.`,
-      );
-    }
-
     if (task === "" || Buffer.byteLength(task) > taskBytes || !task.isWellFormed()) {
       throw new Refusal(`The task of ${name} must have 1 to ${taskBytes} bytes of valid text.`);
     }

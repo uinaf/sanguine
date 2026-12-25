@@ -57,7 +57,7 @@ await startLocalServer({ canvases: [Plan], people: [{ name: "Ada" }, { name: "Be
 - **Each person has a port:** Ada 4000, Ben 4001. Open both pages in one browser. If one port is taken, the server does not start.
 - **The name is the author of what this person changes.** An agent works for the person whose page asked for it. While it works for Ada, Ben cannot start it.
 - **The names protect nothing.** Everybody at this computer can open every page.
-- **Keep the order, and add new people at the end.** A browser keeps unsaved edits for each port. When a port gets another name, they are sent in that name.
+- **You can change the names and their order.** The browser keeps the unsaved edits of whoever had the port before. It does not show or send them, until that person has the port again.
 
 The server listens only on `127.0.0.1` and `::1`. It answers only when the browser asks for `localhost` or one of these two addresses, and it takes a WebSocket only from a page of its own, for a canvas and for Vite. Do not put a proxy or a tunnel in front of it.
 

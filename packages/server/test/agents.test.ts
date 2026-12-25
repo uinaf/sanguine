@@ -303,15 +303,12 @@ test("agents that a page could not tell apart, or that have no canvas, are refus
     [".", "no page could ask for it"],
     ["..", "no page could ask for it"],
     ["\ud800", "surrogate pair"],
+    ["a\0b", "U+0000"],
   ] as const) {
     const agents = [{ ...maker, name }];
 
     await expect(open({ canvases: [Weeks], agents })).rejects.toThrow(words);
   }
-
-  await expect(open({ canvases: [Weeks], agents: [{ ...maker, name: "a\0b" }] })).rejects.toThrow(
-    "U+0000",
-  );
 
   for (const task of ["", "x".repeat(129), "\ud800"]) {
     const agents = [{ ...maker, task }];
