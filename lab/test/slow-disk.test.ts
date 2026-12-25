@@ -31,20 +31,21 @@ test("nobody hears saved before the disk has the edit", async () => {
 
   async function whenIsItSaved(change: Change): Promise<string> {
     const before = read();
-    const start = performance.now();
 
     await client.change([change]);
     await sees(() => client.picture().list.filter(({ state }) => state === "waiting"), []);
 
-    const isEarly = performance.now() - start < slowerMs;
+    const heard = read();
 
-    await sleep(slowerMs);
+    await sleep(2 * slowerMs);
 
-    if (read() === before) {
+    const later = read();
+
+    if (later === before) {
       return "without a sync";
     }
 
-    return isEarly ? "before the disk has it" : "after the disk has it";
+    return heard === before || later > heard ? "before the disk has it" : "after the disk has it";
   }
 
   const edits = [create("card", { x: 0 }), ...[1, 2, 3, 4].map((x) => set("card", "x", x))];

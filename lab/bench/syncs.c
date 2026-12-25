@@ -1,5 +1,5 @@
-// Counts each call that asks the disk to keep data. It is loaded in front of the C library.
-// With BENCH_SYNC_MS, each of them also takes that much longer, as on a slow disk.
+// Counts each call that asked the disk to keep data, when it ends. It is loaded in front of the C
+// library. With BENCH_SYNC_MS, each of them also takes that much longer, as on a slow disk.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -27,11 +27,15 @@ __attribute__((constructor)) static void open_count(void) {
   slower = (struct timespec){.tv_sec = ms / 1000, .tv_nsec = ms % 1000 * 1000000};
 }
 
-static void add(void) {
-  if (count != NULL) atomic_fetch_add(count, 1);
+static void slow_down(void) {
   if (slower.tv_sec == 0 && slower.tv_nsec == 0) return;
   struct timespec left = slower;
   while (nanosleep(&left, &left) != 0 && errno == EINTR) continue;
+}
+
+static int counted(int result) {
+  if (count != NULL) atomic_fetch_add(count, 1);
+  return result;
 }
 
 #ifdef __APPLE__
@@ -42,17 +46,18 @@ int fdatasync(int);
   __attribute__((used, section("__DATA,__interpose"))) static const void *const real##_pair[] = \
       {(const void *)mine, (const void *)real}
 
-static int count_fsync(int file) { add(); return fsync(file); }
-static int count_fdatasync(int file) { add(); return fdatasync(file); }
-static void count_sync(void) { add(); sync(); }
+static int count_fsync(int file) { slow_down(); return counted(fsync(file)); }
+static int count_fdatasync(int file) { slow_down(); return counted(fdatasync(file)); }
+static void count_sync(void) { slow_down(); sync(); counted(0); }
 
 static int count_fcntl(int file, int command, ...) {
   va_list rest;
   va_start(rest, command);
   void *value = va_arg(rest, void *);
   va_end(rest);
-  if (command == F_FULLFSYNC || command == F_BARRIERFSYNC) add();
-  return fcntl(file, command, value);
+  if (command != F_FULLFSYNC && command != F_BARRIERFSYNC) return fcntl(file, command, value);
+  slow_down();
+  return counted(fcntl(file, command, value));
 }
 
 REPLACE(count_fsync, fsync);
@@ -66,9 +71,9 @@ REPLACE(count_fcntl, fcntl);
 
 #define REAL(name) ((__typeof__(&name))dlsym(RTLD_NEXT, #name))
 
-int fsync(int file) { add(); return REAL(fsync)(file); }
-int fdatasync(int file) { add(); return REAL(fdatasync)(file); }
-void sync(void) { add(); REAL(sync)(); }
-int syncfs(int file) { add(); return REAL(syncfs)(file); }
+int fsync(int file) { slow_down(); return counted(REAL(fsync)(file)); }
+int fdatasync(int file) { slow_down(); return counted(REAL(fdatasync)(file)); }
+void sync(void) { slow_down(); REAL(sync)(); counted(0); }
+int syncfs(int file) { slow_down(); return counted(REAL(syncfs)(file)); }
 
 #endif

@@ -36,3 +36,20 @@ test("counts each sync of each process, and nothing else", async () => {
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("each sync is slower by the time that was asked for", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-syncs-"));
+
+  try {
+    const { env, read } = await countSyncs(folder, 100);
+    const start = performance.now();
+
+    await promisify(execFile)(process.execPath, ["-e", program, join(folder, "file")], {
+      env: { ...process.env, ...env },
+    });
+    expect(performance.now() - start).toBeGreaterThanOrEqual(700);
+    expect(read()).toBe(7);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
