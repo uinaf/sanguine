@@ -393,7 +393,7 @@ export interface UndoneObjectJson {
   /** 0 unspecified, 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
   readonly pointStays: number;
   readonly pointWriter: number;
-  /** The whole object stays, so the line has nothing else. A deleted object has no writer. 0 unspecified, 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
+  /** The run made the object and it stays, or somebody else has deleted it. Then nothing else in the line says that something stays. A deleted object has no writer. 0 unspecified, 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
   readonly objectStays: number;
   readonly objectWriter: number;
   /** The run had made it, and it goes. The line has nothing else. */
@@ -418,7 +418,7 @@ export interface UndoJson {
   readonly digest: string;
   readonly run: number;
   readonly oldestOpenEdit: number;
-  /** Every object that the run touched and that did not come back, sorted by the bytes of the ids. */
+  /** Every object that the run touched, sorted by the bytes of the ids. One that comes back is here only when something of it stays. */
   readonly objects: readonly UndoneObjectJson[];
   /** Sorted in the same way. */
   readonly returned: readonly ReturnedJson[];
@@ -483,12 +483,23 @@ export interface EarlierFieldJson {
   readonly unknown?: string;
 }
 
-export interface EarlierPlaceJson {
+/** Where the object goes when the run is still the writer of its place and of its point. */
+export interface EarlierMoveJson {
   readonly place: PlaceJson;
-  readonly writer: number;
-  /** The newest move that goes back: its entry, and its place among the changes there, from 0 on. Both are 0 when the object stays in its parent. */
+  /** The run itself, when only the point comes back from somebody else. The same the other way round. */
+  readonly placeWriter: number;
+  readonly point: PointJson;
+  readonly pointWriter: number;
+  /** The newest move of the run: its entry, and its place among the changes there, from 0 on. */
   readonly movedAt: number;
   readonly movedChange: number;
+  readonly unknown?: string;
+}
+
+/** The key that the object had in the parent where it lies. */
+export interface EarlierOrderJson {
+  readonly order: string;
+  readonly writer: number;
   readonly unknown?: string;
 }
 
@@ -517,7 +528,9 @@ export type EarlierKindJson =
   /** The run deleted the object. This is how it was then, and ancestors comes with it. */
   | { readonly case: "object"; readonly value: CanvasObjectJson }
   | { readonly case: "ancestors"; readonly value: EarlierAncestorsJson }
-  | { readonly case: "place"; readonly value: EarlierPlaceJson }
+  /** Either move, or order and point. */
+  | { readonly case: "move"; readonly value: EarlierMoveJson }
+  | { readonly case: "order"; readonly value: EarlierOrderJson }
   | { readonly case: "point"; readonly value: EarlierPointJson }
   | { readonly case: "field"; readonly value: EarlierFieldJson }
   | { readonly case: "unknown" };
@@ -535,8 +548,8 @@ export interface SnapshotRunJson {
   readonly author: number;
   /** 1 open, 2 ended, 3 undone. */
   readonly stage: number;
-  /** The entry of the undo. 0 in every other stage. */
-  readonly undoneAt: number;
+  /** The entry that ended or undid it, the newest one of them. 0 for an open run. */
+  readonly closedAt: number;
   /** Its earlier values are gone, so it can no longer be undone. */
   readonly tooOld: boolean;
   /** Sorted by the object id, then by the number of the kind, then by the name of the field. None for a run that is undone or too old. */
@@ -1539,16 +1552,30 @@ const readEarlierField = (r: JsonReader, json: Json): v1.EarlierField => {
   };
 };
 
-const readEarlierPlace = (r: JsonReader, json: Json): v1.EarlierPlace => {
+const readEarlierMove = (r: JsonReader, json: Json): v1.EarlierMove => {
   const from = r.fields(json);
 
-  r.only(from, "place", "writer", "movedAt", "movedChange", "unknown");
+  r.only(from, "place", "placeWriter", "point", "pointWriter", "movedAt", "movedChange", "unknown");
 
   return {
     place: r.inside(from, "place", readPlace),
-    writer: r.inside(from, "writer", (r, json) => r.whole(json, 1, 4294967295)),
-    movedAt: r.inside(from, "movedAt", (r, json) => r.whole(json, 0, 9007199254740991)),
+    placeWriter: r.inside(from, "placeWriter", (r, json) => r.whole(json, 1, 4294967295)),
+    point: r.inside(from, "point", readPoint),
+    pointWriter: r.inside(from, "pointWriter", (r, json) => r.whole(json, 1, 4294967295)),
+    movedAt: r.inside(from, "movedAt", (r, json) => r.whole(json, 1, 9007199254740991)),
     movedChange: r.inside(from, "movedChange", (r, json) => r.whole(json, 0, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readEarlierOrder = (r: JsonReader, json: Json): v1.EarlierOrder => {
+  const from = r.fields(json);
+
+  r.only(from, "order", "writer", "unknown");
+
+  return {
+    order: r.inside(from, "order", (r, json) => r.bytes(json, 1, 64)),
+    writer: r.inside(from, "writer", (r, json) => r.whole(json, 1, 4294967295)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1604,10 +1631,14 @@ const readEarlierKind = (r: JsonReader, json: Json): v1.EarlierKind => {
       r.only(from, "case", "value");
 
       return { case: "ancestors", value: r.inside(from, "value", readEarlierAncestors) };
-    case "place":
+    case "move":
       r.only(from, "case", "value");
 
-      return { case: "place", value: r.inside(from, "value", readEarlierPlace) };
+      return { case: "move", value: r.inside(from, "value", readEarlierMove) };
+    case "order":
+      r.only(from, "case", "value");
+
+      return { case: "order", value: r.inside(from, "value", readEarlierOrder) };
     case "point":
       r.only(from, "case", "value");
 
@@ -1640,12 +1671,12 @@ const readEarlier = (r: JsonReader, json: Json): v1.Earlier => {
 const readSnapshotRun = (r: JsonReader, json: Json): v1.SnapshotRun => {
   const from = r.fields(json);
 
-  r.only(from, "author", "stage", "undoneAt", "tooOld", "earlier", "undoSize", "undoItems", "unknown");
+  r.only(from, "author", "stage", "closedAt", "tooOld", "earlier", "undoSize", "undoItems", "unknown");
 
   return {
     author: r.inside(from, "author", (r, json) => r.whole(json, 1, 4294967295)),
     stage: r.inside(from, "stage", (r, json) => r.whole(json, 1, 2147483647)),
-    undoneAt: r.inside(from, "undoneAt", (r, json) => r.whole(json, 0, 9007199254740991)),
+    closedAt: r.inside(from, "closedAt", (r, json) => r.whole(json, 0, 9007199254740991)),
     tooOld: r.inside(from, "tooOld", (r, json) => r.flag(json)),
     earlier: r.inside(from, "earlier", (r, json) => r.list(json, 1000000, readEarlier)),
     undoSize: r.inside(from, "undoSize", (r, json) => r.whole(json, 0, 9007199254740991)),
@@ -2479,11 +2510,19 @@ const writeEarlierField = (value: v1.EarlierField): EarlierFieldJson => ({
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
-const writeEarlierPlace = (value: v1.EarlierPlace): EarlierPlaceJson => ({
+const writeEarlierMove = (value: v1.EarlierMove): EarlierMoveJson => ({
   place: writePlace(value.place),
-  writer: value.writer,
+  placeWriter: value.placeWriter,
+  point: writePoint(value.point),
+  pointWriter: value.pointWriter,
   movedAt: value.movedAt,
   movedChange: value.movedChange,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeEarlierOrder = (value: v1.EarlierOrder): EarlierOrderJson => ({
+  order: base64(value.order),
+  writer: value.writer,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2512,8 +2551,10 @@ const writeEarlierKind = (kind: v1.EarlierKind): EarlierKindJson => {
       return { case: "object", value: writeCanvasObject(kind.value) };
     case "ancestors":
       return { case: "ancestors", value: writeEarlierAncestors(kind.value) };
-    case "place":
-      return { case: "place", value: writeEarlierPlace(kind.value) };
+    case "move":
+      return { case: "move", value: writeEarlierMove(kind.value) };
+    case "order":
+      return { case: "order", value: writeEarlierOrder(kind.value) };
     case "point":
       return { case: "point", value: writeEarlierPoint(kind.value) };
     case "field":
@@ -2532,7 +2573,7 @@ const writeEarlier = (value: v1.Earlier): EarlierJson => ({
 const writeSnapshotRun = (value: v1.SnapshotRun): SnapshotRunJson => ({
   author: value.author,
   stage: value.stage,
-  undoneAt: value.undoneAt,
+  closedAt: value.closedAt,
   tooOld: value.tooOld,
   earlier: value.earlier.map(writeEarlier),
   undoSize: value.undoSize,

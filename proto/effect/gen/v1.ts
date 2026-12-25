@@ -63,7 +63,8 @@ import type {
   SavedNumberJson,
   SnapshotClientJson,
   EarlierFieldJson,
-  EarlierPlaceJson,
+  EarlierMoveJson,
+  EarlierOrderJson,
   EarlierPointJson,
   MadeJson,
   EarlierAncestorsJson,
@@ -146,7 +147,8 @@ export type {
   SavedNumberJson,
   SnapshotClientJson,
   EarlierFieldJson,
-  EarlierPlaceJson,
+  EarlierMoveJson,
+  EarlierOrderJson,
   EarlierPointJson,
   MadeJson,
   EarlierAncestorsJson,
@@ -649,13 +651,26 @@ export const EarlierField: Schema.Codec<v1.EarlierField, EarlierFieldJson> = mes
   writer: whole(0, 4294967295),
 });
 
-export type EarlierPlace = v1.EarlierPlace;
+/** Where the object goes when the run is still the writer of its place and of its point. */
+export type EarlierMove = v1.EarlierMove;
 
-export const EarlierPlace: Schema.Codec<v1.EarlierPlace, EarlierPlaceJson> = message("EarlierPlace", {
+/** Where the object goes when the run is still the writer of its place and of its point. */
+export const EarlierMove: Schema.Codec<v1.EarlierMove, EarlierMoveJson> = message("EarlierMove", {
   place: Place,
-  writer: whole(1, 4294967295),
-  movedAt: whole(0, 9007199254740991),
+  placeWriter: whole(1, 4294967295),
+  point: Point,
+  pointWriter: whole(1, 4294967295),
+  movedAt: whole(1, 9007199254740991),
   movedChange: whole(0, 4294967295),
+});
+
+/** The key that the object had in the parent where it lies. */
+export type EarlierOrder = v1.EarlierOrder;
+
+/** The key that the object had in the parent where it lies. */
+export const EarlierOrder: Schema.Codec<v1.EarlierOrder, EarlierOrderJson> = message("EarlierOrder", {
+  order: bytes(1, 64),
+  writer: whole(1, 4294967295),
 });
 
 export type EarlierPoint = v1.EarlierPoint;
@@ -691,7 +706,8 @@ export const Earlier: Schema.Codec<v1.Earlier, EarlierJson> = message("Earlier",
     option("made", Made),
     option("object", CanvasObject),
     option("ancestors", EarlierAncestors),
-    option("place", EarlierPlace),
+    option("move", EarlierMove),
+    option("order", EarlierOrder),
     option("point", EarlierPoint),
     option("field", EarlierField),
     noOption,
@@ -705,7 +721,7 @@ export type SnapshotRun = v1.SnapshotRun;
 export const SnapshotRun: Schema.Codec<v1.SnapshotRun, SnapshotRunJson> = message("SnapshotRun", {
   author: whole(1, 4294967295),
   stage: whole(1, 2147483647),
-  undoneAt: whole(0, 9007199254740991),
+  closedAt: whole(0, 9007199254740991),
   tooOld: flag,
   earlier: list(Earlier, 1000000),
   undoSize: whole(0, 9007199254740991),

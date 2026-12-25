@@ -417,13 +417,22 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [3, {"name":"writer","wire":0}],
     ]),
   }],
-  ["EarlierPlace", {
+  ["EarlierMove", {
     kinds: [],
     fields: new Map([
       [1, {"name":"place","wire":2,"message":"Place"}],
+      [2, {"name":"placeWriter","wire":0}],
+      [3, {"name":"point","wire":2,"message":"Point"}],
+      [4, {"name":"pointWriter","wire":0}],
+      [5, {"name":"movedAt","wire":0}],
+      [6, {"name":"movedChange","wire":0}],
+    ]),
+  }],
+  ["EarlierOrder", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"order","wire":2}],
       [2, {"name":"writer","wire":0}],
-      [3, {"name":"movedAt","wire":0}],
-      [4, {"name":"movedChange","wire":0}],
     ]),
   }],
   ["EarlierPoint", {
@@ -446,15 +455,16 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     ]),
   }],
   ["Earlier", {
-    kinds: [{"name":"kind","fields":[2,3,4,5,6,7]}],
+    kinds: [{"name":"kind","fields":[2,3,4,5,6,7,8]}],
     fields: new Map([
       [1, {"name":"objectId","wire":2}],
       [2, {"name":"made","wire":2,"message":"Made"}],
       [3, {"name":"object","wire":2,"message":"CanvasObject"}],
       [4, {"name":"ancestors","wire":2,"message":"EarlierAncestors"}],
-      [5, {"name":"place","wire":2,"message":"EarlierPlace"}],
-      [6, {"name":"point","wire":2,"message":"EarlierPoint"}],
-      [7, {"name":"field","wire":2,"message":"EarlierField"}],
+      [5, {"name":"move","wire":2,"message":"EarlierMove"}],
+      [6, {"name":"order","wire":2,"message":"EarlierOrder"}],
+      [7, {"name":"point","wire":2,"message":"EarlierPoint"}],
+      [8, {"name":"field","wire":2,"message":"EarlierField"}],
     ]),
   }],
   ["SnapshotRun", {
@@ -462,7 +472,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     fields: new Map([
       [1, {"name":"author","wire":0}],
       [2, {"name":"stage","wire":0,"values":[0,1,2,3]}],
-      [3, {"name":"undoneAt","wire":0}],
+      [3, {"name":"closedAt","wire":0}],
       [4, {"name":"tooOld","wire":0}],
       [5, {"name":"earlier","wire":2,"many":true,"message":"Earlier"}],
       [6, {"name":"undoSize","wire":0}],

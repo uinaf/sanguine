@@ -1114,14 +1114,21 @@ priv fn describe_earlier_field(m: schema.v1.EarlierField, mut out: std.bytes.Byt
     out.push_str("}")
 }
 
-priv fn describe_earlier_place(m: schema.v1.EarlierPlace, mut out: std.bytes.Bytes) {
+priv fn describe_earlier_move(m: schema.v1.EarlierMove, mut out: std.bytes.Bytes) {
     out.push_str("{")
     out.push_str("place=")
     describe_place(m.place, mut out)
     out.push_str(";")
-    out.push_str("writer=")
+    out.push_str("place_writer=")
     out.push_str("n")
-    out.push_u64(m.writer.to_u64())
+    out.push_u64(m.place_writer.to_u64())
+    out.push_str(";")
+    out.push_str("point=")
+    describe_point(m.point, mut out)
+    out.push_str(";")
+    out.push_str("point_writer=")
+    out.push_str("n")
+    out.push_u64(m.point_writer.to_u64())
     out.push_str(";")
     out.push_str("moved_at=")
     out.push_str("n")
@@ -1130,6 +1137,21 @@ priv fn describe_earlier_place(m: schema.v1.EarlierPlace, mut out: std.bytes.Byt
     out.push_str("moved_change=")
     out.push_str("n")
     out.push_u64(m.moved_change.to_u64())
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_earlier_order(m: schema.v1.EarlierOrder, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("order=")
+    out.push_str("b")
+    schemacheck.put_hex(mut out, m.order)
+    out.push_str(";")
+    out.push_str("writer=")
+    out.push_str("n")
+    out.push_u64(m.writer.to_u64())
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -1200,9 +1222,13 @@ priv fn describe_earlier(m: schema.v1.Earlier, mut out: std.bytes.Bytes) {
             out.push_str("ancestors:")
             describe_earlier_ancestors(value, mut out)
         }
-        .Place(value) => {
-            out.push_str("place:")
-            describe_earlier_place(value, mut out)
+        .Move(value) => {
+            out.push_str("move:")
+            describe_earlier_move(value, mut out)
+        }
+        .Order(value) => {
+            out.push_str("order:")
+            describe_earlier_order(value, mut out)
         }
         .Point(value) => {
             out.push_str("point:")
@@ -1230,9 +1256,9 @@ priv fn describe_snapshot_run(m: schema.v1.SnapshotRun, mut out: std.bytes.Bytes
     out.push_str("n")
     out.push_u64(m.stage.to_number().to_u64())
     out.push_str(";")
-    out.push_str("undone_at=")
+    out.push_str("closed_at=")
     out.push_str("n")
-    out.push_u64(m.undone_at)
+    out.push_u64(m.closed_at)
     out.push_str(";")
     out.push_str("too_old=")
     out.push_str(if m.too_old { "f1" } else { "f0" })
@@ -2866,13 +2892,22 @@ priv fn take_earlier_field(data: [u8], mut at: u64) -> schema.v1.EarlierField {
     schema.v1.EarlierField { name: move name_, value: move value_, writer: move writer_, unknown: move unknown_ }
 }
 
-priv fn take_earlier_place(data: [u8], mut at: u64) -> schema.v1.EarlierPlace {
+priv fn take_earlier_move(data: [u8], mut at: u64) -> schema.v1.EarlierMove {
     let place_ = take_place(data, mut at)
-    let writer_ = schemacheck.take_u32(data, mut at)
+    let place_writer_ = schemacheck.take_u32(data, mut at)
+    let point_ = take_point(data, mut at)
+    let point_writer_ = schemacheck.take_u32(data, mut at)
     let moved_at_ = schemacheck.take_u64(data, mut at)
     let moved_change_ = schemacheck.take_u32(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.EarlierPlace { place: move place_, writer: move writer_, moved_at: move moved_at_, moved_change: move moved_change_, unknown: move unknown_ }
+    schema.v1.EarlierMove { place: move place_, place_writer: move place_writer_, point: move point_, point_writer: move point_writer_, moved_at: move moved_at_, moved_change: move moved_change_, unknown: move unknown_ }
+}
+
+priv fn take_earlier_order(data: [u8], mut at: u64) -> schema.v1.EarlierOrder {
+    let order_ = schemacheck.take_bytes(data, mut at)
+    let writer_ = schemacheck.take_u32(data, mut at)
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.EarlierOrder { order: move order_, writer: move writer_, unknown: move unknown_ }
 }
 
 priv fn take_earlier_point(data: [u8], mut at: u64) -> schema.v1.EarlierPoint {
@@ -2917,14 +2952,18 @@ priv fn take_earlier(data: [u8], mut at: u64) -> schema.v1.Earlier {
         kind_ = .Ancestors(move value)
     }
     if which_kind == 4 {
-        let value = take_earlier_place(data, mut at)
-        kind_ = .Place(move value)
+        let value = take_earlier_move(data, mut at)
+        kind_ = .Move(move value)
     }
     if which_kind == 5 {
+        let value = take_earlier_order(data, mut at)
+        kind_ = .Order(move value)
+    }
+    if which_kind == 6 {
         let value = take_earlier_point(data, mut at)
         kind_ = .Point(move value)
     }
-    if which_kind == 6 {
+    if which_kind == 7 {
         let value = take_earlier_field(data, mut at)
         kind_ = .Field(move value)
     }
@@ -2935,7 +2974,7 @@ priv fn take_earlier(data: [u8], mut at: u64) -> schema.v1.Earlier {
 priv fn take_snapshot_run(data: [u8], mut at: u64) -> schema.v1.SnapshotRun {
     let author_ = schemacheck.take_u32(data, mut at)
     let stage_ = schema.v1.RunStage.from_number(schemacheck.take_u32(data, mut at))
-    let undone_at_ = schemacheck.take_u64(data, mut at)
+    let closed_at_ = schemacheck.take_u64(data, mut at)
     let too_old_ = schemacheck.take_u32(data, mut at) == 1
     let count_earlier = schemacheck.take_u32(data, mut at)
     let earlier_: Vec<schema.v1.Earlier> = []
@@ -2946,7 +2985,7 @@ priv fn take_snapshot_run(data: [u8], mut at: u64) -> schema.v1.SnapshotRun {
     let undo_size_ = schemacheck.take_u64(data, mut at)
     let undo_items_ = schemacheck.take_u32(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.SnapshotRun { author: move author_, stage: move stage_, undone_at: move undone_at_, too_old: move too_old_, earlier: move earlier_, undo_size: move undo_size_, undo_items: move undo_items_, unknown: move unknown_ }
+    schema.v1.SnapshotRun { author: move author_, stage: move stage_, closed_at: move closed_at_, too_old: move too_old_, earlier: move earlier_, undo_size: move undo_size_, undo_items: move undo_items_, unknown: move unknown_ }
 }
 
 priv fn take_snapshot_part(data: [u8], mut at: u64) -> schema.v1.SnapshotPart {
@@ -3791,59 +3830,60 @@ pub fn size_of(message: u32) -> u64 {
         44 => std.mem.size_of<schema.v1.SavedNumber>(),
         45 => std.mem.size_of<schema.v1.SnapshotClient>(),
         46 => std.mem.size_of<schema.v1.EarlierField>(),
-        47 => std.mem.size_of<schema.v1.EarlierPlace>(),
-        48 => std.mem.size_of<schema.v1.EarlierPoint>(),
-        49 => std.mem.size_of<schema.v1.Made>(),
-        50 => std.mem.size_of<schema.v1.EarlierAncestors>(),
-        51 => std.mem.size_of<schema.v1.Earlier>(),
-        52 => std.mem.size_of<schema.v1.SnapshotRun>(),
-        53 => std.mem.size_of<schema.v1.SnapshotPart>(),
-        54 => std.mem.size_of<schema.v1.Saved>(),
-        55 => std.mem.size_of<schema.v1.Forgotten>(),
-        56 => std.mem.size_of<schema.v1.Refused>(),
-        57 => std.mem.size_of<schema.v1.Undone>(),
-        58 => std.mem.size_of<schema.v1.Answer>(),
-        59 => std.mem.size_of<schema.v1.Hello>(),
-        60 => std.mem.size_of<schema.v1.DragPreview>(),
-        61 => std.mem.size_of<schema.v1.Mark>(),
-        62 => std.mem.size_of<schema.v1.Ping>(),
-        63 => std.mem.size_of<schema.v1.Hold>(),
-        64 => std.mem.size_of<schema.v1.ClientMessage>(),
-        65 => std.mem.size_of<schema.v1.Welcome>(),
-        66 => std.mem.size_of<schema.v1.PeerDrag>(),
-        67 => std.mem.size_of<schema.v1.DragsOver>(),
-        68 => std.mem.size_of<schema.v1.EntryPart>(),
-        69 => std.mem.size_of<schema.v1.Reconnect>(),
-        70 => std.mem.size_of<schema.v1.HoldGranted>(),
-        71 => std.mem.size_of<schema.v1.Pong>(),
-        72 => std.mem.size_of<schema.v1.Later>(),
-        73 => std.mem.size_of<schema.v1.Compressed>(),
-        74 => std.mem.size_of<schema.v1.ServerMessage>(),
-        75 => std.mem.size_of<schema.v1.Proposal>(),
-        76 => std.mem.size_of<schema.v1.Decide>(),
-        77 => std.mem.size_of<schema.v1.Stored>(),
-        78 => std.mem.size_of<schema.v1.Dropped>(),
-        79 => std.mem.size_of<schema.v1.ShowOpenEdits>(),
-        80 => std.mem.size_of<schema.v1.Read>(),
-        81 => std.mem.size_of<schema.v1.ReadChanges>(),
-        82 => std.mem.size_of<schema.v1.ReadSnapshot>(),
-        83 => std.mem.size_of<schema.v1.StopSnapshot>(),
-        84 => std.mem.size_of<schema.v1.LoadPart>(),
-        85 => std.mem.size_of<schema.v1.ComparePart>(),
-        86 => std.mem.size_of<schema.v1.CoreInput>(),
-        87 => std.mem.size_of<schema.v1.Done>(),
-        88 => std.mem.size_of<schema.v1.Decided>(),
-        89 => std.mem.size_of<schema.v1.Batch>(),
-        90 => std.mem.size_of<schema.v1.Released>(),
-        91 => std.mem.size_of<schema.v1.Known>(),
-        92 => std.mem.size_of<schema.v1.SettledNumber>(),
-        93 => std.mem.size_of<schema.v1.ClientRecord>(),
-        94 => std.mem.size_of<schema.v1.View>(),
-        95 => std.mem.size_of<schema.v1.Shown>(),
-        96 => std.mem.size_of<schema.v1.Changes>(),
-        97 => std.mem.size_of<schema.v1.Part>(),
-        98 => std.mem.size_of<schema.v1.Compared>(),
-        99 => std.mem.size_of<schema.v1.CoreOutput>(),
+        47 => std.mem.size_of<schema.v1.EarlierMove>(),
+        48 => std.mem.size_of<schema.v1.EarlierOrder>(),
+        49 => std.mem.size_of<schema.v1.EarlierPoint>(),
+        50 => std.mem.size_of<schema.v1.Made>(),
+        51 => std.mem.size_of<schema.v1.EarlierAncestors>(),
+        52 => std.mem.size_of<schema.v1.Earlier>(),
+        53 => std.mem.size_of<schema.v1.SnapshotRun>(),
+        54 => std.mem.size_of<schema.v1.SnapshotPart>(),
+        55 => std.mem.size_of<schema.v1.Saved>(),
+        56 => std.mem.size_of<schema.v1.Forgotten>(),
+        57 => std.mem.size_of<schema.v1.Refused>(),
+        58 => std.mem.size_of<schema.v1.Undone>(),
+        59 => std.mem.size_of<schema.v1.Answer>(),
+        60 => std.mem.size_of<schema.v1.Hello>(),
+        61 => std.mem.size_of<schema.v1.DragPreview>(),
+        62 => std.mem.size_of<schema.v1.Mark>(),
+        63 => std.mem.size_of<schema.v1.Ping>(),
+        64 => std.mem.size_of<schema.v1.Hold>(),
+        65 => std.mem.size_of<schema.v1.ClientMessage>(),
+        66 => std.mem.size_of<schema.v1.Welcome>(),
+        67 => std.mem.size_of<schema.v1.PeerDrag>(),
+        68 => std.mem.size_of<schema.v1.DragsOver>(),
+        69 => std.mem.size_of<schema.v1.EntryPart>(),
+        70 => std.mem.size_of<schema.v1.Reconnect>(),
+        71 => std.mem.size_of<schema.v1.HoldGranted>(),
+        72 => std.mem.size_of<schema.v1.Pong>(),
+        73 => std.mem.size_of<schema.v1.Later>(),
+        74 => std.mem.size_of<schema.v1.Compressed>(),
+        75 => std.mem.size_of<schema.v1.ServerMessage>(),
+        76 => std.mem.size_of<schema.v1.Proposal>(),
+        77 => std.mem.size_of<schema.v1.Decide>(),
+        78 => std.mem.size_of<schema.v1.Stored>(),
+        79 => std.mem.size_of<schema.v1.Dropped>(),
+        80 => std.mem.size_of<schema.v1.ShowOpenEdits>(),
+        81 => std.mem.size_of<schema.v1.Read>(),
+        82 => std.mem.size_of<schema.v1.ReadChanges>(),
+        83 => std.mem.size_of<schema.v1.ReadSnapshot>(),
+        84 => std.mem.size_of<schema.v1.StopSnapshot>(),
+        85 => std.mem.size_of<schema.v1.LoadPart>(),
+        86 => std.mem.size_of<schema.v1.ComparePart>(),
+        87 => std.mem.size_of<schema.v1.CoreInput>(),
+        88 => std.mem.size_of<schema.v1.Done>(),
+        89 => std.mem.size_of<schema.v1.Decided>(),
+        90 => std.mem.size_of<schema.v1.Batch>(),
+        91 => std.mem.size_of<schema.v1.Released>(),
+        92 => std.mem.size_of<schema.v1.Known>(),
+        93 => std.mem.size_of<schema.v1.SettledNumber>(),
+        94 => std.mem.size_of<schema.v1.ClientRecord>(),
+        95 => std.mem.size_of<schema.v1.View>(),
+        96 => std.mem.size_of<schema.v1.Shown>(),
+        97 => std.mem.size_of<schema.v1.Changes>(),
+        98 => std.mem.size_of<schema.v1.Part>(),
+        99 => std.mem.size_of<schema.v1.Compared>(),
+        100 => std.mem.size_of<schema.v1.CoreOutput>(),
         _ => 0,
     }
 }

@@ -2000,7 +2000,7 @@
               "description": "A number that only a newer peer knows."
             }
           ],
-          "description": "The whole object stays, so the line has nothing else. A deleted object has no writer."
+          "description": "The run made the object and it stays, or somebody else has deleted it. Then nothing else in the line says that something stays. A deleted object has no writer."
         },
         "objectWriter": {
           "type": "integer",
@@ -2098,7 +2098,7 @@
             "$ref": "#/$defs/UndoneObject"
           },
           "maxItems": 20399,
-          "description": "Every object that the run touched and that did not come back, sorted by the bytes of the ids."
+          "description": "Every object that the run touched, sorted by the bytes of the ids. One that comes back is here only when something of it stays."
         },
         "returned": {
           "type": "array",
@@ -2386,22 +2386,32 @@
       ],
       "additionalProperties": false
     },
-    "EarlierPlace": {
+    "EarlierMove": {
+      "description": "Where the object goes when the run is still the writer of its place and of its point.",
       "type": "object",
       "properties": {
         "place": {
           "$ref": "#/$defs/Place"
         },
-        "writer": {
+        "placeWriter": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "The run itself, when only the point comes back from somebody else. The same the other way round."
+        },
+        "point": {
+          "$ref": "#/$defs/Point"
+        },
+        "pointWriter": {
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295
         },
         "movedAt": {
           "type": "integer",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 9007199254740991,
-          "description": "The newest move that goes back: its entry, and its place among the changes there, from 0 on. Both are 0 when the object stays in its parent."
+          "description": "The newest move of the run: its entry, and its place among the changes there, from 0 on."
         },
         "movedChange": {
           "type": "integer",
@@ -2417,9 +2427,51 @@
       },
       "required": [
         "place",
-        "writer",
+        "placeWriter",
+        "point",
+        "pointWriter",
         "movedAt",
         "movedChange"
+      ],
+      "additionalProperties": false
+    },
+    "EarlierOrder": {
+      "description": "The key that the object had in the parent where it lies.",
+      "type": "object",
+      "properties": {
+        "order": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "minLength": 4,
+          "maxLength": 88,
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 84
+            },
+            {
+              "type": "string",
+              "pattern": "==$"
+            }
+          ],
+          "description": "1 to 64 bytes."
+        },
+        "writer": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "order",
+        "writer"
       ],
       "additionalProperties": false
     },
@@ -2562,10 +2614,27 @@
               "type": "object",
               "properties": {
                 "case": {
-                  "const": "place"
+                  "const": "move"
                 },
                 "value": {
-                  "$ref": "#/$defs/EarlierPlace"
+                  "$ref": "#/$defs/EarlierMove"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false,
+              "description": "Either move, or order and point."
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "order"
+                },
+                "value": {
+                  "$ref": "#/$defs/EarlierOrder"
                 }
               },
               "required": [
@@ -2666,11 +2735,11 @@
             }
           ]
         },
-        "undoneAt": {
+        "closedAt": {
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991,
-          "description": "The entry of the undo. 0 in every other stage."
+          "description": "The entry that ended or undid it, the newest one of them. 0 for an open run."
         },
         "tooOld": {
           "type": "boolean",
@@ -2705,7 +2774,7 @@
       "required": [
         "author",
         "stage",
-        "undoneAt",
+        "closedAt",
         "tooOld",
         "earlier",
         "undoSize",
