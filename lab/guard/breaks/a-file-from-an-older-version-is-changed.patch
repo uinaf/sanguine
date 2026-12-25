@@ -3,7 +3,7 @@ Promise: saved-stays-saved
 Rule: rules 1
 Test: packages/journal/test/sqlite.test.ts > a file with one log for each canvas is refused, and stays as it was
 Expected: assertion 1, this file is from an older version
-Got: Error: no such column: fence
+Got: Error: table entry has no column named log
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
