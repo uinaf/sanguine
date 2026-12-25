@@ -84,6 +84,8 @@ test.each(Object.entries(others))(
   },
 );
 
+const end = (isRight: boolean | undefined): string => (isRight === true ? "stored" : "held");
+
 const by = (author: string) => edit("A1/x", author, [create("card")]);
 
 test.each([
@@ -94,16 +96,16 @@ test.each([
 ])("an entry with %s is not the one of the edit of an agent", async (_, author) => {
   const right = by("bot 7/ann");
 
-  expect(areOf(await entriesOf([right]), [right])).toBe(true);
-  expect(areOf(await entriesOf([by(author)]), [right])).toBe(false);
-  expect(areOf(await entriesOf([right]), [by(author)])).toBe(false);
+  expect(end(areOf(await entriesOf([right]), [right]))).toBe("stored");
+  expect(end(areOf(await entriesOf([by(author)]), [right]))).toBe("held");
+  expect(end(areOf(await entriesOf([right]), [by(author)]))).toBe("held");
 });
 
 test("an entry with another time is not the one of the edit", async () => {
   const right = edit("A1/x", "ann", [create("card")]);
 
-  expect(areOf(await entriesOf([right], usualTime), [right])).toBe(true);
-  expect(areOf(await entriesOf([right], usualTime + 1), [right])).toBe(false);
+  expect(end(areOf(await entriesOf([right], usualTime), [right]))).toBe("stored");
+  expect(end(areOf(await entriesOf([right], usualTime + 1), [right]))).toBe("held");
 });
 
 const start = create("card", { x: 1, data: new Uint8Array([1, 2]) });
