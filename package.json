@@ -13,8 +13,12 @@
     "setup": "node tools/setup.ts",
     "teardown": "node tools/teardown.ts",
     "verify": "vp run ready && vp run --filter \"!sanguine-workspace\" verify",
-    "verify:model": "vp run test-model && vp run @sanguine.build/model#verify",
-    "verify:programs": "vp run ready-without-tests && vp run test-lint && vp run --filter \"!sanguine-workspace\" --filter \"!@sanguine.build/model\" verify",
+    "verify:breaks": "pnpm guard --jobs 3",
+    "verify:known": "vp run @sanguine.build/sim#known",
+    "verify:model": "vp run @sanguine.build/model#verify",
+    "verify:model-tests": "vp run test-model",
+    "verify:programs": "vp run ready-without-tests && vp run test-lint && vp run --filter \"!sanguine-workspace\" --filter \"!@sanguine.build/model\" --filter \"!@sanguine.build/sim\" verify",
+    "verify:stories": "vp run @sanguine.build/sim#stories",
     "verify:tests": "vp run test-rest"
   },
   "devDependencies": {

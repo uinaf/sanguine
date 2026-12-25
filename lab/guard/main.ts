@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import { exit, runMain } from "../../tools/exit.ts";
 import { type Break, type Reading, readBreak, readFolder } from "./break.ts";
 import { makeBase, requireUntouched } from "./copy.ts";
-import { chooseJobs } from "./jobs.ts";
+import { chooseJobs, chooseShard } from "./jobs.ts";
 import { checkNames, describePromises, findBare, readContract } from "./list.ts";
 import { buildGood, runGood, tryBreak } from "./plant.ts";
 import { stopEverything } from "./run.ts";
@@ -92,6 +92,7 @@ await runMain(async () => {
     options: {
       list: { type: "boolean", default: false },
       jobs: { type: "string" },
+      shard: { type: "string" },
     },
   });
 
@@ -99,6 +100,7 @@ await runMain(async () => {
 
   const readings = await readAll(positionals);
   const breaks = readings.flatMap((each) => (each.tag === "read" ? [each.planted] : []));
+  const mine = chooseShard(breaks, values.shard);
   const unreadable = readings.filter((each) => each.tag === "unreadable");
 
   for (const { name, why } of unreadable) {
@@ -123,7 +125,7 @@ await runMain(async () => {
     process.once(signal, () => process.exit(exit.couldNotRun));
   }
 
-  const seen = await tryAll(breaks, folder, jobs);
+  const seen = await tryAll(mine, folder, jobs);
 
   console.log(
     `${seen.filter((tag) => tag === "caught").length} of ${seen.length + unreadable.length} breaks and controls gave the right result`,

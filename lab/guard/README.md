@@ -5,6 +5,7 @@ Each file in [`breaks`](breaks) is a deliberate mistake in our code. The guard p
 ```sh
 pnpm guard                                # everything
 pnpm guard lab/guard/breaks/NAME.patch    # one or more breaks
+pnpm guard --shard 1/3                    # every third break, for one of three machines
 pnpm guard --list                         # every promise with its breaks
 ```
 

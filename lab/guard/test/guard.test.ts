@@ -10,7 +10,7 @@ import { exit } from "../../../tools/exit.ts";
 import { parseBreak, readBreak, type Reading } from "../break.ts";
 import { fingerprint, requireUntouched, stampOf, withCopy } from "../copy.ts";
 import { checkNames, findBare, readContract } from "../list.ts";
-import { chooseJobs } from "../jobs.ts";
+import { chooseJobs, chooseShard } from "../jobs.ts";
 import { type Build, buildAll, buildCold } from "../plant.ts";
 import { mayBreak } from "../promises.ts";
 import { findPrograms } from "../programs.ts";
@@ -166,6 +166,19 @@ test("root runs one job, because it can write to what the copies share", () => {
   expect(chooseJobs(undefined, 8, true)).toBe(1);
   expect(() => chooseJobs("2", 8, true)).toThrow("as a normal user");
   expect(() => chooseJobs("0", 8, false)).toThrow("whole number");
+});
+
+test("the shards together try every break once", () => {
+  const breaks = ["a", "b", "c", "d", "e", "f", "g"];
+  const shards = ["1/3", "2/3", "3/3"].map((each) => chooseShard(breaks, each));
+
+  expect(shards.flat().toSorted()).toEqual(breaks);
+  expect(shards.map(({ length }) => length)).toEqual([3, 2, 2]);
+  expect(chooseShard(breaks, undefined)).toEqual(breaks);
+
+  for (const wrong of ["", "0/3", "4/3", "1", "1/0", "a/b", "-1/3"]) {
+    expect(() => chooseShard(breaks, wrong)).toThrow("such as 1/3");
+  }
 });
 
 test("only caught breaks give 0, and a break that could not run gives 2", () => {
