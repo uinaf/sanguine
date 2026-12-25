@@ -3,10 +3,8 @@ import { expect, test } from "vite-plus/test";
 
 import { lookMs, patience as clientPatience } from "../../../packages/client/src/budget.ts";
 import { claims, patience as roomPatience } from "../../../packages/room/src/budget.ts";
-import { looksEveryMs } from "../../budget.ts";
 import { countAll } from "../counts.ts";
-import { endlessMs } from "../orders.ts";
-import { restMs } from "../play.ts";
+import { extendsEveryMs, restMs } from "../play.ts";
 import type { Tab } from "../tabs.ts";
 import { define, pack } from "../workloads.ts";
 import type { World } from "../world.ts";
@@ -16,7 +14,8 @@ const create = (objectId: string): Change => ({
   kind: { case: "create", value: { objectId, type: "card", fields: [] } },
 });
 
-const seconds = 10;
+/** Of the claim, in the rest after a step. */
+const extensions = 7;
 
 const openTwo = async (world: World) => {
   await world.startServer();
@@ -43,8 +42,8 @@ test("counts what one edit must cost with two tabs", { timeout: 60_000 }, async 
         "add a card": {
           "messages to the server": 1,
           "messages to the tabs": 3,
-          "disk syncs": 1,
-          "database rows written": 3,
+          "disk syncs": 1 + extensions,
+          "database rows written": 3 + extensions,
         },
       },
     },
@@ -83,8 +82,8 @@ test("counts what edits that share a batch must cost", { timeout: 60_000 }, asyn
         "add 1 card, and 5 in the batch after it": {
           "messages to the server": edits,
           "messages to the tabs": batches * tabs + edits,
-          "disk syncs": batches,
-          "database rows written": 2 * batches + edits,
+          "disk syncs": batches + extensions,
+          "database rows written": 2 * batches + edits + extensions,
         },
       },
     },
@@ -199,7 +198,7 @@ test("a step that costs nothing has no numbers", { timeout: 60_000 }, async () =
     where: "empty, add a card",
     difference: {
       expected: "a step that costs work, or is quiet on purpose",
-      got: "every count is 0",
+      got: "nothing but the extensions of the claim",
     },
   });
 });
@@ -215,7 +214,7 @@ test("nobody comes back before the step that brings them back", { timeout: 60_00
     await countAll([
       pack(define({ name: "away", start: { objects: 1, tabs: 2 }, prepare: oneCard, steps })),
     ]),
-  ).toMatchObject({ tag: "wrong", where: "away, start", difference: { got: "every count is 0" } });
+  ).toMatchObject({ tag: "wrong", where: "away, start", difference: { got: "nothing but the extensions of the claim" } });
 });
 
 test("a step in which nobody was away has no numbers", { timeout: 60_000 }, async () => {
@@ -261,6 +260,6 @@ test("a timed step waits 2 seconds longer than the longest wait of the client an
   expect(restMs.timed).toBe(Math.max(...waits) + 2000);
 });
 
-test("the timers that the bench does not wait for are the ones that never end", () => {
-  expect(endlessMs).toEqual({ tab: lookMs, claims: claims.everyMs, watch: looksEveryMs });
+test("the bench knows how often a server extends its claims", () => {
+  expect(extendsEveryMs).toBe(claims.everyMs);
 });

@@ -3,39 +3,28 @@ export type FakeClock = {
   readonly now: () => number;
   /** Gives a function that takes the timer away. */
   readonly add: (ms: number, wake: () => void) => () => void;
-  /** How long until the next timer. Nothing when none waits. It leaves out the `endless` ones. */
-  readonly next: (...endless: ReadonlyArray<Endless>) => number | undefined;
+  /** How long until the next timer. Nothing when no timer waits. */
+  readonly next: () => number | undefined;
   /** Runs each timer at its own time. `rest` lets its work finish before the next one. */
   readonly pass: (ms: number, rest: () => Promise<void>) => Promise<void>;
 };
 
-/** So many timers of this length may wait for ever. One more than that has a reason of its own. */
-export type Endless = { readonly ms: number; readonly most: number };
-
-type Timer = { at: number; ms: number; wake: () => void };
+type Timer = { at: number; wake: () => void };
 
 export function newFakeClock(): FakeClock {
   const timers = new Set<Timer>();
   let now = 0;
 
-  const isEndless = ({ ms }: Timer, endless: ReadonlyArray<Endless>): boolean => {
-    const most = endless.find((each) => each.ms === ms)?.most ?? 0;
-
-    return [...timers].filter((timer) => timer.ms === ms).length <= most;
-  };
-
-  const first = (endless: ReadonlyArray<Endless> = []): Timer | undefined =>
-    [...timers]
-      .filter((timer) => !isEndless(timer, endless))
-      .reduce<Timer | undefined>(
-        (soonest, timer) => (soonest === undefined || timer.at < soonest.at ? timer : soonest),
-        undefined,
-      );
+  const first = (): Timer | undefined =>
+    [...timers].reduce<Timer | undefined>(
+      (soonest, timer) => (soonest === undefined || timer.at < soonest.at ? timer : soonest),
+      undefined,
+    );
 
   return {
     now: () => now,
     add: (ms, wake) => {
-      const timer = { at: now + Math.max(1, Math.trunc(ms) || 0), ms, wake };
+      const timer = { at: now + Math.max(1, Math.trunc(ms) || 0), wake };
 
       timers.add(timer);
 
@@ -43,8 +32,8 @@ export function newFakeClock(): FakeClock {
         timers.delete(timer);
       };
     },
-    next: (...endless) => {
-      const timer = first(endless);
+    next: () => {
+      const timer = first();
 
       return timer === undefined ? undefined : timer.at - now;
     },
@@ -88,7 +77,7 @@ export type Side = {
 };
 
 /**
- * Moves all sides from one timer to the next until none waits before the limit. No side may go
+ * Moves all sides from one timer to the next until none waits, or until the limit. No side may go
  * further than the next timer of any of them, because that timer can start or stop work in another.
  * They move one after the other, so what one starts in another can start up to one step early.
  */
@@ -104,7 +93,7 @@ export async function runOut(limitMs: number, sides: ReadonlyArray<Side>): Promi
       }
     }
 
-    if (waits.length === 0 || Math.min(...waits) > left) {
+    if (waits.length === 0) {
       return;
     }
 

@@ -11,7 +11,7 @@ import { WebSocket } from "ws";
 
 import { watchCores } from "./allocations.ts";
 import { readLoad, settleMemory } from "./load.ts";
-import { endlessMs, type Inside, Order } from "./orders.ts";
+import { type Inside, Order } from "./orders.ts";
 import { takeTimers } from "./timers.ts";
 
 const cores = watchCores();
@@ -28,6 +28,7 @@ let rowsOfClosed = 0;
 const { prototype } = DatabaseSync;
 const real = Object.getOwnPropertyDescriptors(prototype);
 
+/** The journal reads the time of SQLite. It has to be the simulated one, or the syncs change from run to run. */
 function watch(database: DatabaseSync): void {
   if (!open.has(database)) {
     open.add(database);
@@ -168,7 +169,7 @@ const look = (): Inside => {
     ...cores.look(),
     rows: [...open].reduce((sum, database) => sum + rowsIn(database), rowsOfClosed),
     clockMs: Date.now(),
-    nextMs: clock.next({ ms: endlessMs.claims, most: 1 }, { ms: endlessMs.watch, most: 1 }),
+    nextMs: clock.next(),
     held: held.length,
     load,
   };

@@ -17,6 +17,9 @@ export type CheckReading<Reading> = (reading: Reading, isQuiet: boolean) => Diff
  * shorter than `quietMs`, so an empty step costs nothing. */
 export const restMs = { counted: 7000, timed: 12_000 };
 
+/** How often a server extends its claims. */
+export const extendsEveryMs = 1000;
+
 export const lastStep = "the server stops at the end";
 
 const describe = (tabs: number, objects: string): string =>

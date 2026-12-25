@@ -25,7 +25,7 @@ Run `accept` in the change that causes the new number. The reason goes next to e
 
 The seed is 27. Each step is counted alone, and what comes before the first step is not counted.
 
-- **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on, from one timer to the next, until none is left in the next 7 seconds. A page asks a quiet server after 15 seconds, again and again, so a longer rest would count these questions in other steps. What comes later than that shows in the idle hour only. Three timers never end and belong to no step: a page looks for closed tabs, a server says that it still has its canvases (O2), and the server of the lab looks whether it stood still. The bench does not wait for them, so a step holds their work only for the time that passes in it.
+- **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on, from one timer to the next, until no timer waits, or for 7 seconds. A page asks a quiet server after 15 seconds, again and again, so a longer rest would count these questions in other steps. What comes later than that shows in the idle hour only. In these 7 seconds a server extends its claims 7 times (O2), so almost each step has 7 rows and 7 disk syncs of the claims.
 - **People who come back** stay offline until the step in which they come back. The clock of the tabs stands still until then. The start of the server is in the same step, because the room loads when the first person joins, so a start alone costs nothing.
 - **Edits that share a batch** wait in front of the server until all of them are there. Then it gets them in one go: the first one is a batch, and the others wait for it and are the next batch. The bench counts them and knows no pause, so no timing decides this.
 - **What a page confirms** (W5) waits in front of the server until the server has nothing else to do. So the count never depends on whether a mark or a decision is faster. A step ends when nothing is on its way any more.
@@ -91,7 +91,7 @@ Run it on a quiet Linux machine with 4 cores, with nothing else beside it. A sma
 ### How it measures
 
 1. It builds each revision in a new folder, with its own install and without a cache. Each one runs its own bench, because the bench of today often needs a function that the product of yesterday does not have. A workload whose steps differ between the two is left out, and the report names it.
-2. Each round runs one workload in a new process. A round with a wrong canvas has no numbers, and a wrong canvas in the new build ends the run with 20. After each step it waits only 12 simulated seconds, not ten minutes as the counts do, because work that repeats for so long would hide a slow step. Work that starts later can run in a later step and count there, or miss the timed run.
+2. Each round runs one workload in a new process. A round with a wrong canvas has no numbers, and a wrong canvas in the new build ends the run with 20. After each step it waits only 12 simulated seconds, not ten minutes as the counts do: a page looks for closed tabs every second, and ten minutes of that would hide a slow step. Work that starts later can run in a later step and count there, or miss the timed run.
 3. The builds take turns in 16 blocks: old, new, new, old, and then new, old, old, new. So a machine that gets slower and slower favours neither.
 4. It takes the workloads and steps from [`budget.json`](budget.json) of both revisions. When a block or a reading is missing, there is no answer.
 
