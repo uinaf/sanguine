@@ -92,7 +92,7 @@ async function freePair(): Promise<number> {
 }
 
 test("a port that gets another name sends nothing of the person before", async () => {
-  const { server, file, ada } = await openForTwo({ canvases: [Plan] });
+  const { server, file, ada } = await openForTwo({ canvases: [Plan], port: await freePair() });
   const device = newDevice();
   const tab = await openTab(ada, "plan", device);
 
