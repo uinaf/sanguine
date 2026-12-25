@@ -7,7 +7,7 @@ Got: 1 entries, wrong: an error
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -182,7 +182,7 @@
+@@ -180,7 +180,7 @@
    `);
  
    const list = database.prepare(

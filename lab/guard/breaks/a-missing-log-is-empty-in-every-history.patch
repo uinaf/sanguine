@@ -7,7 +7,7 @@ Got: (nothing)
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -290,8 +290,12 @@
+@@ -288,8 +288,12 @@
        ),
      }));
  
@@ -22,7 +22,7 @@ Got: (nothing)
        const { canvas, log } = from;
        const head = logOf(from)?.head ?? 0;
        const start = startOf(from, head);
-@@ -328,6 +332,7 @@
+@@ -326,6 +330,7 @@
  
        return { tag: "entries", head, entries };
      });

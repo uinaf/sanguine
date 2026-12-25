@@ -2,12 +2,12 @@ Break: A question about edits looks for the start of the log after its answers
 Promise: every-edit-ends
 Rule: E12, #39
 Test: packages/journal/test/sqlite.test.ts > a question about edits is answered from one moment, also when the canvas is restored
-Expected: ?
-Got: ?
+Expected: assertion 1, X
+Got: Y
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -333,7 +333,13 @@
+@@ -331,7 +331,13 @@
      claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
      commit: async (batch) => commit(batch),
      read: async (from, after) => read(from, after),

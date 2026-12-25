@@ -103,9 +103,7 @@ function requireColumns(database: DatabaseSync): void {
   );
 
   if (columns.length > 0 && !columns.some(({ name }) => name === "earlier")) {
-    throw new Error(
-      "this file is from an older version. Move it away to start with a new one",
-    );
+    throw new Error("this file is from an older version. Move it away to start with a new one");
   }
 }
 

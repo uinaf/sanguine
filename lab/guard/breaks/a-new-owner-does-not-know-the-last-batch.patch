@@ -7,7 +7,7 @@ Got: "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -330,7 +330,11 @@
+@@ -328,7 +328,11 @@
      });
  
    return {

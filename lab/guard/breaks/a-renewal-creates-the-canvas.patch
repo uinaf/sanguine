@@ -7,7 +7,7 @@ Got: it reads ""
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -334,6 +334,12 @@
+@@ -332,6 +332,12 @@
      commit: async (batch) => commit(batch),
      read: async (from, after) => read(from, after),
      find: async (from, ids) => findEdits(from, ids),

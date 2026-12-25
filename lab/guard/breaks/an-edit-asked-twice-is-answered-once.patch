@@ -7,7 +7,7 @@ Got: 2
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -285,7 +285,7 @@
+@@ -283,7 +283,7 @@
      inPlace(from, () => ({
        tag: "found",
        start: startOf(from, logOf(from)?.head ?? 0),

@@ -168,7 +168,9 @@ test("a question about edits is answered from one moment, also when the canvas i
         random,
         get madeAt() {
           if (index === restoredAt) {
-            theirs.exec("DELETE FROM edit; DELETE FROM entry; UPDATE canvas SET history = 'restored'");
+            theirs.exec(
+              "DELETE FROM edit; DELETE FROM entry; UPDATE canvas SET history = 'restored'",
+            );
           }
 
           return 0;

@@ -15,7 +15,7 @@ Got: "edit": "not in the file",
  import {
    array,
    type InferOutput,
-@@ -239,7 +239,12 @@
+@@ -237,7 +237,12 @@
        const head = batch.expectedHead + batch.entries.length;
  
        for (const [index, entry] of batch.entries.entries()) {

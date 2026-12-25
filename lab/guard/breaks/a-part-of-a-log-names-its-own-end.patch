@@ -7,7 +7,7 @@ Got: 1
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -326,7 +326,7 @@
+@@ -324,7 +324,7 @@
          );
        }
  

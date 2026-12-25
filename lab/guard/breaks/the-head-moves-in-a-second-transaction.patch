@@ -7,7 +7,7 @@ Got: "head": 2, "log": "an error",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -246,6 +246,8 @@
+@@ -244,6 +244,8 @@
          insertEdit.run(batch.canvas, batch.log, madeAt, random, position, digest);
        }
  

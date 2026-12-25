@@ -7,7 +7,7 @@ Got: it reads "an error"
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -320,7 +320,7 @@
+@@ -318,7 +318,7 @@
          }
        }
  

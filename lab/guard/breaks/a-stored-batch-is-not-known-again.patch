@@ -7,7 +7,7 @@ Got: "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -228,7 +228,7 @@
+@@ -226,7 +226,7 @@
      asOwner(batch, (): Answer => {
        const log = logOf(batch);
  

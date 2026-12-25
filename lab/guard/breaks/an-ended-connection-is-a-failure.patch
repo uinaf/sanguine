@@ -2,8 +2,8 @@ Break: A commit counts as failed when the server ended its connection
 Promise: every-edit-ends
 Rule: rules 1
 Test: packages/journal/test/postgres.test.ts > a connection that the server ends during a commit leaves the answer unknown
-Expected: ?
-Got: ?
+Expected: assertion 1, X
+Got: Y
 
 --- a/packages/journal/src/postgres.ts
 +++ b/packages/journal/src/postgres.ts

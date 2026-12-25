@@ -7,7 +7,7 @@ Got: an error
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -240,6 +240,12 @@
+@@ -238,6 +238,12 @@
  
        for (const [index, entry] of batch.entries.entries()) {
          insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
