@@ -70,28 +70,28 @@ priv fn may_act(base: core.state.State, top: core.state.Layer, asked: schema.v1.
 }
 
 /// What the log stores about a request: section 5a.
-priv fn answer_request(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, edit: schema.v1.Edit, request: schema.v1.RunRequest, mut writers: core.writers.Listing) -> schema.v1.EntryKind fails { core.document.Refusal } {
+priv fn answer_request(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, edit: schema.v1.Edit, oldest_open_edit: u64, request: schema.v1.RunRequest, mut writers: core.writers.Listing) -> schema.v1.EntryKind fails { core.document.Refusal } {
     let client_id = edit.client_id.clone()
     let number = edit.number
     let digest = edit.digest.clone()
     match request.kind {
-        .StartRun(start) => .RunStarted(schema.v1.RunStarted { client_id: move client_id, number, digest: move digest, name: start.name.clone(), planned_objects: start.planned_objects })
+        .StartRun(start) => .RunStarted(schema.v1.RunStarted { client_id: move client_id, number, digest: move digest, oldest_open_edit, name: start.name.clone(), planned_objects: start.planned_objects })
         .EndRun(end) => {
             if core.runs.stage_of(base, top, end.run) != .Some(core.runs.Stage.Open) { fail core.document.Refusal { reason: .RunEnded } }
-            .RunEnded(schema.v1.RunEnded { client_id: move client_id, number, digest: move digest, run: end.run, reason: end.reason })
+            .RunEnded(schema.v1.RunEnded { client_id: move client_id, number, digest: move digest, oldest_open_edit, run: end.run, reason: end.reason })
         }
         .UndoRun(undo) => {
             if core.runs.stage_of(base, top, undo.run) is .None { fail core.document.Refusal { reason: .RunMissing } }
             if core.runs.is_final(base, top, undo.run) { fail core.document.Refusal { reason: .FieldsOnly } }
             let objects = core.runs.undo(mut d, base, mut top, undo.run, mut writers)?
-            .Undo(schema.v1.Undo { client_id: move client_id, number, digest: move digest, run: undo.run, objects: move objects })
+            .Undo(schema.v1.Undo { client_id: move client_id, number, digest: move digest, oldest_open_edit, run: undo.run, objects: move objects })
         }
         .Unknown => fail core.document.Refusal { reason: .UnknownKind }
     }
 }
 
 /// Steps 4 to 10. A refusal changes nothing in the layer that anyone sees.
-priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1.Proposal) -> Decided fails { core.document.Refusal } {
+priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1.Proposal, floor: u64) -> Decided fails { core.document.Refusal } {
     let edit = asked.edit
     if edit.changes.len() == 0 && edit.request is .None && !edit.has_unknown() { fail core.document.Refusal { reason: .NoChanges } }
     if !is_known(asked) { fail core.document.Refusal { reason: .UnknownKind } }
@@ -111,30 +111,34 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
     let d = core.document.Draft.new()
     let writers = core.writers.Listing.new()
     let _ = writers.place_of(author)
-    let kind: schema.v1.EntryKind = if edit.request is .Some(request) { answer_request(mut d, base, mut top, edit, request, mut writers)? } else {
+    let kind: schema.v1.EntryKind = if edit.request is .Some(request) { answer_request(mut d, base, mut top, edit, floor, request, mut writers)? } else {
         let changes = try { change_all(mut d, base, mut top, author, edit.changes, mut writers)? } catch {
             core.document.Refusal { reason } => {
                 d.take_back(mut top.document, edit.changes)
                 fail core.document.Refusal { reason }
             }
         }
-        .Edit(schema.v1.SavedEdit { client_id: edit.client_id.clone(), number: edit.number, digest: edit.digest.clone(), changes: move changes })
+        .Edit(schema.v1.SavedEdit { client_id: edit.client_id.clone(), number: edit.number, digest: edit.digest.clone(), oldest_open_edit: floor, changes: move changes })
     }
     top.head += 1
     Decided { outcome: .Saved(top.head), saved: .Some(Saved { kind: move kind, writers: move writers }) }
 }
 
-/// What a copy already has for an edit. `is_repeat` means the same edit again.
-@derive(Copy)
-pub struct Known { pub outcome: core.state.Outcome, pub is_repeat: bool }
-
-/// Steps 1 and 2. Nothing means that the edit is new.
-pub fn known(base: core.state.State, top: core.state.Layer, edit: schema.v1.Edit) -> Option<Known> {
-    if edit.number < core.state.floor_of(base, top, edit.client_id) { return .Some(Known { outcome: .Forgotten, is_repeat: false }) }
+/// Steps 1 and 2: the answer that a copy already has. Nothing means that the edit is new.
+pub fn known(base: core.state.State, top: core.state.Layer, edit: schema.v1.Edit) -> Option<core.state.Outcome> {
+    if edit.number < core.state.floor_of(base, top, edit.client_id) { return .Some(.Forgotten) }
     let .Some(first) = core.state.settled_of(base, top, edit.client_id, edit.number) else { return .None }
     let digest = core.state.digest_from(edit.digest)
-    if first.digest != digest { return .Some(Known { outcome: .Refused(.NumberReused), is_repeat: false }) }
-    .Some(Known { outcome: first.outcome, is_repeat: true })
+    if first.digest != digest { return .Some(.Refused(.NumberReused)) }
+    .Some(first.outcome)
+}
+
+/// Step 3: the floor that the client has once this new edit is saved.
+priv fn next_floor(base: core.state.State, top: core.state.Layer, asked: schema.v1.Proposal) -> u64 {
+    let number = asked.edit.number
+    let open = if asked.oldest_open_edit < number { asked.oldest_open_edit } else { number }
+    let floor = core.state.floor_of(base, top, asked.edit.client_id)
+    if open > floor { open } else { floor }
 }
 
 /// `always` refuses every new edit with one reason, after `dropped`.
@@ -142,19 +146,16 @@ pub fn decide(base: core.state.State, mut top: core.state.Layer, asked: schema.v
     let id = asked.edit.client_id.clone()
     let number = asked.edit.number
     let digest = core.state.digest_from(asked.edit.digest)
-    let floor = if asked.oldest_open_edit < number { asked.oldest_open_edit } else { number }
-    if known(base, top, asked.edit) is .Some(before) {
-        if before.is_repeat { top.raise_floor(base, id, floor) }
-        return Decided { outcome: before.outcome, saved: .None }
-    }
-    top.raise_floor(base, id, floor)
+    if known(base, top, asked.edit) is .Some(before) { return Decided { outcome: before, saved: .None } }
+    let floor = next_floor(base, top, asked)
     let decided = if always is .Some(reason) {
         Decided { outcome: .Refused(reason), saved: .None }
     } else {
-        try { save(base, mut top, asked)? } catch {
+        try { save(base, mut top, asked, floor)? } catch {
             core.document.Refusal { reason } => Decided { outcome: .Refused(reason), saved: .None }
         }
     }
+    if decided.saved is .Some(_) { top.raise_floor(base, id, floor) }
     top.settle(base, id, number, core.state.Settled { digest, outcome: decided.outcome })
     decided
 }

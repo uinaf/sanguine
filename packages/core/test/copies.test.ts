@@ -26,6 +26,7 @@ import {
   stored,
   tell,
   view,
+  withEdit,
 } from "./words.ts";
 
 const card = entry("A1/x", "ann", [created("card", { b: 1, a: null })]);
@@ -141,14 +142,29 @@ test("an unknown field in a stored entry is ignored and not stored again", async
   });
 });
 
-const late = (name: string) => load(0, bytesOf(entry(name, "ann", [created("card")])));
+const late = (name: string, head: number, oldestOpenEdit: number) =>
+  load(head, bytesOf(withEdit(entry(name, "ann", [created(`card ${name}`)]), { oldestOpenEdit })));
 
-test("a number that was refused or is below the floor does not load", async () => {
+test("a number that was refused does not load, and no floor that sinks or is above its edit", async () => {
   const core = await newCore();
+
   tell(core, decide(edit("A5/x", "ann", [remove("none")], 3)));
-  expect(tell(core, late("A5/x"))).toBe("fault badEntry");
-  expect(tell(core, late("A2/x"))).toBe("fault badEntry");
-  expect(tell(core, late("A3/x"))).toBe("nothing");
+  expect(tell(core, late("A5/x", 0, 1)), "refused").toBe("fault badEntry");
+  expect(tell(core, late("A2/x", 0, 2)), "a refusal moves no floor").toBe("nothing");
+  tell(core, decide(edit("A7/x", "ann", [create("card")], 4)));
+  tell(core, stored(2));
+
+  for (const [name, oldest, answer] of [
+    ["A3/x", 3, "fault badEntry"],
+    ["A8/x", 3, "fault badEntry"],
+    ["A8/x", 9, "fault badEntry"],
+    ["A8/x", 4, "nothing"],
+    ["B1/x", 1, "nothing"],
+  ] as const) {
+    const { head } = view(core, "confirmed").whole;
+
+    expect(tell(core, late(name, head, oldest)), `${name} from ${oldest}`).toBe(answer);
+  }
 });
 
 test("objects and deleted ids are in byte order, not in the order of JavaScript", async () => {
@@ -238,9 +254,10 @@ test("the log gives the same canvas again", async () => {
   ]);
   expect(view(again, "confirmed").whole).toMatchObject({ head, objects, deletedIds });
   expect(view(again, "confirmed").whole.clients).toMatchObject([
-    { clientId: "A", floor: 1, settled: [{ number: 1 }, { number: 2 }] },
+    { clientId: "A", floor: 2, settled: [{ number: 2 }] },
     { clientId: "B", floor: 1, settled: [{ number: 1 }, { number: 2 }] },
   ]);
+  expect(view(again, "confirmed").whole).toEqual(view(core, "confirmed").whole);
 });
 
 const large = (id: string) => create(id, { a: "a".repeat(65_536), b: "b".repeat(65_536) });

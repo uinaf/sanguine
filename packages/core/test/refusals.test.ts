@@ -157,7 +157,6 @@ const wrong = (number: number, oldest?: number) =>
 
 test("the floor forgets every number below it, never above the edit's own number", async () => {
   const core = await newCore();
-  const numbers = [1, 2, 3, 4, 5];
 
   const known = () => {
     const [client] = view(core, "confirmed").whole.clients;
@@ -165,18 +164,24 @@ test("the floor forgets every number below it, never above the edit's own number
     return [client?.floor, client?.settled.map(({ number }) => number)];
   };
 
-  answersTo(core, ...numbers.map((number) => wrong(number)));
-  expect(known()).toEqual([1, numbers]);
-  answersTo(core, wrong(5, 4));
+  const save = (number: number, oldest: number, position: number) => {
+    tell(core, decide(edit(`A${number}/x`, "ann", [create(`card ${number}`)], oldest)));
+    tell(core, stored(position));
+  };
+
+  answersTo(core, wrong(1), wrong(2), wrong(3, 3), wrong(4, 4), wrong(1, 4));
+  expect(known(), "a refusal and a repeated edit move nothing").toEqual([1, [1, 2, 3, 4]]);
+  save(5, 4, 1);
   expect(known()).toEqual([4, [4, 5]]);
-  expect(answersTo(core, wrong(5, 2), wrong(3, 2))).toEqual({
-    answers: ["A5 refused objectMissing", "A3 forgotten"],
+  expect(answersTo(core, wrong(4), wrong(3))).toEqual({
+    answers: ["A4 refused objectMissing", "A3 forgotten"],
   });
-  expect(known()).toEqual([4, [4, 5]]);
-  answersTo(core, wrong(6, 900));
-  expect(known()).toEqual([6, [6]]);
-  expect(answersTo(core, wrong(5), wrong(6), wrong(7))).toEqual({
-    answers: ["A5 forgotten", "A6 refused objectMissing", "A7 refused objectMissing"],
+  save(6, 900, 2);
+  expect(known(), "not above its own number").toEqual([6, [6]]);
+  save(8, 2, 3);
+  expect(known(), "it never sinks").toEqual([6, [6, 8]]);
+  expect(answersTo(core, wrong(5), wrong(7))).toEqual({
+    answers: ["A5 forgotten", "A7 refused objectMissing"],
   });
 });
 
@@ -206,7 +211,7 @@ test("a dropped group settles each number once, and forget leaves no trace", asy
       "A2 refused tooLarge",
       "A2 refused tooLarge",
       "A2 refused numberReused",
-      "A1 forgotten",
+      "A1 refused tooLarge",
       "B1 refused tooLarge",
     ],
   });
@@ -216,7 +221,7 @@ test("a dropped group settles each number once, and forget leaves no trace", asy
       "A2 refused tooLarge",
       "A2 refused tooLarge",
       "A2 refused numberReused",
-      "A1 forgotten",
+      "A1 refused tooLarge",
       "B1 refused tooLarge",
     ],
   });
@@ -240,7 +245,10 @@ test("an open group already shows its new floor in the decided copy only", async
     ]);
 
   answersTo(core, wrong(1), wrong(2), wrong(3));
-  tell(core, decide(wrong(4, 3), edit("B1/x", "bot", [remove("card")])));
+  tell(
+    core,
+    decide(edit("A4/x", "ann", [create("new")], 3), edit("B1/x", "bot", [remove("card")])),
+  );
   expect(numbers("confirmed")).toEqual([
     ["A", 1, [1, 2, 3]],
     ["S", 1, [1]],
@@ -300,6 +308,9 @@ test("numbers in any order are listed from low to high, each with its own first 
   expect(tell(core, second)).toEqual({ answers: secondAnswers });
   expect(brief(core, decide(make(4, "y")))).toBe("A4 refused numberReused");
   expect(known("confirmed")).toEqual(after);
-  tell(core, decide(wrong(8, 6)));
-  expect(known("confirmed")).toEqual(["6 at 2", "7 refused", "8 refused", "9 at 1", "12 at 6"]);
+  tell(core, decide(wrong(8), edit("A14/x", "ann", [create("card14")], 6)));
+  tell(core, stored(7));
+  expect(known("confirmed")).toEqual([
+    ...["6 at 2", "7 refused", "8 refused", "9 at 1", "12 at 6", "14 at 7"],
+  ]);
 });

@@ -125,9 +125,13 @@ function entryOf(
 ): Uint8Array {
   const asked = changesOf(act, on, number);
   const { changes, writers } = storedAs(asked, author, before);
-  const edit = { clientId: "id", number, digest: digestOf(asked), changes, ...other };
 
-  return must(encodeEntry({ format: 3, writers, savedAt, kind: { case: "edit", value: edit } }));
+  const edit = {
+    ...{ clientId: "id", number, digest: digestOf(asked), oldestOpenEdit: 1, changes },
+    ...other,
+  };
+
+  return must(encodeEntry({ format: 4, writers, savedAt, kind: { case: "edit", value: edit } }));
 }
 
 const mailOf = (kind: ServerMessageKind) => ({
@@ -252,7 +256,7 @@ function court(authors?: Array<number>) {
   };
 
   const greets = (hello: Partial<Hello> = {}, oldestOpenEdit = edits[0]?.edit.number ?? 9) => {
-    const value = { protocol: 3, clientId: "id", historyId: "history", position: 0, ...hello };
+    const value = { protocol: 4, clientId: "id", historyId: "history", position: 0, ...hello };
     const bytes = must(encodeClientMessage({ oldestOpenEdit, kind: { case: "hello", value } }));
 
     judge.leavesPage({ tab: 1, client: 1, line, bytes });
@@ -668,7 +672,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
           oldestOpenEdit: 2,
           kind: {
             case: "hello",
-            value: { protocol: 3, clientId: "id", historyId: "history", position: 0 },
+            value: { protocol: 4, clientId: "id", historyId: "history", position: 0 },
           },
         }),
       ),

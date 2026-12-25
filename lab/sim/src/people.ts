@@ -432,9 +432,20 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     return [...next.keys(), next.length].map((count) => [...sure, ...next.slice(0, count)]);
   }
 
+  function isBelowFloor({ client, number }: Edit, position: number): boolean {
+    const last = entries.slice(0, position).findLast(({ entry }) => entry.clientId === client);
+
+    return number !== undefined && number < (last?.entry.oldestOpenEdit ?? 1);
+  }
+
   function expected(position: number, layer: ReadonlyArray<Edit>) {
     return layer
-      .filter((edit) => (placeOf(edit) ?? Infinity) > position && !isUsed(edit, position))
+      .filter(
+        (edit) =>
+          (placeOf(edit) ?? Infinity) > position &&
+          !isUsed(edit, position) &&
+          !isBelowFloor(edit, position),
+      )
       .toSorted(inOrder)
       .reduce(
         (canvas, { author, changes }) => {

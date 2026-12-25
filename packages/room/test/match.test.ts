@@ -233,5 +233,5 @@ test("an entry of another format is not the one of the edit", async () => {
   const fits = (format: number): boolean =>
     areOf([changed(entry, (each) => ({ ...each, format }))], [right]);
 
-  expect([2, 3, 4].filter(fits), "the formats that fit").toEqual([3]);
+  expect([3, 4, 5].filter(fits), "the formats that fit").toEqual([4]);
 });
