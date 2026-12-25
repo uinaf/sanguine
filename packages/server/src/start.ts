@@ -1,11 +1,13 @@
 import { join } from "node:path";
 
 import { type LocalServer, openLocalServer, type Options } from "./server.ts";
-import { complain, describe, say, tell } from "./words.ts";
+import { complain, describe, say, tell, tellTime } from "./words.ts";
+
+export type { AnyAgent } from "./runs.ts";
 
 export type { LocalServer, Page } from "./server.ts";
 
-export type LocalServerOptions = Pick<Options, "canvases" | "page"> & {
+export type LocalServerOptions = Pick<Options, "canvases" | "agents" | "page"> & {
   /** 4000 when it is missing. */
   readonly port?: number;
   /** `.sanguine/canvas.db` in the folder where the command runs, when it is missing. */
@@ -20,11 +22,17 @@ const signals = ["SIGINT", "SIGTERM"] as const;
  * the code 1.
  */
 export async function startLocalServer(options: LocalServerOptions): Promise<LocalServer> {
-  const { canvases, page, port = 4000, file = join(".sanguine", "canvas.db") } = options;
+  const {
+    canvases,
+    agents = [],
+    page,
+    port = 4000,
+    file = join(".sanguine", "canvas.db"),
+  } = options;
 
   try {
     const server = await openLocalServer({
-      ...{ canvases, port, file, report: tell },
+      ...{ canvases, agents, port, file, report: tell, note: tellTime },
       ...(page === undefined ? null : { page }),
     });
 
@@ -43,6 +51,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     const stop = () => {
       void end().then(() => {
         say("Stopped.");
+        process.exit();
       });
     };
 
@@ -50,7 +59,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       process.once(signal, stop);
     }
 
-    say(describe({ canvases: canvases.map(({ name }) => name), url: server.url, file }));
+    say(describe({ canvases: canvases.map(({ name }) => name), url: server.url, file, agents }));
 
     return { url: server.url, [Symbol.asyncDispose]: end };
   } catch (error) {

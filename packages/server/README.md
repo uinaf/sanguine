@@ -21,6 +21,29 @@ await startLocalServer({
 - **`port` is 4000, and `file` is `.sanguine/canvas.db`,** when you name no other. Put `.sanguine/` in your `.gitignore`.
 - **Ctrl+C stops it.** Pages keep what is not saved yet and send it to the next server. A second Ctrl+C ends it at once, and what is saved stays too.
 
+## Agents
+
+```ts
+const planner = defineAgent(Plan, {
+  name: "Planner",
+  task: "Move every task one week later",
+  run: async (canvas, stopped) => {
+    for (const task of canvas.list(Task)) {
+      stopped.throwIfAborted();
+      await canvas.edit(Task.update(task, { week: task.week + 1 }));
+    }
+  },
+});
+
+await startLocalServer({ canvases: [Plan], agents: [planner] });
+```
+
+- **An agent begins only when a page of this server asks for it:** `POST /sanguine/agents/Planner`. The answer is 202, or 409 while it still works. `GET /sanguine/agents` has the names and tasks for your buttons. After a crash, no agent goes on by itself.
+- **It works in this process, on the same canvas as the pages.** Its edits carry its name, and `you` as the person behind it. The command prints how it ended, what was refused and what it returned.
+- **Let the person start it only when `saveState().waiting` is 0.** Otherwise the agent does not see the newest edits of that page.
+- **Ctrl+C ends `stopped`, and `edit` fails from then on.** An agent has two seconds to end. After that, the server ends without it. Only a loop without `await` can hold it up.
+- **You cannot stop or undo a run yet** ([#44](https://github.com/uinaf/sanguine/issues/44)). When a person changes the same field in the same moment, the later edit wins.
+
 ## Who can come in
 
 **There is no login. Everybody who opens the page is one person, `you`.** So it listens only on `127.0.0.1` and `::1`. It answers only when the browser asks for `localhost` or one of these two addresses, and it takes a WebSocket only from a page of its own, for a canvas and for Vite. Do not put a proxy or a tunnel in front of it.
