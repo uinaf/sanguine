@@ -1,10 +1,11 @@
 import { getEventListeners } from "node:events";
 import { setImmediate as settle } from "node:timers/promises";
 
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { keptEachTime } from "../../room/test/kept.ts";
+import { limits } from "../src/budget.ts";
 import { type Bytes, toHex } from "../src/digest.ts";
 import type { Files } from "../src/files.ts";
 import { openMemory } from "../src/memory.ts";
@@ -29,6 +30,7 @@ async function newWorld() {
 
   const hooks = {
     put: async (): Promise<void> => {},
+    get: async (): Promise<void> => {},
     renew: async (): Promise<void> => {},
     send: async (): Promise<"stored" | "too large" | "stepped down"> => "stored",
     free: 1024 ** 4,
@@ -40,7 +42,11 @@ async function newWorld() {
       await hooks.put();
       stored.set(name, new Uint8Array(content));
     },
-    get: async (name) => stored.get(name) ?? "missing",
+    get: async (name) => {
+      await hooks.get();
+
+      return stored.get(name) ?? "missing";
+    },
     list: listNothing,
     space: async () => ({ free: hooks.free, size: 1024 ** 4 }),
   };
@@ -259,7 +265,7 @@ test.for<[string, string]>([
   ["has half of a character", "a\ud800"],
   ["has more than 512 bytes", "é".repeat(257)],
 ])("a name that %s is refused before anything is stored", async ([, name]) => {
-  for (const what of ["artifact", "saveId", "runtime"] as const) {
+  for (const what of ["artifact", "author", "saveId", "runtime"] as const) {
     const world = await newWorld();
     const answer = await world.saves.save(await saveOf(page, { [what]: name }));
 
@@ -273,6 +279,121 @@ test("a name of 512 bytes is accepted", async () => {
   const save = await saveOf(page, { artifact: "é".repeat(256) });
 
   expect(await world.saves.save(save)).toMatchObject({ tag: "saved" });
+});
+
+test("a file with a digest that no content has is refused, and not asked for again", async () => {
+  const world = await newWorld();
+  const save = await saveOf(page, { kept: ["a.css"] });
+
+  for (const digest of ["xyz", "A".repeat(64), "a".repeat(63)]) {
+    const files = save.files.map((file) => (file.path === "a.css" ? { ...file, digest } : file));
+
+    expect(await world.saves.save({ ...save, files })).toEqual({
+      ...{ tag: "refused", why: { tag: "bad_digest", path: "a.css" } },
+    });
+  }
+
+  expect(world.stored.size).toBe(0);
+});
+
+test("a file of the base with a wrong size is asked for, and then refused", async () => {
+  const world = await newWorld();
+  const base = revisionIn(await world.saves.save(await saveOf(page)));
+  const next = await saveOf(page, { saveId: "s2", base, kept: ["a.css"] });
+  const wrong = { size: 0 };
+  const files = next.files.map((file) => (file.path === "a.css" ? { ...file, ...wrong } : file));
+
+  expect(await world.saves.save({ ...next, files })).toEqual({ tag: "send", paths: ["a.css"] });
+  expect(
+    await world.saves.save({
+      ...next,
+      files: files.map((file) => ({ ...file, content: async () => bytes("red") })),
+    }),
+  ).toMatchObject({ why: { tag: "wrong_content" } });
+  expect(entriesIn(world)).toHaveLength(1);
+});
+
+test("two files with one content and two sizes are not one file", async () => {
+  const world = await newWorld();
+  const save = await saveOf({ "index.html": "one", "b.html": "one" }, { kept: ["b.html"] });
+  const files = save.files.map((file) => (file.path === "b.html" ? { ...file, size: 0 } : file));
+
+  expect(await world.saves.save({ ...save, files })).toEqual({ tag: "send", paths: ["b.html"] });
+});
+
+test("only the files of the base that the save names are read", async () => {
+  const world = await newWorld();
+  const base = revisionIn(await world.saves.save(await saveOf(page)));
+  let reads = 0;
+
+  world.hooks.get = async () => {
+    reads += 1;
+  };
+
+  const rest = { saveId: "s2", base, kept: ["index.html"] };
+
+  revisionIn(await world.saves.save(await saveOf({ "index.html": "one" }, rest)));
+  expect(reads).toBe(1);
+});
+
+test("a first save of an artifact that exists already hears of the newer one", async () => {
+  const world = await newWorld();
+  const revision = revisionIn(await world.saves.save(await saveOf(page)));
+
+  expect(await world.saves.save(await saveOf(page, { saveId: "s2" }))).toMatchObject({
+    why: {
+      tag: "newer",
+      revision,
+      changed: ["a.css", "index.html"],
+      both: ["a.css", "index.html"],
+    },
+  });
+});
+
+test("the id of a save for a person never changes", async () => {
+  const world = await newWorld();
+
+  await world.saves.save(await saveOf(page));
+  expect(toHex(world.logs.get("page")?.[0]?.edit.random ?? bytes(""))).toBe(
+    "352becf09386d4550b983e9b9c4bcf21",
+  );
+});
+
+test("a claim that is lost at the last file of a check leaves no answer", async () => {
+  const world = await newWorld();
+
+  await world.saves.save(await saveOf(page));
+
+  let reads = 0;
+
+  world.hooks.get = async () => {
+    reads += 1;
+
+    if (reads === 2) {
+      world.ended.abort();
+    }
+  };
+
+  expect(await world.saves.save(await saveOf(page))).toEqual({ tag: "open" });
+
+  const stop = new AbortController();
+
+  reads = 0;
+  world.hooks.get = async () => {
+    reads += 1;
+
+    if (reads === 2) {
+      stop.abort();
+    }
+  };
+
+  expect(await world.lookBack(stop.signal)).toEqual({ tag: "stopped" });
+
+  const late = new AbortController();
+  const nothing = (await newWorld()).lookBack(late.signal);
+
+  late.abort();
+  expect(await nothing).toEqual({ tag: "stopped" });
 });
 
 test("a content with another digest is refused, and nothing is stored", async () => {
@@ -437,6 +558,57 @@ test("a save without new bytes waits for the memory to read its largest file", a
   expect(world.steps).toEqual(["find", "send"]);
 });
 
+test("a known save waits for the memory too, also when its tree is refused today", async () => {
+  const world = await newWorld();
+  const first = await world.saves.save(await saveOf(page));
+  const { pathBytes } = limits;
+
+  onTestFinished(() => {
+    limits.pathBytes = pathBytes;
+  });
+  limits.pathBytes = 5;
+
+  const all = await world.memory.take(everything, new AbortController().signal);
+
+  world.steps.length = 0;
+
+  const again = world.saves.save(await saveOf(page));
+
+  await new Promise((resolve) => {
+    setTimeout(resolve, 20);
+  });
+  expect(world.steps).toEqual([]);
+
+  if (all.tag === "slot") {
+    all.release();
+  }
+
+  expect(await again).toEqual(first);
+  expect(await world.saves.save(await saveOf(page, { saveId: "s2" }))).toMatchObject({
+    why: { tag: "bad_path" },
+  });
+  await expectNothingHeld(world);
+});
+
+test("a tree with any number of files and any size is refused, and never throws", async () => {
+  const world = await newWorld();
+  const [file] = (await saveOf({ "index.html": "one" })).files;
+  const save = await saveOf(page);
+
+  for (const size of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER]) {
+    const files = save.files.map((each) => ({ ...each, size }));
+
+    expect(await world.saves.save({ ...save, files }), `${size}`).toMatchObject({ tag: "refused" });
+  }
+
+  const files = Array.from({ length: 200_000 }, () => file ?? expect.fail());
+
+  expect(await world.saves.save({ ...save, files })).toMatchObject({
+    why: { tag: "too_many_files" },
+  });
+  await expectNothingHeld(world);
+});
+
 test("a save of an artifact that ended stays in no memory", async () => {
   const world = await newWorld();
   const save = await saveOf(page);
@@ -478,6 +650,18 @@ test("an entry that is too large is not refused by a server that lost its claim"
 
   world.hooks.send = async () => "too large";
   world.hooks.renew = async () => world.ended.abort();
+  expect(await world.saves.save(await saveOf(page))).toEqual({ tag: "open" });
+});
+
+test("an entry that is too large is not refused when the door closed meanwhile", async () => {
+  const world = await newWorld();
+
+  world.hooks.send = async () => {
+    world.closed.add("r1");
+
+    return "too large";
+  };
+
   expect(await world.saves.save(await saveOf(page))).toEqual({ tag: "open" });
 });
 

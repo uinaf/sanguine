@@ -73,6 +73,8 @@ export async function findWhole(
       }
     }
 
+    stopped.throwIfAborted();
+
     return true;
   };
 
@@ -86,6 +88,8 @@ export async function findWhole(
         return { tag: "whole", revision: stored.name };
       }
     }
+
+    stopped.throwIfAborted();
 
     return { tag: "none" };
   } catch (error) {

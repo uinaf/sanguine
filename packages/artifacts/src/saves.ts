@@ -1,6 +1,7 @@
 import type { EditId, Known } from "@sanguine.build/journal";
 
-import { type Bytes, digestOf, fromHex, toHex } from "./digest.ts";
+import { memory as limits } from "./budget.ts";
+import { type Bytes, digestForm, digestOf, fromHex, toHex } from "./digest.ts";
 import type { Files } from "./files.ts";
 import type { Logs } from "./logs.ts";
 import type { Memory, Slot } from "./memory.ts";
@@ -38,7 +39,8 @@ export type SentFile = {
   readonly size: number;
   /**
    * Without it, the file is one of `base`. It never gives more than `size` bytes, and it fails when
-   * `stopped` ends or the caller is too slow, because the save holds its memory until then.
+   * `stopped` ends or the caller is too slow, because the save holds its memory until then. The bytes
+   * belong to the save from then on: nobody may change them.
    */
   readonly content?: (stopped: AbortSignal) => Promise<Bytes>;
 };
@@ -56,7 +58,8 @@ export type Save = Who & {
 
 export type Refusal =
   | BadTree
-  | { readonly tag: "bad_name"; readonly what: "artifact" | "saveId" | "runtime" }
+  | { readonly tag: "bad_name"; readonly what: "artifact" | "author" | "saveId" | "runtime" }
+  | { readonly tag: "bad_digest"; readonly path: string }
   | { readonly tag: "other_request" }
   | { readonly tag: "unknown_base" }
   | { readonly tag: "wrong_content"; readonly path: string }
@@ -120,11 +123,26 @@ function changedBetween(one: Map<string, string>, other: Map<string, string>): A
   return [...paths].filter((path) => one.get(path) !== other.get(path)).toSorted();
 }
 
-function findBadName(save: Save): Refusal | undefined {
-  const what = (["saveId", "runtime"] as const).find((word) => !isName(save[word]));
+function findBad(save: Save): Refusal | undefined {
+  const what = (["author", "saveId", "runtime"] as const).find((word) => !isName(save[word]));
 
-  return what === undefined ? undefined : { tag: "bad_name", what };
+  if (what !== undefined) {
+    return { tag: "bad_name", what };
+  }
+
+  const badDigest = save.files.find(({ digest }) => !digestForm.test(digest));
+
+  return checkTree(save) ?? (badDigest && { tag: "bad_digest", path: badDigest.path });
 }
+
+const keyOf = ({ digest, size }: Pick<SentFile, "digest" | "size">): string => `${digest} ${size}`;
+
+const largestIn = ({ files }: Save): number =>
+  files.reduce(
+    (most, { size }) =>
+      Number.isSafeInteger(size) ? Math.max(most, Math.min(weigh(size), limits.bytes)) : most,
+    0,
+  );
 
 /** One for each room. It ends with the room, and never gets a newer claim (O8). */
 export function openSaves({ canvas, room, files, space, memory, now }: Parts): Saves {
@@ -223,33 +241,30 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
 
     const request = await digestRequest(save);
     const random = await randomOf(save);
-    const bad = findBadName(save) ?? checkTree(save);
+    const bad = findBad(save);
     const named = save.files.map(({ path, digest, size }) => ({ name: "", path, digest, size }));
     const contents = new Map<string, Uint8Array>();
     let wrong: string | undefined;
 
-    if (bad === undefined) {
-      const sent = save.files.filter(({ content }) => content !== undefined);
-      const largest = Math.max(...save.files.map(({ size }) => weigh(size)));
-      const bytes = sent.reduce((sum, { size }) => sum + weigh(size), 0);
-      const slot = await memory.take(bytes + largest, signal);
+    const sent = bad === undefined ? save.files.filter(({ content }) => content !== undefined) : [];
+    const bytes = sent.reduce((sum, { size }) => sum + weigh(size), 0);
+    const slot = await memory.take(bytes + largestIn(save), signal);
 
-      if (slot.tag !== "slot") {
-        return slot.tag === "busy" ? slot : { tag: "open" };
-      }
+    if (slot.tag !== "slot") {
+      return slot.tag === "busy" ? slot : { tag: "open" };
+    }
 
-      slots.push(slot);
+    slots.push(slot);
 
-      for (const { path, digest, size, content } of sent) {
-        goOn();
+    for (const { path, digest, size, content } of sent) {
+      goOn();
 
-        const read = await content?.(signal);
+      const read = await content?.(signal);
 
-        if (read === undefined || read.length !== size || (await digestOf(read)) !== digest) {
-          wrong ??= path;
-        } else {
-          contents.set(digest, read);
-        }
+      if (read === undefined || read.length !== size || (await digestOf(read)) !== digest) {
+        wrong ??= path;
+      } else {
+        contents.set(keyOf({ digest, size }), read);
       }
     }
 
@@ -262,16 +277,12 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
 
         const known = await room.find(artifact, random);
 
-        contents.clear();
-
         return known === undefined ? { tag: "unknown" } : answerKnown(known);
       }
 
       const known = await room.find(artifact, random);
 
       if (known !== undefined) {
-        contents.clear();
-
         return answerKnown(known);
       }
 
@@ -291,18 +302,20 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
       }
 
       const names = new Map<string, string>();
-      const wanted = new Set(save.files.map(({ digest }) => digest));
+      const wanted = new Set(save.files.map(keyOf));
 
-      for (const { digest, name } of newest?.revision.files ?? []) {
+      for (const { digest, name, size } of newest?.revision.files ?? []) {
+        const key = keyOf({ digest, size });
+
         goOn();
 
-        if (wanted.has(digest) && !names.has(digest) && (await isWhole(artifact, name, digest))) {
-          names.set(digest, name);
+        if (wanted.has(key) && !names.has(key) && (await isWhole(artifact, name, digest))) {
+          names.set(key, name);
         }
       }
 
       const paths = save.files
-        .filter(({ digest }) => !names.has(digest) && !contents.has(digest))
+        .filter((file) => !names.has(keyOf(file)) && !contents.has(keyOf(file)))
         .map(({ path }) => path);
 
       if (paths.length > 0) {
@@ -311,7 +324,7 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
         return { tag: "send", paths };
       }
 
-      const fresh = [...contents].filter(([digest]) => !names.has(digest));
+      const fresh = [...contents].filter(([key]) => !names.has(key));
 
       goOn();
 
@@ -332,7 +345,7 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
       const written = writeRevision({
         ...{ saveId: save.saveId, request, base: save.base, author: save.author },
         ...{ savedAt: now(), runtime: save.runtime, start: save.start },
-        files: named.map((file) => ({ ...file, name: names.get(file.digest) ?? "" })),
+        files: named.map((file) => ({ ...file, name: names.get(keyOf(file)) ?? "" })),
       });
 
       if (written.tag === "too_large") {
@@ -356,11 +369,7 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
         case "stepped down":
           return { tag: "open" };
         case "too large":
-          await room.renew();
-
-          return room.ended.aborted
-            ? { tag: "open" }
-            : { tag: "refused", why: { tag: "entry_too_large" } };
+          return refuse({ tag: "entry_too_large" });
       }
     });
   }
@@ -374,12 +383,12 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
   ): Promise<void> {
     const folder = await folderOf(artifact);
 
-    for (const [digest, content] of fresh) {
+    for (const [key, content] of fresh) {
       const name = toHex(crypto.getRandomValues(new Uint8Array(16)));
 
       goOn();
       await reserved.put(`${folder}/${name}`, content);
-      names.set(digest, name);
+      names.set(key, name);
     }
   }
 

@@ -47,6 +47,18 @@ test("saves hold at most 64 MiB, and the next one waits", async () => {
   expect(getEventListeners(stop.signal, "abort")).toHaveLength(0);
 });
 
+test("a save that needs all of the memory gets it", async () => {
+  const memory = openMemory();
+  const order: Array<string> = [];
+  const first = await take(memory, 1);
+  const { done } = follow(memory, "all", 64 * mebibyte, order);
+
+  await settle();
+  first.release();
+  await done;
+  expect(order).toEqual(["all slot"]);
+});
+
 test("a small save does not pass a large one that waits", async () => {
   const memory = openMemory();
   const order: Array<string> = [];

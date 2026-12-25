@@ -18,12 +18,12 @@ import {
 } from "valibot";
 
 import { limits } from "./budget.ts";
-import { type Bytes, digestOf } from "./digest.ts";
+import { type Bytes, digestForm, digestOf } from "./digest.ts";
 import { isPath } from "./tree.ts";
 
 const format = 1;
 
-const Digest = pipe(string(), regex(/^[0-9a-f]{64}$/u, "not a digest"));
+const Digest = pipe(string(), regex(digestForm, "not a digest"));
 const StoredName = pipe(string(), regex(/^[0-9a-f]{32}$/u, "not the name of a stored file"));
 const RevisionName = pipe(string(), regex(/^[1-9]\d*-[0-9a-f]{64}$/u, "not a revision"));
 const Count = pipe(number(), safeInteger(), minValue(0));

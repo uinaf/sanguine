@@ -62,6 +62,10 @@ export async function openQuota(
   files: Files,
   { servers = limits.servers, tell }: Host,
 ): Promise<(canvas: string) => Promise<CanvasSpace>> {
+  if (!Number.isSafeInteger(servers) || servers < 1) {
+    throw new Error(`"servers" is ${servers}, and it must be the number of servers on this disk`);
+  }
+
   const keptOn = (size: number): number =>
     Math.max(
       limits.freeBytes,
