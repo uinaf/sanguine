@@ -387,6 +387,8 @@ export type Tab = {
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
   sayBytes: (bytes: Uint8Array) => void;
   edit: (proposal: Proposal) => void;
+  /** The number after its newest edit. */
+  nextEdit: () => number;
   leaves: () => void;
   /** Its connection throws at the next message. */
   breaks: () => void;
@@ -518,6 +520,8 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
     },
   });
 
+  let nextEdit = 1;
+
   const say: Tab["say"] = (kind, oldestOpenEdit = 1) => {
     const message = encodeClientMessage({ oldestOpenEdit, kind });
 
@@ -540,7 +544,9 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
     bytes: () => received,
     say,
     sayBytes: seat.receive,
+    nextEdit: () => nextEdit,
     edit: ({ edit, oldestOpenEdit }) => {
+      nextEdit = Math.max(nextEdit, edit.number + 1);
       say({ case: "edit", value: edit }, oldestOpenEdit);
     },
     leaves: seat.leave,

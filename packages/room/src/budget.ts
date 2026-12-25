@@ -84,13 +84,13 @@ export const rate = {
 export const dragsMs = 60;
 
 /**
- * What one client may send to each reader in one round. A drag counts as `leastMessageBytes` or more, so
- * this is 64 objects. Together with what is on its way before the first mark it fits into the window.
+ * What all clients together may send to each reader in one round. A drag counts as `leastMessageBytes`
+ * or more, so this is 32 objects.
  */
-export const dragBytes = 16 * 1024;
+export const dragBytes = 8 * 1024;
 
 /**
- * The same for all readers together, and with more than 56 readers it is the smaller one. An honest
+ * The same for all readers together, and with more than 112 readers it is the smaller one. An honest
  * page drags one object. For 270 readers this is 13 objects, or 3,500 messages and about 20 ms of work.
  * A larger group still moves, but not in each round. #89 decides how it should.
  */
@@ -138,8 +138,11 @@ export const markEach = { bytes: 12 * 1024, answers: 32 };
 /** A round of drags: its places, the end of some, and the frames. */
 export const roundBytes = dragBytes + 4 * leastMessageBytes;
 
+/** A round goes out only when a piece of an entry still fits behind it, so no edit waits for a drag. */
+export const roundNeedsBytes = roundBytes + pieceBytes + leastMessageBytes;
+
 /** In a smaller window, a round of drags would wait for ever behind messages that have no mark yet. */
-export const leastWindowBytes = markEach.bytes + roundBytes + leastMessageBytes;
+export const leastWindowBytes = markEach.bytes + roundNeedsBytes;
 
 /** A page that sends no mark back for this long is gone. The client waits as long for a message. */
 export const silenceMs = 10_000;
