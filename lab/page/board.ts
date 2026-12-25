@@ -7,6 +7,7 @@ import { instance, parse } from "valibot";
 import { type Card, cardsIn, firstWeek, lastWeek, newCards, setWeek, weeksIn } from "../cards.ts";
 import { pauseIn } from "./pause.ts";
 import { openDrawn, type Opened } from "./silence.ts";
+import { canReload, sayProblem, versionIn } from "./versions.ts";
 
 const find = (id: string): HTMLElement =>
   parse(instance(HTMLElement), document.querySelector(`#${id}`));
@@ -67,7 +68,7 @@ function describe(picture: PagePicture, wasLive: boolean): string {
   }
 
   if (has("sent")) {
-    return pauseIn(picture) === "" ? "Saving" : "Not saved yet";
+    return pauseIn(picture) === "" && picture.tooOld === undefined ? "Saving" : "Not saved yet";
   }
 
   if (hasMore) {
@@ -253,15 +254,15 @@ function run({ client, isSilent }: Opened): () => void {
 
     wasLive ||= isLive;
     fill.hidden = !isLive || cards.length > 0 || list.some(isCreation);
-    restart.hidden = !isStuck;
+    restart.hidden = !isStuck && !canReload(picture);
     drawCards(cards, list);
     drawPlanner(cards, isLive, openWork(picture));
     drawQuestion(list.find(isQuestion), cards);
-    status.textContent = `${describe(picture, wasLive)}${pauseIn(picture)}${
-      isLive || isStuck || (connection === "hello" && !wasLive && !isSilent())
-        ? ""
-        : ". No connection"
-    }`;
+
+    const isQuiet = isLive || isStuck || (connection === "hello" && !wasLive && !isSilent());
+    const why = picture.tooOld === undefined ? ". No connection" : versionIn(picture);
+
+    status.textContent = `${describe(picture, wasLive)}${pauseIn(picture)}${isQuiet ? "" : why}`;
   }
 
   fill.addEventListener("click", () => {
@@ -299,10 +300,7 @@ try {
   );
   draw();
 } catch (error) {
-  const problem =
-    Error.isError(error) && error.name === "DeviceUnavailable"
-      ? "The browser does not let this page keep your work"
-      : "This page cannot start";
+  const problem = sayProblem(Error.isError(error) ? error.name : "");
 
   report(new Error(problem, { cause: error }));
   status.textContent = problem;

@@ -2,8 +2,6 @@ Break: The room stores an entry that has another text than the edit
 Promise: only-the-sent-edit-is-stored
 Rule: R5
 Test: packages/room/test/held.test.ts > an edit that reaches the core damaged is not stored: another text
-Expected: assertion 5, [3]: (nothing)
-Got: "A1",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

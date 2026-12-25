@@ -10,8 +10,10 @@ import {
   optional,
   parse,
   picklist,
+  safeParse,
   string,
   union,
+  ValiError,
   variant,
 } from "valibot";
 
@@ -50,11 +52,15 @@ function toBytes(edit: Edit): Uint8Array<ArrayBuffer> {
   return new Uint8Array(encoded.bytes);
 }
 
+class KeptUnreadable extends Error {
+  override readonly name = "KeptUnreadable";
+}
+
 function toEdit(bytes: Uint8Array): Edit {
   const decoded = decodeEdit(bytes);
 
   if (!decoded.ok) {
-    throw new Error(`a kept edit cannot be read: ${decoded.refusal.reason}`);
+    throw new KeptUnreadable(`a kept edit cannot be read: ${decoded.refusal.reason}`);
   }
 
   return decoded.value;
@@ -127,9 +133,15 @@ async function hold(name: string, how: LockOptions): Promise<Free | undefined> {
 
 const deviceOf = (store: IDBDatabase, name: string): Device => ({
   load: async () => {
-    const record = parse(optional(Stored), await answerOf(reading(store).get(name)));
+    const record = safeParse(optional(Stored), await answerOf(reading(store).get(name)));
 
-    return record && read(record);
+    if (!record.success) {
+      throw new KeptUnreadable("a kept record cannot be read", {
+        cause: new ValiError(record.issues),
+      });
+    }
+
+    return record.output && read(record.output);
   },
   keep: (kept, closed) =>
     new Promise((resolve, reject) => {

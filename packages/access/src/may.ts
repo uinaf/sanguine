@@ -46,8 +46,8 @@ const Stop = object({ stopRunOf: string() });
 /** A stop names the person for whom the run works, because everybody may stop their own runs. */
 export type Operation = keyof typeof needs | InferOutput<typeof Stop>;
 
-/** `version`: the position of the last entry that ended passes like this one, or 0. */
-export type Moment = { readonly now: number; readonly version: number };
+/** `position`: the one of the last entry that ended passes like this one, or 0. */
+export type Moment = { readonly now: number; readonly position: number };
 
 const hasOneOf = ({ can }: Pass, wanted: ReadonlyArray<Permission>): boolean =>
   wanted.some((each) => can.has(each));
@@ -69,11 +69,11 @@ function isAllowed(pass: Pass, operation: Operation): boolean {
 export function may(
   pass: Pass,
   operation: Operation,
-  { now, version }: Moment,
+  { now, position }: Moment,
 ): "yes" | "not_allowed" | "pass_needed" {
-  const isKnown = Number.isFinite(now) && Number.isFinite(version);
+  const isKnown = Number.isFinite(now) && Number.isFinite(position);
 
-  if (!isKnown || now >= pass.endsAt || pass.version < version) {
+  if (!isKnown || now >= pass.endsAt || pass.position < position) {
     return "pass_needed";
   }
 

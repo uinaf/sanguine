@@ -2,14 +2,12 @@ Break: A pass for an agent has every permission that it asks for
 Promise: an-agent-stays-below-its-person
 Rule: S7
 Test: packages/access/test/pass.test.ts > an agent never has more than its person
-Expected: assertion 1, [1]: (nothing)
-Got: "edit", "admin",
 
 --- a/packages/access/src/pass.ts
 +++ b/packages/access/src/pass.ts
-@@ -322,6 +322,6 @@ export async function signAgentPass(options: AgentPassOptions): Promise<string>
+@@ -220,6 +220,6 @@ export async function signAgentPass(options: AgentPassOptions): Promise<string>
    return sign(secrets, {
-     ...{ canvas, history, version, sub: person.id, name: person.name, iat, exp },
+     ...{ canvas, history, position, sub: person.id, name: person.name, iat, exp },
      act: { sub: agent.id, name: agent.name },
 -    can: inBoth(new Set(can), theirs),
 +    can: [...can],

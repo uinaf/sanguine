@@ -9,9 +9,8 @@ import { signAgentPass, signPass } from "@sanguine.build/access";
 
 const pass = await signPass({
   secrets: [secret],
+  url: "https://canvas.example.com",
   canvas: "plan",
-  history,
-  version,
   person: { id: "ada", name: "Ada" },
   can: ["view", "edit"],
 });
@@ -23,8 +22,9 @@ const forPlanner = await signAgentPass({
 });
 ```
 
-- **`history` and `version` come from the server of the canvas.** `version` is the position of the canvas at the moment when you sign, so ask for it again for each pass. A restore starts a new history. A removal ends the passes of that person with a lower position. The call that asks for both is not built yet.
-- **Sign for an agent from a new pass of its person.** The pass of the agent copies the position, so whatever ends the one ends the other.
+- **`url` is the server of the canvas.** `signPass` asks it for the history and the position of the canvas, each time, and waits 10 seconds at most. When it does not answer, there is no pass, and `signPass` throws `CannotSign`. A canvas with the name `.` or `..` has no address, so this does not work for it. No server answers this question yet.
+- **A pass has the position at which it was signed.** A restore starts a new history. A removal ends the passes of that person with a lower position. A backend that asks the server by itself gives `history` and `position` instead of `url`.
+- **Sign for an agent from a new pass of its person.** The pass of the agent copies the position, so whatever ends the one ends the other. After a Stop, sign for this agent only when a person asks.
 - **A pass lasts 10 minutes,** or up to an hour with `lastsSeconds`. When you take a permission away and tell nobody, the old pass keeps it until then. The clock of your backend may be a minute ahead, so by the clock of the server a pass can live up to 61 minutes.
 - **An agent may do something only when its own set and the set of its person each allow it.** With `can`, you give it fewer permissions than its person has. An agent with `edit` for a person with `suggest` leaves suggestions and changes nothing. The pass carries one set for both. So when the two reach a run or a published page through different permissions, the agent may not start or stop the run, or take back the page.
 - **The pass of an agent ends with the pass that it was made from,** at the latest.
@@ -47,3 +47,5 @@ const forPlanner = await signAgentPass({
 Apart from `view`, and from `edit` for suggestions, **no permission contains another one.** `admin` alone cannot edit. Any permission above `view` can start a run. Everybody can stop their own runs, and those of others with `edit` or `admin`.
 
 A pass is a JWT, signed with HMAC SHA-256 by [`jose`](https://github.com/panva/jose). Every limit is in [`src/limits.ts`](src/limits.ts).
+
+`/inside` is for our own servers. It holds the pass of one connection, asks the page for a new one a minute before the end, and reads the question that `signPass` sends.
