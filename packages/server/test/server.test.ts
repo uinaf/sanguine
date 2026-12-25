@@ -4,7 +4,7 @@ import { createServer as createGate, connect } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { decodeServerMessage } from "@sanguine.build/proto/v1";
+import { type Change, decodeServerMessage } from "@sanguine.build/proto/v1";
 import { instance, is } from "valibot";
 import { createServer } from "vite";
 import { expect, onTestFinished, test } from "vite-plus/test";
@@ -22,6 +22,7 @@ import {
   openTab,
   sees,
   startApp,
+  startAppWith,
   addTask,
   isSaved,
   titles,
@@ -489,4 +490,48 @@ test("a file that is no canvas is refused by its name", async () => {
   writeFileSync(file, "These are the notes of somebody, and no database at all.\n".repeat(100));
   await expect(open({ file })).rejects.toThrow(`${file} does not open: file is not a database.`);
   await expect(open({ file: join(file, "canvas.db") })).rejects.toThrow("does not open");
+});
+
+const large = (id: string): Change => ({
+  seenUpTo: 0,
+  kind: {
+    case: "create",
+    value: {
+      ...{ objectId: id, type: "task" },
+      fields: [{ name: "title", value: { kind: { case: "text", value: "t".repeat(65_536) } } }],
+    },
+  },
+});
+
+test("where no thread can start, a large canvas goes on, and one alert says so", async () => {
+  const port = await freePort();
+  const permissions = "--permission --allow-fs-read=* --allow-fs-write=* --allow-net";
+
+  const app = startAppWith(
+    permissions,
+    newFolder(),
+    String(port),
+    "canvas.db",
+    "with three people",
+  );
+
+  await app.ready;
+
+  const [ann, bob, cem] = [await openTab(port), await openTab(port + 1), await openTab(port + 2)];
+
+  for (const [name, tab] of Object.entries({ ann, bob })) {
+    await sees(() => tab.picture().connection, "live");
+    await tab.add({
+      kind: "changes",
+      changes: Array.from({ length: 12 }, (_, index) => large(`${name}-${index}`)),
+    });
+    await sees(() => isSaved(tab), true);
+  }
+
+  await sees(() => app.texts.problems.includes("gets no snapshot for now"), true);
+  await addTask(cem, "one more");
+  await sees(() => titles(bob).includes("one more"), true);
+  await sees(() => isSaved(cem), true);
+  expect(app.texts.problems.match(/gets no snapshot for now/gu)).toHaveLength(1);
+  expect(app.texts.problems).toContain("--allow-worker");
 });
