@@ -34,7 +34,7 @@ export type Look = {
 };
 
 type Log = {
-  readonly journal: Journal;
+  readonly journal: Pick<Journal, "find">;
   readonly canvas: string;
   readonly claim: Claim;
   readonly clock: Clock;

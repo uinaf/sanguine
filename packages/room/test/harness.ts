@@ -6,7 +6,14 @@ import { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 
-import type { Answer as Stored, Batch, Journal, Place, Reading } from "@sanguine.build/journal";
+import type {
+  Answer as Stored,
+  Batch,
+  Finding,
+  Journal,
+  Place,
+  Reading,
+} from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import {
   type Core,
@@ -236,6 +243,8 @@ type Commit = (batch: Batch, really: (batch: Batch) => Promise<Stored>) => Promi
 
 type Read = (from: Place, after: number, really: Journal["read"]) => Promise<Reading>;
 
+type Find = (really: () => Promise<Finding>) => Promise<Finding>;
+
 export type World = {
   rooms: Rooms;
   clock: ReturnType<typeof newClock>;
@@ -253,6 +262,10 @@ export type World = {
   confirm: (renew: Renew) => void;
   /** What the journal says to the next reads. */
   reads: (read: Read) => void;
+  /** How many edits the room asked for in each question, in order. */
+  looks: Array<number>;
+  /** What the journal says to the next of these questions. */
+  finds: (find: Find) => void;
   /** Whom each client id belongs to, such as `ann`, or `bot of ann` for an agent. */
   clients: Map<string, string>;
   /** What happens just before the journal takes the next claims. */
@@ -262,6 +275,7 @@ export type World = {
 
 const honest: Commit = (batch, really) => really(batch);
 const reachable: Renew = (really) => really();
+const asIs: Find = (really) => really();
 const honestRead: Read = (from, after, really) => really(from, after);
 
 export function newWorld(changed: Partial<Host> = {}): World {
@@ -276,6 +290,8 @@ export function newWorld(changed: Partial<Host> = {}): World {
   let renew = reachable;
   let questions = 0;
   let read = honestRead;
+  let find: Find = asIs;
+  const looks: Array<number> = [];
   let claiming: (() => Promise<void>) | undefined;
 
   database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA fullfsync = ON");
@@ -303,6 +319,11 @@ export function newWorld(changed: Partial<Host> = {}): World {
         return renew(() => journal.renew(owner));
       },
       read: (from, after) => read(from, after, journal.read),
+      find: (from, ids) => {
+        looks.push(ids.length);
+
+        return find(() => journal.find(from, ids));
+      },
     },
     clients: {
       knows: async (_, client, sender) => clients.get(client) === nameOfSender(sender),
@@ -323,7 +344,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
   });
 
   return {
-    ...{ rooms, clock, journal, database, batches, problems, clients },
+    ...{ rooms, clock, journal, database, batches, problems, clients, looks },
     answer: (next) => {
       commit = next;
     },
@@ -333,6 +354,9 @@ export function newWorld(changed: Partial<Host> = {}): World {
     },
     reads: (next) => {
       read = next;
+    },
+    finds: (next) => {
+      find = next;
     },
     beforeClaim: (next) => {
       claiming = next;
@@ -359,6 +383,8 @@ export type Tab = {
   heard: Array<string>;
   /** Where each saved edit is in the log, such as `A1 at 1`, as often as the tab heard it. */
   savedAt: Array<string>;
+  /** Up to where the log does not have each forgotten edit, such as `A1 up to 3`. */
+  forgotten: Array<string>;
   /** A number for each message. Two messages have the same one when they share their bytes. */
   blocks: Array<number>;
   /** Every mark that it got. It sends each one back, unless it is deaf. */
@@ -378,6 +404,9 @@ export type Tab = {
   connection: () => "open" | "closed";
 };
 
+const reasonOf = (reason: RefusalReason): string | undefined =>
+  Object.entries(RefusalReason).find(([, known]) => known === reason)?.[0];
+
 /** What a message says, in the words of the specification. */
 export function wordsOf({ kind }: ServerMessage): Array<string> {
   switch (kind.case) {
@@ -394,10 +423,7 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
     case "answer": {
       const { clientId, editNumber, outcome } = kind.value;
 
-      const reason =
-        outcome.case === "refused"
-          ? Object.entries(RefusalReason).find(([, known]) => known === outcome.value.reason)?.[0]
-          : undefined;
+      const reason = outcome.case === "refused" ? reasonOf(outcome.value.reason) : undefined;
 
       return [
         [`${clientId}${editNumber}`, outcome.case, reason]
@@ -424,6 +450,21 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
       const { position, offset, size, bytes } = kind.value;
 
       return [`entry ${position}, ${offset} to ${offset + bytes.length} of ${size}`];
+    }
+
+    case "found": {
+      const { editNumber, outcome } = kind.value;
+
+      switch (outcome.case) {
+        case "saved":
+          return [`found ${editNumber} at ${outcome.value.position}`];
+        case "notInLog":
+          return [`found ${editNumber} not up to ${outcome.value.upTo}`];
+        case "refused":
+          return [`found ${editNumber} refused ${reasonOf(outcome.value.reason)}`];
+        default:
+          return [`found ${editNumber} ${outcome.case}`];
+      }
     }
 
     case "mark":
@@ -457,16 +498,22 @@ const sha256 = (content: Uint8Array): Uint8Array =>
 export function named(edit: Edit, madeAt = 0, madeIn = "history"): Edit {
   const words = `${edit.clientId}${edit.number}/${edit.digest.join()}`;
   const random = sha256(new TextEncoder().encode(words)).slice(0, 16);
-  const content = { ...edit, madeIn, madeAt, random };
-  const encoded = encodeEditContent(content);
 
-  return encoded.ok ? { ...content, digest: sha256(encoded.bytes) } : edit;
+  return withDigest({ ...edit, madeIn, madeAt, random });
+}
+
+/** An edit that the schema refuses stays as it is. */
+export function withDigest(edit: Edit): Edit {
+  const encoded = encodeEditContent(edit);
+
+  return encoded.ok ? { ...edit, digest: sha256(encoded.bytes) } : edit;
 }
 
 export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab {
   let isBroken = false;
   const heard: Array<string> = [];
   const savedAt: Array<string> = [];
+  const forgotten: Array<string> = [];
   const blocks: Array<number> = [];
   const marks: Array<Uint8Array> = [];
   let isDeaf = false;
@@ -508,6 +555,12 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
         }
       }
 
+      if (kind.case === "answer" && kind.value.outcome.case === "forgotten") {
+        const { clientId, editNumber, outcome } = kind.value;
+
+        forgotten.push(`${clientId}${editNumber} up to ${outcome.value.upTo}`);
+      }
+
       if (kind.case === "answer" && kind.value.outcome.case === "saved") {
         const { clientId, editNumber, outcome } = kind.value;
 
@@ -532,6 +585,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   return {
     heard,
     savedAt,
+    forgotten,
     blocks,
     marks,
     reason: () => reason,
@@ -552,12 +606,12 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   };
 }
 
-type Arrival = { author?: string; position?: number; canvas?: string };
+type Arrival = { author?: string; position?: number; canvas?: string; page?: number };
 
 async function arrives(
   world: World,
   clientId: string,
-  { author = "ann", position = 0, canvas = "canvas" }: Arrival,
+  { author = "ann", position = 0, canvas = "canvas", page = 0 }: Arrival,
 ): Promise<{ tab: Tab; requireWelcome: () => void }> {
   const tab = newTab(world, author, canvas);
 
@@ -569,7 +623,7 @@ async function arrives(
       clientId,
       historyId: position === 0 ? "" : "history",
       position,
-      page: new Uint8Array(16),
+      page: new Uint8Array(16).fill(page),
     },
   });
   await happens(() => tab.heard.length > 0);
