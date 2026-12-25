@@ -7,11 +7,11 @@ Got: nothing happened
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -394,7 +394,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -505,7 +505,6 @@
        connection.state = "joining";
        admit(connection, kind.value).catch((error: unknown) => {
          report(new Broken("a client could not join", { cause: error }));
 -        drop(connection);
        });
-     } else if (kind.case === "ping" && connection.state === "live") {
-       send(connection, { case: "pong", value: {} });
+     } else if (kind.case === "drag" && connection.state === "live") {
+       const [author, clientId] = [connection.peer.author, connection.client];
