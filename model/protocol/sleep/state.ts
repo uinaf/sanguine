@@ -149,33 +149,33 @@ export const startOf = (config: Config): State => {
   const moment = longAgo(config);
 
   return {
-  now: {
-    check: timerOf(check),
-    answer: null,
-    hold: 0,
-    edit: "none",
-    removal: "unknown",
-    history: 1,
-    behind: 0,
-    moment,
-    write: null,
-  },
-  old: null,
-  ann: {
-    at: has.ann ? "the object" : "nowhere",
-    belief: nothing,
-    question: null,
-    grant: null,
-  },
-  vic: {
-    at: has.removal || has.pass || has.restore ? "the object" : "nowhere",
-    removal: "none",
-    pass: has.pass ? check + 1 : 0,
-    history: 1,
-  },
-  storage: { history: 1, sinceStart: 0, wait: 0, sinceRestore: 0, moment },
-  broken: null,
-};
+    now: {
+      check: timerOf(check),
+      answer: null,
+      hold: 0,
+      edit: "none",
+      removal: "unknown",
+      history: 1,
+      behind: 0,
+      moment,
+      write: null,
+    },
+    old: null,
+    ann: {
+      at: has.ann ? "the object" : "nowhere",
+      belief: nothing,
+      question: null,
+      grant: null,
+    },
+    vic: {
+      at: has.removal || has.pass || has.restore ? "the object" : "nowhere",
+      removal: "none",
+      pass: has.pass ? check + 1 : 0,
+      history: 1,
+    },
+    storage: { history: 1, sinceStart: 0, wait: 0, sinceRestore: 0, moment },
+    broken: null,
+  };
 };
 
 export const instanceOf = (state: State, name: InstanceName): Instance | null =>

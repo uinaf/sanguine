@@ -30,7 +30,6 @@ export const isKeptAwakeByNothing = (has: Has, state: State): boolean =>
   !isBusy(state, state.now) &&
   !hasWork(state, state.now);
 
-/** Its clock can be behind the fastest one. */
 const startSteps = (config: Config, has: Has, state: State, name: string): Steps =>
   Array.from({ length: config.apart + 1 }, (_, behind) =>
     step(

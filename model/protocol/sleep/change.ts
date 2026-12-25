@@ -78,7 +78,6 @@ export const becomeOld = (state: State): State => {
   };
 };
 
-/** It waits for the moment that it finds, and not for the later ones that it stores itself. */
 const waitOf = (config: Config, has: Has, { storage }: State, behind: number): number => {
   if (config.wait !== null) {
     return config.wait;

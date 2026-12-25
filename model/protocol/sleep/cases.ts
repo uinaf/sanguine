@@ -87,15 +87,35 @@ const seenByVic = {
 const allGuards: ReadonlyArray<Case> = [
   holds("holds", ann, [41_491, 352_883]),
   holds("a hold of 2 ticks", longer, [384_397, 3_355_388], wide),
-  holds("a check that lasts longer than a hold", { ...longer, check: 3 }, [1_126_737, 10_141_334], wide),
-  holds("a moment that is no later than a hold", { ...longer, ahead: 2 }, [234_828, 2_051_262], wide),
+  holds(
+    "a check that lasts longer than a hold",
+    { ...longer, check: 3 },
+    [1_126_737, 10_141_334],
+    wide,
+  ),
+  holds(
+    "a moment that is no later than a hold",
+    { ...longer, ahead: 2 },
+    [234_828, 2_051_262],
+    wide,
+  ),
   holds("a moment that is far ahead", { ...longer, ahead: 5 }, [746_231, 6_561_558], wide),
   holds("two clocks that differ", { ...ann, ...apart }, [671_120, 5_827_933], wide),
   holds("slow clocks", { ...ann, ...slow }, [493_735, 4_779_011], wide),
   holds("slow clocks that differ", { ...ann, ...both }, [6_901_598, 67_761_765], wide),
   holds("holds and a restore", { ...ann, ...restore }, [470_513, 4_568_611], wide),
-  holds("holds, a restore and two clocks that differ", { ...ann, ...restore, ...apart }, [9_040_247, 88_190_482], wide),
-  holds("holds, a removal and a pass that ends", { ...ann, ...removal, ...pass }, [921_554, 8_714_964], wide),
+  holds(
+    "holds, a restore and two clocks that differ",
+    { ...ann, ...restore, ...apart },
+    [9_040_247, 88_190_482],
+    wide,
+  ),
+  holds(
+    "holds, a removal and a pass that ends",
+    { ...ann, ...removal, ...pass },
+    [921_554, 8_714_964],
+    wide,
+  ),
   holds("a removal", removal, [1721, 10_101]),
   holds("a removal and slow clocks", { ...removal, ...slow }, [7610, 51_528]),
   holds("a pass that ends", pass, [561, 3106]),
@@ -107,8 +127,17 @@ const allGuards: ReadonlyArray<Case> = [
 
 const notTaken: ReadonlyArray<Case> = [
   holds("agents wait after each start, and no moment is stored", afterEachStart, [25_269, 196_922]),
-  holds("agents wait 5 ticks after each start", { ...afterEachStart, check: 5, hold: 4, wait: 5 }, [1_046_057, 8_646_830], wide),
-  holds("a wait of one hold, and no old instance", { ...afterEachStart, old: false, check: 5, hold: 4, wait: 4 }, [8548, 47_725]),
+  holds(
+    "agents wait 5 ticks after each start",
+    { ...afterEachStart, check: 5, hold: 4, wait: 5 },
+    [1_046_057, 8_646_830],
+    wide,
+  ),
+  holds(
+    "a wait of one hold, and no old instance",
+    { ...afterEachStart, old: false, check: 5, hold: 4, wait: 4 },
+    [8548, 47_725],
+  ),
 ];
 
 const notNeeded: ReadonlyArray<Case> = [
@@ -116,39 +145,117 @@ const notNeeded: ReadonlyArray<Case> = [
     isWide: true,
     without: ["a hold ends before the check runs out"],
   }),
-  holds("a stored moment, and a get that memory answers, for a hold", longer, [891_774, 7_910_080], {
-    ...seenByAnn,
-    isWide: true,
-    without: ["a check is a write"],
-  }),
+  holds(
+    "a stored moment, and a get that memory answers, for a hold",
+    longer,
+    [891_774, 7_910_080],
+    {
+      ...seenByAnn,
+      isWide: true,
+      without: ["a check is a write"],
+    },
+  ),
 ];
 
 const withoutGuards: ReadonlyArray<Case> = [
   breaks("a hold without a stored moment", ["a moment is stored before a hold is granted"], ann),
   breaks("a grant before the moment is stored", ["a grant waits until the moment is stored"], ann),
-  breaks("a hold that is renewed past the moment", ["a renewal looks at the moment too"], { ...longer, ahead: 2 }),
-  breaks("a start does not look at the moment", ["agents wait after a start until the stored moment"], ann),
-  breaks("a backup brings an old moment back", ["a restore stores the latest moment"], { ...ann, ...restore }, seenByAnn),
-  breaks("two clocks that differ, and no margin", [], { ...ann, apart: 1 }, { right: { ...ann, ...apart } }),
-  breaks("a slow clock of Ann, and no margin", [], { ...ann, missedTicks: 1 }, { right: { ...ann, ...slow }, ...seenByAnn }),
-  breaks("slow clocks that differ, and a margin for one of them", [], { ...ann, ...both, margin: 1 }, { right: { ...ann, ...both }, ...seenByAnn, isWide: true }),
-  breaks("an old instance stores a moment", ["the storage refuses an old instance"], ann, seenByAnn),
+  breaks("a hold that is renewed past the moment", ["a renewal looks at the moment too"], {
+    ...longer,
+    ahead: 2,
+  }),
+  breaks(
+    "a start does not look at the moment",
+    ["agents wait after a start until the stored moment"],
+    ann,
+  ),
+  breaks(
+    "a backup brings an old moment back",
+    ["a restore stores the latest moment"],
+    { ...ann, ...restore },
+    seenByAnn,
+  ),
+  breaks(
+    "two clocks that differ, and no margin",
+    [],
+    { ...ann, apart: 1 },
+    { right: { ...ann, ...apart } },
+  ),
+  breaks(
+    "a slow clock of Ann, and no margin",
+    [],
+    { ...ann, missedTicks: 1 },
+    { right: { ...ann, ...slow }, ...seenByAnn },
+  ),
+  breaks(
+    "slow clocks that differ, and a margin for one of them",
+    [],
+    { ...ann, ...both, margin: 1 },
+    { right: { ...ann, ...both }, ...seenByAnn, isWide: true },
+  ),
+  breaks(
+    "an old instance stores a moment",
+    ["the storage refuses an old instance"],
+    ann,
+    seenByAnn,
+  ),
   breaks("a sleep while an edit waits", ["work that waits keeps the object awake"], ann),
   breaks("a timer that never ends", ["nothing else keeps the object awake"], ann),
-  breaks("a wait of one hold", [], { ...afterEachStart, check: 5, hold: 4, wait: 4 }, { right: { ...afterEachStart, check: 5, hold: 4, wait: 5 } }),
-  breaks("no stored moment, and a hold that outlasts the check", ["a hold ends before the check runs out"], afterEachStart),
-  breaks("a check that counts from its answer", ["a check counts from its question"], removal, seenByVic),
+  breaks(
+    "a wait of one hold",
+    [],
+    { ...afterEachStart, check: 5, hold: 4, wait: 4 },
+    { right: { ...afterEachStart, check: 5, hold: 4, wait: 5 } },
+  ),
+  breaks(
+    "no stored moment, and a hold that outlasts the check",
+    ["a hold ends before the check runs out"],
+    afterEachStart,
+  ),
+  breaks(
+    "a check that counts from its answer",
+    ["a check counts from its question"],
+    removal,
+    seenByVic,
+  ),
   breaks("a get that memory answers", ["a check is a write"], removal, seenByVic),
   breaks("an old instance acts without a check", ["an instance without a check is quiet"], {}),
-  breaks("an old instance sends without a check", ["an instance without a check is quiet"], removal, seenByVic),
+  breaks(
+    "an old instance sends without a check",
+    ["an instance without a check is quiet"],
+    removal,
+    seenByVic,
+  ),
   breaks("a removal returns at once", ["a removal waits after a start"], removal),
-  breaks("a removal that is asked again returns at once", ["a removal that is asked again waits too"], removal),
-  breaks("a removal without a clock margin", [], { ...removal, ...slow, margin: 0 }, { right: { ...removal, ...slow }, ...seenByVic }),
+  breaks(
+    "a removal that is asked again returns at once",
+    ["a removal that is asked again waits too"],
+    removal,
+  ),
+  breaks(
+    "a removal without a clock margin",
+    [],
+    { ...removal, ...slow, margin: 0 },
+    { right: { ...removal, ...slow }, ...seenByVic },
+  ),
   breaks("a start trusts the open sockets", ["a start asks the log who was removed"], removal),
-  breaks("a pass is checked only when the socket opens", ["each message looks at the end of the pass"], pass),
+  breaks(
+    "a pass is checked only when the socket opens",
+    ["each message looks at the end of the pass"],
+    pass,
+  ),
   breaks("a check without the history", ["a check compares the history"], restore),
   breaks("a commit without the history", ["a commit compares the history"], restore),
-  breaks("a start takes a socket from before the restore", ["a start compares the history of each socket"], restore),
+  breaks(
+    "a start takes a socket from before the restore",
+    ["a start compares the history of each socket"],
+    restore,
+  ),
 ];
 
-export const sleepCases: ReadonlyArray<Case> = [...allGuards, ...notTaken, ...notNeeded, ...withoutGuards];
+export const sleepCases: ReadonlyArray<Case> = [
+  ...allGuards,
+  ...notTaken,
+  ...notNeeded,
+  ...withoutGuards,
+];
