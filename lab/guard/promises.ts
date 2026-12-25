@@ -469,7 +469,7 @@ export const promises: Array<Promised> = [
   },
   {
     id: "every-commit-is-signed",
-    promise: "A commit that GitHub will not merge is named before the review",
+    promise: "A commit that GitHub will not merge is named early",
     alsoIn: ["tools/review.ts"],
     planned: [],
   },
@@ -498,8 +498,8 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
-    id: "nobody-reviews-alone",
-    promise: "A change to a guarded file has a review by another model family",
+    id: "no-break-goes-silently",
+    promise: "A pull request says why a deliberate break goes away or moves",
     alsoIn: ["tools/review.ts", "tools/review-policy.ts"],
     planned: [],
   },
