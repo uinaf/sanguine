@@ -62,7 +62,7 @@ pub fn floor_of(base: State, top: Layer, id: str) -> u64 {
 }
 
 /// Where the number is, or where it would have to be.
-priv fn place_of(settled: Vec<Numbered>, number: u64) -> u64 {
+pub fn place_of(settled: Vec<Numbered>, number: u64) -> u64 {
     let low: u64 = 0
     let high = settled.len()
     while low < high {
@@ -188,13 +188,14 @@ pub fn Layer.settle(mut top: Layer, base: State, id: str, number: u64, settled: 
     change(mut top.clients, base.clients, id, 1, .Some(Numbered { number, first: settled }))
 }
 
-priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTreeMap<str, Client>) {
+priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTreeMap<str, Client>, mut snapshot: core.snapshot.Snapshot) {
     while above.pop_first() is .Some(entry) {
         let (id, changed) = move entry
         let client = match below.remove(id) {
             .Some(known) => move known
             .None => Client.new(1)
         }
+        snapshot.keep_client(id, client, changed.floor)
         client.forget_below(changed.floor)
         let Client { floor, settled: known } = move client
         let Client { settled: new, .. } = move changed
@@ -202,11 +203,11 @@ priv fn absorb_clients(mut below: std.BTreeMap<str, Client>, move above: std.BTr
     }
 }
 
-/// Makes the layer confirmed.
-pub fn State.absorb(mut base: State, move top: Layer) {
+/// Makes the layer confirmed. The snapshot keeps what it still has to give.
+pub fn State.absorb(mut base: State, move top: Layer, mut snapshot: core.snapshot.Snapshot) {
     let Layer { head, document, clients, runs } = move top
     base.head = head
-    base.document.absorb(move document)
-    absorb_clients(mut base.clients, move clients)
-    core.runs.absorb(mut base.runs, move runs)
+    base.document.absorb(move document, mut snapshot)
+    absorb_clients(mut base.clients, move clients, mut snapshot)
+    core.runs.absorb(mut base.runs, move runs, mut snapshot)
 }
