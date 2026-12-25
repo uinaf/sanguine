@@ -224,7 +224,7 @@ export async function runCheck(
     });
 
     if (finished.tooSlow) {
-      return { tag: "too slow", why: `the check ran longer than ${limitMs / 1000} s` };
+      return { tag: "too slow", why: finished.output };
     }
 
     const written = await readFile(file, "utf8").catch(() => "");
