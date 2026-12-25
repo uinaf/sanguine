@@ -909,6 +909,66 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     },
   );
 
+  testWith(
+    "two processes that fight for a canvas store only what each of them stored as its owner",
+    adapter.secondProcess,
+    async (secondProcess) => {
+      const store = await newStore();
+      const journal = await store.open("canvas");
+      const writer = await secondProcess(store);
+      const stored: Array<Uint8Array> = [];
+
+      const nextOf = (claim: Claim, round: number, side: number, index: number): Batch => ({
+        ...{ canvas: "canvas", log: "", history: claim.history, fence: claim.fence },
+        ...{ expectedHead: claim.head + index, batchId: newDecision() },
+        entries: [bytes(round, side, index)],
+      });
+
+      for (let round = 0; round < 30; round += 1) {
+        const ours = await journal.claim("canvas");
+
+        expect(ours.head, `round ${round}, the head of our claim`).toBe(stored.length);
+
+        const writing = (async () => {
+          for (let index = 0; ; index += 1) {
+            const batch = nextOf(ours, round, 0, index);
+            const answer = await journal.commit(batch);
+
+            if (answer.tag !== "stored") {
+              return answer;
+            }
+
+            stored.push(...batch.entries);
+            await new Promise((resolve) => {
+              setTimeout(resolve);
+            });
+          }
+        })();
+
+        const theirs = await writer.claims("canvas");
+
+        const batches = Array.from({ length: 5 }, (_, index) => nextOf(theirs, round, 1, index));
+        const answers = await writer.commits(batches);
+
+        expect(await writing, `round ${round}, our last answer`).toEqual({
+          tag: "fenced",
+          fence: theirs.fence,
+        });
+        expect(theirs.head, `round ${round}, the head of their claim`).toBe(stored.length);
+        expect(answers, `round ${round}, their answers`).toEqual(
+          batches.map((_, index) => ({ tag: "stored", head: theirs.head + index + 1 })),
+        );
+        stored.push(...batches.flatMap(({ entries }) => entries));
+      }
+
+      const { history } = await journal.claim("canvas");
+
+      expect(await whatItReads(journal, { canvas: "canvas", log: "", history })).toBe(
+        inOneLine(1, stored),
+      );
+    },
+  );
+
   for (const step of steps) {
     testWith(
       `a process that is killed ${step} leaves a whole batch or none`,

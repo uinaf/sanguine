@@ -1,0 +1,150 @@
+import type { ChildProcess } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+
+import pg from "pg";
+import { array, number, object, parse } from "valibot";
+
+import { openPostgresJournal } from "../src/postgres.ts";
+import type { Cluster } from "./cluster.ts";
+import { startProcess } from "./second-process.ts";
+import type { Step } from "./steps.ts";
+import type { Adapter, Store, Writer } from "./suite.ts";
+
+const gate = 36;
+const waitMs = 30_000;
+const writerName = "the second process";
+
+export type PostgresStore = Store & {
+  cluster: Cluster;
+  database: string;
+  pool: pg.Pool;
+  children: Set<ChildProcess>;
+};
+
+const Pids = array(object({ pid: number() }));
+
+/** The process in the server that works for a client with this name, and what it waits for. */
+export async function pidOf(client: pg.Client, name: string, isHeld: boolean): Promise<number> {
+  for (let left = waitMs; left > 0; left -= 10) {
+    const { rows } = await client.query(
+      `SELECT pid FROM pg_stat_activity WHERE application_name = $1 AND ($2 = false OR wait_event_type = 'Lock')`,
+      [name, isHeld],
+    );
+
+    const [found] = parse(Pids, rows);
+
+    if (found !== undefined) {
+      return found.pid;
+    }
+
+    await sleep(10);
+  }
+
+  throw new Error(`nobody in the server ${isHeld ? "waits" : "works"} for "${name}"`);
+}
+
+/** Stops each commit of this database at a step, until this client ends. */
+export async function holdAt(
+  client: pg.Client,
+  step: Exclude<Step, "after the commit">,
+): Promise<void> {
+  if (step === "before the lock") {
+    await client.query("BEGIN; SELECT FROM sanguine.canvas FOR UPDATE");
+
+    return;
+  }
+
+  await client.query(`
+    SELECT pg_advisory_lock(${gate});
+    CREATE FUNCTION wait_here() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      PERFORM pg_advisory_xact_lock(${gate});
+      RETURN NULL;
+    END $$;
+    CREATE TRIGGER wait_here ${
+      step === "with the lock"
+        ? "BEFORE INSERT ON sanguine.entry"
+        : "AFTER INSERT OR UPDATE ON sanguine.log"
+    } FOR EACH STATEMENT EXECUTE FUNCTION wait_here();
+  `);
+}
+
+/**
+ * `commit` runs inside the database, so the process that dies is the one in the server. Postgres
+ * answers that with a crash of the whole server, and starts again from its log.
+ */
+async function startWriter(store: PostgresStore): Promise<Writer> {
+  const { cluster, database, children } = store;
+  const place = JSON.stringify({ ...cluster.at(database), application_name: writerName });
+  const { claims, commits } = await startProcess("postgres-writer.ts", [place], children);
+
+  return {
+    ...{ claims, commits },
+    dies: async (batch, step) => {
+      const client = new pg.Client(cluster.at(database));
+
+      client.on("error", () => {});
+      await client.connect();
+
+      const isStored = step === "after the commit";
+
+      if (!isStored) {
+        await holdAt(client, step);
+      }
+
+      const answers = commits([batch]);
+
+      if (isStored) {
+        await answers;
+      }
+
+      process.kill(await pidOf(client, writerName, !isStored), "SIGKILL");
+
+      const [answer] = await answers;
+
+      await client.end().catch(() => {});
+      await cluster.isBack();
+
+      if (answer?.tag !== (isStored ? "stored" : "unknown")) {
+        throw new Error(`the server was killed ${step}, and the answer was ${answer?.tag}`);
+      }
+    },
+  };
+}
+
+/** One database for all canvases of a store. */
+export const postgresIn = (cluster: () => Cluster): Adapter<PostgresStore> => ({
+  newStore: async () => {
+    const database = await cluster().newDatabase();
+    const pool = new pg.Pool(cluster().at(database));
+    const children = new Set<ChildProcess>();
+    const journal = await openPostgresJournal(pool, () => "history");
+
+    return {
+      ...{ cluster: cluster(), database, pool, children },
+      open: async () => journal,
+      close: async () => {
+        for (const child of children) {
+          child.kill("SIGKILL");
+        }
+
+        await pool.end();
+      },
+    };
+  },
+  secondProcess: startWriter,
+  damage: ({ pool }) => ({
+    loses: async ({ canvas, log }, position) => {
+      await pool.query(
+        "DELETE FROM sanguine.entry WHERE canvas = $1 AND log = $2 AND position = $3",
+        [canvas, log, position],
+      );
+    },
+    gets: async ({ canvas, log }, position, entry) => {
+      await pool.query(
+        "INSERT INTO sanguine.entry (canvas, log, position, entry) VALUES ($1, $2, $3, $4)",
+        [canvas, log, position, entry],
+      );
+    },
+  }),
+});
