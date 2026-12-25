@@ -1,11 +1,12 @@
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import type { Extra } from "../../build.ts";
 import { thisCheckout } from "../../checkout.ts";
 import { CouldNotRun } from "../../exit.ts";
-import { run } from "../../run.ts";
 import { cacheFolder, tools } from "../../toolchain.ts";
 import { loadParser, type Parser } from "../src/parser.ts";
 import { kid, type Node } from "../src/tree.ts";
@@ -18,26 +19,18 @@ const source = {
 
 const folders = ["std", "compiler", "pkg"];
 
+const run = promisify(execFile);
 const fetchAttempts = 2;
 const fetchLimitMs = 60_000;
 const { root } = thisCheckout();
 const cache = join(cacheFolder(root), "blood-lint");
 
-async function fetchOnce(folder: string, limitMs: number): Promise<string> {
+async function fetchOnce(folder: string, signal: AbortSignal): Promise<string> {
   const target = join(folder, source.commit);
   const scratch = await mkdtemp(join(folder, ".new-"));
-  const deadline = performance.now() + limitMs;
 
-  const git = async (...args: Array<string>): Promise<void> => {
-    const { ok, output } = await run("git", args, {
-      cwd: scratch,
-      limitMs: Math.max(1, deadline - performance.now()),
-    });
-
-    if (!ok) {
-      throw new CouldNotRun(`git ${args[0]} failed: ${output}`);
-    }
-  };
+  const git = (...args: Array<string>): Promise<{ stdout: string }> =>
+    run("git", ["-C", scratch, ...args], { signal });
 
   try {
     await git("init", "--quiet");
@@ -68,12 +61,16 @@ export async function fetchCompiler(folder = cache, limitMs = fetchLimitMs): Pro
   await mkdir(folder, { recursive: true });
 
   for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await fetchOnce(folder, limitMs);
-    } catch (error) {
-      const why = `cannot fetch the source of Blood ${source.version}, try ${attempt} of ${fetchAttempts}: ${Error.isError(error) ? error.message : String(error)}`;
+    const inTime = AbortSignal.timeout(limitMs);
 
-      if (attempt === fetchAttempts) {
+    try {
+      return await fetchOnce(folder, inTime);
+    } catch (error) {
+      const why = inTime.aborted
+        ? `cannot fetch the source of Blood ${source.version} in ${limitMs / 1000} s, try ${attempt} of ${fetchAttempts}`
+        : `cannot fetch the source of Blood ${source.version}`;
+
+      if (!inTime.aborted || attempt === fetchAttempts) {
         throw new CouldNotRun(why, { cause: error });
       }
 

@@ -24,7 +24,7 @@ test("a server that never answers cannot stop the fetch of the compiler", async 
 
   try {
     await expect(fetchCompiler(folder, 1000)).rejects.toThrow(
-      /try 2 of 2: git fetch failed: it ran longer than its limit of 1 s and was stopped$/u,
+      /^cannot fetch the source of Blood [\d.]+ in 1 s, try 2 of 2$/u,
     );
     expect(calls).toBe(2);
     expect(await readdir(folder)).toEqual([]);

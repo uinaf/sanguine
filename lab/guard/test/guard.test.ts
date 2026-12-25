@@ -32,7 +32,7 @@ import { chooseJobs } from "../jobs.ts";
 import { onePath } from "../one-path.ts";
 import { mayBreak, promises } from "../promises.ts";
 import { findPrograms } from "../programs.ts";
-import { run } from "../../../tools/run.ts";
+import { run } from "../run.ts";
 import { makeStep, orderOfAll, type Step } from "../order.ts";
 import { onlyDifferent } from "../values.ts";
 import { exitCode, judge } from "../verdict.ts";

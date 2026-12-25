@@ -11,7 +11,7 @@ import { onePath } from "./one-path.ts";
 import { notPlain, placeAll, readPatch } from "./place.ts";
 import { findPrograms } from "./programs.ts";
 import { mayBreak } from "./promises.ts";
-import { type Finished, run } from "../../tools/run.ts";
+import { type Finished, run } from "./run.ts";
 import { judge, type Verdict } from "./verdict.ts";
 
 const limitMs = 180_000;
