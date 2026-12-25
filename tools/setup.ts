@@ -28,6 +28,7 @@ await runMain(async () => {
 
   if (isForBuild) {
     await Promise.all([tools.blood, tools.wasi].map((tool) => install(root, tool, platform)));
+    await removeOldVersions(root, platform);
 
     return exit.ok;
   }

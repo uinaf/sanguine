@@ -1,5 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  chmod,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -141,7 +151,12 @@ test("a test whose browser is missing says the same as the doctor", async () => 
 test("what builds the core installs no browser and none of the tools for tests", async () => {
   await setBrowser("error: Executable doesn't exist at /x");
   await rm(toolFolder(root, tools.postgres), { recursive: true });
+
+  const old = `${toolFolder(root, tools.blood)}-old`;
+
+  await mkdir(old);
   expect(start("setup.ts", {}, "--build")).toEqual({ code: 0, output: "" });
+  await expect(access(old), "the old Blood").rejects.toThrow("ENOENT");
   expect(await installs()).toBe("");
   expect(start("setup.ts", {}, "--bild")).toMatchObject({
     code: 2,
