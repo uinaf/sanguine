@@ -6,14 +6,17 @@ Expected: the page is told about each new picture
 Got: a change was not announced: Ann still looks at an older picture
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index a5221fc1..6061eafd 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -214,7 +214,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -211,9 +211,7 @@ export async function openClient(
    }
  
    const announce = () => {
--    queueMicrotask(onChange);
-+    queueMicrotask(() => onChange);
+-    queueMicrotask(() => {
+-      onChange(objects.takeDifference());
+-    });
++    queueMicrotask(() => objects.takeDifference());
    };
  
    async function openNextCore(): Promise<Core> {
