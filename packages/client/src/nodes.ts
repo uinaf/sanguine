@@ -28,6 +28,15 @@ const isListOf = <N extends AnyNode>(
 ): list is { readonly type: string; readonly nodes: ReadonlyArray<NodeOf<N>> } =>
   list.type === type.name;
 
+const areSame = (one: object, other: object): boolean => {
+  const [before, after] = [Object.entries(one), new Map(Object.entries(other))];
+
+  return (
+    before.length === after.size &&
+    before.every(([name, value]) => after.has(name) && Object.is(after.get(name), value))
+  );
+};
+
 export function newNodes<C extends AnyCanvas>(canvas: C): Nodes<C> {
   const seen = new Map<string, { object: CanvasObject; node: AnyNodeOf<C> | undefined }>();
   const lists = new Map<string, Listed>();
@@ -69,7 +78,9 @@ export function newNodes<C extends AnyCanvas>(canvas: C): Nodes<C> {
           continue;
         }
 
-        const node = object === undefined ? undefined : readNode(canvas, object);
+        const read = object === undefined ? undefined : readNode(canvas, object);
+        const old = before?.node;
+        const node = old !== undefined && read !== undefined && areSame(old, read) ? old : read;
 
         if (object === undefined) {
           seen.delete(id);
@@ -77,8 +88,8 @@ export function newNodes<C extends AnyCanvas>(canvas: C): Nodes<C> {
           seen.set(id, { object, node });
         }
 
-        for (const changed of [before?.node, node]) {
-          if (changed !== undefined) {
+        for (const changed of [old, node]) {
+          if (changed !== undefined && node !== old) {
             lists.delete(changed.type);
           }
         }

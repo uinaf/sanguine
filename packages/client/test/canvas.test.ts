@@ -166,6 +166,17 @@ test("a node that did not change stays the same value, and so does its list", as
   expect(tasks[1]).toMatchObject({ id: "two", week: 1 });
 });
 
+test("a node stays the same value when only a field without a definition changed", async () => {
+  const { canvas, load } = await livePlan(task("one"));
+  const tasks = canvas.list(Task);
+
+  await load(fieldSet("one", "color", "red", null));
+  expect(canvas.list(Task)).toBe(tasks);
+  expect(canvas.get(Task, idOf(tasks, "one"))).toBe(tasks[0]);
+  await load(fieldSet("one", "week", 5, null));
+  expect(canvas.list(Task)).toMatchObject([{ id: "one", week: 5 }]);
+});
+
 test("a node that is not shown changes no list", async () => {
   const { canvas, load } = await livePlan(task("one"), task("late", { week: 54 }));
   const tasks = canvas.list(Task);
