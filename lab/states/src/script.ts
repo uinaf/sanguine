@@ -3,6 +3,7 @@ import {
   type ClientMessageKind,
   encodeServerMessage,
   type Entry,
+  LaterReason,
   ReconnectReason,
   RefusalReason,
   type ServerMessageKind,
@@ -149,6 +150,12 @@ const slow: Script = (message, line) => {
   }
 };
 
+const savesLater = (reason: LaterReason): Server => ({
+  script: serves(cards, (editNumber, line) => {
+    line.repeat({ case: "later", value: { editNumber, reason } });
+  }),
+});
+
 export const servers = {
   never: { door: () => false, script: () => {} },
   slow: { script: slow },
@@ -166,11 +173,9 @@ export const servers = {
       line.tell(refuse(number, RefusalReason.trapped));
     }),
   },
-  owes: {
-    script: serves(cards, (number, line) => {
-      line.repeat({ case: "later", value: { editNumber: number } });
-    }),
-  },
+  owes: savesLater(LaterReason.tooFast),
+  quiet: savesLater(LaterReason.quiet),
+  readOnly: savesLater(LaterReason.readOnly),
   /** Its connection ends, and the canvas comes back from an older copy. */
   restored: {
     door: (connection) => connection !== 2,

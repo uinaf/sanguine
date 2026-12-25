@@ -132,6 +132,18 @@ const whys: Record<Why, Row> = {
     says: ["Saving. You write faster than this canvas can save. Your changes wait"],
     proof: room("debts.test.ts", "a page that waits hears so, keeps its connection"),
   },
+  server_quiet: {
+    server: servers.quiet,
+    setup: { change: "move", changesOnce: null },
+    says: ["Saving. This canvas cannot save right now. Your changes wait"],
+    proof: { gap: "No room gives this reason yet." },
+  },
+  read_only: {
+    server: servers.readOnly,
+    setup: { change: "move", changesOnce: null },
+    says: ["Saving. This canvas can only be read right now. Your changes wait"],
+    proof: { gap: "No room gives this reason yet." },
+  },
   device_full: {
     server: servers.cards,
     setup: { device: "full", change: "move", changesOnce: null },

@@ -276,8 +276,8 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
       const output = ask(core, {
         case: "decide",
         value: {
-          savedAt: 1,
-          proposals: [{ sender: { id: author }, oldestOpenEdit: number, edit, seenCountsTo: 0 }],
+          ...{ savedAt: 1, heldIds: [] },
+          proposals: [{ sender: { id: author }, oldestOpenEdit: number, edit }],
         },
       });
 

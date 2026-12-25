@@ -106,8 +106,8 @@ test("two tabs of one browser can show the same state", async () => {
   for (const _ of ["first", "second"]) {
     const page = await context.newPage();
 
-    await page.goto(`${url}/?state=why-offline`);
-    await expect.poll(() => wordsOf(page), { timeout: patienceMs }).toEqual(["No connection"]);
+    await page.goto(`${url}/?state=canvas-with_cards`);
+    await expect.poll(() => wordsOf(page), { timeout: patienceMs }).toEqual(["Saved"]);
   }
 });
 

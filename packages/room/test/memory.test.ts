@@ -93,8 +93,14 @@ test.each<[string, Step]>([
 
       const fields = [{ name: "x", value: { kind: { case: "whole", value: 1 } } }] as const;
 
-      tab.say({ case: "drag", value: { objectId: `card ${time}`, fields: [...fields] } });
-      tab.say({ case: "drag", value: { objectId: `other ${time}`, fields: [...fields] } });
+      tab.say({
+        case: "drag",
+        value: { objectId: `card ${time}`, fields: [...fields], nextEdit: 1 },
+      });
+      tab.say({
+        case: "drag",
+        value: { objectId: `other ${time}`, fields: [...fields], nextEdit: 1 },
+      });
       tab.leaves();
       here.clock.pass(dragsMs);
       await setImmediate();

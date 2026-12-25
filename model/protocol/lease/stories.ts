@@ -365,4 +365,26 @@ export const leaseStories: SavedStories = {
       "the journal gets the open edit",
     ],
   },
+  "a release that overtakes an edit": {
+    promise: "an agent gets in between Ann's edit and her release",
+    story: [
+      "Ann grabs the card",
+      "Ann asks for a hold",
+      "A answers Ann's question",
+      "Ann lets the card go",
+      "A hears that Ann let go",
+      "A sends an agent's edit",
+    ],
+  },
+  "a hold that waits behind every edit": {
+    promise: "an agent goes before a hold that waits",
+    story: [
+      "A sends an agent's edit",
+      "Ann grabs the card",
+      "Ann asks for a hold",
+      "A hears Ann's question, and it waits",
+      "the journal gets the open edit",
+      "A sends an agent's edit",
+    ],
+  },
 };

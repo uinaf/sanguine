@@ -1,6 +1,6 @@
 import type { Failure } from "./failure.ts";
 import type { Question } from "./host.ts";
-import { lastNumber, RunEnd } from "./messages.ts";
+import { RunEnd } from "./messages.ts";
 import type { Change, Edit, Field, Proposal, Sender, Value } from "./messages.ts";
 import type { Op, Target, Wrong } from "./run.ts";
 import { isBytes } from "./values.ts";
@@ -19,14 +19,14 @@ export const printFailure = ({ step, how, where, expected, got }: Failure): stri
 export const printOp = (op: Op): string => {
   switch (op.tag) {
     case "decide":
-      return `decide${printTime(op.savedAt)}: ${printProposals(op.proposals)}`;
+      return `decide${printTime(op.savedAt)}${printHeld(op.heldIds)}: ${printProposals(op.proposals)}`;
     case "preview":
       return `preview: ${printProposals(op.proposals)}`;
     case "load": {
       const damage = op.damage === "none" ? "" : `, damaged: ${op.damage}`;
       const after = op.afterOff === 0 ? "" : `, ${printOff("position", op.afterOff)}`;
 
-      return `load the entries of${damage}${after}${printTime(op.savedAt)}: ${printProposals(op.proposals)}`;
+      return `load the entries of${damage}${after}${printTime(op.savedAt)}${printHeld(op.heldIds)}: ${printProposals(op.proposals)}`;
     }
 
     case "stored":
@@ -99,6 +99,15 @@ const printWrong = (wrong: Wrong): string => {
 const printTime = (savedAt: number | undefined): string =>
   savedAt === undefined ? "" : ` at ${savedAt}`;
 
+const printHeld = (ids: ReadonlyArray<string> = []): string => {
+  const left = ids.length - mostPrinted;
+  const more = left > 0 ? ` and ${left} more` : "";
+
+  return ids.length === 0
+    ? ""
+    : `, while ${ids.slice(0, mostPrinted).map(short).join(", ")}${more} are held`;
+};
+
 const printSender = ({ id, agent }: Sender, run: number): string => {
   const person = agent ? ` for ${short(agent.personId)}` : "";
 
@@ -130,7 +139,7 @@ const printProposals = (proposals: ReadonlyArray<Proposal>): string => {
     : [...printed, ...(left > 0 ? [`${left} more edits`] : [])].join(" | ");
 };
 
-const printProposal = ({ sender, oldestOpenEdit, seenCountsTo, edit }: Proposal): string => {
+const printProposal = ({ sender, oldestOpenEdit, edit }: Proposal): string => {
   const digest = Buffer.from(edit.digest)
     .toString("hex")
     .replace(/^(00)+(?=..)/, "");
@@ -138,8 +147,7 @@ const printProposal = ({ sender, oldestOpenEdit, seenCountsTo, edit }: Proposal)
   const open = oldestOpenEdit === 1 ? "" : ` (oldest open ${oldestOpenEdit})`;
   const extra = edit.unknown ? " with an unknown field" : "";
   const seen = [...new Set(edit.changes.map(({ seenUpTo }) => seenUpTo))].join(", ");
-  const most = seenCountsTo === lastNumber ? "" : `, of which ${seenCountsTo} counts`;
-  const saw = sender.agent && edit.changes.length > 0 ? ` that has seen ${seen}${most}` : "";
+  const saw = sender.agent && edit.changes.length > 0 ? ` that has seen ${seen}` : "";
 
   return `${edit.clientId}${edit.number}/${digest}${open} by ${printSender(sender, edit.run)}${saw}${extra}: ${printWork(edit)}`;
 };
