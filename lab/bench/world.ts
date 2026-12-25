@@ -130,7 +130,20 @@ async function readLog(file: string): Promise<Reading> {
   try {
     const { history } = await journal.claim(lab.canvas);
 
-    return await journal.read({ canvas: lab.canvas, log: "", history }, 0);
+    const from = { canvas: lab.canvas, log: "", history };
+    const whole = await journal.read(from, 0);
+
+    while (whole.tag === "entries" && whole.entries.length < whole.head) {
+      const part = await journal.read(from, whole.entries.length);
+
+      if (part.tag !== "entries") {
+        return part;
+      }
+
+      whole.entries.push(...part.entries);
+    }
+
+    return whole;
   } finally {
     close();
   }

@@ -79,7 +79,6 @@ export function takeTimers(startMs: number): FakeClock {
       };
     });
 
-  /** A sleep of 0 ms is one turn of the event loop, and takes no simulated time. */
   const sleep = <Value>(ms = 1, value?: Value, { signal }: { signal?: AbortSignal } = {}) =>
     new Promise<Value | undefined>((resolve, reject) => {
       signal?.throwIfAborted();
