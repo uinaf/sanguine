@@ -124,7 +124,7 @@ priv fn WrittenField.size(field: WrittenField) -> u64 {
 }
 
 /// Where the field is, or where it would have to be.
-priv fn Object.find(object: Object, name: str) -> (bool, u64) {
+pub fn Object.find(object: Object, name: str) -> (bool, u64) {
     let low: u64 = 0
     let high = object.fields.len()
     while low < high {
@@ -154,6 +154,47 @@ priv fn Object.place_of(mut object: Object, writer: core.writers.Writer) -> u64 
     if object.has_spare { object.writers[place] = writer.clone() } else { object.writers.push(writer.clone()) }
     object.newest = place
     place
+}
+
+pub fn Object.writer_at(object: Object, field: u64) -> view core.writers.Writer { object.writers[object.fields[field].writer] }
+
+/// What a write replaced. The writer is a place in the list of the object, and absent when the field is
+/// new. `is_new` says whether the last writer in the list had no field before.
+pub struct Replaced { pub value: Value, pub writer: Option<u64>, pub is_new: bool }
+
+/// Writes a field without a look at any limit.
+pub fn Object.write(mut object: Object, author: core.writers.Writer, name: str, move value: Value) -> Replaced {
+    let after = value.size()
+    let (found, at) = object.find(name)
+    let used = if object.has_spare { object.writers.len() - 1 } else { object.writers.len() }
+    let by = object.place_of(author)
+    let is_new = by == used
+    if is_new { object.has_spare = false }
+    let old: Value = .Nothing
+    let writer: Option<u64> = .None
+    if found {
+        old = std.mem.replace(mut object.fields[at].value, move value)
+        writer = .Some(std.mem.replace(mut object.fields[at].writer, by))
+    } else {
+        let field = WrittenField { name: name.clone(), value: move value, writer: by }
+        let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
+        assert placed
+        object.size += FIELD_BASE + name.len()
+    }
+    object.size = object.size + after - old.size()
+    Replaced { value: move old, writer, is_new }
+}
+
+/// Takes a field away, as if nobody had written it.
+pub fn Object.take_out(mut object: Object, at: u64) -> Value {
+    let .Some(field) = object.fields.try_remove(at) else {
+        assert false
+        return .Nothing
+    }
+    let size = field.size()
+    object.size -= size
+    let WrittenField { value, .. } = move field
+    value
 }
 
 pub fn Object.to_schema(object: Object, mut listing: core.writers.Listing) -> schema.v1.CanvasObject {
@@ -194,7 +235,7 @@ pub fn Document.absorb(mut below: Document, move above: Layer) {
 }
 
 /// Takes an object out of the layer, or opens it from below. The caller puts it back, also for a refusal.
-priv fn Draft.take(mut d: Draft, base: Document, mut top: Layer, id: str) -> Object fails { Refusal } {
+pub fn Draft.take(mut d: Draft, base: Document, mut top: Layer, id: str) -> Object fails { Refusal } {
     if is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
     if top.objects.remove(id) is .Some(object) { return move object }
     let object = match top.opened.remove(id) {
@@ -208,9 +249,42 @@ priv fn Draft.take(mut d: Draft, base: Document, mut top: Layer, id: str) -> Obj
     object
 }
 
-priv fn is_deleted(base: Document, top: Layer, id: str) -> bool { top.deleted.contains(id) || base.deleted.contains(id) }
+/// Puts an object back that nobody has changed since `take`.
+pub fn Draft.leave(mut d: Draft, mut top: Layer, move object: Object) {
+    let id = object.id.clone()
+    if d.fresh.len() > 0 && d.fresh[d.fresh.len() - 1] == id {
+        let _ = d.fresh.try_pop()
+        top.opened.insert(move id, move object)
+    } else {
+        top.objects.insert(move id, move object)
+    }
+}
 
-priv fn is_within(size: u64) -> bool { size <= schema.v1.MAX_CANVAS_OBJECT_SIZE }
+pub fn is_deleted(base: Document, top: Layer, id: str) -> bool { top.deleted.contains(id) || base.deleted.contains(id) }
+
+pub fn is_within(size: u64) -> bool { size <= schema.v1.MAX_CANVAS_OBJECT_SIZE }
+
+/// Lets the field at `top` sink until no field below it in the heap has a later name.
+priv fn sink(mut fields: Vec<WrittenField>, top: u64, end: u64) {
+    let at = top
+    while at * 2 + 1 < end {
+        let next = at * 2 + 1
+        if next + 1 < end && fields[next].name.cmp(fields[next + 1].name) == .Less { next += 1 }
+        if fields[at].name.cmp(fields[next].name) != .Less { return }
+        fields.swap(at, next)
+        at = next
+    }
+}
+
+/// A heap sort. The one of the library takes 23 KB of the file that every page loads.
+priv fn sort(mut fields: Vec<WrittenField>) {
+    let count = fields.len()
+    for index in 0..count / 2 { sink(mut fields, count / 2 - 1 - index, count) }
+    for index in 1..count {
+        fields.swap(0, count - index)
+        sink(mut fields, 0, count - index)
+    }
+}
 
 /// A refusal of a change leaves the layer as it was before this change.
 pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {
@@ -222,7 +296,7 @@ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.w
         let value = value_from(field.value)
         fields.push(WrittenField { name: field.name.clone(), value: move value, writer: 0 })
     }
-    fields.sort_by({ a, b => a.name.cmp(b.name) })
+    sort(mut fields)
     for index in 1..fields.len() {
         if fields[index - 1].name == fields[index].name { fail refusal(.FieldTwice) }
     }
@@ -242,34 +316,16 @@ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.w
 pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, id: str, name: str, move value: Value, mut writers: core.writers.Listing) -> u32 fails { Refusal } {
     let object = d.take(base, mut top, id)?
     let after = value.size()
-    let (found, at) = object.find(name)
-    let before = if found { object.fields[at].value.size() } else { 0 }
-    let size = object.size + after - before
-    if !found { size += FIELD_BASE + name.len() }
-    if !is_within(size) {
+    let Replaced { value: old, writer, is_new } = object.write(author, name, move value)
+    if !is_within(object.size) {
+        object.put_back(name, move old, writer, is_new)
+        if writer is .None { object.sweep() }
         top.objects.insert(id.clone(), move object)
         fail refusal(.ObjectTooLarge)
     }
-    object.size = size
-    let used = if object.has_spare { object.writers.len() - 1 } else { object.writers.len() }
-    let by = object.place_of(author)
-    let is_new = by == used
-    if is_new { object.has_spare = false }
-    let old: Value = .Nothing
-    let writer: Option<u64> = .None
-    let place: u32 = 0
-    if found {
-        old = std.mem.replace(mut object.fields[at].value, move value)
-        let known = std.mem.replace(mut object.fields[at].writer, by)
-        writer = .Some(known)
-        place = writers.place_of(object.writers[known])
-    } else {
-        let field = WrittenField { name: name.clone(), value: move value, writer: by }
-        let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
-        assert placed
-    }
+    let place: u32 = if writer is .Some(known) { writers.place_of(object.writers[known]) } else { 0 }
     top.objects.insert(id.clone(), move object)
-    d.size += SET_BASE + id.len() + name.len() + after + before
+    d.size += SET_BASE + id.len() + name.len() + after + old.size()
     d.notes.push(.Replaced(move old, writer, is_new))
     place
 }
@@ -286,9 +342,10 @@ pub fn Draft.last(d: Draft) -> view Note { d.notes[d.notes.len() - 1] }
 
 /// Takes one set back, when everything after it is back already. A field that nobody had written before
 /// stays without a writer until `sweep`.
-priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer: Option<u64>) {
+priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer: Option<u64>, is_new: bool) {
     let (found, at) = object.find(name)
     assert found
+    if is_new { object.has_spare = true }
     let before = object.fields[at].value.size()
     object.size = object.size + old.size() - before
     if writer is .None { object.size -= FIELD_BASE + name.len() }
@@ -326,8 +383,7 @@ pub fn Draft.take_back(mut d: Draft, mut top: Layer, changes: Vec<schema.v1.Chan
                     continue
                 }
                 if writer is .None && !thinner.contains(set.object_id) { let _ = thinner.insert(set.object_id.clone()) }
-                object.put_back(set.field.name, move old, writer)
-                if is_new { object.has_spare = true }
+                object.put_back(set.field.name, move old, writer, is_new)
                 top.objects.insert(set.object_id.clone(), move object)
             }
             .Delete(delete) => {

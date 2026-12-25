@@ -3,16 +3,18 @@ import { encodeEditContent } from "@sanguine.build/proto/v1";
 import { unsaved as limits } from "./budget.ts";
 import type { Item, Work } from "./client.ts";
 
-const known = new WeakMap<Work["changes"], number>();
+type Changes = Extract<Work, { kind: "changes" }>;
 
-export function weigh({ changes }: Work): number {
+const known = new WeakMap<Changes["changes"], number>();
+
+export function weigh({ changes, run = 0 }: Changes): number {
   const before = known.get(changes);
 
   if (before !== undefined) {
     return before;
   }
 
-  const content = encodeEditContent({ changes });
+  const content = encodeEditContent({ changes, run });
   const bytes = content.ok ? content.bytes.length : limits.bytes;
 
   known.set(changes, bytes);
@@ -23,9 +25,14 @@ export function weigh({ changes }: Work): number {
 const sum = (sizes: ReadonlyArray<number>): number =>
   sizes.reduce((bytes, each) => bytes + each, 0);
 
-/** The bytes of each piece of work that is not saved. */
+/**
+ * The bytes of each edit that is not saved. The start and the end of a run never count, so a full list
+ * does not stop them.
+ */
 export const sizesIn = (list: ReadonlyArray<Item>): Array<number> =>
-  list.flatMap(({ state, work }) => (state === "saved" ? [] : [weigh(work)]));
+  list.flatMap(({ state, work }) =>
+    state === "saved" || work.kind !== "changes" ? [] : [weigh(work)],
+  );
 
 /** Whether a page that holds these sizes can take more. A page that holds nothing takes any. */
 export const hasRoomFor = (held: ReadonlyArray<number>, more: ReadonlyArray<number>): boolean =>

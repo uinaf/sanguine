@@ -12,7 +12,7 @@ import type {
   Known,
   Place,
 } from "@sanguine.build/journal";
-import type { Author } from "@sanguine.build/proto/v1";
+import type { Sender } from "@sanguine.build/proto/v1";
 import type { Clients } from "@sanguine.build/room";
 import { array, instance, object, parse } from "valibot";
 
@@ -35,7 +35,7 @@ type Canvas = {
   edits: Array<EditId & Known>;
 };
 
-const ownerIn = ({ id, agent }: Author): string => JSON.stringify([id, agent?.personId]);
+const ownerIn = ({ id, agent }: Sender): string => JSON.stringify([id, agent?.personId]);
 
 const isSame = (one: EditId, other: EditId): boolean =>
   one.madeAt === other.madeAt && Buffer.compare(one.random, other.random) === 0;
@@ -157,9 +157,9 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
     open: () => ({
       journal,
       clients: {
-        knows: async (wanted, client, author) => idsOf(wanted).get(client) === ownerIn(author),
-        remember: async (wanted, client, author) => {
-          idsOf(wanted).set(client, ownerIn(author));
+        knows: async (wanted, client, sender) => idsOf(wanted).get(client) === ownerIn(sender),
+        remember: async (wanted, client, sender) => {
+          idsOf(wanted).set(client, ownerIn(sender));
         },
       },
     }),

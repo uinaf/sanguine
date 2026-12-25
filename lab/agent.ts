@@ -4,6 +4,7 @@ import {
   type Listener,
   openClient,
   type Socket,
+  type Work,
 } from "@sanguine.build/client";
 import type { Core } from "@sanguine.build/core";
 import type { Peer, Seat } from "@sanguine.build/room";
@@ -98,23 +99,29 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
       over.abort();
     };
 
-    async function save(id: string, week: number): Promise<void> {
-      await client.add({ kind: "changes", changes: [setWeek(id, week)] });
-      await until(() =>
-        client
-          .picture()
-          .list.every((item) =>
-            item.state === "saved" ? item.position !== undefined : item.state !== "waiting",
-          ),
-      );
+    async function save(what: string, asked: Work): Promise<number | undefined> {
+      const key = await client.add(asked);
+      const find = () => client.picture().list.find((item) => item.key === key);
 
-      for (const { key, state } of client.picture().list) {
-        if (state !== "saved" && !stopped.signal.aborted) {
-          throw new Error(`the agent stops, because a change of ${id} ended as ${state}`);
+      await until(() => {
+        const item = find();
+
+        return item?.state === "saved" ? item.position !== undefined : item?.state !== "waiting";
+      });
+
+      const item = find();
+
+      if (item?.state !== "saved") {
+        if (stopped.signal.aborted) {
+          return undefined;
         }
 
-        await client.seen(key);
+        throw new Error(`the agent stops, because ${what} ended as ${item?.state ?? "nothing"}`);
       }
+
+      await client.seen(key);
+
+      return item.position;
     }
 
     stopped.signal.addEventListener("abort", wake, { once: true });
@@ -128,19 +135,35 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
         return;
       }
 
+      const run = await save("the start", {
+        ...{ kind: "start", name: "Every card one week later", plannedObjects: cards.length },
+      });
+
+      if (run === undefined) {
+        return;
+      }
+
       for (const { id } of cards) {
         const card = cardsIn(client.picture()).find((each) => each.id === id);
 
-        if (stopped.signal.aborted || card === undefined) {
+        if (stopped.signal.aborted) {
           return;
         }
 
+        if (card === undefined) {
+          break;
+        }
+
         if (card.week < lastWeek) {
-          await save(id, card.week + 1);
+          await save(`a change of ${id}`, {
+            ...{ kind: "changes", changes: [setWeek(id, card.week + 1)], run },
+          });
           moved();
           await clock.sleep(pauseMs, stopped.signal);
         }
       }
+
+      await save("the end", { kind: "end", target: run, reason: "finished", run });
     } finally {
       stopped.signal.removeEventListener("abort", wake);
       await client.close();

@@ -222,7 +222,7 @@ test("50 pages wait a minute for the journal, and then each edit is saved once",
             new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
           connect: ({ opened, received, closed }) => {
             const seat = here.rooms.join("canvas", {
-              author: { id: `person ${page}` },
+              sender: { id: `person ${page}` },
               send: (message) => queueMicrotask(() => received(message)),
               close: () => queueMicrotask(closed),
             });

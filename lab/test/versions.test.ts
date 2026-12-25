@@ -15,7 +15,7 @@ const limitMs = 60_000;
 const tooOld = "This page is too old. Reload it to go on";
 const reload = "Load the page again";
 
-type Version = { protocol: number; hellos: number };
+type Version = { isOld: boolean; hellos: number };
 
 const speaking =
   (version: Version) =>
@@ -38,7 +38,7 @@ const speaking =
           return;
         }
 
-        const { protocol } = version;
+        const protocol = version.isOld ? 1 : kind.value.protocol;
         const hello = { case: "hello", value: { ...kind.value, protocol } } as const;
         const changed = encodeClientMessage({ oldestOpenEdit, kind: hello });
 
@@ -61,7 +61,7 @@ test(
   { timeout: limitMs },
   ({ task }) =>
     withBoard(task.name, async ({ lab, opens }) => {
-      const version = { protocol: 2, hellos: 0 };
+      const version = { isOld: false, hellos: 0 };
       const ann = await opens(speaking(version));
       const button = ann.page.getByRole("button", { name: reload });
 
@@ -73,7 +73,7 @@ test(
         "Not saved yet. No connection",
       );
 
-      version.protocol = 1;
+      version.isOld = true;
       await lab.start();
       expect(await lookFor(ann.status, `Not saved yet. ${tooOld}`)).toBe(
         `Not saved yet. ${tooOld}`,
@@ -88,7 +88,7 @@ test(
       expect(await ann.status()).toBe(`Not saved yet. ${tooOld}`);
       expect(weeksOfAnn(lab), "before the reload").toEqual([]);
 
-      version.protocol = 2;
+      version.isOld = false;
       await button.click();
       expect(await lookFor(() => weeksOfAnn(lab).join(), "card-01 on 20,card-02 on 20")).toBe(
         "card-01 on 20,card-02 on 20",
@@ -98,13 +98,13 @@ test(
 );
 
 async function getsOld({ lab, opens }: Story): Promise<{ ann: BoardTab; version: Version }> {
-  const version = { protocol: 2, hellos: 0 };
+  const version = { isOld: false, hellos: 0 };
   const ann = await opens(speaking(version));
 
   await ann.clicks("Add 40 cards");
   expect(await lookFor(ann.status, "Saved")).toBe("Saved");
   await lab.kill();
-  version.protocol = 1;
+  version.isOld = true;
   await lab.start();
   await ann.sets(1, 20);
   expect(await lookFor(ann.status, `Not saved yet. ${tooOld}`)).toBe(`Not saved yet. ${tooOld}`);
@@ -180,7 +180,7 @@ test(
       const ofLaterVersion = [255, 255];
       const kept = await ann.page.evaluate(swapKept, ofLaterVersion);
 
-      version.protocol = 2;
+      version.isOld = false;
       await ann.clicks(reload);
       expect(await lookFor(ann.status, cannot)).toBe(cannot);
       expect(await ann.page.evaluate(swapKept, kept), "what the device has").toEqual(

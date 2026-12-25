@@ -594,7 +594,7 @@ export const known: ReadonlyArray<Known> = [
       edit(1000, "Ann", 1, "create", 1),
       { do: "close", at: 1011, tab: 1, lasts: 100, crashes: true, forGood: true },
       { do: "device", at: 1012, tab: 1, ms: 1000, lasts: 9000 },
-      { do: "decide", at: 5500, tab: 1, how: "see", item: 0, id: 0 },
+      { do: "decide", at: 6500, tab: 1, how: "see", item: 0, id: 0 },
     ]),
     seen: [
       "a choice was lost: the person has settled edit 1 of Ann, and the list has it as saved at 1",
@@ -634,7 +634,7 @@ export const known: ReadonlyArray<Known> = [
       { do: "close", at: 6000, tab: 2, lasts: 0, crashes: true, forGood: false },
     ]),
     seen: [
-      "canvases differ, missing: Ann sees:\nnothing\nThe log gives:\ncard card 2 { mark: edit 1 by Bo in run 1 for Ann, place: edit 1 by Bo in run 1 for Ann }",
+      "canvases differ, missing: Ann sees:\nnothing\nThe log gives:\ncard card 2 { mark: edit 1 by Bo, place: edit 1 by Bo }",
       "never live again: Bo is hello",
     ],
   },

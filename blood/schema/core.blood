@@ -9,7 +9,6 @@ pub const MAX_CHANGES_REMOVED_IDS: u64 = 65536
 pub enum DropReason {
     Unspecified
     Forget
-    Unavailable
     TooLarge
     /// A number that a newer peer sent.
     Other(u32)
@@ -19,8 +18,7 @@ pub fn DropReason.to_number(value: DropReason) -> u32 {
     match value {
         .Unspecified => 0,
         .Forget => 1,
-        .Unavailable => 2,
-        .TooLarge => 3,
+        .TooLarge => 2,
         .Other(number) => number,
     }
 }
@@ -29,8 +27,7 @@ pub fn DropReason.from_number(number: u32) -> DropReason {
     match number {
         0 => .Unspecified,
         1 => .Forget,
-        2 => .Unavailable,
-        3 => .TooLarge,
+        2 => .TooLarge,
         other => .Other(other),
     }
 }
@@ -115,7 +112,7 @@ pub fn Fault.from_number(number: u32) -> Fault {
 /// An edit with what the host knows about its sender.
 @derive(Eq, Show)
 pub struct Proposal {
-    pub author: Author
+    pub sender: Sender
     pub oldest_open_edit: u64
     pub edit: Edit
     /// Fields that this schema does not have, as they arrived.
@@ -205,10 +202,10 @@ pub enum CoreInputKind {
 /// load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
 /// this.
 /// 
-/// Reading an input takes at most three times its bytes and 1.25 KiB for each item, so any input
-/// takes less than 221 MiB. That does not count what the core reads from the entries of a load.
+/// Reading an input takes at most three times its bytes and 1.75 KiB for each item, so any input
+/// takes less than 269 MiB. That does not count what the core reads from the entries of a load.
 /// 
-/// A whole load takes less than 131 MiB, but only if the core frees each entry before it reads the
+/// A whole load takes less than 135 MiB, but only if the core frees each entry before it reads the
 /// next one. All entries at once can need more than 4 GiB.
 @derive(Eq, Show)
 pub struct CoreInput {
@@ -257,6 +254,7 @@ pub struct Known {
 pub enum SettledNumberOutcome {
     Saved(Saved)
     Refused(Refused)
+    Undone(Undone)
     Unknown
 }
 
@@ -348,7 +346,7 @@ pub struct CoreOutput {
 }
 
 priv fn read_proposal(data: [u8], mut r: schema.wire.Reader, end: u64) -> Proposal fails { schema.wire.ReadRefused } {
-    let author_: Option<Author> = .None
+    let sender_: Option<Sender> = .None
     let oldest_open_edit_: u64 = 0
     let edit_: Option<Edit> = .None
     let seen: u32 = 0
@@ -361,8 +359,8 @@ priv fn read_proposal(data: [u8], mut r: schema.wire.Reader, end: u64) -> Propos
             10 => {
                 seen = schema.wire.once(seen, 2, 2, start)?
                 let stop = r.message(data, end, 9007199254740991)?
-                let value = read_author(data, mut r, stop)?
-                author_ = .Some(move value)
+                let value = read_sender(data, mut r, stop)?
+                sender_ = .Some(move value)
             }
             16 => {
                 seen = schema.wire.once(seen, 4, 4, start)?
@@ -381,9 +379,9 @@ priv fn read_proposal(data: [u8], mut r: schema.wire.Reader, end: u64) -> Propos
         }
     }
     schema.wire.all_seen(seen, 4, end)?
-    let .Some(author_) = move author_ else { fail schema.wire.missing(end) }
+    let .Some(sender_) = move sender_ else { fail schema.wire.missing(end) }
     let .Some(edit_) = move edit_ else { fail schema.wire.missing(end) }
-    Proposal { author: move author_, oldest_open_edit: move oldest_open_edit_, edit: move edit_, unknown: r.unknown(data, from, end, 14, newer) }
+    Proposal { sender: move sender_, oldest_open_edit: move oldest_open_edit_, edit: move edit_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
 priv fn write_proposal(m: Proposal, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
@@ -394,9 +392,9 @@ priv fn write_proposal(m: Proposal, mut w: schema.wire.Writer) fails { schema.wi
     w.widen(move outer_edit)
     w.message(26, before_edit)?
     w.unsigned(16, m.oldest_open_edit, 1, 9007199254740991, "Proposal.oldest_open_edit")?
-    let before_author = w.used()
-    write_author(m.author, mut w)?
-    w.message(10, before_author)?
+    let before_sender = w.used()
+    write_sender(m.sender, mut w)?
+    w.message(10, before_sender)?
 }
 
 priv fn read_decide(data: [u8], mut r: schema.wire.Reader, end: u64) -> Decide fails { schema.wire.ReadRefused } {
@@ -885,28 +883,34 @@ priv fn read_settled_number(data: [u8], mut r: schema.wire.Reader, end: u64) -> 
                 digest_ = move value
             }
             26 => {
-                seen = schema.wire.once(seen, 24, 8, start)?
+                seen = schema.wire.once(seen, 56, 8, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_saved(data, mut r, stop)?
                 outcome_ = .Saved(move value)
             }
             34 => {
-                seen = schema.wire.once(seen, 24, 16, start)?
+                seen = schema.wire.once(seen, 56, 16, start)?
                 let stop = r.message(data, end, 9007199254740991)?
                 let value = read_refused(data, mut r, stop)?
                 outcome_ = .Refused(move value)
             }
+            42 => {
+                seen = schema.wire.once(seen, 56, 32, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_undone(data, mut r, stop)?
+                outcome_ = .Undone(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 30, start, end)?
+                newer = newer + r.skip(data, key, 62, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 6, end)?
-    SettledNumber { number: move number_, digest: move digest_, outcome: move outcome_, unknown: r.unknown(data, from, end, 30, newer) }
+    SettledNumber { number: move number_, digest: move digest_, outcome: move outcome_, unknown: r.unknown(data, from, end, 62, newer) }
 }
 
 priv fn write_settled_number(m: SettledNumber, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 30, "SettledNumber.unknown")?
+    w.unknown(m.unknown, 62, "SettledNumber.unknown")?
     match m.outcome {
         .Saved(value) => {
             let before = w.used()
@@ -917,6 +921,11 @@ priv fn write_settled_number(m: SettledNumber, mut w: schema.wire.Writer) fails 
             let before = w.used()
             write_refused(value, mut w)?
             w.message(34, before)?
+        }
+        .Undone(value) => {
+            let before = w.used()
+            write_undone(value, mut w)?
+            w.message(42, before)?
         }
         .Unknown => ()
     }
@@ -1327,7 +1336,7 @@ priv fn write_core_output(m: CoreOutput, mut w: schema.wire.Writer) fails { sche
 /// It does not look into Edit.
 pub fn Proposal.has_unknown(m: Proposal) -> bool {
     if m.unknown.len() > 0 { return true }
-    if m.author.has_unknown() { return true }
+    if m.sender.has_unknown() { return true }
     false
 }
 
@@ -1479,6 +1488,7 @@ pub fn SettledNumber.has_unknown(m: SettledNumber) -> bool {
     let in_outcome = match m.outcome {
         .Saved(value) => value.has_unknown(),
         .Refused(value) => value.has_unknown(),
+        .Undone(value) => value.has_unknown(),
         .Unknown => true,
     }
     if in_outcome { return true }
@@ -1490,6 +1500,7 @@ pub fn SettledNumber.has_unknown_kind(m: SettledNumber) -> bool {
     let in_outcome = match m.outcome {
         .Saved(_) => false,
         .Refused(value) => value.has_unknown_kind(),
+        .Undone(_) => false,
         .Unknown => true,
     }
     if in_outcome { return true }

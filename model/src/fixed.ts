@@ -1,5 +1,6 @@
 import { changesCases, guess, longId } from "./fixed-changes.ts";
 import { frameCases } from "./fixed-frame.ts";
+import { runCases } from "./fixed-runs.ts";
 import { eachInputDuring, placeCases } from "./fixed-places.ts";
 import { repeatedWrites } from "./generate.ts";
 import { objectSize } from "./document.ts";
@@ -18,9 +19,9 @@ export const decide = (number: number, changes: ReadonlyArray<Change>): InputOp 
   tag: "decide",
   proposals: [
     {
-      author: { id: "ann" },
+      sender: { id: "ann" },
       oldestOpenEdit: 1,
-      edit: { clientId: "A", number, digest: new Uint8Array(32).with(31, number), changes },
+      edit: { clientId: "A", number, digest: new Uint8Array(32).with(31, number), changes, run: 0 },
     },
   ],
 });
@@ -130,13 +131,14 @@ const groupLimit = 256;
 const refusedGroup = (client: number): Op => ({
   tag: "decide",
   proposals: Array.from({ length: groupLimit }, (_, at) => ({
-    author: { id: "ann" },
+    sender: { id: "ann" },
     oldestOpenEdit: 1,
     edit: {
       clientId: `many${client}`,
       number: at + 1,
       digest: new Uint8Array(32).fill(client),
       changes: [],
+      run: 0,
     },
   })),
 });
@@ -177,9 +179,9 @@ const proposal = (
   changes: ReadonlyArray<Change>,
   { oldestOpenEdit = 1, digest = new Uint8Array(32).with(31, number & 255) } = {},
 ): Proposal => ({
-  author: { id: "ann" },
+  sender: { id: "ann" },
   oldestOpenEdit,
-  edit: { clientId: "A", number, digest, changes },
+  edit: { clientId: "A", number, digest, changes, run: 0 },
 });
 
 const group = (proposals: ReadonlyArray<Proposal>): Op => ({ tag: "decide", proposals });
@@ -220,9 +222,9 @@ const digests = (): ReadonlyArray<Op> => {
 };
 
 const refusedOf = (clientId: string): Proposal => ({
-  author: { id: "ann" },
+  sender: { id: "ann" },
   oldestOpenEdit: 1,
-  edit: { clientId, number: 1, digest: new Uint8Array(32).fill(1), changes: [] },
+  edit: { clientId, number: 1, digest: new Uint8Array(32).fill(1), changes: [], run: 0 },
 });
 
 const manyNumbers: ReadonlyArray<Op> = [
@@ -487,6 +489,7 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...placeCases,
   ...changesCases,
   ...frameCases,
+  ...runCases,
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),
     stored,

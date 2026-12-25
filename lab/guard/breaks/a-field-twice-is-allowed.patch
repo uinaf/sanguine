@@ -5,9 +5,9 @@ Test: packages/core/test/refusals.test.ts > an edit with a field twice is refuse
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -224,7 +224,7 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: str, chang
+@@ -298,7 +298,7 @@ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.w
      }
-     fields.sort_by({ a, b => a.name.cmp(b.name) })
+     sort(mut fields)
      for index in 1..fields.len() {
 -        if fields[index - 1].name == fields[index].name { fail refusal(.FieldTwice) }
 +        if fields[index - 1].name == fields[index].name { }

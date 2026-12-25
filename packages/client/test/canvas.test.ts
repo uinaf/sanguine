@@ -281,11 +281,11 @@ test("a process that waits only after the close still sees why", async () => {
 });
 
 const keptEdit = (clientId: string, state: "open" | "sent"): Kept => ({
-  ...{ clientId, historyId: "history", nextNumber: 2, unseen: [] },
+  ...{ person: "ann", clientId, historyId: "history", nextNumber: 2, unseen: [] },
   edits: [
     {
       edit: {
-        ...{ clientId, number: 1, digest: new Uint8Array(32) },
+        ...{ clientId, number: 1, run: 0, digest: new Uint8Array(32) },
         changes: [set("one", "week", 2)],
       },
       state,
@@ -313,6 +313,20 @@ test("says where the work is until the server has it", async () => {
   await sees(canvas.saveState, { state: "saved", waiting: 0, why: null });
   server.cut();
   await sees(canvas.saveState, { state: "saved", waiting: 0, why: "offline" });
+});
+
+test("says that it loads while old entries are on their way, and saves meanwhile", async () => {
+  const { canvas, line } = await openPlan(newDevice(keptEdit("A", "open")));
+  const server = await line(0);
+
+  expect(canvas.saveState().why).toBe("offline");
+  server.tell(welcome(2, "A"));
+  await sees(canvas.saveState, { state: "saving", waiting: 1, why: "loading" });
+  server.tell(entries(0, stored(task("a"))));
+  await settle();
+  expect(canvas.saveState().why).toBe("loading");
+  server.tell(entries(1, stored(task("b"))));
+  await sees(() => canvas.saveState().why, null);
 });
 
 test("says that only a reload helps a page that is too old", async () => {
