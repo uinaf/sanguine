@@ -2,8 +2,8 @@ Break: The journal gives a log of any size in one piece
 Promise: work-is-counted
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > a part of a log ends at 8 MiB
-Expected: ?
-Got: ?
+Expected: assertion 1, [1]: 8,
+Got: 10,
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

@@ -2,8 +2,8 @@ Break: A hole in the log looks as if the older entries were cut away
 Promise: bad-log-is-refused
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > a log is read on from any position, also when its beginning or its end is gone
-Expected: ?
-Got: ?
+Expected: assertion 1, an error | 4: 4; 5: 5
+Got: starts at 4 | 4: 4; 5: 5
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

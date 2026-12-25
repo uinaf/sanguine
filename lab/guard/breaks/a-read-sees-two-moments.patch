@@ -2,8 +2,8 @@ Break: A read checks the history in one moment, and takes the entries from a lat
 Promise: saved-stays-saved
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > a read is answered from one moment, also when the canvas is restored
-Expected: ?
-Got: ?
+Expected: assertion 1, [0]: 2, 2,
+Got: 0, 0,
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

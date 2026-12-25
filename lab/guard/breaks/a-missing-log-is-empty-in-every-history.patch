@@ -2,8 +2,8 @@ Break: A log that does not exist is empty, also for someone from before a restor
 Promise: every-edit-ends
 Rule: J4, E11
 Test: packages/journal/test/sqlite.test.ts > a log that does not exist is empty, but only for the present history and owner
-Expected: ?
-Got: ?
+Expected: assertion 2, restored to history
+Got: (nothing)
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

@@ -2,8 +2,8 @@ Break: A part of a log names its own end as the head, so nobody reads on
 Promise: saved-stays-saved
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > a log of many large entries is read whole, in as many parts as the journal gives
-Expected: ?
-Got: ?
+Expected: assertion 1, 1,2,3,4,5,6
+Got: 1
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

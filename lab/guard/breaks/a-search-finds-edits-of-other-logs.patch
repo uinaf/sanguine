@@ -2,8 +2,8 @@ Break: An edit is found in a log that does not have it
 Promise: every-edit-ends
 Rule: #36
 Test: packages/journal/test/sqlite.test.ts > the same edit in two logs is two edits
-Expected: ?
-Got: ?
+Expected: assertion 1, none
+Got: 2
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

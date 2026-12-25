@@ -2,8 +2,8 @@ Break: A claim that is lost while a room opens counts as a damaged log
 Promise: bad-log-is-refused
 Rule: J10
 Test: packages/room/test/opening.test.ts > a server that loses its claim while it opens a room steps down, and the next one opens
-Expected: ?
-Got: ?
+Expected: assertion 4, []
+Got: [ Error { "message": "the room \"canvas\" does not open", "cause": Broken { "message": "the log of \"canvas\" is not complete: other_fence", "name": "Broken", }, }, ]
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

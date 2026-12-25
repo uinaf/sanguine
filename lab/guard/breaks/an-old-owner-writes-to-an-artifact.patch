@@ -2,8 +2,8 @@ Break: The journal checks the fence only for the log of the canvas
 Promise: old-server-writes-nothing
 Rule: rules 1
 Test: packages/journal/test/sqlite.test.ts > an old owner and another history store nothing in any log
-Expected: ?
-Got: ?
+Expected: assertion 1, "fence": 2, "tag": "fenced",
+Got: "head": 4, "tag": "stored",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

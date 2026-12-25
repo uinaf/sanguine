@@ -2,8 +2,8 @@ Break: An entry that no head confirms is read
 Promise: bad-log-is-refused
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > an entry beyond the head is refused
-Expected: ?
-Got: ?
+Expected: assertion 1, an error
+Got: 1: 1; 2: 2; 3: 3, beyond the head 2
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

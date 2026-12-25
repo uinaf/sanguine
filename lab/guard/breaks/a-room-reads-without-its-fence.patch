@@ -2,8 +2,8 @@ Break: A room reads without its fence, and opens after its claim was lost
 Promise: same-canvas
 Rule: J10
 Test: packages/room/test/opening.test.ts > a server that loses its claim while it opens a room steps down, and the next one opens
-Expected: ?
-Got: ?
+Expected: assertion 2, []
+Got: [ "welcome ann as A at 2", "entry 1 is S1", "entry 2 is S2", ]
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
