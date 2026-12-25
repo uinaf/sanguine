@@ -7,8 +7,8 @@ Got: "head": 2, "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -149,7 +149,7 @@
-   `);
+@@ -192,7 +192,7 @@
+   requireTables(database);
  
    const find = database.prepare("SELECT history, fence, earlier FROM canvas WHERE id = ?");
 -  const findLog = database.prepare("SELECT head, batch FROM log WHERE canvas = ? AND log = ?");

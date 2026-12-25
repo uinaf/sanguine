@@ -1,11 +1,11 @@
 import type { Item, WrittenObject } from "@sanguine.build/client";
+import { openTab } from "@sanguine.build/client/browser";
 import type { PagePicture } from "@sanguine.build/client/page";
 import type { Change, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
-import { openCanvas, type Opened } from "./connect.ts";
-import { openDevice } from "./device.ts";
 import { pauseIn } from "./pause.ts";
+import { openDrawn, type Opened } from "./silence.ts";
 
 const unit = 64;
 const start = { x: 80 * unit, y: 80 * unit };
@@ -360,19 +360,21 @@ restart.addEventListener("click", () => {
 
 let draw = () => {};
 
-let problem = "The browser does not let this page keep your work";
-
 try {
-  const kept = await openDevice();
+  const tab = await openTab({ url: "/canvas", id: "lab", report });
 
-  problem = "This page cannot start";
   draw = run(
-    await openCanvas("/canvas", kept, report, () => {
+    await openDrawn(tab, () => {
       draw();
     }),
   );
   draw();
 } catch (error) {
+  const problem =
+    Error.isError(error) && error.name === "DeviceUnavailable"
+      ? "The browser does not let this page keep your work"
+      : "This page cannot start";
+
   console.error(error);
   status.textContent = problem;
   restart.hidden = false;

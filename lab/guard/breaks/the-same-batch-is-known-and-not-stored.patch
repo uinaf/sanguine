@@ -1,0 +1,37 @@
+Break: The journal looks for the edits of a batch before it knows the batch again
+Promise: saved-stays-saved
+Rule: J2
+Test: packages/journal/test/sqlite.test.ts > a batch with an edit that the log has names each edit that it knows
+Expected: assertion 4, stored up to 2
+Got: known: 2
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -272,6 +272,13 @@
+   const commit = (batch: Batch): Answer =>
+     asOwner(batch, (): Answer => {
+       const log = logOf(batch);
++
++      const edits = batch.edits ?? [];
++      const places = placesOf(batch, edits);
++
++      if (places.some((place) => place !== undefined) || hasTwice(edits)) {
++        return { tag: "known", edits: places };
++      }
+ 
+       if (log?.batch === batch.batchId) {
+         return { tag: "stored", head: log.head };
+@@ -281,13 +288,6 @@
+         return { tag: "conflict", head: log?.head ?? 0 };
+       }
+ 
+-      const edits = batch.edits ?? [];
+-      const places = placesOf(batch, edits);
+-
+-      if (places.some((place) => place !== undefined) || hasTwice(edits)) {
+-        return { tag: "known", edits: places };
+-      }
+-
+       const head = batch.expectedHead + batch.entries.length;
+ 
+       for (const [index, entry] of batch.entries.entries()) {

@@ -34,15 +34,16 @@ The seed is 27. Each step is counted alone, and what comes before the first step
 - **The start** is checked: each workload says how many tabs and objects it stands on.
 - **The idle hour** is checked: the clocks of the tabs and of the server must both move by one hour.
 
-| Name      | What happens                                                                                           |
-| --------- | ------------------------------------------------------------------------------------------------------ |
-| `open`    | The server starts, one person comes back to 200 objects, a new person opens them                       |
-| `edit`    | Two tabs, 100 objects: create 50, move 100, write 50 texts, delete 20, change 40 at once               |
-| `batch`   | Four tabs, 400 objects: edits that share a batch: 8, 64, 2, and 6 around 3 refusals. 10 refusals alone |
-| `idle`    | Two tabs, 100 objects: nobody does anything for an hour.                                               |
-| `restart` | Two tabs, 100 objects: stop, start, come back, move one object                                         |
-| `small`   | 400 objects: create them, move 10. A tab must do the same work for a move as in `largest`              |
-| `largest` | 10,000 objects: create them, move 10, a new person opens them, restart, refuse 10 edits                |
+| Name      | What happens                                                                                                                                                                                               |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `open`    | The server starts, one person comes back to 200 objects, a new person opens them                                                                                                                           |
+| `edit`    | Two tabs, 100 objects: create 50, move 100, write 50 texts, delete 20, change 40 at once                                                                                                                   |
+| `batch`   | Four tabs, 400 objects: edits that share a batch: 8, 64, 2, and 6 around 3 refusals. 10 refusals alone                                                                                                     |
+| `crowded` | Two tabs, 40 objects, each with 1,000 fields by 1,000 people: 8 edits of 3,800 changes on one object, 32 refused edits that add 900 fields each, 32 edits on all 40. One small edit goes before each group |
+| `idle`    | Two tabs, 100 objects: nobody does anything for an hour.                                                                                                                                                   |
+| `restart` | Two tabs, 100 objects: stop, start, come back, move one object                                                                                                                                             |
+| `small`   | 400 objects: create them, move 10. A tab must do the same work for a move as in `largest`                                                                                                                  |
+| `largest` | 10,000 objects: create them, move 10, a new person opens them, restart, refuse 10 edits                                                                                                                    |
 
 Two parts are smaller than the finished product will be:
 
@@ -72,7 +73,7 @@ Not counted, because the numbers differ from run to run or from machine to machi
 
 ## Time two builds against each other
 
-Counts cannot see slow code or a leak in JavaScript. This runs the same workloads on two builds and compares time, processor work and memory. It takes about 12 minutes, and it does not run on shared CI, because there it would measure the runner.
+Counts cannot see slow code or a leak in JavaScript. This runs the same workloads on two builds and compares time, processor work and memory. It takes about 12 minutes. [The daily run](../../.github/workflows/daily.yml) compares `main` with the day before.
 
 ```sh
 node lab/bench/time/main.ts main                                          # main against HEAD
@@ -120,8 +121,6 @@ We once put known slowdowns into the real noise of five rented machines, 4,000 t
 
 `.cache/time` keeps every attempt with its revisions, the SHA-256 of a planted patch, and all readings. The report says which attempt it is and how the ones before it ended. It counts only this checkout, so when you run on more than one machine, link all of the reports. A later "not worse" does not take back a "worse": say in the pull request why they differ.
 
-Post the report as a comment of the pull request, link the file with the readings, and [name the comment in the text](../../AGENTS.md#which-change-needs-a-timed-run). The report names the machine by its kind.
-
 ### What it does not see
 
 - A slowdown below the margin. The report shows it under "Change", but nothing fails.
@@ -130,10 +129,6 @@ Post the report as a comment of the pull request, link the file with the reading
 - A leak below 1% of the kept memory, about 330 KiB in the server. Kept memory is what is left after a forced garbage collection.
 - The page, a real network and a slow disk. Simulated time does not count, so a longer pause is not a slowdown.
 - A change of the bench itself, because both builds use the same one. A revision from before the bench cannot run.
-
-### When a change needs a run
-
-[`AGENTS.md`](../../AGENTS.md#which-change-needs-a-timed-run) has the only list.
 
 ## Time the messages of one edit
 

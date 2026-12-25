@@ -27,7 +27,6 @@ export const promises: Array<Promised> = [
   {
     id: "no-edit-twice",
     promise: "No edit happens twice",
-    alsoIn: ["lab/page/device.ts"],
     planned: [
       {
         name: "a-reconnect-forgets-numbers",
@@ -40,7 +39,7 @@ export const promises: Array<Promised> = [
   {
     id: "every-edit-ends",
     promise: "Every edit ends as saved or refused, or as unknown after a restore, and that is true",
-    alsoIn: ["lab/budget.ts", "lab/page/device.ts", "lab/page/page.ts", "lab/page/pause.ts"],
+    alsoIn: ["lab/budget.ts", "lab/page/page.ts", "lab/page/pause.ts"],
     planned: [
       {
         name: "unknown-is-refused-after-a-restore",
@@ -468,12 +467,6 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
-    id: "every-commit-is-signed",
-    promise: "A commit that GitHub will not merge is named early",
-    alsoIn: ["tools/review.ts"],
-    planned: [],
-  },
-  {
     id: "every-promise-has-a-break",
     promise: "A promise never loses its last break without a word",
     alsoIn: ["lab/guard/list.ts"],
@@ -489,18 +482,6 @@ export const promises: Array<Promised> = [
     id: "the-simulator-knows-each-break",
     promise: "The simulator catches a new break, or its list says why not",
     alsoIn: ["lab/sim/src/breaks.ts"],
-    planned: [],
-  },
-  {
-    id: "nothing-gets-slower-unseen",
-    promise: "A change that can cost time was compared with main, or its text says why not",
-    alsoIn: ["tools/review.ts", "tools/timed-policy.ts"],
-    planned: [],
-  },
-  {
-    id: "no-break-goes-silently",
-    promise: "A pull request says why a deliberate break goes away or moves",
-    alsoIn: ["tools/review.ts", "tools/review-policy.ts"],
     planned: [],
   },
 ];

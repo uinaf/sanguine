@@ -5,16 +5,20 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import pg from "pg";
-import { object, parse, string, tuple } from "valibot";
-import { afterAll, beforeAll, expect, onTestFinished, test } from "vite-plus/test";
+import { array, number, object, parse, string, tuple } from "valibot";
+import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { tools } from "../../../tools/toolchain.ts";
-import type { Answer } from "../src/journal.ts";
+import type { Answer, Batch, Journal } from "../src/journal.ts";
+import { schema } from "../src/postgres-schema.ts";
+import { lateWrites, patience as shipped } from "../src/budget.ts";
 import { openPostgresJournal } from "../src/postgres.ts";
-import { patience } from "./budget.ts";
+import { patience, poolTimes } from "./budget.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
 import { fail, holdAt, pidOf, postgresIn } from "./postgres-store.ts";
+import { startNetwork } from "./silent.ts";
+import { digestOf } from "./digest.ts";
 import { bytes, claimed, isTaken, testJournal, whatItReads } from "./suite.ts";
 
 let cluster: Cluster;
@@ -96,7 +100,7 @@ const openedWith = async (setting: string): Promise<string> => {
 
   await client.query(`ALTER DATABASE ${store.database} SET ${setting}`);
 
-  const pool = new pg.Pool(cluster.at(store.database));
+  const pool = new pg.Pool({ ...cluster.at(store.database), ...poolTimes });
 
   onTestFinished(() => pool.end());
 
@@ -131,7 +135,7 @@ test("a database is checked again on each write, and a copy answers nothing", as
   await client.connect();
 
   const database = await other.newDatabase();
-  const pool = new pg.Pool(other.at(database));
+  const pool = new pg.Pool({ ...other.at(database), ...poolTimes });
 
   onTestFinished(() => pool.end());
 
@@ -198,7 +202,7 @@ test("a read gives the entries in order, and a part ends at 1 MiB", async () => 
     await client.query(`ALTER DATABASE ${store.database} SET enable_${way} = off`);
   }
 
-  const pool = new pg.Pool(cluster.at(store.database));
+  const pool = new pg.Pool({ ...cluster.at(store.database), ...poolTimes });
 
   onTestFinished(() => pool.end());
 
@@ -215,9 +219,96 @@ test("a read gives the entries in order, and a part ends at 1 MiB", async () => 
   expect(await whatItReads(scans, own), "when the first entry lies last").toBe("1: 1; 2: 2");
 });
 
+test("a connection that lost its network does not hold up the next question", async () => {
+  const { store, client } = await opened();
+  const network = await startNetwork(cluster.at(store.database).host);
+
+  const pool = new pg.Pool({
+    ...poolTimes,
+    ...cluster.at(store.database),
+    host: network.folder,
+    max: 2,
+  });
+
+  onTestFinished(async () => {
+    vi.useRealTimers();
+    await network.stop();
+    await pool.end();
+  });
+
+  const journal = await openPostgresJournal(pool, () => "history", fail);
+
+  const batches = await Promise.all(
+    ["one", "two"].map(async (canvas) => {
+      const { history, fence, head } = await journal.claim(canvas);
+      const place = { canvas, log: "", history, fence };
+
+      return { ...place, expectedHead: head, batchId: "batch", entries: [bytes(1)] };
+    }),
+  );
+
+  const said: Array<string> = [];
+
+  network.goesSilent();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+  const saves = batches.map(async (batch) => {
+    said.push((await journal.commit(batch)).tag);
+  });
+
+  await network.hasLost(2);
+  network.isBack();
+
+  const next = journal.claim("three").then(({ head }) => `head ${head}`, String);
+
+  vi.advanceTimersByTime(shipped.answerMs);
+  vi.useRealTimers();
+  await client.query("SELECT 1");
+  expect(said.join(", ") || "no answer", "two saves into the silence").toBe("unknown, unknown");
+  await Promise.all(saves);
+  expect(await next, "a question that waited for a connection").toBe("head 0");
+  expect(await Promise.all(batches.map((batch) => journal.commit(batch))), "again").toEqual([
+    { tag: "stored", head: 1 },
+    { tag: "stored", head: 1 },
+  ]);
+});
+
+test("a journal says once which time a pool forgot", async () => {
+  const { store } = await opened();
+
+  const saidWith = async (times: Partial<typeof poolTimes>): Promise<string> => {
+    const said: Array<string> = [];
+    const pool = new pg.Pool({ ...cluster.at(store.database), ...times });
+
+    onTestFinished(() => pool.end());
+
+    const journal = await openPostgresJournal(
+      pool,
+      () => "history",
+      ({ message }) => said.push(message),
+    );
+
+    await journal.claim("canvas");
+
+    const names = said.map((message) => message.replace(/^The pool has (?:no|a) (\w+).*$/, "$1"));
+
+    return names.join(", ") || "nothing";
+  };
+
+  const late = { ...poolTimes, statement_timeout: shipped.answerMs };
+
+  expect(await saidWith(poolTimes), "both").toBe("nothing");
+  expect(await saidWith({}), "none").toBe("connectionTimeoutMillis, statement_timeout");
+  expect(await saidWith(late), "later than the journal gives up").toBe("statement_timeout");
+});
+
 test("many servers open a new database at once", async () => {
   const database = await cluster.newDatabase();
-  const pools = Array.from({ length: 12 }, () => new pg.Pool(cluster.at(database)));
+
+  const pools = Array.from(
+    { length: 12 },
+    () => new pg.Pool({ ...cluster.at(database), ...poolTimes }),
+  );
 
   onTestFinished(async () => {
     await Promise.all(pools.map((pool) => pool.end()));
@@ -238,7 +329,7 @@ test("a user without special rights can open the journal in a database of its ow
   await client.connect();
   await client.query(`CREATE ROLE plain LOGIN; ALTER DATABASE ${database} OWNER TO plain`);
 
-  const pool = new pg.Pool({ ...cluster.at(database), user: "plain" });
+  const pool = new pg.Pool({ ...poolTimes, ...cluster.at(database), user: "plain" });
 
   onTestFinished(async () => {
     await pool.end();
@@ -291,7 +382,7 @@ test("a database that is refused stays as it was", async () => {
   await client.connect();
   await client.query(`ALTER DATABASE ${database} SET synchronous_commit = off`);
 
-  const pool = new pg.Pool(cluster.at(database));
+  const pool = new pg.Pool({ ...cluster.at(database), ...poolTimes });
 
   onTestFinished(async () => {
     await pool.end();
@@ -310,12 +401,84 @@ test("a database that is refused stays as it was", async () => {
   expect(rows).toEqual([{ found: null }]);
 });
 
+test("a database with tables of another version is refused, and stays as it was", async () => {
+  const { store, client } = await opened();
+
+  const start = async (): Promise<string> => {
+    const pool = new pg.Pool({ ...cluster.at(store.database), ...poolTimes });
+
+    try {
+      await openPostgresJournal(pool, () => "history", fail);
+
+      return "opened";
+    } catch (error) {
+      return parse(object({ message: string() }), error).message;
+    } finally {
+      await pool.end();
+    }
+  };
+
+  const whatIsThere = async () => {
+    const { rows } = await client.query<{ name: string; text: string }>(`
+      SELECT c.relname AS name, c.relfilenode::text AS text FROM pg_class c
+      WHERE c.relnamespace = to_regnamespace('sanguine')
+      UNION ALL
+      SELECT p.proname, p.xmin || p.prosrc FROM pg_proc p
+      WHERE p.pronamespace = to_regnamespace('sanguine')
+      ORDER BY 1
+    `);
+
+    return rows;
+  };
+
+  expect(await start(), "its own version").toBe("opened");
+
+  for (const [change, version] of [
+    ["UPDATE sanguine.journal SET version = 0; DROP TABLE sanguine.edit", "0"],
+    ["UPDATE sanguine.journal SET version = 2", "2"],
+    ["DELETE FROM sanguine.journal", "none"],
+    ["DROP TABLE sanguine.journal", "none"],
+  ] as const) {
+    await client.query(change);
+
+    const before = await whatIsThere();
+
+    expect(await start()).toBe(
+      `the tables of the journal in this database have the version ${version}, and this server needs 1. Nothing was changed`,
+    );
+    expect(await whatIsThere(), change).toEqual(before);
+  }
+});
+
+test("a table of somebody else in the schema stops nothing", async () => {
+  const database = await cluster.newDatabase();
+  const pool = new pg.Pool({ ...cluster.at(database), ...poolTimes });
+
+  onTestFinished(async () => {
+    await pool.end();
+    await cluster.drop(database);
+  });
+  await pool.query("CREATE SCHEMA sanguine; CREATE TABLE sanguine.notes (note text)");
+
+  const answer = whyNot(openPostgresJournal(pool, () => "history", fail).then(() => "opened"));
+
+  expect(await answer).toBe('"opened"');
+});
+
+test("a change of the schema gives it a new version", async () => {
+  const { client } = await opened();
+  const { rows } = await client.query("SELECT version FROM sanguine.journal");
+  const [row] = parse(array(object({ version: number() })), rows);
+
+  expect(`${row?.version}: ${digestOf(schema)}`).toBe("1: 5012560024c5a861");
+});
+
 test("a journal says once when the settings alone do not stop an old primary", async () => {
   const { store, client } = await opened();
 
   await client.query(`ALTER DATABASE ${store.database} SET synchronous_commit = off`);
 
-  const late = new pg.Pool(cluster.at(store.database));
+  const late = new pg.Pool({ ...cluster.at(store.database), ...poolTimes });
 
   onTestFinished(() => late.end());
   await waitForCopies(client, late, "a, b");
@@ -334,7 +497,11 @@ test("a journal says once when the settings alone do not stop an old primary", a
 
     await client.query(`ALTER DATABASE ${store.database} SET synchronous_commit = ${confirms}`);
 
-    const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "opens" });
+    const pool = new pg.Pool({
+      ...poolTimes,
+      ...cluster.at(store.database),
+      application_name: "opens",
+    });
 
     onTestFinished(() => pool.end());
     await waitForCopies(client, pool, names);
@@ -387,40 +554,72 @@ test("a journal says once when the settings alone do not stop an old primary", a
   expect(await saidWith("a"), "a second copy that is not in the list").toBe("1 of 2");
 });
 
-test("a read that began before a batch gives nothing of it, also when it ends after it", async () => {
-  const { store, journal, batch, client } = await opened();
-  const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "reads" });
+const heldEdit = { madeAt: 1, random: new Uint8Array(16) };
 
-  onTestFinished(() => pool.end());
+for (const [what, ask, before, after] of [
+  ["a read", whatItReads, "1: 1; 2: 2", "1: 1; 2: 2; 3: 1; 4: 2"],
+  [
+    "a search",
+    async (journal: Journal, from: Batch): Promise<string> => {
+      const { canvas, log, history } = from;
+      const finding = await journal.find({ canvas, log, history }, [heldEdit]);
 
-  const reader = await openPostgresJournal(pool, () => "history", fail);
+      return finding.tag === "found"
+        ? `${finding.edits[0]?.position ?? "nothing"} up to ${finding.head}`
+        : finding.tag;
+    },
+    "nothing up to 2",
+    "3 up to 4",
+  ],
+] as const) {
+  test(`${what} that began before a batch gives nothing of it, also when it ends after it`, async () => {
+    const { store, journal, batch, client } = await opened();
 
-  await journal.commit(batch);
-  await client.query(`
-    CREATE OR REPLACE FUNCTION sanguine.start_of(in_canvas text, in_log text, in_head bigint)
-    RETURNS bigint LANGUAGE plpgsql STABLE AS $$
-    BEGIN
-      PERFORM pg_advisory_xact_lock_shared(4);
-      RETURN 1;
-    END $$;
-    SELECT pg_advisory_lock(4);
-  `);
+    const pool = new pg.Pool({
+      ...cluster.at(store.database),
+      ...poolTimes,
+      application_name: "reads",
+    });
 
-  const reading = whatItReads(reader, batch);
+    onTestFinished(() => pool.end());
 
-  await pidOf(client, "reads", true);
-  expect(
-    await journal.commit({ ...batch, batchId: "the next", expectedHead: 2 }),
-    "a batch between the head and the entries",
-  ).toEqual({ tag: "stored", head: 4 });
-  await client.query("SELECT pg_advisory_unlock_all()");
-  expect(await reading, "the read that was held").toBe("1: 1; 2: 2");
-  expect(await whatItReads(reader, batch), "a read after it").toBe("1: 1; 2: 2; 3: 1; 4: 2");
-});
+    const reader = await openPostgresJournal(pool, () => "history", fail);
+    const digest = new Uint8Array(32);
+    const edits = [{ ...heldEdit, position: 3, digest }];
+
+    await journal.commit(batch);
+    await client.query(`
+      CREATE OR REPLACE FUNCTION sanguine.start_of(in_canvas text, in_log text, in_head bigint)
+      RETURNS bigint LANGUAGE plpgsql STABLE AS $$
+      BEGIN
+        PERFORM pg_advisory_xact_lock_shared(4);
+        RETURN 1;
+      END $$;
+      SELECT pg_advisory_lock(4);
+    `);
+
+    const asking = ask(reader, batch);
+
+    await pidOf(client, "reads", true);
+    expect(
+      await journal.commit({ ...batch, batchId: "the next", expectedHead: 2, edits }),
+      "a batch between the head and the rest",
+    ).toEqual({ tag: "stored", head: 4 });
+    await client.query("SELECT pg_advisory_unlock_all()");
+    expect(await asking, "the answer that was held").toBe(before);
+    expect(await ask(reader, batch), "an answer after it").toBe(after);
+  });
+}
 
 test("a claim that waits for a batch names the head after it", async () => {
   const { store, journal, batch, client } = await opened();
-  const other = new pg.Pool({ ...cluster.at(store.database), application_name: "the next owner" });
+
+  const other = new pg.Pool({
+    ...poolTimes,
+    ...cluster.at(store.database),
+    application_name: "the next owner",
+  });
+
   const next = await openPostgresJournal(other, () => "history", fail);
 
   onTestFinished(() => other.end());
@@ -459,7 +658,9 @@ test("a claim that waits for a batch names the head after it", async () => {
   expect(isClaimed ? "at once" : "it waits", "a claim during a batch").toBe("it waits");
   await client.query("SELECT pg_advisory_unlock_all()");
   expect(await answer).toEqual({ tag: "stored", head: 2 });
-  expect(await claim).toEqual({ history: "history", fence: batch.fence + 1, head: 2 });
+  expect(await claim).toEqual({
+    ...{ history: "history", fence: batch.fence + 1, head: 2, earlier: [] },
+  });
 });
 
 for (const [end, call] of [
@@ -469,7 +670,13 @@ for (const [end, call] of [
   test(`somebody ${end} the wait for a copy of the database: the answer is unknown`, async () => {
     const { store, client } = await opened();
 
-    const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "waits", max: 1 });
+    const pool = new pg.Pool({
+      ...poolTimes,
+      ...cluster.at(store.database),
+      application_name: "waits",
+      max: 1,
+    });
+
     const journal = await openPostgresJournal(pool, () => "history", fail);
     const { batch } = await claimed(journal);
 
@@ -525,10 +732,165 @@ async function unconfirmed(
   return answer;
 }
 
+test("after a restart a save is there without a standby, and no call that writes confirms it", async () => {
+  const other = await startCluster(tools.postgres);
+
+  onTestFinished(() => other.stop());
+
+  const pool = new pg.Pool({
+    ...{ ...other.at(await other.newDatabase()), ...poolTimes },
+    application_name: "waits",
+  });
+
+  const newClient = async (): Promise<pg.Client> => {
+    const client = new pg.Client(other.at("postgres"));
+
+    client.on("error", () => {});
+    await client.connect();
+    onTestFinished(() => client.end());
+
+    return client;
+  };
+
+  onTestFinished(() => pool.end());
+
+  const { journal, batch: first } = await claimed(
+    await openPostgresJournal(pool, () => "history", fail),
+  );
+
+  const edit = { madeAt: 0, random: new Uint8Array(16), position: 1, digest: new Uint8Array(32) };
+  const batch = { ...first, edits: [edit] };
+  const next = { ...batch, batchId: "the next", expectedHead: 2 };
+
+  await (await newClient()).query("ALTER SYSTEM SET synchronous_standby_names = 'nobody'");
+  await other.restart();
+
+  const before = await newClient();
+  const answer = journal.commit(batch);
+
+  await expect
+    .poll(async () => {
+      const { rowCount } = await before.query(
+        "SELECT FROM pg_stat_activity WHERE application_name = 'waits' AND wait_event = 'SyncRep'",
+      );
+
+      return rowCount;
+    })
+    .toBe(1);
+  expect(`it reads "${await whatItReads(journal, batch)}"`, "while it waits").toBe('it reads ""');
+  await other.restart();
+  expect(await answer, "the save").toEqual({ tag: "unknown" });
+  expect(await whatItReads(journal, batch), "after the restart").toBe("1: 1; 2: 2");
+
+  const client = await newClient();
+
+  const without = (ask: () => Promise<Answer | string>) => unconfirmed(client, "waits", ask);
+
+  const said = {
+    again: await without(() => journal.commit(batch)),
+    known: await without(() => journal.commit(next)),
+    renewal: await without(() => journal.renew(batch)),
+    claim: await without(() => journal.claim("canvas").then(() => "claimed")),
+  };
+
+  expect(said, "without a standby").toEqual({
+    ...{ again: { tag: "unknown" }, known: { tag: "unknown" } },
+    ...{ renewal: "no answer", claim: "no answer" },
+  });
+});
+
+test("writes that wait for a standby stop the others and no read, until it confirms", async () => {
+  const { store, client } = await opened();
+
+  const pool = new pg.Pool({
+    ...cluster.at(store.database),
+    ...poolTimes,
+    ...{ application_name: "many", max: lateWrites.most + 2 },
+  });
+
+  onTestFinished(() => pool.end());
+
+  const journal = await openPostgresJournal(pool, () => "history", fail);
+  const { batch } = await claimed(journal);
+
+  const local = new pg.Pool({
+    ...{ ...cluster.at(store.database), ...poolTimes },
+    options: "-c synchronous_commit=local",
+  });
+
+  onTestFinished(() => local.end());
+
+  const alone = await claimed(await openPostgresJournal(local, () => "history", fail), "alone");
+
+  const others = await Promise.all(
+    Array.from({ length: lateWrites.most }, async (_, index) => {
+      const canvas = `another canvas ${index}`;
+
+      return { ...batch, canvas, fence: (await journal.claim(canvas)).fence };
+    }),
+  );
+
+  const write = (batches: typeof others, waiting: number): Promise<void> => {
+    batches.forEach((each) => void journal.commit(each));
+
+    return expect
+      .poll(
+        async () => {
+          const { rowCount } = await client.query(
+            "SELECT FROM pg_stat_activity WHERE application_name = 'many' AND wait_event = 'SyncRep' AND query_start < clock_timestamp() - $1 * interval '1 ms'",
+            [lateWrites.afterMs],
+          );
+
+          return rowCount;
+        },
+        { timeout: patience.lockMs },
+      )
+      .toBe(waiting);
+  };
+
+  await waitForCopies(client, pool, "nobody");
+
+  try {
+    await write(others.slice(1), lateWrites.most - 1);
+    await write(others.slice(0, 1), lateWrites.most);
+    expect(await journal.commit(batch), "one more save").toEqual({
+      ...{ tag: "failed", reason: "unavailable" },
+    });
+    expect(await whyNot(journal.renew(batch)), "a renewal").toContain("no other write begins");
+    expect(await whyNot(journal.claim("canvas")), "a claim").toContain("no other write begins");
+    expect(await whatItReads(journal, batch), "a read").toBe("");
+    expect(await alone.journal.commit(alone.batch), "a save that waits for nobody").toEqual({
+      ...{ tag: "stored", head: 2 },
+    });
+  } finally {
+    await waitForCopies(client, pool, "");
+  }
+
+  const again = await Promise.all([batch, ...others].map((each) => journal.commit(each)));
+
+  expect(new Set(again.map((answer) => JSON.stringify(answer)))).toEqual(
+    new Set([JSON.stringify({ tag: "stored", head: 2 })]),
+  );
+});
+
 test("a server whose copies never confirm holds no claim and stores nothing, also when asked again", async () => {
   const { store, client } = await opened();
-  const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "alone", max: 1 });
-  const { journal, batch } = await claimed(await openPostgresJournal(pool, () => "history", fail));
+
+  const pool = new pg.Pool({
+    ...poolTimes,
+    ...cluster.at(store.database),
+    application_name: "alone",
+    max: 1,
+  });
+
+  const { journal, batch: first } = await claimed(
+    await openPostgresJournal(pool, () => "history", fail),
+  );
+
+  const batch = {
+    ...first,
+    edits: [{ madeAt: 0, random: new Uint8Array(16), position: 1, digest: new Uint8Array(32) }],
+  };
 
   onTestFinished(() => pool.end());
   await waitForCopies(client, pool, "nobody");
@@ -543,6 +905,12 @@ test("a server whose copies never confirm holds no claim and stores nothing, als
       await unconfirmed(client, "alone", () => journal.commit(batch)),
       "the same batch again",
     ).toEqual({ tag: "unknown" });
+    expect(
+      await unconfirmed(client, "alone", () =>
+        journal.commit({ ...batch, batchId: "the next", expectedHead: 2 }),
+      ),
+      "another batch with the same edit",
+    ).toEqual({ tag: "unknown" });
   } finally {
     await waitForCopies(client, pool, "");
   }
@@ -553,7 +921,13 @@ test("a server whose copies never confirm holds no claim and stores nothing, als
 
 test("a connection that the server ends during a commit leaves the answer unknown", async () => {
   const { store, client } = await opened();
-  const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "is ended" });
+
+  const pool = new pg.Pool({
+    ...poolTimes,
+    ...cluster.at(store.database),
+    application_name: "is ended",
+  });
+
   const { journal, batch } = await claimed(await openPostgresJournal(pool, () => "history", fail));
 
   onTestFinished(() => pool.end());

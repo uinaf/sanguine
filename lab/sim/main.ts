@@ -13,7 +13,7 @@ const usage = `node lab/sim/main.ts [options]
   --stories <n>     stories to play, one seed each. 1000 when not given
   --from <n>        first seed. 1 when not given
   --servers <n>     servers in each story, 1 or 2. 1 when not given
-  --real            real SQLite, a real socket and the device of the lab page in place of the fakes
+  --real            real SQLite, a real socket and the device of a browser in place of the fakes
   --all             go on after a trouble, and shrink one story of each kind
   --quick           do not shrink
   --lenient         go on after a forbidden call or a reported problem
