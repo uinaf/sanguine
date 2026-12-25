@@ -117,9 +117,7 @@ test("a question about edits does not wait for a writer", async () => {
 
   theirs.exec("BEGIN IMMEDIATE");
   expect(
-    await journal
-      .find(batch, [{ madeAt: 0, random: new Uint8Array(16) }])
-      .catch(() => "no answer"),
+    await journal.find(batch, [{ madeAt: 0, random: new Uint8Array(16) }]).catch(() => "no answer"),
   ).toEqual({ tag: "found", edits: [undefined] });
   theirs.exec("ROLLBACK");
 });
