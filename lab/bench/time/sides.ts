@@ -156,14 +156,14 @@ export async function makeSide(
   );
 
   const runScript: Side["run"] = async (script, ...args) => {
-    const { ok, tooSlow, output } = await run(process.execPath, [join(bench, script), ...args], {
+    const { ok, output } = await run(process.execPath, [join(bench, script), ...args], {
       cwd: folder,
       limitMs: roundLimitMs,
     });
 
     if (!ok) {
       throw new CouldNotRun(
-        `the ${name} build does not finish "${[script, ...args].join(" ")}"${tooSlow ? " in time" : ""}: ${output}`,
+        `the ${name} build does not finish "${[script, ...args].join(" ")}": ${output}`,
       );
     }
 

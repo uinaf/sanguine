@@ -5,9 +5,11 @@ Test: packages/client/test/page.test.ts > a move that a closed tab sent goes on 
 Expected: assertion 5, [1]: "A/1 refused",
 Got: (nothing)
 
+diff --git a/packages/client/src/page.ts b/packages/client/src/page.ts
+index 614aad1f..c3f2b8c0 100644
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -76,7 +76,7 @@ export async function openPage(
+@@ -77,7 +77,7 @@ export async function openPage(
  
        const { unseen } = (await closed.device.load()) ?? kept;
  
@@ -15,4 +17,4 @@ Got: (nothing)
 +      await own.adopt(unseen.slice(0, 0), { name: closed.name, kept: undefined });
        saved = [...saved, ...client.picture().list.filter(({ state }) => state === "saved")];
        helpers = helpers.filter((other) => other !== helper);
-       onChange();
+       own.announce();
