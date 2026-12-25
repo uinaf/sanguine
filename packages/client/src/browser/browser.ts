@@ -4,9 +4,7 @@ import { instance, parse } from "valibot";
 
 import type { Clock, Listener, Socket, Tab } from "../client.ts";
 import type { ClosedTabs } from "../page.ts";
-import { openDevice } from "./device.ts";
-
-export { openDevice } from "./device.ts";
+import { newOpener } from "./device.ts";
 
 export type TabOptions = {
   /** The exact address of the canvas on its server. It can be relative to the page. */
@@ -16,6 +14,14 @@ export type TabOptions = {
   readonly report: (problem: Error) => void;
   /** Where `core.wasm` is, when it is not beside our code. */
   readonly coreUrl?: string | URL;
+};
+
+const openRecords = newOpener();
+
+export type BrowserTab = Tab & {
+  readonly closedTabs: ClosedTabs;
+  /** Gives back the record of the canvas. `openPage` and `openOn` do that when they close. */
+  readonly close: () => Promise<void>;
 };
 
 const clock: Clock = {
@@ -34,10 +40,24 @@ const clock: Clock = {
     }),
 };
 
-const loadCore = (url: string | URL): Promise<WebAssembly.Module> =>
-  WebAssembly.compileStreaming(fetch(url)).catch((cause: unknown) => {
+const cores = new Map<string, Promise<WebAssembly.Module>>();
+
+function loadCore(url: string): Promise<WebAssembly.Module> {
+  const known = cores.get(url);
+
+  if (known !== undefined) {
+    return known;
+  }
+
+  const loading = WebAssembly.compileStreaming(fetch(url)).catch((cause: unknown) => {
+    cores.delete(url);
     throw new Error(`core.wasm did not load from ${url}. Give its address as coreUrl.`, { cause });
   });
+
+  cores.set(url, loading);
+
+  return loading;
+}
 
 function socketUrl(url: string | URL): URL {
   const full = new URL(url, globalThis.location.href);
@@ -71,16 +91,22 @@ function connectTo(url: URL, { opened, received, closed }: Listener): Socket {
  * Everything that `openPage` and `openOn` need of a browser. When the browser keeps nothing for
  * this page, it rejects with an error whose name is `DeviceUnavailable`.
  */
-export async function openTab(
-  options: TabOptions,
-): Promise<Tab & { readonly closedTabs: ClosedTabs }> {
+export async function openTab(options: TabOptions): Promise<BrowserTab> {
   const { id, report, coreUrl = usualUrl } = options;
   const url = socketUrl(options.url);
-  const kept = await openDevice(id);
-  const module = await loadCore(coreUrl);
+  const loading = loadCore(String(coreUrl));
+
+  loading.catch(() => {});
+
+  const { device, closedTabs } = await openRecords(id);
+
+  const module = await loading.catch(async (error: unknown) => {
+    await closedTabs.free(Promise.resolve());
+    throw error;
+  });
 
   return {
-    ...kept,
+    ...{ device, closedTabs, close: () => closedTabs.free(Promise.resolve()) },
     ...{ clock, report, random: Math.random },
     openCore: () => openCore(module),
     connect: (listener) => connectTo(url, listener),

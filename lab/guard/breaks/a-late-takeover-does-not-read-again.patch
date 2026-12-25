@@ -5,14 +5,12 @@ Test: packages/client/test/page.test.ts > a page reads the log again for what a 
 Expected: assertion 2, [1]: "hello at 0",
 Got: (nothing)
 
-diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index 01eda7f..49a1a40 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -910,7 +910,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -955,7 +955,7 @@ export async function openClient(
        }),
      adopt: (more, closed) =>
-       inTurn(() => {
+       inOpenTurn(() => {
 -        if (more.length > 0 && (next ?? shown).position > 0) {
 +        if (more.length < 0 && (next ?? shown).position > 0) {
            readAgain();

@@ -113,7 +113,11 @@ export function newTabs(port: number, module: WebAssembly.Module): Tabs {
             kept = next;
           },
         },
-        closedTabs: { areWaiting: async () => false, take: async () => undefined },
+        closedTabs: {
+          areWaiting: async () => false,
+          take: async () => undefined,
+          free: async () => {},
+        },
         connect: ({ opened, received, closed }) => {
           const now = new WebSocket(`ws://127.0.0.1:${port}/canvas`, {
             origin: `http://127.0.0.1:${port}`,

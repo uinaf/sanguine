@@ -23,6 +23,16 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no input", "no story saves an artifact"],
   ),
+  "a-record-is-free-before-the-last-write": [
+    "not seen",
+    "no input",
+    "no page of a story opens a canvas twice",
+  ],
+  "a-lost-change-is-not-reported": [
+    "not seen",
+    "no input",
+    "a tab of a story ends with its page, so nobody listens later",
+  ],
   "the-core-is-looked-up-by-its-name": [
     "not seen",
     "no input",
