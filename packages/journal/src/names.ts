@@ -3,13 +3,15 @@ import type { Journal } from "./journal.ts";
 
 const encoder = new TextEncoder();
 
+/** Whether a journal takes this name. The empty one is the log of the canvas itself. */
+export const isName = (name: string): boolean =>
+  name.length <= nameBytes &&
+  name.isWellFormed() &&
+  !name.includes("\0") &&
+  encoder.encode(name).length <= nameBytes;
+
 function requireName(name: string): string {
-  if (
-    name.length > nameBytes ||
-    !name.isWellFormed() ||
-    name.includes("\0") ||
-    encoder.encode(name).length > nameBytes
-  ) {
+  if (!isName(name)) {
     throw new Error(
       `the journal takes a name of at most ${nameBytes} bytes, without half of a surrogate pair and without U+0000, and not ${JSON.stringify(name.slice(0, 40))}`,
     );

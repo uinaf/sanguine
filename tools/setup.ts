@@ -1,7 +1,7 @@
 import { repairBrowser } from "./browser.ts";
 import { thisCheckout } from "./checkout.ts";
 import { exit, runMain } from "./exit.ts";
-import { install, removeOldVersions } from "./install.ts";
+import { install, installSource, removeOldVersions } from "./install.ts";
 import { checkNode } from "./prerequisites.ts";
 import { currentPlatform, tools } from "./toolchain.ts";
 
@@ -16,7 +16,10 @@ await runMain(async () => {
     return exit.failed;
   }
 
-  await Promise.all(Object.values(tools).map((tool) => install(root, tool, platform)));
+  await Promise.all([
+    ...Object.values(tools).map((tool) => install(root, tool, platform)),
+    installSource(root),
+  ]);
   await removeOldVersions(root, platform);
 
   const browser = await repairBrowser(root);

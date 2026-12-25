@@ -69,7 +69,7 @@ When a change touches one of these, time it against `main` before it merges. [Th
 
 Post the report as a comment, and put a line `Timed: LINK` into the text of the pull request. If the change needs no run, write `Not timed, because REASON` instead. `pnpm run review` asks for one of the two, with [the same list](tools/timed-policy.ts). The old build of the report must have the code of the place where your branch left `main`. A later change of such a file makes the report old. A clean merge of `main` keeps it, also when `main` changed such a file, so nobody has timed the two together. The check shows the answer in the summary of the job and does not judge it: whoever merges reads the report or the reason.
 
-Docs, tests, the lab page and the rest of `tools/` need none. Merge today's `main` first and compare with it. An older commit may not run with the present bench, and then the run says so instead of giving an answer. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
+Docs, tests, the lab page and the rest of `tools/` need none. Compare with the commit where your branch left `main`. When it does not run with the present bench, the run says so instead of giving an answer, and then you merge today's `main` first. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
 
 ### What the lab covers
 
@@ -81,7 +81,11 @@ Docs, tests, the lab page and the rest of `tools/` need none. Merge today's `mai
 
 - One issue, one branch, one pull request. Short [Conventional Commits](https://www.conventionalcommits.org), signed. Squash merge.
 - GitHub merges a pull request only when it accepts the signature of every commit. `verify` fails early and names the others. Then put the same content into a signed commit on a new branch from `main`, and open a new pull request.
-- Merge your own pull request when `verify` is green, the deliberate breaks still fail and every review finding is fixed or answered.
+- Get the reviews before you open the pull request, so that a finding does not cost another run of CI. When `pnpm verify` is green, commit and start them on that commit at the same time: `greptile review --agent`, and for a guarded file also the reviewer from another model family. Fix all findings together, then review again. After the third round, open the pull request and name what is left. When Greptile is not installed or not signed in, go on without it and say so in the text.
+- Do a timed run before you open it, too. Right after you open it, the reviewer posts the review as a comment and you post the report. One edit of the text then adds both links, because every edit starts CI again.
+- Merge `main` into your branch only to solve a conflict or to get something that you need.
+- Before a pull request merges, try it together with today's `main` in another worktree: `pnpm exec vp check` and the tests of what both sides changed. Two changes can break each other without a conflict, and CI does not show it when it ran before the other one landed. If they do, merge `main` into your branch and repair it there.
+- Merge your own pull request when it has no guarded file, or when the rules below let you. Every finding is fixed or answered, and the run after your last edit has started. Then turn on auto-merge with `gh pr merge --auto --squash`. GitHub merges when `verify` is green, and that includes the deliberate breaks.
 - A change to a guarded file needs a reviewer from another model family. Start one yourself. Which files are guarded stands below.
 - After that review says ready, merge the pull request yourself when all its guarded files are in `.github/`, in `tools/` or at the root of the repository. This guide and the review check (`tools/review.ts`, `tools/review-policy.ts` and their tests) are not among these.
 - The lead merges every other pull request with a guarded file. The lead is the agent that plans and coordinates the work. When nobody leads, the author merges it after the review. The lead also gets the missing review for open pull requests from others, and merges them.
