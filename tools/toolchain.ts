@@ -25,12 +25,16 @@ const zizmorVersion = "1.33.1";
 const newestPostgres = "19.0.0";
 const oldestPostgres = "15.20.0";
 const oldNodeVersion = "24.15.0";
+const bunVersion = "1.4.5";
 
 const bloodRelease = `https://github.com/anomalyco/blood/releases/download/v${bloodVersion}/blood-${bloodVersion}`;
 const wasiRelease = `https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${wasiVersion}/wasi-sdk-${wasiVersion}.0`;
 const arbitreRelease = `https://github.com/jdx/arbitre/releases/download/v${arbitreVersion}/arbitre_${arbitreVersion}`;
 const zizmorRelease = `https://github.com/zizmorcore/zizmor/releases/download/v${zizmorVersion}/zizmor`;
 const oldNodeRelease = `https://nodejs.org/dist/v${oldNodeVersion}/node-v${oldNodeVersion}`;
+
+const bunRelease = (platform: string) =>
+  `https://registry.npmjs.org/@oven/bun-${platform}/-/bun-${platform}-${bunVersion}.tgz`;
 
 const wasiPlatform: Record<Platform, string> = {
   "darwin-arm64": "arm64-macos",
@@ -224,6 +228,28 @@ export const tools = {
         (path) => `node-v${oldNodeVersion}-${platform}/${path}`,
       ),
     programs: [{ path: "bin/node", reports: `v${oldNodeVersion}` }],
+  },
+  bun: {
+    name: "bun",
+    version: bunVersion,
+    license: "MIT",
+    archives: {
+      "darwin-arm64": {
+        url: bunRelease("darwin-aarch64"),
+        sha256: "88c398ee13212e8b189119a2bddc7d240ae4f1252c1d0ae2ac1fd44c921fdcb1",
+      },
+      "linux-x64": {
+        url: bunRelease("linux-x64"),
+        sha256: "0c72edca57b0cbf0a07a242daf0ea8ea96711827f042b80a1c383ce1cc51c771",
+      },
+      "linux-arm64": {
+        url: bunRelease("linux-aarch64"),
+        sha256: "c3cd56594c9d5d025df87f77c68ad4699a49b52551f0f3232be6f727533fe08c",
+      },
+    },
+    strip: 1,
+    members: () => ["package/bin/bun"],
+    programs: [{ path: "bin/bun", reports: bunVersion }],
   },
 } as const satisfies Record<string, Tool>;
 
