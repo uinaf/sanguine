@@ -20,7 +20,7 @@ const editOf = (texts: ReadonlyArray<string>): EditContent => ({
     seenUpTo: 0,
   })),
   run: 0,
-  seenIn: "",
+  countsIn: "",
 });
 
 const inOther = (texts: ReadonlyArray<string>): Buffer => {
@@ -135,7 +135,7 @@ const written = (sets: ReadonlyArray<SetText>) =>
       seenUpTo: 0,
     })),
     run: 0,
-    seenIn: "",
+    countsIn: "",
   });
 
 const filler = (length: number): SetText => ({

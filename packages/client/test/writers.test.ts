@@ -125,17 +125,20 @@ test("an agent acts in the run that it started, and ends it", async () => {
     kind: "changes",
     changes: [{ ...set("card", "x", 1), seenUpTo: 2 }],
     run: 2,
-    seenIn: "history",
+    countsIn: "history",
   } as const;
 
   await tab.client.add(moved);
   expect(writersOf(tab)).toEqual({ card: "x by bot 2/ann" });
 
-  const ending = { kind: "end", target: 2, reason: "finished", run: 2 } as const;
+  const ending = {
+    ...({ kind: "end", target: 2, reason: "finished", run: 2 } as const),
+    countsIn: "history",
+  };
 
   await tab.client.add(ending);
   expect(sentIn(server, 3)).toMatchObject({
-    run: 2,
+    ...{ run: 2, countsIn: "history" },
     request: { kind: { case: "endRun", value: { run: 2, reason: RunEnd.finished } } },
   });
   expect(tab.client.picture().list.map((item) => item.work)).toEqual([start, moved, ending]);
@@ -210,6 +213,49 @@ test.each([
     ]);
   },
 );
+
+async function liveFor(you: Sender) {
+  const tab = await newTab();
+  const server = await tab.line(0);
+
+  greets(server, you, "A");
+  server.tell(entries(0, card, bytesOf(entryOf("Z1/x", "bot 2/ann", () => runOfAnn))));
+  await sees(() => tab.client.picture().connection, "live");
+
+  return {
+    tab,
+    named: () =>
+      server.said.flatMap(({ kind }) => (kind.case === "edit" ? [kind.value.countsIn] : [])),
+  };
+}
+
+test("work about a run names the history of its number, and an agent has to say it", async () => {
+  const person = await liveFor({ id: "ann" });
+
+  await person.tab.client.add(work([set("card", "y", 1)]));
+  await person.tab.client.add(stop);
+  await person.tab.client.add(undo);
+  expect(person.named()).toEqual(["", "history", "history"]);
+
+  const agent = await liveFor(bot("ann"));
+
+  await agent.tab.client.add(inRun, undefined, "history");
+  await agent.tab.client.add(inRun);
+  await agent.tab.client.add(finish);
+  expect(agent.named()).toEqual(["history", "", ""]);
+});
+
+test.each([
+  ["old", ["old", "old"]],
+  [undefined, ["history", "history"]],
+])("a request by hand in run 0 that names the history %s", async (countsIn, expected) => {
+  const { tab, named } = await liveFor({ id: "ann" });
+  const byHand = { run: 0, ...(countsIn !== undefined && { countsIn }) };
+
+  await tab.client.add({ ...stop, ...byHand });
+  await tab.client.add({ ...undo, ...byHand });
+  expect(named()).toEqual(expected);
+});
 
 test("what is clicked while the next person signs in is nobody's work", async () => {
   const store: Store = { records: new Map(), locks: new Set() };

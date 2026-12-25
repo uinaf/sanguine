@@ -556,7 +556,13 @@ const probesOf = (log: ReadonlyArray<Uint8Array>): ReadonlyArray<Proposal> => {
 const mostProbed = 80;
 
 const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArray<Proposal> => {
-  const edit = { clientId: "~probe", digest: new Uint8Array(32), changes: [], run: 0, seenIn: "" };
+  const edit = {
+    clientId: "~probe",
+    digest: new Uint8Array(32),
+    changes: [],
+    run: 0,
+    countsIn: "",
+  };
 
   const nowhere = {
     kind: { case: "delete", value: { objectId: "~nowhere" } },

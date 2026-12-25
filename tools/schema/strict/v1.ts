@@ -134,7 +134,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [4, {"name":"changes","wire":2,"many":true,"message":"Change"}],
       [5, {"name":"run","wire":0}],
       [6, {"name":"request","wire":2,"message":"RunRequest"}],
-      [7, {"name":"seenIn","wire":2}],
+      [7, {"name":"countsIn","wire":2}],
     ]),
   }],
   ["EditContent", {
@@ -143,7 +143,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [1, {"name":"changes","wire":2,"many":true,"message":"Change"}],
       [5, {"name":"run","wire":0}],
       [6, {"name":"request","wire":2,"message":"RunRequest"}],
-      [7, {"name":"seenIn","wire":2}],
+      [7, {"name":"countsIn","wire":2}],
     ]),
   }],
   ["FieldSet", {

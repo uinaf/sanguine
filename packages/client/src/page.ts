@@ -14,7 +14,12 @@ import { withOwnSignals } from "./clock.ts";
 import { hasRoomFor, sizesIn, weigh } from "./weight.ts";
 
 /** A tab that is gone, and the record that it left. Only the page with its lock has this. */
-export type ClosedTab = { name: string; device: Device };
+export type ClosedTab = {
+  name: string;
+  device: Device;
+  /** Gives the lock back before the page closes. Nothing may write this record any more. */
+  free: () => Promise<void>;
+};
 
 export interface ClosedTabs {
   /** Whether a closed tab of this person left something. Without a person: of anybody. */
@@ -111,7 +116,9 @@ export async function openPage(
   );
 
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
-  const untouched: Array<ClosedTab> = [];
+  let untouched: ReadonlyArray<ClosedTab> = [];
+  let done: ReadonlyArray<ClosedTab> = [];
+  let peopleBefore = 0;
   let helpers: ReadonlyArray<Helper> = [];
   let saved: ReadonlyArray<Item> = [];
   let hasMore = false;
@@ -121,12 +128,17 @@ export async function openPage(
   let ending = Promise.resolve();
 
   function forgetAll(): void {
-    const closing = helpers.map(({ client }) => client.close());
+    const closing = helpers.map(async ({ client, closed }) => {
+      await client.close();
+      await closed.free();
+    });
 
+    peopleBefore += 1;
     ending = Promise.allSettled([ending, ...closing]).then(() => {});
     [helpers, saved, hasMore, isTooLarge, isUnreadable] = [[], [], false, false, false];
     looked = undefined;
-    untouched.length = 0;
+    done = [...done, ...untouched];
+    untouched = [];
   }
 
   function personNow(): string | undefined {
@@ -167,6 +179,7 @@ export async function openPage(
       saved = [...saved, ...client.picture().list.filter(({ state }) => state === "saved")];
       helpers = helpers.filter((other) => other !== helper);
       own.announce();
+      await closed.free();
     } catch (error) {
       helper.isEnding = false;
       throw error;
@@ -189,27 +202,36 @@ export async function openPage(
     return all;
   }
 
-  async function goOn(closed: ClosedTab, person: string): Promise<void> {
+  async function goOn(closed: ClosedTab, isTheirs: () => boolean): Promise<"done" | "goes on"> {
+    if (!isTheirs()) {
+      return "done";
+    }
+
     const client = await openClient({ ...tab, device: closed.device }, () => {
       own.announce();
       finishAll().catch(report);
     });
 
-    if (personNow() !== person) {
+    if (!isTheirs()) {
       await client.close();
 
-      return;
+      return "done";
     }
 
     helpers = [...helpers, { closed, client, isEnding: false }];
-    await finishAll();
+
+    return "goes on";
   }
 
-  async function takeOver(closed: ClosedTab, person: string): Promise<boolean> {
+  async function takeOver(
+    closed: ClosedTab,
+    person: string,
+    isTheirs: () => boolean,
+  ): Promise<"done" | "goes on" | "no room"> {
     const kept = await closed.device.load();
 
     if (kept === undefined) {
-      return true;
+      return "done";
     }
 
     const { edits, unseen, ...rest } = kept;
@@ -226,38 +248,47 @@ export async function openPage(
     );
 
     if (asked.length + sent.length > 0 && kept.person !== person) {
-      return true;
+      return "done";
     }
 
     if (sizes.length > 0 && !hasRoomFor(sizesIn(listAll()), sizes)) {
-      return false;
+      return "no room";
     }
 
     const remaining = sent.length === 0 ? undefined : { ...rest, edits: sent, unseen: [] };
 
     await own.adopt(asked, { name: closed.name, kept: remaining }, person);
 
-    if (sent.length > 0) {
-      await goOn(closed, person);
-    }
-
-    return true;
+    return sent.length > 0 ? goOn(closed, isTheirs) : "done";
   }
 
   async function takeAll(person: string): Promise<void> {
-    for (;;) {
+    const before = peopleBefore;
+    const isTheirs = () => peopleBefore === before;
+
+    while (isTheirs()) {
       const closed = await closedTabs.take(person);
 
       if (closed === undefined) {
         break;
       }
 
-      untouched.push(closed);
+      if (isTheirs()) {
+        untouched = [...untouched, closed];
+      } else {
+        done = [...done, closed];
+      }
     }
 
-    for (const closed of [...untouched]) {
-      if (await takeOver(closed, person)) {
-        untouched.splice(untouched.indexOf(closed), 1);
+    for (const closed of untouched) {
+      const how = isTheirs() ? await takeOver(closed, person, isTheirs) : "no room";
+
+      if (how !== "no room") {
+        untouched = untouched.filter((other) => other !== closed);
+      }
+
+      if (how === "done") {
+        done = [...done, closed];
       }
     }
 
@@ -290,6 +321,11 @@ export async function openPage(
     } catch (error) {
       report(new Error("the work of a closed tab is not on the list", { cause: error }));
     }
+
+    const over = done;
+
+    done = [];
+    await Promise.all(over.map(({ free }) => free()));
 
     if ([hasMore, isTooLarge, isUnreadable, mayUndo()].join() !== before) {
       own.announce();

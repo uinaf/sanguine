@@ -413,9 +413,10 @@ pub struct Edit {
     pub run: u64
     /// Absent in an edit with changes.
     pub request: Option<RunRequest>
-    /// The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with
-    /// changes always names it. The server takes an empty one for an unknown history.
-    pub seen_in: str
+    /// The history of every position in the edit: each seen_up_to, the run in which it acts, and the run
+    /// that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one
+    /// for an unknown history.
+    pub counts_in: str
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -430,7 +431,7 @@ pub struct EditContent {
     /// Absent in an edit with changes.
     pub request: Option<RunRequest>
     /// As in Edit. It is not the history in which the edit was made.
-    pub seen_in: str
+    pub counts_in: str
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -1586,7 +1587,7 @@ priv fn read_edit(data: [u8], mut r: schema.wire.Reader, end: u64) -> Edit fails
     let changes_: Vec<Change> = []
     let run_: u64 = 0
     let request_: Option<RunRequest> = .None
-    let seen_in_: str = ""
+    let counts_in_: str = ""
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -1629,7 +1630,7 @@ priv fn read_edit(data: [u8], mut r: schema.wire.Reader, end: u64) -> Edit fails
             58 => {
                 seen = schema.wire.once(seen, 128, 128, start)?
                 let value = r.text(data, end, 0, 64)?
-                seen_in_ = move value
+                counts_in_ = move value
             }
             _ => {
                 newer = newer + r.skip(data, key, 254, start, end)?
@@ -1638,14 +1639,14 @@ priv fn read_edit(data: [u8], mut r: schema.wire.Reader, end: u64) -> Edit fails
     }
     schema.wire.all_seen(seen, 14, end)?
     r.release(kept)
-    Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, seen_in: move seen_in_, unknown: r.unknown(data, from, end, 254, newer) }
+    Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, counts_in: move counts_in_, unknown: r.unknown(data, from, end, 254, newer) }
 }
 
 priv fn write_edit(m: Edit, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     let kept = w.hold(4075, "Edit")
     w.unknown(m.unknown, 254, "Edit.unknown")?
-    if m.seen_in.len() > 0 {
-        w.text(58, m.seen_in, 0, 64, "Edit.seen_in")?
+    if m.counts_in.len() > 0 {
+        w.text(58, m.counts_in, 0, 64, "Edit.counts_in")?
     }
     if m.request is .Some(value) {
         let before = w.used()
@@ -1673,7 +1674,7 @@ priv fn read_edit_content(data: [u8], mut r: schema.wire.Reader, end: u64) -> Ed
     let changes_: Vec<Change> = []
     let run_: u64 = 0
     let request_: Option<RunRequest> = .None
-    let seen_in_: str = ""
+    let counts_in_: str = ""
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -1701,7 +1702,7 @@ priv fn read_edit_content(data: [u8], mut r: schema.wire.Reader, end: u64) -> Ed
             58 => {
                 seen = schema.wire.once(seen, 128, 128, start)?
                 let value = r.text(data, end, 0, 64)?
-                seen_in_ = move value
+                counts_in_ = move value
             }
             _ => {
                 newer = newer + r.skip(data, key, 226, start, end)?
@@ -1709,14 +1710,14 @@ priv fn read_edit_content(data: [u8], mut r: schema.wire.Reader, end: u64) -> Ed
         }
     }
     r.release(kept)
-    EditContent { changes: move changes_, run: move run_, request: move request_, seen_in: move seen_in_, unknown: r.unknown(data, from, end, 226, newer) }
+    EditContent { changes: move changes_, run: move run_, request: move request_, counts_in: move counts_in_, unknown: r.unknown(data, from, end, 226, newer) }
 }
 
 priv fn write_edit_content(m: EditContent, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     let kept = w.hold(4075, "EditContent")
     w.unknown(m.unknown, 226, "EditContent.unknown")?
-    if m.seen_in.len() > 0 {
-        w.text(58, m.seen_in, 0, 64, "EditContent.seen_in")?
+    if m.counts_in.len() > 0 {
+        w.text(58, m.counts_in, 0, 64, "EditContent.counts_in")?
     }
     if m.request is .Some(value) {
         let before = w.used()

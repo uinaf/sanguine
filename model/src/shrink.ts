@@ -532,9 +532,9 @@ const allPasses: ReadonlyArray<Pass> = [
     proposal.oldestOpenEdit === 1 ? [] : [{ ...proposal, oldestOpenEdit: 1 }],
   ),
   eachProposal(({ sender, edit, ...rest }) =>
-    sender.agent || edit.seenIn === ""
+    sender.agent || edit.countsIn === ""
       ? []
-      : [{ ...rest, sender, seenCountsTo: 0, edit: { ...edit, seenIn: "" } }],
+      : [{ ...rest, sender, seenCountsTo: 0, edit: { ...edit, countsIn: "" } }],
   ),
   redigested,
 ];

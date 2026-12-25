@@ -455,6 +455,15 @@ importers:
         specifier: 'catalog:'
         version: 1.11.1(@types/node@26.6.12)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(playwright@1.66.1)(typescript@7.1.2)
 
+  lab/film:
+    dependencies:
+      '@sanguine.build/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      playwright:
+        specifier: 'catalog:'
+        version: 1.66.1
+
   lab/guard:
     dependencies:
       valibot:

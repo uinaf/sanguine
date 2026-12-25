@@ -277,8 +277,8 @@ export interface Edit {
   readonly run: number;
   /** Absent in an edit with changes. */
   readonly request?: RunRequest | undefined;
-  /** The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with changes always names it. The server takes an empty one for an unknown history. */
-  readonly seenIn: string;
+  /** The history of every position in the edit: each seen_up_to, the run in which it acts, and the run that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one for an unknown history. */
+  readonly countsIn: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -290,7 +290,7 @@ export interface EditContent {
   /** Absent in an edit with changes. */
   readonly request?: RunRequest | undefined;
   /** As in Edit. It is not the history in which the edit was made. */
-  readonly seenIn: string;
+  readonly countsIn: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -1396,7 +1396,7 @@ export const readEdit = (reader: Reader, end: number): Edit => {
   const changes: Change[] = [];
   let run: number = 0;
   let request: RunRequest | undefined = undefined;
-  let seenIn: string = "";
+  let countsIn: string = "";
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1431,7 +1431,7 @@ export const readEdit = (reader: Reader, end: number): Edit => {
         break;
       case 58:
         seen = reader.once(seen, 128, 128, start);
-        seenIn = reader.text(end, 0, 64);
+        countsIn = reader.text(end, 0, 64);
         break;
       default:
         reader.skip(key, 254, start, end);
@@ -1443,14 +1443,14 @@ export const readEdit = (reader: Reader, end: number): Edit => {
 
   reader.release(kept);
 
-  return { clientId, number, digest, changes, run, request, seenIn, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { clientId, number, digest, changes, run, request, countsIn, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeEdit = (writer: Writer, value: Edit): void => {
   const kept = writer.hold(4075, "Edit");
   writer.unknown(value.unknown, 254, "Edit.unknown");
-  if (value.seenIn.length > 0) {
-    writer.text(58, value.seenIn, 0, 64, "Edit.seenIn");
+  if (value.countsIn.length > 0) {
+    writer.text(58, value.countsIn, 0, 64, "Edit.countsIn");
   }
   if (value.request !== undefined) {
     const before = writer.used;
@@ -1488,7 +1488,7 @@ export const readEditContent = (reader: Reader, end: number): EditContent => {
   const changes: Change[] = [];
   let run: number = 0;
   let request: RunRequest | undefined = undefined;
-  let seenIn: string = "";
+  let countsIn: string = "";
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1511,7 +1511,7 @@ export const readEditContent = (reader: Reader, end: number): EditContent => {
         break;
       case 58:
         seen = reader.once(seen, 128, 128, start);
-        seenIn = reader.text(end, 0, 64);
+        countsIn = reader.text(end, 0, 64);
         break;
       default:
         reader.skip(key, 226, start, end);
@@ -1521,14 +1521,14 @@ export const readEditContent = (reader: Reader, end: number): EditContent => {
 
   reader.release(kept);
 
-  return { changes, run, request, seenIn, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { changes, run, request, countsIn, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeEditContent = (writer: Writer, value: EditContent): void => {
   const kept = writer.hold(4075, "EditContent");
   writer.unknown(value.unknown, 226, "EditContent.unknown");
-  if (value.seenIn.length > 0) {
-    writer.text(58, value.seenIn, 0, 64, "EditContent.seenIn");
+  if (value.countsIn.length > 0) {
+    writer.text(58, value.countsIn, 0, 64, "EditContent.countsIn");
   }
   if (value.request !== undefined) {
     const before = writer.used;

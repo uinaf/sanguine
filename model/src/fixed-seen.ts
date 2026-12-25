@@ -24,10 +24,10 @@ const cat = (run: number): Author => bot(run, "ben", "cat");
 const at = (seenUpTo: number, ...changes: ReadonlyArray<Change>): ReadonlyArray<Change> =>
   changes.map((change) => ({ ...change, seenUpTo }));
 
-const named = (proposal: Proposal, seenIn = "h1", seenCountsTo = lastNumber): Proposal => ({
+const named = (proposal: Proposal, countsIn = "h1", seenCountsTo = lastNumber): Proposal => ({
   ...proposal,
   seenCountsTo,
-  edit: { ...proposal.edit, seenIn },
+  edit: { ...proposal.edit, countsIn },
 });
 
 type Say = (by: Author, ...changes: ReadonlyArray<Change>) => Proposal;

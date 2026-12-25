@@ -589,7 +589,7 @@ class World {
       number,
       digest: this.#digest(),
       run,
-      seenIn: "",
+      countsIn: "",
       ...work,
     };
 
@@ -626,9 +626,9 @@ class World {
       return { ...change, seenUpTo };
     });
 
-    const seenIn = random.pick(["h1", "h1", "h2", ""]);
+    const countsIn = random.pick(["h1", "h1", "h2", ""]);
 
-    return { ...proposal, seenCountsTo, edit: { ...proposal.edit, changes, seenIn } };
+    return { ...proposal, seenCountsTo, edit: { ...proposal.edit, changes, countsIn } };
   }
 
   #work(before: ReadonlyArray<Proposal>): Actor & Pick<Edit, "changes" | "request"> {
@@ -1132,7 +1132,7 @@ const withChanges = (
   sender,
   oldestOpenEdit: 1,
   seenCountsTo: 0,
-  edit: { clientId, number, digest, changes, run, seenIn: "" },
+  edit: { clientId, number, digest, changes, run, countsIn: "" },
 });
 
 const cheapInputs = strangeInputs.filter(

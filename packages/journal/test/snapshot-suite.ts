@@ -308,6 +308,40 @@ export function testSnapshots<Given extends SnapshotStore>(adapter: SnapshotAdap
     expect(await listOf(journal, owner)).toBe("d 4 wrong, c 3 wrong, b 2 checked");
   });
 
+  test("the operator allows the next one, and only after the wrong ones that they saw (P2)", async () => {
+    const { journal, owner } = await opened();
+    const { canvas, history } = owner;
+    const allow = (...names: Array<string>) => says(journal.allowSnapshots(owner, names));
+
+    const storeWrong = async (...names: Array<string>) => {
+      for (const name of names) {
+        await store(journal, owner, name, 3);
+        expect(await says(journal.storeVerdict(owner, name, false))).toBe("done");
+      }
+    };
+
+    await check(journal, owner, "good", 2);
+    await storeWrong("a", "b");
+    expect(await allow("a", "good"), "one of them is good").toBe("not_now");
+    expect(
+      await says(journal.allowSnapshots({ canvas, history: "another" }, ["a", "b"])),
+      "another history",
+    ).toBe("not_now");
+    expect(await says(journal.allowSnapshots({ canvas: "nobody's", history }, ["a"]))).toBe(
+      "not_now",
+    );
+    expect([await allow(), await allow("unused")], "nothing to remove").toEqual(["done", "done"]);
+    expect(await store(journal, owner, "c", 3), "nothing has changed").toBe("not_now");
+    expect([await allow("a", "a"), await allow("a", "b")]).toEqual(["done", "done"]);
+    expect(await listOf(journal, owner)).toBe("good 2 checked");
+    await storeWrong("c", "d");
+    expect(await allow("a", "b"), "a late copy").toBe("done");
+    expect(await store(journal, owner, "e", 3), "it allows nothing new").toBe("not_now");
+    expect(await allow("c", "d")).toBe("done");
+    expect(await store(journal, owner, "waits", 3)).toBe("done");
+    expect(await allow("waits"), "it waits for its check").toBe("not_now");
+  });
+
   test("a verdict is for a snapshot that waits, and counts once", async () => {
     const { journal, owner } = await opened();
 
@@ -456,6 +490,8 @@ export function testSnapshots<Given extends SnapshotStore>(adapter: SnapshotAdap
       "publish no number": () => journal.publishSnapshot(owner, "a", Number.NaN),
       verdict: () => journal.storeVerdict(owner, half, true),
       remove: () => journal.removeSnapshot(owner, half, "damaged"),
+      allow: () => journal.allowSnapshots(owner, ["a", half]),
+      "allow in a history": () => journal.allowSnapshots({ ...owner, history: half }, ["a"]),
       "delete a leftover": () => journal.deleteLeftover(half),
       list: () => journal.listSnapshots({ ...owner, history: half }),
       read: () => journal.readPart(owner, half, 0),

@@ -32,7 +32,7 @@ export const decide = (number: number, changes: ReadonlyArray<Change>): InputOp 
         digest: new Uint8Array(32).with(31, number),
         changes,
         run: 0,
-        seenIn: "",
+        countsIn: "",
       },
     },
   ],
@@ -157,7 +157,7 @@ const refusedGroup = (client: number): Op => ({
       digest: new Uint8Array(32).fill(client),
       changes: [],
       run: 0,
-      seenIn: "",
+      countsIn: "",
     },
   })),
 });
@@ -201,7 +201,7 @@ const proposal = (
   sender: { id: "ann" },
   oldestOpenEdit,
   seenCountsTo: 0,
-  edit: { clientId: "A", number, digest, changes, run: 0, seenIn: "" },
+  edit: { clientId: "A", number, digest, changes, run: 0, countsIn: "" },
 });
 
 const group = (proposals: ReadonlyArray<Proposal>): Op => ({ tag: "decide", proposals });
@@ -252,7 +252,7 @@ const refusedOf = (clientId: string): Proposal => ({
     digest: new Uint8Array(32).fill(1),
     changes: [],
     run: 0,
-    seenIn: "",
+    countsIn: "",
   },
 });
 

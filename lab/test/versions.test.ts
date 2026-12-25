@@ -121,7 +121,7 @@ test(
       const button = ann.page.getByRole("button", { name: reload });
       const warning = "Needs your answer. This page is too old. Do not reload it yet";
 
-      await ann.page.evaluate(fillDevice, "throws at once" as const);
+      await ann.page.evaluate(fillDevice, { how: "throws at once", isLimited: true } as const);
       await ann.sets(2, 20);
       expect(await lookFor(ann.status, warning)).toBe(warning);
       expect(await button.isVisible(), "while the device is full").toBe(false);

@@ -156,9 +156,10 @@ message Edit {
   uint64 run = 5;
   // Absent in an edit with changes.
   RunRequest request = 6;
-  // The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with
-  // changes always names it. The server takes an empty one for an unknown history.
-  string seen_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
+  // The history of every position in the edit: each seen_up_to, the run in which it acts, and the run
+  // that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one
+  // for an unknown history.
+  string counts_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
 }
 
 // What the client hashes for the digest of an edit. It is never sent.
@@ -171,7 +172,7 @@ message EditContent {
   // Absent in an edit with changes.
   RunRequest request = 6;
   // As in Edit. It is not the history in which the edit was made.
-  string seen_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
+  string counts_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
 }
 
 // ---- Log ----
