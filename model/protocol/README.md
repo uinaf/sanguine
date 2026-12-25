@@ -49,7 +49,7 @@ A **hold** counts while the owner counts it, while its grant is on its way to An
 
 A **cutoff** is a Stop or a removal. Both hit Bo, as a run of an agent or as a person. A batch has the name `fence.head.decision`, so `2.1.0` is the first decision of the server with fence 2 on a log with one entry.
 
-**`renew`** asks the journal if a server still owns the canvas, and stores nothing. In a story it is a request without entries. A server that wants to refuse an edit asks first, because an older owner can not know that the newer one stored this edit. The case "a refusal, there and back" has the stories: Ann reaches the new owner, loses the connection and comes back to the old one ([#120](https://github.com/uinaf/sanguine/issues/120)). What the cases show:
+**`renew`** asks the journal if a server still owns the canvas, and stores nothing. In a story it is a request without entries. A server that wants to refuse an edit asks first, because an older owner can not know that the newer one stored this edit. The case "a refusal leaves at once" has the story: Ann reaches the new owner, loses the connection and comes back to the old one ([#120](https://github.com/uinaf/sanguine/issues/120)). What the cases show:
 
 - A refusal leaves only after the journal has said that the claim holds. It goes only to a connection that was there when the server asked.
 - A refusal that the server remembers waits again when it is repeated.
@@ -62,13 +62,14 @@ Two designs are here that the rules do not use, because they show the reason: a 
 ## What it does not show
 
 - **Larger cases.** It is a search of small ones and no proof. The journal takes a batch only from the newest owner, on the head that it was decided on, so more servers or edits add more refused batches. That is an argument, and the model does not check it.
-- **Parts of these rules.** A group has one edit, or two of different people. There is one card, so a hold on its parents, its children or a part of a text (H7) is missing. Ann lets go of one hold at a time. Passes, an agent with its person, and a stopped run that starts again (S6 to S8) are missing too. So are the digest of an edit (E3), a device that was set back to an older copy (E4), and signed positions and the read-only canvas (E9).
-- **Parts of O2 to O6 and H5, and no case fails when they break:**
+- **Parts of these rules.** A group has one edit, or two of different people. There is one card, so a hold on its parents, its children or a part of a text (H7) is missing. Ann lets go of one hold at a time. Passes, an agent with its person, and a stopped run that starts again (S6 to S8) are missing too. So are the digest of an edit (E3), a server that forgets the answers below the oldest open edit, a device that was set back to an older copy (E4), and signed positions and the read-only canvas (E9).
+- **Parts of O2 to O7 and H5, and no promise breaks without them:**
   - Clients that stay connected and see "not saved" (O3). That is for the simulator and [#38](https://github.com/uinaf/sanguine/issues/38).
   - Live drags (O3). The model has only what is stored: an edit of an agent, and what comes after a removal.
-  - What extends a claim (O2): a `commit`, and a timer while an edit is open. The model has both. Without one of them a server is quiet more often, and no promise here is about that.
+  - What extends a claim (O2): each `commit`, and a timer when nobody edits. In the model a server can also renew at any time. Without that it is quiet more often, and no promise here is about that.
   - The 5 seconds of a claim (O2). Here it is some ticks long.
   - The 1.5 seconds of a standby (O4).
+  - A server that sends its clients away after 30 seconds without the database (O7).
   - All of Cloudflare: the object as the claim and its checks (O6), and the wait after each start (H5).
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
 - **What an entry does to the document.** That is in [the other model](../README.md).

@@ -43,6 +43,7 @@ export const guards = [
   "entries are applied in order",
   "a client never goes back",
   "a client names its oldest open edit",
+  "a client sends its open edits again",
   "a cutoff returns only when stored",
   "a cutoff is an entry",
   "a removed person hears the truth",
