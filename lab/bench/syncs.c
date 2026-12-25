@@ -1,6 +1,7 @@
 // Counts each call that asks the disk to keep data. It is loaded in front of the C library.
 // With BENCH_SYNC_MS, each of them takes that much longer, as on a slow disk. With BENCH_DISK, that
 // folder gets a copy of each file as its last finished sync left it: what a power cut would leave.
+// A file that is open only to write gets none, and `sync` and `syncfs` make none.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -57,6 +58,7 @@ static void find_path(int file, char path[PATH_MAX]) {
 static int keep(int file, int result) {
   struct stat about;
   if (disk == NULL || result == -1) return result;
+  if ((fcntl(file, F_GETFL) & O_ACCMODE) == O_WRONLY) return result;
   if (fstat(file, &about) != 0) abort();
   if (!S_ISREG(about.st_mode)) return result;
 

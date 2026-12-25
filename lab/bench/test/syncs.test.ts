@@ -45,6 +45,7 @@ const unfinished = `
   writeSync(file, "synced later, ");
   fsyncSync(file);
   writeSync(file, "never synced");
+  fsyncSync(openSync(process.argv[1], "a"));
 `;
 
 test("a slow disk takes its time, and has only what was synced", async () => {
