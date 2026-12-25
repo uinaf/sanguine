@@ -1,4 +1,4 @@
-import { damages, frameDamages, lateDamages, strangeField } from "./damage.ts";
+import { damages, frameDamages, lateDamages, strangeField, unknownValue } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { lastNumber, valueLimit } from "./messages.ts";
 import type { Change, Field, Proposal, Value } from "./messages.ts";
@@ -140,6 +140,7 @@ const strangeProposals = (): ReadonlyArray<Proposal> => {
     { name, value: nothing, unknown },
     { name, value: { ...nothing, unknown } },
     { name, value: valueOf({ case: "nothing", value: { unknown } }) },
+    { name, value: unknownValue },
   ];
 
   const place = placeIn("", "90");

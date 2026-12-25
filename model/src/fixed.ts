@@ -1,6 +1,7 @@
 import { changesCases, guess, longId } from "./fixed-changes.ts";
 import { frameCases } from "./fixed-frame.ts";
 import { floorCases } from "./fixed-floor.ts";
+import { heldTreeCases } from "./fixed-held-tree.ts";
 import { holdCases } from "./fixed-holds.ts";
 import { partCases } from "./fixed-parts.ts";
 import { runCases } from "./fixed-runs.ts";
@@ -542,6 +543,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...partCases,
   ...seenCases,
   ...holdCases,
+  ...heldTreeCases,
   ...treeCases,
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),

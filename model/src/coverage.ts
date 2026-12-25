@@ -8,8 +8,9 @@ import {
   plainValue,
   undoSize,
   coverOf,
+  emptyDocument,
 } from "./document.ts";
-import type { Document } from "./document.ts";
+import type { Document, HeldObject } from "./document.ts";
 import {
   decodeCoreInput,
   decodeEntry,
@@ -226,6 +227,9 @@ const cases = [
   "undo: a held object with a field that somebody else changed",
   "undo: a held object that was deleted",
   "undo: a held object beside a free one",
+  "undo: kept because of something inside",
+  "undo: kept because of something around",
+  "undo: kept after a move into a held object in the same group",
   "undo: a value by a run whose undo kept it",
   "undone: asked again in the same group",
   "undone: the acting run is not open",
@@ -247,12 +251,38 @@ const cases = [
   "not seen: a write by hand",
   "not seen: a write of another run",
   "not seen: a delete",
+  "not seen: a point under a new one",
+  "not seen: a place under a new order",
+  "not seen: a place under a move",
+  "not seen: a point under a move",
+  "not seen: a place under a delete",
+  "not seen: a point under a delete",
+  "not seen: and moved",
+  "seen: a point beside a new place",
+  "seen: an order beside a new point",
+  "seen: its own point is newer",
+  "seen: its own place is newer",
   "not seen: a field that an undo took away",
   "not seen: a number above the head",
   "not seen: a number from after the restore point",
   "not seen: a write in the same group",
   "a person who has seen nothing",
 
+  "held: a point",
+  "held: an order",
+  "held: a move",
+  "held: something inside a held object",
+  "held: something around a held object",
+  "held: a create into it",
+  "held: a create into something inside it",
+  "held: a move into it",
+  "held: a move out of it",
+  "held: beside it",
+  "held: put beside it",
+  "held: 63 levels below it",
+  "held: 63 levels above it",
+  "held: after a move in the same group",
+  "held: free after a move in the same group",
   "held: a field",
   "held: a delete",
   "held: an object of the same group",
@@ -493,6 +523,7 @@ export class Coverage implements Watcher {
   readonly #loadedDeleted = new Set<string>();
   readonly #loadedFloors = new Map<string, number>();
   #groupHead = 0;
+  #groupStart: Document = emptyDocument;
   readonly #creators = new Set<number>();
   readonly #deleters = new Set<number>();
   readonly #lastOfRuns = new Map<string, Value>();
@@ -1386,6 +1417,60 @@ export class Coverage implements Watcher {
     this.#saw("point at the limit", Math.abs(x) === farthest || Math.abs(y) === farthest);
   }
 
+  #sawHeldTree(
+    { document }: Copy,
+    { edit }: Proposal,
+    reason: number | null,
+    held: ReadonlySet<string>,
+  ): void {
+    const { isInside, isCovered } = coverOf(document, held);
+    const before = coverOf(this.#groupStart, held);
+    const [only] = edit.changes;
+
+    if (!only || only.kind.case === "unknown" || edit.changes.length > 1) {
+      return;
+    }
+
+    const { kind } = only;
+    const { objectId } = kind.value;
+    const isOnIt = kind.case !== "create" && isCovered(objectId);
+    const isPut = kind.case === "create" || kind.case === "move";
+    const into = isPut ? kind.value.place.parentId : "";
+    const isInto = isInside(into);
+    const from = document.objects.get(objectId)?.place.parentId ?? "";
+
+    if (reason === RefusalReason.held) {
+      this.#saw("held: a point", kind.case === "setPoint");
+      this.#saw("held: an order", kind.case === "setOrder");
+      this.#saw("held: a move", kind.case === "move" && !isInto);
+      this.#saw("held: a create into it", kind.case === "create" && held.has(into));
+      this.#saw("held: a create into something inside it", !held.has(into) && !isOnIt);
+      this.#saw("held: a move into it", kind.case === "move" && isInto && !isOnIt);
+      const isOut = kind.case === "move" && held.has(from) && !held.has(objectId) && !isInto;
+      this.#saw("held: a move out of it", isOut);
+      const isBelow = isOnIt && isInside(objectId) && !held.has(objectId);
+      const isAbove = isOnIt && !isInside(objectId);
+      this.#saw("held: something inside a held object", isBelow);
+      this.#saw("held: something around a held object", isAbove);
+      const depth = isOnIt ? levelOf(document, objectId) : 0;
+
+      const isHeldOn = (level: number): boolean =>
+        [...held].some((id) => document.objects.has(id) && levelOf(document, id) === level);
+
+      this.#saw("held: 63 levels below it", isBelow && depth === 64 && isHeldOn(1));
+      this.#saw("held: 63 levels above it", isAbove && depth === 1 && isHeldOn(64));
+      this.#saw("held: after a move in the same group", isOnIt && !before.isCovered(objectId));
+    }
+
+    if (reason === null) {
+      const isFreed = kind.case !== "create" && before.isCovered(objectId);
+      this.#saw("held: free after a move in the same group", isFreed);
+      const isBeside = [...held].some((id) => document.objects.get(id)?.place.parentId === from);
+      this.#saw("held: beside it", from !== "" && isBeside);
+      this.#saw("held: put beside it", isPut && isCovered(into));
+    }
+  }
+
   #sawHeld(
     copy: Copy,
     proposal: Proposal,
@@ -1402,17 +1487,23 @@ export class Coverage implements Watcher {
     );
 
     const old = named.filter(({ id, by }) => by !== "create" && objects.has(id));
-    const stopped = old.filter(({ id }) => held.has(id));
+    const cover = coverOf(copy.document, held);
+    const stopped = old.filter(({ id }) => cover.isCovered(id));
+
+    if (copy.head === this.#groupHead) {
+      this.#groupStart = copy.document;
+    }
+
+    if (isAgent && held.size > 0) {
+      this.#sawHeldTree(copy, proposal, reason, held);
+    }
 
     if (reason === RefusalReason.held) {
       this.#saw(
         "held: a field",
-        stopped.every(({ by }) => by === "setField"),
+        stopped.length > 0 && stopped.every(({ by }) => by === "setField"),
       );
-      this.#saw(
-        "held: a delete",
-        stopped.every(({ by }) => by === "delete"),
-      );
+      this.#saw("held: a delete", stopped.length > 0 && stopped.every(({ by }) => by === "delete"));
       const isNew = stopped.some(({ id }) => this.#madeInGroup.has(id));
       this.#saw("held: an object of the same group", isNew);
       this.#saw("held: one of two objects", new Set(old.map(({ id }) => id)).size > stopped.length);
@@ -1436,6 +1527,37 @@ export class Coverage implements Watcher {
         this.#madeInGroup.add(by === "create" ? id : "");
       }
     }
+  }
+
+  #sawSeenPlace(
+    object: HeldObject,
+    kind: Exclude<Change["kind"], { readonly case: "create" | "unknown" }>,
+    { author, seenUpTo, isSaved }: { author: Author; seenUpTo: number; isSaved: boolean },
+  ): void {
+    const isPlaceNew = object.placeAt > seenUpTo;
+    const isPointNew = object.pointAt > seenUpTo;
+    const isPlace = isPlaceNew && !sameAuthor(object.placeWriter, author);
+    const isPoint = isPointNew && !sameAuthor(object.pointWriter, author);
+
+    if (isSaved) {
+      this.#saw("seen: a point beside a new place", kind.case === "setPoint" && isPlace);
+      this.#saw("seen: an order beside a new point", kind.case === "setOrder" && isPoint);
+      this.#saw("seen: its own point is newer", kind.case === "setPoint" && isPointNew);
+      this.#saw("seen: its own place is newer", kind.case === "setOrder" && isPlaceNew);
+
+      return;
+    }
+
+    const isOther = [...object.fields.values()].some(({ at }) => at > seenUpTo);
+    const isDelete = kind.case === "delete" && !isOther;
+    this.#saw("not seen: a point under a new one", kind.case === "setPoint");
+    this.#saw("not seen: a place under a new order", kind.case === "setOrder");
+    this.#saw("not seen: a place under a move", kind.case === "move" && !isPoint);
+    this.#saw("not seen: a point under a move", kind.case === "move" && !isPlace);
+    this.#saw("not seen: a place under a delete", isDelete && isPlace && !isPoint);
+    this.#saw("not seen: a point under a delete", isDelete && isPoint && !isPlace);
+    const from = kind.case === "setField" ? undefined : kind.value.from;
+    this.#saw("not seen: and moved", from && from.parentId !== object.place.parentId);
   }
 
   #sawSeen(
@@ -1465,6 +1587,10 @@ export class Coverage implements Watcher {
       }
 
       const by = field && !sameAuthor(field.writer, author) ? field : null;
+
+      if (author.agent && edit.changes.length === 1 && seenUpTo <= head) {
+        this.#sawSeenPlace(object, kind, { author, seenUpTo, isSaved });
+      }
 
       if (isSaved) {
         const isLate = field && field.at > seenUpTo;
@@ -1672,6 +1798,14 @@ export class Coverage implements Watcher {
       this.#saw("undo: a field that somebody holds", keptParts.some(isKept));
       const isMixed = keptParts.some(isKept) && !keptParts.every(isKept);
       this.#saw("undo: a held object with a field that somebody else changed", isMixed);
+      const { isInside } = coverOf(document, held);
+      const isKeptHere = keptParts.some(isKept);
+      const isIn = isInside(objectId);
+      this.#saw("undo: kept because of something inside", isKeptHere && !isIn);
+      const isAround = isKeptHere && isIn && !held.has(objectId);
+      this.#saw("undo: kept because of something around", isAround);
+      const isNew = isKeptHere && !coverOf(this.#groupStart, held).isCovered(objectId);
+      this.#saw("undo: kept after a move into a held object in the same group", isNew);
       const isGone = held.has(objectId) && !document.objects.has(objectId);
       this.#saw("undo: a held object that was deleted", isGone);
       this.#saw("undo: an object with both parts", went.length > 0 && keptParts.length > 0);
