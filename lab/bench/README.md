@@ -34,16 +34,16 @@ The seed is 27. Each step is counted alone, and what comes before the first step
 - **The start** is checked: each workload says how many tabs and objects it stands on.
 - **The idle hour** is checked: the clocks of the tabs and of the server must both move by one hour.
 
-| Name      | What happens                                                                                                                                                        |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `open`    | The server starts, one person comes back to 200 objects, a new person opens them                                                                                    |
-| `edit`    | Two tabs, 100 objects: create 50, move 100, write 50 texts, delete 20, change 40 at once                                                                            |
-| `batch`   | Four tabs, 400 objects: edits that share a batch: 8, 64, 2, and 6 around 3 refusals. 10 refusals alone                                                              |
-| `crowded` | Two tabs, 40 objects, each with 1,000 fields by 1,000 people: 8 edits of 3,800 changes on one object, 32 refused edits that add 900 fields each, 32 edits on all 40 |
-| `idle`    | Two tabs, 100 objects: nobody does anything for an hour.                                                                                                            |
-| `restart` | Two tabs, 100 objects: stop, start, come back, move one object                                                                                                      |
-| `small`   | 400 objects: create them, move 10. A tab must do the same work for a move as in `largest`                                                                           |
-| `largest` | 10,000 objects: create them, move 10, a new person opens them, restart, refuse 10 edits                                                                             |
+| Name      | What happens                                                                                                                                                                                               |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `open`    | The server starts, one person comes back to 200 objects, a new person opens them                                                                                                                           |
+| `edit`    | Two tabs, 100 objects: create 50, move 100, write 50 texts, delete 20, change 40 at once                                                                                                                   |
+| `batch`   | Four tabs, 400 objects: edits that share a batch: 8, 64, 2, and 6 around 3 refusals. 10 refusals alone                                                                                                     |
+| `crowded` | Two tabs, 40 objects, each with 1,000 fields by 1,000 people: 8 edits of 3,800 changes on one object, 32 refused edits that add 900 fields each, 32 edits on all 40. One small edit goes before each group |
+| `idle`    | Two tabs, 100 objects: nobody does anything for an hour.                                                                                                                                                   |
+| `restart` | Two tabs, 100 objects: stop, start, come back, move one object                                                                                                                                             |
+| `small`   | 400 objects: create them, move 10. A tab must do the same work for a move as in `largest`                                                                                                                  |
+| `largest` | 10,000 objects: create them, move 10, a new person opens them, restart, refuse 10 edits                                                                                                                    |
 
 Two parts are smaller than the finished product will be:
 

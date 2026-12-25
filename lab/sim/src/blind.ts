@@ -79,6 +79,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     "the other log seems to have a gap, so its room does not open and no page there is live",
   ],
 
+  "only-the-first-entry-of-a-group-has-its-time": [
+    "case missing",
+    "no check",
+    "the room holds every group with two entries, so none is ever too large for the journal",
+  ],
   "a-stored-batch-is-not-known-again": [
     "case missing",
     "no check",

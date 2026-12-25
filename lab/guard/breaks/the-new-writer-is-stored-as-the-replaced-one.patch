@@ -1,5 +1,5 @@
 Break: An entry names the new writer as the replaced one
-Promise: same-canvas
+Promise: saved-stays-saved
 Rule: E13, SPEC 6
 Test: packages/core/test/writers.test.ts > who wrote what, as in the specification
 Expected: assertion 2, [1].changes[0]: "replaced 1 by 2", ], "writers": [ "bot 7/ann", "ann", ], }, { "at": 105, "changes": [ "replaced 2 by 2", "replaced null by 0", ], "writers": [ "bot 8/ann", "bot 7/ann", ], }, { "at": 105, "changes": … sha256:2a245a60b83ec293
