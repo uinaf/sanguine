@@ -136,6 +136,4 @@ We once put known slowdowns into the real noise of five rented machines, 4,000 t
 
 ## Breaks
 
-[The guard](../guard/README.md) plants deliberate mistakes that the counts must catch. Their promise is `work-is-counted`. When you accept a new number that such a break names, take the new values that the guard prints.
-
-[`plants`](plants) has three more: a slow core, a slow opening of the canvas and a room that leaks. Only the timed runs can see them, so no check in CI plants them. A test checks that they still fit the code.
+[`plants`](plants) has three deliberate mistakes: a slow core, a slow opening of the canvas and a room that leaks. Only the timed runs can see them, so no check in CI plants them. A test checks that they still fit the code.

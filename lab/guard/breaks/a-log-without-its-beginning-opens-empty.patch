@@ -2,8 +2,6 @@ Break: A log that is not complete opens as an empty canvas
 Promise: saved-stays-saved
 Rule: J4
 Test: packages/room/test/opening.test.ts > a log without its beginning does not open as an empty canvas
-Expected: assertion 2, []
-Got: [ "welcome ann as A at 0", ]
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
