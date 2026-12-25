@@ -7,7 +7,7 @@ Got: "A3 refused objectMissing",
 
 --- a/blood/core/state.blood
 +++ b/blood/core/state.blood
-@@ -85,7 +85,7 @@ priv fn change(mut layer: std.BTreeMap<str, Client>, base: std.BTreeMap<str, Cli
+@@ -147,7 +147,7 @@ priv fn change(mut layer: std.BTreeMap<str, Client>, base: std.BTreeMap<str, Cli
      let client = match layer.remove(id) {
          .Some(changed) => move changed
          .None => match base.get_view(id) {

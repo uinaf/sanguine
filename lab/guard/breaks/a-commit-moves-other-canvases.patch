@@ -2,13 +2,13 @@ Break: A commit moves the head and the last batch of every canvas
 Promise: saved-stays-saved
 Rule: J1
 Test: packages/journal/test/sqlite.test.ts > two canvases in one store never touch each other
-Expected: assertion 2, "head": 1,
-Got: "head": 2,
+Expected: assertion 2, "head": 1, "tag": "stored",
+Got: "head": 2, "tag": "conflict",
 
 diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -92,7 +92,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -111,7 +111,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
    `);
  
    const insert = database.prepare("INSERT INTO entry (canvas, position, entry) VALUES (?, ?, ?)");

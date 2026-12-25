@@ -7,12 +7,12 @@ Got: "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -107,7 +107,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
-       return { tag: "fenced", fence: canvas?.fence ?? 0 };
-     }
+@@ -157,7 +157,7 @@
  
--    if (canvas.batch === batch.batchId) {
-+    if (canvas.batch === "") {
-       return { tag: "stored", head: canvas.head };
-     }
+   const commit = (batch: Batch): Answer =>
+     asOwner(batch, (canvas): Answer => {
+-      if (canvas.batch === batch.batchId) {
++      if (canvas.batch === "") {
+         return { tag: "stored", head: canvas.head };
+       }
  

@@ -1,0 +1,18 @@
+Break: The entries are stored first, and the head in a second transaction
+Promise: saved-stays-saved
+Rule: rules 1
+Test: packages/journal/test/sqlite.test.ts > a process that is killed after the commit leaves a whole batch or none
+Expected: assertion 1, "head": 4, "log": "1: 1; 2: 2; 3: 1; 4: 2",
+Got: "head": 2, "log": "an error",
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -171,6 +171,8 @@
+         insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
+       }
+ 
++      database.exec("COMMIT");
++      database.exec("BEGIN IMMEDIATE");
+       move.run(head, batch.batchId, batch.canvas);
+ 
+       return { tag: "stored", head };
