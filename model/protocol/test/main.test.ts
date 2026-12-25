@@ -1,0 +1,21 @@
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+
+import { expect, test } from "vite-plus/test";
+
+const main = join(import.meta.dirname, "../main.ts");
+
+test.for([
+  [["--only", "room: one crash"], 0, "1633 states", ""],
+  [["--only", "lease: a removal", "--list"], 0, "lease: a removal with a relay", ""],
+  [["--only", "no such case"], 2, "", "no case has this name"],
+  [["--unknown"], 2, "", "--unknown"],
+] as const)("the command %s ends with %i", ([args, code, out, err]) => {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [main, ...args], {
+    encoding: "utf8",
+  });
+
+  expect(status).toBe(code);
+  expect(stdout).toContain(out);
+  expect(stderr).toContain(err);
+});
