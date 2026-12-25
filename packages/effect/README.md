@@ -55,7 +55,7 @@ import { CanvasClient } from "@sanguine.build/effect/browser";
 Effect.runFork(page.pipe(Effect.provide(CanvasClient.browser())));
 ```
 
-- **`url` is the address of a canvas.** Without it, the page asks the server that it came from, as `startLocalServer` wants it.
+- **`url` is a function,** because one page can open several canvases. It gets the name and the id of a canvas and gives its address, such as `(name, id) => "/canvas/" + id`. Without it, the page asks the server that it came from, as `startLocalServer` wants it.
 - **`coreUrl` is where `core.wasm` stands,** when [the page does not find it by itself](https://github.com/uinaf/sanguine/blob/main/packages/client/README.md#in-a-browser).
 - **`CanvasNotOpened` says why** a canvas did not open, for example in a private window. Its `cause` then has the name `DeviceUnavailable`.
 - **What goes wrong later** goes to the log of Effect.

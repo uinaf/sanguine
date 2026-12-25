@@ -5,7 +5,10 @@ import { Layer } from "effect";
 import { CanvasClient as Service } from "./open.ts";
 
 export type BrowserOptions = {
-  /** The address of a canvas. Without it, the one of `startLocalServer` on the server of the page. */
+  /**
+   * Gives the address of a canvas from its name and id. Without it, the page uses the one of
+   * `startLocalServer` on its own server.
+   */
   readonly url?: (name: string, id: string) => string | URL;
   /** Where `core.wasm` is, when the page does not find it by itself. */
   readonly coreUrl?: string | URL;
