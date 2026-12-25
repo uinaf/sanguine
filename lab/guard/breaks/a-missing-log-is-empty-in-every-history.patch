@@ -1,4 +1,4 @@
-Break: A log that does not exist is empty, also for someone from before a restore
+Break: A log that does not exist is empty, whatever the history and the fence
 Promise: every-edit-ends
 Rule: J4, E11
 Test: packages/journal/test/sqlite.test.ts > a log that does not exist is empty, but only for the present history and owner

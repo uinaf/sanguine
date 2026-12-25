@@ -16,6 +16,7 @@ import {
   view,
 } from "../../core/test/words.ts";
 import { loadedCoreBytes } from "../src/budget.ts";
+import type { Clock } from "../src/clock.ts";
 import {
   hears,
   joined,
@@ -41,6 +42,10 @@ async function store(here: World, entries: Array<Uint8Array>): Promise<void> {
     ).toEqual({ tag: "stored", head: head + some.length });
   }
 }
+
+const realClock: Clock = {
+  sleep: (ms, signal) => sleep(ms, undefined, { signal }).catch(() => {}),
+};
 
 const move = (number: number): Uint8Array =>
   bytesOf(
@@ -118,9 +123,7 @@ test("a room reads on until the head when the journal gives its log in parts", a
 });
 
 test("an edit on another canvas is saved while a long log opens", async () => {
-  const here = openWorld({
-    clock: { sleep: (ms, signal) => sleep(ms, undefined, { signal }).catch(() => {}) },
-  });
+  const here = openWorld({ clock: realClock });
 
   const bot = await joined(here, "B", { author: "bot", canvas: "other" });
   let heardBeforeTheLastPart: Array<string> = [];
@@ -171,6 +174,34 @@ test("a server that loses its claim while it opens a room steps down, and the ne
 
   await hears(again, "entry 2 is S2");
   expect(again.heard).toEqual(["welcome ann as A at 2", "entry 2 is S2"]);
+});
+
+test("a server that loses its claim between two parts of a log steps down", async () => {
+  const here = openWorld({ clock: realClock });
+  const asked: Array<number> = [];
+
+  await store(here, moves(5));
+  here.reads(async (from, after, really) => {
+    asked.push(after);
+
+    if (after === 2) {
+      await here.journal.claim("canvas");
+    }
+
+    const reading = await really(from, after);
+
+    return reading.tag === "entries"
+      ? { ...reading, entries: reading.entries.slice(0, 2) }
+      : reading;
+  });
+
+  const ann = arrives(here, 0);
+
+  await reacts(ann);
+  expect(ann.heard).toEqual([]);
+  expect(ann.connection()).toBe("closed");
+  expect(asked).toEqual([0, 2]);
+  expect(here.problems, "a lost claim is no fault").toEqual([]);
 });
 
 const idOf = (index: number): string => `card ${index}`.padEnd(36, "-");
