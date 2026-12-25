@@ -44,18 +44,51 @@ async function opened() {
 }
 
 async function waitForCopies(client: pg.Client, watched: pg.Pool, names: string): Promise<void> {
+  const writer = new pg.Client({ ...cluster.at("postgres"), application_name: "a first write" });
+  let hasWaited = false;
+
+  writer.on("notice", () => {
+    hasWaited = true;
+  });
+  await writer.connect();
+
+  const waits = async (): Promise<boolean> => {
+    let isDone = false;
+
+    hasWaited = false;
+
+    const write = writer.query("SELECT pg_logical_emit_message(true, 'test', '')").finally(() => {
+      isDone = true;
+    });
+
+    while (!isDone) {
+      await client.query(
+        "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'a first write' AND wait_event = 'SyncRep'",
+      );
+    }
+
+    await write;
+
+    return hasWaited;
+  };
+
   await client.query(`ALTER SYSTEM SET synchronous_standby_names = '${names}'`);
   await client.query("SELECT pg_reload_conf()");
-  await expect
-    .poll(async () => {
-      const { rowCount } = await watched.query(
-        "SELECT FROM pg_settings WHERE name = 'synchronous_standby_names' AND setting = $1",
-        [names],
-      );
 
-      return rowCount;
-    })
-    .toBe(1);
+  try {
+    await expect
+      .poll(async () => {
+        const { rowCount } = await watched.query(
+          "SELECT FROM pg_settings WHERE name = 'synchronous_standby_names' AND setting = $1",
+          [names],
+        );
+
+        return rowCount === 1 && (await waits()) === (names !== "");
+      })
+      .toBe(true);
+  } finally {
+    await writer.end();
+  }
 }
 
 const openedWith = async (setting: string): Promise<string> => {
@@ -352,6 +385,37 @@ test("a journal says once when the settings alone do not stop an old primary", a
   expect(await saidWith("a"), "the only copy, and it follows").toBe("");
   await follow(client, 2);
   expect(await saidWith("a"), "a second copy that is not in the list").toBe("1 of 2");
+});
+
+test("a read that began before a batch gives nothing of it, also when it ends after it", async () => {
+  const { store, journal, batch, client } = await opened();
+  const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "reads" });
+
+  onTestFinished(() => pool.end());
+
+  const reader = await openPostgresJournal(pool, () => "history", fail);
+
+  await journal.commit(batch);
+  await client.query(`
+    CREATE OR REPLACE FUNCTION sanguine.start_of(in_canvas text, in_log text, in_head bigint)
+    RETURNS bigint LANGUAGE plpgsql STABLE AS $$
+    BEGIN
+      PERFORM pg_advisory_xact_lock_shared(4);
+      RETURN 1;
+    END $$;
+    SELECT pg_advisory_lock(4);
+  `);
+
+  const reading = whatItReads(reader, batch);
+
+  await pidOf(client, "reads", true);
+  expect(
+    await journal.commit({ ...batch, batchId: "the next", expectedHead: 2 }),
+    "a batch between the head and the entries",
+  ).toEqual({ tag: "stored", head: 4 });
+  await client.query("SELECT pg_advisory_unlock_all()");
+  expect(await reading, "the read that was held").toBe("1: 1; 2: 2");
+  expect(await whatItReads(reader, batch), "a read after it").toBe("1: 1; 2: 2; 3: 1; 4: 2");
 });
 
 test("a claim that waits for a batch names the head after it", async () => {
