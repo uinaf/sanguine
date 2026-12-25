@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { Cause, Effect, Exit, Fiber, Logger, Stream } from "effect";
+import { Cause, Effect, Exit, Fiber, Logger, Scope, Stream } from "effect";
 import { expect, test } from "vite-plus/test";
 
 import { entries, newDevice, refused, sees } from "../../client/test/harness.ts";
@@ -260,6 +260,27 @@ test("a canvas that nobody waits for any more closes when it comes", async () =>
     _tag: "TimeoutError",
   });
   loads.resolve();
+
+  const server = await line(0);
+
+  await sees(() => server.state, "closed");
+});
+
+test("a canvas closes when it comes after its scope was closed", async () => {
+  const loads = Promise.withResolvers<void>();
+  const before = (_: string, step: string) => (step === "load" ? loads.promise : Promise.resolve());
+  const device = newDevice(undefined, { records: new Map(), locks: new Set(), before });
+  const { layer, line, opened } = newClient(device);
+  const scope = await runPromise(Scope.make());
+
+  const opening = runPromiseExit(
+    openCanvas(Plan).pipe(Scope.provide(scope), Effect.provide(layer)),
+  );
+
+  await sees(() => opened, ["plan"]);
+  await runPromise(Scope.close(scope, Exit.void));
+  loads.resolve();
+  await opening;
 
   const server = await line(0);
 

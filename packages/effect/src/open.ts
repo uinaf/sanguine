@@ -42,11 +42,15 @@ function begin<Canvas extends AsyncDisposable>(
   let isUnwanted = false;
 
   const close = async (): Promise<void> => {
+    const isFirst = !isUnwanted;
+
     isUnwanted = true;
 
     if (opened !== undefined) {
       closing ??= Promise.resolve(opened[Symbol.asyncDispose]());
       await closing;
+    } else if (isFirst) {
+      letGo();
     }
   };
 
@@ -74,22 +78,19 @@ function begin<Canvas extends AsyncDisposable>(
     }
   }
 
+  function letGo(): void {
+    const gone = closeLate().finally(() => {
+      if (leaving.get(id) === gone) {
+        leaving.delete(id);
+      }
+    });
+
+    leaving.set(id, gone);
+  }
+
   canvas.catch(() => {});
 
-  return {
-    ...{ canvas, close },
-    letGo: (): void => {
-      isUnwanted = true;
-
-      const gone = closeLate().finally(() => {
-        if (leaving.get(id) === gone) {
-          leaving.delete(id);
-        }
-      });
-
-      leaving.set(id, gone);
-    },
-  };
+  return { canvas, close };
 }
 
 /**
@@ -125,7 +126,7 @@ export const openCanvas = <C extends AnyCanvas>(
           message: `The canvas ${id} did not open: ${Error.isError(cause) ? cause.message : String(cause)}`,
           cause,
         }),
-    }).pipe(Effect.onInterrupt(() => Effect.sync(opening.letGo)));
+    }).pipe(Effect.onInterrupt(() => Effect.promise(opening.close)));
 
     return toLiveCanvas(live, Deferred.await(closed));
   });
