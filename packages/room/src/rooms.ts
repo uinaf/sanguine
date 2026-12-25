@@ -1,3 +1,4 @@
+import { answerTo } from "./commit.ts";
 import { withOwnSignals } from "./clock.ts";
 import {
   type Door,
@@ -25,6 +26,7 @@ export type {
 } from "./room.ts";
 
 export type { Windows } from "./budget.ts";
+export { type Claims, type Kept, keepWithTimer, type TimerHost } from "./claims.ts";
 
 export interface Rooms {
   /** Messages that arrive while the room opens wait for it. */
@@ -32,7 +34,12 @@ export interface Rooms {
   /** For saves of artifacts. It opens the room, and it fails when the room does not open. */
   readonly door: (canvas: string) => Promise<Door>;
   readonly state: (canvas: string) => RoomState | "closed";
-  readonly close: () => void;
+  /**
+   * Call it before the server ends, and wait for it. Every room takes no new edit, waits 5 seconds at
+   * most for its last save and gives its canvas back. Without this call, the next server waits until
+   * the claim of this one runs out.
+   */
+  readonly stop: () => Promise<void>;
 }
 
 /** Opens a room when somebody joins. After a room stepped down, the next one claims again. */
@@ -71,12 +78,12 @@ export function openRooms(host: Host): Rooms {
       }
     };
 
-    const next = openRoom(canvas, host, remembered).then((room) => {
+    const next = openRoom(canvas, host, remembered, closed.signal).then((room) => {
       open.set(canvas, room);
       void room.ended.then(forget);
 
       if (closed.signal.aborted) {
-        room.stepDown();
+        void room.stop();
       }
 
       return room;
@@ -109,12 +116,15 @@ export function openRooms(host: Host): Rooms {
       );
     },
     state: (canvas) => open.get(canvas)?.state() ?? "closed",
-    close: () => {
+    stop: async () => {
       closed.abort();
+      await Promise.all(
+        [...opening.values()].map(async (each) => {
+          const room = await answerTo(() => each, clock, new AbortController().signal);
 
-      for (const room of open.values()) {
-        room.stepDown();
-      }
+          await room?.stop();
+        }),
+      );
     },
     join: (canvas, peer) => {
       const early: Array<Uint8Array> = [];

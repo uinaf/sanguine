@@ -6,7 +6,7 @@ import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promi
 
 import { openCore } from "@sanguine.build/core";
 import { maxBytes } from "@sanguine.build/proto/v1";
-import { type Clock, openRooms } from "@sanguine.build/room";
+import { type Clock, keepWithTimer, openRooms } from "@sanguine.build/room";
 import pg from "pg";
 import { instance, parse } from "valibot";
 import { WebSocketServer } from "ws";
@@ -66,7 +66,13 @@ const clock: Clock = {
   sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
 };
 
+const address = `http://${host}:${port}`;
+
 const rooms = openRooms({
+  claims: keepWithTimer({
+    ...{ journal: storage.journal, clock, steady: () => performance.now(), newId, address },
+    mayLiveAt: (other) => other !== address,
+  }),
   ...{ journal: storage.journal, clients: storage.clients, newId, nextTurn },
   newMark: () => new Uint8Array(randomBytes(8)),
   openCore: () => openCore(module),
@@ -168,9 +174,9 @@ server.on("upgrade", (request, socket, head) => {
 
 server.listen(port, host);
 
-function stop(): void {
+async function stop(): Promise<void> {
   agent.close();
-  rooms.close();
+  await rooms.stop();
   server.close();
   server.closeAllConnections();
 
@@ -182,6 +188,12 @@ function stop(): void {
   process.stdin.destroy();
 }
 
-process.once("SIGTERM", stop);
+let stopping: Promise<void> | undefined;
 
-process.stdin.resume().once("end", stop);
+const stopOnce = (): void => {
+  stopping ??= stop();
+};
+
+process.once("SIGTERM", stopOnce).once("SIGINT", stopOnce);
+
+process.stdin.resume().once("end", stopOnce);

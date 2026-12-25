@@ -35,16 +35,16 @@ test("the time of an entry comes from the clock, and stays when the clock jumps 
 
 test("a new owner with a slower clock goes on after the time of the last entry", async () => {
   const here = openWorld();
-  const { history, fence } = await here.journal.claim("canvas");
-
   const older = [created("card"), created("other")].map((change, index) => ({
     ...entry(`S${index + 1}/s`, "bot", [change]),
     savedAt: 7000 + index,
   }));
 
-  await here.journal.commit({
-    ...{ canvas: "canvas", log: "", history, fence, expectedHead: 0, batchId: "old" },
-    entries: older.map(bytesOf),
+  await here.another(async (owner) => {
+    await here.journal.commit({
+      ...{ ...owner, log: "", expectedHead: 0, batchId: "old" },
+      entries: older.map(bytesOf),
+    });
   });
   here.clock.jump(3000);
 

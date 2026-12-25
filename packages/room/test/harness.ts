@@ -5,7 +5,15 @@ import { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 
-import type { Answer as Stored, Batch, Journal, Place, Reading } from "@sanguine.build/journal";
+import type {
+  Answer as Stored,
+  Batch,
+  ClaimingJournal,
+  Journal,
+  Owner,
+  Place,
+  Reading,
+} from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import {
   type Core,
@@ -31,7 +39,15 @@ import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { nameOfSender, newCore, senderOf } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
-import { type Clock, type Host, openRooms, type Problem, type Rooms } from "../src/rooms.ts";
+import {
+  type Clock,
+  type Host,
+  keepWithTimer,
+  openRooms,
+  type Problem,
+  type Rooms,
+} from "../src/rooms.ts";
+import { takes } from "../../testing/src/takes.ts";
 
 export type TestClock = Clock & {
   pass: (ms: number) => void;
@@ -236,8 +252,9 @@ type Read = (from: Place, after: number, really: Journal["read"]) => Promise<Rea
 
 export type World = {
   rooms: Rooms;
+  /** The timer that keeps the claims has a clock of its own, which goes with this one. */
   clock: ReturnType<typeof newClock>;
-  journal: Journal;
+  journal: ClaimingJournal;
   /** The file under the journal. */
   database: DatabaseSync;
   /** Every batch that the room sent, in order. */
@@ -255,7 +272,11 @@ export type World = {
   clients: Map<string, string>;
   /** What happens just before the journal takes the next claims. */
   beforeClaim: (step: () => Promise<void>) => void;
-  close: () => void;
+  /** Another server takes the canvas, does this, and gives it back. */
+  another: (work?: (owner: Owner) => Promise<void>) => Promise<void>;
+  /** The planned stop. Time passes, so that also a room without an answer ends. */
+  stops: () => Promise<void>;
+  close: () => Promise<void>;
 };
 
 const honest: Commit = (batch, really) => really(batch);
@@ -265,7 +286,21 @@ const honestRead: Read = (from, after, really) => really(from, after);
 export function newWorld(changed: Partial<Host> = {}): World {
   const folder = mkdtempSync(join(tmpdir(), "sanguine-room-"));
   const database = new DatabaseSync(join(folder, "canvas.db"));
-  const clock = newClock();
+  const timer = newClock();
+  const ours = newClock();
+
+  const clock: TestClock = {
+    ...ours,
+    pass: (ms) => {
+      ours.pass(ms);
+      timer.pass(ms);
+    },
+    jump: (to) => {
+      ours.jump(to);
+      timer.jump(to);
+    },
+  };
+
   const batches: Array<Batch> = [];
   const problems: Array<Problem> = [];
   const clients = new Map<string, string>();
@@ -281,15 +316,26 @@ export function newWorld(changed: Partial<Host> = {}): World {
   const journal = openSqliteJournal(database, () => "history");
 
   database.exec("PRAGMA synchronous = OFF");
+  database.function("unixepoch", { varargs: true }, () => (clock.now() + 0.5) / 1000);
+
+  const newId = () => `id-${(ids += 1)}`;
+  const theirClock = changed.clock === undefined ? timer : changed.clock;
 
   const rooms = openRooms({
+    claims: keepWithTimer({
+      ...{ clock: theirClock, steady: theirClock.now, newId, address: "this server" },
+      mayLiveAt: () => true,
+      journal: {
+        ...journal,
+        claim: async (...asked) => {
+          await claiming?.();
+
+          return journal.claim(...asked);
+        },
+      },
+    }),
     journal: {
       ...journal,
-      claim: async (canvas) => {
-        await claiming?.();
-
-        return journal.claim(canvas);
-      },
       commit: (batch) => {
         batches.push(batch);
 
@@ -309,7 +355,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
       },
     },
     openCore: newCore,
-    newId: () => `id-${(ids += 1)}`,
+    newId,
     newMark: () => crypto.getRandomValues(new Uint8Array(8)),
     nextTurn: setImmediate,
     clock,
@@ -319,8 +365,32 @@ export function newWorld(changed: Partial<Host> = {}): World {
     ...changed,
   });
 
+  const stops = async (): Promise<void> => {
+    let isOver = false;
+
+    const stopped = rooms.stop().then(() => {
+      isOver = true;
+    });
+
+    await setImmediate();
+
+    while (!isOver) {
+      clock.pass(1000);
+      await setImmediate();
+    }
+
+    await stopped;
+  };
+
   return {
-    ...{ rooms, clock, journal, database, batches, problems, clients },
+    ...{ rooms, clock, journal, database, batches, problems, clients, stops },
+    another: async (work) => {
+      const { history, fence } = await takes(journal, "canvas");
+      const owner = { canvas: "canvas", history, fence };
+
+      await work?.(owner);
+      await journal.giveBack(owner);
+    },
     answer: (next) => {
       commit = next;
     },
@@ -334,8 +404,8 @@ export function newWorld(changed: Partial<Host> = {}): World {
     beforeClaim: (next) => {
       claiming = next;
     },
-    close: () => {
-      rooms.close();
+    close: async () => {
+      await stops();
       database.close();
       rmSync(folder, { recursive: true, force: true });
     },

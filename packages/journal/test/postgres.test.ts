@@ -28,6 +28,7 @@ import {
   whatItReads,
   whatTheOwnerReads,
 } from "../../testing/src/suite.ts";
+import { takes } from "../../testing/src/takes.ts";
 
 let cluster: Cluster;
 
@@ -157,7 +158,7 @@ test("a database is checked again on each write, and a copy answers nothing", as
 
   const writes = async () => [
     await whyNot(openPostgresJournal(pool, () => "history", fail)),
-    await whyNot(journal.claim("canvas")),
+    await whyNot(journal.claim("canvas", "a", "1")),
     await whyNot(journal.renew(batch)),
     await whyNot(journal.commit(next)),
   ];
@@ -250,7 +251,7 @@ test("a connection that lost its network does not hold up the next question", as
 
   const batches = await Promise.all(
     ["one", "two"].map(async (canvas) => {
-      const { history, fence, head } = await journal.claim(canvas);
+      const { history, fence, head } = await takes(journal, canvas);
       const place = { canvas, log: "", history, fence };
 
       return { ...place, expectedHead: head, batchId: "batch", entries: [bytes(1)] };
@@ -269,7 +270,7 @@ test("a connection that lost its network does not hold up the next question", as
   await network.hasLost(2);
   network.isBack();
 
-  const next = journal.claim("three").then(({ head }) => `head ${head}`, String);
+  const next = takes(journal, "three").then(({ head }) => `head ${head}`, String);
 
   vi.advanceTimersByTime(shipped.answerMs);
   vi.useRealTimers();
@@ -298,7 +299,7 @@ test("a journal says once which time a pool forgot", async () => {
       ({ message }) => said.push(message),
     );
 
-    await journal.claim("canvas");
+    await takes(journal, "canvas");
 
     const names = said.map((message) => message.replace(/^The pool has (?:no|a) (\w+).*$/, "$1"));
 
@@ -550,8 +551,8 @@ test("a journal says once when the settings alone do not stop an old primary", a
 
     const journal = await opening;
 
-    await journal.claim("canvas");
-    await journal.claim("canvas");
+    await takes(journal, "canvas");
+    await takes(journal, "canvas");
 
     return said
       .map((message) => message.replace(/^.*take its place: (\d+).* a save: (\d+) .*$/, "$2 of $1"))
@@ -636,7 +637,7 @@ test("one canvas that hangs costs no other canvas its claim", async () => {
     Array.from({ length: 50 }, async (_, index) => {
       const canvas = `another canvas ${index}`;
 
-      return { ...batch, canvas, fence: (await journal.claim(canvas)).fence };
+      return { ...batch, canvas, fence: (await takes(journal, canvas)).fence };
     }),
   );
 
@@ -691,7 +692,7 @@ test("a claim that waits for a batch names the head after it", async () => {
 
   let isClaimed = false;
 
-  const claim = next.claim("canvas").finally(() => {
+  const claim = takes(next, "canvas").finally(() => {
     isClaimed = true;
   });
 
@@ -813,18 +814,17 @@ test("after a restart a save is there without a standby, and no call that writes
     known: await without(() => journal.commit(next)),
     renewal: await without(() => journal.renew(batch)),
     extension: await without(() => journal.extend([batch]).then(String)),
-    question: await without(() =>
-      journal.claimFor("canvas", "a", "1", { tag: "stop" }).then(({ tag }) => tag),
+    claim: await without(() =>
+      journal.claim("canvas", "a", "1", { tag: "stop" }).then(({ tag }) => tag),
     ),
-    claim: await without(() => journal.claim("canvas").then(() => "claimed")),
     return: await without(() =>
-      journal.giveBack({ ...batch, fence: batch.fence + 2 }).then(() => "given back"),
+      journal.giveBack({ ...batch, fence: batch.fence + 1 }).then(() => "given back"),
     ),
   };
 
   expect(said, "without a standby").toEqual({
     ...{ again: { tag: "unknown" }, known: { tag: "unknown" } },
-    ...{ renewal: "no answer", extension: "no answer", question: "no answer" },
+    ...{ renewal: "no answer", extension: "no answer" },
     ...{ claim: "no answer", return: "no answer" },
   });
 });
@@ -856,7 +856,7 @@ test("writes that wait for a standby stop the others and no read, until it confi
     Array.from({ length: lateWrites.most }, async (_, index) => {
       const canvas = `another canvas ${index}`;
 
-      return { ...batch, canvas, fence: (await journal.claim(canvas)).fence };
+      return { ...batch, canvas, fence: (await takes(journal, canvas)).fence };
     }),
   );
 
@@ -887,7 +887,7 @@ test("writes that wait for a standby stop the others and no read, until it confi
       ...{ tag: "failed", reason: "unavailable" },
     });
     expect(await whyNot(journal.renew(batch)), "a renewal").toContain("no other write begins");
-    expect(await whyNot(journal.claim("canvas")), "a claim").toContain("no other write begins");
+    expect(await whyNot(journal.claim("canvas", "a", "1")), "a claim").toContain("no other write begins");
     expect(await whatItReads(journal, batch), "a read").toBe("");
     expect(await alone.journal.commit(alone.batch), "a save that waits for nobody").toEqual({
       ...{ tag: "stored", head: 2 },

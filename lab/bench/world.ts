@@ -17,6 +17,7 @@ import { array, type InferOutput, instance, number, object, parse } from "valibo
 
 import { readBuilt } from "../../tools/built.ts";
 import { openStorage } from "../storage.ts";
+import { takes } from "../../packages/testing/src/takes.ts";
 import { type CoreWork, watchCores } from "./allocations.ts";
 import { apply, type Canvas, compare, inByteOrder, type Difference } from "./canvas.ts";
 import { runOut } from "./clock.ts";
@@ -277,11 +278,12 @@ export async function openWorld(): Promise<Watched> {
     }
 
     const { journal, close } = openStorage(join(folder, "lab.db"), randomUUID);
-    const { history, fence, head: expectedHead } = await journal.claim(lab.canvas);
+    const { history, fence, head: expectedHead } = await takes(journal, lab.canvas);
     const owner = { canvas: lab.canvas, history, fence };
     const batch = { ...owner, log: "", expectedHead, batchId: randomUUID(), entries };
     const { tag } = await journal.commit(batch);
 
+    await journal.giveBack(owner);
     close();
     tabCores.forget();
 

@@ -7,7 +7,6 @@
  * only when all their bytes are the same.
  */
 export interface Journal {
-  readonly claim: (canvas: string) => Promise<Claim>;
   readonly commit: (batch: Batch) => Promise<Answer>;
   readonly read: (from: Place, after: number) => Promise<Reading>;
   /**
@@ -41,10 +40,7 @@ export interface Journal {
   readonly renew: (owner: Owner) => Promise<"held" | "lost">;
 }
 
-/**
- * The calls of a claim that another server cannot simply take. The room does not use them yet, so
- * `claim` of `Journal` still takes the canvas at any time. #38 puts both together.
- */
+/** A journal whose claims run out, so that several servers can share it (O2, O9). */
 export interface ClaimingJournal extends Journal {
   /**
    * Asks for the canvas (O9). `held` changes nothing.
@@ -53,7 +49,7 @@ export interface ClaimingJournal extends Journal {
    * error, and with a new one after an answer. When the claim of this attempt is still the newest,
    * the answer is that claim again, and it is extended (O11).
    */
-  readonly claimFor: (
+  readonly claim: (
     canvas: string,
     address: string,
     attempt: string,

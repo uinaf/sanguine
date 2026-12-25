@@ -18,7 +18,7 @@ const heldBy = (attempt: string, address = "there", leftMs = 4000): Asked => ({
   ...{ tag: "held", address, attempt, leftMs },
 });
 
-function newServer(claimFor: (question: Question, count: number) => Promise<Asked>) {
+function newServer(claim: (question: Question, count: number) => Promise<Asked>) {
   const clock = newClock();
   const questions: Array<Question> = [];
   const givenBack: Array<Owner> = [];
@@ -33,15 +33,15 @@ function newServer(claimFor: (question: Question, count: number) => Promise<Aske
     await setImmediate();
   };
 
-  const claims = keepWithTimer({
+  const kept = keepWithTimer({
     ...{ clock, steady: () => steady.ms, address: "here" },
     mayLiveAt: (address) => address !== "nobody there",
     newId: () => `${(ids += 1)}`,
     journal: {
-      claimFor: async (_canvas, _address, attempt, why) => {
+      claim: async (_canvas, _address, attempt, why) => {
         questions.push({ attempt, why });
 
-        return claimFor({ attempt, why }, questions.length);
+        return claim({ attempt, why }, questions.length);
       },
       extend: async (owners) => {
         extensions += 1;
@@ -56,8 +56,11 @@ function newServer(claimFor: (question: Question, count: number) => Promise<Aske
     },
   });
 
+  const stopped = new AbortController();
+  const claims = { open: (canvas: string) => kept.open(canvas, stopped.signal) };
+
   return {
-    ...{ claims, clock, questions, givenBack, steady, pass },
+    ...{ claims, stopped, clock, questions, givenBack, steady, pass },
     extensions: () => extensions,
     extends: (next: () => Promise<Extension>) => {
       extend = next;
@@ -266,4 +269,30 @@ test("a room that ends gives the canvas back only when it says so", async () => 
 
   await passes(server, 3000);
   expect(server.extensions(), "nothing is left to extend").toBe(before);
+});
+
+test("a room of the same server need not wait for the claim of the one before", async () => {
+  const server = newServer(async () => claimed);
+  const { kept } = await server.claims.open("canvas");
+
+  await kept.end("leave");
+  await server.claims.open("canvas");
+  expect(server.questions.map(({ why }) => why)).toEqual([
+    undefined,
+    { tag: "again", owner: { canvas: "canvas", history: "history", fence: 7 } },
+  ]);
+});
+
+test("a server that stops asks for no canvas any more", async () => {
+  const server = newServer(async () => heldBy("other"));
+  const opening = server.claims.open("canvas").catch(String);
+
+  await passes(server, 300);
+  server.stopped.abort();
+  expect(await opening).toBe("Error: the server is closed");
+
+  const { length } = server.questions;
+
+  await passes(server, 1000);
+  expect(server.questions).toHaveLength(length);
 });

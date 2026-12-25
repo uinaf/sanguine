@@ -26,17 +26,12 @@ const ownerInside = ({ canvas, history, fence }: Owner): Owner => ({
 });
 
 function openStrange(database: DatabaseSync): ClaimingJournal {
-  const { claim, claimFor, commit, extend, find, giveBack, read, renew } = openSqliteJournal(
+  const { claim, commit, extend, find, giveBack, read, renew } = openSqliteJournal(
     database,
     () => crypto.randomUUID(),
   );
 
   return {
-    claim: async (canvas) => {
-      const { fence, ...rest } = await claim(canvas);
-
-      return { ...rest, fence: outside(fence) };
-    },
     commit: async (batch) => {
       const answer = await commit({ ...batch, fence: inside(batch.fence) });
 
@@ -55,8 +50,8 @@ function openStrange(database: DatabaseSync): ClaimingJournal {
         : fromOutside(finding);
     },
     renew: (owner) => renew(ownerInside(owner)),
-    claimFor: async (canvas, address, attempt, why) => {
-      const answer = await claimFor(
+    claim: async (canvas, address, attempt, why) => {
+      const answer = await claim(
         ...[canvas, address, attempt],
         why?.tag === "again" ? { tag: "again", owner: ownerInside(why.owner) } : why,
       );

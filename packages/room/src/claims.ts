@@ -1,7 +1,8 @@
 import type { Claim, ClaimingJournal, Held, Owner, Why } from "@sanguine.build/journal";
 
-import { claims as times, patience } from "./budget.ts";
+import { claims as times } from "./budget.ts";
 import type { Clock } from "./clock.ts";
+import { answerTo } from "./commit.ts";
 
 /** How a room keeps the claim of its canvas. It has no timer of its own, and never counts seconds. */
 export interface Kept {
@@ -15,17 +16,23 @@ export interface Kept {
   readonly extending: () => () => void;
   /** Ends when somebody else has the canvas. */
   readonly lost: AbortSignal;
-  /** After `give back`, the next server need not wait. */
+  /**
+   * After `give back`, nobody has to wait for this claim. After `leave`, only a room of this server need
+   * not wait (O9, case 1).
+   */
   readonly end: (how: "give back" | "leave") => Promise<void>;
 }
 
 export interface Claims {
-  /** Waits while another server has the canvas, and fails when that takes too long. */
-  readonly open: (canvas: string) => Promise<{ readonly claim: Claim; readonly kept: Kept }>;
+  /** Waits while another server has the canvas. It fails when that takes too long, or after `stopped`. */
+  readonly open: (
+    canvas: string,
+    stopped: AbortSignal,
+  ) => Promise<{ readonly claim: Claim; readonly kept: Kept }>;
 }
 
 export type TimerHost = {
-  readonly journal: Pick<ClaimingJournal, "claimFor" | "extend" | "giveBack">;
+  readonly journal: Pick<ClaimingJournal, "claim" | "extend" | "giveBack">;
   readonly clock: Clock;
   /** Milliseconds that never go back, such as `performance.now()`. They may stop while a computer sleeps. */
   readonly steady: () => number;
@@ -48,8 +55,10 @@ type Keeping = {
 export function keepWithTimer(host: TimerHost): Claims {
   const { journal, clock, steady, address, mayLiveAt, newId } = host;
   const kept = new Set<Keeping>();
+  const left = new Map<string, { readonly owner: Owner; readonly at: Moment }>();
   const forever = new AbortController().signal;
   let isTicking = false;
+  let pause = new AbortController();
   let flying = 0;
 
   const now = (): Moment => ({ wall: clock.now(), steady: steady() });
@@ -88,7 +97,8 @@ export function keepWithTimer(host: TimerHost): Claims {
     isTicking = true;
 
     while (kept.size > 0) {
-      await clock.sleep(times.everyMs, forever);
+      pause = new AbortController();
+      await clock.sleep(times.everyMs, pause.signal);
 
       const all = [...kept];
 
@@ -100,18 +110,25 @@ export function keepWithTimer(host: TimerHost): Claims {
     isTicking = false;
   }
 
-  async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
-    const over = new AbortController();
+  function drop(keeping: Keeping): void {
+    kept.delete(keeping);
 
-    const late = async (): Promise<undefined> => {
-      await clock.sleep(ms, over.signal);
-    };
-
-    try {
-      return await Promise.race([work.catch(() => undefined), late()]);
-    } finally {
-      over.abort();
+    if (kept.size === 0) {
+      pause.abort();
     }
+  }
+
+  function leave(owner: Owner): void {
+    for (const [canvas, { at }] of left) {
+      if (since(at) < times.lastsMs) {
+        break;
+      }
+
+      left.delete(canvas);
+    }
+
+    left.delete(owner.canvas);
+    left.set(owner.canvas, { owner, at: now() });
   }
 
   function keep(owner: Owner, first: Moment): Kept {
@@ -136,7 +153,7 @@ export function keepWithTimer(host: TimerHost): Claims {
         }
       },
       lose: () => {
-        kept.delete(keeping);
+        drop(keeping);
         lost.abort();
         settle(false);
       },
@@ -168,23 +185,33 @@ export function keepWithTimer(host: TimerHost): Claims {
         };
       },
       end: async (how) => {
-        kept.delete(keeping);
+        drop(keeping);
         settle(false);
 
-        if (how === "give back" && !lost.signal.aborted) {
-          await within(journal.giveBack(owner), patience.answerMs);
+        if (lost.signal.aborted) {
+          return;
+        }
+
+        if (how === "leave") {
+          leave(owner);
+        } else {
+          await answerTo(() => journal.giveBack(owner), clock, forever);
         }
       },
     };
   }
 
-  async function open(canvas: string): Promise<{ claim: Claim; kept: Kept }> {
+  async function open(
+    canvas: string,
+    stopped: AbortSignal,
+  ): Promise<{ claim: Claim; kept: Kept }> {
     const began = now();
+    const before = left.get(canvas)?.owner;
     const mine = new Set<string>();
     const found = Promise.withResolvers<{ claim: Claim; asked: Moment }>();
     let state: "searching" | "found" | "gave up" = "searching";
     let attempt = newId();
-    let why: Why | undefined;
+    let why: Why | undefined = before && { tag: "again", owner: before };
     let problem: unknown;
 
     const ask = async (): Promise<Held | "claimed" | undefined> => {
@@ -193,7 +220,7 @@ export function keepWithTimer(host: TimerHost): Claims {
       mine.add(attempt);
 
       try {
-        const answer = await journal.claimFor(canvas, address, attempt, why);
+        const answer = await journal.claim(canvas, address, attempt, why);
 
         if (answer.tag === "held") {
           return answer;
@@ -218,10 +245,19 @@ export function keepWithTimer(host: TimerHost): Claims {
 
     const search = async (): Promise<void> => {
       while (state === "searching") {
-        const answer = await within(ask(), patience.answerMs);
+        if (stopped.aborted) {
+          state = "gave up";
+          throw new Error("the server is closed");
+        }
+
+        const answer = await answerTo(ask, clock, stopped);
 
         if (state !== "searching" || answer === "claimed") {
           return;
+        }
+
+        if (stopped.aborted) {
+          continue;
         }
 
         if (since(began) >= times.openMs) {
@@ -243,9 +279,11 @@ export function keepWithTimer(host: TimerHost): Claims {
           }
         }
 
-        await clock.sleep(times.askMs, forever);
+        await clock.sleep(times.askMs, stopped);
       }
     };
+
+    left.delete(canvas);
 
     const { claim, asked } = await Promise.race([
       found.promise,

@@ -1,12 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
 
-import type { Journal } from "@sanguine.build/journal";
+import type { ClaimingJournal } from "@sanguine.build/journal";
 import { openSqliteClients, openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import type { Clients } from "@sanguine.build/room";
 
 import { busyMs, writeBusyMs } from "./budget.ts";
 
-export type Storage = { journal: Journal; clients: Clients; close: () => void };
+export type Storage = { journal: ClaimingJournal; clients: Clients; close: () => void };
 
 /**
  * The journal and the client ids of the lab, in one file. After a crash, any reader may be repairing
