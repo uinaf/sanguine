@@ -60,6 +60,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "another promise",
     "the answer names an entry of the log that holds another edit",
   ],
+  "an-entry-loses-its-run": [
+    "another promise",
+    "the judge compares whole authors, so it sees a wrong entry and a wrong canvas",
+  ],
   "read-before-claim": [
     "another promise",
     "the room refuses a good edit. Nothing is lost, because its next commit hears a conflict",
@@ -785,9 +789,22 @@ export const blind: Readonly<Record<string, Blind>> = {
   ),
   ...all(
     [
+      ...["another-site-uses-our-address", "another-page-opens-the-socket"],
+      ...["a-socket-without-a-page-comes-in"],
+    ],
+    ["not seen", "no input", "a story has no local server"],
+  ),
+  ...all(
+    [
       ...["a-left-out-node-is-not-counted", "a-canvas-has-loaded-too-early"],
       ...["a-canvas-that-nobody-waits-for-ends-the-process"],
+      ...["a-refused-edit-leaves-the-list", "nobody-hears-that-it-may-be-saved"],
+      ...["on-this-device-before-it-is"],
     ],
     ["not seen", "no input", "a story opens the client, and not the open canvas around it"],
+  ),
+  ...all(
+    ["a-closed-tab-without-room-is-forgotten", "a-list-grows-without-end"],
+    ["not seen", "no input", "no story has 500 edits that are not saved"],
   ),
 };

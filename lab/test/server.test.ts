@@ -176,13 +176,14 @@ test("another site cannot ask the planner", async () => {
 
   await lab.start();
 
-  const ask = async (origin: string): Promise<number> => {
+  const ask = async (origin: string, method = "POST"): Promise<number> => {
     const url = `http://127.0.0.1:${lab.port}/board/agent`;
-    const { status } = await fetch(url, { method: "POST", headers: { origin } });
+    const { status } = await fetch(url, { method, headers: { origin } });
 
     return status;
   };
 
   expect(await ask("https://example.com")).toBe(403);
-  expect(await ask(`http://127.0.0.1:${lab.port}`)).toBe(202);
+  expect(await ask(`http://127.0.0.1:${lab.port}`, "GET"), "a question that only reads").toBe(403);
+  expect(await ask(`http://127.0.0.1:${lab.port}`)).toBe(200);
 }, 30_000);
