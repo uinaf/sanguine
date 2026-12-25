@@ -4,7 +4,7 @@ import { createServer as createGate, connect, type Socket } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { type Change, decodeServerMessage } from "@sanguine.build/proto/v1";
+import { type Change, decodeServerMessage, encodeClientMessage } from "@sanguine.build/proto/v1";
 import { instance, is } from "valibot";
 import { createServer } from "vite";
 import { expect, onTestFinished, test } from "vite-plus/test";
@@ -450,6 +450,22 @@ const askingFrames = {
   protocol: Buffer.from([0x89, 0x80, 0, 0, 0, 0]),
 };
 
+function helloFrame(): Buffer {
+  const hello = encodeClientMessage({
+    oldestOpenEdit: 1,
+    kind: {
+      case: "hello",
+      value: { protocol: 4, clientId: "", historyId: "", position: 0 },
+    },
+  });
+
+  if (!hello.ok || hello.bytes.length > 125) {
+    throw new Error("the hello does not fit into a short frame");
+  }
+
+  return Buffer.from([0x82, 0x80 | hello.bytes.length, 0, 0, 0, 0, ...hello.bytes]);
+}
+
 async function floodedBy(frame: Buffer) {
   const seated = Promise.withResolvers<Socket>();
 
@@ -481,7 +497,10 @@ async function floodedBy(frame: Buffer) {
     ].join("\r\n"),
   );
   expect(String((await once(socket, "data"))[0])).toMatch(/^HTTP\/1\.1 101 /u);
+  socket.write(helloFrame());
+  await once(socket, "data");
   socket.pause();
+  seat.cork();
 
   const many = Buffer.concat(Array.from({ length: 50_000 }, () => frame));
 
@@ -491,10 +510,6 @@ async function floodedBy(frame: Buffer) {
     socket.write(many);
     await sees(() => seat.destroyed || seat.bytesRead >= goal, true);
   };
-
-  while (!seat.destroyed && seat.writableLength === 0) {
-    await flood();
-  }
 
   return { socket, seat, flood };
 }
@@ -513,6 +528,7 @@ test("a page that asks all the time and reads nothing costs the host no more mem
     last = bytes.toString("latin1").slice(-4);
   });
   socket.resume();
+  seat.uncork();
   await sees(() => seat.writableLength, 0);
   last = "";
   socket.write(askingFrames.text);
@@ -520,7 +536,9 @@ test("a page that asks all the time and reads nothing costs the host no more mem
 });
 
 test("a page that sends pings of the protocol and reads nothing loses its connection", async () => {
-  const { seat } = await floodedBy(askingFrames.protocol);
+  const { seat, flood } = await floodedBy(askingFrames.protocol);
+
+  await flood();
 
   await sees(() => seat.destroyed, true);
 });
