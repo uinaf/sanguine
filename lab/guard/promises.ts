@@ -233,6 +233,12 @@ export const promises: Array<Promised> = [
     planned: [{ name: "another-font", what: "Use Noto Sans 2.010", rule: "#91", issue: 91 }],
   },
   {
+    id: "packages-work-alone",
+    promise: "Every package works in an empty project, with only what it names",
+    alsoIn: ["packages/client/package.json", "packages/core/package.json", "tools/pack/src/pack.ts"],
+    planned: [],
+  },
+  {
     id: "effect-is-optional",
     promise: "Nobody gets Effect without asking for it",
     isPlanned: true,

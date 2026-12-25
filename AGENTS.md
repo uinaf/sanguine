@@ -52,6 +52,7 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | The panel: `lab/panel/`                          | Each button and each command, in a real browser                                   | `pnpm exec vp test lab/panel`                                                           |
 | Rules about two events at once                   | [A model of the protocol](model/protocol/README.md) that visits every order       | `pnpm exec vp test model/protocol`                                                      |
 | Work: messages, syncs, rows, allocations         | [Counts](lab/bench/README.md) of five workloads                                   | `pnpm exec vp run @sanguine.build/bench#verify`                                         |
+| What a user installs: any shipped `package.json`, `tools/pack/` | The packed packages in an empty folder, on the oldest Node that we support and on ours | `pnpm exec vp test tools/pack` |
 | Speed and memory                                 | Two builds that take turns                                                        | `node lab/bench/time/main.ts main`                                                      |
 
 `pnpm guard --list` shows every promise, the deliberate break for it, and what is not built. Add a break with the check that you add. A test refuses a break when no command here names the file of its check, or a folder or package around it. It does not see that a wider row hides a missing one, or that a package has no `verify`.
