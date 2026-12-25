@@ -11,7 +11,7 @@ Keeps one open page in step with its server, and keeps each edit on the device u
 
 ## One list for all work
 
-`add(work)` takes what a person or an agent asks for. It shows at once, and `add` gives its key when the device has it, too. From then on, `picture().list` has an item with that key, and its `state` says how far the work is. The item stays until your app calls `seen(key)`, also when the work is saved. After a reload, saved work is not in the list any more. While the device still writes, the item has another key.
+`add(work)` takes what a person or an agent asks for. It shows at once, and `add` gives its key when the device has it, too. From then on, `picture().list` has an item with that key, and its `state` says how far the work is. The item stays until your app calls `seen(key)`, also when the work is saved. A reload can take saved work off the list. While the device still writes, the item has another key.
 
 ```ts
 const key = await client.add({ kind: "changes", changes });
