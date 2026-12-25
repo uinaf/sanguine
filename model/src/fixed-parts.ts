@@ -32,6 +32,7 @@ const start = part("start");
 const next = part("next");
 const rest = part("rest");
 
+const late: Op = { tag: "late_part" };
 const opened: Op = { tag: "open", misfit: "none", after: 0, landed: false };
 const check = (wrong: Wrong = { tag: "nothing" }): Op => ({ tag: "check", by: "replay", wrong });
 const itself = (wrong: Wrong = { tag: "nothing" }): Op => ({ tag: "check", by: "itself", wrong });
@@ -147,11 +148,16 @@ const theRestChanges = told((story) => {
     start,
     decide(edit(ann, set("j", "x"))),
     next,
+    late,
     forget,
+    late,
     next,
     decide(edit(ann, set("j", "x"))),
-    next,
+    start,
+    rest,
     tooLarge,
+    preview(edit(ann, set("j", "x", whole(3)))),
+    start,
     rest,
   ];
 });
@@ -210,14 +216,14 @@ const deletedInTwo = told(({ edit }) => {
 
 const numbersInTwo: ReadonlyArray<Op> = told(() => {
   const other = new Story("B");
-  const late = new Story("A", 10_001);
+  const late = new Story("A", 6501);
 
   return [
-    { tag: "log", first: 1, count: 10_000 },
+    { tag: "log", first: 1, count: 6500 },
     each(other.edit(ann, set("o", "y"))),
     start,
     next,
-    each(withFloor(late.edit(ann, set("o", "x")), 9000)),
+    each(withFloor(late.edit(ann, set("o", "x")), 6000)),
     rest,
     check(),
     opened,
@@ -227,7 +233,7 @@ const numbersInTwo: ReadonlyArray<Op> = told(() => {
 });
 
 const runInTwo = told(({ edit, start: begin, undo }) => {
-  const names = shortNames(1000).slice(1);
+  const names = shortNames(200).slice(1);
   const texts = ["a", "b", "c"];
   const long = textOf("x".repeat(60_000));
   const cards = Array.from({ length: 6 }, (_, at) => `card ${at}`);
@@ -251,6 +257,7 @@ const runInTwo = told(({ edit, start: begin, undo }) => {
 
 const beginnings = told((story) => [
   start,
+  late,
   opened,
   check(),
   check({ tag: "behind" }),

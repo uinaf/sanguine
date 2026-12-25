@@ -134,6 +134,8 @@ export type Op =
       readonly after: number;
       readonly landed: boolean;
     }
+  /** The first part of a snapshot for a core that is open already. */
+  | { readonly tag: "late_part" }
   | { readonly tag: "check"; readonly by: "replay" | "itself"; readonly wrong: Wrong };
 
 /** `next` begins a snapshot when none goes on, or asks for a part that nobody can give. */
@@ -295,6 +297,11 @@ export class Run<C extends Core> {
         return { fresh: false, inputs: [this.#strange(op.what)] };
       case "open":
         return { fresh: true, inputs: this.#opening(op) };
+      case "late_part":
+        return {
+          fresh: false,
+          inputs: askAllParts(this.#replayed(this.log)).slice(0, 1).map(loadPart),
+        };
       case "read":
       case "changes":
       case "part":

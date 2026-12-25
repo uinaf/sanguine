@@ -243,12 +243,22 @@ class World {
       return [];
     }
 
-    const next = random.weighted({ part: 80, open: 10, check: 10 });
+    const next = random.weighted({ part: 77, open: 10, check: 10, late_part: 3 });
 
     if (next === "part") {
       const turns = { next: 40, start: 25, rest: 25, skipped: 5, stopped: 5 };
 
       return [{ tag: "part", turn: random.weighted(turns) }];
+    }
+
+    if (next === "late_part") {
+      const op: Op = { tag: "late_part" };
+
+      for (const sent of this.#run.plan(op).inputs) {
+        this.#run.send(sent);
+      }
+
+      return [op];
     }
 
     if (next === "check") {
