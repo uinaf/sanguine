@@ -7,7 +7,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, hex, isEqual, keyOf } from "./books.ts";
-import { type Canvas, decide, empty, marksOf, type Reason } from "./canvas.ts";
+import { type Canvas, decide, type Reason } from "./canvas.ts";
 import type { Mail } from "./network.ts";
 import type { People } from "./people.ts";
 import type { Stage } from "./stage.ts";
@@ -81,7 +81,7 @@ const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
 
 export function watchOwners(
   { fail, object, saw, now: time }: Stage,
-  { edits, entries, canvases, readNew, who, placeOf }: Books,
+  { entries, canvases, readNew, who, placeOf }: Books,
   people: People,
   canvas: string,
 ): Owners {
@@ -108,25 +108,6 @@ export function watchOwners(
     }
   };
 
-  function isRefusedBeside(edit: Edit, { expectedHead, entries: tried }: Batch): boolean {
-    let now = canvases[expectedHead] ?? empty;
-    const isRefused = () => !decide(now, edit.author, edit.changes).ok;
-
-    return (
-      isRefused() ||
-      tried.some((bytes) => {
-        const entry = decodeEntry(bytes);
-        const [id = Number.NaN] = entry.ok ? marksOf(entry.value) : [];
-        const other = edits.get(id);
-        const next = other && decide(now, other.author, other.changes);
-
-        now = next?.ok === true ? next.canvas : now;
-
-        return isRefused();
-      })
-    );
-  }
-
   const holds = ({ batch }: Open, edit: Edit): boolean =>
     batch.entries.some((bytes) => {
       const entry = decodeEntry(bytes);
@@ -141,7 +122,6 @@ export function watchOwners(
     { claim, tries }: Owner,
     arrival: Arrival,
     edit: Edit,
-    reason: string,
   ): string | undefined {
     const last = triesOf.get(edit.digest);
 
@@ -152,26 +132,15 @@ export function watchOwners(
     const own = tries.slice(arrival.tries);
     const mine = own.findLast((open) => holds(open, edit));
 
-    const possible =
-      mine === undefined
-        ? own.filter(({ batch }) => reason === "unavailable" && isRefusedBeside(edit, batch))
-        : [mine];
-
-    const failed = possible.filter(isFailed);
-
-    if (failed.length === 0) {
-      return possible.length === 0 ? "it was in no batch" : "its batch can still be stored";
+    if (mine === undefined) {
+      return "it was in no batch";
     }
 
-    const again = failed.filter(({ attempts }) => attempts.length > 1);
-
-    if (again.length === 0) {
-      return "the server tried only once";
+    if (!isFailed(mine)) {
+      return "its batch can still be stored";
     }
 
-    return reason === "tooLarge" && again.every(({ batch }) => batch.entries.length > 1)
-      ? "the server did not try it alone"
-      : undefined;
+    return mine.batch.entries.length > 1 ? "the server did not try it alone" : undefined;
   }
 
   const isReused = (server: string, { client, number = 0, digest }: Edit): boolean =>
@@ -273,8 +242,10 @@ export function watchOwners(
         return isReused(server, edit) ? undefined : "nobody else used its number";
 
       case "unavailable":
+        return "the same batch has to go again";
+
       case "tooLarge":
-        return lieAboutJournal(owner, arrival, edit, reason);
+        return lieAboutJournal(owner, arrival, edit);
 
       default:
         return "no story comes near that limit";
