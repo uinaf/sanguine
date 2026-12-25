@@ -5,11 +5,12 @@ Test: packages/room/test/trouble.test.ts > the room waits for a journal that nee
 Expected: assertion 2, A1 saved
 Got: welcome ann as A at 0
 
+diff --git a/packages/room/src/budget.ts b/packages/room/src/budget.ts
 --- a/packages/room/src/budget.ts
 +++ b/packages/room/src/budget.ts
 @@ -1,4 +1,4 @@
 -export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
 +export const patience = { answerMs: 50, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
  
- /** How long the room answers no new edit of a client whose edit stopped a core (R3). */
- export const blockedMs = 60_000;
+ /**
+  * One group for the core. Each edit fits alone. To read a group, the core needs up to three times

@@ -8,7 +8,7 @@ Got: 3 times
 diff --git a/packages/room/src/traps.ts b/packages/room/src/traps.ts
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -36,7 +36,7 @@ export function blame({ alone, taken }: Traps, edits: ReadonlyArray<Edit>): void
+@@ -24,7 +24,7 @@ export function blame({ alone, taken }: Traps, edits: ReadonlyArray<Edit>): void
    const [only] = edits;
  
    if (edits.length > 1) {

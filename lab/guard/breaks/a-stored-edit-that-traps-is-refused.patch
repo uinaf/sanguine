@@ -7,7 +7,7 @@ Got: "A1 refused trapped",
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -68,9 +68,7 @@ export function answerFromLog(
+@@ -55,9 +55,7 @@ export function answerFromLog(
        entry.value.clientId === edit.clientId &&
        entry.value.editNumber === edit.number
      ) {

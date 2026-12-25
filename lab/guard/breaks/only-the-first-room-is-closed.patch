@@ -8,7 +8,7 @@ Got: "welcome ann as B at 0",
 diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -65,6 +65,7 @@ export function openRooms(host: Host): Rooms {
+@@ -61,6 +61,7 @@ export function openRooms(host: Host): Rooms {
  
        for (const room of open.values()) {
          room.stepDown();

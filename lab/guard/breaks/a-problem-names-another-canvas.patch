@@ -8,7 +8,7 @@ Got: "one",
 diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -91,7 +91,7 @@ export function openRooms(host: Host): Rooms {
+@@ -87,7 +87,7 @@ export function openRooms(host: Host): Rooms {
  
        enter().catch((error: unknown) => {
          host.report({
