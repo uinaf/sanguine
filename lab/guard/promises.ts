@@ -295,7 +295,7 @@ export const promises: Array<Promised> = [
   {
     id: "many-readers-cost-little",
     promise:
-      "A message for many readers is encoded once. A drag goes out at once, then only its newest place in each round, and never after its drop",
+      "A message for many readers is encoded once. A drag goes out at once, then only its newest place in each round, and never after its drop. Who saw it also hears its end. One client cannot fill a round",
     planned: [],
   },
   {

@@ -1,0 +1,18 @@
+Break: The objects that go out first in a round go out first in the next one too
+Promise: many-readers-cost-little
+Rule: #40
+Test: packages/room/test/readers.test.ts > what does not fit in a round goes out in the next one, and no object waits for ever
+Expected: assertion 4, [0]: "drags d", "drags e", "drags a",
+Got: "drags a", "drags d", "drags e",
+
+diff --git a/packages/room/src/drags.ts b/packages/room/src/drags.ts
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -74,7 +74,6 @@
+       }
+ 
+       send(message.bytes);
+-      objects.delete(objectId);
+       objects.set(objectId, { waits: undefined, isShown: true, isDropped: false });
+     }
+   }

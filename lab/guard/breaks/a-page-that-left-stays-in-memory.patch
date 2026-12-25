@@ -3,7 +3,7 @@ Promise: what-is-gone-is-forgotten
 Rule: #2
 Test: packages/room/test/memory.test.ts > an open room keeps nothing of a page that was welcomed
 Expected: assertion 2, 0
-Got: 11
+Got: 12
 
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
@@ -16,8 +16,8 @@ diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
    const waiting: Array<Submission> = [];
    const stopped = new AbortController();
    const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
-@@ -125,6 +126,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-   function drop(connection: Connection): void {
+@@ -163,6 +163,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+ 
      connection.state = "offline";
      connections.delete(connection);
 +    gone.push(connection);

@@ -153,7 +153,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     [
       ...["each-reader-gets-a-copy-of-a-drag", "every-drag-goes-out", "an-older-drag-wins"],
       ...["one-client-fills-a-round", "a-room-without-a-drag-wakes-up"],
-      "a-drag-comes-after-its-drop",
+      ...["a-drag-comes-after-its-drop", "an-object-waits-for-ever", "one-client-fills-the-room"],
+      ...["a-drop-hides-the-end-of-a-drag", "an-end-comes-before-its-drop"],
+      ...["a-page-that-left-still-drags", "an-unseen-drag-has-an-end"],
+      ...["one-client-moves-every-object", "dropped-objects-make-no-room"],
     ],
     ["not seen", "no input", "no page sends a drag yet (#89)"],
   ),

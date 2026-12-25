@@ -1,0 +1,19 @@
+Break: What one client may send to a reader does not depend on how many readers there are
+Promise: many-readers-cost-little
+Rule: #40
+Test: packages/room/test/readers.test.ts > with many readers, one client sends less to each of them
+Expected: assertion 66, [4]: (nothing)
+Got: "drags d",
+
+diff --git a/packages/room/src/drags.ts b/packages/room/src/drags.ts
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -52,7 +52,7 @@
+   }
+ 
+   function sendPlaces({ objects }: Mine, { count, send }: Readers): void {
+-    const most = Math.min(dragBytes, dragRoomBytes / count);
++    const most = Math.min(dragBytes, dragRoomBytes);
+     let left = most;
+ 
+     for (const [objectId, dragged] of [...objects]) {

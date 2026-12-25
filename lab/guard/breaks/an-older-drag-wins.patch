@@ -8,12 +8,12 @@ Got: "A drags card to 2", "A drags other to 7",
 diff --git a/packages/room/src/drags.ts b/packages/room/src/drags.ts
 --- a/packages/room/src/drags.ts
 +++ b/packages/room/src/drags.ts
-@@ -56,7 +56,7 @@ export function relayDrags(clock: Clock, stopped: AbortSignal, sendToOthers: Sen
-       const mine: Newest = newest.get(clientId) ?? { bytes: 0, drags: new Map() };
-       const total = mine.bytes - (mine.drags.get(objectId)?.bytes ?? 0) + bytes;
+@@ -147,7 +147,7 @@
+     const known = mine.objects.get(objectId);
  
--      if (total > dragBytes) {
-+      if (total > dragBytes || mine.drags.has(objectId)) {
-         return;
-       }
- 
+     if (known !== undefined) {
+-      known.waits = drag;
++      known.waits ??= drag;
+       known.isDropped = false;
+     } else if (mine.objects.size < dragObjects) {
+       mine.objects.set(objectId, { waits: drag, isShown: false, isDropped: false });

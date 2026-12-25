@@ -1,15 +1,15 @@
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -72,6 +72,8 @@
- class Broken extends Error {
-   override readonly name = "Broken";
- }
+@@ -75,6 +75,8 @@
+ };
+ 
+ type Submission = Waiting & { from: Connection };
 +
 +const heard: Array<Uint8Array> = [];
  
  const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
  
-@@ -431,6 +433,8 @@
+@@ -465,6 +467,8 @@
  
            const message = decodeClientMessage(bytes);
  
