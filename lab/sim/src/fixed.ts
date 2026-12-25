@@ -522,6 +522,16 @@ export const fixed: ReadonlyArray<Fixed> = [
     },
   },
   {
+    name: "a server refuses only after the journal could say that it owns the canvas",
+    rule: "J8",
+    story: calm(1, 1, [
+      { do: "journal", at: 900, server: 1, how: "question fails", times: 1 },
+      edit(1000, "Ann", 1, "move", 5),
+      { do: "journal", at: 3000, server: 1, how: "question unanswered", times: 1 },
+      edit(3100, "Bo", 2, "move", 5),
+    ]),
+  },
+  {
     name: "a server that lost its canvas does not refuse an edit that is stored",
     rule: "J8, J9",
     story: calm(2, 1, [
