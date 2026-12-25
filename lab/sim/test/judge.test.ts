@@ -21,7 +21,7 @@ import { expect, test } from "vite-plus/test";
 
 import { newJudge } from "../src/judge.ts";
 import { newRun } from "../src/stage.ts";
-import { authorOf } from "../src/story.ts";
+import { senderOf } from "../src/story.ts";
 import { changesOf } from "../src/tab.ts";
 import type { What } from "../src/verdict.ts";
 
@@ -33,7 +33,7 @@ type State = Item extends infer Each
 
 type Act = Parameters<typeof changesOf>[0];
 
-const [Ann, Bo] = [authorOf({}, 1), authorOf({}, 2)];
+const [Ann, Bo] = [senderOf({}, 1), senderOf({}, 2)];
 const claim = { history: "history", fence: 1, head: 0, earlier: [] };
 
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
@@ -52,6 +52,8 @@ function must(
 
   return encoded.bytes;
 }
+
+const byHand = (changes: ReadonlyArray<Change>) => ({ changes, run: 0 });
 
 const digestOf = (changes: ReadonlyArray<Change>): Uint8Array =>
   new Uint8Array(
@@ -279,7 +281,7 @@ function court(authors?: Array<number>) {
       const changes = changesOf(act, on, number);
       const edit = { clientId: "id", number, digest: digestOf(changes), changes, run: 0 };
 
-      judge.asks(1, number, changes);
+      judge.asks(1, number, byHand(changes));
       keeps([...edits, { edit, state: "open" }]);
       judge.takes(number, `id/${number}`);
 
@@ -340,7 +342,7 @@ function court(authors?: Array<number>) {
       judge.hasRead(server, log.length);
     },
     getsFromBo: (number: number, act: Act, before?: WrittenObject) => {
-      judge.asks(2, number, changesOf(act, 1, number));
+      judge.asks(2, number, byHand(changesOf(act, 1, number)));
       now.stores(
         entryOf(number, act, { ...(before && { before }), author: Bo, clientId: "other" }),
       );
@@ -460,7 +462,7 @@ function goesBackToARefusal(now: Court): void {
   now.judge.hasRead("server", 0);
   now.judge.closes(1);
   now.judge.goesBack(1, old);
-  now.judge.asks(2, 2, changesOf("create", 1, 2));
+  now.judge.asks(2, 2, byHand(changesOf("create", 1, 2)));
   now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
   now.stores(entryOf(1, "move", { before: card("card 1", "edit 2", Bo) }));
   now.judge.opens(1);
@@ -568,7 +570,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.answers(1, refusedFor(RefusalReason.objectMissing));
   },
   "refused before its entry": (now) => {
-    now.judge.asks(2, 2, changesOf("create", 1, 2));
+    now.judge.asks(2, 2, byHand(changesOf("create", 1, 2)));
     now.asks(1, "create");
     now.sends(1);
     now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
@@ -619,7 +621,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "the device holds another edit": (now) => {
     const changes = changesOf("move", 2, 1);
 
-    now.judge.asks(1, 1, changesOf("move", 1, 1));
+    now.judge.asks(1, 1, byHand(changesOf("move", 1, 1)));
     now.keeps([
       {
         edit: { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0 },
@@ -685,7 +687,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   },
   "one number for two edits": (now) => {
     savesOne(now);
-    now.judge.asks(2, 2, changesOf("create", 2, 2));
+    now.judge.asks(2, 2, byHand(changesOf("create", 2, 2)));
     now.stores(entryOf(2, "create", { author: Bo, number: 1 }, 2));
   },
   "welcomed to an older canvas": (now) => {
@@ -874,7 +876,7 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
     found: "stored a wrong edit",
     play: (now) => {
       savesOne(now);
-      now.judge.asks(2, 2, changesOf("trap", 1, 2));
+      now.judge.asks(2, 2, byHand(changesOf("trap", 1, 2)));
       now.stores(
         entryOf(2, "trap", {
           ...{ before: card("card 1", "edit 1"), author: Bo, clientId: "other" },
@@ -1187,7 +1189,7 @@ test("a drop that worked counts, also when sending the same edit again failed", 
 
   const settle = judge.drops(1, "id/1");
 
-  judge.asks(1, 2, changesOf("create", 1, 2), "id/1");
+  judge.asks(1, 2, byHand(changesOf("create", 1, 2)), "id/1");
   keepsUnseen([]);
   settle(true);
   judge.doesNotTake(2, new Error("not kept"));
@@ -1206,7 +1208,7 @@ test.each([
   const now = court(authors);
 
   now.asks(1, "create");
-  now.judge.asks(2, 2, changesOf("create", 1, 2));
+  now.judge.asks(2, 2, byHand(changesOf("create", 1, 2)));
   now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
   now.ends(1, { state: "left", isFromBefore: false });
   now.judge.drops(1, "id/1");
@@ -1240,7 +1242,7 @@ test.for([
 
   now.losesItsCore();
   now.draws({ connection: "hello" });
-  now.judge.asks(1, 1, changes);
+  now.judge.asks(1, 1, byHand(changes));
   now.keeps([{ edit, state: "sent" }]);
   now.judge.takes(1, "id/1");
   now.draws({
@@ -1369,7 +1371,7 @@ test.each(Object.entries(proofs))("before a refusal, %s", (_, { does, isProof })
   const now = court();
 
   now.refusesWithoutAsking();
-  now.judge.asks(2, 2, changesOf("create", 1, 2));
+  now.judge.asks(2, 2, byHand(changesOf("create", 1, 2)));
   now.asks(1, "move", 2);
   does(now);
   now.answers(1, refusedFor(RefusalReason.objectMissing));
