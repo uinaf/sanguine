@@ -566,6 +566,7 @@ export type DragPreview = v1.DragPreview;
 export const DragPreview: Schema.Codec<v1.DragPreview, DragPreviewJson> = message("DragPreview", {
   objectId: text(1, 64),
   fields: list(Field, 1015),
+  nextEdit: whole(1, 9007199254740991),
 });
 
 /** Eight random bytes that the server puts into the stream of one connection. The page sends them back when it has read everything before them. So nobody can confirm what did not come. Each connection gets bytes of its own. */
