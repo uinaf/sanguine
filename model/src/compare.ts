@@ -3,7 +3,6 @@ import { quiet } from "./core.ts";
 import type { OpenCore } from "./core.ts";
 import { failureOf, RuleBroken } from "./failure.ts";
 import type { Failure } from "./failure.ts";
-import type { CanvasObject } from "./messages.ts";
 import { openModel } from "./model.ts";
 import type { State } from "./model.ts";
 import type { Part } from "./pages.ts";
@@ -11,6 +10,7 @@ import { Run } from "./run.ts";
 import type { Held, Question } from "./host.ts";
 import type { BadTurn, Begun, Op, PageWatcher, Seen, Sent, Target } from "./run.ts";
 import { findDifference } from "./values.ts";
+import type { NamedObject } from "./writers.ts";
 
 /** Told what the model did, and for a reading out of turn whether the core had more pages. */
 export interface Watcher extends PageWatcher {
@@ -21,7 +21,7 @@ export interface Watcher extends PageWatcher {
   readonly asked: (question: Question, held: Held, before: State, seen: Seen) => void;
 }
 
-const itemOf = (part: Part): ReadonlyArray<CanvasObject | string> => {
+const itemOf = (part: Part): ReadonlyArray<NamedObject | string> => {
   if (part.tag === "object") {
     return [part.object];
   }

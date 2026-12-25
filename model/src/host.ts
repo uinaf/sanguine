@@ -1,7 +1,7 @@
 import type { Changed } from "./core.ts";
 import { RuleBroken } from "./failure.ts";
-import type { CanvasObject } from "./messages.ts";
 import { byBytes, findDifference } from "./values.ts";
+import type { NamedObject } from "./writers.ts";
 
 /** Which answer the host asks for. Its own number is the one of the last answer that it applied. */
 export interface Question {
@@ -10,7 +10,7 @@ export interface Question {
   readonly isLost: boolean;
 }
 
-export type Held = ReadonlyMap<string, CanvasObject>;
+export type Held = ReadonlyMap<string, NamedObject>;
 
 /** A host that knows the shown copy only from `changes`. It keeps the duties of section 3 of SPEC.md. */
 export class Host {
@@ -83,7 +83,7 @@ export class Host {
   }
 
   /** Section 9 of SPEC.md. An answer that the host did not apply proves nothing. */
-  check(shown: ReadonlyArray<CanvasObject>): void {
+  check(shown: ReadonlyArray<NamedObject>): void {
     if (!this.#isCurrent) {
       return;
     }

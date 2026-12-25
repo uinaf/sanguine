@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, A1 refused unavailable
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -66,7 +66,7 @@ export async function store(
+@@ -62,7 +62,7 @@ export async function store(
        case "failed":
          tooLarge ||= answer.reason === "too_large";
  

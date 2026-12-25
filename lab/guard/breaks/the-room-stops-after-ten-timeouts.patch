@@ -8,7 +8,7 @@ Got: only heard: welcome ann as A at 0
 diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -62,6 +62,11 @@ export async function store(
+@@ -58,6 +58,11 @@ export async function store(
        case "unknown":
          isUnsure = true;
          onState("unsure");

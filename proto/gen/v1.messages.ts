@@ -24,7 +24,7 @@ export const maxSize = {
 export const maxBytes = {
   edit: 1048576,
   editContent: 1048576,
-  entry: 8388608,
+  entry: 4194304,
   clientMessage: 1052672,
   serverMessage: 16777216,
 } as const;
@@ -33,7 +33,7 @@ export const maxBytes = {
 export const maxItems = {
   edit: 4075,
   editContent: 4075,
-  entry: 4075,
+  entry: 8121,
 } as const;
 
 /** model/SPEC.md says when each one is given. A newer server can send more of them. */
@@ -94,9 +94,20 @@ export interface Value {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** The person or agent that an edit comes from. The server sets it, never the client. */
+/** Who acted. The server sets it. A client only repeats what its welcome says, for its own guess. Two are the same only if every part is equal. */
 export interface Author {
+  /** The person, or the agent itself. */
   readonly id: string;
+  /** Absent for a person who works by hand. */
+  readonly agent?: Agent | undefined;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface Agent {
+  /** The host never uses one twice on a canvas. The core does not check that. */
+  readonly run: number;
+  /** The person who is responsible for the agent. */
+  readonly personId: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -109,7 +120,8 @@ export interface Field {
 export interface StoredField {
   readonly name: string;
   readonly value: Value;
-  readonly writer: Author;
+  /** The place of the writer in the list of writers of the message around it. The first one is 1. */
+  readonly writer: number;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -171,8 +183,8 @@ export interface FieldSet {
   readonly objectId: string;
   readonly field: Field;
   readonly replaced: Value;
-  /** Absent when nobody had written the field. */
-  readonly replacedWriter?: Author | undefined;
+  /** As in StoredField. 0 when nobody had written the field. */
+  readonly replacedWriter: number;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -193,13 +205,26 @@ export interface StoredChange {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
+export type EntryKind =
+  | { readonly case: "edit"; readonly value: SavedEdit }
+  | { readonly case: "unknown" };
+
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
 export interface Entry {
-  /** Version of the meaning of an entry. This file is 1. */
+  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 2. */
   readonly format: number;
-  readonly author: Author;
+  /** Everybody whom this entry names, each once, in the order of the first use. In an edit, the first one made it. */
+  readonly writers: readonly Author[];
+  /** Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The core does not check that and takes an older one. Only the position gives the order. */
+  readonly savedAt: number;
+  /** No case means a kind that this peer does not know. It must not apply the entry. */
+  readonly kind: EntryKind;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+export interface SavedEdit {
   readonly clientId: string;
-  readonly editNumber: number;
+  readonly number: number;
   readonly digest: Uint8Array;
   readonly changes: readonly StoredChange[];
   readonly unknown?: Uint8Array | undefined;
@@ -242,7 +267,7 @@ export interface Answer {
 }
 
 export interface Hello {
-  /** The protocol that the client speaks. This file is 1. */
+  /** The protocol that the client speaks. This file is 2. */
   readonly protocol: number;
   /** Empty on a first visit. The server then gives one out. */
   readonly clientId: string;
@@ -422,6 +447,7 @@ export const writeValue = (writer: Writer, value: Value): void => {
 
 export const readAuthor = (reader: Reader, end: number): Author => {
   let id: string = "";
+  let agent: Agent | undefined = undefined;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -432,23 +458,72 @@ export const readAuthor = (reader: Reader, end: number): Author => {
     switch (key) {
       case 10:
         seen = reader.once(seen, 2, 2, start);
-        id = reader.text(end, 1, 128);
+        id = reader.text(end, 1, 64);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        agent = readAgent(reader, reader.message(end, 9007199254740991));
         break;
       default:
-        reader.skip(key, 2, start, end);
+        reader.skip(key, 6, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   if ((seen & 2) !== 2) return reader.stop("missing", end);
 
-  return { id, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { id, agent, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeAuthor = (writer: Writer, value: Author): void => {
-  writer.unknown(value.unknown, 2, "Author.unknown");
+  writer.unknown(value.unknown, 6, "Author.unknown");
+  if (value.agent !== undefined) {
+    const before = writer.used;
+    writeAgent(writer, value.agent);
+    writer.message(18, before);
+  }
   {
-    writer.text(10, value.id, 1, 128, "Author.id");
+    writer.text(10, value.id, 1, 64, "Author.id");
+  }
+};
+
+export const readAgent = (reader: Reader, end: number): Agent => {
+  let run: number = 0;
+  let personId: string = "";
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        run = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 18:
+        seen = reader.once(seen, 4, 4, start);
+        personId = reader.text(end, 1, 64);
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
+
+  return { run, personId, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeAgent = (writer: Writer, value: Agent): void => {
+  writer.unknown(value.unknown, 6, "Agent.unknown");
+  {
+    writer.text(18, value.personId, 1, 64, "Agent.personId");
+  }
+  {
+    writer.unsigned(8, value.run, 1, 9007199254740991, "Agent.run");
   }
 };
 
@@ -498,7 +573,7 @@ export const writeField = (writer: Writer, value: Field): void => {
 export const readStoredField = (reader: Reader, end: number): StoredField => {
   let name: string = "";
   let value: Value | undefined = undefined;
-  let writer: Author | undefined = undefined;
+  let writer: number = 0;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -515,9 +590,9 @@ export const readStoredField = (reader: Reader, end: number): StoredField => {
         seen = reader.once(seen, 4, 4, start);
         value = readValue(reader, reader.message(end, 9007199254740991));
         break;
-      case 26:
+      case 24:
         seen = reader.once(seen, 8, 8, start);
-        writer = readAuthor(reader, reader.message(end, 9007199254740991));
+        writer = reader.unsigned(end, 1, 4294967295);
         break;
       default:
         reader.skip(key, 14, start, end);
@@ -525,9 +600,8 @@ export const readStoredField = (reader: Reader, end: number): StoredField => {
     }
   }
 
-  if ((seen & 2) !== 2) return reader.stop("missing", end);
+  if ((seen & 10) !== 10) return reader.stop("missing", end);
   if (value === undefined) return reader.stop("missing", end);
-  if (writer === undefined) return reader.stop("missing", end);
 
   return { name, value, writer, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
@@ -535,9 +609,7 @@ export const readStoredField = (reader: Reader, end: number): StoredField => {
 export const writeStoredField = (writer: Writer, value: StoredField): void => {
   writer.unknown(value.unknown, 14, "StoredField.unknown");
   {
-    const before = writer.used;
-    writeAuthor(writer, value.writer);
-    writer.message(26, before);
+    writer.unsigned(24, value.writer, 1, 4294967295, "StoredField.writer");
   }
   {
     const before = writer.used;
@@ -908,7 +980,7 @@ export const readFieldSet = (reader: Reader, end: number): FieldSet => {
   let objectId: string = "";
   let field: Field | undefined = undefined;
   let replaced: Value | undefined = undefined;
-  let replacedWriter: Author | undefined = undefined;
+  let replacedWriter: number = 0;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -929,9 +1001,9 @@ export const readFieldSet = (reader: Reader, end: number): FieldSet => {
         seen = reader.once(seen, 8, 8, start);
         replaced = readValue(reader, reader.message(end, 9007199254740991));
         break;
-      case 34:
+      case 32:
         seen = reader.once(seen, 16, 16, start);
-        replacedWriter = readAuthor(reader, reader.message(end, 9007199254740991));
+        replacedWriter = reader.unsigned(end, 0, 4294967295);
         break;
       default:
         reader.skip(key, 30, start, end);
@@ -948,10 +1020,8 @@ export const readFieldSet = (reader: Reader, end: number): FieldSet => {
 
 export const writeFieldSet = (writer: Writer, value: FieldSet): void => {
   writer.unknown(value.unknown, 30, "FieldSet.unknown");
-  if (value.replacedWriter !== undefined) {
-    const before = writer.used;
-    writeAuthor(writer, value.replacedWriter);
-    writer.message(34, before);
+  if (value.replacedWriter !== 0) {
+    writer.unsigned(32, value.replacedWriter, 0, 4294967295, "FieldSet.replacedWriter");
   }
   {
     const before = writer.used;
@@ -1060,13 +1130,11 @@ export const writeStoredChange = (writer: Writer, value: StoredChange): void => 
 };
 
 export const readEntry = (reader: Reader, end: number): Entry => {
-  const kept = reader.hold(4075);
+  const kept = reader.hold(8121);
   let format: number = 0;
-  let author: Author | undefined = undefined;
-  let clientId: string = "";
-  let editNumber: number = 0;
-  let digest: Uint8Array = NO_BYTES;
-  const changes: StoredChange[] = [];
+  const writers: Author[] = [];
+  let savedAt: number = 0;
+  let kind: EntryKind = UNKNOWN_CASE;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1080,43 +1148,106 @@ export const readEntry = (reader: Reader, end: number): Entry => {
         format = reader.unsigned(end, 1, 4294967295);
         break;
       case 18:
-        seen = reader.once(seen, 4, 4, start);
-        author = readAuthor(reader, reader.message(end, 9007199254740991));
+        reader.room(writers.length, 4061, start);
+        writers.push(readAuthor(reader, reader.message(end, 9007199254740991)));
         break;
-      case 26:
+      case 24:
         seen = reader.once(seen, 8, 8, start);
-        clientId = reader.text(end, 1, 64);
+        savedAt = reader.unsigned(end, 1, 9007199254740991);
         break;
-      case 32:
+      case 34:
         seen = reader.once(seen, 16, 16, start);
-        editNumber = reader.unsigned(end, 1, 9007199254740991);
-        break;
-      case 42:
-        seen = reader.once(seen, 32, 32, start);
-        digest = reader.bytes(end, 32, 32);
-        break;
-      case 50:
-        reader.room(changes.length, 4060, start);
-        changes.push(readStoredChange(reader, reader.message(end, 9007199254740991)));
+        kind = { case: "edit", value: readSavedEdit(reader, reader.message(end, 9007199254740991)) };
         break;
       default:
-        reader.skip(key, 126, start, end);
+        reader.skip(key, 30, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  if ((seen & 58) !== 58) return reader.stop("missing", end);
-  if (author === undefined) return reader.stop("missing", end);
+  if ((seen & 10) !== 10) return reader.stop("missing", end);
 
   reader.release(kept);
 
-  return { format, author, clientId, editNumber, digest, changes, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { format, writers, savedAt, kind, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeEntry = (writer: Writer, value: Entry): void => {
-  const kept = writer.hold(4075, "Entry");
-  writer.unknown(value.unknown, 126, "Entry.unknown");
-  writer.count(value.changes.length, 4060, "Entry.changes");
+  const kept = writer.hold(8121, "Entry");
+  writer.unknown(value.unknown, 30, "Entry.unknown");
+  switch (value.kind.case) {
+    case "edit": {
+      const before = writer.used;
+      writeSavedEdit(writer, value.kind.value);
+      writer.message(34, before);
+      break;
+    }
+    case "unknown":
+      break;
+  }
+  {
+    writer.unsigned(24, value.savedAt, 1, 9007199254740991, "Entry.savedAt");
+  }
+  writer.count(value.writers.length, 4061, "Entry.writers");
+
+  for (let index = value.writers.length - 1; index >= 0; index -= 1) {
+    const item = value.writers[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeAuthor(writer, item);
+      writer.message(18, before);
+    }
+  }
+  {
+    writer.unsigned(8, value.format, 1, 4294967295, "Entry.format");
+  }
+  writer.release(kept);
+};
+
+export const readSavedEdit = (reader: Reader, end: number): SavedEdit => {
+  let clientId: string = "";
+  let number: number = 0;
+  let digest: Uint8Array = NO_BYTES;
+  const changes: StoredChange[] = [];
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        clientId = reader.text(end, 1, 64);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        number = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 26:
+        seen = reader.once(seen, 8, 8, start);
+        digest = reader.bytes(end, 32, 32);
+        break;
+      case 34:
+        reader.room(changes.length, 4060, start);
+        changes.push(readStoredChange(reader, reader.message(end, 9007199254740991)));
+        break;
+      default:
+        reader.skip(key, 30, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 14) !== 14) return reader.stop("missing", end);
+
+  return { clientId, number, digest, changes, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeSavedEdit = (writer: Writer, value: SavedEdit): void => {
+  writer.unknown(value.unknown, 30, "SavedEdit.unknown");
+  writer.count(value.changes.length, 4060, "SavedEdit.changes");
 
   for (let index = value.changes.length - 1; index >= 0; index -= 1) {
     const item = value.changes[index];
@@ -1124,27 +1255,18 @@ export const writeEntry = (writer: Writer, value: Entry): void => {
     if (item !== undefined) {
       const before = writer.used;
       writeStoredChange(writer, item);
-      writer.message(50, before);
+      writer.message(34, before);
     }
   }
   {
-    writer.bytes(42, value.digest, 32, 32, "Entry.digest");
+    writer.bytes(26, value.digest, 32, 32, "SavedEdit.digest");
   }
   {
-    writer.unsigned(32, value.editNumber, 1, 9007199254740991, "Entry.editNumber");
+    writer.unsigned(16, value.number, 1, 9007199254740991, "SavedEdit.number");
   }
   {
-    writer.text(26, value.clientId, 1, 64, "Entry.clientId");
+    writer.text(10, value.clientId, 1, 64, "SavedEdit.clientId");
   }
-  {
-    const before = writer.used;
-    writeAuthor(writer, value.author);
-    writer.message(18, before);
-  }
-  {
-    writer.unsigned(8, value.format, 1, 4294967295, "Entry.format");
-  }
-  writer.release(kept);
 };
 
 export const readEntries = (reader: Reader, end: number): Entries => {
@@ -1164,7 +1286,7 @@ export const readEntries = (reader: Reader, end: number): Entries => {
         break;
       case 18:
         reader.room(entries.length, 10000, start);
-        entries.push(reader.bytes(end, 1, 8388608));
+        entries.push(reader.bytes(end, 1, 4194304));
         break;
       default:
         reader.skip(key, 6, start, end);
@@ -1186,7 +1308,7 @@ export const writeEntries = (writer: Writer, value: Entries): void => {
     const item = value.entries[index];
 
     if (item !== undefined) {
-      writer.bytes(18, item, 1, 8388608, "Entries.entries");
+      writer.bytes(18, item, 1, 4194304, "Entries.entries");
     }
   }
   if (value.after !== 0) {
@@ -1873,6 +1995,10 @@ export const hasUnknownKindValue = (value: Value): boolean =>
   value.kind.case === "unknown";
 
 export const hasUnknownAuthor = (value: Author): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  (value.agent !== undefined && hasUnknownAgent(value.agent));
+
+export const hasUnknownAgent = (value: Agent): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
 
 export const hasUnknownField = (value: Field): boolean =>
@@ -1884,8 +2010,7 @@ export const hasUnknownKindField = (value: Field): boolean =>
 
 export const hasUnknownStoredField = (value: StoredField): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownValue(value.value) ||
-  hasUnknownAuthor(value.writer);
+  hasUnknownValue(value.value);
 
 export const hasUnknownKindStoredField = (value: StoredField): boolean =>
   hasUnknownKindValue(value.value);
@@ -1947,8 +2072,7 @@ export const hasUnknownKindEditContent = (value: EditContent): boolean =>
 export const hasUnknownFieldSet = (value: FieldSet): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   hasUnknownField(value.field) ||
-  hasUnknownValue(value.replaced) ||
-  (value.replacedWriter !== undefined && hasUnknownAuthor(value.replacedWriter));
+  hasUnknownValue(value.replaced);
 
 export const hasUnknownKindFieldSet = (value: FieldSet): boolean =>
   hasUnknownKindField(value.field) ||
@@ -1976,6 +2100,14 @@ export const hasUnknownKindStoredChange = (value: StoredChange): boolean =>
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindEntry = (value: Entry): boolean =>
+  value.kind.case === "unknown" ||
+  (value.kind.case === "edit" && hasUnknownKindSavedEdit(value.kind.value));
+
+export const hasUnknownSavedEdit = (value: SavedEdit): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.changes.some(hasUnknownStoredChange);
+
+export const hasUnknownKindSavedEdit = (value: SavedEdit): boolean =>
   value.changes.some(hasUnknownKindStoredChange);
 
 export const hasUnknownEntries = (value: Entries): boolean =>
@@ -2101,6 +2233,10 @@ export const itemsInStoredChange = (value: StoredChange): number =>
 
 /** How many items this has against the limit in `maxItems`. */
 export const itemsInEntry = (value: Entry): number =>
+  value.writers.length +
+  (value.kind.case === "edit" ? itemsInSavedEdit(value.kind.value) : 0);
+
+export const itemsInSavedEdit = (value: SavedEdit): number =>
   total(value.changes, itemsInStoredChange);
 
 export const itemsInEntries = (value: Entries): number =>
@@ -2133,10 +2269,10 @@ export const decodeEditContent = (data: Uint8Array): Decoded<EditContent> =>
   decode(data, 1048576, readEditContent);
 
 export const encodeEntry = (value: Entry): Encoded =>
-  encode(value, 8388608, "Entry", writeEntry);
+  encode(value, 4194304, "Entry", writeEntry);
 
 export const decodeEntry = (data: Uint8Array): Decoded<Entry> =>
-  decode(data, 8388608, readEntry, false);
+  decode(data, 4194304, readEntry, false);
 
 export const encodeClientMessage = (value: ClientMessage): Encoded =>
   encode(value, 1052672, "ClientMessage", writeClientMessage);

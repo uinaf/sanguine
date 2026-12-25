@@ -1,6 +1,6 @@
 import type { Failure } from "./failure.ts";
 import type { Question } from "./host.ts";
-import type { Change, Field, Proposal, Value } from "./messages.ts";
+import type { Author, Change, Field, Proposal, Value } from "./messages.ts";
 import type { Op, Target } from "./run.ts";
 import { isBytes } from "./values.ts";
 import type { Part } from "./values.ts";
@@ -18,13 +18,14 @@ export const printFailure = ({ step, how, where, expected, got }: Failure): stri
 export const printOp = (op: Op): string => {
   switch (op.tag) {
     case "decide":
+      return `decide${printTime(op.savedAt)}: ${printProposals(op.proposals)}`;
     case "preview":
-      return `${op.tag}: ${printProposals(op.proposals)}`;
+      return `preview: ${printProposals(op.proposals)}`;
     case "load": {
       const damage = op.damage === "none" ? "" : `, damaged: ${op.damage}`;
       const after = op.afterOff === 0 ? "" : `, ${printOff("position", op.afterOff)}`;
 
-      return `load the entries of${damage}${after}: ${printProposals(op.proposals)}`;
+      return `load the entries of${damage}${after}${printTime(op.savedAt)}: ${printProposals(op.proposals)}`;
     }
 
     case "stored":
@@ -56,6 +57,12 @@ export const printOp = (op: Op): string => {
     }
   }
 };
+
+const printTime = (savedAt: number | undefined): string =>
+  savedAt === undefined ? "" : ` at ${savedAt}`;
+
+const printAuthor = ({ id, agent }: Author): string =>
+  agent ? `${short(id)} ${agent.run}/${short(agent.personId)}` : short(id);
 
 const printNumber = (after: Question["after"]): string => {
   if (after === "own") {
@@ -91,7 +98,7 @@ const printProposal = ({ author, oldestOpenEdit, edit }: Proposal): string => {
   const extra = edit.unknown ? " with an unknown field" : "";
   const changes = edit.changes.length === 0 ? "no changes" : printChanges(edit.changes);
 
-  return `${edit.clientId}${edit.number}/${digest}${open} by ${short(author.id)}${extra}: ${changes}`;
+  return `${edit.clientId}${edit.number}/${digest}${open} by ${printAuthor(author)}${extra}: ${changes}`;
 };
 
 const printChanges = (changes: ReadonlyArray<Change>): string => {

@@ -15,7 +15,7 @@ import {
 } from "valibot";
 
 import { rowBytes } from "./budget.ts";
-import type { Answer, Batch, Claim, Journal, Reading } from "./journal.ts";
+import type { Answer, Batch, Claim, Journal, Owner, Reading } from "./journal.ts";
 
 const full = 2;
 const tooBig = 18;
@@ -29,8 +29,6 @@ const Canvas = object({
 });
 
 const Rows = array(object({ position: number(), entry: instance(Uint8Array) }));
-
-type Owner = Pick<Batch, "canvas" | "history" | "fence">;
 
 type NotDone = Exclude<Answer, { tag: "stored" | "conflict" }>;
 
@@ -79,6 +77,9 @@ function requireDurable(database: DatabaseSync, platform: string): void {
 
 const TooBig = object({ errcode: literal(tooBig) });
 
+const owns = (canvas: Canvas | undefined, { history, fence }: Owner): boolean =>
+  canvas?.history === history && canvas.fence === fence;
+
 /** Refuses a database that may confirm before the disk has the data (J6). */
 export function openSqliteJournal(
   database: DatabaseSync,
@@ -119,19 +120,16 @@ export function openSqliteJournal(
 
   const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
 
-  function asOwner<Done>(
-    { canvas: id, history, fence }: Owner,
-    work: (canvas: Canvas) => Done,
-  ): Done | NotDone {
+  function asOwner<Done>(owner: Owner, work: (canvas: Canvas) => Done): Done | NotDone {
     let done: Done | NotDone;
 
     try {
       database.exec("BEGIN IMMEDIATE");
 
-      const canvas = canvasOf(id);
+      const canvas = canvasOf(owner.canvas);
 
       done =
-        canvas?.history === history && canvas.fence === fence
+        canvas !== undefined && owns(canvas, owner)
           ? work(canvas)
           : { tag: "fenced", fence: canvas?.fence ?? 0 };
     } catch (error) {
@@ -213,5 +211,6 @@ export function openSqliteJournal(
     },
     commit: async (batch) => commit(batch),
     read: async (canvas, history, after) => read(canvas, history, after),
+    renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
   };
 }

@@ -1,18 +1,12 @@
 import { maxSize, RefusalReason } from "./messages.ts";
-import type {
-  CanvasObject,
-  Change,
-  Create,
-  Entry,
-  Field,
-  StoredChange,
-  Value,
-} from "./messages.ts";
+import type { Author, Change, Create, Field, SavedEdit, StoredChange, Value } from "./messages.ts";
 import { byBytes, nothing, textSize, valueOf } from "./values.ts";
+import { packObject, plainAuthor, Writers } from "./writers.ts";
+import type { NamedObject } from "./writers.ts";
 
 interface Held {
   readonly value: Value;
-  readonly writer: string;
+  readonly writer: Author;
 }
 
 interface HeldObject {
@@ -46,18 +40,22 @@ interface ChangedAll {
   readonly tag: "changed";
   readonly document: Document;
   readonly stored: ReadonlyArray<StoredChange>;
+  readonly writers: ReadonlyArray<Author>;
 }
 
 export const applyChanges = (
   before: Document,
   changes: ReadonlyArray<Change>,
-  author: string,
+  by: Author,
 ): ChangedAll | RefusedChange => {
   const document: Draft = { objects: new Map(before.objects), deleted: new Set(before.deleted) };
   const stored: Array<StoredChange> = [];
+  const author = plainAuthor(by);
+  const writers = new Writers();
+  writers.numberOf(author);
 
   for (const change of changes) {
-    const result = applyChange(document, change, author);
+    const result = applyChange(document, change, author, writers);
 
     if (result.tag === "refused") {
       return result;
@@ -66,13 +64,14 @@ export const applyChanges = (
     stored.push(result.stored);
   }
 
-  return { tag: "changed", document, stored };
+  return { tag: "changed", document, stored, writers: writers.list };
 };
 
 const applyChange = (
   document: Draft,
   { kind }: Change,
-  author: string,
+  author: Author,
+  writers: Writers,
 ): Changed | RefusedChange => {
   if (kind.case === "unknown") {
     return refused(RefusalReason.unknownKind);
@@ -115,7 +114,7 @@ const applyChange = (
           objectId,
           field: { name, value: plainValue(value) },
           replaced: old?.value ?? nothing,
-          ...(old && { replacedWriter: { id: old.writer } }),
+          replacedWriter: old ? writers.numberOf(old.writer) : 0,
         },
       },
     };
@@ -127,17 +126,18 @@ const applyChange = (
 
   document.objects.delete(objectId);
   document.deleted.add(objectId);
+  const deleted = packObject(viewObject(objectId, object), writers);
 
   return {
     tag: "changed",
-    stored: { kind: { case: "deleted", value: { object: viewObject(objectId, object) } } },
+    stored: { kind: { case: "deleted", value: { object: deleted } } },
   };
 };
 
 const create = (
   document: Draft,
   { objectId, type, fields }: Create,
-  author: string,
+  author: Author,
 ): Changed | RefusedChange => {
   if (new Set(fields.map((field) => field.name)).size < fields.length) {
     return refused(RefusalReason.fieldTwice);
@@ -174,13 +174,11 @@ export const requestOf = ({ kind }: StoredChange): Change => {
   }
 };
 
-export const plainEntry = (entry: Entry): Entry => ({
-  format: entry.format,
-  author: { id: entry.author.id },
-  clientId: entry.clientId,
-  editNumber: entry.editNumber,
-  digest: entry.digest,
-  changes: entry.changes.map(plainStored),
+export const plainEdit = ({ clientId, number, digest, changes }: SavedEdit): SavedEdit => ({
+  clientId,
+  number,
+  digest,
+  changes: changes.map(plainStored),
 });
 
 const plainStored = ({ kind }: StoredChange): StoredChange => {
@@ -203,7 +201,7 @@ const plainStored = ({ kind }: StoredChange): StoredChange => {
             objectId,
             field: plainField(field),
             replaced: plainValue(replaced),
-            ...(replacedWriter && { replacedWriter: { id: replacedWriter.id } }),
+            replacedWriter,
           },
         },
       };
@@ -212,10 +210,7 @@ const plainStored = ({ kind }: StoredChange): StoredChange => {
     case "deleted": {
       const { id, type, fields } = kind.value.object;
 
-      const plain = fields.map((field) => ({
-        ...plainField(field),
-        writer: { id: field.writer.id },
-      }));
+      const plain = fields.map((field) => ({ ...plainField(field), writer: field.writer }));
 
       return { kind: { case: "deleted", value: { object: { id, type, fields: plain } } } };
     }
@@ -272,23 +267,23 @@ export const valueSize = ({ kind }: Value): number => {
 
 const isTooLarge = (object: Sized): boolean => objectSize(object) > maxSize.canvasObject;
 
-export const viewObjects = (document: Document): ReadonlyArray<CanvasObject> =>
+export const viewObjects = (document: Document): ReadonlyArray<NamedObject> =>
   [...document.objects]
     .toSorted(([a], [b]) => byBytes(a, b))
     .map(([id, object]) => viewObject(id, object));
 
-export const findObject = (document: Document, id: string): CanvasObject | null => {
+export const findObject = (document: Document, id: string): NamedObject | null => {
   const object = document.objects.get(id);
 
   return object ? viewObject(id, object) : null;
 };
 
-const viewObject = (id: string, { type, fields }: HeldObject): CanvasObject => ({
+const viewObject = (id: string, { type, fields }: HeldObject): NamedObject => ({
   id,
   type,
   fields: [...fields]
     .toSorted(([a], [b]) => byBytes(a, b))
-    .map(([name, { value, writer }]) => ({ name, value, writer: { id: writer } })),
+    .map(([name, { value, writer }]) => ({ name, value, writer })),
 });
 
 const refused = (reason: RefusalReason): RefusedChange => ({ tag: "refused", reason });
