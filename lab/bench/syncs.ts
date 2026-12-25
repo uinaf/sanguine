@@ -21,10 +21,9 @@ export async function countSyncs(folder: string, slowerMs = 0): Promise<SyncCoun
       ...(process.platform === "darwin" ? [] : ["-ldl"]),
     ]);
   } catch (error) {
-    throw new CouldNotRun(
-      "counting disk syncs needs a C compiler named cc. Install gcc or clang",
-      { cause: error },
-    );
+    throw new CouldNotRun("counting disk syncs needs a C compiler named cc. Install gcc or clang", {
+      cause: error,
+    });
   }
 
   writeFileSync(file, new Uint8Array(8));

@@ -2,7 +2,7 @@ Break: The server says saved, and then writes to a slow disk
 Promise: saved-stays-saved
 Rule: R2
 Test: lab/test/slow-disk.test.ts > nobody hears saved before the disk has the edit
-Expected: assertion 3, after the disk has it
+Expected: assertion 8, after the disk has it
 Got: before the disk has it
 
 --- a/packages/room/src/room.ts
