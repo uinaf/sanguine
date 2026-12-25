@@ -70,7 +70,7 @@ export const maxCount = {
 } as const;
 
 /** The format of every entry that this version writes and reads. */
-export const format = 3;
+export const format = 4;
 
 export const valueLimit = 65_536;
 export const lastNumber = Number.MAX_SAFE_INTEGER;

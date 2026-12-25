@@ -29,7 +29,14 @@ const greeting = (clientId: string, historyId: string) =>
 const startOf = ({ digest }: Edit): Entry =>
   entryOf("A1/x", "bot 2/ann", () => ({
     case: "runStarted",
-    value: { clientId: "A", number: 1, digest, name: "Tidy up", plannedObjects: 0 },
+    value: {
+      clientId: "A",
+      number: 1,
+      oldestOpenEdit: 1,
+      digest,
+      name: "Tidy up",
+      plannedObjects: 0,
+    },
   }));
 
 async function working({ hasClosedTabs = false } = {}) {

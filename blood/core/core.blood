@@ -2,7 +2,7 @@
 namespace core
 
 /// The meaning of an entry. No older one is read.
-pub const FORMAT: u32 = 3
+pub const FORMAT: u32 = 4
 
 /// Edits that wait for `stored` or `dropped`.
 struct Group {
@@ -161,7 +161,7 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
     let layer = core.state.Layer.new(c.confirmed.head)
     let answers: Vec<schema.v1.Answer> = []
     for proposal in asked.proposals {
-        if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before.outcome)) }
+        if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before)) }
         let always: Option<schema.v1.RefusalReason> = if proposal.edit.request is .Some(_) { .Some(.NoChanges) } else { .None }
         let _ = core.decide.decide(c.confirmed, mut layer, proposal, always)
     }

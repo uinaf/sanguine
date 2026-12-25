@@ -47,7 +47,7 @@ import { type Line, newTurns } from "./turns.ts";
 
 export type { Clock } from "./clock.ts";
 
-const protocol = 3;
+const protocol = 4;
 
 export type RoomState = "serving" | BatchState | "stepped down";
 
