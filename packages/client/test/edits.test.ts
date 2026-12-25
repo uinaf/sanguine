@@ -178,6 +178,7 @@ test.for([
   ["objectExists", "other"],
   ["objectTooLarge", "too_large"],
   ["editTooLarge", "too_large"],
+  ["runEnded", "other"],
 ] as const)("nobody can send an edit again that ended with %s", async ([reason, code]) => {
   const plan = await livePlan(task("one"));
   const answered = plan.canvas.edit(Task.update(first(plan), { week: 4 }));
@@ -281,7 +282,7 @@ const endedEdits = (count: number, texts = 1, text = "x", clientId = "A"): Kept 
   ...{ clientId, historyId: "history", nextNumber: count + 1, edits: [] },
   unseen: Array.from({ length: count }, (_, index) => ({
     edit: {
-      ...{ clientId, number: index + 1, digest: new Uint8Array(32) },
+      ...{ clientId, number: index + 1, run: 0, digest: new Uint8Array(32) },
       changes: Array.from({ length: texts }, (_each, at) => set("one", `text${at}`, text)),
     },
     how: { state: "unknown" },
@@ -424,7 +425,7 @@ test("what a closed tab never sent waits for the person", async () => {
     edits: [
       {
         edit: {
-          ...{ clientId: "O", number: 1, digest: new Uint8Array(32) },
+          ...{ clientId: "O", number: 1, digest: new Uint8Array(32), run: 0 },
           changes: [set("one", "week", 7)],
         },
         state: "open",

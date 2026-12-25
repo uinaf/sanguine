@@ -15,7 +15,7 @@ import type { Client, Item, Picture } from "./client.ts";
 import { type End, invalid, notLoaded, readEnd, type Refusal, tooMany } from "./ends.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
 
-/** What was asked for. An undo and a stop of a run come with #44. */
+/** What was asked for. An undo and a stop of a run come with #46. */
 export type UnsavedWork = {
   readonly kind: "changes";
   readonly changes: ReadonlyArray<ReadableChange>;
@@ -79,6 +79,9 @@ function idOf({ kind }: SavedChange): string {
 const idsOf = (changes: ReadonlyArray<SavedChange>): Array<string> => [
   ...new Set(changes.map(idOf)),
 ];
+
+const changesIn = ({ work }: Item): ReadonlyArray<SavedChange> | undefined =>
+  work.kind === "changes" ? work.changes : undefined;
 
 const newId = (): string =>
   [...crypto.getRandomValues(new Uint8Array(16))]
@@ -285,7 +288,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     const own = untaken.find((each) => each.id === id);
     const item = client.picture().list.find(({ key }) => key === id);
     const end = own?.end ?? (item && readEnd(item));
-    const changes = own?.changes ?? item?.work.changes;
+    const changes = own?.changes ?? (item && changesIn(item));
 
     if (end === undefined || changes === undefined) {
       throw new Error(`there is no unsaved work ${id}`);
@@ -311,14 +314,15 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   function readUnsaved(): ReadonlyArray<Unsaved> {
     const ofClient = client.picture().list.flatMap((item): Array<Unsaved> => {
       const end = readEnd(item);
+      const changes = changesIn(item);
 
-      return end === undefined
+      return end === undefined || changes === undefined
         ? []
         : [
             {
               ...end,
               id: item.key,
-              work: readWork(item.work.changes),
+              work: readWork(changes),
               isOnDevice: !item.key.startsWith("new/"),
             },
           ];
