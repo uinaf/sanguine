@@ -1,20 +1,20 @@
-Break: A break moves to the similar place that is left when its own is gone
+Break: A break goes to a similar place, because the lines around it do not count
 Promise: a-break-keeps-its-place
-Rule: #29
-Test: lab/guard/test/fit.test.ts > a break stays as it is when a person must decide
-Expected: assertion 1, more than one place in code.ts looks like its own
-Got: 0 fit, 1 moved, 0 need a person
+Rule: #213
+Test: lab/guard/test/place.test.ts > a similar place is never taken instead, also when the number fits
+Expected: assertion 2, the lines around it in code.ts are others now
+Got: function one() { a(); b(); c(); return other; d(); e(); f(); } function two() { a(); b(); c(); return right; d(); e(); f(); }
 
-diff --git a/lab/guard/fit.ts b/lab/guard/fit.ts
-index c8852f4..d8839f7 100644
---- a/lab/guard/fit.ts
-+++ b/lab/guard/fit.ts
-@@ -98,7 +98,7 @@ async function fitOne(root: string, file: string): Promise<Fit> {
-     return { tag: "ask", why: `it fits no commit of ${path}` };
-   }
+diff --git a/lab/guard/place.ts b/lab/guard/place.ts
+--- a/lab/guard/place.ts
++++ b/lab/guard/place.ts
+@@ -58,7 +58,7 @@
  
--  const isUnique = [...places, ...hunks.map((hunk) => findPlaces(hunk, old))].every(
-+  const isUnique = places.every(
-     (each) => each.length === 1,
+-function findPlaces(lines: Array<string>, { before }: Part): Array<number> {
++function findPlaces(lines: Array<string>, { before, removed }: Part): Array<number> {
+   return lines.flatMap((_, at) =>
+-    before.every((line, next) => lines[at + next] === line) ? [at] : [],
++    before.every((line, next) => lines[at + next] === line || !removed.includes(line)) ? [at] : [],
    );
+ }
  
