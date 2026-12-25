@@ -280,9 +280,10 @@ export async function openPostgresJournal(
 ): Promise<Journal> {
   pool.on("error", ignore);
 
+  const { confirms, names, copies } = await rowOf(pool, Copies, copiesQuestion);
+
   await rowOf(pool, unknown(), schema);
 
-  const { confirms, names, copies } = await rowOf(pool, Copies, copiesQuestion);
   const risk = riskOfCopies(confirms, names, copies);
 
   if (risk !== undefined) {

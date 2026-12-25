@@ -7,16 +7,16 @@ Got: a
 
 --- a/packages/journal/src/postgres.ts
 +++ b/packages/journal/src/postgres.ts
-@@ -279,8 +279,6 @@
-   report: (problem: Error) => void,
- ): Promise<Journal> {
+@@ -281,8 +281,6 @@
    pool.on("error", ignore);
+ 
+   const { confirms, names, copies } = await rowOf(pool, Copies, copiesQuestion);
 -
 -  await rowOf(pool, unknown(), schema);
  
-   const { confirms, names, copies } = await rowOf(pool, Copies, copiesQuestion);
    const risk = riskOfCopies(confirms, names, copies);
-@@ -289,6 +287,8 @@
+ 
+@@ -290,6 +288,8 @@
      report(new Error(risk));
    }
  
