@@ -238,13 +238,16 @@ test("a refused edit leaves its author nowhere, also on an object that its group
       const saved = edit(`B${group + 1}/y`, "ann", [set("A1/x", "text", group)], group + 1);
 
       const refused = Array.from({ length: size }, (_unused, at) => {
-        const number = group * size + at + 1;
+        const number = group * (size + 1) + at + 1;
         const changes = [set("A1/x", "text", "b"), set("none", "text", "b")];
 
         return edit(`C${number}/z`, String(number).padStart(64, "p"), changes, number);
       });
 
-      return [bytesOf(decide(saved, ...refused)), bytesOf(stored(group + 2))];
+      const last = (group + 1) * (size + 1);
+      const forgets = edit(`C${last}/z`, "ann", [set("A1/x", "text", group)], last);
+
+      return [bytesOf(decide(saved, ...refused, forgets)), bytesOf(stored(2 * group + 3))];
     }).flat(),
   );
 

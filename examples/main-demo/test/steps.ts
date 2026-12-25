@@ -191,9 +191,7 @@ export const steps: ReadonlyArray<Step<Stage>> = [
   },
   {
     name: "a late change of the run arrives",
-    async *play({ log, ann, other, kill, printed }) {
-      const late = /^Planner could not go on: (?<why>.*)$/mu;
-
+    async *play({ log, ann, other, kill, printed, cutOff }) {
       yield await hasStatus("what her page says after a new start", ann, "Saved");
       await ann.clicks(askPlanner);
       yield {
@@ -203,12 +201,9 @@ export const steps: ReadonlyArray<Step<Stage>> = [
       };
       await ann.clicks("Undo");
       yield {
-        what: "what the agent hears about its next change",
-        wanted: "Error: the agent was stopped",
-        got: await lookFor(
-          async () => late.exec(printed())?.groups?.["why"] ?? printed(),
-          "Error: the agent was stopped",
-        ),
+        what: "what the agent says when it is cut off",
+        wanted: cutOff,
+        got: await lookFor(async () => (printed().includes(cutOff) ? cutOff : printed()), cutOff),
       };
       yield await onScreen("the weeks that Ann sees", ann, "35 on week 10, 5 on week 20");
       yield await onScreen("the weeks in her second tab", other, "35 on week 10, 5 on week 20");

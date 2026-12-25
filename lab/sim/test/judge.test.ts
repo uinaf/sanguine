@@ -127,9 +127,13 @@ function entryOf(
 ): Uint8Array {
   const asked = changesOf(act, on, number);
   const { changes, writers } = storedAs(asked, author, before);
-  const edit = { clientId: "id", number, digest: digestOf(asked), changes, ...other };
 
-  return must(encodeEntry({ format: 3, writers, savedAt, kind: { case: "edit", value: edit } }));
+  const edit = {
+    ...{ clientId: "id", number, digest: digestOf(asked), oldestOpenEdit: 1, changes },
+    ...other,
+  };
+
+  return must(encodeEntry({ format: 4, writers, savedAt, kind: { case: "edit", value: edit } }));
 }
 
 const mailOf = (kind: ServerMessageKind) => ({
@@ -255,7 +259,7 @@ function court(authors?: Array<number>) {
   };
 
   const greets = (hello: Partial<Hello> = {}, oldestOpenEdit = edits[0]?.edit.number ?? 9) => {
-    const value = { protocol: 3, clientId: "id", historyId: "history", position: 0, ...hello };
+    const value = { protocol: 4, clientId: "id", historyId: "history", position: 0, ...hello };
     const bytes = must(encodeClientMessage({ oldestOpenEdit, kind: { case: "hello", value } }));
 
     judge.leavesPage({ tab: 1, client: 1, line, bytes });
@@ -679,7 +683,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
           oldestOpenEdit: 2,
           kind: {
             case: "hello",
-            value: { protocol: 3, clientId: "id", historyId: "history", position: 0 },
+            value: { protocol: 4, clientId: "id", historyId: "history", position: 0 },
           },
         }),
       ),
@@ -1834,4 +1838,25 @@ test("a server may not send a new batch while the last one has to go again", () 
   now.judge.sends("server", batchOf(1, "other", entryOf(1, "create")));
 
   expect(whats(now)).toEqual(["server sends other while nobody knows about new (J1)"]);
+});
+
+test.for([
+  ["an entry says so", true],
+  ["only a message says so", false],
+] as const)("an edit is forgotten when %s", ([, hasEntry]) => {
+  const now = court();
+
+  now.asks(1, "move");
+  now.asks(2, "create", 2);
+  now.sends(1);
+  now.greets({}, 2);
+
+  if (hasEntry) {
+    now.stores(entryOf(2, "create", { oldestOpenEdit: 2 }, 2));
+  }
+
+  now.answers(1, { case: "forgotten", value: {} });
+
+  expect(now.counts.has("answer forgotten")).toBe(true);
+  expect(whats(now).includes("gave up on an edit")).toBe(!hasEntry);
 });

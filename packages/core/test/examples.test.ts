@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
+import { ask, type Core, type Proposal, savedEditIn } from "../src/core.ts";
 import {
   brief,
   bytesOf,
@@ -23,6 +24,7 @@ import {
   stored,
   tell,
   view,
+  withEdit,
 } from "./words.ts";
 
 test("a group with a refusal and a repeat", async () => {
@@ -122,7 +124,7 @@ test("a late copy", async () => {
 
   const entries = [
     entry("A1/x", "ann", [created("card")]),
-    entry("A2/y", "ann", [fieldSet("card", "x", 1, null)]),
+    withEdit(entry("A2/y", "ann", [fieldSet("card", "x", 1, null)]), { oldestOpenEdit: 2 }),
   ];
 
   tell(core, decide(first));
@@ -143,7 +145,70 @@ test("a late copy", async () => {
   const later = await newCore();
 
   tell(later, load(0, ...entries.map(bytesOf)));
-  expect(tell(later, decide(first))).toEqual({ answers: ["A1 saved at 1"] });
+  expect(tell(later, decide(first))).toEqual({ answers: ["A1 forgotten"] });
+});
+
+const floorOf = (core: Core) => view(core, "confirmed").whole.clients[0]?.floor;
+
+test("what moves a floor", async () => {
+  const core = await newCore();
+  const log: Array<Uint8Array> = [];
+
+  const save = (asked: Proposal, position: number): string => {
+    ask(core, decide(asked));
+
+    const sent = ask(core, stored(position));
+    const [bytes] = sent.case === "released" ? (sent.value.toSend?.entries ?? []) : [];
+
+    if (sent.case !== "released" || bytes === undefined) {
+      throw new Error("the core saved nothing");
+    }
+
+    log.push(bytes);
+
+    const outcome = sent.value.answers[0]?.outcome;
+    const at = outcome?.case === "saved" ? outcome.value.position : outcome?.case;
+
+    return `saved at ${at}, entry ${savedEditIn(bytes)?.oldestOpenEdit}, floor ${floorOf(core)}`;
+  };
+
+  const first = edit("A1/a", "ann", [create("card")]);
+  const second = edit("A2/b", "ann", [set("none", "x", 1)], 2);
+  const third = edit("A5/c", "ann", [set("card", "x", 1)], 9);
+
+  expect(save(first, 1)).toBe("saved at 1, entry 1, floor 1");
+  expect(tell(core, decide(second))).toEqual({ answers: ["A2 refused objectMissing"] });
+  expect(floorOf(core), "after a refusal").toBe(1);
+  expect(tell(core, decide({ ...first, oldestOpenEdit: 2 }))).toEqual({
+    answers: ["A1 saved at 1"],
+  });
+  expect(floorOf(core), "after a repeated edit").toBe(1);
+  tell(core, decide(third));
+  expect(tell(core, dropped(2, "forget"))).toBe("nothing");
+  expect(floorOf(core), "after a dropped group").toBe(1);
+  expect(save(third, 2)).toBe("saved at 2, entry 5, floor 5");
+  expect(tell(core, decide(second))).toEqual({ answers: ["A2 forgotten"] });
+  expect(save(edit("A7/d", "ann", [set("card", "x", 2)], 3), 3)).toBe(
+    "saved at 3, entry 5, floor 5",
+  );
+
+  const later = await newCore();
+
+  tell(later, load(0, ...log));
+  expect(tell(later, decide(second, third))).toEqual({
+    answers: ["A2 forgotten", "A5 saved at 2"],
+  });
+  expect(floorOf(later)).toBe(5);
+
+  const next = entry("A8/e", "ann", [fieldSet("card", "x", 3, 2, "ann")]);
+
+  for (const oldestOpenEdit of [4, 9]) {
+    expect(tell(later, load(3, bytesOf(withEdit(next, { oldestOpenEdit }))))).toBe(
+      "fault badEntry",
+    );
+  }
+
+  expect(floorOf(later)).toBe(5);
 });
 
 test("a guess that turns out wrong", async () => {

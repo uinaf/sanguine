@@ -68,6 +68,8 @@ export type Books = {
   readonly editsOf: (tab: number) => Array<Edit>;
   readonly placeOf: (edit: Edit) => number | undefined;
   readonly who: (edit: Edit) => string;
+  /** The oldest number that a client can ask about, as its last entry up to a position says it (E4). */
+  readonly floorOf: (client: string, position: number) => number;
   readonly readNew: () => void;
   /** Reads everything again. */
   readonly checkAll: () => void;
@@ -220,6 +222,9 @@ export function openBooks(
     },
     editsOf: (tab) => [...edits.values()].filter((edit) => edit.tab === tab),
     placeOf: ({ id }) => places.get(id),
+    floorOf: (client, position) =>
+      entries.slice(0, position).findLast(({ entry }) => entry.clientId === client)?.entry
+        .oldestOpenEdit ?? 1,
     readNew: () => {
       for (const bytes of read(entries.length)) {
         const position = entries.length + 1;
