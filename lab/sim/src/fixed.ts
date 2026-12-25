@@ -324,7 +324,7 @@ export const fixed: ReadonlyArray<Fixed> = [
       edit(1000, "Ann", 1, "create", 1),
       edit(1010, "Bo", 2, "create", 2),
       edit(1020, "Ann", 3, "move", 1),
-      edit(1200, "Bo", 4, "move", 2),
+      edit(1117, "Bo", 4, "move", 2),
     ]),
   },
   {
@@ -522,6 +522,16 @@ export const fixed: ReadonlyArray<Fixed> = [
     },
   },
   {
+    name: "a server refuses only after the journal could say that it owns the canvas",
+    rule: "J8",
+    story: calm(1, 1, [
+      { do: "journal", at: 900, server: 1, how: "question fails", times: 1 },
+      edit(1000, "Ann", 1, "move", 5),
+      { do: "journal", at: 3000, server: 1, how: "question unanswered", times: 1 },
+      edit(3100, "Bo", 2, "move", 5),
+    ]),
+  },
+  {
     name: "a server that lost its canvas does not refuse an edit that is stored",
     rule: "J8, J9",
     story: calm(2, 1, [
@@ -538,6 +548,7 @@ export const fixed: ReadonlyArray<Fixed> = [
     name: "a server that lost its canvas does not refuse a good edit",
     rule: "J8, J9",
     story: calm(2, 1, [
+      edit(500, "Ann", 3, "create", 1),
       { do: "route", at: 900, tab: 1, server: 2 },
       { do: "cut", at: 1000, tab: 1, how: "clean" },
       edit(4000, "Ann", 1, "create", 3),
@@ -646,7 +657,7 @@ export const known: ReadonlyArray<Known> = [
 ];
 
 /**
- * How many of the 500 generated stories with two servers may fail until then. 12 do. A list of
+ * How many of the 500 generated stories with two servers may fail until then. 14 do. A list of
  * seeds would break with each change of the timing.
  */
 export const mostKnown = 30;

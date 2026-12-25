@@ -5,6 +5,7 @@ import {
   effects,
   moments,
   pageMoments,
+  questionTroubles,
   type Step,
   type Story,
   strikesAt,
@@ -167,6 +168,23 @@ function newAuthors(seed: number, tabs: number): Array<number> | undefined {
   const first = 1 + Math.floor(luckOf(seed, "first device") * (second - 1));
 
   return Array.from({ length: tabs }, (_, index) => (index + 1 === second ? first : index + 1));
+}
+
+function newQuestionFaults(seed: number, lengthMs: number, servers: number): Array<Step> {
+  if (luckOf(seed, "questions") >= 0.25) {
+    return [];
+  }
+
+  const upTo = (most: number, name: string) => Math.floor(luckOf(seed, name) * most);
+  const [first, ...others] = questionTroubles;
+
+  return [
+    {
+      ...{ do: "journal", at: upTo(lengthMs, "question at"), times: 1 + upTo(3, "question times") },
+      server: 1 + upTo(servers, "question server"),
+      how: others[upTo(questionTroubles.length, "question how") - 1] ?? first,
+    },
+  ];
 }
 
 /** The same seed always gives the same story. */
@@ -334,6 +352,8 @@ export function newStory(seed: number, servers: number): Story {
     ...(homes && { homes }),
     ...(authors && { authors }),
     lasts,
-    steps: [...edits, ...decided].toSorted((one, other) => one.at - other.at),
+    steps: [...edits, ...decided, ...newQuestionFaults(seed, lengthMs, servers)].toSorted(
+      (one, other) => one.at - other.at,
+    ),
   };
 }
