@@ -203,7 +203,7 @@ export interface DragPreviewJson {
   readonly unknown?: string;
 }
 
-/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong at once, before anything that it waits for. */
+/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */
 export interface PingJson {
   readonly unknown?: string;
 }
@@ -473,10 +473,10 @@ export const DragPreview: Schema.Codec<v1.DragPreview, DragPreviewJson> = messag
   fields: list(Field, 1015),
 });
 
-/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong at once, before anything that it waits for. */
+/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */
 export type Ping = v1.Ping;
 
-/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong at once, before anything that it waits for. */
+/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */
 export const Ping: Schema.Codec<v1.Ping, PingJson> = message("Ping", {});
 
 export type ClientMessage = v1.ClientMessage;

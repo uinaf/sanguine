@@ -379,7 +379,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   async function pingLater(now: Connection, last: number): Promise<void> {
     await clock.sleep(patience.pingMs, now.over.signal);
     await inTurn(async () => {
-      now.late = Math.max(now.late, last);
+      now.late = last;
       ping(now);
     });
   }
