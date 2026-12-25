@@ -61,9 +61,7 @@ test("a slow disk takes its time, and has only what was synced", async () => {
       env: { ...process.env, ...env },
     });
     expect(performance.now() - start).toBeGreaterThanOrEqual(600);
-    expect(await readFile(join(folder, "file"), "utf8")).toBe(
-      "synced, synced later, never synced",
-    );
+    expect(await readFile(join(folder, "file"), "utf8")).toBe("synced, synced later, never synced");
     expect(await readFile(join(disk, "file"), "utf8")).toBe("synced, synced later, ");
   } finally {
     await rm(folder, { recursive: true, force: true });
