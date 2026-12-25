@@ -34,11 +34,10 @@ export function openThread(module: WebAssembly.Module, limits = threadLimits): A
     waiting = undefined;
   };
 
-  worker.unref();
   worker.on("message", (message: unknown) => {
     const heard = parse(Heard, message);
 
-    if (heard instanceof Uint8Array) {
+    if (is(instance(Uint8Array), heard)) {
       waiting?.resolve(heard);
       waiting = undefined;
     } else {
@@ -51,6 +50,8 @@ export function openThread(module: WebAssembly.Module, limits = threadLimits): A
   worker.on("exit", () => {
     lose("gone", "the thread of the check has ended");
   });
+  // A listener for messages makes Node wait for the thread again, so this comes last.
+  worker.unref();
 
   const end = async (): Promise<void> => {
     await worker.terminate();

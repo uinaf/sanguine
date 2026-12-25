@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import {
@@ -6,13 +9,14 @@ import {
   decodeSnapshotPart,
   encodeSnapshotPart,
 } from "@sanguine.build/proto/v1";
-import { ask, type Core, openCore } from "@sanguine.build/core";
+import { ask, type Core, openCore, type Proposal } from "@sanguine.build/core";
 import type { Place, SnapshotPlace } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { create, decide, edit, set, stored } from "../../core/test/words.ts";
+import { settings } from "../../journal/test/sqlite-file.ts";
 import { readBuilt } from "../../../tools/built.ts";
 import { type AwayCore, type Check, type Checked, checkSnapshot, Lost } from "../src/check.ts";
 import { openThread } from "../src/thread.ts";
@@ -50,10 +54,13 @@ function changed(bytes: Uint8Array, change: (part: SnapshotPart) => SnapshotPart
 
 /** A canvas in a real journal, whose owner is this test. */
 async function newCanvas() {
-  const database = new DatabaseSync(":memory:");
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-checker-"));
+  const database = new DatabaseSync(join(folder, "canvas.db"));
 
-  onTestFinished(() => {
+  database.exec(settings);
+  onTestFinished(async () => {
     database.close();
+    await rm(folder, { recursive: true });
   });
 
   const journal = openSqliteJournal(database, () => "history");
@@ -78,7 +85,7 @@ async function newCanvas() {
     },
   };
 
-  const save = async (...proposals: Parameters<typeof decide>): Promise<void> => {
+  const save = async (...proposals: ReadonlyArray<Proposal>): Promise<void> => {
     const output = ask(core, decide(...proposals));
 
     if (output.case !== "toStore") {

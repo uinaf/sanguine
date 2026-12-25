@@ -20,3 +20,6 @@ export class Lost extends Error {
     this.why = why;
   }
 }
+
+export const isLost = (error: unknown): error is Lost =>
+  Error.isError(error) && error.name === "Lost";

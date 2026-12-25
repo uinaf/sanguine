@@ -7,14 +7,14 @@ import { expect, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { threadLimits } from "../src/budget.ts";
-import { Lost } from "../src/lost.ts";
+import { isLost, type Lost } from "../src/lost.ts";
 import { openThread } from "../src/thread.ts";
 import { type Habit, tinyCore } from "./tiny-core.ts";
 
 const whyLost = (answer: Promise<unknown>): Promise<string> =>
   answer.then(
     () => "an answer",
-    (error: unknown) => (error instanceof Lost ? error.why : String(error)),
+    (error: unknown) => (isLost(error) ? error.why : String(error)),
   );
 
 test.each<[Habit, Lost["why"]]>([

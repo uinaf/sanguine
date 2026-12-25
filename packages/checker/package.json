@@ -15,10 +15,10 @@
   "dependencies": {
     "@sanguine.build/core": "workspace:*",
     "@sanguine.build/journal": "workspace:*",
-    "@sanguine.build/proto": "workspace:*",
     "valibot": "catalog:"
   },
   "devDependencies": {
+    "@sanguine.build/proto": "workspace:*",
     "vite-plus": "catalog:"
   }
 }

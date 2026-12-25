@@ -12,10 +12,9 @@ import type {
   SnapshotPlace,
   Snapshots,
 } from "@sanguine.build/journal";
-import { decodeSnapshotPart } from "@sanguine.build/proto/v1";
 
 import { attempts } from "./budget.ts";
-import { type AwayCore, Lost } from "./lost.ts";
+import { type AwayCore, isLost } from "./lost.ts";
 
 export { type AwayCore, Lost } from "./lost.ts";
 
@@ -67,6 +66,7 @@ const snapshotFormat = 1;
 
 /** Ends the attempt. Only some reasons are worth another one. */
 class Ended extends Error {
+  override readonly name = "Ended";
   readonly outcome: Outcome;
   readonly isWorthAnother: boolean;
 
@@ -76,6 +76,9 @@ class Ended extends Error {
     this.isWorthAnother = isWorthAnother;
   }
 }
+
+const isEnded = (error: unknown): error is Ended =>
+  Error.isError(error) && error.name === "Ended";
 
 const failed = (why: Failure, message: string, isWorthAnother = false): Ended =>
   new Ended({ tag: "failed", why, message }, isWorthAnother);
@@ -95,7 +98,7 @@ async function tell(core: AwayCore, input: CoreInputKind): Promise<CoreOutputKin
   try {
     return await askAway(core, input);
   } catch (error) {
-    throw error instanceof Lost && error.why !== "trap"
+    throw isLost(error) && error.why !== "trap"
       ? failed("lost", error.message, true)
       : failed("trap", String(error), true);
   }
@@ -191,12 +194,6 @@ async function replay(
   }
 }
 
-function saysMore(part: Uint8Array): boolean {
-  const decoded = decodeSnapshotPart(part);
-
-  return decoded.ok && decoded.value.more;
-}
-
 async function compare(check: Check, core: AwayCore, snapshot: Snapshot): Promise<Outcome> {
   const wrong = (message: string): Outcome => ({ tag: "wrong", message });
 
@@ -213,7 +210,7 @@ async function compare(check: Check, core: AwayCore, snapshot: Snapshot): Promis
 
     const output = await tell(core, { case: "comparePart", value: { part } });
 
-    if (output.case === "fault" && output.value === Fault.BAD_PART) {
+    if (output.case === "fault" && output.value === Fault.badPart) {
       return wrong(`the core cannot read part ${number}`);
     }
 
@@ -225,7 +222,7 @@ async function compare(check: Check, core: AwayCore, snapshot: Snapshot): Promis
       return wrong(`part ${number} is not what the log gives`);
     }
 
-    if (saysMore(part) !== number + 1 < snapshot.parts) {
+    if (output.value.more !== number + 1 < snapshot.parts) {
       return wrong(`part ${number} is not the last one, or others follow the last one`);
     }
   }
@@ -307,7 +304,7 @@ export async function checkSnapshot(check: Check): Promise<Checked> {
         return { outcome: { tag: "over", why: "stopped" }, damaged };
       }
 
-      if (!(error instanceof Ended)) {
+      if (!isEnded(error)) {
         throw error;
       }
 

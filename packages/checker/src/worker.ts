@@ -1,6 +1,6 @@
 import { parentPort, workerData } from "node:worker_threads";
 
-import { CoreTooLarge, CoreTrapped, openCore } from "@sanguine.build/core";
+import { openCore } from "@sanguine.build/core";
 import { instance, number, object, parse } from "valibot";
 
 const { module, coreBytes } = parse(
@@ -14,13 +14,13 @@ parentPort?.on("message", (input: unknown) => {
   try {
     parentPort?.postMessage(core.step(parse(instance(Uint8Array), input)));
   } catch (error) {
-    if (!(error instanceof CoreTrapped || error instanceof CoreTooLarge)) {
+    if (!Error.isError(error)) {
       throw error;
     }
 
     parentPort?.postMessage({
-      why: error instanceof CoreTooLarge ? "memory" : "trap",
-      message: `${error.message}: ${String(error.cause)}`,
+      why: error.name === "CoreTooLarge" ? "memory" : "trap",
+      message: error.cause === undefined ? error.message : `${error.message}: ${error.cause}`,
     });
   }
 });
