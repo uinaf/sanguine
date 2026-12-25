@@ -4,13 +4,16 @@ import type { Edit } from "@sanguine.build/proto/v1";
 const noRun = Number.MAX_SAFE_INTEGER;
 
 /**
- * Up to which position an agent of this history has seen what the canvas has now (E15). After a restore
- * it can have seen what is gone. Nothing counts from a history that nobody knows.
+ * Up to which position the canvas still has what it had in this history. After a restore, a higher one
+ * can mean something else. Nothing counts from a history that nobody knows (E11, E15).
  */
-export function countsTo({ history, earlier }: Pick<Claim, "history" | "earlier">, seenIn: string) {
-  const from = earlier.findIndex((restore) => restore.history === seenIn);
+export function countsTo(
+  { history, earlier }: Pick<Claim, "history" | "earlier">,
+  countsIn: string,
+) {
+  const from = earlier.findIndex((restore) => restore.history === countsIn);
 
-  if (seenIn === history) {
+  if (countsIn === history) {
     return Number.MAX_SAFE_INTEGER;
   }
 
@@ -18,29 +21,41 @@ export function countsTo({ history, earlier }: Pick<Claim, "history" | "earlier"
 }
 
 /**
- * A run counts only in the history in which it began (E11), but the core reads it as open in the log.
- * So the core gets a number that no run has, for the run in which an agent acts and for a run that
- * somebody ends. It still finds an edit that is saved, and refuses every other one. An older run can
- * be undone, so the number in an undo stays.
+ * The number of a run is a position, so it counts only in a history that has that run (E11). After a
+ * restore another run can have the number. The core cannot see that, so it gets a number that no run
+ * has. It still finds an edit that is saved, and refuses every other one.
  */
-export function forgetOldRuns({ earlier }: Pick<Claim, "earlier">): (edit: Edit) => Edit {
-  const begin = earlier.at(-1)?.backTo ?? 0;
-  const isOld = (run: number): boolean => run > 0 && run <= begin;
+export function forgetOldRuns(claim: Pick<Claim, "history" | "earlier">): (edit: Edit) => Edit {
+  const begin = claim.earlier.at(-1)?.backTo ?? 0;
+
+  const isOver = (run: number, edit: Edit): boolean =>
+    run <= begin || edit.countsIn !== claim.history;
 
   return (edit) => {
     const { run, request } = edit;
-    const acting = isOld(run) ? noRun : run;
 
-    if (request?.kind.case === "endRun" && isOld(request.kind.value.run)) {
-      const { value } = request.kind;
+    const target =
+      request?.kind.case === "endRun" || request?.kind.case === "undoRun"
+        ? request.kind.value.run
+        : 0;
 
-      return {
-        ...edit,
-        run: acting,
-        request: { ...request, kind: { case: "endRun", value: { ...value, run: noRun } } },
-      };
+    const isLost =
+      (run > 0 && isOver(run, edit)) ||
+      target > countsTo(claim, edit.countsIn) ||
+      (request?.kind.case === "endRun" && target <= begin);
+
+    if (!isLost) {
+      return edit;
     }
 
-    return acting === run ? edit : { ...edit, run: acting };
+    return request?.kind.case === "undoRun"
+      ? {
+          ...{ ...edit, run: noRun },
+          request: {
+            ...request,
+            kind: { case: "undoRun", value: { ...request.kind.value, run: noRun } },
+          },
+        }
+      : { ...edit, run: noRun };
   };
 }
