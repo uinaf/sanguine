@@ -156,7 +156,7 @@ function holdDigests(): void {
   });
 }
 
-function fillDevice(how: FullDevice): void {
+export function fillDevice(how: FullDevice): void {
   const { put } = Object.getOwnPropertyDescriptors(IDBObjectStore.prototype);
 
   Object.defineProperty(IDBObjectStore.prototype, "put", {

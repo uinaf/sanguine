@@ -14,8 +14,12 @@ export type SaveState = {
    * yet counts as one more. It is 0 only when the state is `saved`.
    */
   readonly waiting: number;
-  /** Why nothing can be saved now, also when nothing waits. `offline` until the canvas has loaded. */
-  readonly why: "offline" | "paused" | null;
+  /**
+   * Why nothing can be saved now, also when nothing waits. `offline` until the canvas has loaded.
+   * `page_too_old`: the page stopped trying, so ask the person to reload it. Do not reload while the
+   * state is `saving`.
+   */
+  readonly why: "offline" | "paused" | "page_too_old" | null;
 };
 
 export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
@@ -38,11 +42,12 @@ type Shown = {
 };
 
 function readSaveState({ picture }: Shown): SaveState {
-  const { connection, isPaused, isClosedTabPaused, hasMore, list } = picture();
+  const { connection, tooOld, isPaused, isClosedTabPaused, hasMore, list } = picture();
   const steps = list.flatMap((item) => (item.state === "waiting" ? [item.step] : []));
   const waiting = steps.length + (hasMore === true ? 1 : 0);
   const isPausing = isPaused || isClosedTabPaused === true;
-  const why = connection === "live" ? (isPausing ? "paused" : null) : "offline";
+  const whyNot = tooOld === "page" ? "page_too_old" : "offline";
+  const why = connection === "live" ? (isPausing ? "paused" : null) : whyNot;
   const isOnDevice = !steps.includes("keeping");
 
   if (waiting === 0) {
