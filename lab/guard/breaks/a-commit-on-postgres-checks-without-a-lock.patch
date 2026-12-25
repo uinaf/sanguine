@@ -1,0 +1,18 @@
+Break: On Postgres, a commit checks its fence and does not lock the canvas
+Promise: old-server-writes-nothing
+Rule: J3
+Test: packages/journal/test/postgres.test.ts > a claim that waits for a batch names the head after it
+Expected: assertion 3, it waits
+Got: at once
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -109,7 +109,7 @@
+ BEGIN
+   PERFORM sanguine.require_safe();
+ 
+-  SELECT * INTO owner FROM sanguine.canvas c WHERE c.id = in_canvas FOR NO KEY UPDATE;
++  SELECT * INTO owner FROM sanguine.canvas c WHERE c.id = in_canvas;
+ 
+   IF owner.history IS DISTINCT FROM in_history OR owner.fence IS DISTINCT FROM in_fence THEN
+     tag := 'fenced';

@@ -1,0 +1,217 @@
+const requirePrimary = `
+  IF pg_is_in_recovery() THEN
+    RAISE EXCEPTION 'this database is a copy, and the journal needs the primary';
+  END IF;
+`;
+
+/**
+ * One transaction, so a database that is refused stays as it was. Several openings at once take
+ * turns, because Postgres refuses to create the same thing twice.
+ */
+export const schema = `
+DO $$ BEGIN ${requirePrimary} END $$;
+
+SELECT pg_advisory_xact_lock(hashtextextended('sanguine.journal', 0));
+
+CREATE SCHEMA IF NOT EXISTS sanguine;
+
+CREATE TABLE IF NOT EXISTS sanguine.canvas (
+  id text COLLATE "C" PRIMARY KEY,
+  history text NOT NULL,
+  fence bigint NOT NULL,
+  earlier text[] NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS sanguine.log (
+  canvas text COLLATE "C" NOT NULL,
+  log text COLLATE "C" NOT NULL,
+  head bigint NOT NULL,
+  batch text NOT NULL,
+  PRIMARY KEY (canvas, log)
+);
+
+CREATE TABLE IF NOT EXISTS sanguine.entry (
+  canvas text COLLATE "C" NOT NULL,
+  log text COLLATE "C" NOT NULL,
+  position bigint NOT NULL,
+  entry bytea NOT NULL,
+  PRIMARY KEY (canvas, log, position)
+);
+
+CREATE TABLE IF NOT EXISTS sanguine.edit (
+  canvas text COLLATE "C" NOT NULL,
+  log text COLLATE "C" NOT NULL,
+  made_at bigint NOT NULL,
+  random bytea NOT NULL,
+  position bigint NOT NULL,
+  digest bytea NOT NULL,
+  PRIMARY KEY (canvas, log, made_at, random)
+);
+
+CREATE OR REPLACE FUNCTION sanguine.require_primary() RETURNS void LANGUAGE plpgsql STABLE AS $$
+BEGIN ${requirePrimary} END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.require_safe() RETURNS void LANGUAGE plpgsql STABLE AS $$
+BEGIN
+  PERFORM sanguine.require_primary();
+
+  IF current_setting('synchronous_commit') = 'off' THEN
+    RAISE EXCEPTION 'Postgres may confirm a save before the disk has it, because synchronous_commit is off. Turn it on';
+  END IF;
+
+  IF current_setting('fsync') = 'off' THEN
+    RAISE EXCEPTION 'Postgres may confirm a save before the disk has it, because fsync is off. Turn it on. A host that keeps the data safe in another way is not supported yet, because the journal cannot check that';
+  END IF;
+
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'the journal needs the isolation level read committed, and it is %',
+      current_setting('transaction_isolation');
+  END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.start_of(in_canvas text, in_log text, in_head bigint)
+RETURNS bigint LANGUAGE sql STABLE AS $$
+  SELECT coalesce(
+    (SELECT min(e.position) FROM sanguine.entry e WHERE e.canvas = in_canvas AND e.log = in_log),
+    in_head + 1
+  )
+$$;
+
+CREATE OR REPLACE FUNCTION sanguine.head_of(in_canvas text, in_log text)
+RETURNS bigint LANGUAGE sql STABLE AS $$
+  SELECT coalesce(
+    (SELECT l.head FROM sanguine.log l WHERE l.canvas = in_canvas AND l.log = in_log), 0
+  )
+$$;
+
+CREATE OR REPLACE FUNCTION sanguine.claim(
+  in_canvas text, in_history text,
+  OUT history text, OUT fence bigint, OUT head bigint
+) LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM sanguine.require_safe();
+
+  INSERT INTO sanguine.canvas AS c (id, history, fence) VALUES (in_canvas, in_history, 1)
+  ON CONFLICT (id) DO UPDATE SET fence = c.fence + 1
+  RETURNING c.history, c.fence INTO claim.history, claim.fence;
+
+  claim.head := sanguine.head_of(in_canvas, '');
+END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.commit(
+  in_canvas text, in_log text, in_history text, in_fence bigint, in_head bigint, in_batch text,
+  in_entries bytea[], in_made_at bigint[], in_random bytea[], in_position bigint[], in_digest bytea[],
+  OUT tag text, OUT value bigint
+) LANGUAGE plpgsql AS $$
+DECLARE
+  owner sanguine.canvas;
+  present sanguine.log;
+BEGIN
+  PERFORM sanguine.require_safe();
+
+  SELECT * INTO owner FROM sanguine.canvas c WHERE c.id = in_canvas FOR NO KEY UPDATE;
+
+  IF owner.history IS DISTINCT FROM in_history OR owner.fence IS DISTINCT FROM in_fence THEN
+    tag := 'fenced';
+    value := coalesce(owner.fence, 0);
+    RETURN;
+  END IF;
+
+  SELECT * INTO present FROM sanguine.log l WHERE l.canvas = in_canvas AND l.log = in_log;
+  value := coalesce(present.head, 0);
+
+  IF present.batch = in_batch THEN
+    tag := 'stored';
+    RETURN;
+  END IF;
+
+  IF value <> in_head THEN
+    tag := 'conflict';
+    RETURN;
+  END IF;
+
+  INSERT INTO sanguine.entry (canvas, log, position, entry)
+  SELECT in_canvas, in_log, in_head + given.place, given.entry
+  FROM unnest(in_entries) WITH ORDINALITY AS given (entry, place);
+
+  INSERT INTO sanguine.edit (canvas, log, made_at, random, position, digest)
+  SELECT in_canvas, in_log, given.made_at, given.random, given.position, given.digest
+  FROM unnest(in_made_at, in_random, in_position, in_digest)
+    AS given (made_at, random, position, digest);
+
+  tag := 'stored';
+  value := in_head + cardinality(in_entries);
+
+  INSERT INTO sanguine.log (canvas, log, head, batch) VALUES (in_canvas, in_log, value, in_batch)
+  ON CONFLICT (canvas, log) DO UPDATE SET head = excluded.head, batch = excluded.batch;
+END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.renew(in_canvas text, in_history text, in_fence bigint)
+RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM sanguine.require_safe();
+
+  UPDATE sanguine.canvas c SET fence = c.fence
+  WHERE c.id = in_canvas AND c.history = in_history AND c.fence = in_fence;
+
+  RETURN FOUND;
+END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.read(
+  in_canvas text, in_log text, in_history text, in_fence bigint, in_after bigint, in_size bigint,
+  OUT history text, OUT fence bigint, OUT earlier text[], OUT head bigint, OUT start bigint,
+  OUT positions bigint[], OUT entries bytea[]
+) LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  next record;
+  size bigint := 0;
+BEGIN
+  PERFORM sanguine.require_primary();
+
+  SELECT c.history, c.fence, c.earlier INTO read.history, read.fence, read.earlier
+  FROM sanguine.canvas c WHERE c.id = in_canvas;
+
+  IF read.history IS DISTINCT FROM in_history OR read.fence <> in_fence THEN
+    RETURN;
+  END IF;
+
+  read.head := sanguine.head_of(in_canvas, in_log);
+  read.start := sanguine.start_of(in_canvas, in_log, read.head);
+  positions := '{}';
+  entries := '{}';
+
+  FOR next IN
+    SELECT e.position, e.entry FROM sanguine.entry e
+    WHERE e.canvas = in_canvas AND e.log = in_log AND e.position > in_after
+    ORDER BY e.position
+  LOOP
+    positions := positions || next.position;
+    entries := entries || next.entry;
+    size := size + octet_length(next.entry);
+    EXIT WHEN size >= in_size;
+  END LOOP;
+END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.find(
+  in_canvas text, in_log text, in_made_at bigint[], in_random bytea[],
+  OUT history text, OUT fence bigint, OUT earlier text[], OUT start bigint,
+  OUT positions bigint[], OUT digests bytea[]
+) LANGUAGE plpgsql STABLE AS $$
+BEGIN
+  PERFORM sanguine.require_primary();
+
+  SELECT c.history, c.fence, c.earlier INTO find.history, find.fence, find.earlier
+  FROM sanguine.canvas c WHERE c.id = in_canvas;
+
+  find.start := sanguine.start_of(in_canvas, in_log, sanguine.head_of(in_canvas, in_log));
+
+  SELECT coalesce(array_agg(e.position ORDER BY asked.place), '{}'),
+         coalesce(array_agg(e.digest ORDER BY asked.place), '{}')
+  INTO find.positions, find.digests
+  FROM unnest(in_made_at, in_random) WITH ORDINALITY AS asked (made_at, random, place)
+  LEFT JOIN sanguine.edit e ON e.canvas = in_canvas AND e.log = in_log
+    AND e.made_at = asked.made_at AND e.random = asked.random;
+END $$;
+
+SELECT sanguine.require_safe();
+`;
