@@ -188,7 +188,7 @@ test("a copy of the starter runs with one command, and a person and the agent ch
   await expect.poll(() => cardsOf(bob)).toHaveLength(12);
 
   const before = await cardsOf(ann);
-  const ask = ann.getByRole("button", { name: "Move every task one week later" });
+  const ask = ann.getByRole("button", { name: "Move every task one week later", exact: true });
 
   await ask.click();
   await bob.getByText("Pretend planner is at work. You can edit too.").waitFor();
