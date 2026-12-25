@@ -469,6 +469,9 @@ message DragPreview {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   // Empty when the drag is over.
   repeated Field fields = 2 [(sanguine.limits.field) = {max_count: 1015}];
+  // The number that the next edit of this page gets. The entry of an edit of this page with this number
+  // or a higher one ends the drag of each object that it changes. An older entry does not.
+  uint64 next_edit = 3 [(sanguine.limits.field) = {min: 1}];
 }
 
 // Eight random bytes that the server puts into the stream of one connection. The page sends them back
