@@ -26,6 +26,8 @@ export function newTurns(
 ): Turns {
   const inTurn = new Set<() => boolean>();
   let isRunning = false;
+  let hasRead = false;
+  let turn = 0;
 
   async function run(): Promise<void> {
     if (isRunning) {
@@ -35,8 +37,10 @@ export function newTurns(
     isRunning = true;
 
     try {
-      while (inTurn.size > 0) {
+      while (inTurn.size > 0 || hasRead) {
+        hasRead = false;
         await nextTurn();
+        turn += 1;
 
         const [serve] = inTurn;
 
@@ -53,19 +57,34 @@ export function newTurns(
     }
   }
 
+  const goOn = () => {
+    run().catch((cause: unknown) => {
+      fail(new Broken("the next messages cannot be read", { cause }));
+    });
+  };
+
   return {
     open: (client, read) => {
       const waiting: Array<Waiting> = [];
       let used = 0;
+      let usedIn = 0;
       let isFull = false;
 
       const take = (message: Uint8Array) => {
         used += message.length;
+        hasRead = true;
         read(message);
       };
 
+      const begin = () => {
+        if (usedIn !== turn) {
+          used = 0;
+          usedIn = turn;
+        }
+      };
+
       const serve = (): boolean => {
-        used = 0;
+        begin();
 
         while (used < turnBytes) {
           const next = waiting.shift();
@@ -87,8 +106,11 @@ export function newTurns(
             return;
           }
 
+          begin();
+
           if (waiting.length === 0 && used < turnBytes) {
             take(message);
+            goOn();
 
             return;
           }
@@ -103,9 +125,7 @@ export function newTurns(
 
           waiting.push({ message, free });
           inTurn.add(serve);
-          run().catch((cause: unknown) => {
-            fail(new Broken("the next messages cannot be read", { cause }));
-          });
+          goOn();
         },
         close: () => {
           inTurn.delete(serve);
