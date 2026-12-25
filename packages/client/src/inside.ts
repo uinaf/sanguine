@@ -66,11 +66,10 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
   readonly stop: (run: number) => Promise<WriteResult>;
   /**
    * Puts back every field that the run changed and nobody else changed later, and stops the run. What
-   * stayed is in `kept` of that run.
+   * stayed is in `kept` of that run. Nobody can take an undo back. It is refused when `canUndo` of the
+   * run has become false since the page showed it.
    */
   readonly undo: (run: number) => Promise<WriteResult>;
-  /** While it is not `yes`, `undo` refuses, because changes of a closed tab have to be saved first. */
-  readonly mayUndo: () => "yes" | "saving first" | "no connection";
   /**
    * Who this page is for the server, or `null` until the server has said it. Compare its `id` with
    * `person` and `by` of a run. Stays the same value until somebody else is here.
@@ -337,7 +336,6 @@ export async function openOn<C extends AnyCanvas>(
 
       return you;
     },
-    mayUndo: () => client.picture().mayUndo ?? "yes",
     subscribe: (hear) => {
       const listener = { hear };
 
