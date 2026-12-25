@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
@@ -16,6 +16,7 @@ import { expect, onTestFinished } from "vite-plus/test";
 import { WebSocket } from "ws";
 
 import { readBuilt } from "../../../tools/built.ts";
+import { reservePort } from "../../testing/src/port.ts";
 import { startProcess } from "../../testing/src/process.ts";
 import { newTab } from "../../testing/src/tab.ts";
 import { openLocalServer, type Options } from "../src/server.ts";
@@ -53,22 +54,15 @@ export async function isFree(port: number): Promise<boolean> {
   return promise;
 }
 
-const given = new Set<number>();
+const ports = { first: 7000, last: 8999 };
 
-/**
- * Nobody else gets one of these before the test opens it: the lab and the bench take ports above 9,000, and a
- * system gives higher ones to programs that ask for any.
- */
+/** Nobody else gets it before the test ends. The lab and the bench take ports above 9,000. */
 export async function freePort(): Promise<number> {
-  for (;;) {
-    const port = randomInt(7000, 9000);
+  const { port, free } = await reservePort(ports);
 
-    if (!given.has(port) && (await isFree(port))) {
-      given.add(port);
+  onTestFinished(free);
 
-      return port;
-    }
-  }
+  return port;
 }
 
 export const deadlineMs = 10_000;
