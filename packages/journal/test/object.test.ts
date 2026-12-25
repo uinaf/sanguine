@@ -36,7 +36,14 @@ const Column = nullable(
 
 function newStorage() {
   const database = new DatabaseSync(":memory:");
-  const state = { isReplaced: false, isDiskGone: false, getsFromMemory: false };
+
+  const state = {
+    isReplaced: false,
+    isDiskGone: false,
+    getsFromMemory: false,
+    isPutRefused: false,
+  };
+
   const written: Array<string> = [];
 
   const requireCurrent = () => {
@@ -69,6 +76,10 @@ function newStorage() {
       return undefined;
     },
     put: async (_, value) => {
+      if (state.isPutRefused) {
+        throw new Error("nothing can be written");
+      }
+
       written.push(value);
     },
     sync: async () => {
@@ -119,6 +130,20 @@ test("only a new write proves that a claim holds, also when the platform answers
   state.isReplaced = true;
   expect(await journal.renew(batch)).toBe("lost");
 });
+
+test.each(["isPutRefused", "isDiskGone"] as const)(
+  "a claim whose write fails is lost: %s",
+  async (problem) => {
+    const { storage, state } = newStorage();
+    const journal = openObjectJournal(storage, () => "history");
+    const { batch } = await claimed(journal);
+
+    state[problem] = true;
+    expect(await journal.renew(batch)).toBe("lost");
+    state[problem] = false;
+    expect(await journal.renew(batch)).toBe("held");
+  },
+);
 
 test("what the disk did not take is unknown, and no claim and no client id counts", async () => {
   const { storage, state } = newStorage();
