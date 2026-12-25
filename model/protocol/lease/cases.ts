@@ -8,7 +8,8 @@ type Input = Partial<Omit<Config, "has" | "without">> & Partial<Config["has"]>;
 
 const configOf = (input: Input, without: ReadonlyArray<Guard>): Config => {
   const { claim = 2, hold = 2, margin = 0, missedTicks = 0, wait = claim + margin } = input;
-  const { ann = true, vic = false, relay = false, undo = false, storedHolds = false } = input;
+  const { ann = true, vic = false, news = false, relay = false } = input;
+  const { undo = false, storedHolds = false } = input;
 
   return {
     claim,
@@ -16,7 +17,7 @@ const configOf = (input: Input, without: ReadonlyArray<Guard>): Config => {
     margin,
     missedTicks,
     wait,
-    has: { ann, vic, relay, undo, storedHolds },
+    has: { ann, vic, news, relay, undo, storedHolds },
     without: new Set(without),
   };
 };
@@ -40,6 +41,7 @@ const seenByPeople: ReadonlyArray<LeasePromise> = [
   "an agent overwrites a held card",
   "an undo overwrites a held card",
   "a removed person gets something after the removal returned",
+  "a server without a claim sends an agent's edit to a person",
   "a hold outlives its holder",
 ];
 
@@ -62,6 +64,7 @@ const breaks = (
 const wide = { isWide: true };
 const removal: Input = { ann: false, vic: true };
 const withRelay: Input = { ...removal, relay: true };
+const watcher: Input = { ...removal, news: true };
 const undo: Input = { undo: true };
 const stored: Input = { storedHolds: true };
 
@@ -71,6 +74,7 @@ const allGuards: ReadonlyArray<Case> = [
   holds("a hold that is shorter than the claim", { claim: 3 }, [157_508, 1_494_074]),
   holds("a removal", removal, [361, 2041]),
   holds("a removal with a relay", withRelay, [2699, 16_847]),
+  holds("a person who watches an agent", watcher, [2240, 17_586]),
   holds("an undo", undo, [111_738, 1_035_890]),
   holds("an undo with 3 ticks", { undo: true, claim: 3, hold: 3 }, [405_442, 3_797_714], wide),
   holds("an undo with 4 ticks", { undo: true, claim: 4, hold: 4 }, [1_192_370, 11_247_708], wide),
@@ -177,6 +181,7 @@ const withoutGuards: ReadonlyArray<Case> = [
   breaks("no clock margin", [], slow, { ...slow, margin: 2 }),
   breaks("a clock margin of 1", [], { ...slow, margin: 1 }, { ...slow, margin: 2 }),
   breaks("an old server sends to a removed person", ["a server without a claim is quiet"], removal),
+  breaks("an old server sends an agent's edit", ["a server without a claim is quiet"], watcher),
   breaks("a removal returns at once", ["a removal waits after a takeover"], removal),
   breaks(
     "a removal without a clock margin",

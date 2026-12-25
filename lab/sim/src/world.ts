@@ -4,12 +4,12 @@ import { CoreTrapped } from "@sanguine.build/core";
 
 import { memoryBrowser, shippedBrowser } from "./browser.ts";
 import { chainOf, sayError } from "./errors.ts";
-import { newJudge } from "./judge.ts";
+import { type Judge, newJudge } from "./judge.ts";
 import { openNetwork, type PageState } from "./network.ts";
-import { canvas, newServer, Planted, type Server } from "./server.ts";
+import { newServer, Planted, type Server } from "./server.ts";
 import { newRun } from "./stage.ts";
 import { openMemory, openSqlite } from "./storage.ts";
-import type { Step, Story } from "./story.ts";
+import { canvasesOf, canvasOf, nameOfCanvas, type Step, type Story } from "./story.ts";
 import { newTab, type Tab } from "./tab.ts";
 import type { Trouble } from "./verdict.ts";
 import { memoryWires, socketWires } from "./wire.ts";
@@ -74,41 +74,74 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
 
   const run = newRun(story, counts, { keepLines, isLenient: lenient });
   const { stage } = run;
-  const disk = real ? openSqlite(canvas) : openMemory(canvas);
+  const canvases = canvasesOf(story);
+  const disk = real ? openSqlite() : openMemory(canvases);
   const wires = real ? await socketWires() : memoryWires();
   const tabs = new Map<number, Tab>();
   const servers = new Map<number, Server>();
   const routes = new Map<number, number>();
   let ids = 0;
 
-  const judge = newJudge({
-    ...{ stage, disk, canvas, tabs },
-    isPlanted: (error) => chainOf(error).some(isPlanted),
-  });
+  const homes = new Map(canvases.map((canvas) => [canvas, new Map<number, Tab>()]));
+
+  const judges = new Map(
+    [...homes].map(([canvas, here]) => [
+      canvas,
+      newJudge({
+        ...{ stage, canvas, tabs: here, read: (after) => disk.read(canvas, after) },
+        isPlanted: (error) => chainOf(error).some(isPlanted),
+      }),
+    ]),
+  );
+
+  const judgeOf = (canvas: string): Judge => {
+    const judge = judges.get(canvas);
+
+    if (judge === undefined) {
+      throw new Error(`the story has no canvas "${canvas}"`);
+    }
+
+    return judge;
+  };
+
+  const judgeFor = (tab: number): Judge => judgeOf(canvasOf(story, tab));
 
   const network = openNetwork(stage, wires, {
-    ...{ left: judge.left, leavesPage: judge.leavesPage, arrives: judge.arrives },
-    isTold: judge.hears,
+    left: (mail) => {
+      judgeFor(mail.tab).left(mail);
+    },
+    leavesPage: (mail) => {
+      judgeFor(mail.tab).leavesPage(mail);
+    },
+    arrives: (mail) => {
+      judgeFor(mail.tab).arrives(mail);
+    },
+    isTold: (mail) => {
+      judgeFor(mail.tab).hears(mail);
+    },
   });
 
   for (let number = 1; number <= story.servers; number += 1) {
     servers.set(
       number,
       newServer(number, {
-        ...{ stage, disk, judge, module, lost: network.loseServer },
+        ...{ stage, disk, judges, judgeOf, module, lost: network.loseServer },
         newId: () => `id-${(ids += 1)}`,
       }),
     );
   }
 
   for (let number = 1; number <= story.tabs; number += 1) {
+    const canvas = canvasOf(story, number);
+
     const tab = newTab(number, {
-      ...{ stage, network, judge, module, digest: sha256 },
+      ...{ stage, network, judge: judgeOf(canvas), module, digest: sha256 },
       browser: real ? shippedBrowser() : memoryBrowser(),
-      addressFor: (asked) => servers.get(routes.get(asked) ?? 1)?.address(),
+      addressFor: (asked) => servers.get(routes.get(asked) ?? 1)?.address(canvas),
     });
 
     tabs.set(number, tab);
+    homes.get(canvas)?.set(number, tab);
     stage.after(0, `${tab.name} opens the page`, tab.open);
   }
 
@@ -136,7 +169,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
         routes.set(step.tab, step.server);
         break;
       case "visit":
-        servers.get(step.server)?.visit();
+        servers.get(step.server)?.visit(nameOfCanvas(step.canvas));
         break;
       case "trap":
         servers.get(step.server)?.trap(step.how);
@@ -238,13 +271,18 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
         tab.look();
       }
 
-      judge.look();
+      let stored = 0;
 
-      for (const server of servers.values()) {
-        stage.saw(`room ${server.state()}`);
+      for (const judge of judges.values()) {
+        judge.look();
+        stored += judge.stored();
       }
 
-      options.onLook?.({ at: stage.now(), tabs, stored: judge.stored() });
+      for (const server of servers.values()) {
+        server.look();
+      }
+
+      options.onLook?.({ at: stage.now(), tabs, stored });
 
       if (run.events() > mostEvents) {
         stage.stop("timed out", `the story is not over after ${run.events()} events`);
@@ -258,7 +296,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
           const isLate = stage.now() > story.lasts + liveMs;
 
           if (isLate && !isLive) {
-            judge.mustBeLive(number);
+            judgeFor(number).mustBeLive(number);
           }
 
           if (isLive || isLate) {
@@ -267,7 +305,9 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
           }
         }
 
-        quietSince = judge.isQuiet() ? (quietSince ?? stage.now()) : undefined;
+        quietSince = [...judges.values()].every((judge) => judge.isQuiet())
+          ? (quietSince ?? stage.now())
+          : undefined;
 
         const isDone = quietSince !== undefined && stage.now() - quietSince >= restMs;
 
@@ -278,7 +318,9 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     }
 
     if (!run.isStopped()) {
-      judge.finish();
+      for (const judge of judges.values()) {
+        judge.finish();
+      }
     }
   } catch (cause) {
     crash(new Error("the run stopped", { cause }));

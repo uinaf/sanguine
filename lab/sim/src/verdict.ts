@@ -63,6 +63,7 @@ const findings = {
     "the entries that a refusal is about leave before it",
   ],
   "an old server wrote": ["old-server-writes-nothing", "only the newest claim can write"],
+  "turned the newest server away": ["every-edit-ends", "the journal takes the newest claim (O1)"],
   "a deleted id came back": [
     "deleted-stays-deleted",
     "the id of a deleted card is never used again",
