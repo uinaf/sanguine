@@ -54,6 +54,12 @@ function check({ agents, canvases }: Parts): void {
       );
     }
 
+    if (name.includes("\0")) {
+      throw new Refusal(
+        `The name of an agent has a U+0000, and no journal can keep it: ${JSON.stringify(name)}.`,
+      );
+    }
+
     if (!canvases.includes(canvas)) {
       throw new Refusal(
         `${name} works on "${canvas.name}", and this server does not have that canvas. Add it to "canvases".`,
