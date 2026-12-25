@@ -1,16 +1,20 @@
 import type { Proposal } from "@sanguine.build/core";
-import { itemsInEdit } from "@sanguine.build/proto/v1";
+import { type Edit, itemsInEdit, maxItems } from "@sanguine.build/proto/v1";
 
 import { limits, maxEntries, maxEntriesBytes, proposalBytes } from "./budget.ts";
 
 export type Waiting = { proposal: Proposal; bytes: number };
+
+/** The request of an undo is small, and its entry can be the largest one. */
+const itemsOf = (edit: Edit): number =>
+  edit.request?.kind.case === "undoRun" ? maxItems.entry : itemsInEdit(edit);
 
 /** Takes the edits of the next group out of the list, in order and at least one. */
 export function takeGroup<T extends Waiting>(waiting: Array<T>): Array<T> {
   let [count, items, bytes] = [0, 0, 0];
 
   for (const next of waiting) {
-    items += 1 + itemsInEdit(next.proposal.edit);
+    items += 1 + itemsOf(next.proposal.edit);
     bytes += next.bytes + proposalBytes;
 
     const isFull = count === limits.proposals || items > limits.items || bytes > limits.bytes;

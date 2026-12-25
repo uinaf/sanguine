@@ -8,12 +8,12 @@ import {
 import type { Claim, Journal } from "@sanguine.build/journal";
 import {
   type Answer,
-  type Author,
   type ClientMessage,
   decodeClientMessage,
   encodeServerMessage,
   type Hello,
   ReconnectReason,
+  type Sender,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
@@ -26,7 +26,7 @@ import { answerFromLog, blame, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./clock.ts";
 
-const protocol = 2;
+const protocol = 3;
 
 export type RoomState = "serving" | BatchState | "stepped down";
 
@@ -50,8 +50,11 @@ export type Host = {
 
 /** One connection, as the network gives it. `close` can be called more than once. */
 export type Peer = {
-  /** Who is on this connection. The host knows it, and no message of the client can change it. */
-  readonly author: Author;
+  /**
+   * Who is on this connection. The host knows it, and no message of the client can change it. An
+   * agent says in each edit in which run it acts, and the core checks that.
+   */
+  readonly sender: Sender;
   readonly send: (message: Uint8Array) => void;
   readonly close: () => void;
 };
@@ -386,7 +389,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     send(connection, {
       case: "welcome",
       value: {
-        ...{ you: connection.peer.author, clientId: client },
+        ...{ you: connection.peer.sender, clientId: client },
         ...{ historyId: claim.history, position: log.length },
       },
     });
@@ -409,7 +412,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       kind.value.clientId === connection.client
     ) {
       const { clientId, number } = kind.value;
-      const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
+      const proposal = { sender: connection.peer.sender, oldestOpenEdit, edit: kind.value };
 
       const outcome = answerFromLog(traps, kind.value, log);
 

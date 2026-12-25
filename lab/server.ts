@@ -16,7 +16,7 @@ import { openStorage } from "./storage.ts";
 const host = "127.0.0.1";
 const canvas = "lab";
 
-const author = { id: "visitor" };
+const sender = { id: "visitor" };
 
 function setting(name: string): string {
   const value = process.env[name];
@@ -73,7 +73,7 @@ server.on("upgrade", (request, socket, head) => {
 
   sockets.handleUpgrade(request, socket, head, (connection) => {
     const seat = rooms.join(canvas, {
-      author,
+      sender,
       send: (message) => {
         connection.send(message);
       },

@@ -1,4 +1,4 @@
-import { savedEditIn } from "@sanguine.build/core";
+import { settledIn } from "@sanguine.build/core";
 import { type AnswerOutcome, type Edit, RefusalReason } from "@sanguine.build/proto/v1";
 
 import { maxTraps } from "./budget.ts";
@@ -78,7 +78,7 @@ export function answerFromLog(
   const reused = { case: "refused", value: { reason: RefusalReason.numberReused } } as const;
 
   for (const [index, bytes] of log.entries()) {
-    const saved = savedEditIn(bytes);
+    const saved = settledIn(bytes);
 
     if (saved?.clientId === edit.clientId && saved.number === edit.number) {
       return saved.digest.join() === digest

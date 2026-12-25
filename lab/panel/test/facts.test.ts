@@ -44,7 +44,7 @@ const setX = (value: number): Change => ({
 const entryOf = (x: number, replaced: number, more: Partial<SavedEdit> = {}): Uint8Array =>
   bytesOf(
     encodeEntry({
-      ...{ format: 2, writers: [{ id: "a" }], savedAt: 1 },
+      ...{ format: 3, writers: [{ id: "a" }], savedAt: 1 },
       kind: {
         case: "edit",
         value: {

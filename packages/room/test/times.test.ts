@@ -2,6 +2,7 @@ import type { ClientMessageKind } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import {
+  asks,
   bytesOf,
   create,
   created,
@@ -10,6 +11,7 @@ import {
   nameOfAuthor,
   readEntries,
   set,
+  startRun,
 } from "../../core/test/words.ts";
 import { newTimes } from "../src/times.ts";
 import { hears, joined, newTab, openWorld, reacts, type World } from "./harness.ts";
@@ -56,19 +58,23 @@ test("a clock before 1970 or between two milliseconds gives a time that can be s
   expect([-5, 0, 0.5, 1.9, 2.5].map((now) => newTimes(() => now, [])())).toEqual([1, 1, 1, 1, 2]);
 });
 
-test("the room says who wrote an edit, with the run and the person of an agent", async () => {
+test("the room says who wrote an edit, and in which run an agent did", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
-  const agent = await joined(here, "bob", { author: "bot 7/ann" });
+  const agent = await joined(here, "bob", { author: "bot for ann" });
 
   ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
   await hears(ann, "A1 saved");
-  agent.edit(edit("bob1/x", "bob", [set("card", "x", 1)]));
+  agent.edit(asks("bob1/x", "bot for ann", startRun()));
   await hears(agent, "bob1 saved");
-  expect(agent.heard[0]).toBe("welcome bot 7/ann as bob at 0");
+  agent.edit(edit("bob2/x", "bot 2/ann", [set("card", "x", 1)]));
+  agent.edit(edit("bob3/x", "bot 1/ann", [set("card", "x", 2)]));
+  await hears(agent, "bob3 refused runEnded");
+  expect(agent.heard[0]).toBe("welcome bot for ann as bob at 0");
   expect(stored(here).map(({ writers }) => writers.map(nameOfAuthor))).toEqual([
     ["ann"],
-    ["bot 7/ann", "ann"],
+    ["bot 2/ann"],
+    ["bot 2/ann", "ann"],
   ]);
 });
 

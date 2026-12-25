@@ -90,7 +90,7 @@ export function authorOf(name: string): Author {
   return { id, ...(run === undefined ? null : { agent: { run: Number(run), personId } }) };
 }
 
-function senderOf(name: string): { sender: Sender; run: number } {
+export function senderOf(name: string): { sender: Sender; run: number } {
   const [, bot = "", person = ""] = /^(\S+) for (.+)$/u.exec(name) ?? [];
 
   if (bot !== "") {
@@ -107,6 +107,9 @@ function senderOf(name: string): { sender: Sender; run: number } {
 
 export const nameOfAuthor = ({ id, agent }: Author): string =>
   agent === undefined ? id : `${id} ${agent.run}/${agent.personId}`;
+
+export const nameOfSender = ({ id, agent }: Sender): string =>
+  agent === undefined ? id : `${id} for ${agent.personId}`;
 
 function newList(): { place: (writer: string) => number; writers: () => Array<Author> } {
   const names: Array<string> = [];

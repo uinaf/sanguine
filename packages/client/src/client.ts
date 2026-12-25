@@ -1,7 +1,6 @@
-import { ask, type Core, savedEditIn, type WrittenObject } from "@sanguine.build/core";
+import { ask, type Core, settledIn, type WrittenObject } from "@sanguine.build/core";
 import {
   type Answer,
-  type Author,
   type Change,
   type ClientMessageKind,
   type Edit,
@@ -9,6 +8,7 @@ import {
   encodeEditContent,
   type Entries,
   RefusalReason,
+  type Sender,
   type Welcome,
 } from "@sanguine.build/proto/v1";
 import { type OpenServerMessage, openServerMessage } from "@sanguine.build/proto/v1/open";
@@ -20,7 +20,7 @@ export type { Difference } from "./objects.ts";
 
 export type { WrittenObject } from "@sanguine.build/core";
 
-const protocol = 2;
+const protocol = 3;
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
@@ -181,7 +181,7 @@ export async function openClient(
 
   let shown: Copy = { core: await openCore(), position: 0 };
   let next: NextCopy | undefined;
-  let author: Author | undefined;
+  let sender: Sender | undefined;
   let clientId = kept?.clientId ?? "";
   let historyId = kept?.historyId ?? "";
   let nextNumber = kept?.nextNumber ?? 1;
@@ -287,7 +287,7 @@ export async function openClient(
   const oldestOpenEdit = (): number =>
     onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
 
-  function preview(core: Core, by: Author, list: ReadonlyArray<OpenEdit>): void {
+  function preview(core: Core, by: Sender, list: ReadonlyArray<OpenEdit>): void {
     const onTop = new Map(
       [...landed.filter(({ position }) => position > shown.position), ...list].map(({ edit }) => [
         edit.number,
@@ -298,7 +298,7 @@ export async function openClient(
     const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
 
     const proposals = inOrder.map((edit) => ({
-      author: by,
+      sender: by,
       oldestOpenEdit: 1,
       edit,
     }));
@@ -319,8 +319,8 @@ export async function openClient(
     landed = landed.filter(({ position }) => position > shown.position);
 
     try {
-      if (author !== undefined) {
-        preview(shown.core, author, recorded.edits);
+      if (sender !== undefined) {
+        preview(shown.core, sender, recorded.edits);
       }
 
       objects.follow(shown.core);
@@ -489,7 +489,7 @@ export async function openClient(
     }
 
     ({ clientId, historyId } = value);
-    author = value.you;
+    sender = value.you;
     now.state = "live";
     now.newest = value.position;
     void catchUp(now);
@@ -525,7 +525,7 @@ export async function openClient(
     }
 
     for (const [index, bytes] of entries.entries()) {
-      const entry = savedEditIn(bytes);
+      const entry = settledIn(bytes);
       const position = after + index + 1;
 
       if (entry !== undefined) {
@@ -593,7 +593,7 @@ export async function openClient(
   }
 
   async function add(
-    by: Author,
+    by: Sender,
     newest: OpenEdit,
     item: Item,
     replaces: string | undefined,
@@ -831,21 +831,21 @@ export async function openClient(
   }
 
   async function take(item: Item, replaces: string | undefined): Promise<number> {
-    const by = author;
+    const by = sender;
 
     if (by === undefined) {
       throw new Broken("the canvas has not loaded yet");
     }
 
     const { changes } = item;
-    const content = encodeEditContent({ changes });
+    const content = encodeEditContent({ changes, run: 0 });
 
     if (!content.ok) {
       throw new Broken(`the change is not allowed: ${content.refusal.field}`);
     }
 
     const number = nextNumber;
-    const edit = { clientId, number, digest: await digest(content.bytes), changes };
+    const edit = { clientId, number, digest: await digest(content.bytes), changes, run: 0 };
 
     await add(by, { edit, state: "open" }, item, replaces);
     await sendNew(number);

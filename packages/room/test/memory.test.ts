@@ -53,7 +53,7 @@ test.each<[string, Step]>([
       await setImmediate();
       tab.say({
         case: "hello",
-        value: { protocol: 2, clientId: "A", historyId: "", position: 0 },
+        value: { protocol: 3, clientId: "A", historyId: "", position: 0 },
       });
       tab.leaves();
     },
@@ -96,7 +96,7 @@ test.each<[string, Step]>([
       tab.breaks();
       tab.say({
         case: "hello",
-        value: { protocol: 2, clientId: "", historyId: "", position: 0 },
+        value: { protocol: 3, clientId: "", historyId: "", position: 0 },
       });
       await reacts(tab);
     },

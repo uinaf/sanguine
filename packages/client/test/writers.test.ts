@@ -1,7 +1,7 @@
 import type { ServerMessageKind } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { authorOf, bytesOf, created, entry, nameOfAuthor, set } from "../../core/test/words.ts";
+import { bytesOf, created, entry, nameOfAuthor, set } from "../../core/test/words.ts";
 import { card, entries, type LiveTab, newTab, taken } from "./harness.ts";
 
 const writersOf = ({ client }: Pick<LiveTab, "client">): Record<string, string> =>
@@ -14,18 +14,18 @@ const writersOf = ({ client }: Pick<LiveTab, "client">): Record<string, string> 
 
 const greeting = (name: string, position: number): ServerMessageKind => ({
   case: "welcome",
-  value: { you: authorOf(name), clientId: "A", historyId: "history", position },
+  value: { you: { id: name }, clientId: "A", historyId: "history", position },
 });
 
-test("an agent sees its own open edit with its run and the person", async () => {
+test("a person sees their own open edit with their name, as the server gave it", async () => {
   const tab = await newTab();
   const server = await tab.line(0);
 
-  server.tell(greeting("bot 7/ann", 1));
+  server.tell(greeting("bob", 1));
   server.tell(entries(0, card));
   await taken(tab);
   await tab.client.change([set("card", "y", 1)]);
-  expect(writersOf(tab)).toEqual({ card: "x by ann, y by bot 7/ann" });
+  expect(writersOf(tab)).toEqual({ card: "x by ann, y by bob" });
 });
 
 test("each page of a large canvas has its own numbers for the writers", async () => {
