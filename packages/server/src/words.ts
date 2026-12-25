@@ -19,7 +19,10 @@ export const describe = ({ canvases, people, file, agents }: Started): string =>
       ...canvases.flatMap((canvas) =>
         people.map(
           ({ name, url }) =>
-            [`Canvas "${canvas}"${people.length === 1 ? "" : ` as ${name}`}`, url] as const,
+            [
+              `Canvas "${canvas}"${people.length === 1 && name === "you" ? "" : ` as ${name}`}`,
+              url,
+            ] as const,
         ),
       ),
       ["Saved in", file],

@@ -16,10 +16,18 @@ import { lateWrites, patience as shipped } from "../src/budget.ts";
 import { openPostgresJournal } from "../src/postgres.ts";
 import { patience, poolTimes } from "./budget.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
-import { fail, holdAt, pidOf, postgresIn } from "./postgres-store.ts";
+import { fail, holdAt, pidOf, postgresIn, unconfirmed } from "./postgres-store.ts";
+import { testSnapshots } from "./snapshot-suite.ts";
 import { startNetwork } from "./silent.ts";
 import { digestOf } from "./digest.ts";
-import { bytes, claimed, isTaken, testJournal, whatItReads } from "./suite.ts";
+import {
+  bytes,
+  claimed,
+  isTaken,
+  testJournal,
+  whatItReads,
+  whatTheOwnerReads,
+} from "../../testing/src/suite.ts";
 
 let cluster: Cluster;
 
@@ -32,6 +40,8 @@ afterAll(() => cluster.stop());
 const adapter = postgresIn(() => cluster);
 
 testJournal(adapter);
+
+testSnapshots(adapter);
 
 async function opened() {
   const store = await adapter.newStore();
@@ -227,7 +237,7 @@ test("a connection that lost its network does not hold up the next question", as
     ...poolTimes,
     ...cluster.at(store.database),
     host: network.folder,
-    max: 2,
+    max: 3,
   });
 
   onTestFinished(async () => {
@@ -300,6 +310,14 @@ test("a journal says once which time a pool forgot", async () => {
   expect(await saidWith(poolTimes), "both").toBe("nothing");
   expect(await saidWith({}), "none").toBe("connectionTimeoutMillis, statement_timeout");
   expect(await saidWith(late), "later than the journal gives up").toBe("statement_timeout");
+});
+
+test("a pool with one connection is refused, because a save could hold it", async () => {
+  const { store } = await opened();
+  const pool = new pg.Pool({ ...cluster.at(store.database), ...poolTimes, max: 1 });
+
+  onTestFinished(() => pool.end());
+  expect(await whyNot(openPostgresJournal(pool, () => "history", fail))).toContain("Set it to 2");
 });
 
 test("many servers open a new database at once", async () => {
@@ -435,7 +453,7 @@ test("a database with tables of another version is refused, and stays as it was"
 
   for (const [change, version] of [
     ["UPDATE sanguine.journal SET version = 0; DROP TABLE sanguine.edit", "0"],
-    ["UPDATE sanguine.journal SET version = 4", "4"],
+    ["UPDATE sanguine.journal SET version = 5", "5"],
     ["DELETE FROM sanguine.journal", "none"],
     ["DROP TABLE sanguine.journal", "none"],
   ] as const) {
@@ -444,7 +462,7 @@ test("a database with tables of another version is refused, and stays as it was"
     const before = await whatIsThere();
 
     expect(await start()).toBe(
-      `the tables of the journal in this database have the version ${version}, and this server needs 3. Nothing was changed`,
+      `the tables of the journal in this database have the version ${version}, and this server needs 6. Nothing was changed`,
     );
     expect(await whatIsThere(), change).toEqual(before);
   }
@@ -470,7 +488,7 @@ test("a change of the schema gives it a new version", async () => {
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version}: ${digestOf(schema)}`).toBe("3: 1bda0382b6ba244d");
+  expect(`${row?.version}: ${digestOf(schema)}`).toBe("6: ed7bd72e52707f8d");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {
@@ -705,7 +723,7 @@ for (const [end, call] of [
       ...poolTimes,
       ...cluster.at(store.database),
       application_name: "waits",
-      max: 1,
+      max: 2,
     });
 
     const journal = await openPostgresJournal(pool, () => "history", fail);
@@ -734,33 +752,6 @@ for (const [end, call] of [
     expect(await journal.commit(batch), "the same batch again").toEqual({ tag: "stored", head: 2 });
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
   });
-}
-
-async function unconfirmed(
-  client: pg.Client,
-  waiting: string,
-  ask: () => Promise<Answer | string>,
-): Promise<Answer | string> {
-  let isAnswered = false;
-
-  const answer = ask()
-    .catch(() => "no answer")
-    .finally(() => {
-      isAnswered = true;
-    });
-
-  await expect
-    .poll(async () => {
-      const { rowCount } = await client.query(
-        "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND wait_event = 'SyncRep'",
-        [waiting],
-      );
-
-      return isAnswered || rowCount === 1;
-    })
-    .toBe(true);
-
-  return answer;
 }
 
 test("after a restart a save is there without a standby, and no call that writes confirms it", async () => {
@@ -811,7 +802,7 @@ test("after a restart a save is there without a standby, and no call that writes
   expect(`it reads "${await whatItReads(journal, batch)}"`, "while it waits").toBe('it reads ""');
   await other.restart();
   expect(await answer, "the save").toEqual({ tag: "unknown" });
-  expect(await whatItReads(journal, batch), "after the restart").toBe("1: 1; 2: 2");
+  expect(await whatTheOwnerReads(journal, batch), "after the restart").toBe("1: 1; 2: 2");
 
   const client = await newClient();
 
@@ -919,7 +910,7 @@ test("a server whose copies never confirm holds no claim and stores nothing, als
     ...poolTimes,
     ...cluster.at(store.database),
     application_name: "alone",
-    max: 1,
+    max: 2,
   });
 
   const { journal, batch: first } = await claimed(
@@ -939,7 +930,7 @@ test("a server whose copies never confirm holds no claim and stores nothing, als
     expect(await unconfirmed(client, "alone", () => journal.commit(batch))).toEqual({
       tag: "unknown",
     });
-    expect(await whatItReads(journal, batch), "the batch is there").toBe("1: 1; 2: 2");
+    expect(await whatTheOwnerReads(journal, batch), "the batch is there").toBe("1: 1; 2: 2");
     expect(
       await unconfirmed(client, "alone", () => journal.commit(batch)),
       "the same batch again",
@@ -998,6 +989,60 @@ test("a server that is not there makes a commit fail, and it can be sent again",
   expect(await journal.renew(batch).catch(() => "no answer")).toBe("no answer");
   await outside.query(`ALTER DATABASE ${store.database} ALLOW_CONNECTIONS true`);
   expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
+});
+
+test("two servers that delete leftovers at once each find another one", async () => {
+  const { store, client, journal, batch } = await opened();
+  const snapshots = await store.open("canvas");
+
+  await journal.commit(batch);
+  await snapshots.beginSnapshot(batch, "a", 2);
+
+  for (const number of [0, 1, 2]) {
+    await snapshots.writePart({ canvas: "canvas", name: "a", number, bytes: bytes(1) });
+  }
+
+  await snapshots.removeSnapshot(batch, "a", "damaged");
+  await client.query("BEGIN");
+  await client.query("SELECT sanguine.delete_leftover('canvas')");
+  expect(await snapshots.deleteLeftover("canvas")).toEqual({ tag: "deleted" });
+  await client.query("COMMIT");
+  expect(await snapshots.deleteLeftover("canvas")).toEqual({ tag: "deleted" });
+  expect(await snapshots.deleteLeftover("canvas")).toEqual({ tag: "nothing_left" });
+});
+
+test("a part that comes while its snapshot is published changes nothing in it", async () => {
+  const { store, client } = await opened();
+  const name = "a late part";
+  const pool = new pg.Pool({ ...poolTimes, ...cluster.at(store.database), application_name: name });
+
+  onTestFinished(() => pool.end());
+
+  const journal = await openPostgresJournal(pool, () => "history", fail);
+  const { batch } = await claimed(journal);
+  const part = { canvas: "canvas", name: "a", number: 0, bytes: bytes(1) };
+
+  await journal.commit(batch);
+  await journal.beginSnapshot(batch, "a", 2);
+  await journal.writePart(part);
+  await client.query("BEGIN");
+  await client.query("SELECT sanguine.publish_snapshot('canvas', $1, $2, 'a', 1)", [
+    ...[batch.history, batch.fence],
+  ]);
+
+  const late = journal.writePart({ ...part, bytes: bytes(2) });
+
+  try {
+    await pidOf(client, name, true);
+  } finally {
+    await client.query("COMMIT");
+  }
+
+  expect(await late).toEqual({ tag: "not_now" });
+  expect(await journal.readPart(batch, "a", 0)).toEqual({
+    tag: "part",
+    bytes: Buffer.from(bytes(1)),
+  });
 });
 
 test("a commit that the database takes back at its end is a failure, and can be sent again", async () => {

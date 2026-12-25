@@ -4,12 +4,21 @@ import { RefusalReason } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, keyOf, type Said } from "./books.ts";
 import type { Records } from "./browser.ts";
-import { compare, decide, objectIn, sayCanvas, say, shown } from "./canvas.ts";
+import {
+  authorIn,
+  compare,
+  decide,
+  empty,
+  objectIn,
+  sayCanvas,
+  sayTask,
+  shown,
+  taskOf,
+} from "./canvas.ts";
 import { about, type Devices, lineOf, nameOfReason, sayEnd } from "./devices.ts";
 import type { Stage } from "./stage.ts";
 import { nameOf } from "./story.ts";
 import { idIn } from "./texts.ts";
-import { changesOf } from "../../work.ts";
 
 export type Watched = {
   readonly page: () => Pick<Client, "picture"> | undefined;
@@ -106,6 +115,8 @@ const inOrder = (one: Edit, other: Edit): number =>
 const encoder = new TextEncoder();
 
 const coreFailures = 5;
+
+const goesByItself = ({ task }: Edit): boolean => task.request?.kind.case === "endRun";
 
 export function watchPeople(stage: Stage, books: Books, devices: Devices): People {
   const { fail, saw } = stage;
@@ -217,6 +228,10 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       return stepOf(now) >= steps.indexOf("sent");
     }
 
+    if (said.state === "sent" && goesByItself(edit)) {
+      return devices.of(edit.tab).held.get(edit)?.tab !== page.own || stepOf(now) >= stepOf(said);
+    }
+
     return isEnd(said) ? sayEnd(now) === sayEnd(said) : stepOf(now) >= stepOf(said);
   }
 
@@ -307,7 +322,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
     for (const item of list) {
       const same = all.filter(
-        (edit) => edit.state !== "gone" && say(edit.changes) === say(changesOf(item.work)),
+        (edit) => edit.state !== "gone" && sayTask(edit.task) === sayTask(taskOf(item.work)),
       );
 
       const free = same.filter((edit) => !items.has(edit));
@@ -333,7 +348,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
         fail(
           "two answers for one edit",
-          `the list of ${nameOf(tab)} has "${say(changesOf(item.work))}" as ${sayEnd(said)}, and ${known === undefined ? "nobody made it" : sayOther(known, items)}`,
+          `the list of ${nameOf(tab)} has "${sayTask(taskOf(item.work))}" as ${sayEnd(said)}, and ${known === undefined ? "nobody made it" : sayOther(known, items)}`,
           { tab, about: known === undefined ? item.key : `edit ${known.id}` },
         );
       } else {
@@ -444,14 +459,11 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
           !isBelowFloor(edit, position),
       )
       .toSorted(inOrder)
-      .reduce(
-        (canvas, { author, changes }) => {
-          const decision = decide(canvas, author, changes);
+      .reduce((canvas, edit) => {
+        const decision = decide(canvas, edit);
 
-          return decision.ok ? decision.canvas : canvas;
-        },
-        canvases[position] ?? { cards: new Map(), deleted: new Set<string>() },
-      );
+        return decision.ok && edit.task.request === undefined ? decision.canvas : canvas;
+      }, canvases[position] ?? empty);
   }
 
   function judge(
@@ -536,13 +548,13 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
   }
 
   function sawChoice(what: string, edit: Edit): void {
-    const cards = new Set(edit.changes.map(objectIn));
+    const cards = new Set(edit.task.changes.map(objectIn));
 
     const isLate = entries
       .slice(edit.askedAt)
       .some(
         ({ entry }) =>
-          entry.author !== edit.author &&
+          entry.author !== authorIn(edit.sender, edit.task.run) &&
           entry.changes.some((change) => cards.has(objectIn(change))),
       );
 
@@ -672,7 +684,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       devices.keeps(tab, records);
 
       for (const [edit, { tab: owner, state }] of devices.of(tab).held) {
-        edit.wasLeft ||= owner !== name && state === "open";
+        edit.wasLeft ||= owner !== name && state === "open" && !goesByItself(edit);
 
         if (edit.state === "saved") {
           page.saved.add(edit);
@@ -803,7 +815,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         `${picture.isPaused} ${picture.isClosedTabPaused}`,
         sayCanvas(shown([...picture.objects.values()])),
         ...picture.list.map(
-          (item) => `${item.key} is ${sayEnd(saidIn(item))}: ${say(changesOf(item.work))}`,
+          (item) => `${item.key} is ${sayEnd(saidIn(item))}: ${sayTask(taskOf(item.work))}`,
         ),
       ].join("\n");
 

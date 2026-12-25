@@ -1,0 +1,15 @@
+{
+  "name": "outside",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@sanguine.build/client": "0.0.0",
+    "@sanguine.build/core": "0.0.0",
+    "@sanguine.build/journal": "0.0.0",
+    "@sanguine.build/server": "0.0.0"
+  },
+  "devDependencies": {
+    "@sanguine.build/testing": "0.0.0",
+    "vitest": "^5.0.0"
+  }
+}

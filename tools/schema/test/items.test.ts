@@ -378,7 +378,6 @@ test("an edit with the most items can be saved, and goes through every message",
 const proposalOf = (changes: ReadonlyArray<Change>): Proposal => ({
   sender: { id: "a" },
   oldestOpenEdit: 1,
-  seenCountsTo: 0,
   edit: editOf(changes),
 });
 

@@ -1,4 +1,3 @@
-import { lastNumber } from "./messages.ts";
 import type { Proposal } from "./messages.ts";
 import { decideEdit, openModel } from "./model.ts";
 import type { Copy, Model } from "./model.ts";
@@ -20,10 +19,9 @@ const isAsked = ({ sender, edit }: Proposal): boolean =>
 /** The edit of an agent that has read everything up to this head, in the present history. */
 export const upTo = (proposal: Proposal, head: number): Proposal => ({
   ...proposal,
-  seenCountsTo: lastNumber,
   edit: {
     ...proposal.edit,
-    seenIn: "h1",
+    countsIn: "h1",
     changes: proposal.edit.changes.map((change) => ({ ...change, seenUpTo: head })),
   },
 });
@@ -37,7 +35,7 @@ const seeAll = (
   let copy = start;
 
   return proposals.map((one) => {
-    const next = isAsked(one) && one.edit.seenIn === "" ? upTo(one, copy.head) : one;
+    const next = isAsked(one) && one.edit.countsIn === "" ? upTo(one, copy.head) : one;
     ({ copy } = decideEdit(copy, next, { held }));
 
     return next;

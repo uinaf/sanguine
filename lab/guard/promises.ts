@@ -7,7 +7,7 @@ export type Promised = {
 
 const shipped = [
   /^blood\/(?!schema-check\/)(?:.+\/)?(?!(?:package|workspace)\.blood$)[^/]+\.blood$/u,
-  /^packages\/[^/]+\/(?:gen|src)\//u,
+  /^packages\/(?!testing\/src\/suite\.ts$)[^/]+\/(?:gen|src)\//u,
   /^proto\/(?:gen|ts)\//u,
 ];
 
@@ -63,6 +63,10 @@ export const promises: Array<Promised> = [
     promise: "After Stop, nothing more from the run is saved",
   },
   {
+    id: "a-stop-reaches-the-agent",
+    promise: "After Stop or undo, the agent stops its work",
+  },
+  {
     id: "undo-keeps-later-work",
     promise: "Undo keeps later work and lists it",
   },
@@ -74,6 +78,10 @@ export const promises: Array<Promised> = [
   {
     id: "everybody-gets-a-turn",
     promise: "Many edits of one person do not hold up the edits of the others",
+  },
+  {
+    id: "nobody-floods-the-canvas",
+    promise: "One author saves only as much as everybody else can follow, and loses nothing",
   },
   {
     id: "same-canvas",
@@ -173,6 +181,11 @@ export const promises: Array<Promised> = [
     id: "only-the-sent-edit-is-stored",
     promise:
       "A room stores an entry only when its changes are those of the edit that it received. Until then the edit stays not saved, and three people with such an edit close the canvas",
+  },
+  {
+    id: "a-slow-reader-costs-one-window",
+    promise:
+      "A reader that does not confirm what it got costs the server one window and no more. Saved goes ahead of what waits, everybody else goes on, and a silent page is gone after 10 seconds",
   },
   {
     id: "loading-leaves-little",

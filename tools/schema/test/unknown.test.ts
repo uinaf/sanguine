@@ -48,7 +48,7 @@ const editWith = (change: Change, unknown?: Uint8Array): Edit => ({
   digest,
   changes: [change],
   run: 0,
-  seenIn: "",
+  countsIn: "",
   unknown,
 });
 
@@ -70,7 +70,7 @@ const decide = (edit: Edit, more: Partial<Proposal> = {}): CoreInput => ({
   kind: {
     case: "decide",
     value: {
-      proposals: [{ sender: author, oldestOpenEdit: 1, seenCountsTo: 0, edit, ...more }],
+      proposals: [{ sender: author, oldestOpenEdit: 1, edit, ...more }],
       savedAt: 1,
       heldIds: [],
     },

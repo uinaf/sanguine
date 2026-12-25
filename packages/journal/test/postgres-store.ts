@@ -9,13 +9,15 @@ import { openPostgresClients, openPostgresJournal } from "../src/postgres.ts";
 import { patience, poolTimes } from "./budget.ts";
 import type { Cluster } from "./cluster.ts";
 import { startProcess } from "./second-process.ts";
-import type { Step } from "./steps.ts";
-import type { Adapter, Store, Writer } from "./suite.ts";
+import type { SnapshotAdapter, SnapshotJournal } from "./snapshot-suite.ts";
+import type { Step } from "../../testing/src/steps.ts";
+import type { Adapter, Store, Writer } from "../../testing/src/suite.ts";
 
 const gate = 36;
 const writerName = "the second process";
 
-export type PostgresStore = Store & {
+export type PostgresStore = Omit<Store, "open"> & {
+  open: (canvas: string) => Promise<SnapshotJournal>;
   cluster: Cluster;
   database: string;
   pool: pg.Pool;
@@ -120,8 +122,41 @@ async function startWriter(store: PostgresStore): Promise<Writer> {
   };
 }
 
+/** Asks something that waits for a standby, and cancels this wait, as an operator could. */
+export async function unconfirmed<Said>(
+  client: pg.Client,
+  waiting: string,
+  ask: () => Promise<Said>,
+): Promise<Said | string> {
+  let isAnswered = false;
+  let hasWaited = false;
+
+  const answer = ask()
+    .catch(() => (hasWaited ? "no answer" : "an error at once"))
+    .finally(() => {
+      isAnswered = true;
+    });
+
+  const waits = "FROM pg_stat_activity WHERE application_name = $1 AND wait_event = 'SyncRep'";
+
+  await expect
+    .poll(async () => {
+      const { rowCount } = await client.query(`SELECT ${waits}`, [waiting]);
+
+      hasWaited ||= rowCount === 1;
+
+      return isAnswered || hasWaited;
+    })
+    .toBe(true);
+  await client.query(`SELECT pg_cancel_backend(pid) ${waits}`, [waiting]);
+
+  return answer;
+}
+
 /** One database for all canvases of a store. */
-export const postgresIn = (cluster: () => Cluster): Adapter<PostgresStore> => ({
+export const postgresIn = (
+  cluster: () => Cluster,
+): Adapter<PostgresStore> & SnapshotAdapter<PostgresStore> => ({
   newStore: async () => {
     const database = await cluster().newDatabase();
     const pool = new pg.Pool({ ...cluster().at(database), ...poolTimes });
@@ -154,6 +189,27 @@ export const postgresIn = (cluster: () => Cluster): Adapter<PostgresStore> => ({
       await pool.query(
         "INSERT INTO sanguine.entry (canvas, log, position, entry) VALUES ($1, $2, $3, $4)",
         [canvas, log, position, entry],
+      );
+    },
+    losesPart: async (...part) => {
+      await pool.query(
+        "DELETE FROM sanguine.snapshot_part WHERE canvas = $1 AND name = $2 AND number = $3",
+        part,
+      );
+    },
+    changesPart: async (canvas, name, at, bytes) => {
+      await pool.query(
+        "UPDATE sanguine.snapshot_part SET bytes = $4 WHERE canvas = $1 AND name = $2 AND number = $3",
+        [canvas, name, at, bytes],
+      );
+    },
+    copiesPart: async (canvas, { from, to }) => {
+      await pool.query(
+        `UPDATE sanguine.snapshot_part p SET bytes = o.bytes, digest = o.digest
+        FROM sanguine.snapshot_part o
+        WHERE o.canvas = $1 AND o.name = $2 AND o.number = $3
+          AND p.canvas = $1 AND p.name = $4 AND p.number = $5`,
+        [canvas, ...from, ...to],
       );
     },
   }),

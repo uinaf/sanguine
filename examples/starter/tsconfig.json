@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "es2025",
-    "lib": ["es2025", "dom", "dom.iterable", "esnext.disposable"],
+    "lib": ["esnext", "dom", "dom.iterable"],
     "module": "nodenext",
     "jsx": "react-jsx",
     "types": ["node", "vite/client"],

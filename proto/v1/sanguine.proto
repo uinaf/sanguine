@@ -156,9 +156,10 @@ message Edit {
   uint64 run = 5;
   // Absent in an edit with changes.
   RunRequest request = 6;
-  // The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with
-  // changes always names it. The server takes an empty one for an unknown history.
-  string seen_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
+  // The history of every position in the edit: each seen_up_to, the run in which it acts, and the run
+  // that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one
+  // for an unknown history.
+  string counts_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
 }
 
 // What the client hashes for the digest of an edit. It is never sent.
@@ -171,7 +172,7 @@ message EditContent {
   // Absent in an edit with changes.
   RunRequest request = 6;
   // As in Edit. It is not the history in which the edit was made.
-  string seen_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
+  string counts_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
 }
 
 // ---- Log ----
@@ -475,6 +476,13 @@ message DragPreview {
   repeated Field fields = 2 [(sanguine.limits.field) = {max_count: 1015}];
 }
 
+// Eight random bytes that the server puts into the stream of one connection. The page sends them back
+// when it has read everything before them. So nobody can confirm what did not come. Each connection
+// gets bytes of its own.
+message Mark {
+  bytes bytes = 1 [(sanguine.limits.field) = {min_bytes: 8, max_bytes: 8}];
+}
+
 // An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when
 // nothing follows the packet, so the client sends this after it. The server answers with Pong as soon
 // as it reads this, and does not wait for an edit that is still being stored.
@@ -501,7 +509,8 @@ message ClientMessage {
     Edit edit = 3;
     DragPreview drag = 4;
     Ping ping = 5;
-    Hold hold = 6;
+    Mark mark = 6;
+    Hold hold = 7;
   }
 }
 
@@ -519,6 +528,20 @@ message PeerDrag {
   DragPreview drag = 3 [(sanguine.limits.field) = {required: true}];
 }
 
+// Every drag that this page shows is over. The ones that go on come again with their next place.
+message DragsOver {}
+
+// A piece of one entry that is too large for one message. The pieces come in order, and no other entry
+// comes between them. After a new connection the entry begins again.
+message EntryPart {
+  uint64 position = 1 [(sanguine.limits.field) = {min: 1}];
+  // Where this piece begins in the entry.
+  uint32 offset = 2;
+  // The size of the whole entry.
+  uint32 size = 3 [(sanguine.limits.field) = {min: 1}];
+  bytes bytes = 4 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8192}];
+}
+
 enum ReconnectReason {
   RECONNECT_REASON_UNSPECIFIED = 0;
   RECONNECT_REASON_STEPPED_DOWN = 1;
@@ -527,6 +550,8 @@ enum ReconnectReason {
   RECONNECT_REASON_PAGE_TOO_OLD = 3;
   // The server speaks an older protocol than the page.
   RECONNECT_REASON_SERVER_TOO_OLD = 4;
+  // The room has as many connections as it can take.
+  RECONNECT_REASON_FULL = 5;
 }
 
 message Reconnect {
@@ -541,6 +566,13 @@ message HoldGranted {
 
 // The answer to Ping. It says nothing about any edit.
 message Pong {}
+
+// The server has the edits of this client up to this number, and they wait, because their author saves
+// more than the canvas can send to everybody. It says so again while they wait. So the client neither
+// hangs up nor sends them again.
+message Later {
+  uint64 edit_number = 1 [(sanguine.limits.field) = {min: 1}];
+}
 
 // Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a
 // broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the
@@ -565,6 +597,10 @@ message ServerMessage {
     PeerDrag drag = 5;
     Compressed compressed = 6;
     Pong pong = 7;
-    HoldGranted hold_granted = 8;
+    Later later = 8;
+    EntryPart part = 9;
+    DragsOver drags_over = 10;
+    Mark mark = 11;
+    HoldGranted hold_granted = 12;
   }
 }

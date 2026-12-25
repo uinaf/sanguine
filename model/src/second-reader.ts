@@ -484,10 +484,7 @@ const checkUndo = ({ notes }: Read, { kind }: Entry, held: ReadonlySet<string>):
   }
 };
 
-const missedBy = (
-  { position, notes, places }: Read,
-  { sender, seenCountsTo, edit }: Proposal,
-): boolean =>
+const missedBy = ({ position, notes, places }: Read, { sender, edit }: Proposal): boolean =>
   edit.changes.some(({ kind, seenUpTo }) => {
     if (kind.case !== "setField" && kind.case !== "delete") {
       return false;
@@ -501,17 +498,16 @@ const missedBy = (
       return false;
     }
 
-    const seen = seenUpTo > seenCountsTo ? 0 : seenUpTo;
     const names = kind.case === "delete" ? [...held.keys()] : [kind.value.field.name];
 
     const isMissed = names.some((name) => {
       const writer = held.get(name)?.writer;
       const isOwn = writer?.id === sender.id && writer.agent?.run === edit.run;
 
-      return !isOwn && (writer ? (fields.get(name) ?? 0) : gone) > seen;
+      return !isOwn && (writer ? (fields.get(name) ?? 0) : gone) > seenUpTo;
     });
 
-    return isMissed || (kind.case === "delete" && gone > seen) || seen > position;
+    return isMissed || (kind.case === "delete" && gone > seenUpTo) || seenUpTo > position;
   });
 
 const after = (read: Read, entries: ReadonlyArray<Uint8Array>): Read =>

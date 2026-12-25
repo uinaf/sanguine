@@ -3,8 +3,9 @@ import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import { join, resolve } from "node:path";
 import { constants, deflateRawSync } from "node:zlib";
-import { chromium, type Page } from "playwright";
+import type { Page } from "playwright";
 import { test } from "vite-plus/test";
+import { launchBrowser } from "../../launch.ts";
 import {
   decodeServerMessage,
   encodeServerMessage,
@@ -124,7 +125,7 @@ const serve = async (page: Page): Promise<void> => {
 };
 
 test("Chromium gives the same answers", async () => {
-  await using browser = await chromium.launch();
+  await using browser = await launchBrowser();
   const page = await browser.newPage();
   await serve(page);
 

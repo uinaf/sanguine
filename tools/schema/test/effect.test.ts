@@ -101,7 +101,7 @@ const manifest = looseObject({
   optionalDependencies: names,
 });
 
-test("only the packages for Effect bring Effect along", async () => {
+test("only the packages for Effect and the demo of both SDKs bring Effect along", async () => {
   const found: Array<string> = [];
 
   for await (const path of glob("**/package.json", {
@@ -118,7 +118,11 @@ test("only the packages for Effect bring Effect along", async () => {
     }
   }
 
-  assert.deepEqual(found.toSorted(), ["packages/effect/package.json", "proto/effect/package.json"]);
+  assert.deepEqual(found.toSorted(), [
+    "examples/main-demo/package.json",
+    "packages/effect/package.json",
+    "proto/effect/package.json",
+  ]);
 });
 
 const value = '{"kind":{"case":"flag","value":true}}';
@@ -157,7 +161,7 @@ test("what the codec alone can count is refused with its reason", () => {
   const field = `{"name":"n","value":{"kind":{"case":"unknown"}}}`;
   const create = `{"kind":{"case":"create","value":{"objectId":"o","type":"t","fields":[${Array(1015).fill(field).join()}]}},"seenUpTo":0}`;
   const changes = [...Array(4).fill(create), ...Array(12).fill(change)].join();
-  const json = readJson(`{"changes":[${changes}],"run":0,"seenIn":""}`);
+  const json = readJson(`{"changes":[${changes}],"run":0,"countsIn":""}`);
 
   assert.deepEqual(effectOf("EditContent").fromJson(json), {
     ok: false,

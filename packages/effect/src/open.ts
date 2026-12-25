@@ -18,34 +18,71 @@ export class CanvasClient extends Context.Service<
   }
 >()("@sanguine.build/effect/CanvasClient") {}
 
+type Leaving = Map<string, Promise<void>>;
+
+const leavingOf = new WeakMap<object, Leaving>();
+
+function leavingIn(client: object): Leaving {
+  const leaving = leavingOf.get(client) ?? new Map<string, Promise<void>>();
+
+  leavingOf.set(client, leaving);
+
+  return leaving;
+}
+
 function begin<Canvas extends AsyncDisposable>(
+  id: string,
+  leaving: Leaving,
   open: () => Promise<Canvas>,
   report: (problem: Error) => void,
 ) {
+  const before = leaving.get(id);
   let opened: Canvas | undefined;
   let closing: Promise<void> | undefined;
   let isUnwanted = false;
 
   const close = async (): Promise<void> => {
+    const isFirst = !isUnwanted;
+
     isUnwanted = true;
 
     if (opened !== undefined) {
       closing ??= Promise.resolve(opened[Symbol.asyncDispose]());
       await closing;
+    } else if (isFirst) {
+      letGo();
     }
   };
 
-  const canvas = Promise.try(open).then((live) => {
-    opened = live;
+  async function openAfter(): Promise<Canvas> {
+    await before;
 
-    if (isUnwanted) {
-      close().catch((cause: unknown) => {
-        report(new Error("a canvas that nobody waited for did not close", { cause }));
-      });
+    if (!isUnwanted) {
+      opened = await open();
     }
 
-    return live;
-  });
+    if (opened !== undefined && !isUnwanted) {
+      return opened;
+    }
+
+    await close().catch((cause: unknown) => {
+      report(new Error("a canvas that nobody waited for did not close", { cause }));
+    });
+
+    throw new Error("nobody waits for this canvas any more");
+  }
+
+  const canvas = openAfter();
+
+  function letGo(): void {
+    const gone = Promise.allSettled([leaving.get(id), canvas]).then(() => {
+      if (leaving.get(id) === gone) {
+        leaving.delete(id);
+      }
+    });
+
+    leaving.set(id, gone);
+  }
 
   canvas.catch(() => {});
 
@@ -71,7 +108,9 @@ export const openCanvas = <C extends AnyCanvas>(
     const closed = yield* Deferred.make<void>();
 
     const opening = yield* Effect.acquireRelease(
-      Effect.sync(() => begin(() => client.open(canvas, id, report), report)),
+      Effect.sync(() =>
+        begin(id, leavingIn(client), () => client.open(canvas, id, report), report),
+      ),
       ({ close }) =>
         Effect.promise(close).pipe(Effect.ensuring(Deferred.succeed(closed, undefined))),
     );

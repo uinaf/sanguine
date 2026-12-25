@@ -1,17 +1,18 @@
 import type { Kept } from "@sanguine.build/client";
-import { savedEditIn } from "@sanguine.build/core";
+import { settledIn } from "@sanguine.build/core";
 import {
   type Answer,
   decodeClientMessage,
   decodeServerMessage,
   type Edit as Asked,
   type Entries,
+  type EntryPart,
   type Hello,
   RefusalReason,
 } from "@sanguine.build/proto/v1";
 
 import { type Books, hex } from "./books.ts";
-import { say } from "./canvas.ts";
+import { sayTask } from "./canvas.ts";
 import { chainOf } from "./errors.ts";
 import type { Devices } from "./devices.ts";
 import type { Caller, Mail } from "./network.ts";
@@ -33,6 +34,7 @@ type Speaker = {
   sent: ReadonlyArray<number>;
   readonly trapped: Map<string, Trapped>;
   isLost: boolean;
+  unfinished: { position: number; size: number; bytes: ReadonlyArray<number> } | undefined;
   complaint: string | undefined;
 };
 
@@ -56,7 +58,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     const speaker = speakers.get(key) ?? {
       ...{ reached: new Set([0]), clientId: "", history: "", position: 0, sent: [] },
-      ...{ isLost: false, complaint: undefined, trapped: new Map() },
+      ...{ isLost: false, unfinished: undefined, complaint: undefined, trapped: new Map() },
     };
 
     speakers.set(key, speaker);
@@ -119,11 +121,14 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       );
     }
 
-    Object.assign(speaker, { clientId, position, sent: [], isLost: false, complaint: undefined });
+    Object.assign(speaker, {
+      ...{ clientId, position, sent: [] },
+      ...{ isLost: false, unfinished: undefined, complaint: undefined },
+    });
   }
 
   function sendsEdit({ tab, client }: From, line: string, sent: Asked): void {
-    const { number, digest, changes, clientId } = sent;
+    const { number, digest, clientId } = sent;
     const { own, closed } = people.recordsOf(tab);
     const edit = devices.own(tab, sent);
 
@@ -138,7 +143,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     if (edit === undefined) {
       fail(
         "the device holds another edit",
-        `${nameOf(tab)} sends "${say(changes)}" as number ${number}, with the digest ${hex(digest).slice(0, 8)}`,
+        `${nameOf(tab)} sends "${sayTask(sent)}" as number ${number}, with the digest ${hex(digest).slice(0, 8)}`,
         about,
       );
     } else if (edit.wasLeft || edit.choice === "done") {
@@ -200,12 +205,40 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     speaker.reached.add(speaker.position);
 
     for (const bytes of entries) {
-      const saved = savedEditIn(bytes);
+      const saved = settledIn(bytes);
       const edit = saved && people.editAt(tab, saved.clientId, saved.number);
 
       if (edit !== undefined && edit.digest === hex(saved?.digest ?? new Uint8Array())) {
         edit.isKnownSaved = true;
       }
+    }
+  }
+
+  function hearsPart(
+    from: From,
+    speaker: Speaker,
+    { position, offset, size, bytes }: EntryPart,
+  ): void {
+    const known = speaker.unfinished;
+
+    const follows =
+      known === undefined
+        ? offset === 0
+        : known.position === position && known.size === size && known.bytes.length === offset;
+
+    if (!follows) {
+      speaker.isLost = true;
+      speaker.complaint = `a part of entry ${position} does not follow the one before it`;
+
+      return;
+    }
+
+    const all = [...(known?.bytes ?? []), ...bytes];
+
+    speaker.unfinished = all.length < size ? { position, size, bytes: all } : undefined;
+
+    if (all.length === size) {
+      hearsEntries(from, speaker, { after: position - 1, entries: [new Uint8Array(all)] });
     }
   }
 
@@ -273,6 +306,8 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
         }
       } else if (kind.case === "entries") {
         hearsEntries({ tab, client }, speaker, kind.value);
+      } else if (kind.case === "part") {
+        hearsPart({ tab, client }, speaker, kind.value);
       } else if (kind.case === "answer") {
         hearsAnswer({ tab, client }, line, kind.value);
       }

@@ -11,16 +11,34 @@ import {
 import type { Change as SavedChange } from "@sanguine.build/proto/v1";
 
 import type { EditResult } from "./canvas.ts";
-import { type Client, type Item, personOf, type Picture, type Work } from "./client.ts";
-import { type End, invalid, notLoaded, readEnd, type Refusal, runIsOver, tooMany } from "./ends.ts";
+import { type Client, type Item, personOf, type Picture, runIn, type Work } from "./client.ts";
+import {
+  type End,
+  invalid,
+  noConnection,
+  notLoaded,
+  noSuchRun,
+  readEnd,
+  type Refusal,
+  runIsOver,
+  savingFirst,
+  tooEarly,
+  tooMany,
+} from "./ends.ts";
+import type { PagePicture } from "./page.ts";
 import type { Seen } from "./seen.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
 
-/** What was asked for. An undo and a stop of a run come with #46. */
-export type UnsavedWork = {
-  readonly kind: "changes";
-  readonly changes: ReadonlyArray<ReadableChange>;
-};
+/** What was asked for. */
+export type UnsavedWork =
+  | { readonly kind: "changes"; readonly changes: ReadonlyArray<ReadableChange> }
+  | { readonly kind: "stop" | "undo"; readonly run: number };
+
+type UnsavedChanges = Extract<UnsavedWork, { kind: "changes" }>;
+
+export type WriteResult =
+  | { readonly status: "saved" }
+  | Exclude<EditResult<never>, { readonly status: "saved" }>;
 
 /** Work that ended without being saved, until a person drops it or sends it again. */
 export type Unsaved = End & {
@@ -35,7 +53,7 @@ type Node = { readonly id: string; readonly type: string };
 type Parts = {
   readonly canvas: AnyCanvas;
   readonly client: Pick<Client, "add" | "seen" | "confirmed" | "history"> & {
-    readonly picture: () => Picture;
+    readonly picture: () => Picture & Partial<Pick<PagePicture, "mayUndo">>;
   };
   readonly find: (id: string) => Node | undefined;
   readonly report: (problem: Error) => void;
@@ -49,7 +67,7 @@ type Run = { readonly run: number; readonly runOf: string; readonly seen: Seen }
 type Untaken = {
   readonly id: string;
   readonly end: End;
-  readonly work: UnsavedWork;
+  readonly work: UnsavedChanges;
   readonly changes: ReadonlyArray<SavedChange>;
   readonly bytes: number;
 };
@@ -98,6 +116,16 @@ const idsOf = (changes: ReadonlyArray<SavedChange>): Array<string> => [
 
 const askedIn = ({ work }: Item): Asked | undefined => (work.kind === "changes" ? work : undefined);
 
+type Request = Extract<Work, { target: number }>;
+
+const requestIn = ({ work }: Item): UnsavedWork | undefined =>
+  (work.kind === "end" || work.kind === "undo") && runIn(work) === undefined
+    ? { kind: work.kind === "end" ? "stop" : "undo", run: work.target }
+    : undefined;
+
+const isSameWork = (one: UnsavedWork, other: UnsavedWork): boolean =>
+  one === other || (one.kind !== "changes" && one.kind === other.kind && one.run === other.run);
+
 const newId = (): string =>
   [...crypto.getRandomValues(new Uint8Array(16))]
     .map((byte) => byte.toString(16).padStart(2, "0"))
@@ -119,17 +147,43 @@ const answer = (id: string, { message, next, ...how }: End): EditResult<never> =
     ? { status: "refused", id, code: how.code, message, next }
     : { status: "undecided", id, message, next };
 
+function readFailure(key: string, item: Item | undefined): EditResult<never> | undefined {
+  if (item === undefined) {
+    return {
+      ...{ status: "undecided", id: key },
+      message: "The canvas was closed before the server answered.",
+      next: "Open the canvas again. The change goes out by itself, if this device still has it.",
+    };
+  }
+
+  const end = readEnd(item);
+
+  return end && answer(key, end);
+}
+
 function watched<T>(answered: Promise<T>): Promise<T> {
   answered.catch(() => {});
 
   return answered;
 }
 
+type Settled = {
+  readonly key: string;
+  readonly item: Item | undefined;
+  readonly history: string;
+};
+
+function again(work: Work, replaces: string | undefined) {
+  return runIn(work) === undefined || work.kind === "start" || !work.countsIn
+    ? { replaces }
+    : { replaces, runOf: work.countsIn };
+}
+
 /** Turns what an app asks for into work of the client, and each end of that work into an answer. */
 export function newEdits({ canvas, client, find, report, announce }: Parts) {
-  const waiting = new Map<string, (item: Item | undefined) => void>();
+  const waiting = new Map<string, Array<(item: Item | undefined, history: string) => void>>();
   const leaving = new Set<string>();
-  const works = new WeakMap<ReadonlyArray<SavedChange>, { types: string; work: UnsavedWork }>();
+  const works = new WeakMap<ReadonlyArray<SavedChange>, { types: string; work: UnsavedChanges }>();
   let untaken: ReadonlyArray<Untaken> = [];
   let known: ReadonlyArray<Unsaved> = [];
   let lastId = 0;
@@ -142,7 +196,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     ...untaken.map(({ bytes }) => bytes),
   ];
 
-  function putAside(end: Refusal, work: UnsavedWork, changes: ReadonlyArray<SavedChange>) {
+  function putAside(end: Refusal, work: UnsavedChanges, changes: ReadonlyArray<SavedChange>) {
     const bytes = new TextEncoder().encode(JSON.stringify(work.changes)).length;
 
     if (!hasRoomFor(held(), [bytes])) {
@@ -158,8 +212,8 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   }
 
   function letGo(): void {
-    for (const resolve of waiting.values()) {
-      resolve(undefined);
+    for (const resolve of [...waiting.values()].flat()) {
+      resolve(undefined, "");
     }
 
     waiting.clear();
@@ -190,8 +244,13 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         continue;
       }
 
-      waiting.get(key)?.(item);
+      const heard = waiting.get(key) ?? [];
+
       waiting.delete(key);
+
+      for (const resolve of heard) {
+        resolve(item, client.confirmed().historyId);
+      }
 
       if (state === "saved" && item.position !== undefined && adding === 0 && !leaving.has(key)) {
         leaving.add(key);
@@ -205,7 +264,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     }
   }
 
-  function readWork(changes: ReadonlyArray<SavedChange>): UnsavedWork {
+  function readWork(changes: ReadonlyArray<SavedChange>): UnsavedChanges {
     const created = new Map(
       changes.flatMap(({ kind }) =>
         kind.case === "create" ? [[kind.value.objectId, kind.value.type] as const] : [],
@@ -220,7 +279,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
       return before.work;
     }
 
-    const work: UnsavedWork = {
+    const work: UnsavedChanges = {
       kind: "changes",
       changes: changes.map((change, at) => readChange(canvas, change, types[at])),
     };
@@ -233,7 +292,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   async function settle(
     work: Work,
     { replaces, runOf }: { readonly replaces?: string | undefined; readonly runOf?: string } = {},
-  ): Promise<{ readonly key: string; readonly item: Item | undefined }> {
+  ): Promise<Settled> {
     let key = "";
 
     adding += 1;
@@ -249,21 +308,23 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
       report(new Error("an edit was not kept", { cause: error }));
 
-      return { key: item.key, item };
+      return { key: item.key, item, history: "" };
     } finally {
       adding -= 1;
     }
 
-    const item = await new Promise<Item | undefined>((resolve) => {
+    return new Promise((resolve) => {
+      const hear = (item: Item | undefined, history: string) => {
+        resolve({ key, item, history });
+      };
+
       if (isClosed) {
-        resolve(undefined);
+        hear(undefined, "");
       } else {
-        waiting.set(key, resolve);
+        waiting.set(key, [...(waiting.get(key) ?? []), hear]);
         look();
       }
     });
-
-    return { key, item };
   }
 
   async function send(
@@ -271,19 +332,8 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     how: Parameters<typeof settle>[1] = {},
   ): Promise<EditResult<ReadonlyArray<string>>> {
     const { key, item } = await settle({ ...rest, changes }, how);
-    const end = item && readEnd(item);
 
-    if (end !== undefined) {
-      return answer(key, end);
-    }
-
-    return item === undefined
-      ? {
-          ...{ status: "undecided", id: key },
-          message: "The canvas was closed before the server answered.",
-          next: "Open the canvas again. The change goes out by itself, if this device still has it.",
-        }
-      : { status: "saved", nodes: idsOf(changes) };
+    return readFailure(key, item) ?? { status: "saved", nodes: idsOf(changes) };
   }
 
   async function save<Changes extends OneOrMore<Change>>(
@@ -314,7 +364,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         ? { kind: "changes", changes: written.changes }
         : {
             ...{ kind: "changes", changes: agent.seen.sign(written.changes) },
-            ...{ run: agent.run, seenIn: agent.runOf },
+            ...{ run: agent.run, countsIn: agent.runOf },
           };
 
     if (!hasRoomFor(held(), [weigh(work)])) {
@@ -361,8 +411,8 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     const item = client.picture().list.find(({ key }) => key === id);
     const end = own?.end ?? (item && readEnd(item));
 
-    const work: Asked | undefined =
-      own === undefined ? item && askedIn(item) : { kind: "changes", changes: own.changes };
+    const work: Work | undefined =
+      own === undefined ? item?.work : { kind: "changes", changes: own.changes };
 
     if (end === undefined || work === undefined) {
       throw new Error(`there is no unsaved work ${id}`);
@@ -378,13 +428,22 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     untaken = untaken.filter((each) => each !== own);
 
+    const refusal = work.kind === "end" || work.kind === "undo" ? whyNot(work) : undefined;
+
+    if (refusal !== undefined) {
+      return answer(id, refusal);
+    }
+
     const replaces = own === undefined ? id : undefined;
 
     try {
-      const ended = await send(
-        work,
-        work.run === undefined ? { replaces } : { replaces, runOf: client.history() },
-      );
+      if (work.kind !== "changes") {
+        const { key, item: settled } = await settle(work, again(work, replaces));
+
+        return readFailure(key, settled) ?? { status: "saved", nodes: [] };
+      }
+
+      const ended = await send(work, again(work, replaces));
 
       return ended.status === "saved"
         ? { status: "saved", nodes: ended.nodes.map((each) => find(each) ?? null) }
@@ -402,14 +461,14 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     const ofClient = client.picture().list.flatMap((item): Array<Unsaved> => {
       const end = readEnd(item);
       const asked = askedIn(item);
+      const work = asked === undefined ? requestIn(item) : readWork(asked.changes);
 
-      return end === undefined || asked === undefined
+      return end === undefined || work === undefined
         ? []
         : [
             {
               ...end,
-              id: item.key,
-              work: readWork(asked.changes),
+              ...{ id: item.key, work },
               isOnDevice: !item.key.startsWith("new/"),
             },
           ];
@@ -421,7 +480,11 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     const now = [...ofClient, ...ofPage].map((each) => {
       const old = before.get(each.id);
 
-      return old?.code === each.code && old.message === each.message && old.work === each.work
+      return old?.code === each.code &&
+        old.message === each.message &&
+        old.next === each.next &&
+        old.canSendAgain === each.canSendAgain &&
+        isSameWork(old.work, each.work)
         ? old
         : each;
     });
@@ -433,15 +496,50 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     return known;
   }
 
-  async function request(work: Exclude<Work, Asked>, runOf?: string): Promise<number> {
-    const { item } = await settle(work, runOf === undefined ? {} : { runOf });
-    const end = item && readEnd(item);
+  function whyNot({ kind, target }: Request): Refusal | undefined {
+    const { you, runs, mayUndo = "yes" } = client.picture();
 
-    if (item?.state !== "saved" || item.position === undefined) {
-      throw new Error(end === undefined ? "the canvas was closed" : `${end.message} ${end.next}`);
+    if (you === undefined) {
+      return tooEarly;
     }
 
-    return item.position;
+    if (runs.every(({ number }) => number !== target)) {
+      return noSuchRun;
+    }
+
+    return kind === "end" || mayUndo === "yes"
+      ? undefined
+      : { "saving first": savingFirst, "no connection": noConnection }[mayUndo];
+  }
+
+  async function ask(work: Request): Promise<WriteResult> {
+    if (isClosed) {
+      throw new Error("the canvas is closed");
+    }
+
+    const refusal = whyNot(work);
+
+    if (refusal !== undefined) {
+      return turnAway(refusal);
+    }
+
+    const { key, item } = await settle(work);
+
+    return readFailure(key, item) ?? { status: "saved" };
+  }
+
+  async function request(
+    work: Exclude<Work, Asked>,
+    runOf?: string,
+  ): Promise<{ readonly position: number | undefined; readonly history: string }> {
+    const { key, item, history } = await settle(work, runOf === undefined ? {} : { runOf });
+    const failure = readFailure(key, item);
+
+    if (failure !== undefined && failure.status !== "saved") {
+      throw new Error(`${failure.message} ${failure.next}`);
+    }
+
+    return { position: item?.state === "saved" ? item.position : undefined, history };
   }
 
   return {
@@ -460,6 +558,8 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         await client.seen(id);
       }
     },
+    stop: (run: number) => watched(ask({ kind: "end", target: run, reason: "stopped" })),
+    undo: (run: number) => watched(ask({ kind: "undo", target: run })),
     sendAgain: (id: string) => watched(repeat(id)),
     look,
     isFull: (): boolean => isFull(held()),

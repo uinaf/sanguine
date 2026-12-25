@@ -20,8 +20,9 @@ import {
   set,
   withEdit,
 } from "../../core/test/words.ts";
-import { settle } from "../../room/test/harness.ts";
+import { newClock, settle } from "../../room/test/harness.ts";
 import { patience } from "../src/budget.ts";
+import { openClient } from "../src/client.ts";
 import {
   answer,
   card,
@@ -37,6 +38,7 @@ import {
   type TestDevice,
   unseen,
   welcome,
+  sees,
   wordsOf,
   work,
 } from "./harness.ts";
@@ -429,7 +431,7 @@ test("an entry outranks a refusal that the device remembers, but only for the sa
 
   const refusedEdit = (clientId: string, number: number, digest: Uint8Array) => ({
     ...{ how: refusal, historyId: "history" },
-    edit: { clientId, number, digest, changes: [set("card", "x", 9)], run: 0, seenIn: "" },
+    edit: { clientId, number, digest, changes: [set("card", "x", 9)], run: 0, countsIn: "" },
   });
 
   const { client, device, line } = await newTab(
@@ -476,7 +478,7 @@ test("an edit that is sent again and not kept hides the first one, also when tha
         {
           how: { state: "refused", reason: RefusalReason.unavailable },
           historyId: "history",
-          edit: { clientId: "A", number: 1, digest: digestOf("x"), changes, run: 0, seenIn: "" },
+          edit: { clientId: "A", number: 1, digest: digestOf("x"), changes, run: 0, countsIn: "" },
         },
       ],
     }),
@@ -526,6 +528,89 @@ test("a server that stops before the newest entry is left, but not while entries
   expect(slow.state, "the connection that has everything").toBe("open");
   expect(client.picture().connection).toBe("live");
   expect(shows()).toEqual({ card: { x: 0 }, other: {} });
+});
+
+const partOf = (position: number, whole: Uint8Array, from: number, to = from + 40) => ({
+  case: "part" as const,
+  value: { position, offset: from, size: whole.length, bytes: whole.slice(from, to) },
+});
+
+test("a large entry loads when its last part is there, and each part is progress", async () => {
+  const { client, clock, line, shows } = await newTab();
+  const slow = await line(0);
+
+  slow.tell(welcome(1));
+
+  for (let from = 0; from + 10 < card.length; from += 10) {
+    slow.tell(partOf(1, card, from, from + 10));
+    await settle();
+    clock.pass(patience.answerMs - 1);
+    await settle();
+    expect(shows(), "before the last part").toEqual({});
+  }
+
+  expect(slow.state, "a connection that gets parts").toBe("open");
+  slow.tell(partOf(1, card, Math.floor((card.length - 1) / 10) * 10));
+  await settle();
+  expect(shows()).toEqual({ card: { x: 0 } });
+  expect(client.picture().connection).toBe("live");
+});
+
+test("a connection that stops in the middle of an entry is left, and the entry begins again", async () => {
+  const { clock, line, shows } = await newTab();
+  const silent = await line(0);
+
+  silent.tell(welcome(1));
+  silent.tell(partOf(1, card, 0));
+  await settle();
+  clock.pass(patience.answerMs);
+  await settle();
+  clock.pass(patience.answerMs);
+  await settle();
+  expect(silent.state).toBe("closed");
+  clock.pass(patience.longestPauseMs);
+
+  const again = await line(1);
+
+  again.tell(welcome(1));
+  again.tell(partOf(1, card, 0));
+  again.tell(partOf(1, card, 40, card.length));
+  await settle();
+  expect(shows()).toEqual({ card: { x: 0 } });
+});
+
+test.each<[string, (whole: Uint8Array) => ReturnType<typeof partOf>]>([
+  ["leaves something out", (whole) => partOf(1, whole, 41)],
+  ["comes twice", (whole) => partOf(1, whole, 0)],
+  ["belongs to another entry", (whole) => partOf(2, whole, 40)],
+  ["has another size", (whole) => partOf(1, whole.slice(1), 40)],
+])("a part that %s ends the connection", async (_, next) => {
+  const { line, shows } = await newTab();
+  const wrong = await line(0);
+
+  wrong.tell(welcome(2));
+  wrong.tell(partOf(1, card, 0));
+  wrong.tell(next(card));
+  await sees(() => wrong.state, "closed");
+  expect(shows()).toEqual({});
+});
+
+test("a mark goes back when everything before it is loaded, and not before", async () => {
+  const { client, device, line } = await newTab();
+  const server = await line(0);
+  const written = Promise.withResolvers<void>();
+  const bytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+
+  device.slow = written.promise;
+  server.tell(welcome(1));
+  server.tell(entries(0, card));
+  server.tell({ case: "mark", value: { bytes } });
+  await settle();
+  expect(wordsOf(server), "while the page still works").toEqual(["hello"]);
+  written.resolve();
+  await sees(() => wordsOf(server), ["hello", "mark"]);
+  expect(server.said.at(-1)?.kind).toEqual({ case: "mark", value: { bytes } });
+  expect(client.picture().objects.size).toBe(1);
 });
 
 test("a lost connection sends the same edits again, and names the oldest open one", async () => {
@@ -935,6 +1020,32 @@ test("a tab names no number as done that its device would give out again", async
 
   expect(again.said[0]?.oldestOpenEdit).toBe(1);
   expect(device.kept).toMatchObject({ nextNumber: 1, edits: [] });
+});
+
+test("a tab with a core of another version does not open, and connects to nobody", async () => {
+  const lines: Array<string> = [];
+
+  const opening = openClient(
+    {
+      ...{
+        openCore: async () => ({ ...(await newCore()), version: "0.0.1" }),
+        device: newDevice(),
+      },
+      ...{ clock: newClock(), random: Math.random, report: () => {} },
+      digest: async () => new Uint8Array(32),
+      connect: () => {
+        lines.push("a connection");
+
+        return { send: () => {}, close: () => {} };
+      },
+    },
+    () => {},
+  );
+
+  await expect(opening).rejects.toThrow(
+    "Install the same version of all @sanguine.build packages.",
+  );
+  expect(lines).toEqual([]);
 });
 
 test("a tab that cannot open a new core or a connection tries again", async () => {

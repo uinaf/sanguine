@@ -553,7 +553,13 @@ const probesOf = (log: ReadonlyArray<Uint8Array>): ReadonlyArray<Proposal> => {
 const mostProbed = 80;
 
 const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArray<Proposal> => {
-  const edit = { clientId: "~probe", digest: new Uint8Array(32), changes: [], run: 0, seenIn: "" };
+  const edit = {
+    clientId: "~probe",
+    digest: new Uint8Array(32),
+    changes: [],
+    run: 0,
+    countsIn: "",
+  };
 
   const nowhere = {
     kind: { case: "delete", value: { objectId: "~nowhere" } },
@@ -569,19 +575,16 @@ const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArra
     {
       sender,
       oldestOpenEdit: 1,
-      seenCountsTo: 0,
       edit: { ...edit, number, changes: [nowhere], run },
     },
     {
       sender: ann,
       oldestOpenEdit: 1,
-      seenCountsTo: 0,
       edit: { ...edit, number: number + 1, request: end },
     },
     {
       sender: ann,
       oldestOpenEdit: 1,
-      seenCountsTo: 0,
       edit: { ...edit, number: number + 2, request: undo },
     },
   ];

@@ -85,8 +85,6 @@ export interface Proposal {
   readonly sender: v1.Sender;
   readonly oldestOpenEdit: number;
   readonly edit: v1.Edit;
-  /** The highest position that counts, because of a restore. Every seen_up_to of the edit above it counts as 0. If this is 0, all of them count as 0, and an agent can write only what needs no seen position. */
-  readonly seenCountsTo: number;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -295,7 +293,6 @@ export const readProposal = (reader: Reader, end: number): Proposal => {
   let sender: v1.Sender | undefined = undefined;
   let oldestOpenEdit: number = 0;
   let edit: v1.Edit | undefined = undefined;
-  let seenCountsTo: number = 0;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -316,12 +313,8 @@ export const readProposal = (reader: Reader, end: number): Proposal => {
         seen = reader.once(seen, 8, 8, start);
         edit = v1.readEdit(reader, reader.message(end, 1048576));
         break;
-      case 32:
-        seen = reader.once(seen, 16, 16, start);
-        seenCountsTo = reader.unsigned(end, 0, 9007199254740991);
-        break;
       default:
-        reader.skip(key, 30, start, end);
+        reader.skip(key, 14, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -330,14 +323,11 @@ export const readProposal = (reader: Reader, end: number): Proposal => {
   if (sender === undefined) return reader.stop("missing", end);
   if (edit === undefined) return reader.stop("missing", end);
 
-  return { sender, oldestOpenEdit, edit, seenCountsTo, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { sender, oldestOpenEdit, edit, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeProposal = (writer: Writer, value: Proposal): void => {
-  writer.unknown(value.unknown, 30, "Proposal.unknown");
-  if (value.seenCountsTo !== 0) {
-    writer.unsigned(32, value.seenCountsTo, 0, 9007199254740991, "Proposal.seenCountsTo");
-  }
+  writer.unknown(value.unknown, 14, "Proposal.unknown");
   {
     const before = writer.used;
     const outer = writer.narrow(1048576, "too_long", "Proposal.edit");

@@ -160,10 +160,9 @@ A `load` without a fault always ends the preview, also with no entries: the show
 - The client id of each edit was given out by the server, and the message comes from the newest connection of that client (E1, E7, E12).
 - No permission was checked, because that comes after the look at settled numbers (section 4).
 - An edit has the same digest each time it is sent. The digest does not cover the oldest open number, because that can change between two sends.
-- For each edit, the host says up to which position its `seen_up_to` counts (`seen_counts_to`). For the present history it is 2^53 - 1. For an earlier one it is the lowest `backTo` from that history on. For an unknown one, or none, it is 0 (E15).
 - The host gives the ids of all objects that somebody holds at this moment (`held_ids`), in byte order and each once (H1). They count for the whole group. There are at most 10,000, so a host grants no hold above that. **Chosen here.**
 - The server sets the sender. It takes the id and the responsible person from the signed-in connection, never from a message of the client. The run comes from the edit, because a late edit must keep the run that it was made in.
-- After a restore, the host sends no edit in which an agent acts in a run from before it, and no end of such a run. The core cannot know this, because the run is open in the log. An undo of such a run is allowed (E11).
+- After a restore, the host sends no edit in a run, no end and no stop whose run number counts in another history. It sends an undo from another history only when the run is at or below the restore point, so that the number still means the same run (E11, E15). The core cannot know this, because the run is open in the log, or another run has the number now.
 - The server that owns the canvas sets the time: its clock, or the time of the last entry if that is later. So the host never gives an older time than before. It keeps the last time also over a snapshot and a cut of the log.
 - There is one time for a group. When the host sends the same batch to the journal again, it keeps the same bytes, so also the time.
 
@@ -215,7 +214,7 @@ A client uses this to show its open edits before the server has answered. **Chos
 
 **Before it is sent:** these are all open edits, in the order of their numbers. The schema limits how large they can be together, and the client refuses a new local edit that would not fit. The core belongs to a client, which never sends `decide`, `stored` or `dropped`. The core cannot check that, so this page says what `preview` does in every core. The sender is the one that the server gave in its welcome. The core makes the author from it and from the run of the edit, as in `decide`. The client uses it for its own guess and sends it to nobody.
 
-The client knows no restore point. It gives 2^53 - 1 as `seen_counts_to` for the present history, and 0 for every other one. So after a restore an edit can be missing in the guess until the server has answered.
+The core does not compare `counts_in` with the present history. So after a restore, an edit of an agent from an earlier history can be in the guess until the server has refused it.
 
 1. If a group is open, the fault is `batch_open`.
 2. The shown copy becomes equal to the confirmed one. The preview before this one is gone.
@@ -305,7 +304,7 @@ Take these steps in order. The first one that gives an answer ends the work on t
 
 9. **Has somebody else written since the agent read?** (E15) Only for an edit with changes whose author is an agent. Look at every change except a create, in the copy as it was **before this edit.** If its object is not there, go on to the next change, whatever its number is: section 5 has the reason.
 
-   First find the number that counts. It is `seen_up_to` of this change, or 0 when that is above `seen_counts_to`. Refuse with `changed` if one of these is true:
+   The number is `seen_up_to` of this change. Refuse with `changed` if one of these is true:
    - The number is above the head of the copy before this edit.
    - The change sets a field that is there. The position of the field is above the number, and its writer is another author.
    - The change sets a field that is not there. The gone position of the object is above the number.
@@ -841,14 +840,6 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | 11   | cat 3/ben, seen up to 8, sets the new field `size` to 1                | `changed`. Once too often: the core does not keep which field went away |
 | 12   | cat 3/ben, seen up to 9, sets `size` to 1                              | Saved at 10                                                             |
 | 13   | bot 2/ann, seen up to 1, sets `week` to 1                              | `run_ended`, which comes before `changed`                               |
-
-**What an agent saw before a restore.** `ann` creates `card` and `other` at 1, both with `week` = 10. Then ann sets `week` of `card` to 20 at 2. The canvas goes back to 1. This core has loaded entry 1, and the agent `bot` starts run 2 for ann. For its old history, `seen_counts_to` is 1.
-
-| Step | Input                                                                                  | Answer                                                        |
-| ---- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| 1    | bot 2/ann, old history, seen up to 2, sets `week` of `card` to 21                      | `changed`. The agent saw 20, and the canvas has 10            |
-| 2    | bot 2/ann, old history, seen up to 1, sets `week` of `other` to 11                     | Saved at 3. What it read up to the restore point still counts |
-| 3    | bot 2/ann reads again at 3. Present history, seen up to 3, sets `week` of `card` to 11 | Saved at 4                                                    |
 
 **What somebody holds.** `ann` creates `card` at 1 with `week` = 10 and `title` = A. `bot` starts run 2 for ann. Every group is stored at once. All numbers are from the present history.
 

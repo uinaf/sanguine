@@ -328,9 +328,9 @@ priv fn describe_edit(m: schema.v1.Edit, mut out: std.bytes.Bytes) {
         describe_run_request(value, mut out)
     } else { out.push_str("-") }
     out.push_str(";")
-    out.push_str("seen_in=")
+    out.push_str("counts_in=")
     out.push_str("t")
-    schemacheck.put_hex(mut out, m.seen_in)
+    schemacheck.put_hex(mut out, m.counts_in)
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -356,9 +356,9 @@ priv fn describe_edit_content(m: schema.v1.EditContent, mut out: std.bytes.Bytes
         describe_run_request(value, mut out)
     } else { out.push_str("-") }
     out.push_str(";")
-    out.push_str("seen_in=")
+    out.push_str("counts_in=")
     out.push_str("t")
-    schemacheck.put_hex(mut out, m.seen_in)
+    schemacheck.put_hex(mut out, m.counts_in)
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -1007,6 +1007,17 @@ priv fn describe_drag_preview(m: schema.v1.DragPreview, mut out: std.bytes.Bytes
     out.push_str("}")
 }
 
+priv fn describe_mark(m: schema.v1.Mark, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("bytes=")
+    out.push_str("b")
+    schemacheck.put_hex(mut out, m.bytes)
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
 priv fn describe_ping(m: schema.v1.Ping, mut out: std.bytes.Bytes) {
     out.push_str("{")
     out.push_str("unknown=b")
@@ -1061,6 +1072,10 @@ priv fn describe_client_message(m: schema.v1.ClientMessage, mut out: std.bytes.B
             out.push_str("ping:")
             describe_ping(value, mut out)
         }
+        .Mark(value) => {
+            out.push_str("mark:")
+            describe_mark(value, mut out)
+        }
         .Hold(value) => {
             out.push_str("hold:")
             describe_hold(value, mut out)
@@ -1112,6 +1127,36 @@ priv fn describe_peer_drag(m: schema.v1.PeerDrag, mut out: std.bytes.Bytes) {
     out.push_str("}")
 }
 
+priv fn describe_drags_over(m: schema.v1.DragsOver, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_entry_part(m: schema.v1.EntryPart, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("position=")
+    out.push_str("n")
+    out.push_u64(m.position)
+    out.push_str(";")
+    out.push_str("offset=")
+    out.push_str("n")
+    out.push_u64(m.offset.to_u64())
+    out.push_str(";")
+    out.push_str("size=")
+    out.push_str("n")
+    out.push_u64(m.size.to_u64())
+    out.push_str(";")
+    out.push_str("bytes=")
+    out.push_str("b")
+    schemacheck.put_hex(mut out, m.bytes)
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
 priv fn describe_reconnect(m: schema.v1.Reconnect, mut out: std.bytes.Bytes) {
     out.push_str("{")
     out.push_str("reason=")
@@ -1140,6 +1185,17 @@ priv fn describe_hold_granted(m: schema.v1.HoldGranted, mut out: std.bytes.Bytes
 
 priv fn describe_pong(m: schema.v1.Pong, mut out: std.bytes.Bytes) {
     out.push_str("{")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
+priv fn describe_later(m: schema.v1.Later, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("edit_number=")
+    out.push_str("n")
+    out.push_u64(m.edit_number)
+    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -1192,6 +1248,22 @@ priv fn describe_server_message(m: schema.v1.ServerMessage, mut out: std.bytes.B
             out.push_str("pong:")
             describe_pong(value, mut out)
         }
+        .Later(value) => {
+            out.push_str("later:")
+            describe_later(value, mut out)
+        }
+        .Part(value) => {
+            out.push_str("part:")
+            describe_entry_part(value, mut out)
+        }
+        .DragsOver(value) => {
+            out.push_str("drags_over:")
+            describe_drags_over(value, mut out)
+        }
+        .Mark(value) => {
+            out.push_str("mark:")
+            describe_mark(value, mut out)
+        }
         .HoldGranted(value) => {
             out.push_str("hold_granted:")
             describe_hold_granted(value, mut out)
@@ -1215,10 +1287,6 @@ priv fn describe_proposal(m: schema.v1.Proposal, mut out: std.bytes.Bytes) {
     out.push_str(";")
     out.push_str("edit=")
     describe_edit(m.edit, mut out)
-    out.push_str(";")
-    out.push_str("seen_counts_to=")
-    out.push_str("n")
-    out.push_u64(m.seen_counts_to)
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -1928,9 +1996,9 @@ priv fn take_edit(data: [u8], mut at: u64) -> schema.v1.Edit {
         let value = take_run_request(data, mut at)
         request_ = .Some(move value)
     }
-    let seen_in_ = schemacheck.take_text(data, mut at)
+    let counts_in_ = schemacheck.take_text(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, seen_in: move seen_in_, unknown: move unknown_ }
+    schema.v1.Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, counts_in: move counts_in_, unknown: move unknown_ }
 }
 
 priv fn take_edit_content(data: [u8], mut at: u64) -> schema.v1.EditContent {
@@ -1946,9 +2014,9 @@ priv fn take_edit_content(data: [u8], mut at: u64) -> schema.v1.EditContent {
         let value = take_run_request(data, mut at)
         request_ = .Some(move value)
     }
-    let seen_in_ = schemacheck.take_text(data, mut at)
+    let counts_in_ = schemacheck.take_text(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.EditContent { changes: move changes_, run: move run_, request: move request_, seen_in: move seen_in_, unknown: move unknown_ }
+    schema.v1.EditContent { changes: move changes_, run: move run_, request: move request_, counts_in: move counts_in_, unknown: move unknown_ }
 }
 
 priv fn take_field_set(data: [u8], mut at: u64) -> schema.v1.FieldSet {
@@ -2300,6 +2368,12 @@ priv fn take_drag_preview(data: [u8], mut at: u64) -> schema.v1.DragPreview {
     schema.v1.DragPreview { object_id: move object_id_, fields: move fields_, unknown: move unknown_ }
 }
 
+priv fn take_mark(data: [u8], mut at: u64) -> schema.v1.Mark {
+    let bytes_ = schemacheck.take_bytes(data, mut at)
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Mark { bytes: move bytes_, unknown: move unknown_ }
+}
+
 priv fn take_ping(data: [u8], mut at: u64) -> schema.v1.Ping {
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.Ping { unknown: move unknown_ }
@@ -2339,6 +2413,10 @@ priv fn take_client_message(data: [u8], mut at: u64) -> schema.v1.ClientMessage 
         kind_ = .Ping(move value)
     }
     if which_kind == 5 {
+        let value = take_mark(data, mut at)
+        kind_ = .Mark(move value)
+    }
+    if which_kind == 6 {
         let value = take_hold(data, mut at)
         kind_ = .Hold(move value)
     }
@@ -2363,6 +2441,20 @@ priv fn take_peer_drag(data: [u8], mut at: u64) -> schema.v1.PeerDrag {
     schema.v1.PeerDrag { sender: move sender_, client_id: move client_id_, drag: move drag_, unknown: move unknown_ }
 }
 
+priv fn take_drags_over(data: [u8], mut at: u64) -> schema.v1.DragsOver {
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.DragsOver { unknown: move unknown_ }
+}
+
+priv fn take_entry_part(data: [u8], mut at: u64) -> schema.v1.EntryPart {
+    let position_ = schemacheck.take_u64(data, mut at)
+    let offset_ = schemacheck.take_u32(data, mut at)
+    let size_ = schemacheck.take_u32(data, mut at)
+    let bytes_ = schemacheck.take_bytes(data, mut at)
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.EntryPart { position: move position_, offset: move offset_, size: move size_, bytes: move bytes_, unknown: move unknown_ }
+}
+
 priv fn take_reconnect(data: [u8], mut at: u64) -> schema.v1.Reconnect {
     let reason_ = schema.v1.ReconnectReason.from_number(schemacheck.take_u32(data, mut at))
     let unknown_ = schemacheck.take_bytes(data, mut at)
@@ -2379,6 +2471,12 @@ priv fn take_hold_granted(data: [u8], mut at: u64) -> schema.v1.HoldGranted {
 priv fn take_pong(data: [u8], mut at: u64) -> schema.v1.Pong {
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.Pong { unknown: move unknown_ }
+}
+
+priv fn take_later(data: [u8], mut at: u64) -> schema.v1.Later {
+    let edit_number_ = schemacheck.take_u64(data, mut at)
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Later { edit_number: move edit_number_, unknown: move unknown_ }
 }
 
 priv fn take_compressed(data: [u8], mut at: u64) -> schema.v1.Compressed {
@@ -2420,6 +2518,22 @@ priv fn take_server_message(data: [u8], mut at: u64) -> schema.v1.ServerMessage 
         kind_ = .Pong(move value)
     }
     if which_kind == 8 {
+        let value = take_later(data, mut at)
+        kind_ = .Later(move value)
+    }
+    if which_kind == 9 {
+        let value = take_entry_part(data, mut at)
+        kind_ = .Part(move value)
+    }
+    if which_kind == 10 {
+        let value = take_drags_over(data, mut at)
+        kind_ = .DragsOver(move value)
+    }
+    if which_kind == 11 {
+        let value = take_mark(data, mut at)
+        kind_ = .Mark(move value)
+    }
+    if which_kind == 12 {
         let value = take_hold_granted(data, mut at)
         kind_ = .HoldGranted(move value)
     }
@@ -2431,9 +2545,8 @@ priv fn take_proposal(data: [u8], mut at: u64) -> schema.v1.Proposal {
     let sender_ = take_sender(data, mut at)
     let oldest_open_edit_ = schemacheck.take_u64(data, mut at)
     let edit_ = take_edit(data, mut at)
-    let seen_counts_to_ = schemacheck.take_u64(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Proposal { sender: move sender_, oldest_open_edit: move oldest_open_edit_, edit: move edit_, seen_counts_to: move seen_counts_to_, unknown: move unknown_ }
+    schema.v1.Proposal { sender: move sender_, oldest_open_edit: move oldest_open_edit_, edit: move edit_, unknown: move unknown_ }
 }
 
 priv fn take_decide(data: [u8], mut at: u64) -> schema.v1.Decide {
@@ -2972,40 +3085,44 @@ pub fn size_of(message: u32) -> u64 {
         42 => std.mem.size_of<schema.v1.Answer>(),
         43 => std.mem.size_of<schema.v1.Hello>(),
         44 => std.mem.size_of<schema.v1.DragPreview>(),
-        45 => std.mem.size_of<schema.v1.Ping>(),
-        46 => std.mem.size_of<schema.v1.Hold>(),
-        47 => std.mem.size_of<schema.v1.ClientMessage>(),
-        48 => std.mem.size_of<schema.v1.Welcome>(),
-        49 => std.mem.size_of<schema.v1.PeerDrag>(),
-        50 => std.mem.size_of<schema.v1.Reconnect>(),
-        51 => std.mem.size_of<schema.v1.HoldGranted>(),
-        52 => std.mem.size_of<schema.v1.Pong>(),
-        53 => std.mem.size_of<schema.v1.Compressed>(),
-        54 => std.mem.size_of<schema.v1.ServerMessage>(),
-        55 => std.mem.size_of<schema.v1.Proposal>(),
-        56 => std.mem.size_of<schema.v1.Decide>(),
-        57 => std.mem.size_of<schema.v1.Stored>(),
-        58 => std.mem.size_of<schema.v1.Dropped>(),
-        59 => std.mem.size_of<schema.v1.ShowOpenEdits>(),
-        60 => std.mem.size_of<schema.v1.Read>(),
-        61 => std.mem.size_of<schema.v1.ReadChanges>(),
-        62 => std.mem.size_of<schema.v1.ReadSnapshot>(),
-        63 => std.mem.size_of<schema.v1.StopSnapshot>(),
-        64 => std.mem.size_of<schema.v1.LoadPart>(),
-        65 => std.mem.size_of<schema.v1.ComparePart>(),
-        66 => std.mem.size_of<schema.v1.CoreInput>(),
-        67 => std.mem.size_of<schema.v1.Done>(),
-        68 => std.mem.size_of<schema.v1.Batch>(),
-        69 => std.mem.size_of<schema.v1.Released>(),
-        70 => std.mem.size_of<schema.v1.Known>(),
-        71 => std.mem.size_of<schema.v1.SettledNumber>(),
-        72 => std.mem.size_of<schema.v1.ClientRecord>(),
-        73 => std.mem.size_of<schema.v1.View>(),
-        74 => std.mem.size_of<schema.v1.Shown>(),
-        75 => std.mem.size_of<schema.v1.Changes>(),
-        76 => std.mem.size_of<schema.v1.Part>(),
-        77 => std.mem.size_of<schema.v1.Compared>(),
-        78 => std.mem.size_of<schema.v1.CoreOutput>(),
+        45 => std.mem.size_of<schema.v1.Mark>(),
+        46 => std.mem.size_of<schema.v1.Ping>(),
+        47 => std.mem.size_of<schema.v1.Hold>(),
+        48 => std.mem.size_of<schema.v1.ClientMessage>(),
+        49 => std.mem.size_of<schema.v1.Welcome>(),
+        50 => std.mem.size_of<schema.v1.PeerDrag>(),
+        51 => std.mem.size_of<schema.v1.DragsOver>(),
+        52 => std.mem.size_of<schema.v1.EntryPart>(),
+        53 => std.mem.size_of<schema.v1.Reconnect>(),
+        54 => std.mem.size_of<schema.v1.HoldGranted>(),
+        55 => std.mem.size_of<schema.v1.Pong>(),
+        56 => std.mem.size_of<schema.v1.Later>(),
+        57 => std.mem.size_of<schema.v1.Compressed>(),
+        58 => std.mem.size_of<schema.v1.ServerMessage>(),
+        59 => std.mem.size_of<schema.v1.Proposal>(),
+        60 => std.mem.size_of<schema.v1.Decide>(),
+        61 => std.mem.size_of<schema.v1.Stored>(),
+        62 => std.mem.size_of<schema.v1.Dropped>(),
+        63 => std.mem.size_of<schema.v1.ShowOpenEdits>(),
+        64 => std.mem.size_of<schema.v1.Read>(),
+        65 => std.mem.size_of<schema.v1.ReadChanges>(),
+        66 => std.mem.size_of<schema.v1.ReadSnapshot>(),
+        67 => std.mem.size_of<schema.v1.StopSnapshot>(),
+        68 => std.mem.size_of<schema.v1.LoadPart>(),
+        69 => std.mem.size_of<schema.v1.ComparePart>(),
+        70 => std.mem.size_of<schema.v1.CoreInput>(),
+        71 => std.mem.size_of<schema.v1.Done>(),
+        72 => std.mem.size_of<schema.v1.Batch>(),
+        73 => std.mem.size_of<schema.v1.Released>(),
+        74 => std.mem.size_of<schema.v1.Known>(),
+        75 => std.mem.size_of<schema.v1.SettledNumber>(),
+        76 => std.mem.size_of<schema.v1.ClientRecord>(),
+        77 => std.mem.size_of<schema.v1.View>(),
+        78 => std.mem.size_of<schema.v1.Shown>(),
+        79 => std.mem.size_of<schema.v1.Changes>(),
+        80 => std.mem.size_of<schema.v1.Part>(),
+        81 => std.mem.size_of<schema.v1.Compared>(),
+        82 => std.mem.size_of<schema.v1.CoreOutput>(),
         _ => 0,
     }
 }

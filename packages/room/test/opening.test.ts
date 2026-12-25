@@ -101,6 +101,21 @@ test("a log that needs two messages opens whole and takes the next edit", async 
   ).toEqual([10_002]);
 });
 
+test("a room with a core of another version does not open, also when the canvas is empty", async () => {
+  const here = openWorld({
+    openCore: async () => ({ ...(await newCore()), version: "0.0.1" }),
+  });
+
+  const ann = arrives(here, 0);
+
+  await reacts(ann);
+  expect(ann.heard).toEqual([]);
+  expect(ann.connection()).toBe("closed");
+  expect(here.problems.map(({ error }) => String(error.cause ?? error))).toEqual([
+    expect.stringContaining("Install the same version of all @sanguine.build packages."),
+  ]);
+});
+
 test("a room reads on until the head when the journal gives its log in parts", async () => {
   const here = openWorld();
   const asked: Array<number> = [];

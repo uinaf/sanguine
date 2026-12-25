@@ -15,522 +15,137 @@ import {
   whole,
 } from "../ts/schema.ts";
 
-/** A field that someone set to nothing. A field that nobody wrote is not listed at all. */
-export interface NothingJson {
-  readonly unknown?: string;
-}
+import type {
+  NothingJson,
+  ValueJson,
+  AuthorJson,
+  AgentJson,
+  SenderJson,
+  SenderAgentJson,
+  FieldJson,
+  StoredFieldJson,
+  CanvasObjectJson,
+  CreateJson,
+  SetFieldJson,
+  DeleteJson,
+  ChangeJson,
+  StartRunJson,
+  EndRunJson,
+  UndoRunJson,
+  RunRequestJson,
+  EditJson,
+  EditContentJson,
+  FieldSetJson,
+  DeletedJson,
+  StoredChangeJson,
+  EntryJson,
+  SavedEditJson,
+  RunStartedJson,
+  RunEndedJson,
+  FieldBackJson,
+  KeptJson,
+  UndoneObjectJson,
+  UndoJson,
+  EntriesJson,
+  SnapshotFieldJson,
+  SnapshotObjectJson,
+  SavedNumberJson,
+  SnapshotClientJson,
+  EarlierFieldJson,
+  SnapshotRunJson,
+  SnapshotPartJson,
+  SavedJson,
+  ForgottenJson,
+  RefusedJson,
+  UndoneJson,
+  AnswerJson,
+  HelloJson,
+  DragPreviewJson,
+  MarkJson,
+  PingJson,
+  HoldJson,
+  ClientMessageJson,
+  WelcomeJson,
+  PeerDragJson,
+  DragsOverJson,
+  EntryPartJson,
+  ReconnectJson,
+  HoldGrantedJson,
+  PongJson,
+  LaterJson,
+  CompressedJson,
+  ServerMessageJson,
+} from "@sanguine.build/proto/v1/json";
 
-export type ValueKindJson =
-  | { readonly case: "nothing"; readonly value: NothingJson }
-  | { readonly case: "flag"; readonly value: boolean }
-  /** Lengths are whole numbers of 1/64 pixel. */
-  | { readonly case: "whole"; readonly value: number }
-  | { readonly case: "text"; readonly value: string }
-  | { readonly case: "data"; readonly value: string }
-  | { readonly case: "unknown" };
-
-export interface ValueJson {
-  /** No case means a kind that this peer does not know. It is kept and passed on. */
-  readonly kind: ValueKindJson;
-  readonly unknown?: string;
-}
-
-/** Who acted. The core makes it from the sender and the run of an edit. Two are the same only if every part is equal. */
-export interface AuthorJson {
-  /** The person, or the agent itself. */
-  readonly id: string;
-  /** Absent for a person who works by hand. */
-  readonly agent?: AgentJson;
-  readonly unknown?: string;
-}
-
-export interface AgentJson {
-  /** The position of the entry that started it. */
-  readonly run: number;
-  /** The person who is responsible for the agent. */
-  readonly personId: string;
-  readonly unknown?: string;
-}
-
-/** Who is connected. The server sets it. The run of an agent is not here, because an edit names it. */
-export interface SenderJson {
-  readonly id: string;
-  /** Absent for a person who works by hand. */
-  readonly agent?: SenderAgentJson;
-  readonly unknown?: string;
-}
-
-export interface SenderAgentJson {
-  /** The person who is responsible for the agent. */
-  readonly personId: string;
-  readonly unknown?: string;
-}
-
-export interface FieldJson {
-  readonly name: string;
-  readonly value: ValueJson;
-  readonly unknown?: string;
-}
-
-export interface StoredFieldJson {
-  readonly name: string;
-  readonly value: ValueJson;
-  /** The place of the writer in the list of writers of the message around it. The first one is 1. */
-  readonly writer: number;
-  readonly unknown?: string;
-}
-
-/** An object as the canvas holds it. Fields are sorted by the bytes of their names. Its size limit holds for every edit and also for every entry that is loaded. */
-export interface CanvasObjectJson {
-  readonly id: string;
-  readonly type: string;
-  readonly fields: readonly StoredFieldJson[];
-  readonly unknown?: string;
-}
-
-export interface CreateJson {
-  readonly objectId: string;
-  readonly type: string;
-  readonly fields: readonly FieldJson[];
-  readonly unknown?: string;
-}
-
-export interface SetFieldJson {
-  readonly objectId: string;
-  readonly field: FieldJson;
-  readonly unknown?: string;
-}
-
-export interface DeleteJson {
-  readonly objectId: string;
-  readonly unknown?: string;
-}
-
-export type ChangeKindJson =
-  | { readonly case: "create"; readonly value: CreateJson }
-  | { readonly case: "setField"; readonly value: SetFieldJson }
-  | { readonly case: "delete"; readonly value: DeleteJson }
-  | { readonly case: "unknown" };
-
-export interface ChangeJson {
-  readonly kind: ChangeKindJson;
-  /** Only for an agent, and not for a create: the head of the confirmed state in which the agent saw the object (E15). 0 when it has seen nothing. */
-  readonly seenUpTo: number;
-  readonly unknown?: string;
-}
-
-/** It begins a piece of work of an agent. The position of its entry is the number of the run. */
-export interface StartRunJson {
-  /** People choose by it which run to undo. */
-  readonly name: string;
-  /** How many objects the agent plans to change. 0 when it does not know. */
-  readonly plannedObjects: number;
-  readonly unknown?: string;
-}
-
-export interface EndRunJson {
-  readonly run: number;
-  /** 1 finished, 2 stopped, 3 failed. */
-  readonly reason: number;
-  readonly unknown?: string;
-}
-
-export interface UndoRunJson {
-  readonly run: number;
-  readonly unknown?: string;
-}
-
-export type RunRequestKindJson =
-  | { readonly case: "startRun"; readonly value: StartRunJson }
-  | { readonly case: "endRun"; readonly value: EndRunJson }
-  | { readonly case: "undoRun"; readonly value: UndoRunJson }
-  | { readonly case: "unknown" };
-
-export interface RunRequestJson {
-  /** No case means a request that this peer does not know. The edit is refused with unknown_kind. */
-  readonly kind: RunRequestKindJson;
-  readonly unknown?: string;
-}
-
-/** It has changes, or one request about a run, and never both. Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
-export interface EditJson {
-  readonly clientId: string;
-  /** Each client counts from 1. */
-  readonly number: number;
-  /** SHA-256 of the bytes that the client's encoder wrote for EditContent. The client computes it once, stores it with the edit and sends the same 32 bytes on every resend. The server never computes it again. It only compares. */
-  readonly digest: string;
-  readonly changes: readonly ChangeJson[];
-  /** The run in which the sender acts. 0 for a person, and for a start. */
-  readonly run: number;
-  /** Absent in an edit with changes. */
-  readonly request?: RunRequestJson;
-  /** The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with changes always names it. The server takes an empty one for an unknown history. */
-  readonly seenIn: string;
-  readonly unknown?: string;
-}
-
-/** What the client hashes for the digest of an edit. It is never sent. */
-export interface EditContentJson {
-  readonly changes: readonly ChangeJson[];
-  /** 2 to 4 are for the history id, the position and the random bytes of the edit. The run in which the sender acts. 0 for a person, and for a start. */
-  readonly run: number;
-  /** Absent in an edit with changes. */
-  readonly request?: RunRequestJson;
-  /** As in Edit. It is not the history in which the edit was made. */
-  readonly seenIn: string;
-  readonly unknown?: string;
-}
-
-export interface FieldSetJson {
-  readonly objectId: string;
-  readonly field: FieldJson;
-  readonly replaced: ValueJson;
-  /** As in StoredField. 0 when nobody had written the field. */
-  readonly replacedWriter: number;
-  readonly unknown?: string;
-}
-
-export interface DeletedJson {
-  readonly object: CanvasObjectJson;
-  readonly unknown?: string;
-}
-
-export type StoredChangeKindJson =
-  | { readonly case: "created"; readonly value: CreateJson }
-  | { readonly case: "fieldSet"; readonly value: FieldSetJson }
-  | { readonly case: "deleted"; readonly value: DeletedJson }
-  | { readonly case: "unknown" };
-
-export interface StoredChangeJson {
-  /** No case means a change that this peer does not know. It must not apply the entry. */
-  readonly kind: StoredChangeKindJson;
-  readonly unknown?: string;
-}
-
-export type EntryKindJson =
-  | { readonly case: "edit"; readonly value: SavedEditJson }
-  | { readonly case: "runStarted"; readonly value: RunStartedJson }
-  | { readonly case: "runEnded"; readonly value: RunEndedJson }
-  | { readonly case: "undo"; readonly value: UndoJson }
-  | { readonly case: "unknown" };
-
-/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
-export interface EntryJson {
-  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 4. */
-  readonly format: number;
-  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. */
-  readonly writers: readonly AuthorJson[];
-  /** Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The core does not check that and takes an older one. Only the position gives the order. */
-  readonly savedAt: number;
-  /** No case means a kind that this peer does not know. It must not apply the entry. */
-  readonly kind: EntryKindJson;
-  readonly unknown?: string;
-}
-
-/** In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on. It is never above the number of the entry, and never below the one in an earlier entry of the same client. 6 is kept for random bytes (#39). */
-export interface SavedEditJson {
-  readonly clientId: string;
-  readonly number: number;
-  readonly digest: string;
-  readonly changes: readonly StoredChangeJson[];
-  readonly oldestOpenEdit: number;
-  readonly unknown?: string;
-}
-
-/** Its position is the number of the run, also in its first writer. */
-export interface RunStartedJson {
-  readonly clientId: string;
-  readonly number: number;
-  readonly digest: string;
-  readonly name: string;
-  readonly oldestOpenEdit: number;
-  readonly plannedObjects: number;
-  readonly unknown?: string;
-}
-
-export interface RunEndedJson {
-  readonly clientId: string;
-  readonly number: number;
-  readonly digest: string;
-  readonly run: number;
-  readonly oldestOpenEdit: number;
-  /** 1 finished, 2 stopped, 3 failed. */
-  readonly reason: number;
-  readonly unknown?: string;
-}
-
-export interface FieldBackJson {
-  readonly name: string;
-  /** Absent when the field was not there before the run. Then it goes away. */
-  readonly value?: ValueJson;
-  /** 0 without an earlier value. */
-  readonly writer: number;
-  /** Its writer was the run. */
-  readonly replaced: ValueJson;
-  readonly unknown?: string;
-}
-
-export interface KeptJson {
-  /** Empty for the whole object. */
-  readonly field: string;
-  /** 1 changed, 2 deleted, 3 held. */
-  readonly reason: number;
-  /** Who wrote what stays: the run itself for a held object, and 0 for a deleted one. */
-  readonly writer: number;
-  readonly unknown?: string;
-}
-
-export interface UndoneObjectJson {
-  readonly objectId: string;
-  readonly back: readonly FieldBackJson[];
-  readonly keptParts: readonly KeptJson[];
-  readonly unknown?: string;
-}
-
-/** It puts back the fields of one run and ends the run. */
-export interface UndoJson {
-  readonly clientId: string;
-  readonly number: number;
-  readonly digest: string;
-  readonly run: number;
-  readonly oldestOpenEdit: number;
-  /** Every object of which the run wrote a field, sorted by the bytes of the ids. */
-  readonly objects: readonly UndoneObjectJson[];
-  readonly unknown?: string;
-}
-
-/** Entries in order. The first one has position after + 1, and there are no gaps. Positions are not sent, so whoever packs rows of the journal must check first that they are consecutive. */
-export interface EntriesJson {
-  readonly after: number;
-  /** Each item is an encoded Entry, so that a host can store and send it without reading it. */
-  readonly entries: readonly string[];
-  readonly unknown?: string;
-}
-
-export interface SnapshotFieldJson {
-  readonly name: string;
-  readonly value: ValueJson;
-  /** As in StoredField. */
-  readonly writer: number;
-  /** The entry that last wrote it. */
-  readonly position: number;
-  readonly unknown?: string;
-}
-
-export interface SnapshotObjectJson {
-  readonly id: string;
-  readonly type: string;
-  readonly fields: readonly SnapshotFieldJson[];
-  /** The last undo that took a field of this object away, or 0. */
-  readonly gonePosition: number;
-  readonly unknown?: string;
-}
-
-export interface SavedNumberJson {
-  readonly number: number;
-  readonly digest: string;
-  readonly position: number;
-  readonly unknown?: string;
-}
-
-/** Only a client with a saved edit. A refusal is in no entry, so it is not here either. */
-export interface SnapshotClientJson {
-  readonly clientId: string;
-  readonly floor: number;
-  readonly saved: readonly SavedNumberJson[];
-  readonly unknown?: string;
-}
-
-/** What an undo puts back. */
-export interface EarlierFieldJson {
-  readonly objectId: string;
-  readonly name: string;
-  /** Absent when the field was not there before the run. */
-  readonly value?: ValueJson;
-  /** As in StoredField. 0 without an earlier value. */
-  readonly writer: number;
-  readonly unknown?: string;
-}
-
-/** The number of the run is in its author. */
-export interface SnapshotRunJson {
-  /** As in StoredField. */
-  readonly author: number;
-  /** 1 open, 2 ended, 3 undone. */
-  readonly stage: number;
-  /** The entry of the undo. 0 in every other stage. */
-  readonly undoneAt: number;
-  /** It created or deleted an object, so its undo is refused. */
-  readonly hasObjects: boolean;
-  /** Sorted by the object id and then by the name. None when no undo needs them. */
-  readonly earlier: readonly EarlierFieldJson[];
-  readonly unknown?: string;
-}
-
-/** One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first, then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is never cut. A client or a run that does not fit comes again as the first of its kind in the next part, with what follows.  Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached before any max_count of 1000000. */
-export interface SnapshotPartJson {
-  /** Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with the format of an entry. */
-  readonly format: number;
-  /** The head of the copy. The same in all parts. */
-  readonly position: number;
-  /** The first part is 0. */
-  readonly number: number;
-  /** Another part follows. */
-  readonly more: boolean;
-  /** Everybody whom this part names, each once, in the order of the first use. */
-  readonly writers: readonly AuthorJson[];
-  readonly objects: readonly SnapshotObjectJson[];
-  readonly deletedIds: readonly string[];
-  readonly clients: readonly SnapshotClientJson[];
-  readonly runs: readonly SnapshotRunJson[];
-  readonly unknown?: string;
-}
-
-export interface SavedJson {
-  readonly position: number;
-  readonly unknown?: string;
-}
-
-/** The number is below the client's floor, so its first answer is gone. */
-export interface ForgottenJson {
-  readonly unknown?: string;
-}
-
-export interface RefusedJson {
-  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 held. */
-  readonly reason: number;
-  readonly unknown?: string;
-}
-
-/** The run was undone before, by the entry at this position. */
-export interface UndoneJson {
-  readonly position: number;
-  readonly unknown?: string;
-}
-
-export type AnswerOutcomeJson =
-  | { readonly case: "saved"; readonly value: SavedJson }
-  | { readonly case: "refused"; readonly value: RefusedJson }
-  | { readonly case: "forgotten"; readonly value: ForgottenJson }
-  | { readonly case: "undone"; readonly value: UndoneJson }
-  | { readonly case: "unknown" };
-
-export interface AnswerJson {
-  readonly clientId: string;
-  readonly editNumber: number;
-  readonly outcome: AnswerOutcomeJson;
-  readonly unknown?: string;
-}
-
-export interface HelloJson {
-  /** The protocol that the client speaks. This file is 4. */
-  readonly protocol: number;
-  /** Empty on a first visit. The server then gives one out. */
-  readonly clientId: string;
-  /** Empty when the client has no entries yet. */
-  readonly historyId: string;
-  /** Last entry that the client has. */
-  readonly position: number;
-  readonly unknown?: string;
-}
-
-/** What a drag shows before it is an edit. It is never stored. */
-export interface DragPreviewJson {
-  readonly objectId: string;
-  /** Empty when the drag is over. */
-  readonly fields: readonly FieldJson[];
-  readonly unknown?: string;
-}
-
-/** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */
-export interface PingJson {
-  readonly unknown?: string;
-}
-
-/** Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says that a hold is refused: without an answer it is not granted yet. */
-export interface HoldJson {
-  /** Each grab has a higher number than the one before it on this connection. The same number again renews the hold on the same objects. */
-  readonly grab: number;
-  /** The server grants all or none. Empty when the grab is over. */
-  readonly objectIds: readonly string[];
-  /** It releases everything that this grab holds. */
-  readonly over: boolean;
-  readonly unknown?: string;
-}
-
-export type ClientMessageKindJson =
-  | { readonly case: "hello"; readonly value: HelloJson }
-  | { readonly case: "edit"; readonly value: EditJson }
-  | { readonly case: "drag"; readonly value: DragPreviewJson }
-  | { readonly case: "ping"; readonly value: PingJson }
-  | { readonly case: "hold"; readonly value: HoldJson }
-  | { readonly case: "unknown" };
-
-export interface ClientMessageJson {
-  /** The lowest number without an answer, or the next number when all have one. */
-  readonly oldestOpenEdit: number;
-  readonly kind: ClientMessageKindJson;
-  readonly unknown?: string;
-}
-
-export interface WelcomeJson {
-  readonly you: SenderJson;
-  readonly clientId: string;
-  readonly historyId: string;
-  /** Newest confirmed entry. The client is live once it has it. */
-  readonly position: number;
-  readonly unknown?: string;
-}
-
-export interface PeerDragJson {
-  readonly sender: SenderJson;
-  readonly clientId: string;
-  readonly drag: DragPreviewJson;
-  readonly unknown?: string;
-}
-
-export interface ReconnectJson {
-  /** 1 steppedDown, 2 tooSlow, 3 pageTooOld, 4 serverTooOld. */
-  readonly reason: number;
-  readonly unknown?: string;
-}
-
-export interface HoldGrantedJson {
-  readonly grab: number;
-  /** Counted from when the client asked, and not from when this arrives. */
-  readonly lifeMs: number;
-  readonly unknown?: string;
-}
-
-/** The answer to Ping. It says nothing about any edit. */
-export interface PongJson {
-  readonly unknown?: string;
-}
-
-/** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here. */
-export interface CompressedJson {
-  /** Exact size after decompression. */
-  readonly size: number;
-  /** Raw DEFLATE of an encoded ServerMessage that is not compressed itself. */
-  readonly deflate: string;
-  readonly unknown?: string;
-}
-
-export type ServerMessageKindJson =
-  | { readonly case: "welcome"; readonly value: WelcomeJson }
-  | { readonly case: "entries"; readonly value: EntriesJson }
-  | { readonly case: "answer"; readonly value: AnswerJson }
-  | { readonly case: "reconnect"; readonly value: ReconnectJson }
-  | { readonly case: "drag"; readonly value: PeerDragJson }
-  | { readonly case: "compressed"; readonly value: CompressedJson }
-  | { readonly case: "pong"; readonly value: PongJson }
-  | { readonly case: "holdGranted"; readonly value: HoldGrantedJson }
-  | { readonly case: "unknown" };
-
-export interface ServerMessageJson {
-  readonly kind: ServerMessageKindJson;
-  readonly unknown?: string;
-}
+export type {
+  NothingJson,
+  ValueKindJson,
+  ValueJson,
+  AuthorJson,
+  AgentJson,
+  SenderJson,
+  SenderAgentJson,
+  FieldJson,
+  StoredFieldJson,
+  CanvasObjectJson,
+  CreateJson,
+  SetFieldJson,
+  DeleteJson,
+  ChangeKindJson,
+  ChangeJson,
+  StartRunJson,
+  EndRunJson,
+  UndoRunJson,
+  RunRequestKindJson,
+  RunRequestJson,
+  EditJson,
+  EditContentJson,
+  FieldSetJson,
+  DeletedJson,
+  StoredChangeKindJson,
+  StoredChangeJson,
+  EntryKindJson,
+  EntryJson,
+  SavedEditJson,
+  RunStartedJson,
+  RunEndedJson,
+  FieldBackJson,
+  KeptJson,
+  UndoneObjectJson,
+  UndoJson,
+  EntriesJson,
+  SnapshotFieldJson,
+  SnapshotObjectJson,
+  SavedNumberJson,
+  SnapshotClientJson,
+  EarlierFieldJson,
+  SnapshotRunJson,
+  SnapshotPartJson,
+  SavedJson,
+  ForgottenJson,
+  RefusedJson,
+  UndoneJson,
+  AnswerOutcomeJson,
+  AnswerJson,
+  HelloJson,
+  DragPreviewJson,
+  MarkJson,
+  PingJson,
+  HoldJson,
+  ClientMessageKindJson,
+  ClientMessageJson,
+  WelcomeJson,
+  PeerDragJson,
+  DragsOverJson,
+  EntryPartJson,
+  ReconnectJson,
+  HoldGrantedJson,
+  PongJson,
+  LaterJson,
+  CompressedJson,
+  ServerMessageKindJson,
+  ServerMessageJson,
+} from "@sanguine.build/proto/v1/json";
 
 /** A field that someone set to nothing. A field that nobody wrote is not listed at all. */
 export type Nothing = v1.Nothing;
@@ -684,7 +299,7 @@ export const Edit: Schema.Codec<v1.Edit, EditJson> = message("Edit", {
   changes: list(Change, 4060),
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
-  seenIn: text(0, 64),
+  countsIn: text(0, 64),
 }).check(fits(v1.encodeEdit));
 
 /** What the client hashes for the digest of an edit. It is never sent. */
@@ -695,7 +310,7 @@ export const EditContent: Schema.Codec<v1.EditContent, EditContentJson> = messag
   changes: list(Change, 4060),
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
-  seenIn: text(0, 64),
+  countsIn: text(0, 64),
 }).check(fits(v1.encodeEditContent));
 
 export type FieldSet = v1.FieldSet;
@@ -957,6 +572,14 @@ export const DragPreview: Schema.Codec<v1.DragPreview, DragPreviewJson> = messag
   fields: list(Field, 1015),
 });
 
+/** Eight random bytes that the server puts into the stream of one connection. The page sends them back when it has read everything before them. So nobody can confirm what did not come. Each connection gets bytes of its own. */
+export type Mark = v1.Mark;
+
+/** Eight random bytes that the server puts into the stream of one connection. The page sends them back when it has read everything before them. So nobody can confirm what did not come. Each connection gets bytes of its own. */
+export const Mark: Schema.Codec<v1.Mark, MarkJson> = message("Mark", {
+  bytes: bytes(8, 8),
+});
+
 /** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */
 export type Ping = v1.Ping;
 
@@ -982,6 +605,7 @@ export const ClientMessage: Schema.Codec<v1.ClientMessage, ClientMessageJson> = 
     option("edit", Edit),
     option("drag", DragPreview),
     option("ping", Ping),
+    option("mark", Mark),
     option("hold", Hold),
     noOption,
   ]),
@@ -1004,6 +628,23 @@ export const PeerDrag: Schema.Codec<v1.PeerDrag, PeerDragJson> = message("PeerDr
   drag: DragPreview,
 });
 
+/** Every drag that this page shows is over. The ones that go on come again with their next place. */
+export type DragsOver = v1.DragsOver;
+
+/** Every drag that this page shows is over. The ones that go on come again with their next place. */
+export const DragsOver: Schema.Codec<v1.DragsOver, DragsOverJson> = message("DragsOver", {});
+
+/** A piece of one entry that is too large for one message. The pieces come in order, and no other entry comes between them. After a new connection the entry begins again. */
+export type EntryPart = v1.EntryPart;
+
+/** A piece of one entry that is too large for one message. The pieces come in order, and no other entry comes between them. After a new connection the entry begins again. */
+export const EntryPart: Schema.Codec<v1.EntryPart, EntryPartJson> = message("EntryPart", {
+  position: whole(1, 9007199254740991),
+  offset: whole(0, 4294967295),
+  size: whole(1, 4294967295),
+  bytes: bytes(1, 8192),
+});
+
 export type Reconnect = v1.Reconnect;
 
 export const Reconnect: Schema.Codec<v1.Reconnect, ReconnectJson> = message("Reconnect", {
@@ -1022,6 +663,14 @@ export type Pong = v1.Pong;
 
 /** The answer to Ping. It says nothing about any edit. */
 export const Pong: Schema.Codec<v1.Pong, PongJson> = message("Pong", {});
+
+/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+export type Later = v1.Later;
+
+/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+export const Later: Schema.Codec<v1.Later, LaterJson> = message("Later", {
+  editNumber: whole(1, 9007199254740991),
+});
 
 /** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here. */
 export type Compressed = v1.Compressed;
@@ -1043,6 +692,10 @@ export const ServerMessage: Schema.Codec<v1.ServerMessage, ServerMessageJson> = 
     option("drag", PeerDrag),
     option("compressed", Compressed),
     option("pong", Pong),
+    option("later", Later),
+    option("part", EntryPart),
+    option("dragsOver", DragsOver),
+    option("mark", Mark),
     option("holdGranted", HoldGranted),
     noOption,
   ]),

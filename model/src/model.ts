@@ -371,7 +371,7 @@ export interface Decided {
 
 export const decideEdit = (
   before: Copy,
-  { sender, oldestOpenEdit, seenCountsTo, edit }: Proposal,
+  { sender, oldestOpenEdit, edit }: Proposal,
   { refuseNew, isGuess = false, held = nobodyHolds }: How = {},
 ): Decided => {
   const { clientId, number, digest, changes, request } = edit;
@@ -445,11 +445,13 @@ export const decideEdit = (
     return refuse(RefusalReason.held);
   }
 
-  const hasMissed = changes.some((change) => {
-    const seen = change.seenUpTo > seenCountsTo ? 0 : change.seenUpTo;
-
-    return isUnseen(before.document, change, { by: author, seen, head: before.head });
-  });
+  const hasMissed = changes.some((change) =>
+    isUnseen(before.document, change, {
+      by: author,
+      seen: change.seenUpTo,
+      head: before.head,
+    }),
+  );
 
   if (sender.agent && hasMissed) {
     return refuse(RefusalReason.changed);

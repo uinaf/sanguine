@@ -1,8 +1,9 @@
 import type { Edit, Entry } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { bytesOf, entryOf } from "../../core/test/words.ts";
+import { bytesOf, ended, entryOf, started, set } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
+import type { Kept } from "../src/client.ts";
 import { openOn, startRun } from "../src/inside.ts";
 import {
   closedTabsOf,
@@ -95,6 +96,21 @@ test.each([
   await sees(() => editsIn(again).map((edit) => edit.run), [0]);
 });
 
+test("the end of another run with the same number after a restore is not a stop of this one", async () => {
+  const { canvas, run, restore } = await working();
+  const again = await restore();
+
+  again.tell(
+    entries(
+      1,
+      bytesOf(started("B1/s", "other 2/ann", "Another run")),
+      bytesOf(ended("B2/e", "other 2/ann", 2, "finished")),
+    ),
+  );
+  await sees(() => canvas.runs().map(({ number, state }) => [number, state.case]), [[2, "ended"]]);
+  expect(run.stopped.aborted).toBe(false);
+});
+
 test("nobody can send the work of an older run again after a restore", async () => {
   const { canvas, run, server, restore } = await working();
   const sent = run.canvas.edit(Task.create({ title: "sent" }));
@@ -152,4 +168,94 @@ test("the end of a run that nobody answered before a restore says that the run i
 
   await ending;
   expect(editsIn(again)).toEqual([]);
+});
+
+async function comesBack(unseen: Kept["unseen"] = []) {
+  const kept: Kept = {
+    ...{ person: "ann", clientId: "A", historyId: "history", nextNumber: 9 },
+    ...{ edits: [], unseen },
+  };
+
+  const { tab, line } = newWires(newDevice(kept));
+  const canvas = await openOn(Plan, "plan-1", tab);
+  const server = await line(0);
+
+  return { canvas, server };
+}
+
+test("a run that starts as a restore arrives belongs to the new history", async () => {
+  const { canvas, server } = await comesBack();
+
+  server.tell(greeting("B", "restored"));
+  server.tell(entries(0, stored(task("one"))));
+
+  const begun = startRun(canvas, { name: "Tidy up" });
+
+  await sees(() => editsIn(server).length, 1);
+
+  const [start] = editsIn(server);
+  const made = start && startOf(start);
+
+  if (made?.kind.case !== "runStarted") {
+    throw new Error("the page sent no start");
+  }
+
+  const { number } = start ?? { number: 0 };
+
+  server.tell(
+    entries(
+      1,
+      bytesOf({
+        ...made,
+        kind: { ...made.kind, value: { ...made.kind.value, clientId: "B", number } },
+      }),
+    ),
+  );
+
+  const { canvas: agent } = await begun;
+
+  void agent.edit(Task.create({ title: "new" }));
+  await sees(
+    () => editsIn(server).map(({ run, countsIn }) => [run, countsIn]),
+    [
+      [0, ""],
+      [2, "restored"],
+    ],
+  );
+});
+
+test("work in a run that names no history does not get one when it is sent again", async () => {
+  const changes = [set("one", "week", 5)];
+
+  const edit = {
+    ...{ clientId: "Z", number: 1, digest: new Uint8Array(32), changes, run: 2, countsIn: "" },
+  };
+
+  const { canvas, server } = await comesBack([
+    { edit, how: { state: "left" }, historyId: "restored" },
+  ]);
+
+  server.tell(greeting("B", "restored"));
+  server.tell(entries(0, stored(task("one"))));
+  await sees(() => canvas.saveState().why, null);
+  void canvas.sendAgain("Z/1");
+  await sees(() => editsIn(server).map(({ run, countsIn }) => [run, countsIn]), [[2, ""]]);
+});
+
+test("a change by hand is sent again after a restore, also when it names run 0 and a history", async () => {
+  const changes = [set("one", "week", 5)];
+
+  const edit = {
+    ...{ clientId: "Z", number: 1, digest: new Uint8Array(32), changes, run: 0, countsIn: "old" },
+  };
+
+  const { canvas, server } = await comesBack([
+    { edit, how: { state: "left" }, historyId: "restored" },
+  ]);
+
+  server.tell(greeting("B", "restored"));
+  server.tell(entries(0, stored(task("one"))));
+  await sees(() => canvas.saveState().why, null);
+  void canvas.sendAgain("Z/1");
+  await sees(() => editsIn(server).map(({ run }) => run), [0]);
 });
