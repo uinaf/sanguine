@@ -247,7 +247,7 @@ export const largeItems: ReadonlyArray<LargeItem> = [
     limit: 4_194_304,
     tooLong: "too_long",
     value: (item): CoreOutput => ({
-      kind: { case: "toStore", value: { expectedHead: 0, entries: [item] } },
+      kind: { case: "toStore", value: { expectedHead: 0, entries: [item], decided: [] } },
     }),
   },
   {

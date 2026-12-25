@@ -27,7 +27,7 @@ import { type BatchState, stillOwns, store } from "./commit.ts";
 import { relayDrags } from "./drags.ts";
 import { explainFormat } from "./format.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
-import { areOf } from "./match.ts";
+import { findWrongBatch } from "./match.ts";
 import { countsTo, forgetOldRuns } from "./restored.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { type Cost, type Debtor, newDebts } from "./debts.ts";
@@ -146,11 +146,15 @@ type Submission = Waiting & {
 
 type Refusal = { readonly to: Connection; readonly value: Answer; readonly free: () => void };
 
-type Decision = { released: Released | undefined; isOwner: boolean };
+type Decision = {
+  released: Released | undefined;
+  isOwner: boolean;
+  positions: ReadonlyArray<number>;
+};
 
 const nobody: Peer = { sender: { id: "" }, send: () => {}, close: () => {} };
 
-const nothing: Decision = { released: undefined, isOwner: false };
+const nothing: Decision = { released: undefined, isOwner: false, positions: [] };
 
 const nameForOperator = ({ clientId, number }: Pick<Edit, "clientId" | "number">): string =>
   `edit ${number} of client "${clientId}"`;
@@ -165,6 +169,7 @@ function findWrong(
   answers: ReadonlyArray<Answer>,
   group: ReadonlyArray<Submission>,
   log: ReadonlyArray<Uint8Array>,
+  positions: ReadonlyArray<number> = [],
 ): string | undefined {
   const pairs = group.map(({ proposal: { edit } }, index) => ({ edit, answer: answers[index] }));
 
@@ -174,6 +179,16 @@ function findWrong(
 
   if (answers.length !== group.length || !areTheirs) {
     return "the core answered another edit";
+  }
+
+  const areAsNamed = positions.every((position, index) => {
+    const outcome = answers[index]?.outcome;
+
+    return position === 0 || (outcome?.case === "saved" && outcome.value.position === position);
+  });
+
+  if (!areAsNamed) {
+    return "the core stored it and answered something else";
   }
 
   const areInLog = pairs.every(({ edit, answer }) => {
@@ -399,12 +414,16 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
-  function release({ answers, toSend }: Released, group: ReadonlyArray<Submission>): void {
+  function release(
+    { answers, toSend }: Released,
+    group: ReadonlyArray<Submission>,
+    positions: ReadonlyArray<number>,
+  ): void {
     const before = log.length;
 
     log.push(...(toSend?.entries ?? []));
 
-    const wrong = findWrong(answers, group, log);
+    const wrong = findWrong(answers, group, log, positions);
 
     for (const connection of connections) {
       if (connection.state === "live") {
@@ -517,9 +536,21 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     if (group.length === 1 && only !== undefined) {
       holdBack(only, why);
-    } else {
-      decideAlone(group);
+
+      return nothing;
     }
+
+    const left = group.filter((each) => {
+      const known = findInLog(each.proposal.edit, log);
+
+      if (known !== undefined) {
+        answerFound(each, known);
+      }
+
+      return known === undefined;
+    });
+
+    decideAlone(left);
 
     return nothing;
   }
@@ -527,7 +558,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   function decided(released: Released, group: ReadonlyArray<Submission>): Decision {
     const wrong = findWrong(released.answers, group, log);
 
-    return wrong === undefined ? { released, isOwner: false } : setAside(group, wrong);
+    return wrong === undefined
+      ? { released, isOwner: false, positions: [] }
+      : setAside(group, wrong);
   }
 
   function decideAlone(group: ReadonlyArray<Submission>): void {
@@ -576,14 +609,16 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         : decided(releasedFrom(output), group);
     }
 
-    const { expectedHead, entries } = output.value;
+    const { expectedHead, entries, decided: decidedEdits } = output.value;
     const head = expectedHead + entries.length;
     const proposals = group.map(({ proposal }) => proposal);
 
-    if (!areOf(entries, proposals, { savedAt, head: expectedHead })) {
+    const wrong = findWrongBatch(output.value, proposals, savedAt);
+
+    if (wrong !== undefined) {
       ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
 
-      return setAside(group, "the core made an entry with other content");
+      return setAside(group, wrong);
     }
 
     const outcome = await store(
@@ -607,7 +642,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     if (outcome.tag === "stored") {
       const output = ask(core, { case: "stored", value: { head: outcome.head } });
 
-      return { released: releasedFrom(output), isOwner: true };
+      return {
+        released: releasedFrom(output),
+        isOwner: true,
+        positions: decidedEdits.map(({ position }) => position),
+      };
     }
 
     if (group.length > 1) {
@@ -655,7 +694,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     refusals.clear();
 
-    const decided: Array<{ released: Released; group: ReadonlyArray<Submission> }> = [];
+    const decided: Array<{
+      released: Released;
+      group: ReadonlyArray<Submission>;
+      positions: ReadonlyArray<number>;
+    }> = [];
+
     let isConfirmed = false;
 
     while (waiting.length > 0 && !isConfirmed) {
@@ -667,14 +711,14 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         }
       }
 
-      const { released, isOwner } = await decide(group);
+      const { released, isOwner, positions } = await decide(group);
 
       isConfirmed = isOwner;
 
       if (released !== undefined && decided.length === 0 && released.answers.every(isSaved)) {
-        release(released, group);
+        release(released, group, positions);
       } else if (released !== undefined) {
-        decided.push({ released, group });
+        decided.push({ released, group, positions });
       }
     }
 
@@ -686,8 +730,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       return;
     }
 
-    for (const { released, group } of decided) {
-      release(released, group);
+    for (const { released, group, positions } of decided) {
+      release(released, group, positions);
     }
 
     for (const [name, { to, value, free }] of refusalsInQuestion) {

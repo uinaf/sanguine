@@ -122,11 +122,22 @@ enum Fault {
 // The core did what the input asked and has nothing to say, also after a Decide without proposals.
 message Done {}
 
+// Whether an edit of the group has a new entry. This is no answer: the answers wait for Stored.
+message Decided {
+  string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  uint64 edit_number = 2 [(sanguine.limits.field) = {min: 1}];
+  // The position of its new entry. 0 when it has none: it was refused, forgotten, undone or saved before.
+  uint64 position = 3;
+}
+
 // Entries to store in one commit. The answers wait for Stored.
 message Batch {
   uint64 expected_head = 1;
   // Each item is an encoded Entry.
   repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 4194304, max_count: 256, counts_from: "expected_head", encodes: "sanguine.v1.Entry"}];
+  // One for each proposal of the Decide, in its order, so that the host sees a missing edit before it
+  // stores anything.
+  repeated Decided decided = 3 [(sanguine.limits.field) = {max_count: 256}];
 }
 
 // Always has at least one answer.

@@ -107,10 +107,14 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
     let layer = core.state.Layer.new(c.confirmed.head)
     let answers: Vec<schema.v1.Answer> = []
     let entries: Vec<Vec<u8>> = []
+    let names: Vec<schema.v1.Decided> = []
+    let expected_head = c.confirmed.head
     for proposal in asked.proposals {
         let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
         answers.push(answer_to(proposal, decided.outcome))
         let core.decide.Decided { saved, .. } = move decided
+        let position = if saved is .Some(_) { expected_head + entries.len() + 1 } else { 0 }
+        names.push(schema.v1.Decided { client_id: proposal.edit.client_id.clone(), edit_number: proposal.edit.number, position })
         let .Some(new) = move saved else { continue }
         let core.decide.Saved { kind, writers } = move new
         let entry = schema.v1.Entry { format: FORMAT, writers: writers.to_schema(), saved_at: asked.saved_at, kind: move kind }
@@ -123,11 +127,10 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
         c.confirm(move layer)
         return released(move answers)
     }
-    let expected_head = c.confirmed.head
     let to_store = entries.clone()
     c.layer = move layer
     c.group = .Some(Group { proposals: move asked.proposals, answers: move answers, entries: move entries })
-    .ToStore(schema.v1.Batch { expected_head, entries: move to_store })
+    .ToStore(schema.v1.Batch { expected_head, entries: move to_store, decided: move names })
 }
 
 priv fn Core.stored(mut c: Core, head: u64) -> schema.v1.CoreOutputKind fails { Failed } {
