@@ -17,8 +17,7 @@ import type { Clients } from "@sanguine.build/room";
 import { array, instance, object, parse } from "valibot";
 
 import { openStorage } from "../../storage.ts";
-
-const history = "history";
+import { presentHistory } from "./story.ts";
 
 export type Disk = {
   /** One for each server process. */
@@ -44,7 +43,7 @@ const placeOf = ({ edits }: Canvas, id: EditId): Known | undefined =>
   edits.find((edit) => isSame(edit, id));
 
 function store(canvas: Canvas | undefined, batch: Batch): Answer {
-  if (canvas === undefined || batch.history !== history || batch.fence !== canvas.fence) {
+  if (canvas === undefined || batch.history !== presentHistory || batch.fence !== canvas.fence) {
     return { tag: "fenced", fence: canvas?.fence ?? 0 };
   }
 
@@ -110,8 +109,8 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
       throw new Error(`nobody has claimed the canvas "${from.canvas}"`);
     }
 
-    if (from.history !== history) {
-      return { tag: "restored", history, earlier: [] };
+    if (from.history !== presentHistory) {
+      return { tag: "restored", history: presentHistory, earlier: [] };
     }
 
     return from.fence === undefined || from.fence === known.fence
@@ -133,7 +132,7 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
 
       canvases.set(wanted, next);
 
-      return { history, fence: next.fence, head: next.log.length, earlier: [] };
+      return { history: presentHistory, fence: next.fence, head: next.log.length, earlier: [] };
     },
     commit: async (batch) => store(onlyLog(batch), batch),
     read: async (from, after) =>
@@ -150,7 +149,9 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
         edits: wanted.map((id) => placeOf(canvas, id)),
       })),
     renew: async (owner) =>
-      owner.history === history && owner.fence === only(owner.canvas)?.fence ? "held" : "lost",
+      owner.history === presentHistory && owner.fence === only(owner.canvas)?.fence
+        ? "held"
+        : "lost",
   };
 
   return {
@@ -174,7 +175,7 @@ const Rows = array(object({ entry: instance(Uint8Array) }));
 export function openSqlite(): Disk {
   const folder = mkdtempSync(join(tmpdir(), "sanguine-sim-"));
   const file = join(folder, "lab.db");
-  const opened = [openStorage(file, () => history)];
+  const opened = [openStorage(file, () => presentHistory)];
 
   const read = () => {
     const reader = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
@@ -190,7 +191,7 @@ export function openSqlite(): Disk {
 
   return {
     open: () => {
-      const storage = openStorage(file, () => history);
+      const storage = openStorage(file, () => presentHistory);
 
       opened.push(storage);
       judge.reader.close();
