@@ -7,7 +7,7 @@ Got: welcome cy as C at 1, entry 1 is O1, reconnect
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -696,10 +696,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -712,10 +712,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
        drags.passedBy(kind.value);
  

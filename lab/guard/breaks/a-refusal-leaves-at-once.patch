@@ -11,7 +11,7 @@ Got: 0
        }
      }
  
--    if (!isConfirmed && decided.length + repeated.length > 0) {
+-    if (!isConfirmed && decided.length + refusalsInQuestion.size > 0) {
 +    if (!isConfirmed && decided.length + repeated.length < 0) {
        await confirmClaim();
      }

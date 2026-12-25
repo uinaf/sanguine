@@ -4,7 +4,7 @@ import { expect, test } from "vite-plus/test";
 import { openClient } from "../../client/src/client.ts";
 import { newDevice } from "../../client/test/harness.ts";
 import { decodeCoreInput } from "../../core/gen/core.ts";
-import { create, edit, newCore, set } from "../../core/test/words.ts";
+import { create, edit, newCore, readEdits, set } from "../../core/test/words.ts";
 import {
   becomes,
   eventually,
@@ -30,6 +30,25 @@ const largeOf = (number: number) =>
     "bob",
     Array.from({ length: 15 }, (_, index) => create(`b${number}-${index}`, { text })),
   );
+
+async function savedIn({ journal }: World): Promise<Array<string>> {
+  const place = { canvas: "canvas", log: "", history: "history" };
+  const log: Array<Uint8Array> = [];
+
+  for (;;) {
+    const reading = await journal.read(place, log.length);
+
+    if (reading.tag !== "entries") {
+      throw new Error(`the journal said ${reading.tag}`);
+    }
+
+    log.push(...reading.entries.map(({ entry }) => entry));
+
+    if (log.length >= reading.head) {
+      return readEdits(log).map(({ clientId, number }) => `${clientId}/${number}`);
+    }
+  }
+}
 
 type Outage = { here: World; decided: Array<string>; ends: () => Promise<void> };
 
@@ -182,9 +201,10 @@ test("a refusal that a page asks for again and again waits once", async () => {
 
   await becomes(here.questions, 1);
   answer(undefined);
-  await becomes(here.questions, 2);
+  await hears(ann, "A1 refused trapped");
   await settle();
-  expect(ann.heard).toEqual(["welcome ann as A at 0", "A1 refused trapped", "A1 refused trapped"]);
+  expect(here.questions(), "how often the room asks the journal").toBe(1);
+  expect(ann.heard).toEqual(["welcome ann as A at 0", "A1 refused trapped"]);
 });
 
 test("50 pages wait a minute for the journal, and then each edit is saved once", async () => {
@@ -265,6 +285,11 @@ test("50 pages wait a minute for the journal, and then each edit is saved once",
 
   expect(pages.flatMap((page) => page.picture().list).filter(isWaiting), "not saved").toEqual([]);
   expect(often.size, "different edits").toBe(50 * 20);
+
+  const saved = await savedIn(here);
+
+  expect(saved, "what the log has").toHaveLength(50 * 20);
+  expect(new Set(saved).size, "each once").toBe(50 * 20);
   expect(Math.max(...often.values()), "how often the core gets one edit").toBeLessThanOrEqual(2);
   expect(here.problems).toEqual([]);
 

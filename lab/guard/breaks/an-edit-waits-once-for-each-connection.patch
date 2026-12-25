@@ -7,12 +7,12 @@ Got: "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1"
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -702,8 +702,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -718,8 +718,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
        if (outcome?.case === "saved") {
          send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
 -      } else if (same !== undefined) {
 -        same.from = connection;
-       } else if (refusal !== undefined) {
-         refusal.to = connection;
-       } else if (outcome === undefined && connection.isHeld) {
+       } else if (isRefused || (outcome === undefined && connection.isHeld)) {
+         return;
+       } else if (outcome === undefined && traps.blocked.has(clientId)) {

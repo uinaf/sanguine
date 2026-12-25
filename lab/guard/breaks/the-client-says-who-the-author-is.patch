@@ -7,7 +7,7 @@ Got: "A", ], [ "bob 7/ann", "A",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -687,7 +687,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -703,7 +703,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        kind.value.clientId === connection.client
      ) {
        const { clientId, number } = kind.value;

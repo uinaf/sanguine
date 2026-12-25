@@ -7,7 +7,7 @@ Got: welcome ann as A at 1, entry 1 is O1, entry 2 is B1, entry 3 is A2, A2 save
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -397,7 +397,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -410,7 +410,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      }
  
      submission.free();

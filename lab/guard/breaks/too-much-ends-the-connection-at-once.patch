@@ -7,7 +7,7 @@ Got: closed
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -717,7 +717,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -731,7 +731,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
          const free = shares.take(clientId, size + backlog.eachBytes);
  
          if (free === undefined) {

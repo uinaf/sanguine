@@ -7,9 +7,9 @@ Got: "A2 saved", "A1 refused trapped", "A2 saved",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -708,8 +708,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-         refusal.to = connection;
-       } else if (outcome === undefined && connection.isHeld) {
+@@ -722,8 +722,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+         same.from = connection;
+       } else if (isRefused || (outcome === undefined && connection.isHeld)) {
          return;
 -      } else if (outcome === undefined && traps.blocked.has(clientId)) {
 -        connection.hasDropped = true;

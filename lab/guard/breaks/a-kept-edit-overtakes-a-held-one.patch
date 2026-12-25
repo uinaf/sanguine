@@ -7,7 +7,7 @@ Got: "A2",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -397,7 +397,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -410,7 +410,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      }
  
      submission.free();

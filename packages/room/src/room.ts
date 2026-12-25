@@ -112,7 +112,7 @@ type Connection = {
 
 type Submission = Waiting & { from: Connection; readonly name: string; readonly free: () => void };
 
-type Refusal = { to: Connection; readonly value: Answer; readonly free: () => void };
+type Refusal = { readonly to: Connection; readonly value: Answer; readonly free: () => void };
 
 type Decision = { released: Released | undefined; isOwner: boolean };
 
@@ -222,6 +222,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   const waiting: Array<Submission> = [];
   const waitingByName = new Map<string, Submission>();
   const refusals = new Map<string, Refusal>();
+  const refusalsInQuestion = new Map<string, Refusal>();
   const shares = newShares();
   const stopped = new AbortController();
   const { promise: ended, resolve: end } = Promise.withResolvers<undefined>();
@@ -233,6 +234,17 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     host.report({ canvas, error });
   };
 
+  function forgetRefusals(connection: Connection): void {
+    for (const list of [refusals, refusalsInQuestion]) {
+      for (const [name, { to, free }] of list) {
+        if (to === connection) {
+          list.delete(name);
+          free();
+        }
+      }
+    }
+  }
+
   function drop(connection: Connection): void {
     const { peer } = connection;
 
@@ -243,6 +255,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     connection.state = "offline";
     connection.peer = nobody;
     connections.delete(connection);
+    forgetRefusals(connection);
     peer.close();
   }
 
@@ -545,7 +558,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   async function answerNext(): Promise<void> {
-    const repeated = [...refusals.values()];
+    for (const [name, refusal] of refusals) {
+      refusalsInQuestion.set(name, refusal);
+    }
 
     refusals.clear();
 
@@ -572,7 +587,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       }
     }
 
-    if (!isConfirmed && decided.length + repeated.length > 0) {
+    if (!isConfirmed && decided.length + refusalsInQuestion.size > 0) {
       await confirmClaim();
     }
 
@@ -584,7 +599,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       release(released, group);
     }
 
-    for (const { to, value, free } of repeated) {
+    for (const [name, { to, value, free }] of refusalsInQuestion) {
+      refusalsInQuestion.delete(name);
       free();
 
       if (to.state === "live") {
@@ -692,7 +708,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       const name = nameOf(kind.value);
       const outcome = answerFromLog(traps, kind.value, log);
       const same = waitingByName.get(name);
-      const refusal = refusals.get(name);
+      const isRefused = refusals.has(name) || refusalsInQuestion.has(name);
 
       drags.passedBy(kind.value);
 
@@ -704,9 +720,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
       } else if (same !== undefined) {
         same.from = connection;
-      } else if (refusal !== undefined) {
-        refusal.to = connection;
-      } else if (outcome === undefined && connection.isHeld) {
+      } else if (isRefused || (outcome === undefined && connection.isHeld)) {
         return;
       } else if (outcome === undefined && traps.blocked.has(clientId)) {
         connection.hasDropped = true;
