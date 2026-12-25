@@ -7,14 +7,14 @@ type Changes = Extract<Work, { kind: "changes" }>;
 
 const known = new WeakMap<Changes["changes"], number>();
 
-export function weigh({ changes, run = 0 }: Changes): number {
+export function weigh({ changes, run = 0, seenIn = "" }: Changes): number {
   const before = known.get(changes);
 
   if (before !== undefined) {
     return before;
   }
 
-  const content = encodeEditContent({ changes, run });
+  const content = encodeEditContent({ changes, run, seenIn });
   const bytes = content.ok ? content.bytes.length : limits.bytes;
 
   known.set(changes, bytes);

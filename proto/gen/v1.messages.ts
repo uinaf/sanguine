@@ -40,13 +40,15 @@ export const RunEnd = {
   unspecified: 0,
   finished: 1,
   stopped: 2,
+  /** The code of the agent threw an error. Nobody stopped it. */
+  failed: 3,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type RunEnd = number;
 
 export const isKnownRunEnd = (value: number): value is (typeof RunEnd)[keyof typeof RunEnd] =>
-  Number.isInteger(value) && value >= 0 && value < 3;
+  Number.isInteger(value) && value >= 0 && value < 4;
 
 export const KeptReason = {
   unspecified: 0,
@@ -87,13 +89,15 @@ export const RefusalReason = {
   runMissing: 15,
   /** The run created or deleted an object, and this version puts back only fields. */
   fieldsOnly: 16,
+  /** Somebody else has written a property of the edit after the agent read it. The client reads all objects of the edit again and makes a new edit with a new number. */
+  changed: 17,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type RefusalReason = number;
 
 export const isKnownRefusalReason = (value: number): value is (typeof RefusalReason)[keyof typeof RefusalReason] =>
-  Number.isInteger(value) && value >= 0 && value < 17;
+  Number.isInteger(value) && value >= 0 && value < 18;
 
 export const ReconnectReason = {
   unspecified: 0,
@@ -210,6 +214,8 @@ export type ChangeKind =
 
 export interface Change {
   readonly kind: ChangeKind;
+  /** Only for an agent, and not for a create: the head of the confirmed state in which the agent saw the object (E15). 0 when it has seen nothing. */
+  readonly seenUpTo: number;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -257,6 +263,8 @@ export interface Edit {
   readonly run: number;
   /** Absent in an edit with changes. */
   readonly request?: RunRequest | undefined;
+  /** The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with changes always names it. The server takes an empty one for an unknown history. */
+  readonly seenIn: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -267,6 +275,8 @@ export interface EditContent {
   readonly run: number;
   /** Absent in an edit with changes. */
   readonly request?: RunRequest | undefined;
+  /** As in Edit. It is not the history in which the edit was made. */
+  readonly seenIn: string;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -1050,6 +1060,7 @@ export const writeDelete = (writer: Writer, value: Delete): void => {
 
 export const readChange = (reader: Reader, end: number): Change => {
   let kind: ChangeKind = UNKNOWN_CASE;
+  let seenUpTo: number = 0;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1070,17 +1081,24 @@ export const readChange = (reader: Reader, end: number): Change => {
         seen = reader.once(seen, 14, 8, start);
         kind = { case: "delete", value: readDelete(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 120:
+        seen = reader.once(seen, 32768, 32768, start);
+        seenUpTo = reader.unsigned(end, 0, 9007199254740991);
+        break;
       default:
-        reader.skip(key, 14, start, end);
+        reader.skip(key, 32782, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  return { kind, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { kind, seenUpTo, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeChange = (writer: Writer, value: Change): void => {
-  writer.unknown(value.unknown, 14, "Change.unknown");
+  writer.unknown(value.unknown, 32782, "Change.unknown");
+  if (value.seenUpTo !== 0) {
+    writer.unsigned(120, value.seenUpTo, 0, 9007199254740991, "Change.seenUpTo");
+  }
   switch (value.kind.case) {
     case "create": {
       const before = writer.used;
@@ -1282,6 +1300,7 @@ export const readEdit = (reader: Reader, end: number): Edit => {
   const changes: Change[] = [];
   let run: number = 0;
   let request: RunRequest | undefined = undefined;
+  let seenIn: string = "";
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1314,8 +1333,12 @@ export const readEdit = (reader: Reader, end: number): Edit => {
         seen = reader.once(seen, 64, 64, start);
         request = readRunRequest(reader, reader.message(end, 9007199254740991));
         break;
+      case 58:
+        seen = reader.once(seen, 128, 128, start);
+        seenIn = reader.text(end, 0, 64);
+        break;
       default:
-        reader.skip(key, 126, start, end);
+        reader.skip(key, 254, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -1324,12 +1347,15 @@ export const readEdit = (reader: Reader, end: number): Edit => {
 
   reader.release(kept);
 
-  return { clientId, number, digest, changes, run, request, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { clientId, number, digest, changes, run, request, seenIn, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeEdit = (writer: Writer, value: Edit): void => {
   const kept = writer.hold(4075, "Edit");
-  writer.unknown(value.unknown, 126, "Edit.unknown");
+  writer.unknown(value.unknown, 254, "Edit.unknown");
+  if (value.seenIn.length > 0) {
+    writer.text(58, value.seenIn, 0, 64, "Edit.seenIn");
+  }
   if (value.request !== undefined) {
     const before = writer.used;
     writeRunRequest(writer, value.request);
@@ -1366,6 +1392,7 @@ export const readEditContent = (reader: Reader, end: number): EditContent => {
   const changes: Change[] = [];
   let run: number = 0;
   let request: RunRequest | undefined = undefined;
+  let seenIn: string = "";
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -1386,20 +1413,27 @@ export const readEditContent = (reader: Reader, end: number): EditContent => {
         seen = reader.once(seen, 64, 64, start);
         request = readRunRequest(reader, reader.message(end, 9007199254740991));
         break;
+      case 58:
+        seen = reader.once(seen, 128, 128, start);
+        seenIn = reader.text(end, 0, 64);
+        break;
       default:
-        reader.skip(key, 98, start, end);
+        reader.skip(key, 226, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   reader.release(kept);
 
-  return { changes, run, request, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { changes, run, request, seenIn, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeEditContent = (writer: Writer, value: EditContent): void => {
   const kept = writer.hold(4075, "EditContent");
-  writer.unknown(value.unknown, 98, "EditContent.unknown");
+  writer.unknown(value.unknown, 226, "EditContent.unknown");
+  if (value.seenIn.length > 0) {
+    writer.text(58, value.seenIn, 0, 64, "EditContent.seenIn");
+  }
   if (value.request !== undefined) {
     const before = writer.used;
     writeRunRequest(writer, value.request);

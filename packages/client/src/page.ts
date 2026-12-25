@@ -51,6 +51,7 @@ export type PagePicture = Picture & {
 
 export interface Page {
   readonly picture: () => PagePicture;
+  readonly confirmed: Client["confirmed"];
   /** As in the client. It also rejects an undo while `mayUndo` is not `yes`. */
   readonly add: Client["add"];
   readonly history: Client["history"];
@@ -372,6 +373,7 @@ export async function openPage(
         isClosedTabUnreadable: isUnreadable,
       };
     },
+    confirmed: own.confirmed,
     add: async (work, ...rest) => {
       if (work.kind === "undo") {
         requireUndo();

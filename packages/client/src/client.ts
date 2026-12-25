@@ -19,6 +19,7 @@ import { patience } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
 import { type Difference, isSame, newObjects } from "./objects.ts";
 import { newRuns, type Run, type Runs } from "./runs.ts";
+import type { Confirmed } from "./seen.ts";
 
 export type { Difference } from "./objects.ts";
 
@@ -99,12 +100,18 @@ export type Tab = {
 /**
  * What a person or an agent asks for. Only an agent acts in a `run`, and it names the run in each work
  * but a start. The position at which a start is saved is the number of its run. An end and an undo are
- * about the run `target`.
+ * about the run `target`. `seenIn` is the history in which the agent read, for every `seenUpTo` of its
+ * changes (E15).
  */
 export type Work =
-  | { kind: "changes"; changes: ReadonlyArray<Change>; run?: number }
+  | { kind: "changes"; changes: ReadonlyArray<Change>; run?: number; seenIn?: string }
   | { kind: "start"; name: string; plannedObjects: number }
-  | { kind: "end"; target: number; reason: "finished" | "stopped"; run?: number }
+  | {
+      kind: "end";
+      target: number;
+      reason: Exclude<keyof typeof RunEnd, "unspecified">;
+      run?: number;
+    }
   | { kind: "undo"; target: number; run?: number };
 
 /**
@@ -168,6 +175,8 @@ class RunIsOver extends Error {
 
 export interface Client {
   readonly picture: () => Picture;
+  /** Up to where the picture has the saved work, without the guesses of this client. */
+  readonly confirmed: () => Confirmed;
   /**
    * Gives the key that the work has in the list from now on, once it shows and the device has it. It
    * can take the place of an item of the list, in the same write.
@@ -235,39 +244,42 @@ const isNot =
   ({ edit }: { edit: Edit }): boolean =>
     keyOf(edit) !== key;
 
-type Content = Pick<Edit, "changes" | "run" | "request">;
+type Content = Pick<Edit, "changes" | "run" | "request" | "seenIn">;
 
 function contentOf(work: Work): Content {
   switch (work.kind) {
     case "changes":
-      return { changes: work.changes, run: work.run ?? 0 };
+      return { changes: work.changes, run: work.run ?? 0, seenIn: work.seenIn ?? "" };
     case "start": {
       const { name, plannedObjects } = work;
 
       return {
-        ...{ changes: [], run: 0 },
+        ...{ changes: [], run: 0, seenIn: "" },
         request: { kind: { case: "startRun", value: { name, plannedObjects } } },
       };
     }
 
     case "end": {
-      const reason = work.reason === "finished" ? RunEnd.finished : RunEnd.stopped;
+      const { target, reason, run = 0 } = work;
 
       return {
-        ...{ changes: [], run: work.run ?? 0 },
-        request: { kind: { case: "endRun", value: { run: work.target, reason } } },
+        ...{ changes: [], run, seenIn: "" },
+        request: { kind: { case: "endRun", value: { run: target, reason: RunEnd[reason] } } },
       };
     }
 
     case "undo":
       return {
-        ...{ changes: [], run: work.run ?? 0 },
+        ...{ changes: [], run: work.run ?? 0, seenIn: "" },
         request: { kind: { case: "undoRun", value: { run: work.target } } },
       };
   }
 }
 
-function workOf({ changes, run, request }: Edit): Work {
+const reasonOf = (reason: RunEnd): Extract<Work, { kind: "end" }>["reason"] =>
+  reason === RunEnd.finished ? "finished" : reason === RunEnd.failed ? "failed" : "stopped";
+
+function workOf({ changes, run, request, seenIn }: Edit): Work {
   const acting = run === 0 ? {} : { run };
 
   if (request?.kind.case === "startRun") {
@@ -280,7 +292,7 @@ function workOf({ changes, run, request }: Edit): Work {
     const { run: target, reason } = request.kind.value;
 
     return {
-      ...{ kind: "end", target, reason: reason === RunEnd.finished ? "finished" : "stopped" },
+      ...{ kind: "end", target, reason: reasonOf(reason) },
       ...acting,
     };
   }
@@ -289,7 +301,7 @@ function workOf({ changes, run, request }: Edit): Work {
     return { kind: "undo", target: request.kind.value.run, ...acting };
   }
 
-  return { kind: "changes", changes, ...acting };
+  return { kind: "changes", changes, ...acting, ...(seenIn !== "" && { seenIn }) };
 }
 
 const isRequest = (work: Work): work is Request => work.kind === "end" || work.kind === "undo";
@@ -355,6 +367,8 @@ export async function openClient(
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
 
   const objects = newObjects();
+
+  let confirmed: Confirmed = { historyId: "", position: 0 };
 
   let shown: Copy = {
     ...{ core: await openCore(), position: 0 },
@@ -498,9 +512,8 @@ export async function openClient(
     const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
 
     const proposals = inOrder.map((edit) => ({
-      sender: by,
-      oldestOpenEdit: 1,
-      edit,
+      ...{ sender: by, oldestOpenEdit: 1, edit },
+      seenCountsTo: edit.seenIn === shown.historyId ? Number.MAX_SAFE_INTEGER : 0,
     }));
 
     const output = ask(core, { case: "preview", value: { proposals } });
@@ -524,6 +537,7 @@ export async function openClient(
       }
 
       objects.follow(shown.core);
+      confirmed = { historyId: shown.historyId, position: shown.position };
     } catch (error) {
       showStates();
 
@@ -1288,6 +1302,7 @@ export async function openClient(
       list: listAll(),
       runs: visible.runs,
     }),
+    confirmed: () => confirmed,
     history: () => historyId,
     add: async (work, replaces, runOf) => {
       const requireHistory = () => {
