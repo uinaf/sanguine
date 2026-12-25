@@ -51,13 +51,15 @@ test("kill -9 at any moment loses no edit and saves none twice", async () => {
 test("a kill keeps the canvas for 2 seconds, and a planned stop gives it back", async () => {
   const lab = await newLab();
 
-  const isLive = async (): Promise<number> => {
-    const began = Date.now();
-    const ann = await openTab(lab);
+  const isLive = async (): Promise<void> => {
+    const { client } = await openTab(lab);
 
-    await ann.isLive();
-
-    return Date.now() - began;
+    await vi.waitFor(
+      () => {
+        expect(client.picture().connection).toBe("live");
+      },
+      { timeout: 10_000 },
+    );
   };
 
   await lab.start();
