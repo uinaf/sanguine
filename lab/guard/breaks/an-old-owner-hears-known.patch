@@ -1,0 +1,27 @@
+Break: The journal looks for the edits of a batch before it checks the owner
+Promise: no-edit-twice
+Rule: J8
+Test: packages/journal/test/sqlite.test.ts > a batch with an edit that the log has names each edit that it knows
+Expected: assertion 6, fenced
+Got: known: none, 2, none
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -385,7 +385,16 @@
+ 
+   return {
+     claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
+-    commit: async (batch) => commit(batch),
++    commit: async (batch) => {
++      const places = placesOf(batch, batch.edits ?? []);
++      const log = logOf(batch);
++
++      return log?.head === batch.expectedHead &&
++        log.batch !== batch.batchId &&
++        places.some((place) => place !== undefined)
++        ? { tag: "known", edits: places }
++        : commit(batch);
++    },
+     read: async (from, after) => read(from, after),
+     find: async (from, ids) => findEdits(from, ids),
+     renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),

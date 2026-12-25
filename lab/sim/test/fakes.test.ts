@@ -44,7 +44,9 @@ describe.each([
   test("answers like section 1 of the rules", async () => {
     const { disk: opened, journal } = start();
 
-    expect(await journal.claim("canvas")).toEqual({ history: "history", fence: 1, head: 0 });
+    expect(await journal.claim("canvas")).toEqual({
+      ...{ history: "history", fence: 1, head: 0, earlier: [] },
+    });
 
     for (const [name, asked, answer] of steps) {
       expect(await journal.commit(asked), name).toEqual(answer);

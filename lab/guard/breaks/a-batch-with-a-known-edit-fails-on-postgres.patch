@@ -1,0 +1,27 @@
+Break: On Postgres, a batch with an edit that the log has is answered with "failed", so a room sends it for ever
+Promise: every-edit-ends
+Rule: rules 1
+Test: packages/journal/test/postgres.test.ts > a batch with an edit that the log has names each edit that it knows
+Expected: assertion 1, known: none, 2, none
+Got: failed
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -163,17 +163,6 @@
+     RETURN;
+   END IF;
+ 
+-  SELECT * INTO positions, digests
+-  FROM sanguine.places_of(in_canvas, in_log, in_made_at, in_random);
+-
+-  IF cardinality(array_remove(positions, NULL)) > 0 OR cardinality(in_random) > (
+-    SELECT count(DISTINCT (given.made_at, given.random))
+-    FROM unnest(in_made_at, in_random) AS given (made_at, random)
+-  ) THEN
+-    tag := 'known';
+-    RETURN;
+-  END IF;
+-
+   INSERT INTO sanguine.entry (canvas, log, position, entry)
+   SELECT in_canvas, in_log, in_head + given.place, given.entry
+   FROM unnest(in_entries) WITH ORDINALITY AS given (entry, place);

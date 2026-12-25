@@ -2,6 +2,7 @@ import pg from "pg";
 import { object, parse, string } from "valibot";
 
 import { openPostgresJournal } from "../src/postgres.ts";
+import { poolTimes } from "./budget.ts";
 import { serve } from "./serve.ts";
 
 const At = object({
@@ -9,7 +10,7 @@ const At = object({
   application_name: string(),
 });
 
-const pool = new pg.Pool({ ...parse(At, JSON.parse(process.argv[2] ?? "")), max: 1 });
+const pool = new pg.Pool({ ...poolTimes, ...parse(At, JSON.parse(process.argv[2] ?? "")), max: 1 });
 
 const journal = await openPostgresJournal(
   pool,

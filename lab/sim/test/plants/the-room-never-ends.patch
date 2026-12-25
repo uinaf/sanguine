@@ -3,7 +3,7 @@ The room goes round for ever when an answer is lost.
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
 @@ -56,8 +56,10 @@ export async function store(
-       case "conflict":
+       case "known":
          return { tag: "stepped down" };
        case "unknown":
 -        isUnsure = true;
