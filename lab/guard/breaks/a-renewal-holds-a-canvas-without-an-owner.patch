@@ -7,7 +7,7 @@ Got: held
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -210,6 +210,10 @@
+@@ -211,6 +211,10 @@
      },
      commit: async (batch) => commit(batch),
      read: async (canvas, history, after) => read(canvas, history, after),

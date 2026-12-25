@@ -16,7 +16,7 @@ Got: held
    const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
  
    function asOwner<Done>(owner: Owner, work: (canvas: Canvas) => Done): Done | NotDone {
-@@ -210,6 +212,14 @@
+@@ -211,6 +213,14 @@
      },
      commit: async (batch) => commit(batch),
      read: async (canvas, history, after) => read(canvas, history, after),
