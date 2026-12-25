@@ -42,18 +42,21 @@ type Work = {
   finish: (sources: string) => Promise<void>;
 };
 
-/** Runs a program, hands a signal on to it, and takes its place away however it ends. */
+/**
+ * Runs a program, hands a signal on to it, and takes its place away however it ends. Ctrl+C reaches
+ * each program in the terminal by itself, so a child can be gone before this process hears of it.
+ */
 export async function runProgram(
   file: string,
   args: ReadonlyArray<string>,
   { env, needsPlace, work }: { env: NodeJS.ProcessEnv; needsPlace: boolean; work?: Work },
 ): Promise<Ended> {
-  const asked: Array<NodeJS.Signals> = [];
+  let stoppedBy: NodeJS.Signals | undefined;
   let child: ChildProcess | undefined;
   let place: Place | undefined;
 
   const stop = (signal: NodeJS.Signals): void => {
-    asked.push(signal);
+    stoppedBy ??= signal;
     child?.kill(signal);
   };
 
@@ -70,17 +73,34 @@ export async function runProgram(
       await work?.prepare(cwd);
     }
 
-    if (asked.length === 0) {
+    if (stoppedBy === undefined) {
       child = spawn(file, args, { stdio: "inherit", cwd, env: { ...env, ...place?.env } });
       await once(child, "exit");
+
+      const endedBy = signals.find((signal) => signal === child?.signalCode);
+
+      if (stoppedBy === undefined && endedBy !== undefined) {
+        console.error(`${file} was ended by ${endedBy}`);
+        stoppedBy = endedBy;
+      }
     }
 
-    if (cwd !== undefined && asked.length === 0 && child?.exitCode === exit.ok) {
+    if (cwd !== undefined && stoppedBy === undefined && child?.exitCode === exit.ok) {
       await work?.finish(cwd);
     }
   } catch (error) {
-    if (asked.length === 0) {
-      throw error;
+    if (stoppedBy === undefined) {
+      const endedBy =
+        Error.isError(error) && "signal" in error && "killed" in error && error.killed === false
+          ? signals.find((signal) => signal === error.signal)
+          : undefined;
+
+      if (endedBy === undefined) {
+        throw error;
+      }
+
+      console.error(`a program was ended by ${endedBy}:`, error);
+      stoppedBy = endedBy;
     }
   } finally {
     if (place !== undefined) {
@@ -91,8 +111,6 @@ export async function runProgram(
       process.off(signal, stop);
     }
   }
-
-  const [stoppedBy] = asked;
 
   if (stoppedBy !== undefined) {
     return { stoppedBy };
