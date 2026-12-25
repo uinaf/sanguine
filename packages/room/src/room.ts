@@ -381,7 +381,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
-  function answerFound({ from, name, free, cost, proposal }: Submission, outcome: AnswerOutcome): void {
+  function answerFound(
+    { from, name, free, cost, proposal }: Submission,
+    outcome: AnswerOutcome,
+  ): void {
     const { clientId, number } = proposal.edit;
     const value = { clientId, editNumber: number, outcome };
 

@@ -1,0 +1,188 @@
+import type { Proposal } from "@sanguine.build/core";
+import type { Author } from "@sanguine.build/proto/v1";
+import { expect, test } from "vite-plus/test";
+
+import { create, edit, readEntries, set } from "../../core/test/words.ts";
+import { becomes, hears, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
+import { arrives, passes } from "./people.ts";
+
+const bytesInASecond = 32 * 1024;
+const savedUp = 256 * 1024;
+const text = "t".repeat(65_536);
+
+const largeOf = (client: string, number: number, author = "ann", texts = 15): Proposal =>
+  edit(
+    `${client}${number}/x`,
+    author,
+    Array.from({ length: texts }, (_, index) => create(`${client}${number}-${index}`, { text })),
+  );
+
+const answersIn = ({ heard }: Tab): Array<string> =>
+  heard.filter((line) => /^[A-Z]\d+ (?:saved|refused|forgotten)/u.test(line));
+
+function bytesOf({ batches }: World, isMeant: (author: Author) => boolean): number {
+  const sizes = batches
+    .flatMap(({ entries }) => entries)
+    .filter((entry) => {
+      const [maker] = readEntries([entry])[0]?.writers ?? [];
+
+      return maker !== undefined && isMeant(maker);
+    })
+    .map(({ length }) => length);
+
+  return sizes.reduce((sum, size) => sum + size, 0);
+}
+
+const isAnn = ({ id }: Author): boolean => id === "ann";
+
+test(
+  "two tabs of one person get the rate of one, and nobody else waits",
+  { timeout: 30_000 },
+  async () => {
+    const here = openWorld();
+    const tabs = [await joined(here, "A"), await joined(here, "B")];
+    const bob = await joined(here, "C", { author: "bob" });
+    const largest = 3 * text.length + 1024;
+
+    for (const number of [1, 2, 3, 4, 5]) {
+      tabs[0]?.edit(largeOf("A", number, "ann", 3));
+      tabs[1]?.edit(largeOf("B", number, "ann", 3));
+    }
+
+    await settle();
+    bob.edit(edit("C1/x", "bob", [create("small")]));
+    await hears(bob, "C1 saved");
+
+    for (let second = 0; second <= 50; second += 1) {
+      const most = savedUp + second * bytesInASecond + largest;
+
+      expect(bytesOf(here, isAnn), `after ${second} s`).toBeLessThanOrEqual(most);
+      await passes(here, 1000);
+    }
+
+    expect(tabs.map(answersIn)).toEqual([
+      ["A1 saved", "A2 saved", "A3 saved", "A4 saved", "A5 saved"],
+      ["B1 saved", "B2 saved", "B3 saved", "B4 saved", "B5 saved"],
+    ]);
+  },
+);
+
+test("the largest edit is saved at once, and the next one when its bytes are paid", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  ann.edit(largeOf("A", 1));
+  ann.edit(edit("A2/x", "ann", [create("small")]));
+  await hears(ann, "A1 saved");
+
+  const seconds = (bytesOf(here, isAnn) - savedUp) / bytesInASecond;
+
+  await passes(here, Math.floor(seconds * 10) * 100);
+  expect(answersIn(ann), "just before").toEqual(["A1 saved"]);
+  await passes(here, 200);
+  expect(answersIn(ann)).toEqual(["A1 saved", "A2 saved"]);
+});
+
+test("all agents of a person have one count, and their person another one", async () => {
+  const here = openWorld();
+
+  const first = await joined(here, "A", { author: "planner 1/ann" });
+  const second = await joined(here, "B", { author: "planner 2/ann" });
+  const ann = await joined(here, "C");
+
+  first.edit(largeOf("A", 1, "planner 1/ann"));
+  await hears(first, "A1 saved");
+  second.edit(edit("B1/x", "planner 2/ann", [create("small")]));
+  ann.edit(edit("C1/x", "ann", [create("hers")]));
+  await hears(ann, "C1 saved");
+  await settle();
+  expect(answersIn(second)).toEqual([]);
+  await passes(here, 30_000);
+  expect(answersIn(second)).toEqual(["B1 saved"]);
+});
+
+test("a refused edit costs nothing", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  for (const number of [1, 2, 3]) {
+    const { edit: large, ...rest } = largeOf("A", number);
+    const wrong = set("nothing", "x", 1);
+
+    ann.edit({ ...rest, edit: { ...large, changes: [...large.changes, wrong] } });
+  }
+
+  ann.edit(edit("A4/x", "ann", [create("small")]));
+  await becomes(() => answersIn(ann).at(-1), "A4 saved");
+  expect(answersIn(ann)).toHaveLength(4);
+});
+
+test(
+  "a page that waits hears so, keeps its connection, and each edit is saved once",
+  { timeout: 30_000 },
+  async () => {
+    const here = openWorld();
+    const { client, dials } = await arrives(here, "ann");
+
+    const large = Array.from({ length: 7 }, (_, index) => create(`large-${index}`, { text }));
+    const second = Array.from({ length: 7 }, (_, index) => create(`second-${index}`, { text }));
+
+    await client.add({ kind: "changes", changes: [...large, ...second] });
+    await becomes(() => bytesOf(here, isAnn) > 0, true);
+    await client.add({ kind: "changes", changes: [create("small")] });
+    expect(client.picture().isSlowed).toBe(false);
+    await passes(here, 5100);
+    expect(client.picture()).toMatchObject({ isSlowed: true, connection: "live" });
+    await passes(here, 13_000);
+    expect(client.picture().list.map(({ state }) => state)).toContain("waiting");
+    await passes(here, 12_000);
+    expect(client.picture()).toMatchObject({ isSlowed: false, connection: "live" });
+    expect(client.picture().list.map(({ state }) => state)).toEqual(["saved", "saved"]);
+    expect(dials(), "connections").toBe(1);
+    expect(readEntries(here.batches.flatMap(({ entries }) => entries))).toHaveLength(2);
+  },
+);
+
+test("a new connection does not pay the debt, and what waited is saved once and in order", async () => {
+  const here = openWorld();
+  const first = await joined(here, "A");
+  const small = [2, 3, 4].map((number) => edit(`A${number}/x`, "ann", [create(`small-${number}`)]));
+
+  first.edit(largeOf("A", 1));
+  await hears(first, "A1 saved");
+
+  for (const each of small) {
+    first.edit(each);
+  }
+
+  await passes(here, 10_000);
+  first.leaves();
+
+  const again = await joined(here, "A");
+
+  for (const each of small) {
+    again.edit(each);
+  }
+
+  await passes(here, 10_000);
+  expect(answersIn(again), "after 20 s").toEqual([]);
+  await passes(here, 10_000);
+  expect(answersIn(again)).toEqual(["A2 saved", "A3 saved", "A4 saved"]);
+  expect(readEntries(here.batches.flatMap(({ entries }) => entries))).toHaveLength(4);
+});
+
+test("only 2 MiB of one person wait, and the large edit of another one still fits", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  const bob = await joined(here, "B", { author: "bob" });
+
+  for (let number = 1; number <= 5; number += 1) {
+    ann.edit(largeOf("A", number));
+  }
+
+  await settle();
+  bob.edit(largeOf("B", 1, "bob"));
+  await hears(bob, "B1 saved");
+  await passes(here, 5100);
+  expect(ann.heard.filter((line) => line.startsWith("later"))).toEqual(["later 3"]);
+});

@@ -167,6 +167,8 @@ type Connection = {
   late: number;
   asked: number;
   isAsking: boolean;
+  later: number;
+  told: number;
   over: AbortController;
 };
 
@@ -467,7 +469,8 @@ export async function openClient(
 
       await waitFor(
         now,
-        () => pause === undefined && hasSent(last) && (now.told === told || hasSent(last, now.later)),
+        () =>
+          pause === undefined && hasSent(last) && (now.told === told || hasSent(last, now.later)),
       );
 
       if (connection !== now || !hasSent(last)) {

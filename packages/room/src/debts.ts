@@ -26,7 +26,6 @@ export type Debts = {
   readonly open: (
     author: Author,
     client: () => string,
-    /** The client has to know that its edits up to this number wait, or it hangs up. */
     tellLater: (number: number) => void,
   ) => Debtor;
 };
@@ -37,21 +36,15 @@ type Line = {
 };
 
 type Account = {
-  /** Below 0 it is a debt, and the edits of the author wait. */
   saved: number;
   countedAt: number;
   waitingBytes: number;
   readonly lines: Set<Line>;
   isServed: boolean;
   wake: AbortController;
-  /** Ends when nothing waits any more. */
   over: AbortController;
 };
 
-/**
- * One count for the hands of a person and one for all their agents. So nobody gets more with a
- * second tab or another run, and an agent never makes its own person wait.
- */
 const payerOf = ({ id, agent }: Author): string =>
   agent === undefined ? `person ${id}` : `agents of ${agent.personId}`;
 
