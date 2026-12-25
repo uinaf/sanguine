@@ -2,13 +2,14 @@ import {
   type Author,
   type CanvasObject,
   type Entry,
+  maxItems,
   maxSize,
   type StoredChange,
   type StoredField,
   type UndoneObject,
   type Value,
 } from "../../../proto/gen/v1.ts";
-import { heldAtTop, longPlace, longPoint, zero } from "./tree.ts";
+import { atTop, heldAtTop, longPlace, longPoint, zero } from "./tree.ts";
 
 const nothing: Value = { kind: { case: "nothing", value: {} } };
 
@@ -170,6 +171,22 @@ export const undoOf = (objects: number, fields: number, deleted: number): Entry 
 };
 
 export const largestUndo = (): Entry => undoOf(3, 1014, 1017);
+
+/**
+ * An entry with the most items that the codec takes, and one writer. No entry of the core has so many,
+ * because it would be too large.
+ */
+export const mostItemsInEntry = (): Entry => {
+  const created = (count: number): StoredChange => {
+    const fields = Array.from({ length: count }, () => ({ name: "n", value: nothing }));
+
+    return { kind: { case: "created", value: { objectId: "o", type: "t", fields, ...atTop } } };
+  };
+
+  const full = Array.from({ length: 8 }, () => created(1014));
+
+  return entryOf(1, [...full, created(maxItems.entry - 2 - 8 * 1015)]);
+};
 
 export const fill = (value: Value): ReadonlyArray<StoredField> => {
   const fields: Array<StoredField> = [];

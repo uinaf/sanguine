@@ -13,7 +13,7 @@ import {
   type Field,
 } from "../../../proto/gen/v1.ts";
 import { type Answer, loadBlood, nameFields, packed } from "./blood.ts";
-import { fullEntries, largestUndo } from "./entries.ts";
+import { fullEntries, mostItemsInEntry } from "./entries.ts";
 import { emptySize, largeItems, limited, overLimit, pad } from "./limited.ts";
 import { below, pick, type Random, seeded } from "./random.ts";
 import { listsOf, wrapped } from "./lists.ts";
@@ -270,7 +270,7 @@ const remove: Change = {
   seenUpTo: 0,
 };
 
-const mostInEntry = largestUndo();
+const mostInEntry = mostItemsInEntry();
 
 const oneWriterMore: Entry = {
   ...mostInEntry,
