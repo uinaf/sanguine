@@ -488,7 +488,9 @@ const misfits = {
   parent_deleted: (parts) => {
     const gone = itemsOf(parts).find(isA("deleted"));
 
-    return gone ? withParents(parts, new Map([[firstObject(parts), gone.id]])) : null;
+    const object = itemsOf(parts).find(isA("object"));
+
+    return gone && object ? withParents(parts, new Map([[object.id, gone.id]])) : null;
   },
   object_in_itself: changed("object", (object) => ({
     ...object,
@@ -611,8 +613,6 @@ const misfits = {
 } satisfies Readonly<Record<string, (parts: Parts) => Parts | null>>;
 
 const itemsOf = (parts: Parts): Items => parts.flatMap((one) => readPart(one)?.items ?? []);
-
-const firstObject = (parts: Parts): string => itemsOf(parts).find(isA("object"))?.id ?? "";
 
 const withParents = (parts: Parts, parents: ReadonlyMap<string, string>): Parts =>
   parts.flatMap((bytes) => {
