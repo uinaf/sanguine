@@ -184,6 +184,8 @@ test.for([
   await sees(() => notes.length, 4);
   expect(notes[3]).toMatch(new RegExp(`^Pretend planner ${how}\\. \\d+ edits? saved`, "u"));
 
+  await sees(() => tab.picture().runs[0]?.state.case, work.kind === "undo" ? "undone" : "ended");
+
   const seen = moved(tab);
 
   if (work.kind === "undo") {
