@@ -2,7 +2,7 @@ Break: The source of Blood may have other files than its commit
 Promise: downloads-are-the-pinned-ones
 Rule: #247
 Test: tools/test/source.test.ts > an archive with another text is refused, and nothing of it stays
-Expected: assertion 1, Error: URL has other files in std than commit 49e1f8a97ac3a34afa9749dc9c7877d88e004190. Expected the tree a9beadd501cbd7eeae622c453b91f91954c0c87a, got e3b62733328f65fc4eee8ab55da73d87de91fdd3
+Expected: assertion 1, Error: URL has other files in std than commit 1795d21d28ca66b3825793c5be0f93dacd89ca81. Expected the tree a9beadd501cbd7eeae622c453b91f91954c0c87a, got e3b62733328f65fc4eee8ab55da73d87de91fdd3
 Got: it worked
 
 --- a/tools/install.ts

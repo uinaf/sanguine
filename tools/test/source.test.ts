@@ -89,6 +89,7 @@ async function commitFiles(): Promise<Source> {
     "std/Großes Ä 漢字": "Мы\r\n",
     "std/bytes": Buffer.from([0, 255, 13, 10, 0]),
     "compiler/program": "#!/bin/sh\n",
+    "compiler/not-for-its-owner": "git looks only at the right of the owner to run it",
     "pkg/one": "1",
     "site/other": "left out",
   };
@@ -99,6 +100,7 @@ async function commitFiles(): Promise<Source> {
   }
 
   await chmod(join(repository, "compiler/program"), 0o755);
+  await chmod(join(repository, "compiler/not-for-its-owner"), 0o655);
   await symlink("../std/a.b", join(repository, "compiler/link"));
   git("init", "--quiet");
   git("add", "--all");
@@ -114,6 +116,11 @@ async function commitFiles(): Promise<Source> {
 
 const archiveOf = (commit: string, what = commit): Buffer =>
   git("archive", `--prefix=blood-${commit}/`, what);
+
+async function relink(): Promise<void> {
+  await rm(join(repository, "compiler/link"));
+  await symlink("../std/a", join(repository, "compiler/link"));
+}
 
 test("a folder has the id that git gives it", async () => {
   await commitFiles();
@@ -183,12 +190,18 @@ test("two installs at once leave the folder of the first one alone", async () =>
 });
 
 test.each([
-  ["another text", async () => writeFile(join(repository, "std/a-folder/deep/er"), "deeq")],
-  ["one file more", async () => writeFile(join(repository, "std/more"), "")],
-  ["one file less", async () => rm(join(repository, "std/a"))],
-  ["another name", async () => rename(join(repository, "std/a.b"), join(repository, "std/a.c"))],
-  ["a file that is a program now", async () => chmod(join(repository, "std/a.b"), 0o755)],
-])("an archive with %s is refused, and nothing of it stays", async (_, change) => {
+  ["another text", "std", async () => writeFile(join(repository, "std/a-folder/deep/er"), "deeq")],
+  ["one file more", "std", async () => writeFile(join(repository, "std/more"), "")],
+  ["one file less", "std", async () => rm(join(repository, "std/a"))],
+  [
+    "another name",
+    "std",
+    async () => rename(join(repository, "std/a.b"), join(repository, "std/a.c")),
+  ],
+  ["a file that is a program now", "std", async () => chmod(join(repository, "std/a.b"), 0o755)],
+  ["another text in pkg", "pkg", async () => writeFile(join(repository, "pkg/one"), "2")],
+  ["a link to another file", "compiler", relink],
+])("an archive with %s is refused, and nothing of it stays", async (_, folder, change) => {
   const source = await commitFiles();
 
   await change();
@@ -199,7 +212,7 @@ test.each([
   };
 
   expect(await endOf(installSource(root, source))).toBe(
-    `Error: URL has other files in std than commit ${source.commit}. Expected the tree ${source.folders["std"]}, got ${idOf("HEAD:std")}`,
+    `Error: URL has other files in ${folder} than commit ${source.commit}. Expected the tree ${source.folders[folder]}, got ${idOf(`HEAD:${folder}`)}`,
   );
   expect(await readdir(dirname(sourceFolder(root, source)))).toEqual([]);
 });
@@ -222,11 +235,17 @@ test.each([
   expect(calls).toBe(3);
 });
 
-test("a download that got no answer may work the second time", async () => {
+test.each([
+  ["got no answer", () => {}],
+  ["was refused", (response: ServerResponse) => void response.writeHead(503).end()],
+  ["was cut", (response: ServerResponse) => void response.destroy()],
+])("a download that %s may work the second time", async (_, failed) => {
   listen();
   answer = (response, call) => {
     if (call > 1) {
       response.end("whole");
+    } else {
+      failed(response);
     }
   };
 
