@@ -257,6 +257,16 @@ test.each([
   expect(named()).toEqual(expected);
 });
 
+test("the end of a run keeps its history when the device is full", async () => {
+  const { tab } = await liveFor(bot("ann"));
+
+  tab.device.isFull = true;
+  await expect(tab.client.add(finish, undefined, "history")).rejects.toThrow();
+  expect(tab.client.picture().list).toMatchObject([
+    { reason: "not kept", work: { ...finish, countsIn: "history" } },
+  ]);
+});
+
 test("what is clicked while the next person signs in is nobody's work", async () => {
   const store: Store = { records: new Map(), locks: new Set() };
   const device = newDevice(undefined, store);
