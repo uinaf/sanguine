@@ -13,5 +13,5 @@ diff --git a/tools/pack/src/pack.ts b/tools/pack/src/pack.ts
 -    dependencies,
 +    dependencies: name.endsWith("/room") ? {} : dependencies,
      peerDependencies,
+     peerDependenciesMeta,
    };
- }
