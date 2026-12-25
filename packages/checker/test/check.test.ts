@@ -216,13 +216,16 @@ test.each<[string, (parts: Array<Uint8Array>) => Array<Uint8Array>, string]>([
   expect(outcome).toEqual({ tag: "wrong", message: expect.stringContaining(why) });
 });
 
-test("a part that unpacks to more than 256 KiB is damaged, and so is one that was never packed", async () => {
+test("a part that unpacks to more than 256 KiB is wrong, and so is one that was never packed", async () => {
   for (const bytes of [gzipSync(new Uint8Array(2 ** 24)), new Uint8Array(100)]) {
     const canvas = await newCanvas();
 
     await addCards(canvas, 1);
     await canvas.snapshot("a", undefined, async () => bytes);
-    expect((await canvas.check("a")).outcome).toEqual({ tag: "damaged" });
+    expect((await canvas.check("a")).outcome).toEqual({
+      tag: "wrong",
+      message: "part 0 does not unpack, or has more than 256 KiB",
+    });
   }
 });
 

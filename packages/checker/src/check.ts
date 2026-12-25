@@ -105,7 +105,7 @@ async function partOf(
   check: Check,
   { name }: Snapshot,
   number: number,
-): Promise<Uint8Array | "damaged" | "gone"> {
+): Promise<Uint8Array | "damaged" | "gone" | "badly packed"> {
   const { journal, place } = check;
   const reading = await answered(check, () => journal.readPart(place, name, number));
 
@@ -120,7 +120,7 @@ async function partOf(
   const unpacked = await unpackPart(reading.bytes);
 
   if (!unpacked.ok) {
-    return "damaged";
+    return "badly packed";
   }
 
   const format = formatIn(unpacked.bytes);
@@ -143,7 +143,7 @@ async function opensFrom(check: Check, core: AwayCore, start: Snapshot): Promise
       throw failed("start", `the snapshot "${start.name}" went away during the check`, true);
     }
 
-    if (part === "damaged") {
+    if (part === "damaged" || part === "badly packed") {
       return false;
     }
 
@@ -206,6 +206,10 @@ async function compare(check: Check, core: AwayCore, snapshot: Snapshot): Promis
 
     if (part === "damaged") {
       return { tag: "damaged" };
+    }
+
+    if (part === "badly packed") {
+      return wrong(`part ${number} does not unpack, or has more than 256 KiB`);
     }
 
     const output = await tell(core, { case: "comparePart", value: { part } });
