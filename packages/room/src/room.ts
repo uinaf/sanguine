@@ -17,6 +17,7 @@ import {
 } from "@sanguine.build/proto/v1";
 
 import { type BatchState, type Clock, store } from "./commit.ts";
+import { explainFormat } from "./format.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
 import { answerFromLog, blame, nameOf, type Traps } from "./traps.ts";
 
@@ -80,8 +81,14 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
     throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
   }
 
-  const core = await host.openCore();
   const log = reading.entries.map(({ entry }) => entry);
+  const problem = explainFormat(log);
+
+  if (problem !== null) {
+    throw new Broken(problem);
+  }
+
+  const core = await host.openCore();
 
   for (const value of inPieces(0, log)) {
     const output = ask(core, { case: "load", value });
