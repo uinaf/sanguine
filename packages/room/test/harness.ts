@@ -215,6 +215,8 @@ export type Tab = {
   savedAt: Array<string>;
   /** A number for each message. Two messages have the same one when they share their bytes. */
   blocks: Array<number>;
+  /** How many bytes it got. */
+  bytes: () => number;
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
   sayBytes: (bytes: Uint8Array) => void;
   edit: (proposal: Proposal) => void;
@@ -284,6 +286,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   const heard: Array<string> = [];
   const savedAt: Array<string> = [];
   const blocks: Array<number> = [];
+  let received = 0;
   let connection: "open" | "closed" = "open";
 
   const seat = rooms.join(canvas, {
@@ -303,6 +306,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
       const { kind } = message.value;
 
       blocks.push(numberOf(bytes));
+      received += bytes.length;
       heard.push(...wordsOf(message.value));
 
       if (kind.case === "answer" && kind.value.outcome.case === "saved") {
@@ -330,6 +334,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
     heard,
     savedAt,
     blocks,
+    bytes: () => received,
     say,
     sayBytes: seat.receive,
     edit: ({ edit, oldestOpenEdit }) => {

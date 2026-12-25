@@ -200,7 +200,7 @@ test("who saw a drag hears its end, also when the drop comes in the same round",
   ]);
 });
 
-test("the end of a drag waits for a round, so that the entry of its drop comes first", async () => {
+test("the end of a drag waits for one round, and the entry of its drop comes first on a quick disk", async () => {
   const here = openWorld();
   const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
 
@@ -329,6 +329,33 @@ test("small drags and their ends share one limit, and no end is lost", async () 
   expect(objectsIn(bot.heard).length, "ends in a full round").toBe(fit);
   await round(here);
   expect(objectsIn(bot.heard).length, "the other ends").toBe(9);
+});
+
+test("long ends do not go past the limit either", async () => {
+  const here = openWorld();
+  const author = "a".repeat(128);
+  const [ann, bot] = [await joined(here, "A", { author }), await joined(here, "B")];
+  const names = Array.from({ length: dragObjects }, (_, index) => `${index}`.padEnd(64, "x"));
+
+  for (const name of names) {
+    drag(ann, name, 1);
+  }
+
+  await round(here);
+  await round(here);
+  expect(objectsIn(bot.heard).length, "the welcome and each drag").toBe(1 + dragObjects);
+
+  const before = bot.bytes();
+
+  ann.leaves();
+  await round(here);
+
+  const inOneRound = bot.bytes() - before;
+
+  await round(here);
+  expect(bot.heard.length, "every end").toBe(dragObjects);
+  expect(Math.max(inOneRound, dragBytes), "the bytes of one round").toBe(dragBytes);
+  expect(Math.min(inOneRound, dragBytes / 2), "the round is used").toBe(dragBytes / 2);
 });
 
 test("a drag that nobody saw has no end", async () => {

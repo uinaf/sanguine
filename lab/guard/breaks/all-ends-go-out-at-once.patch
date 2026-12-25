@@ -7,12 +7,14 @@ Got: 63
 
 --- a/packages/room/src/drags.ts
 +++ b/packages/room/src/drags.ts
-@@ -46,7 +46,7 @@
-     let left = most;
+@@ -53,10 +53,6 @@
+       const message = encode({ case: "drag", value: waits });
+       const cost = costOf(message);
  
-     for (const [objectId, { waits }] of objects) {
--      if (waits !== undefined && isEnd(waits) && (left === most || left >= dragLeastBytes)) {
-+      if (waits !== undefined && isEnd(waits)) {
-         objects.delete(objectId);
- 
-         const message = encode({ case: "drag", value: waits });
+-      if (cost > left && left < most) {
+-        return 0;
+-      }
+-
+       left -= cost;
+       objects.delete(objectId);
+       send(message);

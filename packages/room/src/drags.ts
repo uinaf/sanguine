@@ -45,15 +45,21 @@ export function relayDrags(
   function sendEnds({ objects }: Mine, most: number, send: Readers["send"]): number {
     let left = most;
 
-    for (const [objectId, { waits }] of objects) {
-      if (waits !== undefined && isEnd(waits) && (left === most || left >= dragLeastBytes)) {
-        objects.delete(objectId);
-
-        const message = encode({ case: "drag", value: waits });
-
-        left -= costOf(message);
-        send(message);
+    for (const [objectId, { waits }] of [...objects]) {
+      if (waits === undefined || !isEnd(waits)) {
+        continue;
       }
+
+      const message = encode({ case: "drag", value: waits });
+      const cost = costOf(message);
+
+      if (cost > left && left < most) {
+        return 0;
+      }
+
+      left -= cost;
+      objects.delete(objectId);
+      send(message);
     }
 
     return left;
