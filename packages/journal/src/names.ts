@@ -99,8 +99,13 @@ type Ids = {
   knows: (canvas: string, client: string, author: string, person: string) => Promise<boolean>;
 };
 
-const partsOf = ({ id, agent }: ClientOwner) =>
-  [requireName(id), requireName(agent?.personId ?? "")] as const;
+function partsOf({ id, agent }: ClientOwner): readonly [author: string, person: string] {
+  if (id === "" || agent?.personId === "") {
+    throw new Error("a client id belongs to somebody with a name, and this one is empty");
+  }
+
+  return [requireName(id), requireName(agent?.personId ?? "")];
+}
 
 /** A client may say any id, so one that no database can keep is only unknown. */
 export function withClientNames({ remember, knows }: Ids): ClientIds {

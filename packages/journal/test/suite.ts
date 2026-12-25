@@ -1636,7 +1636,20 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       await look("2", { id: "ann", agent: { personId: "carol" } }),
       "the agent of another person",
     ).toBe("unknown");
+    expect(
+      await look("2", { id: "planner", agent: { personId: "bob" } }),
+      "another agent of the same person",
+    ).toBe("unknown");
     expect(await look("1", ann, "other"), "another canvas").toBe("unknown");
+
+    await remember("canvas", "é", { id: "é" });
+    expect(await look("é", { id: "é" })).toBe("known");
+
+    for (const other of ["É", "e\u0301"]) {
+      expect(await look(other, { id: "é" }), "an id with other bytes").toBe("unknown");
+      expect(await look("é", { id: other }), "a name with other bytes").toBe("unknown");
+    }
+
     expect(await isTaken(remember("canvas", "1", { id: "bob" })), "a taken id").toBe(false);
     expect(await look("1", ann), "it stays with its author").toBe("known");
 
@@ -1644,7 +1657,16 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       expect(await look(name, ann), "an id that no store can keep").toBe("unknown");
       expect(await isTaken(remember("canvas", name, ann))).toBe(false);
       expect(await isTaken(remember("canvas", "3", { id: name }))).toBe(false);
+      expect(await isTaken(remember("canvas", "3", { id: "ann", agent: { personId: name } }))).toBe(
+        false,
+      );
     }
+
+    expect(await isTaken(remember("canvas", "3", { id: "" })), "nobody").toBe(false);
+    expect(
+      await isTaken(remember("canvas", "3", { id: "ann", agent: { personId: "" } })),
+      "an agent of nobody",
+    ).toBe(false);
   });
 
   testWith("a restore ends the claim", adapter.restore, async (restore) => {

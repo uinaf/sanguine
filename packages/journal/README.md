@@ -21,6 +21,7 @@ const journal = await openPostgresJournal(
 ```
 
 - **Versions 15 to 19.** We follow the [support of the Postgres project](https://www.postgresql.org/support/versioning/): when it drops a version, we drop it too.
+- **`openPostgresClients(pool)` and `openSqliteClients(database)` keep the client ids** beside the journal, each with the person or the agent that got it. Open the journal first, because it creates the tables. The room needs both.
 - **You bring `pg` and its pool.** The journal keeps its tables and functions in the schema `sanguine` and creates them when it opens, so its user must be allowed to create a schema. Open it with the same user on every server, because Postgres lets only the owner of a function write it again.
 - **Set both times of the pool,** because `pg` has no limit when you leave them out. The journal reports each one that is missing when it opens. A connection can lose its network and hear nothing of it.
   - The journal closes a connection that has not answered for 10 seconds, and nobody knows then if the save is stored. So the room sends it again.
