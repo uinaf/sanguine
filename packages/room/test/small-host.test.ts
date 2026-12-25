@@ -10,7 +10,7 @@ const { windows, memory, coreBytes } = smallHost;
 
 const limit = 128_000_000;
 
-test("what one canvas may hold at most leaves 36 MiB of 128 MB for its log and JavaScript", () => {
+test("what one canvas may hold at most leaves 33 MiB of 128 MB for its log and JavaScript", () => {
   const most = {
     core: coreBytes,
     "edits without an answer": memory.connections * memory.placeBytes + memory.sharedBytes,
@@ -24,14 +24,14 @@ test("what one canvas may hold at most leaves 36 MiB of 128 MB for its log and J
 
   expect(Object.fromEntries(inMiB)).toEqual({
     core: 64,
-    "edits without an answer": 8,
-    "on the way to pages": 12,
+    "edits without an answer": 9,
+    "on the way to pages": 14,
     "pieces for pages that are behind": 2,
   });
 
   const together = Object.values(most).reduce((sum, bytes) => sum + bytes, 0);
 
-  expect(Math.floor((limit - together) / MiB)).toBe(36);
+  expect(Math.floor((limit - together) / MiB)).toBe(33);
 });
 
 test("a small host keeps no more edits than it says, and takes an edit of 1 MiB", () => {
@@ -51,7 +51,7 @@ test("a small host keeps no more edits than it says, and takes an edit of 1 MiB"
     fill(`small ${client}`, KiB);
   }
 
-  expect(kept).toBe(8 * MiB);
+  expect(kept).toBe(9 * MiB);
 });
 
 test("a small host turns away the page above its number of connections", async () => {
