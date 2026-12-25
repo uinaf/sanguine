@@ -75,6 +75,12 @@ export const blind: Readonly<Record<string, Blind>> = {
     "a reader skips a field that it does not know, so nobody sees another canvas",
   ],
 
+  "a-repeat-does-not-raise-the-floor": [
+    "not seen",
+    "no check",
+    "the server forgets an answer later than it may, and the answer that it still gives is true",
+  ],
+
   "every-client-waits-the-same-time": [
     "not seen",
     "no check",
@@ -140,8 +146,8 @@ export const blind: Readonly<Record<string, Blind>> = {
   ),
   ...all(
     [
-      ...["a-repeat-does-not-raise-the-floor", "a-reused-number-raises-the-floor"],
-      ...["only-one-number-is-forgotten", "a-second-group-loses-the-floor"],
+      ...["a-reused-number-raises-the-floor", "only-one-number-is-forgotten"],
+      "a-second-group-loses-the-floor",
     ],
     [
       ...(["not seen", "no input"] as const),
