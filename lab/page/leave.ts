@@ -42,6 +42,8 @@ async function start(): Promise<void> {
   draw();
 }
 
+const onCanvas = { place: { parentId: "", order: Uint8Array.of(128) }, point: { x: 0, y: 0 } };
+
 const createCard = (): Change => {
   moves += 1;
 
@@ -52,6 +54,7 @@ const createCard = (): Change => {
       value: {
         objectId: crypto.randomUUID(),
         type: "card",
+        ...onCanvas,
         fields: [{ name: "x", value: { kind: { case: "whole", value: moves } } }],
       },
     },
@@ -61,7 +64,7 @@ const createCard = (): Change => {
 const createLargeCard = (): Change => {
   const text = Array.from({ length: 1000 }, () => crypto.randomUUID()).join("");
   const field = { name: "text", value: { kind: { case: "text", value: text } } } as const;
-  const value = { objectId: crypto.randomUUID(), type: "card", fields: [field] };
+  const value = { objectId: crypto.randomUUID(), type: "card", fields: [field], ...onCanvas };
 
   return { seenUpTo: 0, kind: { case: "create", value } };
 };

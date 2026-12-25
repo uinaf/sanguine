@@ -388,7 +388,7 @@ export const object = (
   id: string,
   fields: Readonly<Record<string, readonly [Plain, string]>> = {},
   type = "card",
-  by = Object.values(fields)[0]?.[1] ?? "ann",
+  by = "ann",
 ): NamedObject => ({
   ...{ id, type, ...spotted(), placeWriter: by, pointWriter: by },
   fields: Object.entries(fields).map(([name, [content, writer]]) => ({
@@ -731,4 +731,40 @@ export function view(core: Core, copy: "confirmed" | "decided"): { pages: number
   }
 
   return { pages: pages.length, whole };
+}
+
+export const givePart = (part: number): CoreInputKind => ({ case: "snapshot", value: { part } });
+
+export const loadPart = (part: Uint8Array): CoreInputKind => ({
+  case: "loadPart",
+  value: { part },
+});
+
+export function take(core: Core, number: number): { bytes: Uint8Array; more: boolean } {
+  const output = ask(core, givePart(number));
+
+  if (output.case !== "part") {
+    throw new Error(`the core gave ${output.case} and not part ${number}`);
+  }
+
+  return { bytes: output.value.part, more: output.value.more };
+}
+
+export function takeAll(
+  core: Core,
+  between: (number: number) => void = () => {},
+): Array<Uint8Array> {
+  const parts: Array<Uint8Array> = [];
+
+  for (;;) {
+    const { bytes, more } = take(core, parts.length);
+
+    parts.push(bytes);
+
+    if (!more) {
+      return parts;
+    }
+
+    between(parts.length - 1);
+  }
 }

@@ -66,7 +66,7 @@ test("a new client asks for an id, and changes nothing before it has one", async
   expect(line.said).toEqual([
     {
       oldestOpenEdit: 1,
-      kind: { case: "hello", value: { protocol: 4, clientId: "", historyId: "", position: 0 } },
+      kind: { case: "hello", value: { protocol: 5, clientId: "", historyId: "", position: 0 } },
     },
   ]);
   line.tell(welcome());
@@ -636,7 +636,7 @@ test("a lost connection sends the same edits again, and names the oldest open on
       oldestOpenEdit: 2,
       kind: {
         case: "hello",
-        value: { protocol: 4, clientId: "A", historyId: "history", position: 1 },
+        value: { protocol: 5, clientId: "A", historyId: "history", position: 1 },
       },
     },
   ]);

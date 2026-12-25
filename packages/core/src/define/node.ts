@@ -17,6 +17,15 @@ export const partsOfAPixel = 64;
 /** `x`, `y`, `width` and `height` are pixels. */
 export const placeNames = ["x", "y", "width", "height"] as const;
 
+/** The two of them that are saved as fields. */
+export const sizeNames = ["width", "height"] as const;
+
+/**
+ * Where a new node lies until an app can say more: on the canvas itself, all with one key, so that
+ * their ids sort them.
+ */
+export const onCanvas = { parentId: "", order: Uint8Array.of(0x80) };
+
 const reserved = new Set<string>([
   ...["id", "type", "parent", "writers", "place", "point"],
   ...placeNames,
@@ -116,7 +125,7 @@ const canBeSaved = (type: string, fields: ReadonlyArray<string>): boolean =>
         kind: {
           case: "create",
           value: {
-            ...{ objectId: "any", type },
+            ...{ objectId: "any", type, place: onCanvas, point: { x: 0, y: 0 } },
             fields: fields.map((name) => ({
               name,
               value: { kind: { case: "flag", value: true } },
@@ -135,7 +144,7 @@ function requireFits(name: string, { fields, defaults, size }: Definition): void
     throw new Error(`"${wrong}" cannot be a name. It is empty, too long, or no valid text.`);
   }
 
-  if (!canBeSaved(name, [...names, ...placeNames])) {
+  if (!canBeSaved(name, [...names, ...sizeNames])) {
     throw new Error(`${name} has too many fields for one node.`);
   }
 
@@ -186,7 +195,10 @@ export function defineNode<
     ...{ kind: "node", name, "~definition": definition },
     create: (fields, at) => ({ kind: "create", type: name, fields: { ...fields }, at }),
     update: ({ id }, fields) => ({ kind: "update", type: name, node: id, fields: { ...fields } }),
-    move: ({ id }, to) => ({ kind: "move", type: name, node: id, to: { ...to } }),
+    move: ({ id, x, y }, to) => ({
+      ...{ kind: "move", type: name, node: id },
+      ...{ seen: { x, y }, to: { ...to } },
+    }),
     remove: ({ id }) => ({ kind: "remove", type: name, node: id }),
   };
 }

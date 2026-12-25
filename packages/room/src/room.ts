@@ -63,7 +63,7 @@ export type { Clock } from "./clock.ts";
 
 export type { CheckSnapshot, Finding, SnapshotHost } from "./snapshots.ts";
 
-const protocol = 4;
+const protocol = 5;
 
 export type RoomState = "serving" | BatchState | "stepped down";
 

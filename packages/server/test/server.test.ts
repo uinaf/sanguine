@@ -516,7 +516,12 @@ const large = (id: string): Change => ({
   kind: {
     case: "create",
     value: {
-      ...{ objectId: id, type: "task" },
+      ...{
+        objectId: id,
+        type: "task",
+        place: { parentId: "", order: Uint8Array.of(128) },
+        point: { x: 0, y: 0 },
+      },
       fields: [{ name: "title", value: { kind: { case: "text", value: "t".repeat(65_536) } } }],
     },
   },

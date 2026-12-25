@@ -459,7 +459,11 @@ const field: WrittenField = {
   ...{ name: "x", value: { kind: { case: "whole", value: 1 } }, writer: { id: "ann" } },
 };
 
-const card: WrittenObject = { id: "card", type: "card", fields: [field] };
+const card: WrittenObject = {
+  ...{ id: "card", type: "card", fields: [field] },
+  ...{ place: { parentId: "", order: Uint8Array.of(128) }, placeWriter: { id: "ann" } },
+  ...{ point: { x: 1, y: 2 }, pointWriter: { id: "ann" } },
+};
 
 const withField = (change: Partial<WrittenField>): WrittenObject => ({
   ...card,
@@ -486,6 +490,10 @@ const pairs: {
     id: [card, { ...card, id: "note" }],
     type: [card, { ...card, type: "note" }],
     fields: [card, { ...card, fields: [field, { ...field, name: "y" }] }],
+    place: [card, { ...card, place: { ...card.place, parentId: "group" } }],
+    placeWriter: [card, { ...card, placeWriter: { id: "bob" } }],
+    point: [card, { ...card, point: { ...card.point, x: 2 } }],
+    pointWriter: [card, { ...card, pointWriter: { id: "bob" } }],
   },
   field: {
     name: [card, withField({ name: "y" })],
@@ -529,6 +537,10 @@ const pairs: {
       withKind({ case: "text", value: "a" }),
       withKind({ case: "text", value: "A" }),
     ],
+    "the order key": [card, { ...card, place: { ...card.place, order: Uint8Array.of(128, 1) } }],
+    "y of the point": [card, { ...card, point: { ...card.point, y: 3 } }],
+    "unknown bytes of a place": [card, { ...card, place: { ...card.place, unknown: bytes(1) } }],
+    "unknown bytes of a point": [card, { ...card, point: { ...card.point, unknown: bytes(1) } }],
     "the second field": [
       { ...card, fields: [field, { ...field, name: "y" }] },
       { ...card, fields: [field, { ...field, name: "z" }] },

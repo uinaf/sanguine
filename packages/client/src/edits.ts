@@ -103,6 +103,9 @@ function idOf({ kind }: SavedChange): string {
   switch (kind.case) {
     case "create":
     case "setField":
+    case "setPoint":
+    case "setOrder":
+    case "move":
     case "delete":
       return kind.value.objectId;
     case "unknown":

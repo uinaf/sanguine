@@ -38,14 +38,14 @@ test("a log of an older format does not open, says why, and keeps every byte", a
   here.clients.set("A", "ann");
   ann.say({
     case: "hello",
-    value: { protocol: 4, clientId: "A", historyId: "history", position: 0 },
+    value: { protocol: 5, clientId: "A", historyId: "history", position: 0 },
   });
 
   await reacts(ann);
   expect(here.problems.map(({ error }) => error.cause)).toEqual([
     expect.objectContaining({
       message:
-        "This canvas was saved in format 1. This version needs format 4. If it is only data of the lab, you can delete it.",
+        "This canvas was saved in format 1. This version needs format 5. If it is only data of the lab, you can delete it.",
     }),
   ]);
   expect(ann.heard).toEqual([]);
@@ -56,7 +56,7 @@ test("a log of an older format does not open, says why, and keeps every byte", a
 });
 
 const inNewer = (named: string): string =>
-  `This canvas was saved in format ${named}. This version needs format 4.`;
+  `This canvas was saved in format ${named}. This version needs format 5.`;
 
 const inOlder = (named: string): string =>
   `${inNewer(named)} If it is only data of the lab, you can delete it.`;

@@ -2,6 +2,7 @@ import {
   type Change as SavedChange,
   encodeEditContent,
   type Field,
+  type Point,
   type Value,
 } from "@sanguine.build/proto/v1";
 import { boolean, instance, is, null_, number, pipe, safeInteger, string, union } from "valibot";
@@ -9,17 +10,28 @@ import { boolean, instance, is, null_, number, pipe, safeInteger, string, union 
 import type { AnyCanvas, AnyNodeOf, ChangeFor, NodesIn } from "./canvas.ts";
 import type { At, Change } from "./change.ts";
 import { type FieldSchema, findProblem, type StoredValue } from "./field.ts";
-import { type AnyNode, type NodeOf, partsOfAPixel, placeNames } from "./node.ts";
+import {
+  type AnyNode,
+  type NodeOf,
+  onCanvas,
+  partsOfAPixel,
+  placeNames,
+  sizeNames,
+} from "./node.ts";
 
 type SavedObject = {
   readonly id: string;
   readonly type: string;
   readonly fields: ReadonlyArray<Pick<Field, "name" | "value">>;
+  readonly point: Point;
 };
+
+const farthest = 2 ** 47 - 1;
 
 const Stored = union([null_(), boolean(), pipe(number(), safeInteger()), string()]);
 
 const isPlaceName = (name: string): boolean => placeNames.some((each) => each === name);
+const isSizeName = (name: string): boolean => sizeNames.some((each) => each === name);
 
 const typeIn = <C extends AnyCanvas>(canvas: C, name: string): NodesIn<C> | undefined =>
   canvas.nodes.find((each) => each.name === name);
@@ -53,7 +65,9 @@ function toValue(value: StoredValue): Value {
 }
 
 const inPixels = (name: string, value: StoredValue): StoredValue =>
-  isPlaceName(name) && is(number(), value) ? value / partsOfAPixel : value;
+  isSizeName(name) && is(number(), value) ? value / partsOfAPixel : value;
+
+const pointInPixels = ({ x, y }: Point) => ({ x: x / partsOfAPixel, y: y / partsOfAPixel });
 
 function fits(schema: FieldSchema, value: StoredValue | undefined): boolean {
   try {
@@ -88,7 +102,7 @@ export function readNode<C extends AnyCanvas>(
   const { fields, defaults } = type["~definition"];
 
   const saved = object.fields
-    .filter(({ name }) => fields.has(name) || isPlaceName(name))
+    .filter(({ name }) => fields.has(name) || isSizeName(name))
     .map(({ name, value }) => [name, readValue(value)] as const);
 
   const node = {
@@ -96,7 +110,7 @@ export function readNode<C extends AnyCanvas>(
     ...Object.fromEntries(
       saved.map(([name, value]) => [name, value === undefined ? value : inPixels(name, value)]),
     ),
-    ...{ id: object.id, type: type.name },
+    ...{ id: object.id, type: type.name, ...pointInPixels(object.point) },
   };
 
   return isNode<NodesIn<C>>(type, node) ? node : undefined;
@@ -150,24 +164,39 @@ function writeFields({ name: type, "~definition": { fields } }: AnyNode, given: 
 const withoutUndefined = (given: object): object =>
   Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined));
 
-function writePlace({ name: type, "~definition": { size } }: AnyNode, at: Partial<At> | undefined) {
-  const place = { x: 0, y: 0, ...size, ...withoutUndefined(at ?? {}) };
+const inParts = (pixels: number | undefined): number =>
+  is(number(), pixels) ? Math.round(pixels * partsOfAPixel) : Number.NaN;
 
-  return placeNames.map((name): Field => {
-    const pixels = place[name];
-    const value = is(number(), pixels) ? Math.round(pixels * partsOfAPixel) : Number.NaN;
+function writeSize({ name: type, "~definition": { size } }: AnyNode, at: Partial<At> | undefined) {
+  const given = { ...size, ...withoutUndefined(at ?? {}) };
 
-    const isLength = name === "width" || name === "height";
+  return sizeNames.map((name): Field => {
+    const value = inParts(given[name]);
 
-    if (!Number.isSafeInteger(value) || (isLength && value <= 0)) {
-      throw new Invalid(
-        name,
-        `${name} of ${type} must be a number of pixels${isLength ? " above 0" : ""}.`,
-      );
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new Invalid(name, `${name} of ${type} must be a number of pixels above 0.`);
     }
 
     return { name, value: { kind: { case: "whole", value } } };
   });
+}
+
+function writePoint(type: string, at: Pick<Partial<At>, "x" | "y">): Point {
+  const partOf = (name: "x" | "y"): number => {
+    const value = inParts(at[name]);
+
+    if (!Number.isSafeInteger(value)) {
+      throw new Invalid(name, `${name} of ${type} must be a number of pixels.`);
+    }
+
+    if (Math.abs(value) > farthest) {
+      throw new Invalid(name, `${name} of ${type} is too far away from 0.`);
+    }
+
+    return value;
+  };
+
+  return { x: partOf("x"), y: partOf("y") };
 }
 
 function writeCreate(type: AnyNode, given: object, at: At | undefined): Array<Field> {
@@ -179,7 +208,7 @@ function writeCreate(type: AnyNode, given: object, at: At | undefined): Array<Fi
     throw new Invalid(missing, `A new ${type.name} needs ${missing}.`);
   }
 
-  return [...writeFields(type, all), ...writePlace(type, at)];
+  return [...writeFields(type, all), ...writeSize(type, at)];
 }
 
 function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
@@ -191,7 +220,8 @@ function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
           kind: {
             case: "create",
             value: {
-              ...{ objectId: id, type: type.name },
+              ...{ objectId: id, type: type.name, place: onCanvas },
+              point: writePoint(type.name, { x: 0, y: 0, ...withoutUndefined(change.at ?? {}) }),
               fields: writeCreate(type, change.fields, change.at),
             },
           },
@@ -213,16 +243,32 @@ function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
         );
       }
 
-      return writePlace(type, change.to)
+      const sizes = writeSize(type, change.to)
         .filter(({ name }) => Object.hasOwn(named, name))
-        .map((each) => ({
+        .map((each): SavedChange => ({
           seenUpTo: 0,
           kind: { case: "setField", value: { objectId: id, field: each } },
         }));
+
+      if (!Object.hasOwn(named, "x") && !Object.hasOwn(named, "y")) {
+        return sizes;
+      }
+
+      const point = writePoint(type.name, { ...change.seen, ...named });
+
+      return [
+        {
+          seenUpTo: 0,
+          kind: { case: "setPoint", value: { objectId: id, from: { parentId: "" }, point } },
+        },
+        ...sizes,
+      ];
     }
 
     case "remove":
-      return [{ seenUpTo: 0, kind: { case: "delete", value: { objectId: id } } }];
+      return [
+        { seenUpTo: 0, kind: { case: "delete", value: { objectId: id, from: { parentId: "" } } } },
+      ];
   }
 }
 
@@ -331,9 +377,12 @@ export function readChange(
 
   switch (kind.case) {
     case "create": {
-      const { objectId: node, type: created, fields } = kind.value;
+      const { objectId: node, type: created, fields, point } = kind.value;
 
-      return { kind: "create", node, type: created, fields: read(fields, created) };
+      return {
+        ...{ kind: "create", node, type: created },
+        fields: { ...pointInPixels(point), ...read(fields, created) },
+      };
     }
 
     case "setField": {
@@ -342,6 +391,15 @@ export function readChange(
       return { kind: "update", node, type, fields: read([field], type) };
     }
 
+    case "setPoint":
+    case "move": {
+      const { objectId: node, point } = kind.value;
+
+      return { kind: "update", node, type, fields: pointInPixels(point) };
+    }
+
+    case "setOrder":
+      return { kind: "update", node: kind.value.objectId, type, fields: {} };
     case "delete":
       return { kind: "remove", node: kind.value.objectId, type, fields: {} };
     case "unknown":
