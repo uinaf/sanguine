@@ -99,6 +99,12 @@ async function readLog(
       log.push(entry);
     }
 
+    const problem = explainFormat(log);
+
+    if (problem !== null) {
+      throw new Broken(problem);
+    }
+
     if (log.length >= reading.head) {
       return log;
     }
@@ -111,14 +117,8 @@ async function readLog(
 export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {
   const claim = await host.journal.claim(canvas);
   const known = await readLog(host, canvas, claim);
-  const log = known ?? [];
-  const problem = explainFormat(log);
-
-  if (problem !== null) {
-    throw new Broken(problem);
-  }
-
   const core = await host.openCore();
+  const log = known ?? [];
 
   for (const value of inPieces(0, log)) {
     const output = ask(core, { case: "load", value });
