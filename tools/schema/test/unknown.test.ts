@@ -35,6 +35,7 @@ import {
   type PlainValue,
 } from "./values.ts";
 import { schema } from "./schema.ts";
+import { atTop } from "./tree.ts";
 
 const bytes = (...values: ReadonlyArray<number>): Uint8Array => Uint8Array.from(values);
 const newField = bytes(0xf8, 0x07, 1);
@@ -89,6 +90,7 @@ const unknownEdits: ReadonlyArray<readonly [string, Edit]> = [
         value: {
           objectId: "o",
           type: "t",
+          ...atTop,
           fields: [{ name: "n", value: { kind: { case: "unknown" }, unknown: bytes(0x4a, 0) } }],
         },
       },

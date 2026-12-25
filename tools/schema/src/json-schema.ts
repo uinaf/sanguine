@@ -96,7 +96,7 @@ const typeOf = (enums: ReadonlyArray<Enum>, where: string, type: FieldType): Jso
     case "unsigned":
       return { type: "integer", minimum: type.min, maximum: type.max };
     case "signed":
-      return { type: "integer", minimum: -MAX_NUMBER, maximum: MAX_NUMBER };
+      return { type: "integer", minimum: -type.max, maximum: type.max };
     case "enum":
       return enumOf(enums, type.name, type.min);
     case "text":

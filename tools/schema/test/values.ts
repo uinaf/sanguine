@@ -105,7 +105,7 @@ const makeValue = (
     }
 
     case "signed": {
-      const size = numberOf(random, 0, Number.MAX_SAFE_INTEGER);
+      const size = numberOf(random, 0, type.max);
       const value = random() < 0.5 && size > 0 ? -size : size;
 
       return { value, plain: value, isDefault: value === 0 };

@@ -66,11 +66,30 @@ export interface StoredFieldJson {
   readonly unknown?: string;
 }
 
+export interface PlaceJson {
+  /** Empty means the canvas itself. An object id has at least one byte. */
+  readonly parentId: string;
+  /** Sorts the children of one parent byte by byte, and equal keys by object id. */
+  readonly order: string;
+  readonly unknown?: string;
+}
+
+/** Whole numbers of 1/64 pixel, counted from the parent's own point. With this limit and max_levels of CanvasObject, the sum of all points up to the canvas is exact in JavaScript. */
+export interface PointJson {
+  readonly x: number;
+  readonly y: number;
+  readonly unknown?: string;
+}
+
 /** An object as the canvas holds it. Fields are sorted by the bytes of their names. Its size limit holds for every edit and also for every entry that is loaded. */
 export interface CanvasObjectJson {
   readonly id: string;
   readonly type: string;
   readonly fields: readonly StoredFieldJson[];
+  readonly place: PlaceJson;
+  readonly placeWriter: number;
+  readonly point: PointJson;
+  readonly pointWriter: number;
   readonly unknown?: string;
 }
 
@@ -78,6 +97,8 @@ export interface CreateJson {
   readonly objectId: string;
   readonly type: string;
   readonly fields: readonly FieldJson[];
+  readonly place: PlaceJson;
+  readonly point: PointJson;
   readonly unknown?: string;
 }
 
@@ -89,6 +110,36 @@ export interface SetFieldJson {
 
 export interface DeleteJson {
   readonly objectId: string;
+  readonly from: FromJson;
+  readonly unknown?: string;
+}
+
+/** The parent that the person saw. Empty means the canvas itself. */
+export interface FromJson {
+  readonly parentId: string;
+  readonly unknown?: string;
+}
+
+export interface SetPointJson {
+  readonly objectId: string;
+  readonly from: FromJson;
+  readonly point: PointJson;
+  readonly unknown?: string;
+}
+
+export interface SetOrderJson {
+  readonly objectId: string;
+  readonly from: FromJson;
+  readonly order: string;
+  readonly unknown?: string;
+}
+
+/** Into another parent. Inside one parent, a client sends SetPoint or SetOrder. */
+export interface MoveJson {
+  readonly objectId: string;
+  readonly from?: FromJson;
+  readonly place: PlaceJson;
+  readonly point: PointJson;
   readonly unknown?: string;
 }
 
@@ -96,6 +147,9 @@ export type ChangeKindJson =
   | { readonly case: "create"; readonly value: CreateJson }
   | { readonly case: "setField"; readonly value: SetFieldJson }
   | { readonly case: "delete"; readonly value: DeleteJson }
+  | { readonly case: "move"; readonly value: MoveJson }
+  | { readonly case: "setPoint"; readonly value: SetPointJson }
+  | { readonly case: "setOrder"; readonly value: SetOrderJson }
   | { readonly case: "unknown" };
 
 export interface ChangeJson {
@@ -103,7 +157,7 @@ export interface ChangeJson {
   readonly unknown?: string;
 }
 
-/** Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
+/** Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes or items than the limits here has an entry above max_size, and an object with more fields is above its own limit, so neither could ever be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
 export interface EditJson {
   readonly clientId: string;
   /** Each client counts from 1. */
@@ -129,8 +183,43 @@ export interface FieldSetJson {
   readonly unknown?: string;
 }
 
+export interface PointSetJson {
+  readonly objectId: string;
+  readonly point: PointJson;
+  readonly replaced: PointJson;
+  readonly replacedWriter: number;
+  readonly unknown?: string;
+}
+
+export interface OrderSetJson {
+  readonly objectId: string;
+  readonly order: string;
+  readonly replaced: string;
+  readonly replacedWriter: number;
+  readonly unknown?: string;
+}
+
+export interface MovedJson {
+  readonly objectId: string;
+  readonly place: PlaceJson;
+  readonly point: PointJson;
+  readonly replacedPlace: PlaceJson;
+  readonly replacedPlaceWriter: number;
+  readonly replacedPoint: PointJson;
+  readonly replacedPointWriter: number;
+  readonly unknown?: string;
+}
+
+export interface AncestorJson {
+  readonly id: string;
+  readonly point: PointJson;
+  readonly unknown?: string;
+}
+
 export interface DeletedJson {
   readonly object: CanvasObjectJson;
+  /** From the parent up to the top, as they were when the object was deleted. An undo needs them. */
+  readonly ancestors: readonly AncestorJson[];
   readonly unknown?: string;
 }
 
@@ -138,6 +227,10 @@ export type StoredChangeKindJson =
   | { readonly case: "created"; readonly value: CreateJson }
   | { readonly case: "fieldSet"; readonly value: FieldSetJson }
   | { readonly case: "deleted"; readonly value: DeletedJson }
+  /** 7 is for shared text. An undo has a kind of entry of its own. */
+  | { readonly case: "moved"; readonly value: MovedJson }
+  | { readonly case: "pointSet"; readonly value: PointSetJson }
+  | { readonly case: "orderSet"; readonly value: OrderSetJson }
   | { readonly case: "unknown" };
 
 export interface StoredChangeJson {
@@ -152,7 +245,7 @@ export type EntryKindJson =
 
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
 export interface EntryJson {
-  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 2. */
+  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 3. */
   readonly format: number;
   /** Everybody whom this entry names, each once, in the order of the first use. In an edit, the first one made it. */
   readonly writers: readonly AuthorJson[];
@@ -190,7 +283,7 @@ export interface ForgottenJson {
 }
 
 export interface RefusedJson {
-  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind. */
+  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 moved, 15 parentDeleted, 16 parentMissing, 17 wouldLoop, 18 tooDeep, 19 hasChildren. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -209,7 +302,7 @@ export interface AnswerJson {
 }
 
 export interface HelloJson {
-  /** The protocol that the client speaks. This file is 2. */
+  /** The protocol that the client speaks. This file is 3. */
   readonly protocol: number;
   /** Empty on a first visit. The server then gives one out. */
   readonly clientId: string;
@@ -348,6 +441,22 @@ export const StoredField: Schema.Codec<v1.StoredField, StoredFieldJson> = messag
   writer: whole(1, 4294967295),
 });
 
+export type Place = v1.Place;
+
+export const Place: Schema.Codec<v1.Place, PlaceJson> = message("Place", {
+  parentId: text(0, 64),
+  order: bytes(1, 64),
+});
+
+/** Whole numbers of 1/64 pixel, counted from the parent's own point. With this limit and max_levels of CanvasObject, the sum of all points up to the canvas is exact in JavaScript. */
+export type Point = v1.Point;
+
+/** Whole numbers of 1/64 pixel, counted from the parent's own point. With this limit and max_levels of CanvasObject, the sum of all points up to the canvas is exact in JavaScript. */
+export const Point: Schema.Codec<v1.Point, PointJson> = message("Point", {
+  x: whole(-140737488355327, 140737488355327),
+  y: whole(-140737488355327, 140737488355327),
+});
+
 /** An object as the canvas holds it. Fields are sorted by the bytes of their names. Its size limit holds for every edit and also for every entry that is loaded. */
 export type CanvasObject = v1.CanvasObject;
 
@@ -355,7 +464,11 @@ export type CanvasObject = v1.CanvasObject;
 export const CanvasObject: Schema.Codec<v1.CanvasObject, CanvasObjectJson> = message("CanvasObject", {
   id: text(1, 64),
   type: text(1, 64),
-  fields: list(StoredField, 1015),
+  fields: list(StoredField, 1014),
+  place: Place,
+  placeWriter: whole(1, 4294967295),
+  point: Point,
+  pointWriter: whole(1, 4294967295),
 });
 
 export type Create = v1.Create;
@@ -363,7 +476,9 @@ export type Create = v1.Create;
 export const Create: Schema.Codec<v1.Create, CreateJson> = message("Create", {
   objectId: text(1, 64),
   type: text(1, 64),
-  fields: list(Field, 1015),
+  fields: list(Field, 1014),
+  place: Place,
+  point: Point,
 });
 
 export type SetField = v1.SetField;
@@ -373,10 +488,46 @@ export const SetField: Schema.Codec<v1.SetField, SetFieldJson> = message("SetFie
   field: Field,
 });
 
+/** The parent that the person saw. Empty means the canvas itself. */
+export type From = v1.From;
+
+/** The parent that the person saw. Empty means the canvas itself. */
+export const From: Schema.Codec<v1.From, FromJson> = message("From", {
+  parentId: text(0, 64),
+});
+
 export type Delete = v1.Delete;
 
 export const Delete: Schema.Codec<v1.Delete, DeleteJson> = message("Delete", {
   objectId: text(1, 64),
+  from: From,
+});
+
+export type SetPoint = v1.SetPoint;
+
+export const SetPoint: Schema.Codec<v1.SetPoint, SetPointJson> = message("SetPoint", {
+  objectId: text(1, 64),
+  from: From,
+  point: Point,
+});
+
+export type SetOrder = v1.SetOrder;
+
+export const SetOrder: Schema.Codec<v1.SetOrder, SetOrderJson> = message("SetOrder", {
+  objectId: text(1, 64),
+  from: From,
+  order: bytes(1, 64),
+});
+
+/** Into another parent. Inside one parent, a client sends SetPoint or SetOrder. */
+export type Move = v1.Move;
+
+/** Into another parent. Inside one parent, a client sends SetPoint or SetOrder. */
+export const Move: Schema.Codec<v1.Move, MoveJson> = message("Move", {
+  objectId: text(1, 64),
+  from: maybe(From),
+  place: Place,
+  point: Point,
 });
 
 export type Change = v1.Change;
@@ -386,19 +537,22 @@ export const Change: Schema.Codec<v1.Change, ChangeJson> = message("Change", {
     option("create", Create),
     option("setField", SetField),
     option("delete", Delete),
+    option("move", Move),
+    option("setPoint", SetPoint),
+    option("setOrder", SetOrder),
     noOption,
   ]),
 });
 
-/** Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
+/** Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes or items than the limits here has an entry above max_size, and an object with more fields is above its own limit, so neither could ever be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
 export type Edit = v1.Edit;
 
-/** Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
+/** Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes or items than the limits here has an entry above max_size, and an object with more fields is above its own limit, so neither could ever be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
 export const Edit: Schema.Codec<v1.Edit, EditJson> = message("Edit", {
   clientId: text(1, 64),
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
-  changes: list(Change, 4060),
+  changes: list(Change, 4076),
 }).check(fits(v1.encodeEdit));
 
 /** What the client hashes for the digest of an edit. It is never sent. */
@@ -406,7 +560,7 @@ export type EditContent = v1.EditContent;
 
 /** What the client hashes for the digest of an edit. It is never sent. */
 export const EditContent: Schema.Codec<v1.EditContent, EditContentJson> = message("EditContent", {
-  changes: list(Change, 4060),
+  changes: list(Change, 4076),
 }).check(fits(v1.encodeEditContent));
 
 export type FieldSet = v1.FieldSet;
@@ -418,10 +572,48 @@ export const FieldSet: Schema.Codec<v1.FieldSet, FieldSetJson> = message("FieldS
   replacedWriter: whole(0, 4294967295),
 });
 
+export type PointSet = v1.PointSet;
+
+export const PointSet: Schema.Codec<v1.PointSet, PointSetJson> = message("PointSet", {
+  objectId: text(1, 64),
+  point: Point,
+  replaced: Point,
+  replacedWriter: whole(1, 4294967295),
+});
+
+export type OrderSet = v1.OrderSet;
+
+export const OrderSet: Schema.Codec<v1.OrderSet, OrderSetJson> = message("OrderSet", {
+  objectId: text(1, 64),
+  order: bytes(1, 64),
+  replaced: bytes(1, 64),
+  replacedWriter: whole(1, 4294967295),
+});
+
+export type Moved = v1.Moved;
+
+export const Moved: Schema.Codec<v1.Moved, MovedJson> = message("Moved", {
+  objectId: text(1, 64),
+  place: Place,
+  point: Point,
+  replacedPlace: Place,
+  replacedPlaceWriter: whole(1, 4294967295),
+  replacedPoint: Point,
+  replacedPointWriter: whole(1, 4294967295),
+});
+
+export type Ancestor = v1.Ancestor;
+
+export const Ancestor: Schema.Codec<v1.Ancestor, AncestorJson> = message("Ancestor", {
+  id: text(1, 64),
+  point: Point,
+});
+
 export type Deleted = v1.Deleted;
 
 export const Deleted: Schema.Codec<v1.Deleted, DeletedJson> = message("Deleted", {
   object: CanvasObject,
+  ancestors: list(Ancestor, 63),
 });
 
 export type StoredChange = v1.StoredChange;
@@ -431,6 +623,9 @@ export const StoredChange: Schema.Codec<v1.StoredChange, StoredChangeJson> = mes
     option("created", Create),
     option("fieldSet", FieldSet),
     option("deleted", Deleted),
+    option("moved", Moved),
+    option("pointSet", PointSet),
+    option("orderSet", OrderSet),
     noOption,
   ]),
 });
@@ -441,7 +636,7 @@ export const SavedEdit: Schema.Codec<v1.SavedEdit, SavedEditJson> = message("Sav
   clientId: text(1, 64),
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
-  changes: list(StoredChange, 4060),
+  changes: list(StoredChange, 4076),
 });
 
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
@@ -450,7 +645,7 @@ export type Entry = v1.Entry;
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
 export const Entry: Schema.Codec<v1.Entry, EntryJson> = message("Entry", {
   format: whole(1, 4294967295),
-  writers: list(Author, 4061),
+  writers: list(Author, 4077),
   savedAt: whole(1, 9007199254740991),
   kind: Schema.Union([
     option("edit", SavedEdit),
@@ -513,7 +708,7 @@ export type DragPreview = v1.DragPreview;
 /** What a drag shows before it is an edit. It is never stored. */
 export const DragPreview: Schema.Codec<v1.DragPreview, DragPreviewJson> = message("DragPreview", {
   objectId: text(1, 64),
-  fields: list(Field, 1015),
+  fields: list(Field, 1014),
 });
 
 /** An edit had no answer for a while, perhaps because its packet was lost. TCP notices that late when nothing follows the packet, so the client sends this after it. The server answers with Pong as soon as it reads this, and does not wait for an edit that is still being stored. */

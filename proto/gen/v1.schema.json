@@ -261,6 +261,72 @@
       ],
       "additionalProperties": false
     },
+    "Place": {
+      "type": "object",
+      "properties": {
+        "parentId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Empty means the canvas itself. An object id has at least one byte. At most 64 bytes in UTF-8."
+        },
+        "order": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "minLength": 4,
+          "maxLength": 88,
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 84
+            },
+            {
+              "type": "string",
+              "pattern": "==$"
+            }
+          ],
+          "description": "Sorts the children of one parent byte by byte, and equal keys by object id. 1 to 64 bytes."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "parentId",
+        "order"
+      ],
+      "additionalProperties": false
+    },
+    "Point": {
+      "description": "Whole numbers of 1/64 pixel, counted from the parent's own point. With this limit and max_levels of CanvasObject, the sum of all points up to the canvas is exact in JavaScript.",
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": -140737488355327,
+          "maximum": 140737488355327
+        },
+        "y": {
+          "type": "integer",
+          "minimum": -140737488355327,
+          "maximum": 140737488355327
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "additionalProperties": false
+    },
     "CanvasObject": {
       "description": "An object as the canvas holds it. Fields are sorted by the bytes of their names. Its size limit holds for every edit and also for every entry that is loaded.",
       "type": "object",
@@ -282,7 +348,23 @@
           "items": {
             "$ref": "#/$defs/StoredField"
           },
-          "maxItems": 1015
+          "maxItems": 1014
+        },
+        "place": {
+          "$ref": "#/$defs/Place"
+        },
+        "placeWriter": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "point": {
+          "$ref": "#/$defs/Point"
+        },
+        "pointWriter": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
         },
         "unknown": {
           "type": "string",
@@ -294,7 +376,11 @@
       "required": [
         "id",
         "type",
-        "fields"
+        "fields",
+        "place",
+        "placeWriter",
+        "point",
+        "pointWriter"
       ],
       "additionalProperties": false
     },
@@ -318,7 +404,13 @@
           "items": {
             "$ref": "#/$defs/Field"
           },
-          "maxItems": 1015
+          "maxItems": 1014
+        },
+        "place": {
+          "$ref": "#/$defs/Place"
+        },
+        "point": {
+          "$ref": "#/$defs/Point"
         },
         "unknown": {
           "type": "string",
@@ -330,7 +422,9 @@
       "required": [
         "objectId",
         "type",
-        "fields"
+        "fields",
+        "place",
+        "point"
       ],
       "additionalProperties": false
     },
@@ -368,6 +462,9 @@
           "maxLength": 64,
           "description": "1 to 64 bytes in UTF-8."
         },
+        "from": {
+          "$ref": "#/$defs/From"
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -376,7 +473,135 @@
         }
       },
       "required": [
-        "objectId"
+        "objectId",
+        "from"
+      ],
+      "additionalProperties": false
+    },
+    "From": {
+      "description": "The parent that the person saw. Empty means the canvas itself.",
+      "type": "object",
+      "properties": {
+        "parentId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "At most 64 bytes in UTF-8."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "parentId"
+      ],
+      "additionalProperties": false
+    },
+    "SetPoint": {
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "from": {
+          "$ref": "#/$defs/From"
+        },
+        "point": {
+          "$ref": "#/$defs/Point"
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "from",
+        "point"
+      ],
+      "additionalProperties": false
+    },
+    "SetOrder": {
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "from": {
+          "$ref": "#/$defs/From"
+        },
+        "order": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "minLength": 4,
+          "maxLength": 88,
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 84
+            },
+            {
+              "type": "string",
+              "pattern": "==$"
+            }
+          ],
+          "description": "1 to 64 bytes."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "from",
+        "order"
+      ],
+      "additionalProperties": false
+    },
+    "Move": {
+      "description": "Into another parent. Inside one parent, a client sends SetPoint or SetOrder.",
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "from": {
+          "$ref": "#/$defs/From"
+        },
+        "place": {
+          "$ref": "#/$defs/Place"
+        },
+        "point": {
+          "$ref": "#/$defs/Point"
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "place",
+        "point"
       ],
       "additionalProperties": false
     },
@@ -437,6 +662,54 @@
               "type": "object",
               "properties": {
                 "case": {
+                  "const": "move"
+                },
+                "value": {
+                  "$ref": "#/$defs/Move"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "setPoint"
+                },
+                "value": {
+                  "$ref": "#/$defs/SetPoint"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "setOrder"
+                },
+                "value": {
+                  "$ref": "#/$defs/SetOrder"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
                   "const": "unknown"
                 }
               },
@@ -461,7 +734,7 @@
       "additionalProperties": false
     },
     "Edit": {
-      "description": "Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. At most 1048576 bytes in the binary form. At most 4075 items in all its lists together.",
+      "description": "Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes or items than the limits here has an entry above max_size, and an object with more fields is above its own limit, so neither could ever be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. At most 1048576 bytes in the binary form. At most 4076 items in all its lists together.",
       "type": "object",
       "properties": {
         "clientId": {
@@ -487,7 +760,7 @@
           "items": {
             "$ref": "#/$defs/Change"
           },
-          "maxItems": 4060
+          "maxItems": 4076
         },
         "unknown": {
           "type": "string",
@@ -505,7 +778,7 @@
       "additionalProperties": false
     },
     "EditContent": {
-      "description": "What the client hashes for the digest of an edit. It is never sent. At most 1048576 bytes in the binary form. At most 4075 items in all its lists together.",
+      "description": "What the client hashes for the digest of an edit. It is never sent. At most 1048576 bytes in the binary form. At most 4076 items in all its lists together.",
       "type": "object",
       "properties": {
         "changes": {
@@ -513,7 +786,7 @@
           "items": {
             "$ref": "#/$defs/Change"
           },
-          "maxItems": 4060
+          "maxItems": 4076
         },
         "unknown": {
           "type": "string",
@@ -563,11 +836,25 @@
       ],
       "additionalProperties": false
     },
-    "Deleted": {
+    "PointSet": {
       "type": "object",
       "properties": {
-        "object": {
-          "$ref": "#/$defs/CanvasObject"
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "point": {
+          "$ref": "#/$defs/Point"
+        },
+        "replaced": {
+          "$ref": "#/$defs/Point"
+        },
+        "replacedWriter": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
         },
         "unknown": {
           "type": "string",
@@ -577,7 +864,176 @@
         }
       },
       "required": [
-        "object"
+        "objectId",
+        "point",
+        "replaced",
+        "replacedWriter"
+      ],
+      "additionalProperties": false
+    },
+    "OrderSet": {
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "order": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "minLength": 4,
+          "maxLength": 88,
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 84
+            },
+            {
+              "type": "string",
+              "pattern": "==$"
+            }
+          ],
+          "description": "1 to 64 bytes."
+        },
+        "replaced": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "minLength": 4,
+          "maxLength": 88,
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 84
+            },
+            {
+              "type": "string",
+              "pattern": "==$"
+            }
+          ],
+          "description": "1 to 64 bytes."
+        },
+        "replacedWriter": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "order",
+        "replaced",
+        "replacedWriter"
+      ],
+      "additionalProperties": false
+    },
+    "Moved": {
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "place": {
+          "$ref": "#/$defs/Place"
+        },
+        "point": {
+          "$ref": "#/$defs/Point"
+        },
+        "replacedPlace": {
+          "$ref": "#/$defs/Place"
+        },
+        "replacedPlaceWriter": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "replacedPoint": {
+          "$ref": "#/$defs/Point"
+        },
+        "replacedPointWriter": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "place",
+        "point",
+        "replacedPlace",
+        "replacedPlaceWriter",
+        "replacedPoint",
+        "replacedPointWriter"
+      ],
+      "additionalProperties": false
+    },
+    "Ancestor": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "point": {
+          "$ref": "#/$defs/Point"
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "id",
+        "point"
+      ],
+      "additionalProperties": false
+    },
+    "Deleted": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "$ref": "#/$defs/CanvasObject"
+        },
+        "ancestors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Ancestor"
+          },
+          "maxItems": 63,
+          "description": "From the parent up to the top, as they were when the object was deleted. An undo needs them."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "object",
+        "ancestors"
       ],
       "additionalProperties": false
     },
@@ -638,6 +1094,55 @@
               "type": "object",
               "properties": {
                 "case": {
+                  "const": "moved"
+                },
+                "value": {
+                  "$ref": "#/$defs/Moved"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false,
+              "description": "7 is for shared text. An undo has a kind of entry of its own."
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "pointSet"
+                },
+                "value": {
+                  "$ref": "#/$defs/PointSet"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "orderSet"
+                },
+                "value": {
+                  "$ref": "#/$defs/OrderSet"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
                   "const": "unknown"
                 }
               },
@@ -663,21 +1168,21 @@
       "additionalProperties": false
     },
     "Entry": {
-      "description": "One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. At most 4194304 bytes in the binary form. At most 8121 items in all its lists together.",
+      "description": "One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. At most 4194304 bytes in the binary form. At most 8153 items in all its lists together.",
       "type": "object",
       "properties": {
         "format": {
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 2."
+          "description": "Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 3."
         },
         "writers": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/Author"
           },
-          "maxItems": 4061,
+          "maxItems": 4077,
           "description": "Everybody whom this entry names, each once, in the order of the first use. In an edit, the first one made it."
         },
         "savedAt": {
@@ -760,7 +1265,7 @@
           "items": {
             "$ref": "#/$defs/StoredChange"
           },
-          "maxItems": 4060
+          "maxItems": 4076
         },
         "unknown": {
           "type": "string",
@@ -915,8 +1420,33 @@
               "description": "A change or value of a kind that the server does not know."
             },
             {
+              "const": 14,
+              "title": "moved",
+              "description": "The object does not lie where the edit says that the person saw it."
+            },
+            {
+              "const": 15,
+              "title": "parentDeleted"
+            },
+            {
+              "const": 16,
+              "title": "parentMissing"
+            },
+            {
+              "const": 17,
+              "title": "wouldLoop"
+            },
+            {
+              "const": 18,
+              "title": "tooDeep"
+            },
+            {
+              "const": 19,
+              "title": "hasChildren"
+            },
+            {
               "type": "integer",
-              "minimum": 14,
+              "minimum": 20,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -1034,7 +1564,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "The protocol that the client speaks. This file is 2."
+          "description": "The protocol that the client speaks. This file is 3."
         },
         "clientId": {
           "type": "string",
@@ -1082,7 +1612,7 @@
           "items": {
             "$ref": "#/$defs/Field"
           },
-          "maxItems": 1015,
+          "maxItems": 1014,
           "description": "Empty when the drag is over."
         },
         "unknown": {
