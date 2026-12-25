@@ -8,6 +8,12 @@ export function checkNames(names: ReadonlyArray<string>, one: string, several: s
   }
 
   for (const name of names) {
+    if (!name.isWellFormed()) {
+      throw new Refusal(
+        `The name of ${one} has half of a surrogate pair: ${JSON.stringify(name)}.`,
+      );
+    }
+
     if (name === "" || Buffer.byteLength(name) > nameBytes) {
       throw new Refusal(`The name of ${one} has 1 to ${nameBytes} bytes, and "${name}" has not.`);
     }

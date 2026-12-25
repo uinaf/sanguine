@@ -86,6 +86,7 @@ test("people that nobody could tell apart are refused", async () => {
   await expect(open({ people: [people[0], people[0]] })).rejects.toThrow("same name");
   await expect(open({ people: [{ name: "" }] })).rejects.toThrow("1 to 64 bytes");
   await expect(open({ people: [{ name: "é".repeat(33) }] })).rejects.toThrow("1 to 64 bytes");
+  await expect(open({ people: [{ name: "Ada \uD83D" }] })).rejects.toThrow("surrogate pair");
   await expect(open({ people: JSON.parse("[]") })).rejects.toThrow("at least one person");
 });
 
