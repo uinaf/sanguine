@@ -13,12 +13,13 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **With every guard,** all promises hold, and the number of states is the expected one. A mistake that hides a part of the search changes this number.
 - **Without one guard,** a promise breaks after the expected number of steps. The shortest story is saved in `stories.ts`. A test plays it again with the guard. Then one of its steps is not possible any more, or nothing breaks.
 
-## The four parts
+## The five parts
 
 | Folder           | Who is in it                                                                                                                                      | Rules                                                                                                   |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | [`room`](room)   | Two servers, two people and a journal. Messages and batches arrive as late as they like                                                           | `claim`, `commit` and `read` of section 1 with J1, J2, J5 and J7 to J9, O1, R2, E2 to E9, S1, S4 and S5 |
 | [`logs`](logs)   | Two servers, two people who save an artifact, a removal, a restored backup, an older copy of the database, and a follower that reads the artifact | J3, J4, J7, J10, J11, O8, E3, E11, E12, S1, S5 and S9                                                   |
+| [`cut`](cut)     | Two servers that take snapshots of a canvas and cut its log, a checker, a disk that loses a part, and somebody who reads from the first entry     | P2, P4, P6 to P8, and J4 with history                                                                   |
 | [`owner`](owner) | Two or three servers that claim one canvas, two people, a Stop at each server. No time and no fences                                              | `claim`, O2, O5, O9, O10 and S2                                                                         |
 | [`lease`](lease) | Two servers, a card, a person who drags it, an agent, and somebody who is removed. Time goes on in ticks                                          | H1 to H6, O3, S3, S4, and an undo against a hold                                                        |
 
@@ -38,6 +39,20 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - A follower that gets a lower head than its own position keeps the position and reads again. Going back makes it hear an entry twice.
 - Only the newest copy can say that a canvas was restored. An older one names the old history. A follower that believes it starts again in the wrong history. An owner loses only one more claim, as "an owner reads an older copy with an older history" shows, but J11 forbids that answer for both.
 
+`cut` asks if every entry can still be read, and if the canvas still opens, while the log is cut. Three entries are the fewest with which anything is cut. History can become old at any moment after the cut, so 90 days are a step and no number. What the cases show:
+
+- **A start takes only a checked snapshot,** and a check starts from a checked one. Otherwise two snapshots with the same mistake confirm each other, and the canvas opens with wrong content.
+- **A start reads the history too.** Then two damaged snapshots are no end, as long as the history reaches back to entry 1.
+- **The log is cut below the older snapshot, and only after a look at both.** Otherwise one damaged part is enough, and the canvas does not open when old history is deleted.
+- **A copy is published before the cut, and read back before it is published.** Otherwise a crash or half a copy loses an entry.
+- **Each copy has a new name.** Otherwise a late server writes half a copy over the one of the new owner.
+- **A late server may not publish.** Without the fence, its old snapshot counts as the newest one, and the log is cut above it. This needs a database that calls the last one the newest. When the highest position is the newest, nothing breaks here without the fence. A restore will show more.
+- **A read sees the list of copies and the hot log at one moment.** Otherwise the cut comes between the two, and the reader finds a hole.
+- **A program that makes every snapshot wrong** tries for ever, if two wrong ones in a row do not stop it.
+- An owner looks at both snapshots when it names the range, and not again right before it deletes the entries. It does not need to: it does one step at a time, so nobody else can call one of them damaged or remove it in between, and the fence stops an older owner.
+
+A canvas may refuse to open in one case only: both snapshots were damaged after the last look, and the history does not reach back to entry 1.
+
 `owner` asks if a canvas comes to rest at one owner ([#152](https://github.com/uinaf/sanguine/issues/152)). Every story must end there. A story that goes round in a circle is a broken promise. What the cases show:
 
 - **While a claim lives, another `claim` changes nothing,** except in the three cases of O9. Without this, two servers take the canvas from each other for ever.
@@ -46,7 +61,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **A Stop that can not reach the owner claims at once.** Nobody else may claim early until this Stop is stored. Without this, two Stops take the canvas from each other before one is stored. The server that claimed for a Stop stores it before any edit. That nothing breaks without this order is no proof here, because each person makes only one edit.
 - **Only the owner itself may claim again at once,** for example after a trap (R3). In the rules it proves that with its fence. This model has no fences, and only knows who is the owner. A server that lost its claim and does the same starts the circle again.
 
-`owner` has no clock: an owner that is alive renews too late only once, and its trap comes only once. A person who is offline can try every server. How a person finds the owner behind a load balancer is [#76](https://github.com/uinaf/sanguine/issues/76).
+`owner` has no clock: an owner that is alive renews too late only once, and its trap comes only once. A person without a connection to a server can turn to each server that runs. How a person finds the owner behind a load balancer is [#76](https://github.com/uinaf/sanguine/issues/76).
 
 A **hold** counts while the owner counts it, while its grant is on its way to Ann, or while Ann's client relies on it. No agent and no undo may change the card then. A server that lost its claim can count a hold a little longer, because it adds the clock margin (H6). Nobody relies on that rest, so it does not count.
 
@@ -77,7 +92,8 @@ Two designs are here that the rules do not use, because they show the reason: a 
 - **Parts of O9, O10 and S2.** `owner` has no fence or history id that a claim can get wrong, no answer `held` with an address and a time, no restore, and no database that is away. A removal is the same as a Stop. A server looks if somebody answers at the address of the owner, but nothing breaks without that: a missed renewal is enough to come to rest.
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
 - **What an entry does to the document.** That is in [the other model](../README.md).
-- `renew` on a timer (O2), snapshots, cutting a log, forgetting a client, and a removal that the database turns down. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.
+- **Parts of section 9.** In `cut` a snapshot is right or wrong as a whole, and has two parts. So what a snapshot holds (P3) is missing, and so is a mistake that replay and snapshot share. Reading a snapshot is one step. No file of the history is damaged after it was published. When a snapshot is taken (P1), the 90 days, a clock that jumps, and the alerts are missing too. Two sentences of P2 have no guard: a snapshot is published only with all its parts, because the checker finds a missing one too, and a verdict names its snapshot.
+- `renew` on a timer (O2), a restore of a canvas with snapshots, forgetting a client, and a removal that the database turns down. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.
 
 ## When you change it
 

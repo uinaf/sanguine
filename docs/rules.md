@@ -41,10 +41,20 @@ interface Journal {
   // Asks if the claim still holds, and stores nothing (J8).
   renew(owner: Owner): Promise<"held" | "lost">
 
-  // Modelled in issue #35 before they are written.
-  saveSnapshot(owner: Owner, position: number, parts: Uint8Array[]): Promise<"stored" | "fenced">
-  cut(owner: Owner, below: number): Promise<"cut" | "fenced">
+  // Not written yet. Issue #41 builds these and may choose other names. P2 and P4 say what each one does.
+  beginSnapshot(owner: Owner, name: string, position: number): Promise<Done>
+  writePart(name: string, index: number, part: Uint8Array): Promise<void>
+  publishSnapshot(owner: Owner, name: string): Promise<Done>
+  storeVerdict(owner: Owner, name: string, isGood: boolean): Promise<Done>
+  readSnapshot(from: Place, which: "newest" | "older" | string): Promise<Uint8Array[] | "damaged" | "none">
+  beginCopy(owner: Owner, name: string): Promise<{ from: number; to: number } | "fenced" | "not_now">
+  writeCopy(name: string, entries: Uint8Array[]): Promise<void>
+  publishCopy(owner: Owner, name: string): Promise<Done>
+  cut(owner: Owner, name: string): Promise<Done>
 }
+
+// `not_now` means that something in P2 or P4 is not true, and nothing has changed.
+type Done = "done" | "fenced" | "not_now"
 
 type Owner = { canvas: string; history: string; fence: number }
 type Claim = { tag: "claimed"; history: string; fence: number; head: number }
@@ -101,8 +111,9 @@ type Answer =
 - J1. One open batch per log. Decide the next one only after an answer.
 - J2. A batch id is new for each decision and the same for each resend.
 - J3. Checking first and writing later is not allowed.
-- J4. `read` returns every entry in order, without gaps, from the primary database. It reads history and the hot log as one. When the first position it was asked for no longer exists, it answers `starts_at`. On Cloudflare, an old instance can still read old data without an error, so only an instance that has just passed the check in O6 may read for someone else. The history id, the fence, the head and the entries come from one snapshot. **`read` checks the history id first and the fence second.** A fence counts only within one history id, and a restore can bring back a lower one. `entries` always names the head, also when the list is empty because the position is at the head or beyond it. `starts_at` names the first position that still exists.
+- J4. `read` returns every entry in order, without gaps, from the primary database. It reads history and the hot log as one. When the first position it was asked for no longer exists, it answers `starts_at`. On Cloudflare, an old instance can still read old data without an error, so only an instance that has just passed the check in O6 may read for someone else. The history id, the fence, the head and the entries come from one snapshot of the database. When history is stored as files, this counts for the hot log and the list of the files. **`read` checks the history id first and the fence second.** A fence counts only within one history id, and a restore can bring back a lower one. `entries` always names the head, also when the list is empty because the position is at the head or beyond it. `starts_at` names the first position that still exists.
   - **`read` may give only the first part of the entries.** While the last position is below the head, the caller reads on from there. Each part is a `read` of its own with all its checks. Cutting (P4) between two parts changes nothing, because history is read too.
+  - A file on the list can be deleted before it is read, when its history is old (P4). Then `read` looks at the list again, and answers `starts_at` if nothing else has these entries.
   - A log that does not exist is empty with head 0, but only after the history id and the fence were checked.
   - `read` throws an error when nobody has claimed the canvas. It also throws when the position is below the head, but no entry comes after it. A hole between two entries is an error too. So none of these ever looks like an empty log or like the end.
 - J5. Not finding a batch in the log proves nothing. It can still land.
@@ -143,7 +154,7 @@ type Answer =
 - E1. Each open editor has its own client id from the server. Two tabs never share one. A new tab may take over the id and the unsent edits of a closed one, under an exclusive lock on the device.
 - E2. A client numbers its edits. The entry stores the client id, the number and a digest of the request. The device marks an edit as sent before it sends it.
 - E3. The same number with the same digest gets the first answer again. The same number with another digest is refused. This check comes before every other check, also in text. A room tries the edits of a canvas in the order in which they reached it, also after it split a group. When a room stops, each client sends its open edits as E6 says, in their own order, and nothing promises an order between clients. A save of an artifact has a save id in place of the client id and the number. The id counts for one author and one artifact, so the same id of another author is another save. The digest covers everything that the caller chose. The server looks for it in the log of the artifact before it decides the save.
-- E4. The server remembers exact numbers and their answers, never only the highest. They are part of every snapshot. Each message from a client names its oldest open edit, and the server forgets the answers below it. It never forgets an answer because the client has heard it, because the same edit can still be on its way. A refusal is not an entry, so a crash can forget it. The new server then decides that edit again. A client that heard "refused" does not send it again, but a device that was set back to an older copy does, and then the edit can be stored. **A stored entry outranks a refusal that the device remembers.** When a page finds its own edit in what the server sends, with the same client id, number and digest, the edit is saved.
+- E4. The server remembers exact numbers and their answers, never only the highest. The answers to saved edits are part of every snapshot. A refusal never is, because a replay of the log does not know it (P2). Each message from a client names its oldest open edit, and an entry stores that number too. The server forgets the answers below it when such an entry is stored. **A message alone makes it forget nothing,** because a replay does not know the message. It never forgets an answer because the client has heard it, because the same edit can still be on its way. A refusal is not an entry, so a crash can forget it. The new server then decides that edit again. A client that heard "refused" does not send it again, but a device that was set back to an older copy does, and then the edit can be stored. **A stored entry outranks a refusal that the device remembers.** When a page finds its own edit in what the server sends, with the same client id, number and digest, the edit is saved.
 - E5. A client keeps an edit on the device until it hears "saved" or "refused" for that exact edit. **Until then the person sees "not saved" and can keep working.** If the journal does not answer, neither to the batch nor to `renew`, the edit stays open and the person still sees "not saved". The server asks again, goes quiet when its claim runs out (O3), and after 30 seconds sends its clients to another server (O7). That server decides the edit again, so it can still be saved or refused. A slow reader that is reset to the current canvas keeps its id and its unsent edits.
 - E6. When a client reconnects, it names the history id, its last position and its oldest open edit. When the server knows its id and has the same history, the client then sends every open edit, also the ones that it has sent before. For the other cases see E12.
 - E7. Both sides ignore messages from an older connection.
@@ -214,21 +225,39 @@ type Answer =
 ## 9. Snapshots and history
 
 - P1. Take a snapshot when the log since the last one is as large as that snapshot, and at least 1 MB.
-- P2. Store the parts, move the pointer with a fence check, then cut below the **older** of the two snapshots.
-- P3. A snapshot holds the confirmed objects, who last wrote each field, exact edit numbers and answers, stopped runs, undo answers, people and their permissions, recent text entries, forgotten clients, and the history id.
-- P4. **Cutting moves entries from the hot log to history. It never loses one.** Copy first, then delete, both with a fence check. When history is stored as files, each file gets a new name and is never overwritten. The server first records the name with a fenced write, and only then deletes the entries. A reader matches entries by position and reads again when it sees a gap. History keeps every change for 90 days. Named versions stay until someone deletes them. A team can change this.
+- P2. **A snapshot counts only after somebody has checked it.** It has a name that nobody has used before, and goes through these states:
+  1. **Being written.** The owner writes the parts of its confirmed copy (R1). It begins one only when no other snapshot is stored and waits for its check.
+  2. **Stored.** The owner publishes it when all parts are there.
+  3. **Checked** or **wrong.** A **checker** is another process, without a claim. It starts from a checked snapshot that is whole and not newer than this one, or from an empty canvas and entry 1. It replays the log up to the position of the snapshot, history too, and compares what both hold. It never compares the bytes, because two snapshots with the same mistake would confirm each other. The owner stores the verdict.
+
+  After two wrong snapshots in a row the server takes no more and raises an alert. Otherwise a mistake in the program makes it try for ever. The canvas goes on, and its log gets longer.
+- P3. A snapshot holds only what a replay of the log finds too: the confirmed objects, who last wrote each field, for each client the oldest open edit and the answers to its saved edits from there on (E4), the open runs, people and their permissions, and recent text entries. It names the history id, its position with a digest of the entry there, and the position of the last entry that forgot clients (E10). These lists are not in it, because something else keeps each promise:
+  - **Stopped runs:** a run begins with an entry, and only an open run may save (S8, [#44](https://github.com/uinaf/sanguine/issues/44)).
+  - **Undo answers:** the server looks for the entry of the undo in the log and history (U3, [#46](https://github.com/uinaf/sanguine/issues/46)).
+  - **Forgotten clients:** an id that was given out before the last forgetting and has no answers is forgotten (E12, [#39](https://github.com/uinaf/sanguine/issues/39)).
+  - **Deleted ids:** see P9.
+
+  Until its issue is built, such a list stays in the snapshot.
+- P4. **Cutting moves entries from the hot log to history. It never loses one.** The owner does one step at a time:
+  1. It reads the last two checked snapshots again. If one is damaged, P8 says what it does, and it cuts nothing. If both are whole, it names a range: from the first entry of the hot log to the last one **before the position of the older snapshot**. The entry at that position stays, because the snapshot names its digest.
+  2. It copies the entries of the range. Each copy has a new name and is never overwritten.
+  3. It reads the copy back, compares it with the log, and publishes it. From then on `read` finds it (J4).
+  4. It deletes these entries from the hot log.
+
+  **Each step of P2 and P4 that others can see is one transaction. It checks the history id and the fence first.** Writing a part or a copy needs no check, because nobody reads that name before it is published. Each step can be done again when its answer is lost. History keeps every change for 90 days. Then the oldest range is deleted, also when a backup still names it. Named versions stay until someone deletes them. A team can change this. The logs of artifacts are not cut yet.
 - P5. Undo reads history and the hot log as one, from one position to one position.
-- P6. A follower has a stored position. If the hot log no longer reaches it, the follower reads from history or starts again from a snapshot. It is told which.
-- P7. Keep two snapshots and the hot log since the older one. Check a snapshot against replay before cutting.
-- P8. A damaged snapshot never opens as an empty canvas. Use the older one or refuse to open.
-- P9. Forget deleted ids that are older than 24 hours, in the same entry as E10.
+- P6. A follower has a stored position. `read` gives it history too. When the history does not reach back to its position, it hears `starts_at` (J4). Then it starts again from a checked snapshot, and knows that it missed changes.
+- P7. Keep the last two checked snapshots, and the hot log from the older one on. An older snapshot goes only when two newer ones are checked, and after the owner has read both again, as in P4.
+- P8. **A damaged snapshot never opens as an empty canvas.** A start takes the newest checked snapshot that is whole and after which no entry is missing in the log and history. If the newer one fails, it takes the older one. If both fail, it begins with entry 1, but only when the history still reaches back to it, and it raises an alert. Otherwise the canvas does not open, and says why. An owner that finds a damaged snapshot removes it and takes a new one. It cuts nothing until two checked ones are whole again.
+- P9. A deleted object never comes back through an old edit. From [#39](https://github.com/uinaf/sanguine/issues/39) on, an object id is made from the edit that creates it. The same id can then not come a second time, and the server keeps no list of deleted ids. Until then it keeps each deleted id for 24 hours, in the snapshot too, and forgets it in the same entry as E10.
 
 ## 10. Not proven yet
 
 - All rules together on Sanguine code. The first models and test cores passed. The real core now runs beside [the model](../model/README.md), and the real server and client loops run in [the simulator](../lab/sim/README.md), but only with the rules that are built.
 - Power loss. The tests killed processes. No disk lost power.
 - Undoing an undo, two undos, undo inside shared text.
-- Snapshots, history, cutting, forgetting and restore: P1 to P9, E10 to E13 and J4. [#35](https://github.com/uinaf/sanguine/issues/35) models them before they are written.
+- P1, P3, P5, P9, E10 to E13, and all of section 9 after a restore. [#35](https://github.com/uinaf/sanguine/issues/35) models the restore and the forgetting before they are written.
+- P2, P4, P6 to P8, and J4 with history. The model has them, but [#41](https://github.com/uinaf/sanguine/issues/41) builds them. The oldest open edit is not in an entry yet (E4). [#181](https://github.com/uinaf/sanguine/issues/181) adds it. Not decided: both snapshots are damaged while the canvas is open, and the history does not reach back to entry 1. Then nothing can check the next snapshot, and the canvas works only until its next start. [#41](https://github.com/uinaf/sanguine/issues/41) decides who may accept a snapshot then.
 - `held` in O2, O9 and O10. The model shows that a canvas comes to rest at one owner. It has no fence, no answer `held` with its values, and no restore, and a removal is the same as a Stop there. Today every `claim` succeeds. [#36](https://github.com/uinaf/sanguine/issues/36) builds `claim` in the journal, with its 5 seconds and the call that extends it, and [#38](https://github.com/uinaf/sanguine/issues/38) builds the reasons to claim early, measures the 2 seconds, and adds the call with which an owner gives a canvas back. The model lets each person reach each server, and [#76](https://github.com/uinaf/sanguine/issues/76) has to make that true.
 - How an adapter can tell that it reads an older copy (J11). On Postgres, `pg_is_in_recovery()` finds a standby. It does not find an old primary that still runs after a failover. On Cloudflare the check in O6 is meant for it. [#36](https://github.com/uinaf/sanguine/issues/36) decides it for each adapter.
 - J10, J11, O8, S9 and logs of artifacts. The model has them. [#36](https://github.com/uinaf/sanguine/issues/36) adds `log`, the head and the fence to the journal, [#37](https://github.com/uinaf/sanguine/issues/37) builds the door in the room, and [#38](https://github.com/uinaf/sanguine/issues/38) builds the takeover. The model has a removal, but no Stop beside an artifact, no wait of one claim lifetime, no removal that the database turns down, and no log that is cut.
