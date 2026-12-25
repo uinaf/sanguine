@@ -28,7 +28,10 @@ export type SaveState = {
    * it. A reload loses what the device does not have: while the state is `saving`, and each unsaved
    * work with `isOnDevice: false`. `too_many_people`: nobody else fits on this canvas, and the page goes
    * on trying until a place is free. `too_fast`: the server has the edits and saves them later, because
-   * this person or their agents save more than everybody can follow. `device_full`: the browser takes
+   * this person or their agents save more than everybody can follow. `server_quiet`: the server has the
+   * edits and does not know if the canvas is still its own, so it saves them later or another server
+   * does. `read_only`: a saved change cannot be read, so nobody can save until the operator has
+   * repaired the canvas. `device_full`: the browser takes
    * nothing more, so what it lacks waits on this page. The page tries again by itself. Only the first
    * of these reasons that holds is given: no connection, then the device, then the rest.
    */
@@ -40,6 +43,8 @@ export type SaveState = {
     | "too_many_people"
     | "too_many_unsaved"
     | "too_fast"
+    | "server_quiet"
+    | "read_only"
     | "device_full"
     | null;
   /**
@@ -230,8 +235,7 @@ function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
   const unready = stopped ?? (connection === "live" ? null : "loading");
   const isTooMuch = isClosedTabTooLarge === true || isFull;
   const isFullDevice = now.isDeviceFull ? "device_full" : null;
-  const isLate = now.isSlowed ? "too_fast" : null;
-  const why = unready ?? isFullDevice ?? (isTooMuch ? "too_many_unsaved" : isLate);
+  const why = unready ?? isFullDevice ?? (isTooMuch ? "too_many_unsaved" : now.whyLate);
   const isUnsent = now.isDeviceFull && steps.every((step) => step !== "sent");
 
   const isHeldBack =
