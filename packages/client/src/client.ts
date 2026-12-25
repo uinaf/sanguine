@@ -727,18 +727,29 @@ export async function openClient(
       }
     }
 
-    const ended = [
-      ...unseen.map(({ edit, historyId: its }) => ({ ...named(edit), historyId: its })),
-      ...notKept,
-    ].filter(({ work, historyId: its }) => its === historyId && isDoneBy(work, run));
+    const isEnded = ({ work, historyId: its }: { work: Work; historyId: string }) =>
+      its === historyId && isDoneBy(work, run);
 
-    if (ended.length > 0) {
-      const keys = new Set(ended.map(({ key }) => key));
+    const clicks = notKept.filter(isEnded).map(({ key, work }) => ({ key, work, position }));
+    const known = new Set(clicks.map(({ key }) => key));
 
-      unseen = unseen.filter(({ edit }) => !keys.has(keyOf(edit)));
-      notKept = notKept.filter(({ key }) => !keys.has(key));
-      saved = [...saved, ...ended.map(({ key, work }) => ({ key, work, position }))];
-    }
+    const sent = unseen
+      .filter(({ edit, historyId: its }) => isEnded({ work: workOf(edit), historyId: its }))
+      .map(({ edit }) => ({ ...named(edit), position }));
+
+    const keys = new Set([...known, ...sent.map(({ key }) => key)]);
+
+    const withClicks = <T extends typeof recorded>(list: T): T => ({
+      ...list,
+      unseen: list.unseen.filter(({ edit }) => !known.has(keyOf(edit))),
+      saved: [...list.saved, ...clicks],
+    });
+
+    unseen = unseen.filter(({ edit }) => !keys.has(keyOf(edit)));
+    notKept = notKept.filter(({ key }) => !known.has(key));
+    saved = [...saved, ...clicks, ...sent.filter(({ key }) => !known.has(key))];
+    recorded = withClicks(recorded);
+    visible = withClicks(visible);
   }
 
   async function leaveTo(now: Connection, newcomer: Sender): Promise<void> {

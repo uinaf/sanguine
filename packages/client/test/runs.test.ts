@@ -600,8 +600,32 @@ test("an undo that was not kept is done when somebody else's undo is stored", as
   await expect(tab.client.add(undo)).rejects.toThrow("did not keep");
   device.isFull = false;
   expect(tab.client.picture().list).toMatchObject([{ state: "refused", reason: "not kept" }]);
+
+  const { asked } = device;
+  const { promise, resolve } = Promise.withResolvers<void>();
+
+  device.slow = promise;
   tab.server.tell(entries(log.length, bytesOf(bens)));
-  await sees(() => tab.client.picture().list.map(({ state }) => state), ["saved"]);
+  await sees(() => device.asked, asked + 1);
+  expect(tab.client.picture().list.map(({ state }) => state)).toEqual(["saved"]);
+  resolve();
+  await sees(() => stateOf(tab), "undone");
+  expect(tab.client.picture().list.map(({ state }) => state)).toEqual(["saved"]);
+});
+
+test("an undo that was sent again and not kept is done only once", async () => {
+  const device = newDevice();
+  const tab = await liveWithRun(device);
+  const key = await tab.client.add(undo);
+
+  tab.server.tell(refused(1, "fieldsOnly"));
+  await sees(() => tab.client.picture().list.map(({ state }) => state), ["refused"]);
+  device.isFull = true;
+  await expect(tab.client.add(undo, key)).rejects.toThrow("did not keep");
+  device.isFull = false;
+  tab.server.tell(entries(log.length, bytesOf(bens)));
+  await sees(() => stateOf(tab), "undone");
+  expect(tab.client.picture().list).toEqual([{ key, work: undo, state: "saved", position: 5 }]);
 });
 
 test("the list has each run with who made it, how much it changed and how it ended", async () => {
