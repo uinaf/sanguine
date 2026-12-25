@@ -49,6 +49,7 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **The start of the log moves first, and then the entries go one by one.** The other way round a reader finds a hole. The same happens when a read does not obey the start, or looks at it a moment before it reads the entries.
 - **A reader can lose the snapshot that it reads.** That is no damage, and it begins again with the newest one.
 - **A program that makes every snapshot wrong** tries for ever, if two wrong ones in a row do not stop it.
+- **A damaged snapshot does not count as wrong.** Otherwise two damaged parts stop all further snapshots, although the program makes no mistake.
 - **One mark is enough.** A room opens from a snapshot and reads what comes after it. So nothing depends on where new entries end and old ones begin.
 - **Every step checks the fence.** Otherwise a late server drops the oldest of three snapshots, after the new owner has removed a damaged one and deleted entries. Then one is left, and one damaged part is enough. This needs four entries, so only the daily run searches for it. Each pull request plays the saved story.
 - An owner looks at both snapshots once, and not again in the step that moves the start or drops the oldest. It does one step at a time, so only the disk can change something in between. A second look would only make that time shorter.

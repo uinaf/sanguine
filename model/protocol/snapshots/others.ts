@@ -56,16 +56,15 @@ export const checkerSteps = (rules: Rules, state: State): Steps => {
 
   const snapshot = journal.snapshots.find(({ name }) => name === checker.name);
 
-  const isGood =
-    snapshot !== undefined &&
-    isWhole(snapshot) &&
-    snapshot.isWrong === checker.isBaseWrong &&
-    snapshot.log === checker.log;
+  const isEqual = snapshot?.isWrong === checker.isBaseWrong && snapshot.log === checker.log;
+  const isDamaged = snapshot !== undefined && !isWhole(snapshot);
+  const calledDamaged = isDamaged && rules.has("a damaged snapshot does not count as wrong");
+  const found = calledDamaged ? "damaged" : isEqual && !isDamaged ? "good" : "wrong";
 
   return [
     {
-      name: `the checker finds the snapshot ${isGood ? "good" : "wrong"}`,
-      next: { ...state, checker: { tag: "answers", name: checker.name, isGood } },
+      name: `the checker finds the snapshot ${found}`,
+      next: { ...state, checker: { tag: "answers", name: checker.name, found } },
     },
     ...crashes,
   ];
