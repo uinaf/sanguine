@@ -15,11 +15,23 @@ export const leaseStories: SavedStories = {
   "a hold that Ann has not heard of, and a takeover": {
     promise: "a card changes after a hold on it was granted",
     story: [
+      "B claims",
+      "B sends an agent's edit",
       "Ann grabs the card",
       "Ann asks for a hold",
       "A answers Ann's question",
+      "the journal gets the open edit",
+    ],
+  },
+  "a hold that only the old server counts": {
+    promise: "a card changes while an old server counts a hold",
+    story: [
       "B claims",
       "B sends an agent's edit",
+      "Ann grabs the card",
+      "Ann asks for a hold",
+      "Ann's device dies",
+      "A answers Ann's question",
       "the journal gets the open edit",
     ],
   },
