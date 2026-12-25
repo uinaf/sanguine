@@ -108,6 +108,11 @@ export const promises: Array<Promised> = [
     promise: "A page that is too old for its server says so and stops trying",
   },
   {
+    id: "a-page-follows-its-canvas",
+    promise:
+      "A page in React renders only what changed, shares one open canvas, and says why it has none",
+  },
+  {
     id: "two-versions-do-not-mix",
     promise: "A core of another version takes no input, and the error names both versions",
   },
