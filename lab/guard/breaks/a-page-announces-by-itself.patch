@@ -9,10 +9,10 @@ diff --git a/packages/client/src/page.ts b/packages/client/src/page.ts
 index 614aad1f..8bc9a767 100644
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -163,7 +163,7 @@ export async function openPage(
+@@ -177,7 +177,7 @@
      }
  
-     if (hasMore !== before) {
+     if ([hasMore, isTooLarge].join() !== before) {
 -      own.announce();
 +      onChange({ changed: new Set(), appeared: new Set(), went: new Set() });
      }

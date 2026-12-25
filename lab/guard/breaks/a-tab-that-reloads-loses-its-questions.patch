@@ -7,12 +7,12 @@ Got: "own": "A/1 left",
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -151,7 +151,7 @@ export async function openPage(
+@@ -166,7 +166,7 @@
      try {
        hasMore = untouched.length > 0 || (await closedTabs.areWaiting());
  
 -      if (hasMore && isSecond) {
 +      if (hasMore) {
          await takeAll();
-         hasMore = await closedTabs.areWaiting();
+         hasMore = untouched.length > 0 || (await closedTabs.areWaiting());
        }
