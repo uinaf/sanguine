@@ -11,8 +11,9 @@ import {
   string,
 } from "valibot";
 
-import type { Answer, Journal } from "../src/journal.ts";
+import type { Answer, ClaimingJournal } from "../src/journal.ts";
 import { type Step, steps } from "../../testing/src/steps.ts";
+import { takes } from "../../testing/src/takes.ts";
 
 const Claiming = object({ canvas: string() });
 
@@ -36,7 +37,10 @@ const Order = object({
 });
 
 /** Does what the process that started this one asks. `dieAt` hears each step where it must die. */
-export function serve(journal: Journal, dieAt: (step: Step | undefined) => void = () => {}): void {
+export function serve(
+  journal: ClaimingJournal,
+  dieAt: (step: Step | undefined) => void = () => {},
+): void {
   async function obey({ batches, step }: InferOutput<typeof Order>): Promise<void> {
     const answers: Array<Answer> = [];
 
@@ -51,7 +55,7 @@ export function serve(journal: Journal, dieAt: (step: Step | undefined) => void 
 
   process.on("message", (message) => {
     if (is(Claiming, message)) {
-      void journal.claim(message.canvas).then((claim) => process.send?.(claim));
+      void takes(journal, message.canvas).then((claim) => process.send?.(claim));
     } else {
       void obey(parse(Order, message));
     }
