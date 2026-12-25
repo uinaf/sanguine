@@ -1,0 +1,23 @@
+Break: The store does not answer, and the server hears that its claim holds
+Promise: every-edit-ends
+Rule: J8
+Test: packages/journal/test/sqlite.test.ts > a store that does not answer neither keeps a claim nor ends it
+Expected: assertion 1, no answer
+Got: held
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -211,6 +211,12 @@
+     },
+     commit: async (batch) => commit(batch),
+     read: async (canvas, history, after) => read(canvas, history, after),
+-    renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
++    renew: async (owner) => {
++      try {
++        return owns(canvasOf(owner.canvas), owner) ? "held" : "lost";
++      } catch {
++        return "held";
++      }
++    },
+   };
+ }

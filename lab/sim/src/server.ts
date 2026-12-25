@@ -348,6 +348,8 @@ export function newServer(number: number, setting: Setting): Server {
         });
       },
       commit: (batch) => commit(journal, me, batch),
+      renew: (owner) =>
+        answerLater(stage, me, stage.delay("renew"), "renew", () => journal.renew(owner)),
     };
 
     const known: Clients = {

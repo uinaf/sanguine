@@ -8,7 +8,7 @@ node model/protocol/main.ts --only "room: no fence"            # one case, or al
 node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 ```
 
-`pnpm verify` runs the short cases. Every case has an expected result, and another result is a failure:
+`pnpm verify` runs the short cases. [A workflow](../../.github/workflows/daily.yml) runs every case each day. Every case has an expected result, and another result is a failure:
 
 - **With every guard,** all promises hold, and the number of states is the expected one. A mistake that hides a part of the search changes this number.
 - **Without one guard,** a promise breaks after the expected number of steps. The shortest story is saved in `stories.ts`. A test plays it again with the guard. Then one of its steps is not possible any more, or nothing breaks.
