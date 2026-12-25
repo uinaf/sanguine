@@ -54,7 +54,7 @@ A break has its place by its lines. The line numbers in the patch decide nothing
 - When the lines stand nowhere, or more than once, the break is refused with the reason, also when its number fits. A mistake that the code already has is refused too.
 - `verify` looks for the place of every break: `pnpm exec vp test lab/guard/test/place.test.ts` names all that have none.
 
-Then a person decides: make the patch again when the mistake still makes sense, or remove it as described below. For a place that looks like another one, use `git diff -U10`, which keeps more lines around it.
+Then a person decides: make the patch again when the mistake still makes sense, or delete it. For a place that looks like another one, use `git diff -U10`, which keeps more lines around it.
 
 The guard compares with no earlier commit. So when one pull request takes away the old place of a break and adds the same lines elsewhere in that file, the break goes there, and no line of a patch shows it. It must still fail its check with the same two values. Over several pull requests this cannot happen while each one passes the guard: the break has two places after one of them, or none.
 
@@ -68,17 +68,7 @@ The same file lists the breaks that each step must catch. [A test](test/main-dem
 
 ## Take protection away
 
-The guard cannot miss a file that is gone. So `pnpm run review`, which CI runs for each pull request, compares the breaks with those that the branch started from. It fails until the text of the pull request has one line for each loss, with a reason:
-
-```
-Removed break: NAME, because REASON
-Moved break: NAME, because REASON
-```
-
-- A deleted or renamed break or control is removed. A break with another `Promise` than before is moved.
-- The lines must stand before any HTML or code block. After that, they do not count.
-
-The guard also refuses a promise without a break, unless [`promises.ts`](promises.ts) says `isPlanned: true` for it. A promise that has a break must not say so. When a pull request deletes a whole promise, only the `Removed break:` lines and the diff of `promises.ts` show it, so a reviewer must look there.
+The guard also refuses a promise without a break, unless [`promises.ts`](promises.ts) says `isPlanned: true` for it. A promise that has a break must not say so.
 
 ## A check that is not a test
 
