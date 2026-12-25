@@ -17,7 +17,7 @@ Install Node, in the version of [`.node-version`](.node-version), and [pnpm](htt
 
 ```sh
 pnpm verify # install everything and run every check, about 5 minutes on 4 cores
-pnpm lab    # start the lab: one card that every tab shows
+pnpm lab    # start the lab: one card that every tab shows, and 40 cards at /board
 ```
 
 [AGENTS.md](AGENTS.md) has the other commands and says how a change gets in.
