@@ -405,6 +405,30 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no check", "the page sends the edit again on its next connection"],
   ),
   ...all(
+    ["the-answer-goes-to-the-connection-before"],
+    ["not seen", "no check", "the page connects again, and the room answers from its log"],
+  ),
+  ...all(
+    ["an-edit-waits-once-for-each-connection"],
+    ["not seen", "no check", "the core knows an edit that comes twice, and only memory is lost"],
+  ),
+  ...all(
+    ["a-kept-edit-overtakes-a-held-one"],
+    ["not seen", "no input", "no page connects again while the room holds one of its edits back"],
+  ),
+  ...all(
+    ["a-refusal-waits-once-for-each-question"],
+    ["not seen", "no input", "no page asks for a refusal again while the first answer waits"],
+  ),
+  ...all(
+    [
+      ...["a-place-has-no-end", "a-room-keeps-everything-that-comes"],
+      ...["an-answered-edit-still-takes-room", "an-edit-overtakes-one-that-did-not-fit"],
+      ...["one-client-takes-all-the-room", "too-much-ends-the-connection-at-once"],
+    ],
+    ["not seen", "no input", "no story has 32 KiB of edits that wait"],
+  ),
+  ...all(
     ["the-room-does-not-wait-to-the-end"],
     ["not seen", "no check", "the room sends the same batch again, and the journal knows it"],
   ),
@@ -675,7 +699,7 @@ export const blind: Readonly<Record<string, Blind>> = {
     [
       ...["a-page-that-left-stays-in-memory", "a-sleep-stays-on-the-signal"],
       "every-canvas-keeps-its-traps",
-      "each-failed-save-stays-in-memory",
+      ...["each-failed-save-stays-in-memory", "a-page-that-left-stays-behind-its-edits"],
     ],
     [
       ...(["not seen", "no effect"] as const),

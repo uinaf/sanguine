@@ -7,7 +7,7 @@ Got: [ "welcome ann as A at 2", "entry 1 is S1", "entry 2 is S2", ]
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -78,13 +78,13 @@
+@@ -130,13 +130,13 @@ function releasedFrom(output: CoreOutputKind): Released {
  async function readLog(
    { journal, clock }: Host,
    canvas: string,

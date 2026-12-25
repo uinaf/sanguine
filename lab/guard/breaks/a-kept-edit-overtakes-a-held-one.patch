@@ -1,0 +1,22 @@
+Break: After a reconnect, an edit that already waited overtakes the held one of its page
+Promise: only-the-sent-edit-is-stored
+Rule: R5
+Test: packages/room/test/held.test.ts > a later edit does not overtake a held one, also when its page has a new connection
+Expected: assertion 5, [2]: (nothing)
+Got: "A2",
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -410,7 +410,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     }
+ 
+     submission.free();
+-    forgetWaiting(edit.clientId);
++    const { from } = submission;
++    const others = waiting.filter((each) => each.from !== from);
++
++    waiting.length = 0;
++    waiting.push(...others);
+ 
+     for (const connection of connections) {
+       connection.isHeld ||= connection.client === edit.clientId;

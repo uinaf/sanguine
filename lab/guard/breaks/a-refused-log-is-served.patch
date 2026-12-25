@@ -7,7 +7,7 @@ Got: [ "welcome ann as A at 2", "entry 1 is S1", "entry 2 is S3", ]
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -102,7 +102,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
+@@ -174,7 +174,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
    for (const value of inPieces(0, log)) {
      const output = ask(core, { case: "load", value });
  

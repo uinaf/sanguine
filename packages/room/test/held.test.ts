@@ -124,6 +124,31 @@ test("the later edits of a page wait behind its held one, and the page still hea
   expect(ann.connection()).toBe("open");
 });
 
+test("a later edit does not overtake a held one, also when its page has a new connection", async () => {
+  const { here } = await brokenWorld("another text");
+  const bob = await joined(here, "B", { author: "bob" });
+  const first = await joined(here, "A");
+  const stored = Promise.withResolvers<undefined>();
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  bob.edit(writes("B1", "one", "bob"));
+  await becomes(() => here.batches.length, 2);
+  first.edit(writes("A1", "Мы вместе"));
+  first.edit(writes("A2", "later"));
+
+  const again = await joined(here, "A", { position: 1 });
+
+  again.edit(writes("A1", "Мы вместе"));
+  stored.resolve(undefined);
+  await becomes(() => here.problems.length, 1);
+  await settle();
+  expect(storedIn(here), "what the journal got").toEqual(["O1", "B1"]);
+});
+
 test("a held edit that comes again is tried again, and the operator hears of it once", async () => {
   const { here, server } = await brokenWorld("another text");
   const edits = [writes("A1", "Мы вместе"), writes("A2", "later")];
