@@ -54,7 +54,7 @@ A break has its place by its lines. The line numbers in the patch decide nothing
 - When the lines stand nowhere, or more than once, the break is refused with the reason, also when its number fits. A mistake that the code already has is refused too.
 - `verify` looks for the place of every break: `pnpm exec vp test lab/guard/test/place.test.ts` names all that have none.
 
-Then a person decides: make the patch again when the mistake still makes sense, or remove it as described below. For a place that looks like another one, use `git diff -U10`, which keeps more lines around it.
+Then a person decides: make the patch again when the mistake still makes sense, or delete it. For a place that looks like another one, use `git diff -U10`, which keeps more lines around it.
 
 The guard compares with no earlier commit. So when one pull request takes away the old place of a break and adds the same lines elsewhere in that file, the break goes there, and no line of a patch shows it. It must still fail its check with the same two values. Over several pull requests this cannot happen while each one passes the guard: the break has two places after one of them, or none.
 
@@ -62,21 +62,13 @@ The guard compares with no earlier commit. So when one pull request takes away t
 
 `pnpm exec vp test lab/test/board.test.ts` plays the nine steps of the main demo ([#19](https://github.com/uinaf/sanguine/issues/19)) until the first thing that is not as it must be. It prints how far it got, such as `main demo: 1 of 9`.
 
-[`main-demo.ts`](main-demo.ts) holds that number and the exact message of the next step. The test fails when the demo gets less far, further, or says something else. So whoever builds the next step moves the mark in the same pull request, and takes its breaks out of `planned`. In [the steps](../test/main-demo.ts), each `missing` is a comparison that nobody can write yet. Replace it, and never delete it.
+[`main-demo.ts`](main-demo.ts) holds that number and the exact message of the next step. The test fails when the demo gets less far, further, or says something else. So whoever builds the next step moves the mark in the same pull request.
+
+The same file lists the breaks that each step must catch. [A test](test/main-demo.test.ts) refuses a mark that has reached a step while one of its breaks is still planned, or is caught by another test and not by the demo. In [the steps](../test/main-demo.ts), each `missing` is a comparison that nobody can write yet. Put the comparison in its place: without it, the demo does not catch the break, and the mark cannot move.
 
 ## Take protection away
 
-The guard cannot miss a file that is gone. So `pnpm run review`, which CI runs for each pull request, compares the breaks with those that the branch started from. It fails until the text of the pull request has one line for each loss, with a reason:
-
-```
-Removed break: NAME, because REASON
-Moved break: NAME, because REASON
-```
-
-- A deleted or renamed break or control is removed. A break with another `Promise` than before is moved.
-- The lines must stand before any HTML or code block. After that, they do not count.
-
-The guard also refuses a promise without a break, unless [`promises.ts`](promises.ts) says `isPlanned: true` for it. A promise that has a break must not say so. When a pull request deletes a whole promise, only the `Removed break:` lines and the diff of `promises.ts` show it, so a reviewer must look there.
+The guard also refuses a promise without a break, unless [`promises.ts`](promises.ts) says `isPlanned: true` for it. A promise that has a break must not say so.
 
 ## A check that is not a test
 

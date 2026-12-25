@@ -1,0 +1,19 @@
+Break: The planner gives up while a change can still be saved, and says that it changed nothing
+Promise: an-agent-waits-to-be-asked
+Rule: #57
+Test: lab/test/board.test.ts > a planner that gave up does not say that it changed nothing
+Expected: assertion 2, No card has a week from the planner. You can ask again.
+Got: The planner changed nothing. You can ask again.
+
+diff --git a/lab/agent.ts b/lab/agent.ts
+--- a/lab/agent.ts
++++ b/lab/agent.ts
+@@ -164,7 +164,7 @@
+         .catch((error: unknown) => {
+           report(new Error("the agent did not finish", { cause: error }));
+ 
+-          return "failed" as const;
++          return count;
+         })
+         .finally(() => {
+           isWorking = false;

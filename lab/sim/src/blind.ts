@@ -31,6 +31,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "another promise",
     "the answer names an entry of the log that holds another edit",
   ],
+  "an-entry-loses-its-run": [
+    "another promise",
+    "the judge compares whole authors, so it sees a wrong entry and a wrong canvas",
+  ],
   "read-before-claim": [
     "another promise",
     "the room refuses a good edit. Nothing is lost, because its next commit hears a conflict",
@@ -753,6 +757,13 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["a-core-of-another-version-answers", "the-core-says-another-version"],
     ["not seen", "no input", "all code of a story has one version"],
+  ),
+  ...all(
+    [
+      ...["another-site-uses-our-address", "another-page-opens-the-socket"],
+      ...["a-socket-without-a-page-comes-in"],
+    ],
+    ["not seen", "no input", "a story has no local server"],
   ),
   ...all(
     [
