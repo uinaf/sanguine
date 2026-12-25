@@ -29,6 +29,9 @@ import {
 } from "../src/client.ts";
 
 export type Line = {
+  /** How often the page asked the host whether the connection lives. */
+  asked: number;
+  readonly answer: () => void;
   said: Array<ClientMessage>;
   tell: (kind: ServerMessageKind) => void;
   tellBytes: (bytes: Uint8Array) => void;
@@ -189,7 +192,7 @@ export function newWires(
   const clock = newClock();
   const lines: Array<Line> = [];
   const problems: Array<string> = [];
-  const network = { isBroken: false };
+  const network = { isBroken: false, hasHost: false };
 
   const connect = (listener: Listener) => {
     if (network.isBroken) {
@@ -210,6 +213,8 @@ export function newWires(
         listener.received(message.bytes);
       },
       tellBytes: listener.received,
+      asked: 0,
+      answer: listener.answered,
       cut: listener.closed,
     };
 
@@ -217,6 +222,11 @@ export function newWires(
     queueMicrotask(listener.opened);
 
     return {
+      ...(network.hasHost && {
+        ask: () => {
+          line.asked += 1;
+        },
+      }),
       send: (bytes: Uint8Array) => {
         if (line.isBroken) {
           throw new Error("the socket is broken");

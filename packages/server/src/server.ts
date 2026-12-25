@@ -9,9 +9,12 @@ import {
 } from "node:http";
 import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
+import { checkSnapshot } from "@sanguine.build/checker";
+import { openThread } from "@sanguine.build/checker/thread";
 import { openCore } from "@sanguine.build/core";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { maxBytes } from "@sanguine.build/proto/v1";
+import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { type Clock, openRooms, type Problem, type Rooms } from "@sanguine.build/room";
 import { instance, parse } from "valibot";
 import { type WebSocket, WebSocketServer } from "ws";
@@ -99,6 +102,8 @@ function seat(rooms: Rooms, canvas: string, { name }: Person, connection: WebSoc
   connection.on("message", (message, isBinary) => {
     if (isBinary) {
       receive(new Uint8Array(parse(instance(ArrayBuffer), message)));
+    } else if (String(message) === quietQuestion) {
+      connection.send(quietAnswer);
     } else {
       connection.close();
     }
@@ -188,6 +193,14 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
     newMark: () => new Uint8Array(randomBytes(8)),
     digest: (content) => new Uint8Array(createHash("sha256").update(content).digest()),
     openCore: () => openCore(module),
+    snapshots: {
+      journal,
+      check: (place, name, stopped) =>
+        checkSnapshot({
+          ...{ journal, place, name, stopped, sleep: clock.sleep },
+          openCore: () => openThread(module),
+        }),
+    },
   });
 
   parts.defer(rooms.close);

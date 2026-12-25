@@ -32,7 +32,6 @@ const proposal = (
 ): Proposal => ({
   sender: { id: name },
   oldestOpenEdit: 1,
-  seenCountsTo: 0,
   edit: {
     clientId: name,
     number,

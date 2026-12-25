@@ -137,7 +137,7 @@ const agentSteps = (
   name: ServerName,
   server: Server,
 ): Steps => {
-  const { card } = state;
+  const { card, ann } = state;
   const { isOwner, hold, wait, hasOpenEdit } = server;
   const steps: Array<Step<State>> = [];
 
@@ -149,8 +149,17 @@ const agentSteps = (
     return steps;
   }
 
+  const isWaiting = ann.question?.to === name && ann.question.isWaiting;
+
+  if (isWaiting && has("a hold that waits goes before the next group")) {
+    return steps;
+  }
+
   const isUndo = config.has.undo;
-  const sent = withServer(state, name, { hasOpenEdit: true });
+  const isBetween = ann.edit?.to === name && ann.edit.isOvertaken;
+  const early = isWaiting ? "an agent goes before a hold that waits" : card.broken;
+  const broken = isBetween ? "an agent gets in between Ann's edit and her release" : early;
+  const sent = withCard(withServer(state, name, { hasOpenEdit: true }), { broken });
   const isLate = !isOwner && !has("the journal checks the fence");
 
   const next =
@@ -228,23 +237,26 @@ export const annSteps = (config: Config, has: Has, state: State): Steps => {
   if (ann.at === "A" || ann.at === "B") {
     steps.push(step("Ann loses the connection", withAnn(state, { at: "offline" })));
 
-    if (!ann.isDragging) {
-      const next = withServer(state, "A", { isCurrentGrab: false });
+    const next = withServer(state, "A", { isCurrentGrab: false });
+    const ofNoGrab = withServer(next, "B", { isCurrentGrab: false });
 
-      steps.push(
-        step(
-          "Ann grabs the card",
-          withAnn(withServer(next, "B", { isCurrentGrab: false }), { isDragging: true }),
-        ),
-      );
+    if (!ann.isDragging) {
+      steps.push(step("Ann grabs the card", withAnn(ofNoGrab, { isDragging: true })));
     } else if (!question && !grant) {
-      const asked = { to: ann.at, age: 0, isOld: false };
+      const asked = { to: ann.at, age: 0, isOld: false, isWaiting: false };
       steps.push(step("Ann asks for a hold", withAnn(state, { question: asked })));
     }
 
     if (ann.isDragging && releaseTo === null) {
       steps.push(
-        step("Ann lets the card go", withAnn(state, { ...letGo(ann), releaseTo: ann.at })),
+        step(
+          "Ann lets the card go",
+          withAnn(ofNoGrab, {
+            ...letGo(ann),
+            releaseTo: ann.at,
+            edit: ann.edit ?? (config.has.drop ? { to: ann.at, isOvertaken: false } : null),
+          }),
+        ),
       );
     }
   }
@@ -258,9 +270,23 @@ export const annSteps = (config: Config, has: Has, state: State): Steps => {
     );
   }
 
-  if (releaseTo !== null) {
+  const { edit } = ann;
+  const decider = edit && state.servers[edit.to];
+
+  if (edit && decider?.isOwner === true && !decider.hasOpenEdit) {
+    steps.push(step(`${edit.to} decides Ann's edit`, withAnn(state, { edit: null })));
+  }
+
+  const isBehind = edit !== null && edit.to === releaseTo;
+
+  if (releaseTo !== null && !(isBehind && has("a release waits for the edits before it"))) {
     const isOld = state.servers[releaseTo]?.isCurrentGrab === true;
-    const heard = withAnn(state, { releaseTo: null });
+    const ends = isBehind && (state.servers[releaseTo]?.hold ?? 0) > 0;
+
+    const heard = withAnn(state, {
+      releaseTo: null,
+      edit: ends ? { ...edit, isOvertaken: true } : edit,
+    });
 
     steps.push(
       step(
@@ -288,6 +314,12 @@ const grants = (config: Config, has: Has, state: State): Steps => {
   const { to, age } = question;
   const name = `${to} answers Ann's question`;
   const waits = has("no new hold while an agent's edit is open") && !storedHolds;
+
+  if (config.has.queue && server.hasOpenEdit && waits && !question.isWaiting) {
+    const next = withAnn(state, { question: { ...question, isWaiting: true } });
+
+    return [step(`${to} hears Ann's question, and it waits`, next)];
+  }
 
   if (!speaks(server, has) || (server.hasOpenEdit && waits)) {
     return [];

@@ -12,6 +12,7 @@ import {
   undoRun,
 } from "../../core/test/words.ts";
 import {
+  dragBytes,
   dragsMs,
   leastMessageBytes,
   maxConnections,
@@ -457,7 +458,10 @@ test("a reader that is behind gets no drags, and first hears that the old ones a
   const drag = (x: number): void => {
     const value = { kind: { case: "whole", value: x } } as const;
 
-    bot.say({ case: "drag", value: { objectId: "card", fields: [{ name: "x", value }] } });
+    bot.say({
+      case: "drag",
+      value: { objectId: "card", fields: [{ name: "x", value }], nextEdit: bot.nextEdit() },
+    });
   };
 
   const round = async (): Promise<void> => {
@@ -481,6 +485,29 @@ test("a reader that is behind gets no drags, and first hears that the old ones a
     "dragsOver",
     "B drags card to 3",
   ]);
+});
+
+test("a page that confirms nothing gets drags only while an entry still fits behind them", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+  const value = { kind: { case: "text", value: "x".repeat(dragBytes - 200) } } as const;
+  const drags = () => ann.heard.filter((line) => /drag/u.test(line)).length;
+
+  ann.isDeaf(true);
+
+  for (let turn = 0; turn < 9; turn += 1) {
+    bot.say({
+      case: "drag",
+      value: { objectId: "card", fields: [{ name: "x", value }], nextEdit: 1 },
+    });
+    await becomes(() => here.clock.sleeping().includes(dragsMs), true);
+    here.clock.pass(dragsMs);
+    await settle();
+  }
+
+  expect(drags(), "drags without a confirmation").toBe(2);
+  bot.edit(edit("B1/x", "bot", [create("card", { title: "x".repeat(pieceBytes - 300) })]));
+  await hears(ann, "entry 1 is B1");
 });
 
 test("40 pages open at once and all get the whole log, and those without a place only wait longer", async () => {

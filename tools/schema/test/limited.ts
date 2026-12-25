@@ -140,10 +140,9 @@ export const limited: ReadonlyArray<Limited> = [
     kind: {
       case: "decide",
       value: {
-        proposals: [
-          { sender: author, oldestOpenEdit: 1, seenCountsTo: 0, edit: { ...edit, unknown } },
-        ],
+        proposals: [{ sender: author, oldestOpenEdit: 1, edit: { ...edit, unknown } }],
         savedAt: 1,
+        heldIds: [],
       },
     },
   })),

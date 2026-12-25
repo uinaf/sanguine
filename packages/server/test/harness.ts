@@ -1,7 +1,6 @@
-import { createHash, randomInt, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -16,6 +15,7 @@ import { expect, onTestFinished } from "vite-plus/test";
 import { WebSocket } from "ws";
 
 import { readBuilt } from "../../../tools/built.ts";
+import { reservePort } from "../../testing/src/port.ts";
 import { startProcess } from "../../testing/src/process.ts";
 import { newTab } from "../../testing/src/tab.ts";
 import { openLocalServer, type Options } from "../src/server.ts";
@@ -37,38 +37,15 @@ export function newFolder(): string {
   return folder;
 }
 
-export async function isFree(port: number): Promise<boolean> {
-  const gate = createServer();
-  const { promise, resolve } = Promise.withResolvers<boolean>();
+const ports = { first: 7000, last: 8999, each: 2 };
 
-  gate.once("error", () => {
-    resolve(false);
-  });
-  gate.listen(port, "127.0.0.1", () => {
-    gate.close(() => {
-      resolve(true);
-    });
-  });
-
-  return promise;
-}
-
-const given = new Set<number>();
-
-/**
- * Nobody else gets one of these before the test opens it: the lab and the bench take ports above 9,000, and a
- * system gives higher ones to programs that ask for any.
- */
+/** Nobody else gets it or the next one before the test ends. The lab and the bench take ports above 9,000. */
 export async function freePort(): Promise<number> {
-  for (;;) {
-    const port = randomInt(7000, 9000);
+  const { port, free } = await reservePort(ports);
 
-    if (!given.has(port) && (await isFree(port))) {
-      given.add(port);
+  onTestFinished(free);
 
-      return port;
-    }
-  }
+  return port;
 }
 
 export const deadlineMs = 10_000;
@@ -106,10 +83,20 @@ export function startApp(folder: string, ...args: ReadonlyArray<string>) {
   return start("app.ts", folder, args);
 }
 
+/** The same on a host whose Node has more options, for example fewer permissions. */
+export function startAppWith(options: string, folder: string, ...args: ReadonlyArray<string>) {
+  return start("app.ts", folder, args, { NODE_OPTIONS: options });
+}
+
 /** Starts one of the programs beside this file as a real process. */
-export function start(program: string, folder: string, args: ReadonlyArray<string>) {
+export function start(
+  program: string,
+  folder: string,
+  args: ReadonlyArray<string>,
+  env: Readonly<Record<string, string>> = {},
+) {
   const running = startProcess(join(import.meta.dirname, program), {
-    ...{ cwd: folder, args, env: { NODE_NO_WARNINGS: "1" } },
+    ...{ cwd: folder, args, env: { NODE_NO_WARNINGS: "1", ...env } },
   });
 
   onTestFinished(() => {

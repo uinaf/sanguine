@@ -13,7 +13,6 @@ const edit = (
 ): Proposal => ({
   sender: { id: "ann" },
   oldestOpenEdit: oldest,
-  seenCountsTo: 0,
   edit: {
     clientId,
     number,

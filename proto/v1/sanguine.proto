@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-// Protocol 5. It can change until the first release. Until then holds, passes, shared text and signed
+// Protocol 5. It can change until the first release. Until then passes, shared text and signed
 // positions are added to it. An undo of 10,000 changes gets limits of its own. The limits of Edit and
 // Entry promise nothing about it.
 package sanguine.v1;
@@ -278,13 +278,15 @@ enum KeptReason {
   KEPT_REASON_CHANGED = 1;
   // Somebody else deleted the object.
   KEPT_REASON_DELETED = 2;
+  // Somebody held the object at that moment. The field stays for good.
+  KEPT_REASON_HELD = 3;
 }
 
 message Kept {
   // Empty for the whole object.
   string field = 1 [(sanguine.limits.field) = {max_bytes: 64}];
   KeptReason reason = 2 [(sanguine.limits.field) = {min: 1}];
-  // Who wrote what stays. 0 for a deleted object.
+  // Who wrote what stays: the run itself for a held object, and 0 for a deleted one.
   uint32 writer = 3;
 }
 
@@ -444,10 +446,13 @@ enum RefusalReason {
   // Somebody else has written a property of the edit after the agent read it. The client reads all
   // objects of the edit again and makes a new edit with a new number.
   REFUSAL_REASON_CHANGED = 17;
+  // Somebody holds an object of the edit. The client waits, reads all objects of the edit again and
+  // makes a new edit with a new number. Only an agent gets it.
+  REFUSAL_REASON_HELD = 18;
   // The log has another edit with the same made_at and random. Only the host gives this reason.
-  REFUSAL_REASON_OTHER_CONTENT = 18;
+  REFUSAL_REASON_OTHER_CONTENT = 19;
   // made_at is above the head, in the present history. Only the host gives this reason.
-  REFUSAL_REASON_PLACE_ABOVE_HEAD = 19;
+  REFUSAL_REASON_PLACE_ABOVE_HEAD = 20;
 }
 
 message Refused {
@@ -519,6 +524,9 @@ message DragPreview {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   // Empty when the drag is over.
   repeated Field fields = 2 [(sanguine.limits.field) = {max_count: 1015}];
+  // The number that the next edit of this page gets. The entry of an edit of this page with this number
+  // or a higher one ends the drag of each object that it changes. An older entry does not.
+  uint64 next_edit = 3 [(sanguine.limits.field) = {min: 1}];
 }
 
 // Eight random bytes that the server puts into the stream of one connection. The page sends them back
@@ -533,6 +541,18 @@ message Mark {
 // as it reads this, and does not wait for an edit that is still being stored.
 message Ping {}
 
+// Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says
+// that a hold is refused: without an answer it is not granted yet.
+message Hold {
+  // Each grab has a higher number than the one before it on this connection. The same number again
+  // renews the hold on the same objects.
+  uint64 grab = 1 [(sanguine.limits.field) = {min: 1}];
+  // The server grants all or none. Empty when the grab is over.
+  repeated string object_ids = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 100}];
+  // It releases everything that this grab holds.
+  bool over = 3;
+}
+
 message ClientMessage {
   option (sanguine.limits.message) = {root: true, max_bytes: 1052672, max_depth: 10};
   // The lowest number without an answer, or the next number when all have one.
@@ -543,7 +563,8 @@ message ClientMessage {
     DragPreview drag = 4;
     Ping ping = 5;
     Mark mark = 6;
-    Question question = 7;
+    Hold hold = 7;
+    Question question = 8;
   }
 }
 
@@ -591,14 +612,31 @@ message Reconnect {
   ReconnectReason reason = 1 [(sanguine.limits.field) = {min: 1}];
 }
 
+message HoldGranted {
+  uint64 grab = 1 [(sanguine.limits.field) = {min: 1}];
+  // Counted from when the client asked, and not from when this arrives.
+  uint32 life_ms = 2 [(sanguine.limits.field) = {min: 1}];
+}
+
 // The answer to Ping. It says nothing about any edit.
 message Pong {}
 
-// The server has the edits of this client up to this number, and they wait, because their author saves
-// more than the canvas can send to everybody. It says so again while they wait. So the client neither
-// hangs up nor sends them again.
+enum LaterReason {
+  // From a server that does not know the other reasons. It means too fast.
+  LATER_REASON_UNSPECIFIED = 0;
+  // Their author saves more than the canvas can send to everybody.
+  LATER_REASON_TOO_FAST = 1;
+  // The server does not know if the canvas is still its own (O3).
+  LATER_REASON_QUIET = 2;
+  // The canvas can be read, and nobody can change it (R4).
+  LATER_REASON_READ_ONLY = 3;
+}
+
+// The server has the edits of this client up to this number, and they wait. It says so again while
+// they wait. So the client neither hangs up nor sends them again.
 message Later {
   uint64 edit_number = 1 [(sanguine.limits.field) = {min: 1}];
+  LaterReason reason = 2;
 }
 
 // Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a
@@ -628,6 +666,7 @@ message ServerMessage {
     EntryPart part = 9;
     DragsOver drags_over = 10;
     Mark mark = 11;
-    Found found = 12;
+    HoldGranted hold_granted = 12;
+    Found found = 13;
   }
 }

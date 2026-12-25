@@ -13,6 +13,7 @@ import {
   named,
   openWorld,
   passUntil,
+  settle,
   type Tab,
   withDigest,
   type World,
@@ -89,13 +90,23 @@ test("an edit that is in the log is saved where it is, under any number and clie
 test("one edit from two pages at once is stored once", async () => {
   const here = openWorld();
   const [ann, bob] = [await joined(here, "A"), await joined(here, "B")];
+  const { promise, resolve } = Promise.withResolvers<void>();
 
+  here.answer(async (batch, really) => {
+    await promise;
+
+    return really(batch);
+  });
+  send(ann, { ...note, clientId: "A", number: 9 });
+  await becomes(() => here.batches.length, 1);
   send(ann, card);
   send(bob, { ...card, clientId: "B" });
+  await settle();
+  resolve();
   await hears(ann, "A1 saved");
   await hears(bob, "B1 saved");
-  expect([...ann.savedAt, ...bob.savedAt]).toEqual(["A1 at 1", "B1 at 1"]);
-  expect(entriesIn(here)).toBe(1);
+  expect([...ann.savedAt, ...bob.savedAt]).toEqual(["A9 at 1", "A1 at 2", "B1 at 2"]);
+  expect(entriesIn(here)).toBe(2);
   expect(here.problems).toEqual([]);
 });
 
@@ -333,21 +344,21 @@ test.for<[what: string, find: (really: () => Promise<Finding>) => Promise<Findin
   expect(here.problems).toEqual([]);
 });
 
-test.for<Finding>([{ tag: "fenced" }, { tag: "restored", history: "new", earlier: ["history"] }])(
-  "a look that says $tag ends the room",
-  async (finding) => {
-    const { here, ann } = await withCard();
+test.for<Finding>([
+  { tag: "other_fence", fence: 9 },
+  { tag: "restored", history: "new", earlier: ["history"] },
+])("a look that says $tag ends the room", async (finding) => {
+  const { here, ann } = await withCard();
 
-    await takeOver(here, ann);
-    here.finds(async () => finding);
+  await takeOver(here, ann);
+  here.finds(async () => finding);
 
-    const again = await joined(here, "A");
+  const again = await joined(here, "A");
 
-    send(again, { ...card, number: 2 });
-    await hears(again, "reconnect");
-    expect(again.savedAt).toEqual([]);
-  },
-);
+  send(again, { ...card, number: 2 });
+  await hears(again, "reconnect");
+  expect(again.savedAt).toEqual([]);
+});
 
 test("a forgotten edit names the position up to which the log does not have it", async () => {
   const { here, ann } = await withCard();

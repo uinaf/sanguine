@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import {
   ask,
@@ -28,6 +29,7 @@ import { countSyncs } from "./syncs.ts";
 import { newTabs, type Tab, type Traffic } from "./tabs.ts";
 
 const secondMs = 1000;
+const snapshotLimitMs = 60_000;
 
 const lab = { canvas: "lab", author: "visitor" };
 
@@ -69,6 +71,8 @@ export type World = {
   /** Brings back every tab that lost the server. No tab comes back before this. */
   readonly comeBack: () => Promise<void>;
   readonly pass: (ms: number) => Promise<void>;
+  /** Ends when a checked snapshot is stored. No simulated time passes until then. */
+  readonly untilSnapshot: () => Promise<void>;
 };
 
 export type State = { objects: Array<number>; tabsClockMs: number; serverClockMs: number };
@@ -155,16 +159,30 @@ function readLog(file: string): InferOutput<typeof Rows> {
   }
 }
 
+function hasSnapshot(file: string): boolean {
+  const database = new DatabaseSync(file, { readOnly: true });
+
+  try {
+    const checked = database.prepare(
+      "SELECT 1 FROM snapshot WHERE canvas = ? AND state = 'checked'",
+    );
+
+    return checked.get(lab.canvas) !== undefined;
+  } finally {
+    database.close();
+  }
+}
+
 const find = (tab: Tab, name: string) => tab.client.picture().list.find(({ key }) => key === name);
 
-export async function openWorld(): Promise<Watched> {
+export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
   const module = await WebAssembly.compile(await readBuilt("core"));
 
   tabCores.forget();
 
   const folder = await mkdtemp(join(tmpdir(), "sanguine-bench-"));
   const syncs = await countSyncs(folder);
-  const server = await newServer(folder, syncs);
+  const server = await newServer(folder, syncs, takesSnapshots);
   const tabs = newTabs(server.port, module);
   const expected: Canvas = new Map();
   const edits: Array<{ name: string; author: string }> = [];
@@ -260,8 +278,8 @@ export async function openWorld(): Promise<Watched> {
       const output = ask(core, {
         case: "decide",
         value: {
-          savedAt: 1,
-          proposals: [{ sender: { id: author }, oldestOpenEdit: number, edit, seenCountsTo: 0 }],
+          ...{ savedAt: 1, heldIds: [] },
+          proposals: [{ sender: { id: author }, oldestOpenEdit: number, edit }],
         },
       });
 
@@ -348,6 +366,19 @@ export async function openWorld(): Promise<Watched> {
       for (let left = ms; left > 0; left -= secondMs) {
         await tabs.pass(Math.min(left, secondMs));
         await server.pass(Math.min(left, secondMs));
+      }
+
+      await settle();
+    },
+    untilSnapshot: async () => {
+      const late = AbortSignal.timeout(snapshotLimitMs);
+
+      while (!hasSnapshot(join(folder, "lab.db"))) {
+        if (late.aborted) {
+          throw new Error(`no snapshot was checked in ${snapshotLimitMs / 1000} seconds`);
+        }
+
+        await sleep(10);
       }
 
       await settle();

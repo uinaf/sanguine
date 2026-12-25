@@ -2,6 +2,7 @@ import { largestName } from "@sanguine.build/core/inside";
 import { changesCases, guess, longId } from "./fixed-changes.ts";
 import { frameCases } from "./fixed-frame.ts";
 import { floorCases } from "./fixed-floor.ts";
+import { holdCases } from "./fixed-holds.ts";
 import { partCases } from "./fixed-parts.ts";
 import { runCases } from "./fixed-runs.ts";
 import { seenCases } from "./fixed-seen.ts";
@@ -26,7 +27,6 @@ export const decide = (number: number, changes: ReadonlyArray<Change>): InputOp 
     {
       sender: { id: "ann" },
       oldestOpenEdit: 1,
-      seenCountsTo: 0,
       edit: {
         clientId: "A",
         number,
@@ -152,7 +152,6 @@ const refusedGroup = (client: number): Op => ({
   proposals: Array.from({ length: groupLimit }, (_, at) => ({
     sender: { id: "ann" },
     oldestOpenEdit: 1,
-    seenCountsTo: 0,
     edit: {
       clientId: `many${client}`,
       number: at + 1,
@@ -203,7 +202,6 @@ const proposal = (
 ): Proposal => ({
   sender: { id: "ann" },
   oldestOpenEdit,
-  seenCountsTo: 0,
   edit: { clientId: "A", number, digest, changes, run: 0, countsIn: "", ...largestName },
 });
 
@@ -248,7 +246,6 @@ const digests = (): ReadonlyArray<Op> => {
 const refusedOf = (clientId: string): Proposal => ({
   sender: { id: "ann" },
   oldestOpenEdit: 1,
-  seenCountsTo: 0,
   edit: {
     clientId,
     number: 1,
@@ -528,6 +525,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...floorCases,
   ...partCases,
   ...seenCases,
+  ...holdCases,
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),
     stored,

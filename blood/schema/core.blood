@@ -124,9 +124,6 @@ pub struct Proposal {
     pub sender: Sender
     pub oldest_open_edit: u64
     pub edit: Edit
-    /// The highest position that counts, because of a restore. Every seen_up_to of the edit above it counts
-    /// as 0. If this is 0, all of them count as 0, and an agent can write only what needs no seen position.
-    pub seen_counts_to: u64
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -136,6 +133,9 @@ pub struct Decide {
     pub proposals: Vec<Proposal>
     /// For every entry of this group. The core copies it and never looks at it.
     pub saved_at: u64
+    /// Every object that somebody holds at this moment, sorted by the bytes of the ids and each once. The
+    /// core takes them as they are.
+    pub held_ids: Vec<str>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -249,9 +249,9 @@ pub enum CoreInputKind {
 /// The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which
 /// is refused alone, and the encoded entries and parts.
 /// 
-/// Its items are the proposals and everything that counts for the edits in them, or the entries to
-/// load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
-/// this.
+/// Its items are the proposals, everything that counts for the edits in them and the held ids, or the
+/// entries to load. Any edit fits alone, also with every held id. The host splits a group with more
+/// items and never refuses an edit for this.
 /// 
 /// Reading an input takes at most three times its bytes and 2.2 KiB for each item, so any input
 /// takes less than 310 MiB. That does not count what the core reads from the entries of a load.
@@ -436,7 +436,6 @@ priv fn read_proposal(data: [u8], mut r: schema.wire.Reader, end: u64) -> Propos
     let sender_: Option<Sender> = .None
     let oldest_open_edit_: u64 = 0
     let edit_: Option<Edit> = .None
-    let seen_counts_to_: u64 = 0
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -461,27 +460,19 @@ priv fn read_proposal(data: [u8], mut r: schema.wire.Reader, end: u64) -> Propos
                 let value = read_edit(data, mut r, stop)?
                 edit_ = .Some(move value)
             }
-            32 => {
-                seen = schema.wire.once(seen, 16, 16, start)?
-                let value = r.unsigned(data, end, 0, 9007199254740991)?
-                seen_counts_to_ = move value
-            }
             _ => {
-                newer = newer + r.skip(data, key, 30, start, end)?
+                newer = newer + r.skip(data, key, 14, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 4, end)?
     let .Some(sender_) = move sender_ else { fail schema.wire.missing(end) }
     let .Some(edit_) = move edit_ else { fail schema.wire.missing(end) }
-    Proposal { sender: move sender_, oldest_open_edit: move oldest_open_edit_, edit: move edit_, seen_counts_to: move seen_counts_to_, unknown: r.unknown(data, from, end, 30, newer) }
+    Proposal { sender: move sender_, oldest_open_edit: move oldest_open_edit_, edit: move edit_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
 priv fn write_proposal(m: Proposal, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 30, "Proposal.unknown")?
-    if m.seen_counts_to != 0 {
-        w.unsigned(32, m.seen_counts_to, 0, 9007199254740991, "Proposal.seen_counts_to")?
-    }
+    w.unknown(m.unknown, 14, "Proposal.unknown")?
     let before_edit = w.used()
     let outer_edit = w.narrow(1048576, "Proposal.edit")
     write_edit(m.edit, mut w)?
@@ -496,6 +487,7 @@ priv fn write_proposal(m: Proposal, mut w: schema.wire.Writer) fails { schema.wi
 priv fn read_decide(data: [u8], mut r: schema.wire.Reader, end: u64) -> Decide fails { schema.wire.ReadRefused } {
     let proposals_: Vec<Proposal> = []
     let saved_at_: u64 = 0
+    let held_ids_: Vec<str> = []
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -514,17 +506,27 @@ priv fn read_decide(data: [u8], mut r: schema.wire.Reader, end: u64) -> Decide f
                 let value = r.unsigned(data, end, 1, 9007199254740991)?
                 saved_at_ = move value
             }
+            26 => {
+                r.room(held_ids_.len(), 10000, start)?
+                let value = r.text(data, end, 1, 64)?
+                held_ids_.push(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 6, start, end)?
+                newer = newer + r.skip(data, key, 14, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 4, end)?
-    Decide { proposals: move proposals_, saved_at: move saved_at_, unknown: r.unknown(data, from, end, 6, newer) }
+    Decide { proposals: move proposals_, saved_at: move saved_at_, held_ids: move held_ids_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
 priv fn write_decide(m: Decide, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 6, "Decide.unknown")?
+    w.unknown(m.unknown, 14, "Decide.unknown")?
+    let count_held_ids = m.held_ids.len()
+    w.count(count_held_ids, 10000, "Decide.held_ids")?
+    for index in 0..count_held_ids {
+        w.text(26, m.held_ids[count_held_ids - 1 - index], 1, 64, "Decide.held_ids")?
+    }
     w.unsigned(16, m.saved_at, 1, 9007199254740991, "Decide.saved_at")?
     let count_proposals = m.proposals.len()
     w.count(count_proposals, 256, "Decide.proposals")?

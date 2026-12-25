@@ -115,7 +115,6 @@ export class Story {
     return {
       sender: agent ? { id, agent: { personId: agent.personId } } : { id },
       oldestOpenEdit: 1,
-      seenCountsTo: 0,
       edit: {
         clientId: this.#clientOf(number),
         number,

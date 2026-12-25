@@ -615,6 +615,28 @@ test.each([["alone"], ["in a group"]])(
   },
 );
 
+test("an edit that is stored and called refused frees its place", async () => {
+  const here = openWorld({ openCore: () => denyingCore("A") });
+  const ann = await joined(here, "A");
+  const ids = Array.from({ length: 7 }, (_, at) => `c${at}`);
+  const large = ids.map((id) => set(id, "x", "x".repeat(60_000)));
+
+  ann.edit(
+    edit(
+      "A1/x",
+      "ann",
+      ids.map((id) => create(id)),
+    ),
+  );
+  await hears(ann, "A1 saved");
+
+  for (let number = 2; number <= 45; number += 1) {
+    ann.edit(edit(`A${number}/x`, "ann", large));
+    await hears(ann, `A${number} saved`);
+    here.clock.pass(60_000);
+  }
+});
+
 test("a refused edit and a repeated one stay in the commit of their group", async () => {
   const { here } = await brokenWorld(undefined);
   const ann = await joined(here, "A");
@@ -636,6 +658,32 @@ test("a refused edit and a repeated one stay in the commit of their group", asyn
   await hears(bob, "B2 saved");
   expect(answersOf(again)).toEqual(["A1 saved", "A2 refused objectExists", "A3 saved"]);
   expect(here.batches.map(({ entries }) => entries.length)).toEqual([1, 1, 1, 2]);
+  expect(here.problems).toEqual([]);
+});
+
+test("an undo that was done before stays in the commit of its group", async () => {
+  const { here } = await brokenWorld(undefined);
+  const ann = await joined(here, "A");
+  const bob = await joined(here, "B", { author: "bob" });
+  const bot = await joined(here, "C", { author: "bot for ann" });
+
+  bot.edit(asks("C1/x", "bot for ann", startRun("one")));
+  await hears(bot, "C1 saved");
+  bot.edit(edit("C2/x", "bot 2/ann", [set("card", "x", 1)]));
+  await hears(bot, "C2 saved");
+  ann.edit(asks("A1/x", "ann", undoRun(2)));
+  await hears(ann, "A1 saved");
+
+  await together(
+    here,
+    () => bob.edit(writes("B1", "one", "bob")),
+    () => ann.edit(asks("A2/x", "ann", undoRun(2))),
+    () => bob.edit(writes("B2", "two", "bob")),
+    () => bob.edit(writes("B3", "three", "bob")),
+  );
+  await hears(bob, "B3 saved");
+  expect(answersOf(ann)).toEqual(["A1 saved", "A2 undone"]);
+  expect(here.batches.slice(-2).map(({ entries }) => entries.length)).toEqual([1, 2]);
   expect(here.problems).toEqual([]);
 });
 

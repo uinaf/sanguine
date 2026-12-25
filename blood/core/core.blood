@@ -123,7 +123,7 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
     let names: Vec<schema.v1.Decided> = []
     let expected_head = c.confirmed.head
     for proposal in asked.proposals {
-        let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+        let decided = core.decide.decide(c.confirmed, mut layer, asked.held_ids, proposal, .None)
         answers.push(answer_to(proposal, decided.outcome))
         let core.decide.Decided { saved, .. } = move decided
         let position = if saved is .Some(_) { expected_head + entries.len() + 1 } else { 0 }
@@ -162,7 +162,7 @@ priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalRea
     let answers: Vec<schema.v1.Answer> = []
     if always is .Some(_) {
         for proposal in group.proposals {
-            let decided = core.decide.decide(c.confirmed, mut layer, proposal, always)
+            let decided = core.decide.decide(c.confirmed, mut layer, [], proposal, always)
             answers.push(answer_to(proposal, decided.outcome))
         }
     }
@@ -179,7 +179,7 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
     for proposal in asked.proposals {
         if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before)) }
         let always: Option<schema.v1.RefusalReason> = if proposal.edit.request is .Some(_) { .Some(.NoChanges) } else { .None }
-        let _ = core.decide.decide(c.confirmed, mut layer, proposal, always)
+        let _ = core.decide.decide(c.confirmed, mut layer, [], proposal, always)
     }
     c.listed.add(c.layer.document)
     c.listed.add(layer.document)

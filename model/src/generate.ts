@@ -31,7 +31,7 @@ import { isOpen } from "./runs.ts";
 import { upTo } from "./seen.ts";
 import type { Question } from "./host.ts";
 import type { Op, Wrong } from "./run.ts";
-import { byBytes, nothing, same, textSize, valueOf } from "./values.ts";
+import { byBytes, nothing, same, sortedIds, textSize, valueOf } from "./values.ts";
 import type { NamedObject } from "./writers.ts";
 
 type Kind = "plain" | "pages" | "crowd" | "large";
@@ -113,6 +113,7 @@ export const generate = (seed: number, steps: number): ReadonlyArray<Op> => {
     new Random(seed ^ 0x5a_5a_5a_5a),
     new Random(seed ^ 0x3c_3c_3c_3c),
     new Random(seed ^ 0x69_69_69_69),
+    new Random(seed ^ 0x17_17_17_17),
     kind,
   );
 
@@ -143,6 +144,8 @@ class World {
   readonly #random: Random;
   readonly #frames: Random;
   readonly #seen: Random;
+  readonly #holds: Random;
+  readonly #hasHolds: boolean;
   readonly #parts: Random;
   readonly #kind: Kind;
   readonly #run = new Run<Model>(openModel());
@@ -155,11 +158,20 @@ class World {
   #made = 0;
   #time = usualTime;
 
-  constructor(random: Random, frames: Random, seen: Random, parts: Random, kind: Kind) {
+  constructor(
+    random: Random,
+    frames: Random,
+    seen: Random,
+    parts: Random,
+    holds: Random,
+    kind: Kind,
+  ) {
     this.#random = random;
     this.#frames = frames;
     this.#seen = seen;
     this.#parts = parts;
+    this.#holds = holds;
+    this.#hasHolds = holds.chance(60);
     this.#kind = kind;
     this.#asksAlways = random.chance(50);
     const clients = kind === "crowd" ? random.between(20, 45) : random.between(1, 4);
@@ -356,7 +368,7 @@ class World {
 
     switch (next) {
       case "decide":
-        return { tag: "decide", proposals: this.#group(), savedAt: this.#savedAt() };
+        return this.#decide(this.#group());
       case "preview":
         return { tag: "preview", proposals: this.#group() };
       case "stored":
@@ -381,12 +393,56 @@ class World {
         const proposals = [...some, ...this.#editToDamage(damage)];
         const afterOff = random.chance(88) ? 0 : random.pick([-1, 1]);
 
-        return { tag: "load", proposals, damage, afterOff, savedAt: this.#savedAt() };
+        const heldIds = this.#heldIds(proposals);
+
+        return { tag: "load", proposals, damage, afterOff, savedAt: this.#savedAt(), heldIds };
       }
 
       case "restart":
         return this.#restart();
     }
+  }
+
+  #decide(proposals: ReadonlyArray<Proposal>): Op {
+    const heldIds = this.#heldIds(proposals);
+
+    return { tag: "decide", proposals, savedAt: this.#savedAt(), heldIds };
+  }
+
+  #heldIds(proposals: ReadonlyArray<Proposal>): ReadonlyArray<string> {
+    const holds = this.#holds;
+
+    if (!this.#hasHolds || holds.chance(65)) {
+      return [];
+    }
+
+    const { document, runs } = this.#run.core.state().decided;
+    const edits = proposals.map(({ edit }) => edit);
+
+    const written = edits.flatMap(({ changes }) =>
+      changes.flatMap(({ kind }) => (kind.case === "unknown" ? [] : [kind.value.objectId])),
+    );
+
+    const undone = edits.flatMap(({ request }) =>
+      request?.kind.case === "undoRun"
+        ? [...(runs.get(request.kind.value.run)?.wrote.keys() ?? [])]
+        : [],
+    );
+
+    const from = {
+      written,
+      undone: undone.length > 0 ? undone : written,
+      live: [...document.objects.keys()],
+      gone: [...document.deleted, "missing"],
+    };
+
+    return sortedIds(
+      Array.from({ length: holds.pick([1, 1, 2, 3]) }, () => {
+        const next = holds.weighted({ written: 45, undone: 35, live: 12, gone: 8 });
+
+        return holds.pickFrom(from[next]) ?? "missing";
+      }),
+    );
   }
 
   #savedAt(): number {
@@ -512,8 +568,10 @@ class World {
     const request: RunRequest = { kind: { case: "undoRun", value: { run } } };
     const proposal = { ...plain, sender, edit: { ...plain.edit, run: acting, request } };
     const damage = random.pick([...runDamages, ...runsAsStored]);
+    const proposals = [proposal];
+    const heldIds = this.#heldIds(proposals);
 
-    return { tag: "load", proposals: [proposal], damage, afterOff: 0, savedAt: this.#savedAt() };
+    return { tag: "load", proposals, damage, afterOff: 0, savedAt: this.#savedAt(), heldIds };
   }
 
   #numbersBelowAnAnswer(): ReadonlyArray<Proposal> {
@@ -568,7 +626,6 @@ class World {
     const again = (change: Partial<Edit>): Proposal => ({
       ...first,
       oldestOpenEdit,
-      seenCountsTo: 0,
       edit: { ...edit, ...change },
     });
 
@@ -598,7 +655,6 @@ class World {
     return this.#withSeen({
       sender,
       oldestOpenEdit: this.#oldestOpen(client, number),
-      seenCountsTo: 0,
       edit: random.chance(8) ? this.#withUnknownPart(edit, before) : edit,
     });
   }
@@ -610,9 +666,6 @@ class World {
     if (!proposal.sender.agent && random.chance(90)) {
       return proposal;
     }
-
-    const next = random.weighted({ all: 85, some: 12, none: 3 });
-    const seenCountsTo = { all: lastNumber, some: random.between(0, head + 1), none: 0 }[next];
 
     const changes = proposal.edit.changes.map((change): Change => {
       const last = lastWrite(document, change);
@@ -630,7 +683,7 @@ class World {
 
     const countsIn = random.pick(["h1", "h1", "h2", ""]);
 
-    return { ...proposal, seenCountsTo, edit: { ...proposal.edit, changes, countsIn } };
+    return { ...proposal, edit: { ...proposal.edit, changes, countsIn } };
   }
 
   #work(before: ReadonlyArray<Proposal>): Actor & Pick<Edit, "changes" | "request"> {
@@ -1133,12 +1186,14 @@ const withChanges = (
   ...proposal,
   sender,
   oldestOpenEdit: 1,
-  seenCountsTo: 0,
   edit: { clientId, number, digest, changes, run, countsIn: "", ...largestName },
 });
 
 const cheapInputs = strangeInputs.filter(
-  (what) => what !== "entry_of_too_many_bytes" && what !== "too_many_items_together",
+  (what) =>
+    what !== "entry_of_too_many_bytes" &&
+    what !== "too_many_items_together" &&
+    what !== "too_many_held_ids",
 );
 
 const create = (value: Create): Change => ({ kind: { case: "create", value }, seenUpTo: 0 });

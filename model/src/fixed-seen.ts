@@ -1,5 +1,4 @@
 import type { Author, Change, Proposal } from "./messages.ts";
-import { lastNumber } from "./messages.ts";
 import type { Op } from "./run.ts";
 import {
   ann,
@@ -24,9 +23,8 @@ const cat = (run: number): Author => bot(run, "ben", "cat");
 const at = (seenUpTo: number, ...changes: ReadonlyArray<Change>): ReadonlyArray<Change> =>
   changes.map((change) => ({ ...change, seenUpTo }));
 
-const named = (proposal: Proposal, countsIn = "h1", seenCountsTo = lastNumber): Proposal => ({
+const named = (proposal: Proposal, countsIn = "h1"): Proposal => ({
   ...proposal,
-  seenCountsTo,
   edit: { ...proposal.edit, countsIn },
 });
 
@@ -65,15 +63,15 @@ const example = told((say, { undo }) => [
   ),
 ]);
 
-const restored = told((say, { edit }) => [
+const otherHistory = told((say, { edit }) => [
   runsOf(bot(1), cat(2)),
   each(edit(ann, make("card", ["week"]), make("other", ["week"]))),
   each(
-    named(edit(bot(1), ...at(4, week(21))), "h0", 3),
-    named(edit(bot(1), ...at(3, week(21, "other"))), "h0", 3),
-    named(edit(bot(1), ...at(9, week(22, "other"))), "h0", 3),
-    named(edit(cat(2), ...at(3, week(23, "other"))), "h0", 3),
-    named(edit(bot(1), ...at(3, week(21))), "nobody knows it", 0),
+    named(edit(bot(1), ...at(4, week(21))), "h0"),
+    named(edit(bot(1), ...at(3, week(21, "other"))), "h0"),
+    named(edit(bot(1), ...at(9, week(22, "other"))), "h0"),
+    named(edit(cat(2), ...at(3, week(23, "other"))), "h0"),
+    named(edit(bot(1), ...at(3, week(21))), "nobody knows it"),
     say(bot(1), ...at(5, week(21))),
   ),
 ]);
@@ -199,7 +197,7 @@ const newCore = told((say, { undo }) => [
 const inAGuess = told((say, { edit }) => {
   const first = say(bot(1), ...at(2, week(11)));
   const second = say(bot(1), ...at(2, title(1)));
-  const old = named(edit(bot(1), ...at(2, week(12))), "h0", 0);
+  const old = named(edit(bot(1), ...at(2, week(12))), "h0");
   const own = say(bot(1), ...at(3, title(2)));
 
   return [
@@ -214,7 +212,7 @@ const inAGuess = told((say, { edit }) => {
 
 export const seenCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "seen: what an agent has not seen": example,
-  "seen: what an agent saw before a restore": restored,
+  "seen: the core does not compare the history": otherHistory,
   "seen: its own new object, and two numbers in one edit": newObjectAndNumbers,
   "seen: it deletes an object without fields": deletesWithoutFields,
   "seen: it adds a field to an object": addsAField,

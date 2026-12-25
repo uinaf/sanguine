@@ -286,9 +286,9 @@ export interface FieldBackJson {
 export interface KeptJson {
   /** Empty for the whole object. */
   readonly field: string;
-  /** 1 changed, 2 deleted. */
+  /** 1 changed, 2 deleted, 3 held. */
   readonly reason: number;
-  /** Who wrote what stays. 0 for a deleted object. */
+  /** Who wrote what stays: the run itself for a held object, and 0 for a deleted one. */
   readonly writer: number;
   readonly unknown?: string;
 }
@@ -416,7 +416,7 @@ export interface CannotTellJson {
 }
 
 export interface RefusedJson {
-  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 otherContent, 19 placeAboveHead. */
+  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 held, 19 otherContent, 20 placeAboveHead. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -493,6 +493,8 @@ export interface DragPreviewJson {
   readonly objectId: string;
   /** Empty when the drag is over. */
   readonly fields: readonly FieldJson[];
+  /** The number that the next edit of this page gets. The entry of an edit of this page with this number or a higher one ends the drag of each object that it changes. An older entry does not. */
+  readonly nextEdit: number;
   readonly unknown?: string;
 }
 
@@ -507,12 +509,24 @@ export interface PingJson {
   readonly unknown?: string;
 }
 
+/** Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says that a hold is refused: without an answer it is not granted yet. */
+export interface HoldJson {
+  /** Each grab has a higher number than the one before it on this connection. The same number again renews the hold on the same objects. */
+  readonly grab: number;
+  /** The server grants all or none. Empty when the grab is over. */
+  readonly objectIds: readonly string[];
+  /** It releases everything that this grab holds. */
+  readonly over: boolean;
+  readonly unknown?: string;
+}
+
 export type ClientMessageKindJson =
   | { readonly case: "hello"; readonly value: HelloJson }
   | { readonly case: "edit"; readonly value: EditJson }
   | { readonly case: "drag"; readonly value: DragPreviewJson }
   | { readonly case: "ping"; readonly value: PingJson }
   | { readonly case: "mark"; readonly value: MarkJson }
+  | { readonly case: "hold"; readonly value: HoldJson }
   | { readonly case: "question"; readonly value: QuestionJson }
   | { readonly case: "unknown" };
 
@@ -561,14 +575,23 @@ export interface ReconnectJson {
   readonly unknown?: string;
 }
 
+export interface HoldGrantedJson {
+  readonly grab: number;
+  /** Counted from when the client asked, and not from when this arrives. */
+  readonly lifeMs: number;
+  readonly unknown?: string;
+}
+
 /** The answer to Ping. It says nothing about any edit. */
 export interface PongJson {
   readonly unknown?: string;
 }
 
-/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+/** The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again. */
 export interface LaterJson {
   readonly editNumber: number;
+  /** 0 unspecified, 1 tooFast, 2 quiet, 3 readOnly. */
+  readonly reason: number;
   readonly unknown?: string;
 }
 
@@ -593,6 +616,7 @@ export type ServerMessageKindJson =
   | { readonly case: "part"; readonly value: EntryPartJson }
   | { readonly case: "dragsOver"; readonly value: DragsOverJson }
   | { readonly case: "mark"; readonly value: MarkJson }
+  | { readonly case: "holdGranted"; readonly value: HoldGrantedJson }
   | { readonly case: "found"; readonly value: FoundJson }
   | { readonly case: "unknown" };
 
@@ -1428,11 +1452,12 @@ const readHello = (r: JsonReader, json: Json): v1.Hello => {
 const readDragPreview = (r: JsonReader, json: Json): v1.DragPreview => {
   const from = r.fields(json);
 
-  r.only(from, "objectId", "fields", "unknown");
+  r.only(from, "objectId", "fields", "nextEdit", "unknown");
 
   return {
     objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
     fields: r.inside(from, "fields", (r, json) => r.list(json, 1015, readField)),
+    nextEdit: r.inside(from, "nextEdit", (r, json) => r.whole(json, 1, 9007199254740991)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1454,6 +1479,19 @@ const readPing = (r: JsonReader, json: Json): v1.Ping => {
   r.only(from, "unknown");
 
   return {
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readHold = (r: JsonReader, json: Json): v1.Hold => {
+  const from = r.fields(json);
+
+  r.only(from, "grab", "objectIds", "over", "unknown");
+
+  return {
+    grab: r.inside(from, "grab", (r, json) => r.whole(json, 1, 9007199254740991)),
+    objectIds: r.inside(from, "objectIds", (r, json) => r.list(json, 100, (r, json) => r.text(json, 1, 64))),
+    over: r.inside(from, "over", (r, json) => r.flag(json)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1482,6 +1520,10 @@ const readClientMessageKind = (r: JsonReader, json: Json): v1.ClientMessageKind 
       r.only(from, "case", "value");
 
       return { case: "mark", value: r.inside(from, "value", readMark) };
+    case "hold":
+      r.only(from, "case", "value");
+
+      return { case: "hold", value: r.inside(from, "value", readHold) };
     case "question":
       r.only(from, "case", "value");
 
@@ -1569,6 +1611,18 @@ const readReconnect = (r: JsonReader, json: Json): v1.Reconnect => {
   };
 };
 
+const readHoldGranted = (r: JsonReader, json: Json): v1.HoldGranted => {
+  const from = r.fields(json);
+
+  r.only(from, "grab", "lifeMs", "unknown");
+
+  return {
+    grab: r.inside(from, "grab", (r, json) => r.whole(json, 1, 9007199254740991)),
+    lifeMs: r.inside(from, "lifeMs", (r, json) => r.whole(json, 1, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
 const readPong = (r: JsonReader, json: Json): v1.Pong => {
   const from = r.fields(json);
 
@@ -1582,10 +1636,11 @@ const readPong = (r: JsonReader, json: Json): v1.Pong => {
 const readLater = (r: JsonReader, json: Json): v1.Later => {
   const from = r.fields(json);
 
-  r.only(from, "editNumber", "unknown");
+  r.only(from, "editNumber", "reason", "unknown");
 
   return {
     editNumber: r.inside(from, "editNumber", (r, json) => r.whole(json, 1, 9007199254740991)),
+    reason: r.inside(from, "reason", (r, json) => r.whole(json, 0, 2147483647)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1650,6 +1705,10 @@ const readServerMessageKind = (r: JsonReader, json: Json): v1.ServerMessageKind 
       r.only(from, "case", "value");
 
       return { case: "mark", value: r.inside(from, "value", readMark) };
+    case "holdGranted":
+      r.only(from, "case", "value");
+
+      return { case: "holdGranted", value: r.inside(from, "value", readHoldGranted) };
     case "found":
       r.only(from, "case", "value");
 
@@ -2117,6 +2176,7 @@ const writeHello = (value: v1.Hello): HelloJson => ({
 const writeDragPreview = (value: v1.DragPreview): DragPreviewJson => ({
   objectId: value.objectId,
   fields: value.fields.map(writeField),
+  nextEdit: value.nextEdit,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2126,6 +2186,13 @@ const writeMark = (value: v1.Mark): MarkJson => ({
 });
 
 const writePing = (value: v1.Ping): PingJson => ({
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeHold = (value: v1.Hold): HoldJson => ({
+  grab: value.grab,
+  objectIds: value.objectIds,
+  over: value.over,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2141,6 +2208,8 @@ const writeClientMessageKind = (kind: v1.ClientMessageKind): ClientMessageKindJs
       return { case: "ping", value: writePing(kind.value) };
     case "mark":
       return { case: "mark", value: writeMark(kind.value) };
+    case "hold":
+      return { case: "hold", value: writeHold(kind.value) };
     case "question":
       return { case: "question", value: writeQuestion(kind.value) };
     case "unknown":
@@ -2186,12 +2255,19 @@ const writeReconnect = (value: v1.Reconnect): ReconnectJson => ({
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
+const writeHoldGranted = (value: v1.HoldGranted): HoldGrantedJson => ({
+  grab: value.grab,
+  lifeMs: value.lifeMs,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
 const writePong = (value: v1.Pong): PongJson => ({
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
 const writeLater = (value: v1.Later): LaterJson => ({
   editNumber: value.editNumber,
+  reason: value.reason,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2225,6 +2301,8 @@ const writeServerMessageKind = (kind: v1.ServerMessageKind): ServerMessageKindJs
       return { case: "dragsOver", value: writeDragsOver(kind.value) };
     case "mark":
       return { case: "mark", value: writeMark(kind.value) };
+    case "holdGranted":
+      return { case: "holdGranted", value: writeHoldGranted(kind.value) };
     case "found":
       return { case: "found", value: writeFound(kind.value) };
     case "unknown":

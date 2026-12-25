@@ -1,7 +1,7 @@
 import type { CopyView } from "./core.ts";
 import { RuleBroken } from "./failure.ts";
-import { decodeEntry, KeptReason } from "./messages.ts";
-import type { Author, Entry, Proposal, StoredChange, Undo, Value } from "./messages.ts";
+import { decodeEntry, KeptReason, RefusalReason } from "./messages.ts";
+import type { Author, Decide, Entry, Proposal, StoredChange, Undo, Value } from "./messages.ts";
 import { byBytes, same } from "./values.ts";
 
 interface Note {
@@ -52,7 +52,7 @@ export const runRules = {
   order: "a run has one start before its edits, and nothing after its end or its undo",
   parts: "an undo names each field that the run wrote, once",
   keptWriter: "a field that stays because somebody else changed it always has a writer",
-  keptIsOther: "an undo keeps what somebody else wrote",
+  keptIsOther: "an undo says who wrote what it keeps",
   backIsOwn: "an undo changes only fields whose writer was the run",
   earlier: "a field gets what stood there before the run",
   gone: "directly after an undo, no field has the run as its writer",
@@ -60,6 +60,8 @@ export const runRules = {
   floors: "the entries alone say the floor and the saved numbers of each client",
   seen: "an agent never overwrites what it has not seen",
   missed: "only an agent that has not seen a write is refused because of it",
+  held: "no agent and no undo changes what somebody holds",
+  free: "only a hold stops an agent or an undo with the reason held",
 } as const;
 
 const inOrder = <T>(notes: ReadonlyMap<string, T>): ReadonlyArray<readonly [string, T]> =>
@@ -307,20 +309,34 @@ const undo = (
       const writer = writers[number - 1];
       const now = held.get(field)?.writer;
       expect(runRules.keptWriter, true, writer !== undefined && now !== undefined);
-      expect(runRules.keptIsOther, { reason: KeptReason.changed, writer: now }, { reason, writer });
-      expect(runRules.keptIsOther, false, same(writer, target.author));
+      const isOwn = same(now, target.author);
+      const wantedReason = isOwn ? KeptReason.held : KeptReason.changed;
+      expect(runRules.keptIsOther, { reason: wantedReason, writer: now }, { reason, writer });
     }
 
     notes.set(objectId, fields);
   }
 
+  const kept = new Set(
+    objects.flatMap(({ objectId, keptParts }) =>
+      keptParts.flatMap(({ field, reason }) =>
+        reason === KeptReason.held ? [placeOf(objectId, field)] : [],
+      ),
+    ),
+  );
+
   for (const [id, fields] of notes) {
-    const left = [...fields].find(([, { writer }]) => same(writer, target.author));
+    const left = [...fields].find(
+      ([name, { writer }]) => same(writer, target.author) && !kept.has(placeOf(id, name)),
+    );
+
     expect(runRules.gone, undefined, left && [id, left[0]]);
   }
 
-  for (const [id] of target.wrote) {
-    if (isAlone(read, id, run, target.start)) {
+  for (const [id, wrote] of target.wrote) {
+    const isHeld = [...wrote.keys()].some((name) => kept.has(placeOf(id, name)));
+
+    if (!isHeld && isAlone(read, id, run, target.start)) {
       expect(runRules.asBefore, listOf(target.before.get(id)), listOf(notes.get(id)));
     }
   }
@@ -341,6 +357,8 @@ const undo = (
     runs: withState(read, run, target, "undone"),
   };
 };
+
+const placeOf = (id: string, field: string): string => JSON.stringify([id, field]);
 
 const listOf = (fields: Fields | undefined) =>
   fields && inOrder(fields).map(([name, { value, writer }]) => ({ name, value, writer }));
@@ -377,15 +395,16 @@ export class SecondReader {
   }
 
   /**
-   * Holds each answer of a group to what the agent had seen when its edit was decided. An edit is
-   * saved when it has the next entry of the group. `isChanged` says if it was refused just now
-   * because of a write that its agent had not seen.
+   * Holds each answer of a group to what somebody held and what the agent had seen when its edit was
+   * decided. An edit is saved when it has the next entry of the group. `refusedNow` gives the reason
+   * of an edit that this group refused.
    */
-  checkSeen(
+  checkGroup(
     open: ReadonlyArray<Uint8Array>,
-    proposals: ReadonlyArray<Proposal>,
-    isChanged: (proposal: Proposal) => boolean,
+    { proposals, heldIds }: Pick<Decide, "proposals" | "heldIds">,
+    refusedNow: (proposal: Proposal) => RefusalReason | null,
   ): void {
+    const held = new Set(heldIds);
     let read = this.#read;
     let left = open;
     const isBefore = new Set<string>();
@@ -394,15 +413,30 @@ export class SecondReader {
       const key = JSON.stringify([proposal.edit.clientId, proposal.edit.number]);
       const isCopy = isBefore.has(key);
       isBefore.add(key);
-      const missed = proposal.sender.agent !== undefined && missedBy(read, proposal);
+      const isAgent = proposal.sender.agent !== undefined;
+      const missed = isAgent && missedBy(read, proposal);
+      const isStopped = isAgent && touches(read, proposal, held);
       const [next] = left;
+      const entry = next && entryOf(next, proposal);
 
-      if (next && isEntryOf(next, proposal)) {
+      if (next && entry) {
+        expect(runRules.held, false, isStopped);
         expect(runRules.seen, false, missed);
+        checkUndo(read, entry, held);
         read = after(read, [next]);
         left = left.slice(1);
-      } else if (!isCopy && isChanged(proposal)) {
+        continue;
+      }
+
+      const reason = isCopy ? null : refusedNow(proposal);
+
+      if (reason === RefusalReason.held) {
+        expect(runRules.free, true, isStopped);
+      }
+
+      if (reason === RefusalReason.changed) {
         expect(runRules.missed, true, missed);
+        expect(runRules.held, false, isStopped);
       }
     }
   }
@@ -416,21 +450,41 @@ export class SecondReader {
   }
 }
 
-const isEntryOf = (bytes: Uint8Array, { edit }: Proposal): boolean => {
+const entryOf = (bytes: Uint8Array, { edit }: Proposal): Entry | null => {
   const entry = decodeEntry(bytes);
 
-  return (
-    entry.ok &&
+  return entry.ok &&
     entry.value.kind.case !== "unknown" &&
     entry.value.kind.value.clientId === edit.clientId &&
     entry.value.kind.value.number === edit.number
-  );
+    ? entry.value
+    : null;
 };
 
-const missedBy = (
-  { position, notes, places }: Read,
-  { sender, seenCountsTo, edit }: Proposal,
-): boolean =>
+const touches = ({ notes }: Read, { edit }: Proposal, held: ReadonlySet<string>): boolean =>
+  edit.changes.some(
+    ({ kind }) =>
+      (kind.case === "setField" || kind.case === "delete") &&
+      held.has(kind.value.objectId) &&
+      notes.has(kind.value.objectId),
+  );
+
+const checkUndo = ({ notes }: Read, { kind }: Entry, held: ReadonlySet<string>): void => {
+  if (kind.case !== "undo") {
+    return;
+  }
+
+  for (const { objectId, back, keptParts } of kind.value.objects) {
+    if (held.has(objectId) && notes.has(objectId)) {
+      expect(runRules.held, [], back);
+    } else {
+      const isHeld = keptParts.some(({ reason }) => reason === KeptReason.held);
+      expect(runRules.free, false, isHeld);
+    }
+  }
+};
+
+const missedBy = ({ position, notes, places }: Read, { sender, edit }: Proposal): boolean =>
   edit.changes.some(({ kind, seenUpTo }) => {
     if (kind.case !== "setField" && kind.case !== "delete") {
       return false;
@@ -444,17 +498,16 @@ const missedBy = (
       return false;
     }
 
-    const seen = seenUpTo > seenCountsTo ? 0 : seenUpTo;
     const names = kind.case === "delete" ? [...held.keys()] : [kind.value.field.name];
 
     const isMissed = names.some((name) => {
       const writer = held.get(name)?.writer;
       const isOwn = writer?.id === sender.id && writer.agent?.run === edit.run;
 
-      return !isOwn && (writer ? (fields.get(name) ?? 0) : gone) > seen;
+      return !isOwn && (writer ? (fields.get(name) ?? 0) : gone) > seenUpTo;
     });
 
-    return isMissed || (kind.case === "delete" && gone > seen) || seen > position;
+    return isMissed || (kind.case === "delete" && gone > seenUpTo) || seenUpTo > position;
   });
 
 const after = (read: Read, entries: ReadonlyArray<Uint8Array>): Read =>
