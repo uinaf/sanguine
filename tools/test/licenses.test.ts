@@ -69,7 +69,10 @@ describe("in a real workspace", () => {
 
     const result = spawnSync(process.execPath, [licenses, root], { encoding: "utf8" });
 
-    return { code: result.status, output: result.stdout + result.stderr };
+    return {
+      code: result.status,
+      output: (result.stdout + result.stderr).replace(/^\d+ (?=dependencies)/u, ""),
+    };
   }
 
   beforeEach(async () => {
