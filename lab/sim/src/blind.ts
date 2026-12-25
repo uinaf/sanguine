@@ -393,7 +393,11 @@ export const blind: Readonly<Record<string, Blind>> = {
   ),
   ...all(
     ["a-problem-names-another-canvas"],
-    ["not seen", "no effect", "a fault of the story explains the problem to the judge of any canvas"],
+    [
+      "not seen",
+      "no effect",
+      "a fault of the story explains the problem to the judge of any canvas",
+    ],
   ),
   ...all(
     [
