@@ -108,7 +108,7 @@ const allGuards: ReadonlyArray<Case> = [
       oldReads: "owners",
       budget: { crash: 1, takeover: 1, giveUp: 1, oldCopy: 1, restore: 1 },
     },
-    [70_529, 193_410],
+    [70_673, 193_736],
   ),
   holds("a follower, an older copy and a restore", follower, [770, 1505]),
   holds(
@@ -118,7 +118,7 @@ const allGuards: ReadonlyArray<Case> = [
       oldReads: "owners",
       budget: { crash: 1, takeover: 1, lostAnswer: 1, oldCopy: 1, restore: 1 },
     },
-    [1_212_114, 4_910_801],
+    [1_220_885, 4_937_828],
     wide,
   ),
   holds(
@@ -134,7 +134,7 @@ const allGuards: ReadonlyArray<Case> = [
       hasRemoval: true,
       budget: { crash: 1, takeover: 1, lostAnswer: 1, oldCopy: 1, restore: 1 },
     },
-    [3_734_014, 16_894_389],
+    [3_756_676, 16_975_527],
     wide,
   ),
 ];
@@ -154,6 +154,11 @@ const withoutGuards: ReadonlyArray<Case> = [
     "a save from before a restore comes again",
     { saves: ["Ann"], budget: { oldCopy: 1, restore: 1 } },
     ["a save from before a restore is not decided again"],
+  ),
+  breaks(
+    "what was removed before a restore goes on after it",
+    { saves: ["Ann"], hasRemoval: true, budget: { crash: 1, oldCopy: 1, restore: 1 } },
+    ["a pass or a run from before a restore does not count"],
   ),
   breaks("the door stays open", removal, ["a removal closes the door first"]),
   breaks("a removal does not wait", removal, ["a removal waits for the open batch of every log"]),

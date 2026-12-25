@@ -7,16 +7,16 @@ Got: held
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -118,6 +118,8 @@
+@@ -136,6 +136,8 @@
+   const list = database.prepare(
      "SELECT position, entry FROM entry WHERE canvas = ? AND position > ? ORDER BY position",
    );
- 
-+  const confirmed = new Map<string, number>();
 +
++  const confirmed = new Map<string, number>();
+ 
    const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
  
-   function asOwner<Done>(owner: Owner, work: (canvas: Canvas) => Done): Done | NotDone {
-@@ -209,8 +211,19 @@
+@@ -266,9 +268,20 @@
  
        return { history, fence, head };
      },
@@ -31,6 +31,7 @@ Got: held
 +      return answer;
 +    },
      read: async (canvas, history, after) => read(canvas, history, after),
+     find: async (canvas, history, ids) => findEdits(canvas, history, ids),
 -    renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
 +    renew: async (owner) =>
 +      confirmed.get(owner.canvas) === owner.fence || owns(canvasOf(owner.canvas), owner)

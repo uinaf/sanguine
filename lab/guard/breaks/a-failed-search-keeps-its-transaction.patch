@@ -1,0 +1,28 @@
+Break: A question about edits that fails leaves its transaction open
+Promise: every-edit-ends
+Rule: #36
+Test: packages/journal/test/sqlite.test.ts > a question with another history finds nothing, and names the present one
+Expected: assertion 4, "head": 2, "tag": "stored",
+Got: "reason": "unavailable", "tag": "failed",
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -210,13 +210,11 @@
+   function inOneSnapshot<Done>(work: () => Done): Done {
+     database.exec("BEGIN");
+ 
+-    try {
+-      return work();
+-    } finally {
+-      if (database.isTransaction) {
+-        database.exec("ROLLBACK");
+-      }
+-    }
++    const done = work();
++
++    database.exec("ROLLBACK");
++
++    return done;
+   }
+ 
+   const findEdits = (id: string, history: string, ids: ReadonlyArray<EditId>): Finding =>
