@@ -2,16 +2,17 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { number, object, parse } from "valibot";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
-import { install } from "../install.ts";
-import { type Tool, toolFolder } from "../toolchain.ts";
+import { install, removeOldVersions } from "../install.ts";
+import { type Tool, toolFolder, tools } from "../toolchain.ts";
+import { sourceFolder } from "../blood-source.ts";
 
 const platform = "linux-x64";
 let root = "";
@@ -73,8 +74,11 @@ test("refuses an archive with the wrong checksum, also when an older one is inst
   const wrong = describeTool("0".repeat(64));
 
   await install(root, right, platform);
-  await expect(install(root, wrong, platform)).rejects.toThrow(
-    `has the wrong SHA-256. Expected ${"0".repeat(64)}, got ${digest()}`,
+
+  const end = await install(root, wrong, platform).then(() => "it was installed", String);
+
+  expect(end.replace(wrong.archives[platform].url, "URL").replace(digest(), "ITS OWN")).toBe(
+    `Error: URL has the wrong SHA-256. Expected ${"0".repeat(64)}, got ITS OWN`,
   );
   expect(existsSync(toolFolder(root, wrong, platform))).toBe(false);
   expect(await readdir(dirname(toolFolder(root, right, platform)))).toHaveLength(1);
@@ -90,4 +94,29 @@ test("keeps the other programs when the download of a repair fails", async () =>
   archive = Buffer.from("damaged");
   await expect(install(root, tool, platform)).rejects.toThrow("has the wrong SHA-256");
   expect(await readFile(join(folder, "other"), "utf8")).toBe("still works");
+});
+
+const hoursAgo = (hours: number): Date => new Date(Date.now() - hours * 3_600_000);
+
+test("setup removes old versions and what a killed setup left, but nothing of one that runs", async () => {
+  const wanted = [sourceFolder(root), toolFolder(root, tools.blood)];
+  const folder = dirname(sourceFolder(root));
+
+  for (const path of [
+    ...wanted,
+    ...[".new-old", ".new-young", "blood-old"].map((name) => join(folder, name)),
+  ]) {
+    await mkdir(join(path, "unpacked"), { recursive: true });
+  }
+
+  for (const path of wanted) {
+    await utimes(path, hoursAgo(25), hoursAgo(25));
+  }
+
+  await utimes(join(folder, ".new-old"), hoursAgo(25), hoursAgo(25));
+  await utimes(join(folder, ".new-young"), hoursAgo(23), hoursAgo(23));
+  await removeOldVersions(root, platform);
+  expect((await readdir(folder)).toSorted()).toEqual(
+    [".new-young", ...wanted.map((path) => basename(path))].toSorted(),
+  );
 });

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { Difference, Item, Kept, Problem, WrittenObject } from "@sanguine.build/client";
 import type { PagePicture } from "@sanguine.build/client/page";
+import type { Answer } from "@sanguine.build/journal";
 import {
   type AnswerOutcome,
   type Author,
@@ -236,8 +237,13 @@ function court(authors?: Array<number>) {
 
   let server = "server";
   let line = "line";
+  let asksFirst = true;
 
   const hears = (kind: ServerMessageKind, isLost = false) => {
+    if (asksFirst && kind.case === "answer" && kind.value.outcome.case === "refused") {
+      judge.asksIfOwner(server)(true);
+    }
+
     judge.left({ ...mailOf(kind), server, line });
 
     if (!isLost) {
@@ -362,6 +368,9 @@ function court(authors?: Array<number>) {
     },
     losesItsCore: () => {
       isWithoutCore = true;
+    },
+    refusesWithoutAsking: () => {
+      asksFirst = false;
     },
     goesTo: (next: string) => {
       server = next;
@@ -543,6 +552,12 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.asks(1, "create");
     now.sends(1);
     now.answers(1, refusedFor(RefusalReason.objectExists));
+  },
+  "refused without asking": (now) => {
+    now.refusesWithoutAsking();
+    now.asks(1, "move");
+    now.sends(1);
+    now.answers(1, refusedFor(RefusalReason.objectMissing));
   },
   "refused before its entry": (now) => {
     now.judge.asks(2, 2, changesOf("create", 1, 2));
@@ -1225,6 +1240,168 @@ const batchOf = (fence: number, id: string, bytes: Uint8Array, expectedHead = 0)
   ...{ canvas: "canvas", log: "", history: "history", expectedHead },
   ...{ fence, batchId: id, entries: [bytes] },
 });
+
+const bosBatch = batchOf(1, "batch", entryOf(2, "create", { author: Bo, clientId: "other" }));
+
+function storesForBo(now: Court, hears: (answer: Answer) => void): void {
+  now.stores(bosBatch.entries[0] ?? new Uint8Array());
+  hears({ tag: "stored", head: 1 });
+}
+
+const proofs: Record<string, { does: (now: Court) => void; isProof: boolean }> = {
+  "the journal says that it holds, after the edit came": {
+    does: (now) => {
+      now.sends(1);
+      now.judge.asksIfOwner("server")(true);
+    },
+    isProof: true,
+  },
+  "the journal says that it is lost": {
+    does: (now) => {
+      now.sends(1);
+      now.judge.asksIfOwner("server")(false);
+    },
+    isProof: false,
+  },
+  "the journal does not answer": {
+    does: (now) => {
+      now.sends(1);
+      now.judge.asksIfOwner("server");
+    },
+    isProof: false,
+  },
+  "the server asked before the edit came and hears it later": {
+    does: (now) => {
+      const hears = now.judge.asksIfOwner("server");
+
+      now.sends(1);
+      hears(true);
+    },
+    isProof: false,
+  },
+  "another server asks": {
+    does: (now) => {
+      now.sends(1);
+      now.judge.asksIfOwner("next")(true);
+    },
+    isProof: false,
+  },
+  "a batch is stored that left after the edit came": {
+    does: (now) => {
+      now.sends(1);
+      storesForBo(now, now.judge.sends("server", bosBatch).hears);
+    },
+    isProof: true,
+  },
+  "a batch is stored that left before the edit came": {
+    does: (now) => {
+      const { hears } = now.judge.sends("server", bosBatch);
+
+      now.sends(1);
+      storesForBo(now, hears);
+    },
+    isProof: false,
+  },
+  "a batch that left before the edit came goes again and is stored": {
+    does: (now) => {
+      now.judge.sends("server", bosBatch).hears(unknown);
+      now.sends(1);
+      storesForBo(now, now.judge.sends("server", bosBatch).hears);
+    },
+    isProof: false,
+  },
+  "a batch is too large": {
+    does: (now) => {
+      now.sends(1);
+      now.judge.sends("server", bosBatch).hears(tooLarge);
+    },
+    isProof: false,
+  },
+};
+
+test.each(Object.entries(proofs))("before a refusal, %s", (_, { does, isProof }) => {
+  const now = court();
+
+  now.refusesWithoutAsking();
+  now.judge.asks(2, 2, changesOf("create", 1, 2));
+  now.asks(1, "move", 2);
+  does(now);
+  now.answers(1, refusedFor(RefusalReason.objectMissing));
+
+  expect(whats(now)).toEqual(isProof ? [] : ["refused without asking"]);
+});
+
+const missing = refusedFor(RefusalReason.objectMissing);
+
+const secondCopies: Record<string, { does: (now: Court) => void; seen: Array<string> }> = {
+  "no new question": {
+    does: (now) => {
+      now.sends(1);
+      now.judge.asksIfOwner("server")(true);
+      now.answers(1, missing);
+      now.leaves(1);
+      now.answers(1, missing);
+    },
+    seen: ["refused without asking"],
+  },
+  "a new question": {
+    does: (now) => {
+      now.sends(1);
+      now.judge.asksIfOwner("server")(true);
+      now.answers(1, missing);
+      now.leaves(1);
+      now.judge.asksIfOwner("server")(true);
+      now.answers(1, missing);
+    },
+    seen: [],
+  },
+  "one question after both copies": {
+    does: (now) => {
+      now.sends(1);
+      now.leaves(1);
+      now.judge.asksIfOwner("server")(true);
+      now.answers(1, missing);
+      now.answers(1, missing);
+    },
+    seen: [],
+  },
+  "a question between the copies, and only the first one is refused": {
+    does: (now) => {
+      now.sends(1);
+      now.judge.asksIfOwner("server")(true);
+      now.leaves(1);
+      now.answers(1, missing);
+    },
+    seen: [],
+  },
+};
+
+test.each(Object.entries(secondCopies))(
+  "an edit that comes twice on one connection: %s",
+  (_, { does, seen }) => {
+    const now = court();
+
+    now.refusesWithoutAsking();
+    now.asks(1, "move");
+    does(now);
+
+    expect(whats(now)).toEqual(seen);
+  },
+);
+
+test.each(["objectMissing", "tooLarge", "trapped", "numberReused"] as const)(
+  "a server also asks before it refuses for %s",
+  (reason) => {
+    const now = court();
+
+    now.refusesWithoutAsking();
+    now.asks(1, "move");
+    now.sends(1);
+    now.answers(1, refusedFor(RefusalReason[reason]));
+
+    expect(whats(now)).toContain("refused without asking");
+  },
+);
 
 const nextServer: Record<string, { act: Act; does: (now: Court) => void; found: Array<What> }> = {
   "too large is right when its batch failed": {
