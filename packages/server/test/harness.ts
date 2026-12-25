@@ -53,12 +53,19 @@ export async function isFree(port: number): Promise<boolean> {
   return promise;
 }
 
-/** Below the ports that a system gives to programs that ask for any, so nobody gets it before the test. */
+const given = new Set<number>();
+
+/**
+ * Nobody else gets one of these before the test opens it: the lab takes its ports from 10,240 on, and a
+ * system gives higher ones to programs that ask for any.
+ */
 export async function freePort(): Promise<number> {
   for (;;) {
-    const port = randomInt(20_000, 30_000);
+    const port = randomInt(7000, 10_000);
 
-    if (await isFree(port)) {
+    if (!given.has(port) && (await isFree(port))) {
+      given.add(port);
+
       return port;
     }
   }
