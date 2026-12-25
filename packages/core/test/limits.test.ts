@@ -5,12 +5,7 @@ import { expect, test } from "vite-plus/test";
 
 import type { Field } from "../../../tools/schema/src/model.ts";
 import { readProtocols } from "../../../tools/schema/src/protocol.ts";
-import {
-  encodeCoreOutput,
-  maxItems,
-  type Proposal,
-  type SettledNumber,
-} from "../gen/core.ts";
+import { encodeCoreOutput, maxItems, type Proposal, type SettledNumber } from "../gen/core.ts";
 import { ask, type Core } from "../src/core.ts";
 import {
   brief,
