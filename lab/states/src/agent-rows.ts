@@ -1,28 +1,18 @@
 import type { AgentRun } from "@sanguine.build/react";
 
-import { agents, demo, lab, room, type Row } from "./row.ts";
+import { agents, demo, isOpen, line, noWayBack, room, type Row, stop, task, undo } from "./row.ts";
 import {
   bensRemoval,
   bensWeek,
   ends,
-  openRun,
   planner,
-  refuses,
   servers,
   thenHears,
   undoneBy,
   undoneInPart,
 } from "./script.ts";
-import { RefusalReason } from "@sanguine.build/proto/v1";
 
-const task = "Move every task one week later";
-const line = (how: string): string => `Planner, for you: ${task}. ${how}`;
-const noWayBack = "You cannot take an undo back. Later changes stay.";
-const isOpen = line("2 of 3 cards. Not finished");
 const atWork = "Planner is at work. You can edit too.";
-
-const stop = { name: `Stop: ${task}`, then: ["Saving", isOpen, "Stopping"] };
-const undo = { name: `Undo: ${task}`, then: ["Saving", isOpen, "Undoing"] };
 
 export const agentStates: Record<"ready" | "at_work" | "waits_for_you" | "offline", Row> = {
   ready: {
@@ -34,7 +24,10 @@ export const agentStates: Record<"ready" | "at_work" | "waits_for_you" | "offlin
     server: servers.agentAtWork,
     says: ["Saved", atWork, isOpen, noWayBack],
     hears: [atWork],
-    buttons: [stop, undo],
+    buttons: [
+      { ...stop, then: ["Saving", atWork, isOpen, "Stopping"] },
+      { ...undo, then: ["Saving", atWork, isOpen, "Undoing"] },
+    ],
     proof: agents("an agent works when a person asks it, once at a time"),
   },
   waits_for_you: {
@@ -63,6 +56,14 @@ type RunState =
   | "undone_by_somebody_else"
   | "from_before_a_restore";
 
+const onlyShort: Row["proof"] = {
+  gap: "A real room answers a Stop too soon for a test to look at the page before.",
+};
+
+const onlyClient: Row["proof"] = {
+  gap: "Only tests of the client stop a run without a connection.",
+};
+
 const over = (how: string, server: Row["server"], proof: Row["proof"]): Row => ({
   ...{ server, proof, hears: [how] },
   says: ["Saved", line(how), noWayBack],
@@ -78,6 +79,7 @@ const waits = (
   server: isOffline ? servers.runThenLoses : servers.run,
   setup: { change, changesOnce: isOffline ? "offline" : null },
   says: [isOffline ? "Kept on this device. No connection" : "Saving", isOpen, words],
+  hears: [isOffline ? "Kept on this device. No connection" : "Saving", words],
   proof,
 });
 
@@ -126,24 +128,30 @@ export const runStates: Record<RunState, Row> = {
   },
   undone_in_part: {
     server: thenHears(bensWeek, bensRemoval, undoneInPart),
-    says: ["TODO"],
+    says: [
+      "Saved",
+      line("Undone by you 00:00. 0 cards are back. 2 cards stay as they are:"),
+      "Choose the date: deleted",
+      "Find a stage: week 20, by Ben",
+    ],
+    hears: ["Undone by you 00:00. 0 cards are back. 2 cards stay as they are:"],
     proof: agents("the undo of a run that has ended keeps what a person changed later"),
   },
-  stop_waits: waits("stop", "Stopping", false, lab("TODO", "TODO")),
+  stop_waits: waits("stop", "Stopping", false, onlyShort),
   undo_waits: waits(
     "undo",
     "Undoing",
     false,
     demo("kill.test.ts", "an undo whose answer got lost"),
   ),
-  stop_offline: waits("stop", "Not stopped yet. No connection", true, lab("TODO", "TODO")),
+  stop_offline: waits("stop", "Not stopped yet. No connection", true, onlyClient),
   undo_offline: waits("undo", "Not undone yet. No connection", true, {
     test: "packages/effect/test/both.test.ts > an undo without a connection waits, and goes out later",
   }),
+  /** Nobody knows if its agent still lives, so a person can end it. A click after the restore counts. */
   from_before_a_restore: {
-    server: refuses(RefusalReason.runEnded, openRun),
-    setup: { change: "stop", changesOnce: null },
-    says: ["TODO"],
+    ...{ server: servers.restored, says: ["Saved", isOpen, noWayBack], hears: ["No connection"] },
+    buttons: [stop, undo],
     proof: room("restored.test.ts", "after a restore no older run goes on"),
   },
 };

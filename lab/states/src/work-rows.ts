@@ -1,7 +1,18 @@
 import type { Unsaved } from "@sanguine.build/client/inside";
 import { RefusalReason } from "@sanguine.build/proto/v1";
 
-import { demo, lab, type Proof, room, type Row } from "./row.ts";
+import {
+  type Button,
+  demo,
+  isOpen,
+  lab,
+  noWayBack,
+  type Proof,
+  room,
+  type Row,
+  stop,
+  undo,
+} from "./row.ts";
 import { openRun, refuses, type Server, servers } from "./script.ts";
 import type { Setup } from "./shape.ts";
 
@@ -13,23 +24,28 @@ const onlyCore = (test: string): Proof => ({ gap: `Only the core is tested: "${t
 
 const onceLive = (change: NonNullable<Setup["change"]>): Setup => ({ change, changesOnce: null });
 
-type Refused = { server: Server; words: string; proof: Proof; setup?: Setup; what?: string };
+type Refused = {
+  readonly server: Server;
+  readonly words: string;
+  readonly proof: Proof;
+  readonly setup?: Setup;
+  readonly what?: string;
+  readonly rest?: ReadonlyArray<string>;
+  readonly others?: ReadonlyArray<Button>;
+};
 
-const dropped = { name: "Drop it", losesFocus: "yes" } as const;
+const withRun = { rest: ["Saved", isOpen, noWayBack], others: [stop, undo] };
 
-function refused({
-  server,
-  words,
-  proof,
-  what = "week 20",
-  setup = onceLive("move"),
-}: Refused): Row {
+function refused({ server, words, proof, ...more }: Refused): Row {
+  const { what = "week 20", setup = onceLive("move"), rest = ["Saved"], others = [] } = more;
   const says = `Not saved: ${what}. ${words}`;
 
   return {
-    ...{ server, setup, proof, hears: [says] },
-    says: [says, "Saved"],
-    buttons: [{ ...dropped, then: ["Saved"] }],
+    ...{ server, setup, proof, hears: [says], says: [says, ...rest] },
+    buttons: [
+      { name: "Drop it", then: rest, losesFocus: "yes" },
+      ...others.map(({ name, then }) => ({ name, then: [says, ...then] })),
+    ],
   };
 }
 
@@ -63,7 +79,7 @@ export const unsaved: Record<Code | Others, Row> = {
   }),
   invalid: refused({
     ...{ server: servers.cards, setup: onceLive("wrong"), what: "week 99" },
-    words: "TODO",
+    words: "week of task must be 52 or less. Correct it, and save it as a new change.",
     proof: {
       test: "packages/effect/test/both.test.ts > refuses a value that does not fit, and sends nothing",
     },
@@ -76,6 +92,7 @@ export const unsaved: Record<Code | Others, Row> = {
   }),
   crashed: refused({
     server: refuses(RefusalReason.trapped),
+    rest: ["Some changes wait for a minute"],
     words: "The server stopped on this change. Drop it, and tell the people who run the server.",
     proof: lab("browser.test.ts", "a page whose edit stopped the server says"),
   }),
@@ -102,11 +119,11 @@ export const unsaved: Record<Code | Others, Row> = {
         "Nobody knows if this was saved. Look at the canvas first. It may already be saved, and then sending it again saves it twice.",
       proof: onlyCore("a refusal that depended on an entry that was dropped and forgotten"),
     }),
-    "TODO",
+    "Saving",
   ),
   never_sent: again(
     refused({
-      ...{ server: servers.cards, setup: { device: "change" } },
+      ...{ server: servers.cards, setup: { closedTab: "change" } },
       words:
         "This was never sent, because its page was closed. Send it now, or drop it. It can undo newer work.",
       proof: demo("demo.test.ts", "what a closed page could not send stays in sight"),
@@ -120,44 +137,88 @@ export const unsaved: Record<Code | Others, Row> = {
         "This device could not keep the change. Make room on this device, and send it again before you close the page.",
       proof: lab("leave.test.ts", "in Chromium, a really full disk refuses one edit"),
     }),
-    "TODO",
+    ...[
+      "Not saved: week 20. This device could not keep the change. Make room on this device, and send it again before you close the page.",
+      "Saved",
+    ],
   ),
   stop: refused({
     ...{ server: refuses(RefusalReason.runMissing, openRun), setup: onceLive("stop") },
-    ...{ what: "the stop of an agent", words: "TODO" },
+    ...{
+      what: "the stop of an agent",
+      words:
+        "This page does not know that run. Wait until the canvas has loaded, and choose one of its runs.",
+      ...withRun,
+    },
     proof: onlyClient,
   }),
   undo: refused({
     ...{ server: refuses(RefusalReason.fieldsOnly, openRun), setup: onceLive("undo") },
-    ...{ what: "the undo of an agent's work", words: "TODO" },
+    ...{
+      what: "the undo of an agent's work",
+      words:
+        "This run made or removed nodes, and an undo puts back only changed fields. Put it back by hand.",
+      ...withRun,
+    },
     proof: onlyCore("nobody undoes a run that made an object"),
   }),
   undo_too_large: refused({
     ...{ server: refuses(RefusalReason.objectTooLarge, openRun), setup: onceLive("undo") },
-    ...{ what: "the undo of an agent's work", words: "TODO" },
+    ...{
+      what: "the undo of an agent's work",
+      words: "This run changed too much to be put back in one step. Put it back by hand.",
+      ...withRun,
+    },
     proof: onlyCore("an undo that makes an object too large is refused"),
   }),
-  restored: refused({
-    ...{ server: servers.restored, setup: { change: "move", changesOnce: "offline" } },
-    words: "TODO",
-    proof: onlyClient,
-  }),
+  restored: again(
+    refused({
+      ...withRun,
+      ...{ server: servers.restored, setup: { change: "move", changesOnce: "offline" } },
+      words:
+        "This was never sent, because the canvas was restored from an older copy. Send it now, or drop it. It can undo newer work.",
+      proof: onlyClient,
+    }),
+    "Saving",
+    isOpen,
+    noWayBack,
+  ),
   restored_stop: refused({
     ...{ server: servers.restored, setup: { change: "stop", changesOnce: "offline" } },
-    ...{ what: "the stop of an agent", words: "TODO" },
+    ...{
+      what: "the stop of an agent",
+      words:
+        "This was never sent, because the canvas was restored from an older copy. The canvas was restored since then. Look at the runs that it has now.",
+      ...withRun,
+    },
     proof: onlyClient,
   }),
 };
 
 export const closedTabs: Record<"undo" | "stop" | "others", Row> = {
-  undo: refused({
-    ...{ server: servers.run, setup: { device: "undo" } },
-    ...{ what: "the undo of an agent's work", words: "TODO" },
+  undo: again(
+    refused({
+      ...withRun,
+      ...{ server: servers.run, setup: { closedTab: "undo" } },
+      ...{
+        what: "the undo of an agent's work",
+        words: "This was never sent, because its page was closed. Send it now, or drop it.",
+      },
+      proof: onlyClient,
+    }),
+    "Saving",
+    isOpen,
+    "Undoing",
+  ),
+  stop: {
+    server: servers.run,
+    setup: { closedTab: "stop" },
+    says: ["Saving", isOpen, "Stopping"],
+    hears: ["Stopping"],
     proof: onlyClient,
-  }),
-  stop: { server: servers.run, setup: { device: "stop" }, says: ["TODO"], proof: onlyClient },
+  },
   others: {
-    ...{ server: servers.cards, setup: { device: "others" }, says: ["Saved"], hears: [] },
+    ...{ server: servers.cards, setup: { closedTab: "others" }, says: ["Saved"], hears: [] },
     proof: lab("leave.test.ts", "who signs in after somebody else neither sees nor sends"),
   },
 };

@@ -77,7 +77,7 @@ const canvas: Record<Canvas, Row> = {
   },
   unreadable: {
     server: servers.cards,
-    setup: { device: "unreadable" },
+    setup: { closedTab: "unreadable" },
     says: [
       "Saved",
       "A closed tab has changes that this page cannot read. They stay on this device.",
@@ -109,19 +109,7 @@ const whys: Record<Why, Row> = {
     says: ["Loading the newest changes"],
     proof: lab("browser.test.ts", "a page says that the canvas is loading until it has loaded"),
   },
-  paused: {
-    server: servers.traps,
-    setup: { change: "move", changesOnce: null },
-    says: [
-      "Not saved: week 20. The server stopped on this change. Drop it, and tell the people who run the server.",
-      "Some changes wait for a minute",
-    ],
-    buttons: [{ name: "Drop it", then: ["Some changes wait for a minute"], losesFocus: "yes" }],
-    proof: lab(
-      "browser.test.ts",
-      "a page whose edit stopped the server says that its changes wait for a minute",
-    ),
-  },
+  paused: unsaved.crashed,
   page_too_old: {
     server: servers.thenNewer,
     says: ["This page is too old. Reload it"],

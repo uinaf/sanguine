@@ -42,3 +42,12 @@ export const demo = (file: string, title: string): Proof => ({
 export const agents = (title: string): Proof => ({
   test: `packages/server/test/agents.test.ts > ${title}`,
 });
+
+export const task = "Move every task one week later";
+export const line = (how: string): string => `Planner, for you: ${task}. ${how}`;
+export const noWayBack = "You cannot take an undo back. Later changes stay.";
+export const isOpen = line("2 of 3 cards. Not finished");
+
+/** The buttons of the open run, on a server that says nothing to them. */
+export const stop: Button = { name: `Stop: ${task}`, then: ["Saving", isOpen, "Stopping"] };
+export const undo: Button = { name: `Undo: ${task}`, then: ["Saving", isOpen, "Undoing"] };

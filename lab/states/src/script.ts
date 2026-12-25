@@ -176,14 +176,16 @@ export const servers = {
     door: (connection) => connection !== 2,
     script: thenLoses((message, line) => {
       if (message.case === "hello") {
-        line.tell(welcome(openRun.length, "", "restored"));
+        line.tell(welcome(openRun.length, "new", "restored"));
         line.tell({ case: "entries", value: { after: 0, entries: [...openRun] } });
       }
     }, openRun),
   },
   forgets: {
     script: serves(cards, (number, line) => {
-      line.tell(answer(number, { case: "forgotten", value: {} }));
+      if (number === 1) {
+        line.tell(answer(number, { case: "forgotten", value: {} }));
+      }
     }),
   },
   agent: { script: serves(cards), agent: { isWorking: false } },
@@ -232,7 +234,16 @@ export const ends = (by: string, reason: "finished" | "stopped" | "failed"): Ent
 export const bensWeek = entry("B1/b", "Ben", [fieldSet("card-2", "week", 20, 11, planner)]);
 
 export const bensRemoval = entry("B2/b", "Ben", [
-  deleted(object("card-1", { title: ["Choose the date", "you"], week: [11, planner] }, "task")),
+  deleted(
+    object(
+      "card-1",
+      {
+        ...{ height: [80 * px, "you"], title: ["Choose the date", "you"], week: [11, planner] },
+        ...{ width: [194 * px, "you"], x: [0, "you"], y: [0, "you"] },
+      },
+      "task",
+    ),
+  ),
 ]);
 
 const back = undoneLine("card-1", { week: [11, 10, "you"] });
