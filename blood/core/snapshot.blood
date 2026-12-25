@@ -40,21 +40,58 @@ pub struct Place {
     priv field: u64
 }
 
-/// The floor that a client had, and the numbers that it has forgotten since.
-struct OldClient { floor: u64, forgotten: Vec<core.state.Numbered> }
+/// What was there under an id, or that nothing was.
+struct Forms { there: std.BTreeMap<str, core.pack.Packed>, missing: std.BTreeSet<str> }
 
-/// What the undo of a run gave back. Nothing means that the run had not written the object.
-struct OldRun { stage: core.runs.Stage, is_final: bool, before: std.BTreeMap<str, Option<core.pack.Packed>> }
+/// A run as it was, with what its undo gave back in each object that has changed since.
+struct OldRun { stage: core.runs.Stage, is_final: bool, before: Forms }
 
-/// The confirmed copy as it was at a position: only what has changed since, and is not given yet.
+@derive(Copy)
+struct RunAt { run: u64, at: u64 }
+
+/// The confirmed copy as it was at a position: only what has changed since, and is not given yet. Blood
+/// makes the whole code of a map again for each type of value, about 24 KB. So these maps have only types
+/// that the core has anyway.
 pub struct Old {
     pub position: u64
-    /// Nothing means that the object was not there.
-    priv objects: std.BTreeMap<str, Option<core.pack.Packed>>
+    priv objects: Forms
     /// Ids that were deleted since.
     priv deleted: std.BTreeSet<str>
-    priv clients: std.BTreeMap<str, OldClient>
-    priv runs: std.BTreeMap<u64, OldRun>
+    /// The floor that a client had, and only the saved numbers that it has forgotten since.
+    priv clients: std.BTreeMap<str, core.state.Client>
+    /// In the order in which they changed.
+    priv runs: Vec<OldRun>
+    /// Where each of them is, with the first one to give at the end.
+    priv order: Vec<RunAt>
+}
+
+priv fn Forms.new() -> Forms { Forms { there: std.BTreeMap.new(), missing: std.BTreeSet.new() } }
+
+priv fn Forms.has(f: Forms, id: str) -> bool { f.there.contains(id) || f.missing.contains(id) }
+
+priv fn Forms.keep(mut f: Forms, move id: str, move was: Option<core.pack.Packed>) {
+    match move was {
+        .Some(packed) => f.there.insert(move id, move packed)
+        .None => { let _ = f.missing.insert(move id) }
+    }
+}
+
+priv fn Forms.drop(mut f: Forms, id: str) {
+    let _ = f.there.remove(id)
+    let _ = f.missing.remove(id)
+}
+
+/// The place in `order`, or where a run that has not changed belongs.
+priv fn Old.find_run(old: Old, run: u64) -> (bool, u64) {
+    let low: u64 = 0
+    let high = old.order.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        let here = old.order[middle].run
+        if here == run { return (true, middle) }
+        if here > run { low = middle + 1 } else { high = middle }
+    }
+    (false, low)
 }
 
 /// The snapshot that is being read, or none.
@@ -80,8 +117,17 @@ pub fn Place.new() -> Place {
     Place { stage: .Objects, last: .None, ready: [], number: 0, run: 0, is_cut: false, field: 0 }
 }
 
+/// The runs are given in order, so this one is at the end if it has changed.
+priv fn Old.drop_run(mut old: Old, run: u64) {
+    let (found, place) = old.find_run(run)
+    if !found { return }
+    let at = old.order[place].at
+    old.runs[at].before = Forms.new()
+    old.order.truncate(place)
+}
+
 pub fn Old.new(position: u64) -> Old {
-    Old { position, objects: std.BTreeMap.new(), deleted: std.BTreeSet.new(), clients: std.BTreeMap.new(), runs: std.BTreeMap.new() }
+    Old { position, objects: Forms.new(), deleted: std.BTreeSet.new(), clients: std.BTreeMap.new(), runs: [], order: [] }
 }
 
 pub fn Snapshot.none() -> Snapshot { Snapshot { is_going: false, next: 0, place: Place.new(), old: Old.new(0) } }
@@ -109,10 +155,10 @@ priv fn Stage.number(stage: Stage) -> u32 {
 
 /// Whether the old form of an object must stay when it changes now.
 pub fn Snapshot.wants_object(s: Snapshot, id: str) -> bool {
-    s.is_going && s.place.is_before(.Objects, id) && !s.old.objects.contains(id)
+    s.is_going && s.place.is_before(.Objects, id) && !s.old.objects.has(id)
 }
 
-pub fn Snapshot.keep_object(mut s: Snapshot, move id: str, move was: Option<core.pack.Packed>) { s.old.objects.insert(move id, move was) }
+pub fn Snapshot.keep_object(mut s: Snapshot, move id: str, move was: Option<core.pack.Packed>) { s.old.objects.keep(move id, move was) }
 
 pub fn Snapshot.keep_deleted(mut s: Snapshot, id: str) {
     if s.is_going && s.place.is_before(.Deleted, id) { let _ = s.old.deleted.insert(id.clone()) }
@@ -123,11 +169,11 @@ pub fn Snapshot.keep_client(mut s: Snapshot, id: str, client: core.state.Client,
     if !s.is_going || floor <= client.floor || !s.place.is_before(.Clients, id) { return }
     let kept = match s.old.clients.remove(id) {
         .Some(known) => move known
-        .None => OldClient { floor: client.floor, forgotten: [] }
+        .None => core.state.Client { floor: client.floor, settled: [] }
     }
     for index in 0..core.state.place_of(client.settled, floor) {
         let settled = client.settled[index]
-        if is_saved(settled, s.old.position) { kept.forgotten.push(settled) }
+        if is_saved(settled, s.old.position) { kept.settled.push(settled) }
     }
     s.old.clients.insert(id.clone(), move kept)
 }
@@ -140,18 +186,19 @@ pub fn Snapshot.wants_run(s: Snapshot, number: u64) -> bool {
 
 pub fn Snapshot.keep_run(mut s: Snapshot, run: core.runs.Run) {
     let number = run.author.run
-    if s.old.runs.contains(number) { return }
-    s.old.runs.insert(number, OldRun { stage: run.stage, is_final: run.is_final, before: std.BTreeMap.new() })
+    let (found, place) = s.old.find_run(number)
+    if found { return }
+    let at = s.old.runs.len()
+    try { s.old.order.insert(place, RunAt { run: number, at })? } catch { std.NotFound { .. } => assert false }
+    s.old.runs.push(OldRun { stage: run.stage, is_final: run.is_final, before: Forms.new() })
 }
 
 /// What an undo of the run gave back in this object. The caller has kept the run.
 pub fn Snapshot.keep_before(mut s: Snapshot, number: u64, move id: str, move was: Option<core.pack.Packed>) {
-    let .Some(run) = s.old.runs.remove(number) else {
-        assert false
-        return
-    }
-    if !run.before.contains(id) { run.before.insert(move id, move was) }
-    s.old.runs.insert(number, move run)
+    let (found, place) = s.old.find_run(number)
+    assert found
+    let at = s.old.order[place].at
+    if !s.old.runs[at].before.has(id) { s.old.runs[at].before.keep(move id, move was) }
 }
 
 priv fn is_saved(settled: core.state.Numbered, position: u64) -> bool {
@@ -193,19 +240,12 @@ priv fn Place.pass(mut p: Place) {
 }
 
 priv fn Old.has_object(old: Old, base: core.state.State, id: str) -> bool {
-    match old.objects.get_view(id) {
-        .Some(kept) => kept is .Some(_)
-        .None => base.document.objects.contains(id)
-    }
+    old.objects.there.contains(id) || (!old.objects.missing.contains(id) && base.document.objects.contains(id))
 }
 
 priv fn Old.object(old: Old, base: core.state.State, id: str) -> Option<core.document.Object> {
-    if old.objects.get_view(id) is .Some(kept) {
-        return match kept {
-            .Some(packed) => .Some(packed.open(id))
-            .None => .None
-        }
-    }
+    if old.objects.there.get_view(id) is .Some(packed) { return .Some(packed.open(id)) }
+    if old.objects.missing.contains(id) { return .None }
     match base.document.objects.get_view(id) {
         .Some(packed) => .Some(packed.open(id))
         .None => .None
@@ -223,7 +263,7 @@ priv fn next_saved(settled: Vec<core.state.Numbered>, above: u64, position: u64)
 /// The forgotten numbers are all below the ones that the client still has.
 priv fn Old.next_saved(old: Old, base: core.state.State, id: str, above: u64) -> Option<core.state.Numbered> {
     if old.clients.get_view(id) is .Some(kept) {
-        if next_saved(kept.forgotten, above, old.position) is .Some(found) { return .Some(found) }
+        if next_saved(kept.settled, above, old.position) is .Some(found) { return .Some(found) }
     }
     let .Some(client) = base.clients.get_view(id) else { return .None }
     next_saved(client.settled, above, old.position)
@@ -242,7 +282,7 @@ priv fn Place.seek(mut p: Place, base: core.state.State, old: Old) -> bool {
     while p.stage != .Runs && p.stage != .End {
         if p.ready.len() == 0 {
             let last = p.last.clone()
-            let kept: Vec<str> = if p.stage == .Objects { keys_behind(old.objects, last) } else { [] }
+            let kept: Vec<str> = if p.stage == .Objects { keys_behind(old.objects.there, last) } else { [] }
             let below = match p.stage {
                 .Objects => keys_behind(base.document.objects, last)
                 .Deleted => core.view.ids_behind(base.document.deleted, last, IDS)
@@ -297,13 +337,11 @@ priv fn Place.take_client(mut p: Place, base: core.state.State, old: Old, mut ro
 }
 
 priv fn Old.earlier(old: Old, run: core.runs.Run, id: str) -> Option<core.document.Object> {
-    if old.runs.get_view(run.author.run) is .Some(kept) {
-        if kept.before.get_view(id) is .Some(was) {
-            return match was {
-                .Some(packed) => .Some(packed.open(id))
-                .None => .None
-            }
-        }
+    let (found, place) = old.find_run(run.author.run)
+    if found {
+        let at = old.order[place].at
+        if old.runs[at].before.there.get_view(id) is .Some(packed) { return .Some(packed.open(id)) }
+        if old.runs[at].before.missing.contains(id) { return .None }
     }
     match run.before.get_view(id) {
         .Some(packed) => .Some(packed.open(id))
@@ -312,10 +350,10 @@ priv fn Old.earlier(old: Old, run: core.runs.Run, id: str) -> Option<core.docume
 }
 
 priv fn Old.kept_ids(old: Old, number: u64, last: Option<str>) -> Vec<str> {
-    match old.runs.get_view(number) {
-        .Some(kept) => keys_behind(kept.before, last)
-        .None => []
-    }
+    let (found, place) = old.find_run(number)
+    if !found { return [] }
+    let at = old.order[place].at
+    keys_behind(old.runs[at].before.there, last)
 }
 
 /// The next run, or as many of its earlier values as there is room for. Nothing means that the first one
@@ -333,9 +371,11 @@ priv fn Place.take_run(mut p: Place, base: core.state.State, old: Old, mut room:
     let run = base.runs[at]
     let stage = run.stage
     let is_final = run.is_final
-    if old.runs.get_view(p.run) is .Some(kept) {
-        stage = kept.stage
-        is_final = kept.is_final
+    let (has_changed, place) = old.find_run(p.run)
+    if has_changed {
+        let kept = old.order[place].at
+        stage = old.runs[kept].stage
+        is_final = old.runs[kept].is_final
     }
     let size = RECORD_SIZE + writers.more_for(run.author)
     if size > room.left { return .None }
@@ -424,7 +464,7 @@ pub fn Snapshot.next_part(mut s: Snapshot, base: core.state.State) -> schema.v1.
                 part.objects.push(object.to_part(mut writers))
                 left = if size < left { left - size } else { 0 }
                 s.place.pass()
-                let _ = s.old.objects.remove(id)
+                s.old.objects.drop(id)
             }
             .Deleted => {
                 let id = s.place.first()
@@ -457,7 +497,7 @@ pub fn Snapshot.next_part(mut s: Snapshot, base: core.state.State) -> schema.v1.
                 }
                 left = room.left
                 part.runs.push(move run)
-                if !s.place.is_cut { let _ = s.old.runs.remove(s.place.run) }
+                if !s.place.is_cut { s.old.drop_run(s.place.run) }
             }
         }
         is_empty = false
@@ -510,6 +550,8 @@ pub fn read_part(bytes: Vec<u8>) -> Option<schema.v1.SnapshotPart> {
         schema.wire.ReadRefused { .. } => return .None
     }
     if part.format != FORMAT || part.has_unknown() || !has_right_writers(part) { return .None }
+    let items = part.objects.len() + part.deleted_ids.len() + part.clients.len() + part.runs.len()
+    if items == 0 && (part.number != 0 || part.more) { return .None }
     for client in part.clients { if client.saved.len() == 0 { return .None } }
     .Some(move part)
 }

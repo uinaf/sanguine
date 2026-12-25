@@ -157,8 +157,6 @@ priv fn Opening.run(mut o: Opening, stored: schema.v1.SnapshotRun, authors: Vec<
 /// Takes the next part. After a fault the caller must throw everything away.
 pub fn Opening.add(mut o: Opening, part: schema.v1.SnapshotPart) fails { BadPart } {
     fits(part.number == o.next && part.position == o.state.head)?
-    let count = part.objects.len() + part.deleted_ids.len() + part.clients.len() + part.runs.len()
-    fits(count > 0 || (part.number == 0 && !part.more))?
     let authors: Vec<core.writers.Writer> = Vec.with_capacity<core.writers.Writer>(part.writers.len())
     for author in part.writers { authors.push(core.writers.Writer.from_schema(author)) }
     for object in part.objects { o.object(object, authors)? }
