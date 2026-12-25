@@ -689,6 +689,16 @@ export const passesUntil = ({ clock }: World, isDone: () => boolean): Promise<vo
     return isDone();
   });
 
+/** For the timer of the claims, which wakes each second. */
+export async function passesMs({ clock }: World, ms: number): Promise<void> {
+  for (let left = ms; left > 0; left -= 1000) {
+    await setImmediate();
+    clock.pass(Math.min(left, 1000));
+  }
+
+  await setImmediate();
+}
+
 const wordsHeard = ({ heard }: Tab): string => `only heard: ${heard.join(", ")}`;
 
 /** Waits for any line, or for the end of the connection. The test must check which one it was. */

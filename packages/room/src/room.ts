@@ -438,7 +438,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
     }
   }
 
-  function stepDown(how: Parameters<Kept["end"]>[0] = "leave"): Promise<void> {
+  function stepDown(how: Parameters<Kept["end"]>[0] = "reopen"): Promise<void> {
     if (state === "stepped down") {
       return Promise.resolve();
     }
@@ -727,7 +727,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
     );
 
     if (stopped.signal.aborted || outcome.tag === "stepped down") {
-      void stepDown("lost");
+      void stepDown();
 
       return nothing;
     }
@@ -758,7 +758,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
 
   async function confirmClaim(): Promise<void> {
     if (!(await stillOwns(journal, owner, clock, stopped.signal))) {
-      void stepDown("lost");
+      void stepDown();
     }
   }
 
@@ -784,7 +784,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
     const { tag } = await sent.finally(() => saving.delete(sent));
 
     if (tag === "stepped down") {
-      void stepDown("lost");
+      void stepDown();
     }
 
     return tag;
@@ -1163,10 +1163,10 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
     }
   }
 
-  kept.lost.addEventListener("abort", () => void stepDown("lost"), { once: true });
+  kept.lost.addEventListener("abort", () => void stepDown(), { once: true });
 
   if (kept.lost.aborted) {
-    void stepDown("lost");
+    void stepDown();
   }
 
   return {

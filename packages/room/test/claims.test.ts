@@ -275,7 +275,7 @@ test("a room of the same server need not wait for the claim of the one before", 
   const server = newServer(async () => claimed);
   const { kept } = await server.claims.open("canvas");
 
-  await kept.end("leave");
+  await kept.end("reopen");
   await server.claims.open("canvas");
   expect(server.questions.map(({ why }) => why)).toEqual([
     undefined,

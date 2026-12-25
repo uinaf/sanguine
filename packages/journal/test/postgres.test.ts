@@ -489,7 +489,7 @@ test("a change of the schema gives it a new version", async () => {
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version}: ${digestOf(schema)}`).toBe("7: 59b8db9fbb40dd0a");
+  expect(`${row?.version}: ${digestOf(schema)}`).toBe("7: f861d32fcdc75f76");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {

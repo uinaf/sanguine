@@ -1,7 +1,7 @@
 import type { Claim, ClaimingJournal, Held, Owner, Why } from "@sanguine.build/journal";
 
 import { claims as times } from "./budget.ts";
-import type { Clock } from "./clock.ts";
+import { type Clock, withOwnSignals } from "./clock.ts";
 import { answerTo } from "./commit.ts";
 
 /** How a room keeps the claim of its canvas. It has no timer of its own, and never counts seconds. */
@@ -17,10 +17,10 @@ export interface Kept {
   /** Ends when somebody else has the canvas. */
   readonly lost: AbortSignal;
   /**
-   * After `give back`, nobody has to wait for this claim. After `leave`, only a room of this server need
-   * not wait (O9, case 1). `lost` is for a room that heard it before `lost` ended.
+   * After `give back`, nobody waits for this claim. After `reopen`, a next room of this server does not
+   * wait (O9, case 1), but others do. After `leave`, everybody waits until it runs out.
    */
-  readonly end: (how: "give back" | "leave" | "lost") => Promise<void>;
+  readonly end: (how: "give back" | "reopen" | "leave") => Promise<void>;
 }
 
 export interface Claims {
@@ -53,7 +53,8 @@ type Keeping = {
 
 /** For a server whose processes stay awake: one timer extends the claims of all its canvases (O2). */
 export function keepWithTimer(host: TimerHost): Claims {
-  const { journal, clock, steady, address, mayLiveAt, newId } = host;
+  const { journal, steady, address, mayLiveAt, newId } = host;
+  const clock = withOwnSignals(host.clock);
   const kept = new Set<Keeping>();
   const left = new Map<string, { readonly owner: Owner; readonly at: Moment }>();
   const forever = new AbortController().signal;
@@ -96,9 +97,15 @@ export function keepWithTimer(host: TimerHost): Claims {
 
     isTicking = true;
 
-    while (kept.size > 0) {
+    while (kept.size + left.size > 0) {
       pause = new AbortController();
       await clock.sleep(times.everyMs, pause.signal);
+
+      for (const [canvas, { at }] of left) {
+        if (since(at) >= times.lastsMs) {
+          left.delete(canvas);
+        }
+      }
 
       const all = [...kept];
 
@@ -113,22 +120,14 @@ export function keepWithTimer(host: TimerHost): Claims {
   function drop(keeping: Keeping): void {
     kept.delete(keeping);
 
-    if (kept.size === 0) {
+    if (kept.size + left.size === 0) {
       pause.abort();
     }
   }
 
-  function leave(owner: Owner): void {
-    for (const [canvas, { at }] of left) {
-      if (since(at) < times.lastsMs) {
-        break;
-      }
-
-      left.delete(canvas);
-    }
-
-    left.delete(owner.canvas);
+  function remember(owner: Owner): void {
     left.set(owner.canvas, { owner, at: now() });
+    void tick();
   }
 
   function keep(owner: Owner, first: Moment): Kept {
@@ -188,8 +187,8 @@ export function keepWithTimer(host: TimerHost): Claims {
         drop(keeping);
         settle(false);
 
-        if (how === "leave" && !lost.signal.aborted) {
-          leave(owner);
+        if (how === "reopen" && !lost.signal.aborted) {
+          remember(owner);
         } else if (how === "give back" && !lost.signal.aborted) {
           await answerTo(() => journal.giveBack(owner), clock, forever);
         }

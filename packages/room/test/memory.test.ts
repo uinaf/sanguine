@@ -14,6 +14,7 @@ import {
   joined,
   newTab,
   openWorld,
+  passesMs,
   passesUntil,
   reacts,
   settle,
@@ -265,6 +266,7 @@ test.each<[string, Step]>([
       tab.edit(card);
       await becomes(tab.connection, "closed");
       await becomes(() => here.rooms.state(canvas), "closed");
+      await passesMs(here, 6000);
     },
   ],
   [
