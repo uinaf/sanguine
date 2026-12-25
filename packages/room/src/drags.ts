@@ -1,6 +1,6 @@
 import type { Edit, PeerDrag } from "@sanguine.build/proto/v1";
 
-import { dragBytes, dragLeastBytes, dragObjects, dragRoomBytes, dragsMs } from "./budget.ts";
+import { dragBytes, dragObjects, dragRoomBytes, dragsMs, leastMessageBytes } from "./budget.ts";
 import type { Clock } from "./clock.ts";
 import { Broken, encode } from "./sending.ts";
 
@@ -24,7 +24,7 @@ export type Drags = {
 
 const isEnd = ({ drag }: PeerDrag): boolean => drag.fields.length === 0;
 
-const costOf = ({ length }: Uint8Array): number => Math.max(length, dragLeastBytes);
+const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
 
 /**
  * Sends the first drag after a quiet round at once, and then the newest one of each object in every
