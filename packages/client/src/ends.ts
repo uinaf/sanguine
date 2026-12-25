@@ -1,11 +1,16 @@
-import { RefusalReason } from "@sanguine.build/proto/v1";
+import { type Held, RefusalReason } from "@sanguine.build/proto/v1";
 
-import type { Code } from "./canvas.ts";
+import type { Code, HeldNode } from "./canvas.ts";
 import { type Item, runIn } from "./client.ts";
+import { isId } from "./run-list.ts";
 
 /** How work ended without being saved, in words for a person. */
 export type End = (
-  | { readonly status: "refused"; readonly code: Code }
+  | {
+      readonly status: "refused";
+      readonly code: Code;
+      readonly held?: ReadonlyArray<HeldNode>;
+    }
   | { readonly status: "undecided"; readonly code: "unknown" | "never_sent" }
 ) & {
   readonly message: string;
@@ -70,6 +75,9 @@ export const runIsOver = refused(
   "Drop this change.",
 );
 
+const readHeld = ({ objectId, holder, leftMs }: Held): ReadonlyArray<HeldNode> =>
+  isId(objectId) ? [{ node: objectId, by: holder, leftMs }] : [];
+
 function readRefusal(reason: RefusalReason): End {
   switch (reason) {
     case RefusalReason.objectDeleted:
@@ -106,6 +114,12 @@ function readRefusal(reason: RefusalReason): End {
         "changed",
         "Somebody else has changed this since the agent read it.",
         "Read it again, and make a new change.",
+      );
+    case RefusalReason.held:
+      return refused(
+        "held",
+        "Somebody is moving or changing this right now.",
+        "Wait until they let go, or go on with something else. Then read it again, and make a new change.",
       );
     case RefusalReason.runEnded:
       return runIsOver;
@@ -241,5 +255,5 @@ function readAny(item: Item): End | undefined {
         "Make room on this device, and send it again before you close the page.",
         true,
       )
-    : readRefusal(item.reason);
+    : { ...readRefusal(item.reason), ...(item.held && { held: item.held.flatMap(readHeld) }) };
 }

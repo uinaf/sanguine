@@ -1,0 +1,26 @@
+{
+  "name": "@sanguine.build/states",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shows every state of the React components. It never ships.",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@sanguine.build/client": "workspace:*",
+    "@sanguine.build/core": "workspace:*",
+    "@sanguine.build/proto": "workspace:*",
+    "@sanguine.build/react": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "valibot": "catalog:",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@types/ws": "8.18.2",
+    "playwright": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
