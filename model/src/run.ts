@@ -14,16 +14,7 @@ import {
   readView,
   send,
 } from "./core.ts";
-import type {
-  Changed,
-  Core,
-  CopyName,
-  CopyView,
-  Output,
-  Page,
-  PartReply,
-  PartVerdict,
-} from "./core.ts";
+import type { Changed, Core, CopyName, CopyView, Output, Page, PartVerdict } from "./core.ts";
 import { damage, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { misfit, oneThingOther, recut } from "./damage-parts.ts";
@@ -249,12 +240,19 @@ export interface Seen {
   readonly shown: ReadonlyArray<NamedObject>;
 }
 
+/** The first part of a snapshot that came between two pages. */
+export interface Between {
+  readonly part: Uint8Array;
+  readonly more: boolean;
+  /** What the core says about it, when it compared the part of another core. */
+  readonly verdict: PartVerdict | null;
+}
+
 export interface OutOfTurn {
   readonly fault: Fault | null;
   /** True when the page before said that more follows. */
   readonly more: boolean;
-  /** What the core said about the part of a snapshot that came between two pages. */
-  readonly between: PartReply | PartVerdict | null;
+  readonly between: Between | null;
   readonly seen: Seen;
 }
 
@@ -611,15 +609,17 @@ export class Run<C extends Core> {
       this.#interrupt();
     }
 
-    let between: OutOfTurn["between"] = null;
+    let between: Between | null = null;
 
     if (turn === "part_between") {
-      between = askPart(this.core, 0);
+      const parts: Array<Uint8Array> = [];
+      const hasMore = this.#takeOne(parts, false);
+      between = parts[0] ? { part: parts[0], more: hasMore, verdict: null } : null;
     }
 
     if (turn === "compared_between") {
-      const [part = new Uint8Array()] = askAllParts(replayed(this.log, another));
-      between = comparePart(this.core, part);
+      const [part = new Uint8Array(), ...rest] = askAllParts(replayed(this.log, another));
+      between = { part, more: rest.length > 0, verdict: comparePart(this.core, part) };
     }
 
     if (turn === "stopped_between") {
