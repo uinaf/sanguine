@@ -8,7 +8,8 @@
   ],
   "type": "module",
   "exports": {
-    ".": "./src/start.ts"
+    ".": "./src/start.ts",
+    "./inside": "./src/inside.ts"
   },
   "dependencies": {
     "@sanguine.build/client": "workspace:*",
