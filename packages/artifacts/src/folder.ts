@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { is, literal, object, picklist } from "valibot";
 
 import { folder as limits } from "./budget.ts";
+import type { Bytes } from "./digest.ts";
 import { type Files, requireCanvas, requireName, type Sized } from "./files.ts";
 
 export type Handle = {
@@ -20,7 +21,7 @@ export type Disk = {
     path: string,
     options: { withFileTypes: true },
   ) => Promise<Array<{ name: string; isFile: () => boolean; isDirectory: () => boolean }>>;
-  readonly readFile: (path: string) => Promise<Uint8Array>;
+  readonly readFile: (path: string) => Promise<Bytes>;
   readonly realpath: (path: string) => Promise<string>;
   readonly stat: (path: string) => Promise<{ size: number }>;
   readonly statfs: (path: string) => Promise<{ bavail: number; blocks: number; bsize: number }>;
