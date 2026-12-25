@@ -2,9 +2,9 @@ import { kid, kidsOf, type Node } from "./tree.ts";
 
 /**
  * `name` is a full name, a scalar, `str`, `[]`, `(,)`, `()`, or `?` for unknown. `[?]` is a literal that
- * Blood makes a `Vec` or an array. `why` explains a `?`.
+ * Blood makes a `Vec` or an array.
  */
-export type Type = { name: string; args: Array<Type>; view: boolean; why?: string };
+export type Type = { name: string; args: Array<Type>; view: boolean };
 
 export type Verdict = "yes" | "no" | "unknown";
 
@@ -13,12 +13,9 @@ export type Home = { namespace: string; owner: string; generics: Set<string> };
 
 export type Parameter = { type: Type; access: string };
 
-export type Declaration = {
+type Declaration = {
   name: string;
-  where: string;
   prelude: boolean;
-  /** Declared in a package that connects the core to a host. */
-  host: boolean;
   generics: Array<string>;
 } & (
   | {
@@ -40,16 +37,7 @@ export type Knowledge = {
   members: Map<string, Array<FunctionDeclaration>>;
 };
 
-export type Known = {
-  path: string;
-  root: Node;
-  host: boolean;
-  line: (offset: number) => number;
-};
-
 const scalars = new Set("bool u8 u16 u32 u64 i8 i16 i32 i64 f16 f32 f64 integer ()".split(" "));
-
-const floats = new Set(["f16", "f32", "f64"]);
 
 const plain = (name: string, args: Array<Type> = []): Type => ({ name, args, view: false });
 
@@ -123,14 +111,8 @@ export function readType(knowledge: Knowledge, home: Home, node: Node | undefine
       const found = lookUp(knowledge, home, node.text);
       const [declared] = found;
 
-      if (declared === undefined) {
-        return { ...unknown, why: `No file declares \`${node.text}\`.` };
-      }
-
-      if (found.length > 1) {
-        const places = found.map(({ where }) => where).join(" and ");
-
-        return { ...unknown, why: `\`${declared.name}\` is declared at ${places}.` };
+      if (declared === undefined || found.length > 1) {
+        return unknown;
       }
 
       return declared.kind === "alias" ? declared.type() : plain(declared.name, inner());
@@ -170,7 +152,7 @@ type Reader = (node: Node | undefined) => Type;
 function functionFrom(
   node: Node,
   read: Reader,
-): Omit<FunctionDeclaration, "name" | "where" | "prelude" | "host" | "generics"> {
+): Omit<FunctionDeclaration, "name" | "prelude" | "generics"> {
   const result = kid(node, "return");
 
   return {
@@ -187,14 +169,14 @@ function functionFrom(
 const fieldsOf = (node: Node, read: Reader): Map<string, Type> =>
   new Map(kidsOf(node, "field").map((field) => [field.text, read(kid(field, "type"))]));
 
-type Pending = { node: Node; name: string; where: string; host: boolean; home: Home };
+type Pending = { node: Node; name: string; home: Home };
 
-function pendingIn({ path, root, host, line }: Known): Array<Pending> {
+function pendingIn(root: Node): Array<Pending> {
   const list = (node: Node, namespace: string, prefix: string): Array<Pending> => {
     const name = prefix === "" ? fullName(namespace, node.text) : `${prefix}.${node.text}`;
     const own = homeOf(node);
     const home = { ...own, namespace, owner: prefix === "" ? own.owner : prefix };
-    const here = { node, name, where: `${path}:${line(node.lo)}`, host, home };
+    const here = { node, name, home };
 
     return ["Trait", "Service", "Impl"].includes(node.kind)
       ? [here, ...kidsOf(node, "item").flatMap((member) => list(member, namespace, name))]
@@ -218,7 +200,7 @@ function once(read: () => Type): () => Type {
 }
 
 /** What the files declare, on top of what is known already. */
-export function learn(files: Array<Known>, before?: Knowledge): Knowledge {
+export function learn(files: Array<Node>, before?: Knowledge): Knowledge {
   const knowledge: Knowledge = { names: new Map(before?.names), members: new Map(before?.members) };
   const pending = files.flatMap(pendingIn);
   const waiting: Array<() => void> = [];
@@ -235,11 +217,9 @@ export function learn(files: Array<Known>, before?: Knowledge): Knowledge {
     }
   };
 
-  for (const { node, name, where, host, home } of pending) {
+  for (const { node, name, home } of pending) {
     const common = {
       name,
-      where,
-      host,
       prelude: kidsOf(node, "attribute").some(({ text }) => text === "prelude"),
       generics: kidsOf(node, "generic").map(({ text }) => text),
     };
@@ -464,29 +444,6 @@ export function methodsOf(
         sure: false,
         found: (knowledge.members.get(name) ?? []).filter(({ params }) => params.length > 0),
       };
-}
-
-export function hasFloat(knowledge: Knowledge, type: Type, seen = new Set<string>()): boolean {
-  if (floats.has(type.name) || type.args.some((argument) => hasFloat(knowledge, argument, seen))) {
-    return true;
-  }
-
-  if (seen.has(type.name)) {
-    return false;
-  }
-
-  seen.add(type.name);
-
-  const declared = declarationOf(knowledge, type);
-
-  const within = (fields: Map<string, Type>): boolean =>
-    [...fields.values()].some((inner) => hasFloat(knowledge, inner, seen));
-
-  if (declared?.kind === "struct") {
-    return within(declared.fields);
-  }
-
-  return declared?.kind === "enum" && [...declared.variants.values()].some(within);
 }
 
 export function hasView(type: Type): boolean {
