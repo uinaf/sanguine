@@ -366,7 +366,7 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
             } else {
               held.push(free);
 
-              return { name, device: guarded(deviceOf(store, name)) };
+              return { name, device: guarded(deviceOf(store, name)), free };
             }
           }
 

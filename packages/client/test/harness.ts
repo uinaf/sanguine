@@ -161,7 +161,13 @@ export function closedTabsOf(store: Store): ClosedTabs {
       taken.push(name);
       await store.before?.(name, "take");
 
-      return { name, device: newDevice(undefined, store, name) };
+      return {
+        name,
+        device: newDevice(undefined, store, name),
+        free: async () => {
+          store.locks.delete(name);
+        },
+      };
     },
     free: async (written) => {
       await written;
