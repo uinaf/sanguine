@@ -76,6 +76,9 @@ const shortTurns = [
   "other_started",
   "changes_started",
   "changes_skipped",
+  "part_between",
+  "compared_between",
+  "stopped_between",
 ] as const;
 
 /** Ways to ask for a page that is not the next one. Each must give the fault readInterrupted. */
@@ -94,6 +97,9 @@ export const changesTurns = [
   "page_again",
   "last_page_again",
   "other_number_started",
+  "part_between",
+  "compared_between",
+  "stopped_between",
 ] as const;
 
 /** The generator makes short copies, where the other turns prove nothing. */
@@ -134,7 +140,6 @@ export type Op =
       readonly after: number;
       readonly landed: boolean;
     }
-  /** The first part of a snapshot for a core that is open already. */
   | { readonly tag: "late_part" }
   | { readonly tag: "check"; readonly by: "replay" | "itself"; readonly wrong: Wrong };
 
@@ -332,8 +337,7 @@ export class Run<C extends Core> {
     const isGoing = before?.more === true;
 
     if (turn === "stopped") {
-      const { output } = send(this.core, encodeInput({ case: "stopSnapshot", value: {} }));
-      this.#expectQuiet(output);
+      this.#stopSnapshot();
       this.#expectNoPart(before?.parts.length ?? 1);
     } else if (turn === "skipped" || (turn === "next" && !isGoing)) {
       const next = before?.parts.length ?? 1;
@@ -377,6 +381,12 @@ export class Run<C extends Core> {
       const rule = "snapshot: no part that is not the next one";
       throw new RuleBroken(rule, Fault.readInterrupted, got);
     }
+  }
+
+  #stopSnapshot(): void {
+    this.#taking = null;
+    const { output } = send(this.core, encodeInput({ case: "stopSnapshot", value: {} }));
+    this.#expectQuiet(output);
   }
 
   #expectQuiet(output: Output): void {
@@ -566,6 +576,19 @@ export class Run<C extends Core> {
       this.#interrupt();
     }
 
+    if (turn === "part_between") {
+      askPart(this.core, 0);
+    }
+
+    if (turn === "compared_between") {
+      const [part = new Uint8Array()] = askAllParts(this.#replayed(this.log));
+      comparePart(this.core, part);
+    }
+
+    if (turn === "stopped_between") {
+      this.#stopSnapshot();
+    }
+
     const [first] = readings;
     const pages = first?.pages ?? 1;
 
@@ -581,6 +604,9 @@ export class Run<C extends Core> {
       other_started: 1,
       changes_started: 1,
       changes_skipped: 1,
+      part_between: 1,
+      compared_between: 1,
+      stopped_between: 1,
       other_after: 1,
       after_a_wrong_page: 1,
       page_again: 1,
@@ -588,6 +614,10 @@ export class Run<C extends Core> {
 
     const asked = turn === "changes_skipped" ? "changes" : turn === "other_copy" ? other : copy;
     const last = this.#page(asked, next, turn === "other_after" ? after + 1 : after);
+
+    if (turn === "part_between") {
+      this.#stopSnapshot();
+    }
 
     const isAboutChanges = copy === "changes" || asked === "changes";
 
