@@ -22,3 +22,9 @@ export const proposalBytes = 256;
 
 /** How long the room answers no new edit of a client whose edit stopped a core (R3). */
 export const blockedMs = 60_000;
+
+/**
+ * How many edits that trapped, clients that wait and edits to decide alone a canvas remembers. All
+ * three together take less than 1 MB. An edit that is forgotten can only stop the room again.
+ */
+export const maxTraps = 1000;
