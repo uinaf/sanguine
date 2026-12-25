@@ -27,7 +27,7 @@ export type { KeptPart, Run } from "./runs.ts";
 
 export type { WrittenObject } from "@sanguine.build/core";
 
-const protocol = 3;
+const protocol = 4;
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves

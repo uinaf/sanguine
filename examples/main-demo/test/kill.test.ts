@@ -1,16 +1,13 @@
 import { expect, test } from "vite-plus/test";
 
 import { changesIn, weeksIn } from "./log.ts";
-import { onPostgres, onSqlite } from "./places.ts";
+import { ways } from "./places.ts";
 import { lookFor, setStage } from "./stage.ts";
 
 const offline = "Kept on this device. No connection";
 
-test.each([
-  { name: "SQLite", place: onSqlite },
-  { name: "Postgres", place: onPostgres },
-])("on $name, a kill ends the run, and no change of Ann is lost or doubled", async ({ place }) => {
-  const { log, ann, other, kill, start } = await setStage(place);
+test.each(ways)("with $name, a kill loses nothing of Ann and doubles nothing", async (way) => {
+  const { log, ann, other, kill, start } = await setStage(way);
 
   const byAnn = async () =>
     changesIn(await log()).flatMap(({ writer, week }) => (writer === "you" ? [week] : []));

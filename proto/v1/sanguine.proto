@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-// Protocol 3. It can change until the first release. Until then holds, passes, shared text and signed
+// Protocol 4. It can change until the first release. Until then holds, passes, shared text and signed
 // positions are added to it. An undo of 10,000 changes gets limits of its own. The limits of Edit and
 // Entry promise nothing about it.
 package sanguine.v1;
@@ -207,7 +207,7 @@ message StoredChange {
 message Entry {
   option (sanguine.limits.message) = {root: true, max_bytes: 4194304, max_depth: 8, max_size: 1048576, max_items: 8122, drops_unknown: true};
   // Version of the meaning of an entry. Always field 1. Every change that an older reader would
-  // misunderstand raises it. This file is 3.
+  // misunderstand raises it. This file is 4.
   uint32 format = 1 [(sanguine.limits.field) = {min: 1}];
   // Everybody whom this entry names, each once, in the order of the first use. The first one made it.
   repeated Author writers = 2 [(sanguine.limits.field) = {max_count: 4061}];
@@ -223,12 +223,15 @@ message Entry {
   }
 }
 
-// In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39).
+// In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on.
+// It is never above the number of the entry, and never below the one in an earlier entry of the same
+// client. 6 is kept for random bytes (#39).
 message SavedEdit {
   string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   uint64 number = 2 [(sanguine.limits.field) = {min: 1}];
   bytes digest = 3 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
   repeated StoredChange changes = 4 [(sanguine.limits.field) = {max_count: 4060}];
+  uint64 oldest_open_edit = 5 [(sanguine.limits.field) = {min: 1}];
 }
 
 // Its position is the number of the run, also in its first writer.
@@ -237,6 +240,7 @@ message RunStarted {
   uint64 number = 2 [(sanguine.limits.field) = {min: 1}];
   bytes digest = 3 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
   string name = 4 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 128}];
+  uint64 oldest_open_edit = 5 [(sanguine.limits.field) = {min: 1}];
   uint32 planned_objects = 7;
 }
 
@@ -245,6 +249,7 @@ message RunEnded {
   uint64 number = 2 [(sanguine.limits.field) = {min: 1}];
   bytes digest = 3 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
   uint64 run = 4 [(sanguine.limits.field) = {min: 1}];
+  uint64 oldest_open_edit = 5 [(sanguine.limits.field) = {min: 1}];
   RunEnd reason = 7 [(sanguine.limits.field) = {min: 1}];
 }
 
@@ -286,6 +291,7 @@ message Undo {
   uint64 number = 2 [(sanguine.limits.field) = {min: 1}];
   bytes digest = 3 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
   uint64 run = 4 [(sanguine.limits.field) = {min: 1}];
+  uint64 oldest_open_edit = 5 [(sanguine.limits.field) = {min: 1}];
   // Every object of which the run wrote a field, sorted by the bytes of the ids.
   repeated UndoneObject objects = 7 [(sanguine.limits.field) = {max_count: 4053}];
 }
@@ -360,7 +366,7 @@ message Answer {
 // ---- Connection ----
 
 message Hello {
-  // The protocol that the client speaks. This file is 3.
+  // The protocol that the client speaks. This file is 4.
   uint32 protocol = 1 [(sanguine.limits.field) = {min: 1}];
   // Empty on a first visit. The server then gives one out.
   string client_id = 2 [(sanguine.limits.field) = {max_bytes: 64}];

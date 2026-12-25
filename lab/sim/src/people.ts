@@ -120,7 +120,7 @@ const goesByItself = ({ task }: Edit): boolean => task.request?.kind.case === "e
 
 export function watchPeople(stage: Stage, books: Books, devices: Devices): People {
   const { fail, saw } = stage;
-  const { edits, entries, canvases, editsOf, placeOf, who } = books;
+  const { edits, entries, canvases, editsOf, placeOf, who, floorOf } = books;
   const { isUsed, saidOf, twinsOf } = devices;
   const pages = new Map<number, Page>();
 
@@ -447,9 +447,17 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
     return [...next.keys(), next.length].map((count) => [...sure, ...next.slice(0, count)]);
   }
 
+  const isBelowFloor = ({ client, number }: Edit, position: number): boolean =>
+    number !== undefined && number < floorOf(client, position);
+
   function expected(position: number, layer: ReadonlyArray<Edit>) {
     return layer
-      .filter((edit) => (placeOf(edit) ?? Infinity) > position && !isUsed(edit, position))
+      .filter(
+        (edit) =>
+          (placeOf(edit) ?? Infinity) > position &&
+          !isUsed(edit, position) &&
+          !isBelowFloor(edit, position),
+      )
       .toSorted(inOrder)
       .reduce((canvas, edit) => {
         const decision = decide(canvas, edit);

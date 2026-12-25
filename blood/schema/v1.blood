@@ -458,7 +458,7 @@ pub enum EntryKind {
 @derive(Eq, Show)
 pub struct Entry {
     /// Version of the meaning of an entry. Always field 1. Every change that an older reader would
-    /// misunderstand raises it. This file is 3.
+    /// misunderstand raises it. This file is 4.
     pub format: u32
     /// Everybody whom this entry names, each once, in the order of the first use. The first one made it.
     pub writers: Vec<Author>
@@ -471,13 +471,16 @@ pub struct Entry {
     pub unknown: Vec<u8> = []
 }
 
-/// In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39).
+/// In all four kinds, 5 is the oldest edit about which this client may still ask, from this entry on.
+/// It is never above the number of the entry, and never below the one in an earlier entry of the same
+/// client. 6 is kept for random bytes (#39).
 @derive(Eq, Show)
 pub struct SavedEdit {
     pub client_id: str
     pub number: u64
     pub digest: Vec<u8>
     pub changes: Vec<StoredChange>
+    pub oldest_open_edit: u64
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -489,6 +492,7 @@ pub struct RunStarted {
     pub number: u64
     pub digest: Vec<u8>
     pub name: str
+    pub oldest_open_edit: u64
     pub planned_objects: u32
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
@@ -500,6 +504,7 @@ pub struct RunEnded {
     pub number: u64
     pub digest: Vec<u8>
     pub run: u64
+    pub oldest_open_edit: u64
     pub reason: RunEnd
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
@@ -545,6 +550,7 @@ pub struct Undo {
     pub number: u64
     pub digest: Vec<u8>
     pub run: u64
+    pub oldest_open_edit: u64
     /// Every object of which the run wrote a field, sorted by the bytes of the ids.
     pub objects: Vec<UndoneObject>
     /// Fields that this schema does not have, as they arrived.
@@ -611,7 +617,7 @@ pub struct Answer {
 
 @derive(Eq, Show)
 pub struct Hello {
-    /// The protocol that the client speaks. This file is 3.
+    /// The protocol that the client speaks. This file is 4.
     pub protocol: u32
     /// Empty on a first visit. The server then gives one out.
     pub client_id: str
@@ -1855,6 +1861,7 @@ priv fn read_saved_edit(data: [u8], mut r: schema.wire.Reader, end: u64) -> Save
     let number_: u64 = 0
     let digest_: Vec<u8> = []
     let changes_: Vec<StoredChange> = []
+    let oldest_open_edit_: u64 = 0
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -1883,17 +1890,23 @@ priv fn read_saved_edit(data: [u8], mut r: schema.wire.Reader, end: u64) -> Save
                 let value = read_stored_change(data, mut r, stop)?
                 changes_.push(move value)
             }
+            40 => {
+                seen = schema.wire.once(seen, 32, 32, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                oldest_open_edit_ = move value
+            }
             _ => {
-                newer = newer + r.skip(data, key, 30, start, end)?
+                newer = newer + r.skip(data, key, 62, start, end)?
             }
         }
     }
-    schema.wire.all_seen(seen, 14, end)?
-    SavedEdit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, unknown: r.unknown(data, from, end, 30, newer) }
+    schema.wire.all_seen(seen, 46, end)?
+    SavedEdit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, oldest_open_edit: move oldest_open_edit_, unknown: r.unknown(data, from, end, 62, newer) }
 }
 
 priv fn write_saved_edit(m: SavedEdit, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 30, "SavedEdit.unknown")?
+    w.unknown(m.unknown, 62, "SavedEdit.unknown")?
+    w.unsigned(40, m.oldest_open_edit, 1, 9007199254740991, "SavedEdit.oldest_open_edit")?
     let count_changes = m.changes.len()
     w.count(count_changes, 4060, "SavedEdit.changes")?
     for index in 0..count_changes {
@@ -1911,6 +1924,7 @@ priv fn read_run_started(data: [u8], mut r: schema.wire.Reader, end: u64) -> Run
     let number_: u64 = 0
     let digest_: Vec<u8> = []
     let name_: str = ""
+    let oldest_open_edit_: u64 = 0
     let planned_objects_: u32 = 0
     let seen: u32 = 0
     let from = r.at
@@ -1939,25 +1953,31 @@ priv fn read_run_started(data: [u8], mut r: schema.wire.Reader, end: u64) -> Run
                 let value = r.text(data, end, 1, 128)?
                 name_ = move value
             }
+            40 => {
+                seen = schema.wire.once(seen, 32, 32, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                oldest_open_edit_ = move value
+            }
             56 => {
                 seen = schema.wire.once(seen, 128, 128, start)?
                 let value = r.unsigned(data, end, 0, 4294967295)?.to_u32()
                 planned_objects_ = move value
             }
             _ => {
-                newer = newer + r.skip(data, key, 158, start, end)?
+                newer = newer + r.skip(data, key, 190, start, end)?
             }
         }
     }
-    schema.wire.all_seen(seen, 30, end)?
-    RunStarted { client_id: move client_id_, number: move number_, digest: move digest_, name: move name_, planned_objects: move planned_objects_, unknown: r.unknown(data, from, end, 158, newer) }
+    schema.wire.all_seen(seen, 62, end)?
+    RunStarted { client_id: move client_id_, number: move number_, digest: move digest_, name: move name_, oldest_open_edit: move oldest_open_edit_, planned_objects: move planned_objects_, unknown: r.unknown(data, from, end, 190, newer) }
 }
 
 priv fn write_run_started(m: RunStarted, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 158, "RunStarted.unknown")?
+    w.unknown(m.unknown, 190, "RunStarted.unknown")?
     if m.planned_objects != 0 {
         w.unsigned(56, m.planned_objects.to_u64(), 0, 4294967295, "RunStarted.planned_objects")?
     }
+    w.unsigned(40, m.oldest_open_edit, 1, 9007199254740991, "RunStarted.oldest_open_edit")?
     w.text(34, m.name, 1, 128, "RunStarted.name")?
     w.bytes(26, m.digest, 32, 32, "RunStarted.digest")?
     w.unsigned(16, m.number, 1, 9007199254740991, "RunStarted.number")?
@@ -1969,6 +1989,7 @@ priv fn read_run_ended(data: [u8], mut r: schema.wire.Reader, end: u64) -> RunEn
     let number_: u64 = 0
     let digest_: Vec<u8> = []
     let run_: u64 = 0
+    let oldest_open_edit_: u64 = 0
     let reason_: RunEnd = RunEnd.from_number(0)
     let seen: u32 = 0
     let from = r.at
@@ -1997,6 +2018,11 @@ priv fn read_run_ended(data: [u8], mut r: schema.wire.Reader, end: u64) -> RunEn
                 let value = r.unsigned(data, end, 1, 9007199254740991)?
                 run_ = move value
             }
+            40 => {
+                seen = schema.wire.once(seen, 32, 32, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                oldest_open_edit_ = move value
+            }
             56 => {
                 seen = schema.wire.once(seen, 128, 128, start)?
                 let number = r.unsigned(data, end, 1, 2147483647)?.to_u32()
@@ -2004,18 +2030,19 @@ priv fn read_run_ended(data: [u8], mut r: schema.wire.Reader, end: u64) -> RunEn
                 reason_ = move value
             }
             _ => {
-                newer = newer + r.skip(data, key, 158, start, end)?
+                newer = newer + r.skip(data, key, 190, start, end)?
             }
         }
     }
-    schema.wire.all_seen(seen, 158, end)?
-    RunEnded { client_id: move client_id_, number: move number_, digest: move digest_, run: move run_, reason: move reason_, unknown: r.unknown(data, from, end, 158, newer) }
+    schema.wire.all_seen(seen, 190, end)?
+    RunEnded { client_id: move client_id_, number: move number_, digest: move digest_, run: move run_, oldest_open_edit: move oldest_open_edit_, reason: move reason_, unknown: r.unknown(data, from, end, 190, newer) }
 }
 
 priv fn write_run_ended(m: RunEnded, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 158, "RunEnded.unknown")?
+    w.unknown(m.unknown, 190, "RunEnded.unknown")?
     let number_reason = RunEnd.to_number(m.reason).to_u64()
     w.unsigned(56, number_reason, 1, 2147483647, "RunEnded.reason")?
+    w.unsigned(40, m.oldest_open_edit, 1, 9007199254740991, "RunEnded.oldest_open_edit")?
     w.unsigned(32, m.run, 1, 9007199254740991, "RunEnded.run")?
     w.bytes(26, m.digest, 32, 32, "RunEnded.digest")?
     w.unsigned(16, m.number, 1, 9007199254740991, "RunEnded.number")?
@@ -2191,6 +2218,7 @@ priv fn read_undo(data: [u8], mut r: schema.wire.Reader, end: u64) -> Undo fails
     let number_: u64 = 0
     let digest_: Vec<u8> = []
     let run_: u64 = 0
+    let oldest_open_edit_: u64 = 0
     let objects_: Vec<UndoneObject> = []
     let seen: u32 = 0
     let from = r.at
@@ -2219,6 +2247,11 @@ priv fn read_undo(data: [u8], mut r: schema.wire.Reader, end: u64) -> Undo fails
                 let value = r.unsigned(data, end, 1, 9007199254740991)?
                 run_ = move value
             }
+            40 => {
+                seen = schema.wire.once(seen, 32, 32, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                oldest_open_edit_ = move value
+            }
             58 => {
                 r.room(objects_.len(), 4053, start)?
                 let stop = r.message(data, end, 9007199254740991)?
@@ -2226,16 +2259,16 @@ priv fn read_undo(data: [u8], mut r: schema.wire.Reader, end: u64) -> Undo fails
                 objects_.push(move value)
             }
             _ => {
-                newer = newer + r.skip(data, key, 158, start, end)?
+                newer = newer + r.skip(data, key, 190, start, end)?
             }
         }
     }
-    schema.wire.all_seen(seen, 30, end)?
-    Undo { client_id: move client_id_, number: move number_, digest: move digest_, run: move run_, objects: move objects_, unknown: r.unknown(data, from, end, 158, newer) }
+    schema.wire.all_seen(seen, 62, end)?
+    Undo { client_id: move client_id_, number: move number_, digest: move digest_, run: move run_, oldest_open_edit: move oldest_open_edit_, objects: move objects_, unknown: r.unknown(data, from, end, 190, newer) }
 }
 
 priv fn write_undo(m: Undo, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 158, "Undo.unknown")?
+    w.unknown(m.unknown, 190, "Undo.unknown")?
     let count_objects = m.objects.len()
     w.count(count_objects, 4053, "Undo.objects")?
     for index in 0..count_objects {
@@ -2243,6 +2276,7 @@ priv fn write_undo(m: Undo, mut w: schema.wire.Writer) fails { schema.wire.Write
         write_undone_object(m.objects[count_objects - 1 - index], mut w)?
         w.message(58, before)?
     }
+    w.unsigned(40, m.oldest_open_edit, 1, 9007199254740991, "Undo.oldest_open_edit")?
     w.unsigned(32, m.run, 1, 9007199254740991, "Undo.run")?
     w.bytes(26, m.digest, 32, 32, "Undo.digest")?
     w.unsigned(16, m.number, 1, 9007199254740991, "Undo.number")?

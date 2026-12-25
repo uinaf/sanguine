@@ -197,7 +197,7 @@ export type Reading =
   | Elsewhere;
 
 /**
- * The snapshots of a canvas: P2, P7 and P8 of `docs/rules.md`. Only SQLite has them yet.
+ * The snapshots of a canvas: P2, P7 and P8 of `docs/rules.md`. No room takes one yet (#41).
  *
  * A snapshot has a name that nobody has used before, and parts with the numbers from 0 on. The journal
  * never looks into a part. It keeps a digest of each one, so that it finds a damaged one.
