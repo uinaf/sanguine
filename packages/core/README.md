@@ -9,6 +9,7 @@ Decides edits on the server and previews them in the page. It knows no clock, ne
 | `.`          | `openCore` takes the compiled module and gives one canvas                  |
 | `/core.wasm` | The module, not compressed. Let your server send it with brotli or gzip    |
 | `/define`    | The nodes of a canvas and their fields. The page and the server share them |
+| `/url`       | Where `core.wasm` is, for a page and for a server                          |
 
 ```ts
 import { defineCanvas, defineNode, field } from "@sanguine.build/core/define";
