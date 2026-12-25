@@ -7,7 +7,7 @@ Got: stored: 1: 1; 2: 2
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -110,7 +110,7 @@
+@@ -111,7 +111,7 @@
      RETURNING history, fence, head, batch
    `);
  
