@@ -6,6 +6,7 @@ import {
   maxItems as coreItems,
 } from "../../../packages/core/gen/core.ts";
 import {
+  type Author,
   type Edit,
   encodeClientMessage,
   type Encoded,
@@ -26,8 +27,8 @@ export const MEBIBYTE = 1_048_576;
 const EMPTY = 2 * MEBIBYTE;
 
 /** What the comments in the schema promise, in bytes for each item and in MiB for the whole. */
-export const PER_ITEM = { edit: 1024, coreInput: 1024, entry: 1536 };
-export const PEAK = { clientMessage: 8, coreInput: 196, entry: 32, load: 130 };
+export const PER_ITEM = { edit: 1024, coreInput: 1280, entry: 1536 };
+export const PEAK = { clientMessage: 8, coreInput: 221, entry: 32, load: 131 };
 
 const rule = (bytes: number, items: number, perItem: number): number => 3 * bytes + perItem * items;
 
@@ -119,43 +120,54 @@ const replace = (id: string, length: number, unknown?: Uint8Array): StoredChange
       objectId: id,
       field: { name: id, value: { ...text(length), unknown }, unknown },
       replaced: { ...text(length), unknown },
-      replacedWriter: { id, unknown },
+      replacedWriter: 1,
       unknown,
     },
   },
   unknown,
 });
 
-const entryOf = (changes: ReadonlyArray<StoredChange>): Entry => ({
-  format: 1,
-  author: { id: "a" },
-  clientId: "c",
-  editNumber: 1,
-  digest: new Uint8Array(32),
-  changes,
+const entryOf = (
+  changes: ReadonlyArray<StoredChange>,
+  writers: ReadonlyArray<Author> = [{ id: "a" }],
+): Entry => ({
+  format: 2,
+  writers,
+  savedAt: 1,
+  kind: { case: "edit", value: { clientId: "c", number: 1, digest: new Uint8Array(32), changes } },
 });
 
 const newer = Uint8Array.of(0xf0, 0x01, 1);
 
 const LONG_ID = "x".repeat(25);
 
-export const heaviestEntry = entryOf([
-  ...times(1049, replace(LONG_ID, 25)),
-  ...times(1000, replace("o", 4097)),
-]);
+const agent: Author = {
+  id: LONG_ID,
+  agent: { run: 1, personId: LONG_ID, unknown: newer },
+  unknown: newer,
+};
+
+export const heaviestEntry = entryOf(
+  [...times(1609, replace(LONG_ID, 25)), ...times(440, replace("o", 4097))],
+  times(2049, agent),
+);
 
 const smallEntry = entryOf([replace("o", 1498)]);
 const emptyChanges = entryOf(times(4060, { kind: { case: "unknown" } }));
 
 const entries: ReadonlyArray<readonly [string, Entry]> = [
   ["heaviest", heaviestEntry],
-  ["63 changes with two long texts", entryOf(times(63, replace("o", 65_000)))],
-  ["253 changes with two texts of 16,385 bytes", entryOf(times(253, replace("o", 16_385)))],
+  ["32 changes with two long texts", entryOf(times(32, replace("o", 65_000)))],
+  ["127 changes with two texts of 16,385 bytes", entryOf(times(127, replace("o", 16_385)))],
   ["4,060 small changes", entryOf(times(4060, replace(LONG_ID, 25)))],
   ["4,060 empty changes", emptyChanges],
+  [
+    "4,061 writers and 4,060 small changes",
+    entryOf(times(4060, replace("o", 1)), times(4061, agent)),
+  ],
   ["1,025 changes with newer fields everywhere", entryOf(times(1025, replace("o", 1, newer)))],
   ["2,049 changes with newer fields everywhere", entryOf(times(2049, replace("o", 25, newer)))],
-  ["8 MiB of newer fields", { ...entryOf([]), unknown: new Uint8Array(8_388_000).fill(120) }],
+  ["4 MiB of newer fields", { ...entryOf([]), unknown: new Uint8Array(4_194_000).fill(120) }],
 ];
 
 const loads: ReadonlyArray<readonly [string, ReadonlyArray<Entry>]> = [

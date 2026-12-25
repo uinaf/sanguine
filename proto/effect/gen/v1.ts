@@ -35,9 +35,20 @@ export interface ValueJson {
   readonly unknown?: string;
 }
 
-/** The person or agent that an edit comes from. The server sets it, never the client. */
+/** Who acted. The server sets it. A client only repeats what its welcome says, for its own guess. Two are the same only if every part is equal. */
 export interface AuthorJson {
+  /** The person, or the agent itself. */
   readonly id: string;
+  /** Absent for a person who works by hand. */
+  readonly agent?: AgentJson;
+  readonly unknown?: string;
+}
+
+export interface AgentJson {
+  /** The host never uses one twice on a canvas. The core does not check that. */
+  readonly run: number;
+  /** The person who is responsible for the agent. */
+  readonly personId: string;
   readonly unknown?: string;
 }
 
@@ -50,7 +61,8 @@ export interface FieldJson {
 export interface StoredFieldJson {
   readonly name: string;
   readonly value: ValueJson;
-  readonly writer: AuthorJson;
+  /** The place of the writer in the list of writers of the message around it. The first one is 1. */
+  readonly writer: number;
   readonly unknown?: string;
 }
 
@@ -112,8 +124,8 @@ export interface FieldSetJson {
   readonly objectId: string;
   readonly field: FieldJson;
   readonly replaced: ValueJson;
-  /** Absent when nobody had written the field. */
-  readonly replacedWriter?: AuthorJson;
+  /** As in StoredField. 0 when nobody had written the field. */
+  readonly replacedWriter: number;
   readonly unknown?: string;
 }
 
@@ -134,13 +146,26 @@ export interface StoredChangeJson {
   readonly unknown?: string;
 }
 
-/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
+export type EntryKindJson =
+  | { readonly case: "edit"; readonly value: SavedEditJson }
+  | { readonly case: "unknown" };
+
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
 export interface EntryJson {
-  /** Version of the meaning of an entry. This file is 1. */
+  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 2. */
   readonly format: number;
-  readonly author: AuthorJson;
+  /** Everybody whom this entry names, each once, in the order of the first use. In an edit, the first one made it. */
+  readonly writers: readonly AuthorJson[];
+  /** Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The core does not check that and takes an older one. Only the position gives the order. */
+  readonly savedAt: number;
+  /** No case means a kind that this peer does not know. It must not apply the entry. */
+  readonly kind: EntryKindJson;
+  readonly unknown?: string;
+}
+
+export interface SavedEditJson {
   readonly clientId: string;
-  readonly editNumber: number;
+  readonly number: number;
   readonly digest: string;
   readonly changes: readonly StoredChangeJson[];
   readonly unknown?: string;
@@ -184,7 +209,7 @@ export interface AnswerJson {
 }
 
 export interface HelloJson {
-  /** The protocol that the client speaks. This file is 1. */
+  /** The protocol that the client speaks. This file is 2. */
   readonly protocol: number;
   /** Empty on a first visit. The server then gives one out. */
   readonly clientId: string;
@@ -280,12 +305,20 @@ export const Value: Schema.Codec<v1.Value, ValueJson> = message("Value", {
   ]),
 });
 
-/** The person or agent that an edit comes from. The server sets it, never the client. */
+export type Agent = v1.Agent;
+
+export const Agent: Schema.Codec<v1.Agent, AgentJson> = message("Agent", {
+  run: whole(1, 9007199254740991),
+  personId: text(1, 64),
+});
+
+/** Who acted. The server sets it. A client only repeats what its welcome says, for its own guess. Two are the same only if every part is equal. */
 export type Author = v1.Author;
 
-/** The person or agent that an edit comes from. The server sets it, never the client. */
+/** Who acted. The server sets it. A client only repeats what its welcome says, for its own guess. Two are the same only if every part is equal. */
 export const Author: Schema.Codec<v1.Author, AuthorJson> = message("Author", {
-  id: text(1, 128),
+  id: text(1, 64),
+  agent: maybe(Agent),
 });
 
 export type Field = v1.Field;
@@ -300,7 +333,7 @@ export type StoredField = v1.StoredField;
 export const StoredField: Schema.Codec<v1.StoredField, StoredFieldJson> = message("StoredField", {
   name: text(1, 64),
   value: Value,
-  writer: Author,
+  writer: whole(1, 4294967295),
 });
 
 /** An object as the canvas holds it. Fields are sorted by the bytes of their names. Its size limit holds for every edit and also for every entry that is loaded. */
@@ -370,7 +403,7 @@ export const FieldSet: Schema.Codec<v1.FieldSet, FieldSetJson> = message("FieldS
   objectId: text(1, 64),
   field: Field,
   replaced: Value,
-  replacedWriter: maybe(Author),
+  replacedWriter: whole(0, 4294967295),
 });
 
 export type Deleted = v1.Deleted;
@@ -390,17 +423,27 @@ export const StoredChange: Schema.Codec<v1.StoredChange, StoredChangeJson> = mes
   ]),
 });
 
-/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
-export type Entry = v1.Entry;
+export type SavedEdit = v1.SavedEdit;
 
-/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
-export const Entry: Schema.Codec<v1.Entry, EntryJson> = message("Entry", {
-  format: whole(1, 4294967295),
-  author: Author,
+export const SavedEdit: Schema.Codec<v1.SavedEdit, SavedEditJson> = message("SavedEdit", {
   clientId: text(1, 64),
-  editNumber: whole(1, 9007199254740991),
+  number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   changes: list(StoredChange, 4060),
+});
+
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
+export type Entry = v1.Entry;
+
+/** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
+export const Entry: Schema.Codec<v1.Entry, EntryJson> = message("Entry", {
+  format: whole(1, 4294967295),
+  writers: list(Author, 4061),
+  savedAt: whole(1, 9007199254740991),
+  kind: Schema.Union([
+    option("edit", SavedEdit),
+    noOption,
+  ]),
 }).check(fits(v1.encodeEntry));
 
 /** Entries in order. The first one has position after + 1, and there are no gaps. Positions are not sent, so whoever packs rows of the journal must check first that they are consecutive. */
@@ -409,7 +452,7 @@ export type Entries = v1.Entries;
 /** Entries in order. The first one has position after + 1, and there are no gaps. Positions are not sent, so whoever packs rows of the journal must check first that they are consecutive. */
 export const Entries: Schema.Codec<v1.Entries, EntriesJson> = message("Entries", {
   after: whole(0, 9007199254740991),
-  entries: list(bytes(1, 8388608), 10000),
+  entries: list(bytes(1, 4194304), 10000),
 });
 
 export type Saved = v1.Saved;

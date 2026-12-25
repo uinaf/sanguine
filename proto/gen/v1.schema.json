@@ -151,14 +151,18 @@
       "additionalProperties": false
     },
     "Author": {
-      "description": "The person or agent that an edit comes from. The server sets it, never the client.",
+      "description": "Who acted. The server sets it. A client only repeats what its welcome says, for its own guess. Two are the same only if every part is equal.",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128,
-          "description": "1 to 128 bytes in UTF-8."
+          "maxLength": 64,
+          "description": "The person, or the agent itself. 1 to 64 bytes in UTF-8."
+        },
+        "agent": {
+          "$ref": "#/$defs/Agent",
+          "description": "Absent for a person who works by hand."
         },
         "unknown": {
           "type": "string",
@@ -169,6 +173,34 @@
       },
       "required": [
         "id"
+      ],
+      "additionalProperties": false
+    },
+    "Agent": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The host never uses one twice on a canvas. The core does not check that."
+        },
+        "personId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The person who is responsible for the agent. 1 to 64 bytes in UTF-8."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "run",
+        "personId"
       ],
       "additionalProperties": false
     },
@@ -210,7 +242,10 @@
           "$ref": "#/$defs/Value"
         },
         "writer": {
-          "$ref": "#/$defs/Author"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "The place of the writer in the list of writers of the message around it. The first one is 1."
         },
         "unknown": {
           "type": "string",
@@ -508,8 +543,10 @@
           "$ref": "#/$defs/Value"
         },
         "replacedWriter": {
-          "$ref": "#/$defs/Author",
-          "description": "Absent when nobody had written the field."
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "As in StoredField. 0 when nobody had written the field."
         },
         "unknown": {
           "type": "string",
@@ -521,7 +558,8 @@
       "required": [
         "objectId",
         "field",
-        "replaced"
+        "replaced",
+        "replacedWriter"
       ],
       "additionalProperties": false
     },
@@ -625,25 +663,88 @@
       "additionalProperties": false
     },
     "Entry": {
-      "description": "One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. At most 8388608 bytes in the binary form. At most 4075 items in all its lists together.",
+      "description": "One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. At most 4194304 bytes in the binary form. At most 8121 items in all its lists together.",
       "type": "object",
       "properties": {
         "format": {
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "Version of the meaning of an entry. This file is 1."
+          "description": "Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 2."
         },
-        "author": {
-          "$ref": "#/$defs/Author"
+        "writers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Author"
+          },
+          "maxItems": 4061,
+          "description": "Everybody whom this entry names, each once, in the order of the first use. In an edit, the first one made it."
         },
+        "savedAt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The core does not check that and takes an older one. Only the position gives the order."
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "edit"
+                },
+                "value": {
+                  "$ref": "#/$defs/SavedEdit"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "unknown"
+                }
+              },
+              "required": [
+                "case"
+              ],
+              "additionalProperties": false,
+              "description": "None, or one that only a newer peer knows."
+            }
+          ],
+          "description": "No case means a kind that this peer does not know. It must not apply the entry."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "format",
+        "writers",
+        "savedAt",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "SavedEdit": {
+      "type": "object",
+      "properties": {
         "clientId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 64,
           "description": "1 to 64 bytes in UTF-8."
         },
-        "editNumber": {
+        "number": {
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991
@@ -669,10 +770,8 @@
         }
       },
       "required": [
-        "format",
-        "author",
         "clientId",
-        "editNumber",
+        "number",
         "digest",
         "changes"
       ],
@@ -693,21 +792,21 @@
             "type": "string",
             "contentEncoding": "base64",
             "minLength": 4,
-            "maxLength": 11184812,
+            "maxLength": 5592408,
             "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 11184808
+                "maxLength": 5592404
               },
               {
                 "type": "string",
-                "pattern": "=$"
+                "pattern": "==$"
               }
             ]
           },
           "maxItems": 10000,
-          "description": "Each item is an encoded Entry, so that a host can store and send it without reading it. 1 to 8388608 bytes in each item. after and the number of items are together at most 9007199254740991."
+          "description": "Each item is an encoded Entry, so that a host can store and send it without reading it. 1 to 4194304 bytes in each item. after and the number of items are together at most 9007199254740991."
         },
         "unknown": {
           "type": "string",
@@ -935,7 +1034,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "The protocol that the client speaks. This file is 1."
+          "description": "The protocol that the client speaks. This file is 2."
         },
         "clientId": {
           "type": "string",

@@ -21,6 +21,14 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     kinds: [],
     fields: new Map([
       [1, {"name":"id","wire":2}],
+      [2, {"name":"agent","wire":2,"message":"Agent"}],
+    ]),
+  }],
+  ["Agent", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"run","wire":0}],
+      [2, {"name":"personId","wire":2}],
     ]),
   }],
   ["Field", {
@@ -35,7 +43,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     fields: new Map([
       [1, {"name":"name","wire":2}],
       [2, {"name":"value","wire":2,"message":"Value"}],
-      [3, {"name":"writer","wire":2,"message":"Author"}],
+      [3, {"name":"writer","wire":0}],
     ]),
   }],
   ["CanvasObject", {
@@ -96,7 +104,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [1, {"name":"objectId","wire":2}],
       [2, {"name":"field","wire":2,"message":"Field"}],
       [3, {"name":"replaced","wire":2,"message":"Value"}],
-      [4, {"name":"replacedWriter","wire":2,"message":"Author"}],
+      [4, {"name":"replacedWriter","wire":0}],
     ]),
   }],
   ["Deleted", {
@@ -114,14 +122,21 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     ]),
   }],
   ["Entry", {
-    kinds: [],
+    kinds: [{"name":"kind","fields":[4]}],
     fields: new Map([
       [1, {"name":"format","wire":0}],
-      [2, {"name":"author","wire":2,"message":"Author"}],
-      [3, {"name":"clientId","wire":2}],
-      [4, {"name":"editNumber","wire":0}],
-      [5, {"name":"digest","wire":2}],
-      [6, {"name":"changes","wire":2,"many":true,"message":"StoredChange"}],
+      [2, {"name":"writers","wire":2,"many":true,"message":"Author"}],
+      [3, {"name":"savedAt","wire":0}],
+      [4, {"name":"edit","wire":2,"message":"SavedEdit"}],
+    ]),
+  }],
+  ["SavedEdit", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"clientId","wire":2}],
+      [2, {"name":"number","wire":0}],
+      [3, {"name":"digest","wire":2}],
+      [4, {"name":"changes","wire":2,"many":true,"message":"StoredChange"}],
     ]),
   }],
   ["Entries", {
