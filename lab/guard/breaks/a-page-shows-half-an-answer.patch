@@ -2,31 +2,29 @@ Break: The picture shows the first page of an answer before the last one is ther
 Promise: same-canvas
 Rule: #132
 Test: packages/client/test/objects.test.ts > a core that traps between two pages changes nothing on the screen
-Expected: assertion 2, [0][1].fields[0].value.kind: "value": 0, }, "unknown": undefined, }, "writer": { "id": "ann",
-Got: "value": 7, }, "unknown": undefined, }, "writer": { "id": "bob",
+Expected: assertion 2, [0][1].fields[0].value.kind: "value": 0, }, "unknown": undefined, }, "writer": { "agent": undefined, "id": "ann",
+Got: "value": 7, }, "unknown": undefined, }, "writer": { "agent": undefined, "id": "bob",
 
-diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
-index 471bf40d..09f55659 100644
 --- a/packages/client/src/objects.ts
 +++ b/packages/client/src/objects.ts
-@@ -69,7 +69,7 @@ export const isEqual = (one: CanvasObject, other: CanvasObject): boolean =>
-   }) &&
-   isUnknownEqual(one, other);
+@@ -79,7 +79,7 @@ export const isEqual = (one: WrittenObject, other: WrittenObject): boolean =>
+     return second !== undefined && isFieldEqual(field, second);
+   });
  
 -function readNews(core: Core, after: number): News {
-+function readNews(core: Core, after: number, put: (object: CanvasObject) => void): News {
-   const objects: Array<ReadonlyArray<CanvasObject>> = [];
++function readNews(core: Core, after: number, put: (object: WrittenObject) => void): News {
+   const objects: Array<ReadonlyArray<WrittenObject>> = [];
    const removed: Array<ReadonlyArray<string>> = [];
  
-@@ -83,6 +83,7 @@ function readNews(core: Core, after: number): News {
+@@ -93,6 +93,7 @@ function readNews(core: Core, after: number): News {
      const { number, whole: isWhole, more } = output.value;
  
-     objects.push(output.value.objects);
-+    output.value.objects.forEach(put);
+     objects.push(withWriters(output.value));
++    objects.at(-1)?.forEach(put);
      removed.push(output.value.removedIds);
  
      if (!more) {
-@@ -127,7 +128,7 @@ export function newObjects(): Objects {
+@@ -137,7 +138,7 @@ export function newObjects(): Objects {
    return {
      all,
      follow: (core) => {

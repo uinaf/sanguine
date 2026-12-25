@@ -16,6 +16,15 @@ const all = (names: ReadonlyArray<string>, blind: Blind): Record<string, Blind> 
 export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     [
+      ...["a-save-has-no-name-in-the-journal", "the-door-takes-a-moment-to-send"],
+      ...["a-room-outlives-a-save-that-lost-the-claim", "the-door-of-an-ended-room-is-open"],
+      ...["a-closed-server-opens-a-door", "a-room-that-ended-while-it-opened-has-a-door"],
+      "a-save-without-a-name-goes-into-the-canvas",
+    ],
+    ["not seen", "no input", "no story saves an artifact"],
+  ),
+  ...all(
+    [
       ...["a-repeated-refusal-leaves-at-once", "a-refusal-for-its-size-leaves-at-once"],
       "an-earlier-answer-counts",
     ],
@@ -224,6 +233,8 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["load-ignores-another-writer", "load-ignores-the-deleted-object"],
       ...["load-ignores-the-entry-limit", "load-ignores-the-replaced-value"],
       ...["a-log-without-its-beginning-opens-empty", "a-refused-log-is-served"],
+      ...["load-compares-only-the-ids", "load-ignores-an-unused-writer"],
+      ...["load-ignores-the-list-of-writers", "load-ignores-the-writers-of-a-deleted-object"],
       "a-refused-entry-is-passed-over",
     ],
     ["not seen", "no input", "the log of a story is never damaged"],
@@ -246,7 +257,9 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["the-room-does-not-count-bytes", "only-the-first-part-of-a-log-is-loaded"],
       ...["a-group-is-as-large-as-one-message", "the-fields-of-a-new-object-do-not-count"],
       ...["each-part-of-a-log-starts-at-0", "a-large-message-is-read"],
-      ...["a-page-repeats-the-last-deleted-id", "a-text-at-the-limit-has-no-limit"],
+      ...["a-page-goes-on-with-the-last-list", "every-page-has-the-writers-of-the-first"],
+      ...["a-page-repeats-the-last-deleted-id", "writers-count-in-the-size"],
+      "a-text-at-the-limit-has-no-limit",
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
@@ -266,7 +279,22 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "the network loses messages, but never changes one"],
   ),
   ...all(
-    ["the-same-value-keeps-the-old-writer", "another-writer-is-no-change"],
+    ["an-older-time-is-refused"],
+    ["not seen", "no input", "the room never stores an older time"],
+  ),
+  ...all(
+    ["an-older-log-is-not-explained"],
+    ["not seen", "no input", "every log of a story has the newest format"],
+  ),
+  ...all(
+    ["nobody-counts-as-the-author"],
+    ["not seen", "no input", "the only field that a story adds to a card stops the core"],
+  ),
+  ...all(
+    [
+      ...["the-same-value-keeps-the-old-writer", "another-writer-is-no-change"],
+      ...["another-run-is-no-change", "another-person-is-no-change"],
+    ],
     ["not seen", "no input", "each edit sets its own value, so that the judge can tell them apart"],
   ),
 

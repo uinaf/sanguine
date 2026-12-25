@@ -7,7 +7,7 @@ Got: "impostor": "open",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -400,8 +400,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -448,8 +448,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        send(connection, { case: "pong", value: {} });
      } else if (
        kind.case === "edit" &&
@@ -16,4 +16,4 @@ Got: "impostor": "open",
 +      connection.state === "live"
      ) {
        const { clientId, number } = kind.value;
-       const proposal = { author: { id: connection.peer.author }, oldestOpenEdit, edit: kind.value };
+       const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };

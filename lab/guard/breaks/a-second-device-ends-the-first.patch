@@ -12,7 +12,7 @@ Got: never live again: Ann is offline
  
      for (const older of connections) {
 -      if (older !== connection && older.client === client) {
-+      if (older !== connection && older.peer.author === connection.peer.author) {
++      if (older !== connection && older.peer.author.id === connection.peer.author.id) {
          drop(older);
        }
      }

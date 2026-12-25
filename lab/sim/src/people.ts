@@ -1,6 +1,6 @@
-import type { Difference, Item, Kept } from "@sanguine.build/client";
+import type { Difference, Item, Kept, WrittenObject } from "@sanguine.build/client";
 import type { Page as Client, PagePicture } from "@sanguine.build/client/page";
-import { type CanvasObject, RefusalReason } from "@sanguine.build/proto/v1";
+import { RefusalReason } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, keyOf, type Said } from "./books.ts";
 import type { Records } from "./browser.ts";
@@ -28,7 +28,7 @@ type Page = {
   wasLive: boolean;
   isBlank: boolean;
   isAnnounced: boolean;
-  readonly copy: Map<string, { object: CanvasObject; said: string }>;
+  readonly copy: Map<string, { object: WrittenObject; said: string }>;
   unread: ReadonlyArray<Difference>;
   drawn: string | undefined;
   judged: string;
@@ -146,7 +146,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
     if (place === undefined) {
       const other = entries.findIndex(
-        ({ entry }) => entry.clientId === edit.client && entry.editNumber === edit.number,
+        ({ entry }) => entry.clientId === edit.client && entry.number === edit.number,
       );
 
       fail(
@@ -533,7 +533,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       .slice(edit.askedAt)
       .some(
         ({ entry }) =>
-          entry.author.id !== edit.author &&
+          entry.author !== edit.author &&
           entry.changes.some((change) => cards.has(objectIn(change))),
       );
 
@@ -555,7 +555,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
       return now !== undefined && copy.get(id)?.said === sayCanvas(shown([now]));
     };
 
-    const put = (id: string, object: CanvasObject | undefined) => {
+    const put = (id: string, object: WrittenObject | undefined) => {
       if (object === undefined) {
         copy.delete(id);
       } else {
