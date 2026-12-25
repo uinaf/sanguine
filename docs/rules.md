@@ -15,7 +15,7 @@ Each rule needs that test before the first release. `pnpm guard --list` lists th
 | Core | The code that decides edits on the server and previews them in each client. It knows no clock, network or disk. It is written in [Blood](https://github.com/anomalyco/blood), a language that compiles to WebAssembly |
 | Client | One open editor with its own client id, such as a tab (E1) |
 | Room | One canvas in the memory of its server, with the two copies of R1 |
-| Claim | What makes one server the **owner** of a canvas, for a limited time (O2). A newer claim takes it over |
+| Claim | What makes one server the **owner** of a canvas, for a limited time (O2). A newer claim takes it over, but not at any time (O9) |
 | Fence | A claim number that increases within one canvas history. After a restore the number can repeat, so the journal checks the history id too |
 | Edit | What a client asks to change |
 | Entry | What the log keeps: the result of a saved edit, or something else that must last, such as a stop (S1) |
@@ -38,7 +38,7 @@ interface Journal {
   commit(batch: Batch): Promise<Answer>
   read(from: Place, after: number): Promise<Reading>
 
-  // Not written yet. The model in model/protocol has it.
+  // Asks if the claim still holds, and stores nothing (J8).
   renew(owner: Owner): Promise<"held" | "lost">
 
   // Modelled in issue #35 before they are written.
@@ -122,13 +122,13 @@ type Answer =
 - O5. A refused connection to the owner is only one half of a reason to claim early (O9). It is never proof that the owner is gone. Two servers that cannot reach each other both see it, and would take the canvas from each other for ever.
 - O6. On Cloudflare the object itself is the claim. There is no claim row and no renewal, so nothing answers `held`, and O9 and O10 do not apply. An instance is current only if a write or an awaited `storage.get` succeeds. A plain SQL read proves nothing. Before it sends canvas content on a stream that stays open, it checks this at least once per claim lifetime, and ends the stream if the check fails. It also checks before anything that acts outside the object: a webhook, a file, a publication, a call to another object or an MCP answer. Renewing a hold may keep a canvas awake.
 - O8. **A new fence never goes on an old decision.** A server that loses its claim drops everything that waits or is half done, also when it claims the canvas again. The clients send it again, and it is decided again.
-- O9. A claim ends when it runs out, or when the owner gives the canvas back in a planned stop. Then any server may claim. While a claim lives, `claim` succeeds in exactly three cases. The database checks what it can see itself, under the lock and with its own clock.
-  1. **The owner claims again,** for example after a trap (R3). It names its history and its fence, and both are still the newest.
-  2. **The owner is gone.** Both of these are true: nobody at its address answers as the owner of this canvas, **and** the claim was not renewed for 2 seconds. The 2 seconds are a guess. [#38](https://github.com/uinaf/sanguine/issues/38) measures them.
+- O9. **When no claim lives, any server may claim.** A claim ends when it runs out, when the owner gives the canvas back in a planned stop, or when a backup is restored. While a claim lives, `claim` succeeds in exactly three cases. The database checks what it can see, under the lock and with its own clock: the history id and the fence in case 1, the 2 seconds in case 2, and O10.
+  1. **The owner claims again,** for example after a trap (R3). It names its history id and its fence, and both are still the newest. A claim of case 3 stays one.
+  2. **The owner is gone.** Both of these are true: nobody at its address answers as the owner of this canvas, **and** nothing has extended the claim for 2 seconds, no `commit` and no timer. The 2 seconds are a guess. [#38](https://github.com/uinaf/sanguine/issues/38) measures them.
   3. **A Stop or a removal cannot reach the owner** (S2).
 
   In every other case the server waits until the claim runs out. That includes a server that starts again: its name and its address give it no right to its old canvas, because two processes can have the same ones during an update. Case 2 is enough for it.
-- O10. A claim of case 3 cannot be taken by case 2 or 3 until its Stop or removal is stored, or until it runs out. Without this, two of them can take the canvas from each other before one is stored.
+- O10. A claim of case 3 cannot be taken by case 2 or 3 until its Stop or removal is stored, or until it runs out. Without this, two of them can take the canvas from each other before one is stored. The journal cannot read an entry. So the server puts the Stop or the removal into the first batch of this claim, and the journal takes the first `stored` as the end. Another Stop hears `held` until then, and is tried again with the same id.
 
 ## 3. State in a room
 
@@ -228,10 +228,10 @@ type Answer =
 - Power loss. The tests killed processes. No disk lost power.
 - Undoing an undo, two undos, undo inside shared text.
 - Snapshots, history, cutting, forgetting and restore: P1 to P9, E10 to E13 and J4. [#35](https://github.com/uinaf/sanguine/issues/35) models them before they are written.
-- `held` in O2, O9 and O10. The model has them. Today every `claim` succeeds. [#36](https://github.com/uinaf/sanguine/issues/36) builds `claim` in the journal, and [#38](https://github.com/uinaf/sanguine/issues/38) builds the reasons to claim early and measures the 2 seconds. The model lets each person reach each server, and [#76](https://github.com/uinaf/sanguine/issues/76) has to make that true.
+- `held` in O2, O9 and O10. The model has them. Today every `claim` succeeds. [#36](https://github.com/uinaf/sanguine/issues/36) builds `claim` in the journal, with its 5 seconds and the call that extends it, and [#38](https://github.com/uinaf/sanguine/issues/38) builds the reasons to claim early, measures the 2 seconds, and adds the call with which an owner gives a canvas back. The model lets each person reach each server, and [#76](https://github.com/uinaf/sanguine/issues/76) has to make that true.
 - How an adapter can tell that it reads an older copy (J11). On Postgres, `pg_is_in_recovery()` finds a standby. It does not find an old primary that still runs after a failover. On Cloudflare the check in O6 is meant for it. [#36](https://github.com/uinaf/sanguine/issues/36) decides it for each adapter.
 - J10, J11, O8, S9 and logs of artifacts. The model has them. [#36](https://github.com/uinaf/sanguine/issues/36) adds `log`, the head and the fence to the journal, [#37](https://github.com/uinaf/sanguine/issues/37) builds the door in the room, and [#38](https://github.com/uinaf/sanguine/issues/38) builds the takeover. The model has a removal, but no Stop beside an artifact, no wait of one claim lifetime, no removal that the database turns down, and no log that is cut.
-- J8, J9, and the answers to `failed`. The model has them. Today a server has no `renew` and also refuses after `unavailable`. [#36](https://github.com/uinaf/sanguine/issues/36) adds `renew` to the journal, and [#37](https://github.com/uinaf/sanguine/issues/37) uses it in the room.
+- J8, J9, and the answers to `failed`. The model has them. The journal has `renew`, but the room does not use it yet and still refuses after `unavailable`. [#37](https://github.com/uinaf/sanguine/issues/37) changes that.
 - Going quiet after a lost claim (O3) while clients stay connected, and O7. [#38](https://github.com/uinaf/sanguine/issues/38) tests both.
 - The 4-second hold and H4, in [#45](https://github.com/uinaf/sanguine/issues/45). T5 above 2,000 entries and T8, in [#60](https://github.com/uinaf/sanguine/issues/60).
 - O6 and H5 on Cloudflare. They were measured on a real deployment, and [#71](https://github.com/uinaf/sanguine/issues/71) models them. Nobody can cut the network between Cloudflare's machines in a test.

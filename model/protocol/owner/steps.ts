@@ -96,6 +96,15 @@ const serverSteps = (rules: Rules, state: State, name: ServerName): Steps => {
     steps.push({ name: `${name} crashes`, next: leave(spend(state, "crash"), name, "down") });
   }
 
+  if (server === "owner" && left.trap > 0) {
+    const { claim } = state;
+
+    steps.push({
+      name: `${name} traps and claims again`,
+      next: { ...leave(spend(state, "trap"), name, "owner"), claim: { ...claim, age: "renewed" } },
+    });
+  }
+
   if (server === "owner" && left.giveBack > 0) {
     const free = leave(spend(state, "giveBack"), name, "idle");
 
@@ -147,7 +156,7 @@ const personSteps = (rules: Rules, state: State, name: ServerName, person: Perso
   const { at, isSaved } = state.clients[person];
 
   if (at === name && !isSaved) {
-    return server === "owner"
+    return server === "owner" && !state.claim.isForStop
       ? [
           {
             name: `${name} saves the edit of ${person}`,

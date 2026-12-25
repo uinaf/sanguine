@@ -39,12 +39,10 @@ export const ownerStories: SavedStories = {
   "two Stops take the canvas from each other": {
     promise: "a story goes round in a circle",
     story: [
-      "A saves the edit of Ann",
       "B claims the canvas for a Stop",
       "A learns that it lost its claim",
       "Ann connects to B",
       "Bo connects to B",
-      "B saves the edit of Bo",
       "A claims the canvas for a Stop",
       "B learns that it lost its claim",
       "B claims the canvas for a Stop",
@@ -58,8 +56,8 @@ export const ownerStories: SavedStories = {
     story: [
       "B claims the canvas for a Stop",
       "Bo connects to B",
-      "B saves the edit of Bo",
       "the Stop at B is stored",
+      "B saves the edit of Bo",
       "A claims the canvas again",
       "B claims the canvas again",
     ],

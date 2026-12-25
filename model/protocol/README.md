@@ -43,11 +43,10 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 - **While a claim lives, another `claim` changes nothing.** Without this, two servers take the canvas from each other for ever.
 - **A closed address is not enough for an early claim.** When two servers can not reach each other, both find the address of the other closed, and the same circle starts again. The server also waits until the owner misses a renewal. An owner that is alive does not miss it again and again.
 - **A server that starts again has no right to its old canvas.** Two processes can have one name in a rolling update, and they take the canvas from each other. The new process waits for a missed renewal like any other server, because the old one renews no more.
-- **A Stop that can not reach the owner claims at once.** Nobody else may claim early until this Stop is stored. Without this, two Stops take the canvas from each other before one is stored.
-
+- **A Stop that can not reach the owner claims at once.** Nobody else may claim early until this Stop is stored. Without this, two Stops take the canvas from each other before one is stored. The server stores the Stop before any edit. That nothing breaks without this order is no proof here, because each person makes only one edit.
 - **Only the owner itself may claim again at once,** for example after a trap (R3). It proves that with the newest fence. A server that lost its claim and does the same starts the circle again.
 
-`owner` lets each person reach each server. How a person finds the owner behind a load balancer is [#76](https://github.com/uinaf/sanguine/issues/76).
+`owner` has no clock: an owner that is alive renews too late only once, and its trap comes only once. It lets each person reach each server. How a person finds the owner behind a load balancer is [#76](https://github.com/uinaf/sanguine/issues/76).
 
 A **hold** counts while the owner counts it, while its grant is on its way to Ann, or while Ann's client relies on it. No agent and no undo may change the card then. A server that lost its claim can count a hold a little longer, because it adds the clock margin (H6). Nobody relies on that rest, so it does not count.
 

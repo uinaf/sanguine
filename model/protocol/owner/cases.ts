@@ -6,8 +6,8 @@ import { ownerStories } from "./stories.ts";
 
 type Servers = Omit<Config, "budget" | "without">;
 
-const quiet: Budget = { crash: 0, giveBack: 0, stall: 0 };
-const faults: Budget = { crash: 2, giveBack: 1, stall: 1 };
+const quiet: Budget = { crash: 0, giveBack: 0, trap: 0, stall: 0 };
+const faults: Budget = { crash: 2, giveBack: 1, trap: 1, stall: 1 };
 
 const two: Servers = { servers: ["A", "B"], isConnected: true, stops: [] };
 const apart: Servers = { ...two, isConnected: false };
@@ -45,15 +45,15 @@ const breaks = (name: string, servers: Servers, guard: Guard): Case => {
 };
 
 export const ownerCases: ReadonlyArray<Case> = [
-  holds("two servers", two, [1240, 4524]),
-  holds("two servers that do not reach each other", apart, [1930, 7073]),
-  holds("a Stop at each server", stops, [7864, 34_334]),
-  holds("a Stop at each server, and they do not reach each other", stopsApart, [21_178, 95_177]),
-  holds("two processes with one name", sameName, [6264, 30_823]),
+  holds("two servers", two, [2744, 10_908]),
+  holds("two servers that do not reach each other", apart, [4622, 18_615]),
+  holds("a Stop at each server", stops, [16_376, 75_446]),
+  holds("a Stop at each server, and they do not reach each other", stopsApart, [46_936, 224_175]),
+  holds("two processes with one name", sameName, [13_560, 70_599]),
   holds(
     "two processes with one name, a Stop at each, and nobody reaches anybody",
     { ...sameName, isConnected: false, stops: ["A", "A2", "B"] },
-    [206_838, 1_177_720],
+    [488_258, 2_934_322],
   ),
   breaks("a claim always succeeds", two, "a claim is held while it lives"),
   breaks(

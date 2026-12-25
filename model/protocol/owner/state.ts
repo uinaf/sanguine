@@ -22,6 +22,8 @@ export interface Budget {
   readonly crash: number;
   /** The owner gives the canvas back, and goes on without it. */
   readonly giveBack: number;
+  /** The core of the owner traps, and the owner claims again. */
+  readonly trap: number;
   /** An owner that is alive renews too late. */
   readonly stall: number;
 }
