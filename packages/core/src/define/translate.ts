@@ -150,7 +150,7 @@ function writeFields({ name: type, "~definition": { fields } }: AnyNode, given: 
 const withoutUndefined = (given: object): object =>
   Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined));
 
-function writePlace({ name: type, "~definition": { size } }: AnyNode, at: At | undefined) {
+function writePlace({ name: type, "~definition": { size } }: AnyNode, at: Partial<At> | undefined) {
   const place = { x: 0, y: 0, ...size, ...withoutUndefined(at ?? {}) };
 
   return placeNames.map((name): Field => {
@@ -202,6 +202,25 @@ function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
         seenUpTo: 0,
         kind: { case: "setField", value: { objectId: id, field: each } },
       }));
+    case "move": {
+      const named = withoutUndefined(change.to);
+      const unknown = Object.keys(named).find((name) => !isPlaceName(name));
+
+      if (unknown !== undefined) {
+        throw new Invalid(
+          unknown,
+          `A move of ${type.name} has no ${unknown}. It takes ${placeNames.join(", ")}.`,
+        );
+      }
+
+      return writePlace(type, change.to)
+        .filter(({ name }) => Object.hasOwn(named, name))
+        .map((each) => ({
+          seenUpTo: 0,
+          kind: { case: "setField", value: { objectId: id, field: each } },
+        }));
+    }
+
     case "remove":
       return [{ seenUpTo: 0, kind: { case: "delete", value: { objectId: id } } }];
   }
