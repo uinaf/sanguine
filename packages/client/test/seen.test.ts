@@ -20,7 +20,7 @@ const greeting = (position: number, clientId = "A", historyId = "history") =>
 const startOf = ({ digest }: Edit): Entry =>
   entryOf("A1/x", "bot 2/ann", () => ({
     case: "runStarted",
-    value: { clientId: "A", number: 1, digest, name: "Tidy up", plannedObjects: 0 },
+    value: { clientId: "A", number: 1, digest, oldestOpenEdit: 1, name: "Tidy up", plannedObjects: 0 },
   }));
 
 const taskIn = ({ list }: Pick<OpenCanvas<typeof Plan>, "list">, id: string) =>
