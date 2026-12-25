@@ -60,6 +60,7 @@ export async function openLabServer(checkout: string, storage: string): Promise<
         stdio: ["pipe", "inherit", "inherit"],
         env: {
           ...process.env,
+          SANGUINE_POSTGRES: undefined,
           SANGUINE_CHECKOUT: checkout,
           SANGUINE_PORT: String(port),
           SANGUINE_STORAGE: storage,

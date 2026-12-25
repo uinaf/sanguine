@@ -157,6 +157,10 @@ export type Picture = {
   runs: ReadonlyArray<Run>;
 };
 
+class RunIsOver extends Error {
+  override name = "RunIsOver";
+}
+
 export interface Client {
   readonly picture: () => Picture;
   /**
@@ -167,8 +171,13 @@ export interface Client {
    * nothing left to do, nothing is sent, and the work is `saved` at once. It rejects, and the list
    * stays as it is, when `target` is no run in `runs`, or when it would replace an item with
    * `isFromBefore`: after a restore, the number can mean another run.
+   *
+   * `runOf` is the history in which the run of this work began. After a restore, another run can have
+   * its number. So `add` then throws `RunIsOver`, and nothing is sent (E11).
    */
-  readonly add: (work: Work, replaces?: string) => Promise<string>;
+  readonly add: (work: Work, replaces?: string, runOf?: string) => Promise<string>;
+  /** The history of the canvas, in which new work goes out. Empty before the first welcome. */
+  readonly history: () => string;
   /** Takes an ended edit off the list, because the person has seen it. */
   readonly seen: (key: string) => Promise<void>;
   /** Calls `onChange` soon, because something around this client changed. */
@@ -1253,8 +1262,16 @@ export async function openClient(
       list: listAll(),
       runs: visible.runs,
     }),
-    add: async (work, replaces) => {
+    history: () => historyId,
+    add: async (work, replaces, runOf) => {
+      const requireHistory = () => {
+        if (runOf !== undefined && runOf !== historyId) {
+          throw new RunIsOver("the run began before the canvas was restored");
+        }
+      };
+
       requireOpen();
+      requireHistory();
 
       if (isRequest(work)) {
         const old = listAll().find((item) => item.key === replaces);
@@ -1282,6 +1299,8 @@ export async function openClient(
             throw new Broken("somebody else uses this tab now");
           }
 
+          requireHistory();
+
           return take(item, replaces, clickedIn);
         });
       } catch (error) {
@@ -1292,6 +1311,12 @@ export async function openClient(
         const failed = replaces ?? key;
 
         keeping = keeping.filter((other) => other !== item);
+
+        if (Error.isError(error) && error.name === "RunIsOver") {
+          announce();
+          throw error;
+        }
+
         notKept = [
           ...notKept.filter((other) => other.key !== failed),
           { key: failed, work, historyId: clickedIn, isLost: lost.has(item) },
