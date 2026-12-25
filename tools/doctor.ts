@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { bloodSource, sourceFolder } from "./blood-source.ts";
+import { bloodSource, hasSource } from "./blood-source.ts";
 import { checkBrowser } from "./browser.ts";
 import { type Checkout, thisCheckout } from "./checkout.ts";
 import { exit, runMain } from "./exit.ts";
@@ -67,7 +67,7 @@ async function checkTool(root: string, tool: Tool): Promise<Array<Finding>> {
 function checkSource(root: string): Finding {
   const [name, { version }] = ["source of blood", bloodSource];
 
-  return existsSync(sourceFolder(root))
+  return hasSource(root)
     ? { tag: "right", name, version }
     : { tag: "wrong", name, problem: `missing, need ${version}`, fix: setupFix };
 }

@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 
-import { bloodSource, sourceFolder } from "./blood-source.ts";
+import { bloodSource, hasSource, sourceFolder } from "./blood-source.ts";
 import { CouldNotRun } from "./exit.ts";
 import { treeId } from "./git-tree.ts";
 import { type Platform, type Tool, toolFolder, tools } from "./toolchain.ts";
@@ -105,6 +105,11 @@ async function installDownload(wanted: Download): Promise<void> {
     await mkdir(unpacked);
     await run("tar", ["-xzf", file, "-C", unpacked, `--strip-components=${strip}`, ...members]);
     await checkFiles(unpacked);
+
+    if (isComplete()) {
+      return;
+    }
+
     await rm(target, { recursive: true, force: true });
     await rename(unpacked, target).catch((error: unknown) => {
       if (!isComplete()) {
@@ -140,7 +145,7 @@ export async function installSource(root: string, source = bloodSource): Promise
   await installDownload({
     ...{ name: `the source of blood ${version}`, url, target },
     ...{ strip: 1, members: Object.keys(folders).map((folder) => `blood-${commit}/${folder}`) },
-    isComplete: () => existsSync(target),
+    isComplete: () => hasSource(root, source),
     checkArchive: () => {},
     checkFiles: async (unpacked) => {
       for (const [folder, expected] of Object.entries(folders)) {

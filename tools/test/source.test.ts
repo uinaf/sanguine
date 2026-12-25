@@ -8,6 +8,7 @@ import {
   readFile,
   rename,
   rm,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -140,6 +141,46 @@ test.each([1, 9])(
     expect(await readdir(dirname(folder))).toHaveLength(1);
   },
 );
+
+test("a source without one of its folders is taken again", async () => {
+  const source = await commitFiles();
+  const folder = sourceFolder(root, source);
+
+  answer = (response) => {
+    response.end(gzipSync(archiveOf(source.commit)));
+  };
+
+  await installSource(root, source);
+  await rm(join(folder, "std"), { recursive: true });
+  await installSource(root, source);
+  expect((await readdir(folder)).toSorted()).toEqual(["compiler", "pkg", "std"]);
+});
+
+test("two installs at once leave the folder of the first one alone", async () => {
+  const source = await commitFiles();
+  const folder = sourceFolder(root, source);
+  const waiting: Array<ServerResponse> = [];
+
+  const send = (response: ServerResponse | undefined) => {
+    response?.end(gzipSync(archiveOf(source.commit)));
+  };
+
+  answer = (response) => {
+    waiting.push(response);
+  };
+
+  const both = [installSource(root, source), installSource(root, source)];
+
+  await expect.poll(() => waiting.length).toBe(2);
+  send(waiting[0]);
+  await Promise.race(both);
+
+  const first = await stat(folder);
+
+  send(waiting[1]);
+  await Promise.all(both);
+  expect((await stat(folder)).ino, "the folder that a build may read").toBe(first.ino);
+});
 
 test.each([
   ["another text", async () => writeFile(join(repository, "std/a-folder/deep/er"), "deeq")],

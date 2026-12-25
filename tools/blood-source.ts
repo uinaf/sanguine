@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { cacheFolder } from "./toolchain.ts";
@@ -28,3 +29,8 @@ export const bloodSource: Source = {
 
 export const sourceFolder = (root: string, { commit }: Source = bloodSource): string =>
   join(cacheFolder(root), "toolchain", `blood-source-${commit.slice(0, 12)}`);
+
+export const hasSource = (root: string, source: Source = bloodSource): boolean =>
+  Object.keys(source.folders).every((folder) =>
+    existsSync(join(sourceFolder(root, source), folder)),
+  );
