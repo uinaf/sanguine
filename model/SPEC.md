@@ -337,8 +337,8 @@ These follow from the sections above. A test can check them without the model.
 - While a group is open, the confirmed copy does not change.
 - The same inputs in the same order give the same answers, entries, faults and views, on every host.
 - Load all entries from position 1 to the confirmed head into a new core. It then has the same head, objects and deleted ids as the confirmed copy. It has no refusals, and all its floors are 1. It has every saved number that the confirmed copy has.
-- `preview` changes nothing that lasts. Add `preview` steps anywhere: the answers, the entries, and the views of the decided and the confirmed copy stay the same.
-- `read` changes nothing. Add `read` steps anywhere: the answers, the entries and all three views stay the same.
+- `preview` changes nothing that lasts. Add `preview` steps anywhere, but not between two pages of a reading: the answers to clients, the entries, and the views of the decided and the confirmed copy stay the same.
+- `read` changes nothing. Add `read` steps anywhere, but not between two pages of a reading: the answers, the entries and all three views stay the same.
 - After any input without a fault that is not a `preview` or a `read`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`.
 - An edit is saved at most once.
 - An object id is created at most once.
