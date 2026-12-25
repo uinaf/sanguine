@@ -4,8 +4,10 @@ import { encodeInput, readChanges, readPage, readShown, readView, send } from ".
 import type { Changed, Core, Output } from "../src/core.ts";
 import { DropReason, encodeEntry, Fault, RefusalReason, usualTime } from "../src/messages.ts";
 import type {
+  Ancestor,
   Answer,
   Author,
+  CanvasObject,
   Change,
   CoreInputKind,
   Entry,
@@ -14,6 +16,7 @@ import type {
   Value,
 } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
+import { atTop, drag, keyOf, make, move, placeIn, remove, reorder, zero } from "../src/placing.ts";
 
 const whole = (value: number): Value => ({ kind: { case: "whole", value } });
 const digest = (letter: string): Uint8Array => new Uint8Array(32).fill(letter.charCodeAt(0));
@@ -24,6 +27,7 @@ const create = (objectId: string, fields: Readonly<Record<string, number>> = {})
     value: {
       objectId,
       type: "t",
+      ...atTop,
       fields: Object.entries(fields).map(([name, value]) => ({ name, value: whole(value) })),
     },
   },
@@ -32,8 +36,6 @@ const create = (objectId: string, fields: Readonly<Record<string, number>> = {})
 const set = (name: string, value: number, objectId = "card"): Change => ({
   kind: { case: "setField", value: { objectId, field: { name, value: whole(value) } } },
 });
-
-const remove: Change = { kind: { case: "delete", value: { objectId: "card" } } };
 
 const authorOf = (name: string): Author => {
   const [, id = name, run, personId = ""] = /^(\w+) (\d+)\/(\w+)$/u.exec(name) ?? [];
@@ -75,7 +77,7 @@ const entry = (
   changes: ReadonlyArray<StoredChange>,
   savedAt = usualTime,
 ): Entry => ({
-  format: 2,
+  format: 3,
   writers: writers.map(authorOf),
   savedAt,
   kind: {
@@ -98,6 +100,7 @@ const created = (
     value: {
       objectId,
       type: "t",
+      ...atTop,
       fields: Object.entries(fields).map(([name, value]) => ({ name, value: whole(value) })),
     },
   },
@@ -113,6 +116,10 @@ const wasSet = (name: string, value: number, old?: readonly [number, number]): S
       replacedWriter: old?.[1] ?? 0,
     },
   },
+});
+
+const deleted = (object: CanvasObject, ancestors: ReadonlyArray<Ancestor> = []): StoredChange => ({
+  kind: { case: "deleted", value: { object, ancestors } },
 });
 
 const bytesOf = (value: Entry): Uint8Array => {
@@ -156,11 +163,16 @@ const changed = (part: Partial<Changed>): Changed => ({
   ...part,
 });
 
-const card = (...fields: ReadonlyArray<readonly [string, number, string]>) => ({
+const cardBy = (by: string, ...fields: ReadonlyArray<readonly [string, number, string]>) => ({
   id: "card",
   type: "t",
   fields: fields.map(([name, value, id]) => ({ name, value: whole(value), writer: authorOf(id) })),
+  ...atTop,
+  placeWriter: authorOf(by),
+  pointWriter: authorOf(by),
 });
+
+const byFirst = { ...atTop, placeWriter: 1, pointWriter: 1 } as const;
 
 test("a group with a refusal and a repeat", () => {
   const core = openModel();
@@ -208,16 +220,15 @@ test.for([
   decide(core, edit("C1/c", "ann", [create("card", { x: 1 })]));
   stored(core, 1);
 
-  const group = [edit("A5/x", "ann", [remove]), edit("B7/y", "bot", [set("x", 2)])];
-  const object = card(["x", 1, "ann"]);
-  const removed = { ...object, fields: object.fields.map((field) => ({ ...field, writer: 1 })) };
+  const group = [edit("A5/x", "ann", [remove("card")]), edit("B7/y", "bot", [set("x", 2)])];
+  const object = cardBy("ann", ["x", 1, "ann"]);
+  const byAnn = object.fields.map((field) => ({ ...field, writer: 1 }));
+  const removed = { ...object, fields: byAnn, ...byFirst };
   expect(decide(core, ...group).output).toEqual(
     output({
       toStore: {
         after: 1,
-        entries: [
-          entry("A5/x", ["ann"], [{ kind: { case: "deleted", value: { object: removed } } }]),
-        ],
+        entries: [entry("A5/x", ["ann"], [deleted(removed)])],
       },
     }),
   );
@@ -266,10 +277,10 @@ test("a guess that turns out wrong", () => {
   expect(readView(core, "decided").clients).toEqual([]);
 
   expect(load(core, 0, [bytesOf(entry("B1/y", ["bot"], [created()]))]).output).toEqual(output({}));
-  expect(readShown(core)).toEqual([card()]);
+  expect(readShown(core)).toEqual([cardBy("bot")]);
 
   expect(preview(core, guess).output).toEqual(output({}));
-  expect(readShown(core)).toEqual([card(["x", 64, "ann"])]);
+  expect(readShown(core)).toEqual([cardBy("bot", ["x", 64, "ann"])]);
 
   const later = [
     entry("A1/x", ["ann"], [wasSet("x", 64)]),
@@ -277,7 +288,7 @@ test("a guess that turns out wrong", () => {
   ];
 
   expect(load(core, 1, later.map(bytesOf)).output).toEqual(output({}));
-  expect(readShown(core)).toEqual([card(["x", 9, "bot"])]);
+  expect(readShown(core)).toEqual([cardBy("bot", ["x", 9, "bot"])]);
 });
 
 test("reading only what changed", () => {
@@ -287,40 +298,34 @@ test("reading only what changed", () => {
     bytesOf(entry("C1/a", ["bot"], [created({ x: 1 })])),
     bytesOf(entry("C2/b", ["bot"], [created({}, "note")])),
     bytesOf(entry("A1/x", ["ann", "bot"], [wasSet("x", 5, [1, 2])])),
-    bytesOf(
-      entry(
-        "B1/y",
-        ["bot"],
-        [{ kind: { case: "deleted", value: { object: { id: "note", type: "t", fields: [] } } } }],
-      ),
-    ),
+    bytesOf(entry("B1/y", ["bot"], [deleted({ id: "note", type: "t", fields: [], ...byFirst })])),
   ];
 
   const first = edit("A1/x", "ann", [set("x", 5)]);
   const second = edit("A2/y", "ann", [create("pin")]);
   const third = edit("A3/z", "ann", [set("x", 1, "note"), set("x", 1, "gone")]);
-  const note = { id: "note", type: "t", fields: [] };
-  const pin = { id: "pin", type: "t", fields: [] };
+  const note = { ...cardBy("bot"), id: "note" };
+  const pin = { ...cardBy("ann"), id: "pin" };
 
   load(core, 0, entries.slice(0, 2));
 
   expect(readChanges(core, 0)).toEqual(
-    changed({ number: 1, whole: true, objects: [card(["x", 1, "bot"]), note] }),
+    changed({ number: 1, whole: true, objects: [cardBy("bot", ["x", 1, "bot"]), note] }),
   );
   expect(readChanges(core, 1)).toEqual(changed({ number: 2 }));
   expect(preview(core, first, second, third).output).toEqual(output({}));
   expect(readChanges(core, 2)).toEqual(
-    changed({ number: 3, objects: [card(["x", 5, "ann"]), pin] }),
+    changed({ number: 3, objects: [cardBy("bot", ["x", 5, "ann"]), pin] }),
   );
   expect(load(core, 2, entries.slice(2)).output).toEqual(output({}));
   expect(preview(core, first, second).output).toEqual(output({ known: [saved("A1", 3)] }));
   expect(readChanges(core, 3)).toEqual(
-    changed({ number: 4, objects: [card(["x", 5, "ann"]), pin], removedIds: ["note"] }),
+    changed({ number: 4, objects: [cardBy("bot", ["x", 5, "ann"]), pin], removedIds: ["note"] }),
   );
   expect(load(core, 0, []).output).toEqual(output({ fault: Fault.wrongPosition }));
   expect(readChanges(core, 4)).toEqual(changed({ number: 5 }));
   expect(readChanges(core, 4)).toEqual(
-    changed({ number: 5, whole: true, objects: [card(["x", 5, "ann"]), pin] }),
+    changed({ number: 5, whole: true, objects: [cardBy("bot", ["x", 5, "ann"]), pin] }),
   );
   expect(preview(core).output).toEqual(output({}));
   expect(readChanges(core, 5)).toEqual(changed({ number: 6, removedIds: ["pin"] }));
@@ -329,7 +334,7 @@ test("reading only what changed", () => {
   load(another, 0, entries);
 
   expect(readChanges(another, 6)).toEqual(
-    changed({ number: 7, whole: true, objects: [card(["x", 5, "ann"])] }),
+    changed({ number: 7, whole: true, objects: [cardBy("bot", ["x", 5, "ann"])] }),
   );
 });
 
@@ -361,7 +366,7 @@ test("who wrote what", () => {
     entry("B2/c", ["bot 8/ann", "bot 7/ann"], [wasSet("x", 3, [2, 2]), wasSet("z", 1)], 105),
   ]);
   expect(readShown(core)).toEqual([
-    card(["x", 3, "bot 8/ann"], ["y", 1, "ann"], ["z", 1, "bot 8/ann"]),
+    cardBy("ann", ["x", 3, "bot 8/ann"], ["y", 1, "ann"], ["z", 1, "bot 8/ann"]),
   ]);
 
   const fields = [
@@ -370,20 +375,131 @@ test("who wrote what", () => {
     { name: "z", value: whole(1), writer: 2 },
   ];
 
-  const object = { id: "card", type: "t", fields };
+  const object = { id: "card", type: "t", fields, ...atTop, placeWriter: 3, pointWriter: 3 };
 
-  expect(save(105, "ben", "C1/d", set("x", 4), set("x", 5), remove)).toEqual([
+  expect(save(105, "ben", "C1/d", set("x", 4), set("x", 5), remove("card"))).toEqual([
     entry(
       "C1/d",
       ["ben", "bot 8/ann", "ann"],
-      [
-        wasSet("x", 4, [3, 2]),
-        wasSet("x", 5, [4, 1]),
-        { kind: { case: "deleted", value: { object } } },
-      ],
+      [wasSet("x", 4, [3, 2]), wasSet("x", 5, [4, 1]), deleted(object)],
       105,
     ),
   ]);
+});
+
+test("a group changes while others work with it", () => {
+  const core = openModel();
+  let head = 0;
+
+  const save = (name: string, author: string, ...changes: Array<Change>): Output["toStore"] => {
+    const { output: got } = decide(core, edit(name, author, changes));
+    head += 1;
+    stored(core, head);
+
+    return got.toStore;
+  };
+
+  const refuse = (name: string, author: string, ...changes: Array<Change>): Output =>
+    decide(core, edit(name, author, changes)).output;
+
+  const stores = (...expected: Parameters<typeof entry>) => ({
+    after: head - 1,
+    entries: [entry(...expected)],
+  });
+
+  const right = { x: 64, y: 0 };
+  const farRight = { x: 640, y: 0 };
+
+  expect(
+    save("A1/a", "ann", make("q"), make("p", "q"), make("s", "q", { hex: "90" })),
+  ).toMatchObject({ after: 0 });
+
+  expect(save("A2/b", "ann", reorder("s", "q", "70"))).toEqual(
+    stores(
+      "A2/b",
+      ["ann"],
+      [
+        {
+          kind: {
+            case: "orderSet",
+            value: { objectId: "s", order: keyOf("70"), replaced: keyOf("90"), replacedWriter: 1 },
+          },
+        },
+      ],
+    ),
+  );
+  expect(save("B1/c", "bot", drag("s", "q", 64))).toEqual(
+    stores(
+      "B1/c",
+      ["bot", "ann"],
+      [
+        {
+          kind: {
+            case: "pointSet",
+            value: { objectId: "s", point: right, replaced: zero, replacedWriter: 2 },
+          },
+        },
+      ],
+    ),
+  );
+  expect(readShown(core).at(-1)).toMatchObject({ id: "s", place: placeIn("q", "70") });
+  expect(save("A3/d", "ann", move("p", null, "", { hex: "90", point: farRight }))).toEqual(
+    stores(
+      "A3/d",
+      ["ann"],
+      [
+        {
+          kind: {
+            case: "moved",
+            value: {
+              objectId: "p",
+              place: placeIn("", "90"),
+              point: farRight,
+              replacedPlace: placeIn("q"),
+              replacedPlaceWriter: 1,
+              replacedPoint: zero,
+              replacedPointWriter: 1,
+            },
+          },
+        },
+      ],
+    ),
+  );
+
+  const before = readShown(core);
+
+  expect(refuse("B2/e", "bot", remove("p", "q"), remove("s", "q"), remove("q"))).toEqual(
+    output({ answers: [refused("B2", RefusalReason.moved)] }),
+  );
+  expect(readShown(core)).toEqual(before);
+  expect(save("B3/f", "bot", remove("s", "q"), remove("q"))).toEqual(
+    stores(
+      "B3/f",
+      ["bot", "ann"],
+      [
+        deleted(
+          {
+            id: "s",
+            type: "t",
+            fields: [],
+            place: placeIn("q", "70"),
+            placeWriter: 2,
+            point: right,
+            pointWriter: 1,
+          },
+          [{ id: "q", point: zero }],
+        ),
+        deleted({ id: "q", type: "t", fields: [], ...atTop, placeWriter: 2, pointWriter: 2 }),
+      ],
+    ),
+  );
+  expect(refuse("A4/g", "ann", make("t", "q"))).toEqual(
+    output({ answers: [refused("A4", RefusalReason.parentDeleted)] }),
+  );
+  expect(refuse("A5/h", "ann", make("r", "p"), move("p", null, "r"))).toEqual(
+    output({ answers: [refused("A5", RefusalReason.wouldLoop)] }),
+  );
+  expect(readShown(core).map(({ id }) => id)).toEqual(["p"]);
 });
 
 test("reading and faults", () => {
@@ -391,7 +507,7 @@ test("reading and faults", () => {
   const first = bytesOf(entry("A1/a", ["ann"], [created()]));
   load(core, 0, [first]);
   const cutShort = first.slice(0, -1);
-  const shown = [card(["x", 5, "ann"])];
+  const shown = [cardBy("ann", ["x", 5, "ann"])];
   const faultOf = (kind: CoreInputKind): Output => step(core, kind).output;
 
   expect(preview(core, edit("A2/x", "ann", [set("x", 5)])).output).toEqual(output({}));
@@ -409,7 +525,7 @@ test("reading and faults", () => {
   expect(load(core, 0, []).output).toEqual(output({ fault: Fault.wrongPosition }));
   expect(load(core, 0, [cutShort]).output).toEqual(output({ fault: Fault.wrongPosition }));
   expect(load(core, 1, [cutShort]).output).toEqual(output({ fault: Fault.badEntry }));
-  const older = { ...entry("A2/b", ["ann"], [wasSet("x", 1)]), format: 1 };
+  const older = { ...entry("A2/b", ["ann"], [wasSet("x", 1)]), format: 2 };
   expect(load(core, 1, [bytesOf(older)]).output).toEqual(output({ fault: Fault.badEntry }));
   expect(readShown(core)).toEqual(shown);
 });
@@ -424,6 +540,7 @@ test("an input between two pages ends the reading", () => {
       value: {
         objectId: id,
         type: "t",
+        ...atTop,
         fields: [{ name: "x", value: { kind: { case: "text", value: large } } }],
       },
     },

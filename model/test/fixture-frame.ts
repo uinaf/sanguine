@@ -1,4 +1,12 @@
-import type { Author, CanvasObject, StoredChange, StoredField, Value } from "../src/messages.ts";
+import type {
+  Author,
+  CanvasObject,
+  Place,
+  Point,
+  StoredChange,
+  StoredField,
+  Value,
+} from "../src/messages.ts";
 
 /** Each one breaks one sentence of SPEC.md about authors, writers, times or the format. */
 export const wrongFrames = {
@@ -21,16 +29,16 @@ export const wrongFrames = {
   time_left_out: "stores 1 for every time",
   older_time_refuses: "refuses an edit that comes at an older time",
   older_time_refused: "does not load an entry with an older time",
-  old_format: "writes format 1",
-  older_format_loaded: "loads an entry of format 1",
-  newer_format_loaded: "loads an entry of format 3",
+  old_format: "writes format 2",
+  older_format_loaded: "loads an entry of format 2",
+  newer_format_loaded: "loads an entry of format 4",
   writers_in_size: "counts the writers in the size of an entry",
   page_writer_twice: "lists a writer on a page for each use",
   numbers_from_2: "gives the first writer of a page the number 2",
   one_list_for_all_pages: "goes on with one list of writers over all pages of a copy",
   one_list_for_all_changes: "goes on with one list of writers over all pages of an answer",
-  empty_page_names_somebody: "names the last writer on a page without fields",
-  only_writer_left_out: "does not say that only the writer of a field changed",
+  empty_page_names_somebody: "names the last writer on a page without objects",
+  only_writer_left_out: "does not say that only a writer changed",
   unknown_entry_skipped: "loads an entry of an unknown kind as one without changes",
   unreadable_entry_skipped: "loads an entry that it cannot read as one without changes",
   unknown_field_refused: "does not load an entry with an unknown field",
@@ -58,6 +66,10 @@ export interface OwnObject {
   readonly id: string;
   readonly type: string;
   readonly fields: ReadonlyArray<OwnField>;
+  readonly place: Place;
+  readonly placeWriter: Author;
+  readonly point: Point;
+  readonly pointWriter: Author;
 }
 
 export const sameAuthor = (a: Author, b: Author | undefined): boolean =>
@@ -107,6 +119,38 @@ export class Names {
       .toReversed();
   }
 
+  /** The writers of a place and a point, in this order. */
+  both(place: Author, point: Author): readonly [place: number, point: number] {
+    if (this.#wrong === "one_writer_for_place_and_point") {
+      return [this.place(place), this.place(place)];
+    }
+
+    if (this.#wrong === "point_writer_before_place") {
+      const last = this.place(point);
+
+      return [this.place(place), last];
+    }
+
+    return [this.place(place), this.place(point)];
+  }
+
+  object(own: OwnObject): CanvasObject {
+    const { id, type, fields, place, point } = own;
+
+    if (fields.length === 0 && this.#wrong === "empty_object_names_nobody") {
+      return { id, type, fields: [], place, placeWriter: 1, point, pointWriter: 1 };
+    }
+
+    if (this.#wrong === "place_writer_before_fields") {
+      this.place(own.placeWriter);
+    }
+
+    const written = this.fields(fields);
+    const [placeWriter, pointWriter] = this.both(own.placeWriter, own.pointWriter);
+
+    return { id, type, fields: written, place, placeWriter, point, pointWriter };
+  }
+
   #keyOf({ id, agent }: Author): string {
     const isRunless = this.#wrong === "run_ignored" || this.#wrong === "same_id_is_same";
     const isPersonless = this.#wrong === "person_ignored" || this.#wrong === "same_id_is_same";
@@ -132,12 +176,57 @@ export class Names {
 }
 
 /** The numbers of a change in the order of their use. */
-export const numbersIn = ({ kind }: StoredChange): ReadonlyArray<number> => {
-  if (kind.case === "fieldSet") {
-    return [kind.value.replacedWriter];
-  }
+export const numbersIn = (change: StoredChange): ReadonlyArray<number> => {
+  const numbers: Array<number> = [];
 
-  return kind.case === "deleted" ? kind.value.object.fields.map(({ writer }) => writer) : [];
+  renumbered(change, (number) => {
+    numbers.push(number);
+
+    return number;
+  });
+
+  return numbers;
+};
+
+const renumbered = (change: StoredChange, to: (number: number) => number): StoredChange => {
+  const { kind } = change;
+
+  switch (kind.case) {
+    case "fieldSet":
+      return {
+        kind: { ...kind, value: { ...kind.value, replacedWriter: to(kind.value.replacedWriter) } },
+      };
+    case "pointSet":
+      return {
+        kind: { ...kind, value: { ...kind.value, replacedWriter: to(kind.value.replacedWriter) } },
+      };
+    case "orderSet":
+      return {
+        kind: { ...kind, value: { ...kind.value, replacedWriter: to(kind.value.replacedWriter) } },
+      };
+    case "moved": {
+      const replacedPlaceWriter = to(kind.value.replacedPlaceWriter);
+      const replacedPointWriter = to(kind.value.replacedPointWriter);
+
+      return {
+        kind: { ...kind, value: { ...kind.value, replacedPlaceWriter, replacedPointWriter } },
+      };
+    }
+
+    case "deleted": {
+      const { object } = kind.value;
+      const fields = object.fields.map((field) => ({ ...field, writer: to(field.writer) }));
+      const placeWriter = to(object.placeWriter);
+      const pointWriter = to(object.pointWriter);
+      const value = { ...kind.value, object: { ...object, fields, placeWriter, pointWriter } };
+
+      return { kind: { ...kind, value } };
+    }
+
+    case "created":
+    case "unknown":
+      return change;
+  }
 };
 
 /** The entry with its author last on the list. */
@@ -145,20 +234,7 @@ export const authorLast = (writers: ReadonlyArray<Author>, change: StoredChange)
   const placeOf = (number: number): number =>
     number === 0 ? 0 : number === 1 ? writers.length : number - 1;
 
-  if (change.kind.case === "fieldSet") {
-    const replacedWriter = placeOf(change.kind.value.replacedWriter);
-
-    return { kind: { case: "fieldSet", value: { ...change.kind.value, replacedWriter } } };
-  }
-
-  if (change.kind.case === "deleted") {
-    const { object } = change.kind.value;
-    const fields = object.fields.map((field) => ({ ...field, writer: placeOf(field.writer) }));
-
-    return { kind: { case: "deleted", value: { object: { ...object, fields } } } };
-  }
-
-  return change;
+  return renumbered(change, placeOf);
 };
 
 export interface PageOfObjects {
@@ -181,19 +257,22 @@ export class PageWriter {
   }
 
   #newNames(): Names {
-    const ofAuthors = [
+    const onPages = [
       "same_id_is_same",
       "run_ignored",
       "person_ignored",
       "agent_lost",
       "person_lost",
+      "place_writer_before_fields",
+      "point_writer_before_place",
+      "empty_object_names_nobody",
     ];
 
     if (this.#wrong === "page_writer_twice") {
       return new Names("writer_twice");
     }
 
-    return new Names(ofAuthors.includes(this.#wrong ?? "") ? this.#wrong : undefined);
+    return new Names(onPages.includes(this.#wrong ?? "") ? this.#wrong : undefined);
   }
 
   page(own: ReadonlyArray<OwnObject>): PageOfObjects {
@@ -204,11 +283,16 @@ export class PageWriter {
     const names = this.#names;
     const off = this.#wrong === "numbers_from_2" ? 1 : 0;
 
-    const objects = own.map(({ id, type, fields }) => ({
-      id,
-      type,
-      fields: names.fields(fields).map((field) => ({ ...field, writer: field.writer + off })),
-    }));
+    const objects = own.map((one) => {
+      const object = names.object(one);
+
+      return {
+        ...object,
+        fields: object.fields.map((field) => ({ ...field, writer: field.writer + off })),
+        placeWriter: object.placeWriter + off,
+        pointWriter: object.pointWriter + off,
+      };
+    });
 
     const isNamed = names.list.length === 0 && this.#wrong === "empty_page_names_somebody";
     const writers = isNamed ? [this.#last ?? { id: "somebody" }] : [...names.list];

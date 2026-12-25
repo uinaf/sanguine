@@ -18,10 +18,17 @@ import type {
   CoreInput,
   CoreInputKind,
   CoreOutputKind,
+  Create,
+  Delete,
   Entry,
   Field,
+  Move,
+  Place,
   Proposal,
   ReadChanges,
+  SetField,
+  SetOrder,
+  SetPoint,
   SettledNumber,
   StoredChange,
   Value,
@@ -31,8 +38,7 @@ import type { Part } from "../src/values.ts";
 import {
   FixtureChanges,
   FixtureKnown,
-  idsOf,
-  idsOfEntries,
+  changesOfEntries,
   isWrongChange,
 } from "./fixture-changes.ts";
 import type { WrongChange } from "./fixture-changes.ts";
@@ -45,6 +51,19 @@ import {
   sameAuthor,
 } from "./fixture-frame.ts";
 import type { OwnField, OwnObject, WrongFrame } from "./fixture-frame.ts";
+import {
+  childrenOf,
+  compared,
+  isWrongTree,
+  keyOf,
+  listedOf,
+  movedTo,
+  put,
+  take,
+  TreeRules,
+} from "./fixture-tree.ts";
+import type { Held, Scene, Tree, WrongTree } from "./fixture-tree.ts";
+import { changeAt, parse, write } from "./tree.ts";
 
 /** Each one breaks one promise of SPEC.md. The comment says what the core then does. */
 export const wrongAnswers = {
@@ -128,21 +147,14 @@ interface Settled {
   outcome: SettledNumber["outcome"];
 }
 
-interface FixtureObject {
-  type: string;
-  fields: ReadonlyArray<OwnField>;
-}
-
 interface FixtureClient {
   floor: number;
   settled: Map<number, Settled>;
 }
 
-interface Sheet {
+interface Sheet extends Tree {
   head: number;
   time: number;
-  objects: Map<string, FixtureObject>;
-  deleted: Set<string>;
   clients: Map<string, FixtureClient>;
 }
 
@@ -163,12 +175,18 @@ interface Lists {
   records: ReadonlyArray<ClientRecord>;
 }
 
-interface Written {
+interface Decided {
   readonly entries: Array<Uint8Array>;
   readonly savedAt: number;
 }
 
-type Wrong = WrongAnswer | WrongChange | WrongFrame;
+interface Sized {
+  readonly type: string;
+  readonly fields: ReadonlyArray<Field>;
+  readonly place: Place;
+}
+
+type Wrong = WrongAnswer | WrongChange | WrongFrame | WrongTree;
 
 const partsInAPage = 3;
 const deletedIn = new WeakMap<object, Set<string>>();
@@ -176,11 +194,13 @@ const deletedIn = new WeakMap<object, Set<string>>();
 class FixtureCore implements Core {
   readonly #wrong: Wrong | undefined;
   readonly #changes: FixtureChanges;
+  readonly #tree: TreeRules;
   #confirmed: Sheet = {
     head: 0,
     time: 0,
     objects: new Map(),
     deleted: new Set(),
+    inside: new Map(),
     clients: new Map(),
   };
 
@@ -194,13 +214,14 @@ class FixtureCore implements Core {
 
   readonly #deletedAnywhere: Set<string>;
   readonly #loadedDeleted = new Set<string>();
-  #isLoading = false;
+  #isGuessing = false;
   #began: Array<string> = [];
   #refused: Array<string> = [];
 
   constructor(wrong: Wrong | undefined, attempt: object) {
     this.#wrong = wrong;
     this.#changes = new FixtureChanges(wrong);
+    this.#tree = new TreeRules(wrong);
     this.#deletedAnywhere = deletedIn.get(attempt) ?? new Set();
     deletedIn.set(attempt, this.#deletedAnywhere);
   }
@@ -304,7 +325,7 @@ class FixtureCore implements Core {
     const loaded = kind.case === "load" ? kind.value.entries : [];
 
     if (output.case === "fault") {
-      this.#changes.failed(output.value === Fault.badEntry ? idsOfEntries(loaded) : null);
+      this.#changes.failed(output.value === Fault.badEntry ? this.#idsOf(loaded) : null);
 
       return encode(output);
     }
@@ -312,7 +333,7 @@ class FixtureCore implements Core {
     const isEarly = this.#wrong === "decided_too_early" && output.case === "toStore";
     const isGiven = kind.case === "stored" || this.#wrong === "dropped_group_listed";
     const early = isEarly ? output.value.entries : [];
-    const own = idsOfEntries([...loaded, ...(isGiven ? group : []), ...early]);
+    const own = this.#idsOf([...loaded, ...(isGiven ? group : []), ...early]);
     const listed = { own, began: this.#began, entries: loaded.length };
     this.#changes.took(kind.case, listed, this.#world(), was);
 
@@ -321,6 +342,10 @@ class FixtureCore implements Core {
     }
 
     return encode(output);
+  }
+
+  #idsOf(entries: ReadonlyArray<Uint8Array>): ReadonlyArray<string> {
+    return listedOf(this.#wrong, changesOfEntries(entries), this.#confirmed.objects);
   }
 
   #world() {
@@ -335,7 +360,7 @@ class FixtureCore implements Core {
     return new Map(
       [...objects]
         .toSorted(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
-        .map(([id, { type, fields }]) => [id, { id, type, fields }]),
+        .map(([id, object]) => [id, { id, ...object }]),
     );
   }
 
@@ -386,6 +411,7 @@ class FixtureCore implements Core {
     const { head } = this.#confirmed;
     let isBlocked = false;
     const guessed = { entries: [], savedAt: 1 };
+    this.#isGuessing = true;
 
     for (const proposal of proposals) {
       const { clientId, number, digest, changes } = proposal.edit;
@@ -412,10 +438,11 @@ class FixtureCore implements Core {
       this.#began.push(...(isBlocked ? [] : ids));
 
       if (outcome.case === "refused" && this.#wrong === "cap_counts_refused_edit") {
-        this.#refused.push(...idsOf(changes));
+        this.#refused.push(...this.#idsIn(changes));
       }
     }
 
+    this.#isGuessing = false;
     this.#decided = isFixed ? this.#decided : copyOf(this.#confirmed);
     const { answers } = known;
 
@@ -424,21 +451,25 @@ class FixtureCore implements Core {
       : { case: "known", value: { answers } };
   }
 
+  #idsIn(changes: ReadonlyArray<Change>): ReadonlyArray<string> {
+    return listedOf(this.#wrong, changes, this.#shown.objects);
+  }
+
   #applied(
     changes: ReadonlyArray<Change>,
     isSaved: boolean,
     isKnown: boolean,
   ): ReadonlyArray<string> {
     if (isKnown) {
-      return this.#wrong === "saved_edit_listed" ? idsOf(changes) : [];
+      return this.#wrong === "saved_edit_listed" ? this.#idsIn(changes) : [];
     }
 
     if (isSaved || this.#wrong === "refused_edit_listed") {
-      return idsOf(changes);
+      return this.#idsIn(changes);
     }
 
     return this.#wrong === "half_edit_listed" && changes.length > 1
-      ? idsOf(changes.slice(0, 1))
+      ? this.#idsIn(changes.slice(0, 1))
       : [];
   }
 
@@ -496,6 +527,7 @@ class FixtureCore implements Core {
       }
 
       const after = this.#confirmed.head;
+      this.#tree.passed(this.#confirmed.objects);
       this.#confirmed = copyOf(this.#decided);
       this.#group = null;
       const early = this.#wrong === "refusal_leaves_early";
@@ -546,6 +578,7 @@ class FixtureCore implements Core {
       this.#confirmed = copyOf(this.#decided);
     }
 
+    this.#tree.wasDropped(this.#decided.objects);
     this.#decided = copyOf(this.#confirmed);
 
     if (reason === DropReason.forget) {
@@ -603,7 +636,7 @@ class FixtureCore implements Core {
     sheet: Sheet,
     { author, oldestOpenEdit, edit }: Proposal,
     refusal: number | undefined,
-    written: Written,
+    written: Decided,
   ): Answer["outcome"] {
     const { clientId, number, digest } = edit;
     const client: FixtureClient = sheet.clients.get(clientId) ?? { floor: 1, settled: new Map() };
@@ -666,7 +699,7 @@ class FixtureCore implements Core {
     sheet: Sheet,
     author: Author,
     edit: Proposal["edit"],
-    { entries, savedAt }: Written,
+    { entries, savedAt }: Decided,
   ): Settled["outcome"] {
     if (this.#wrong === "unknown_before_no_changes" && edit.unknown) {
       return refused(RefusalReason.unknownKind);
@@ -698,13 +731,17 @@ class FixtureCore implements Core {
     const tooLarge = (): boolean =>
       size > maxSize.entry - (this.#wrong === "entry_limit_off_by_one" ? 1 : 0);
 
-    for (const change of edit.changes) {
-      const result = this.#change(sheet, author, change, start, names);
+    for (const [at, change] of edit.changes.entries()) {
+      const later = edit.changes.slice(at + 1, this.#looksAhead ? undefined : at + 1);
+      const scene = { tree: sheet, start, later, isLoad: false, isGuess: this.#isGuessing };
+      const result = this.#change(scene, author, change, names);
 
       if ("refusal" in result) {
         if (this.#wrong !== "half_an_edit") {
           this.#restore(sheet, start);
         }
+
+        this.#tree.wasRefused(edit.changes);
 
         return refused(result.refusal);
       }
@@ -715,6 +752,14 @@ class FixtureCore implements Core {
       if (this.#wrong === "size_before_changes" && tooLarge()) {
         break;
       }
+    }
+
+    const reason = this.#tree.atTheEnd(sheet);
+
+    if (reason !== null) {
+      this.#restore(sheet, start);
+
+      return refused(reason);
     }
 
     if (this.#wrong === "writers_in_size") {
@@ -734,7 +779,7 @@ class FixtureCore implements Core {
     const changes = isLast ? stored.map((change) => authorLast(names.list, change)) : stored;
 
     const entry: Entry = {
-      format: this.#wrong === "old_format" ? 1 : 2,
+      format: this.#wrong === "old_format" ? 2 : 3,
       writers: this.#listOf(names, stored),
       savedAt: this.#timeOf(savedAt, sheet, entries.length),
       kind: { case: "edit", value: { clientId, number, digest, changes } },
@@ -768,10 +813,7 @@ class FixtureCore implements Core {
       return [...list.slice(1), ...list.slice(0, 1)];
     }
 
-    const isNamed = stored.some(
-      ({ kind }) =>
-        kind.case === "fieldSet" || (kind.case === "created" && kind.value.fields.length > 0),
-    );
+    const isNamed = stored.some(({ kind }) => kind.case !== "deleted");
 
     const isLeftOut = this.#wrong === "author_must_be_named" && list.length === 1 && !isNamed;
 
@@ -781,27 +823,40 @@ class FixtureCore implements Core {
   #restore(sheet: Sheet, start: Sheet): void {
     sheet.objects = new Map(start.objects);
     sheet.deleted = new Set(start.deleted);
+    sheet.inside = new Map(start.inside);
   }
 
-  #change(
-    sheet: Sheet,
-    author: Author,
-    { kind }: Change,
-    start: Sheet,
-    names: Names,
-  ): StoredChange | Refusal {
+  get #looksAhead(): boolean {
+    return this.#wrong === "parent_from_a_later_change" || this.#wrong === "writers_by_object";
+  }
+
+  #first(seen: number | null, other: number | null): Refusal | null {
+    const refusal = this.#wrong === "from_checked_last" ? (other ?? seen) : (seen ?? other);
+
+    return refusal === null ? null : { refusal };
+  }
+
+  #change(scene: Scene, author: Author, change: Change, names: Names): StoredChange | Refusal {
+    const { kind } = change;
+    const { tree: sheet, start } = scene;
+
     if (kind.case === "unknown") {
       return { refusal: RefusalReason.unknownKind };
     }
 
     const { objectId } = kind.value;
     const object = sheet.objects.get(objectId);
+    const early = this.#tree.first(scene, change);
+
+    if (early !== null) {
+      return { refusal: early };
+    }
 
     if (sheet.deleted.has(objectId)) {
       const canReturn =
         this.#wrong === "deleted_id_returns" ||
         (this.#wrong === "loaded_id_returns" && this.#loadedDeleted.has(objectId)) ||
-        (this.#wrong === "deleted_id_loaded" && this.#isLoading);
+        (this.#wrong === "deleted_id_loaded" && scene.isLoad);
 
       const isBack = canReturn && kind.case === "create" && !object;
 
@@ -821,58 +876,269 @@ class FixtureCore implements Core {
     }
 
     if (kind.case === "create") {
-      if (object) {
-        return { refusal: RefusalReason.objectExists };
-      }
-
-      const fields: Array<OwnField> = [];
-
-      for (const { name, value } of kind.value.fields) {
-        if (fields.some((field) => field.name === name)) {
-          return { refusal: RefusalReason.fieldTwice };
-        }
-
-        fields.push({ name, value: this.#kept(value), writer: author });
-      }
-
-      const { type } = kind.value;
-
-      if (this.#size(objectId, type, fields) > maxSize.canvasObject) {
-        return { refusal: RefusalReason.objectTooLarge };
-      }
-
-      sheet.objects.set(objectId, { type, fields: sorted(fields) });
-      const plain = fields.map(({ name, value }) => ({ name, value }));
-
-      return { kind: { case: "created", value: { objectId, type, fields: plain } } };
+      return object
+        ? { refusal: RefusalReason.objectExists }
+        : this.#create(scene, author, kind.value);
     }
 
     if (!object) {
       return { refusal: RefusalReason.objectMissing };
     }
 
-    if (kind.case === "delete") {
-      sheet.objects.delete(objectId);
-      sheet.deleted.add(objectId);
-      const { type, fields } = object;
-      const isStuck = this.#size(objectId, type, fields) > maxSize.canvasObject - 1024;
+    switch (kind.case) {
+      case "delete":
+        return this.#delete(scene, author, kind.value, object, names);
+      case "move":
+        return this.#move(scene, author, kind.value, object, names);
+      case "setPoint":
+        return this.#drag(scene, author, kind.value, object, names);
+      case "setOrder":
+        return this.#reorder(scene, author, kind.value, object, names);
+      case "setField":
+        return this.#set(sheet, start, author, kind.value, object, names);
+    }
+  }
 
-      if (isStuck && this.#wrong === "full_object_stays") {
-        return { refusal: RefusalReason.editTooLarge };
-      }
+  #create(
+    scene: Scene,
+    author: Author,
+    { objectId, type, fields: given, place, point }: Create,
+  ): StoredChange | Refusal {
+    const nowhere = this.#tree.mayLie(scene, objectId, place, false);
 
-      return {
-        kind: {
-          case: "deleted",
-          value: { object: { id: objectId, type, fields: names.fields(fields) } },
-        },
-      };
+    if (nowhere !== null) {
+      return { refusal: nowhere };
     }
 
-    const { name } = kind.value.field;
-    const value = this.#kept(kind.value.field.value);
-    const old = object.fields.find((field) => field.name === name);
-    const others = object.fields.filter((field) => field.name !== name);
+    const fields: Array<OwnField> = [];
+
+    for (const { name, value } of given) {
+      if (fields.some((field) => field.name === name)) {
+        return { refusal: RefusalReason.fieldTwice };
+      }
+
+      fields.push({ name, value: this.#kept(value), writer: author });
+    }
+
+    const late =
+      this.#tree.afterContent(scene, objectId, place) ?? this.#tree.ofKey(scene, objectId, place);
+
+    if (late !== null) {
+      return { refusal: late };
+    }
+
+    const own = {
+      place: { parentId: place.parentId, order: keyOf(this.#wrong, place.order) },
+      point: { x: point.x, y: point.y },
+    };
+
+    const object: Held = {
+      type,
+      fields: sorted(fields),
+      place: own.place,
+      placeWriter: author,
+      point: own.point,
+      pointWriter: author,
+    };
+
+    if (this.#size(objectId, object) > maxSize.canvasObject) {
+      return { refusal: RefusalReason.objectTooLarge };
+    }
+
+    put(scene.tree, objectId, object);
+    const plain = fields.map(({ name, value }) => ({ name, value }));
+
+    return { kind: { case: "created", value: { objectId, type, fields: plain, ...own } } };
+  }
+
+  #delete(
+    scene: Scene,
+    author: Author,
+    value: Delete,
+    object: Held,
+    names: Names,
+  ): StoredChange | Refusal {
+    const { objectId } = value;
+    const { tree } = scene;
+
+    const refusal = this.#first(
+      this.#tree.seen(scene, "delete", value, object),
+      this.#tree.mayDelete(scene, objectId),
+    );
+
+    if (refusal) {
+      return refusal;
+    }
+
+    const isStuck = this.#size(objectId, object) > maxSize.canvasObject - 1024;
+
+    if (isStuck && this.#wrong === "full_object_stays") {
+      return { refusal: RefusalReason.editTooLarge };
+    }
+
+    const isOther = this.#wrong === "deleted_without_place_writer";
+    const own = { id: objectId, ...object, ...(isOther && { placeWriter: author }) };
+    const ancestors = this.#tree.ancestors(scene, objectId);
+    const written = names.object(own);
+
+    for (const { id } of this.#wrong === "ancestor_names_a_writer" ? ancestors : []) {
+      names.place(tree.objects.get(id)?.placeWriter ?? author);
+    }
+
+    const goes = this.#wrong === "children_go_too" ? childrenOf(tree.objects, objectId) : [];
+
+    for (const child of goes) {
+      const inner = tree.objects.get(child);
+
+      if (inner) {
+        this.#delete(scene, author, { objectId: child, from: inner.place }, inner, names);
+      }
+    }
+
+    take(tree, objectId);
+
+    return { kind: { case: "deleted", value: { object: written, ancestors } } };
+  }
+
+  #move(
+    scene: Scene,
+    author: Author,
+    value: Move,
+    object: Held,
+    names: Names,
+  ): StoredChange | Refusal {
+    const { objectId, place, point } = value;
+    const { tree, start } = scene;
+
+    const refusal = this.#first(
+      this.#tree.seen(scene, "move", value, object, place.parentId),
+      this.#tree.mayLie(scene, objectId, place, true) ?? this.#tree.ofKey(scene, objectId, place),
+    );
+
+    if (refusal) {
+      return refusal;
+    }
+
+    const given = {
+      place: { parentId: place.parentId, order: place.order },
+      point: { x: point.x, y: point.y },
+    };
+
+    const next = movedTo(this.#wrong, object, given, author);
+
+    if (this.#size(objectId, next) > maxSize.canvasObject) {
+      return { refusal: RefusalReason.objectTooLarge };
+    }
+
+    const isFromStart = this.#wrong === "replaced_from_the_start";
+    const old = (isFromStart ? start.objects.get(objectId) : undefined) ?? object;
+    const [placeWriter, pointWriter] = names.both(old.placeWriter, old.pointWriter);
+    put(tree, objectId, next);
+    this.#tree.left(object);
+
+    const written =
+      this.#wrong === "move_writes_the_children" ? childrenOf(tree.objects, objectId) : [];
+
+    for (const child of written) {
+      const inner = tree.objects.get(child);
+
+      if (inner) {
+        put(tree, child, { ...inner, placeWriter: author });
+      }
+    }
+
+    return {
+      kind: {
+        case: "moved",
+        value: {
+          objectId,
+          place: next.place,
+          point: next.point,
+          replacedPlace: old.place,
+          replacedPlaceWriter: placeWriter,
+          replacedPoint: old.point,
+          replacedPointWriter: pointWriter,
+        },
+      },
+    };
+  }
+
+  #drag(
+    scene: Scene,
+    author: Author,
+    value: SetPoint,
+    object: Held,
+    names: Names,
+  ): StoredChange | Refusal {
+    const { objectId } = value;
+    const refusal = this.#tree.seen(scene, "setPoint", value, object);
+
+    if (refusal !== null) {
+      return { refusal };
+    }
+
+    const isSorted =
+      this.#wrong === "writers_by_object" &&
+      scene.later.some(({ kind }) => kind.case === "setOrder" && kind.value.objectId === objectId);
+
+    if (isSorted) {
+      names.place(object.placeWriter);
+    }
+
+    const point = { x: value.point.x, y: value.point.y };
+    const isBoth = this.#wrong === "drag_writes_the_place";
+    const placeWriter = isBoth ? author : object.placeWriter;
+    put(scene.tree, objectId, { ...object, placeWriter, point, pointWriter: author });
+    const replacedWriter = names.place(object.pointWriter);
+
+    return {
+      kind: {
+        case: "pointSet",
+        value: { objectId, point, replaced: object.point, replacedWriter },
+      },
+    };
+  }
+
+  #reorder(
+    scene: Scene,
+    author: Author,
+    value: SetOrder,
+    object: Held,
+    names: Names,
+  ): StoredChange | Refusal {
+    const { objectId } = value;
+    const { parentId, order: replaced } = object.place;
+
+    const refusal =
+      this.#tree.seen(scene, "setOrder", value, object) ??
+      this.#tree.ofKey(scene, objectId, { parentId, order: value.order });
+
+    if (refusal !== null) {
+      return { refusal };
+    }
+
+    const order = keyOf(this.#wrong, value.order);
+    const isBoth = this.#wrong === "order_writes_the_point";
+    const pointWriter = isBoth ? author : object.pointWriter;
+    const place = { parentId, order };
+    put(scene.tree, objectId, { ...object, place, placeWriter: author, pointWriter });
+    const replacedWriter = names.place(object.placeWriter);
+
+    return { kind: { case: "orderSet", value: { objectId, order, replaced, replacedWriter } } };
+  }
+
+  #set(
+    sheet: Tree,
+    start: Scene["start"],
+    author: Author,
+    { objectId, field }: SetField,
+    object: Held,
+    names: Names,
+  ): StoredChange | Refusal {
+    const { name } = field;
+    const value = this.#kept(field.value);
+    const old = object.fields.find((one) => one.name === name);
+    const others = object.fields.filter((one) => one.name !== name);
 
     const isSkipped =
       this.#wrong === "same_value_skipped" &&
@@ -882,21 +1148,19 @@ class FixtureCore implements Core {
     const writer = isSkipped ? old.writer : author;
     const isRemoved = this.#wrong === "nothing_removes_field" && value.kind.case === "nothing";
     const fields = isRemoved ? others : sorted([...others, { name, value, writer }]);
-
     const isNameless = this.#wrong === "new_name_has_no_size" && !old;
-
-    const size =
-      this.#size(objectId, object.type, fields) - (isNameless ? Buffer.byteLength(name) : 0);
+    const next = { ...object, fields };
+    const size = this.#size(objectId, next) - (isNameless ? Buffer.byteLength(name) : 0);
 
     if (size > maxSize.canvasObject) {
       return { refusal: RefusalReason.objectTooLarge };
     }
 
-    sheet.objects.set(objectId, { type: object.type, fields });
+    put(sheet, objectId, next);
 
     const before =
       this.#wrong === "replaced_from_start"
-        ? start.objects.get(objectId)?.fields.find((field) => field.name === name)
+        ? start.objects.get(objectId)?.fields.find((one) => one.name === name)
         : old;
 
     return {
@@ -912,7 +1176,7 @@ class FixtureCore implements Core {
     };
   }
 
-  #replacedWriter(before: OwnField | undefined, object: FixtureObject, names: Names): number {
+  #replacedWriter(before: OwnField | undefined, object: Held, names: Names): number {
     if (!before) {
       return this.#wrong === "nobody_is_the_author" ? 1 : 0;
     }
@@ -983,7 +1247,12 @@ class FixtureCore implements Core {
     return JSON.stringify([authors, this.#plain(change, true)]);
   }
 
-  #isSameChange(again: StoredChange, stored: StoredChange): boolean {
+  #isSameChange(ownChange: StoredChange, loadedChange: StoredChange, hadWriter0: boolean): boolean {
+    const isLoose = this.#wrong !== "load_allows_no_place_writer" || hadWriter0;
+    const wrong = isLoose ? this.#wrong : undefined;
+    const again = compared(wrong, ownChange);
+    const stored = compared(wrong, loadedChange);
+
     if (again.kind.case !== "deleted" || stored.kind.case !== "deleted") {
       return this.#plain(again) === this.#plain(stored);
     }
@@ -1004,7 +1273,11 @@ class FixtureCore implements Core {
       return [{ ...field, name, value: isLate ? own.value : field.value }];
     });
 
-    const value = { ...stored.kind.value, object: { ...object, fields } };
+    const all = stored.kind.value.ancestors;
+    const isOneLess = again.kind.value.ancestors.length === all.length + 1;
+    const isAdded = isOneLess && this.#wrong === "load_allows_fewer_ancestors";
+    const ancestors = isAdded ? [...all, ...again.kind.value.ancestors.slice(-1)] : all;
+    const value = { ...stored.kind.value, object: { ...object, fields }, ancestors };
 
     return this.#plain(again) === this.#plain({ ...stored, kind: { case: "deleted", value } });
   }
@@ -1012,8 +1285,7 @@ class FixtureCore implements Core {
   #plain(stored: StoredChange, isWithoutWriters = false): string {
     return JSON.stringify(stored, (key, value: Part) => {
       const isLeftOut =
-        (key === "writer" || key === "replacedWriter") &&
-        (isWithoutWriters || this.#wrong === "entry_writer_not_checked");
+        /writer$/iu.test(key) && (isWithoutWriters || this.#wrong === "entry_writer_not_checked");
 
       const isIgnored =
         (key === "replacedWriter" && this.#wrong === "numbers_not_compared") ||
@@ -1029,10 +1301,26 @@ class FixtureCore implements Core {
 
   #sizeOfStored(stored: StoredChange): number {
     const { kind } = stored;
+
+    if (kind.case === "created") {
+      return this.#size(kind.value.objectId, kind.value);
+    }
+
+    if (kind.case === "deleted") {
+      const { object, ancestors } = kind.value;
+      const isLeftOut = this.#wrong === "ancestors_not_in_size";
+
+      return this.#size(object.id, object) + (isLeftOut ? 0 : 256 * ancestors.length);
+    }
+
     const isNameless = this.#wrong === "names_have_no_size" && kind.case === "fieldSet";
     const names = isNameless ? kind.value.objectId.length + kind.value.field.name.length : 0;
 
-    return sizeOfStored(stored) - names;
+    const isSmall =
+      (kind.case === "moved" && this.#wrong === "move_as_small_as_an_order") ||
+      (kind.case === "orderSet" && this.#wrong === "order_as_small_as_a_point");
+
+    return sizeOfStored(stored) - names - (isSmall ? 256 : 0);
   }
 
   #kept(value: Value): Value {
@@ -1049,11 +1337,15 @@ class FixtureCore implements Core {
     return { kind };
   }
 
-  #size(id: string, type: string, fields: ReadonlyArray<Field>): number {
+  #size(id: string, { type, fields, place }: Sized): number {
     const count = (text: string): number =>
       this.#wrong === "characters_not_bytes" ? text.length : Buffer.byteLength(text);
 
-    return sizeOf(id, type, fields, count);
+    const extra = this.#wrong === "key_in_size" ? place.order.length + count(place.parentId) : 0;
+
+    return (
+      sizeOf(id, type, fields, count) + extra - (this.#wrong === "place_not_in_size" ? 256 : 0)
+    );
   }
 
   #load(after: number, entries: ReadonlyArray<Uint8Array>): CoreOutputKind {
@@ -1070,7 +1362,9 @@ class FixtureCore implements Core {
     const sheet = copyOf(this.#confirmed);
 
     for (const bytes of entries) {
-      const entry = decodeEntry(bytes);
+      const plain = decodeEntry(bytes);
+      const isPatched = !plain.ok && this.#wrong === "load_allows_no_place_writer";
+      const entry = isPatched ? decodeEntry(withoutWriter0(bytes)) : plain;
 
       if (this.#isSkipped(entry)) {
         sheet.head += 1;
@@ -1080,7 +1374,9 @@ class FixtureCore implements Core {
       const isStrange =
         this.#wrong === "unknown_field_refused" && Buffer.from(bytes).includes(strangeField);
 
-      if (!entry.ok || isStrange || !this.#apply(sheet, entry.value)) {
+      if (!entry.ok || isStrange || !this.#apply(sheet, entry.value, isPatched)) {
+        this.#tree.wasBad(sheet.objects);
+
         if (this.#wrong === "half_a_load") {
           this.#confirmed = sheet;
           this.#decided = copyOf(sheet);
@@ -1093,6 +1389,10 @@ class FixtureCore implements Core {
 
     if (isLate) {
       return fault(Fault.wrongPosition);
+    }
+
+    if (entries.length > 0) {
+      this.#tree.passed(this.#confirmed.objects);
     }
 
     this.#hasStrangeEntry ||= entries.some((bytes) => Buffer.from(bytes).includes(strangeField));
@@ -1110,9 +1410,9 @@ class FixtureCore implements Core {
 
   #isGoodFrame({ format, savedAt }: Entry, author: Author, { time }: Sheet): boolean {
     const isKnown =
-      format === 2 ||
-      (format === 1 && ["older_format_loaded", "old_format"].includes(this.#wrong ?? "")) ||
-      (format === 3 && this.#wrong === "newer_format_loaded");
+      format === 3 ||
+      (format === 2 && ["older_format_loaded", "old_format"].includes(this.#wrong ?? "")) ||
+      (format === 4 && this.#wrong === "newer_format_loaded");
 
     const { agent } = author;
     const first = agent && (this.#runs.get(agent.run) ?? author);
@@ -1128,7 +1428,7 @@ class FixtureCore implements Core {
     return isKnown && !isRefused;
   }
 
-  #apply(sheet: Sheet, entry: Entry): boolean {
+  #apply(sheet: Sheet, entry: Entry, hadWriter0: boolean): boolean {
     const [author] = entry.writers;
 
     if (entry.kind.case !== "edit" || !author || !this.#isGoodFrame(entry, author, sheet)) {
@@ -1159,16 +1459,17 @@ class FixtureCore implements Core {
 
     const draft = copyOf(sheet);
 
-    for (const stored of changes) {
+    for (const [at, stored] of changes.entries()) {
       const change = asked(stored);
 
       if (!change || JSON.stringify(stored).includes('"case":"unknown"')) {
         return false;
       }
 
-      this.#isLoading = true;
-      const again = this.#change(draft, author, change, sheet, names);
-      this.#isLoading = false;
+      const rest = this.#looksAhead ? changes.slice(at + 1) : [];
+      const later = rest.flatMap((one) => asked(one) ?? []);
+      const scene = { tree: draft, start: sheet, later, isLoad: true, isGuess: false };
+      const again = this.#change(scene, author, change, names);
 
       if ("refusal" in again) {
         return false;
@@ -1176,7 +1477,7 @@ class FixtureCore implements Core {
 
       const isSame = ["order_not_compared", "twice_not_seen"].includes(this.#wrong ?? "")
         ? this.#resolved(again, names.list) === this.#resolved(stored, entry.writers)
-        : this.#isSameChange(again, stored);
+        : this.#isSameChange(again, stored, hadWriter0);
 
       if (this.#wrong !== "entry_not_checked" && !isSame) {
         return false;
@@ -1197,6 +1498,7 @@ class FixtureCore implements Core {
     sheet.time = entry.savedAt;
     sheet.objects = draft.objects;
     sheet.deleted = draft.deleted;
+    sheet.inside = draft.inside;
     const outcome = { case: "saved", value: { position: sheet.head } } as const;
     client.settled.set(editNumber, { digest, outcome });
     sheet.clients.set(clientId, client);
@@ -1305,7 +1607,7 @@ class FixtureCore implements Core {
 
     const objects = [...sheet.objects]
       .toSorted(([a], [b]) => order(a, b))
-      .map(([id, { type, fields }]): OwnObject => ({ id, type, fields }));
+      .map(([id, object]): OwnObject => ({ id, ...object }));
 
     const isShown = copy === StateCopy.shown;
     const ids = isShown ? [] : [...sheet.deleted].toSorted(order);
@@ -1343,11 +1645,36 @@ const joined = (records: ReadonlyArray<ClientRecord>): ReadonlyArray<ClientRecor
   return [...clients.values()];
 };
 
-const copyOf = ({ head, time, objects, deleted, clients }: Sheet): Sheet => ({
+const writers0: ReadonlyArray<readonly [path: ReadonlyArray<number>, field: number]> = [
+  [[5], 4],
+  [[6], 4],
+  [[4], 5],
+  [[4], 7],
+  [[3, 1], 5],
+  [[3, 1], 7],
+];
+
+const withoutWriter0 = (entry: Uint8Array): Uint8Array =>
+  write(
+    writers0.reduce(
+      (nodes, [path, field]) =>
+        changeAt(nodes, [4, 4, ...path], (inner) =>
+          inner.map((node) =>
+            node.number === field && node.tag === "amount" && node.amount === 0n
+              ? { ...node, amount: 1n }
+              : node,
+          ),
+        ),
+      parse(entry, "Entry"),
+    ),
+  );
+
+const copyOf = ({ head, time, objects, deleted, inside, clients }: Sheet): Sheet => ({
   head,
   time,
   objects: new Map(objects),
   deleted: new Set(deleted),
+  inside: new Map(inside),
   clients: new Map([...clients].map(([id, client]) => [id, copyOfClient(client)])),
 });
 
@@ -1364,21 +1691,40 @@ const sorted = (fields: ReadonlyArray<OwnField>): ReadonlyArray<OwnField> =>
   fields.toSorted((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)));
 
 const asked = ({ kind }: StoredChange): Change | null => {
-  if (kind.case === "created") {
-    return { kind: { case: "create", value: kind.value } };
+  const from = { parentId: "" };
+
+  switch (kind.case) {
+    case "created":
+      return { kind: { case: "create", value: kind.value } };
+    case "deleted":
+      return { kind: { case: "delete", value: { objectId: kind.value.object.id, from } } };
+    case "moved": {
+      const { objectId, place, point } = kind.value;
+
+      return { kind: { case: "move", value: { objectId, place, point } } };
+    }
+
+    case "pointSet": {
+      const { objectId, point } = kind.value;
+
+      return { kind: { case: "setPoint", value: { objectId, from, point } } };
+    }
+
+    case "orderSet": {
+      const { objectId, order } = kind.value;
+
+      return { kind: { case: "setOrder", value: { objectId, from, order } } };
+    }
+
+    case "fieldSet": {
+      const { objectId, field } = kind.value;
+
+      return { kind: { case: "setField", value: { objectId, field } } };
+    }
+
+    case "unknown":
+      return null;
   }
-
-  if (kind.case === "deleted") {
-    return { kind: { case: "delete", value: { objectId: kind.value.object.id } } };
-  }
-
-  if (kind.case === "unknown") {
-    return null;
-  }
-
-  const { objectId, field } = kind.value;
-
-  return { kind: { case: "setField", value: { objectId, field } } };
 };
 
 const sizeOf = (
@@ -1387,7 +1733,7 @@ const sizeOf = (
   fields: ReadonlyArray<Field>,
   count = (text: string): number => Buffer.byteLength(text),
 ): number => {
-  let size = 256 + count(id) + count(type);
+  let size = 512 + count(id) + count(type);
 
   for (const { name, value } of fields) {
     size += 256 + count(name) + contentOf(value, count);
@@ -1408,24 +1754,25 @@ const contentOf = (
 };
 
 const sizeOfStored = ({ kind }: StoredChange): number => {
-  if (kind.case === "created") {
-    return sizeOf(kind.value.objectId, kind.value.type, kind.value.fields);
+  switch (kind.case) {
+    case "pointSet":
+      return 256 + Buffer.byteLength(kind.value.objectId);
+    case "orderSet":
+      return 512 + Buffer.byteLength(kind.value.objectId);
+    case "moved":
+      return 768 + Buffer.byteLength(kind.value.objectId);
+    case "fieldSet": {
+      const { objectId, field, replaced } = kind.value;
+      const names = Buffer.byteLength(objectId) + Buffer.byteLength(field.name);
+
+      return 256 + names + contentOf(field.value) + contentOf(replaced);
+    }
+
+    case "created":
+    case "deleted":
+    case "unknown":
+      return 0;
   }
-
-  if (kind.case === "deleted") {
-    const { id, type, fields } = kind.value.object;
-
-    return sizeOf(id, type, fields);
-  }
-
-  if (kind.case === "unknown") {
-    return 0;
-  }
-
-  const { objectId, field, replaced } = kind.value;
-  const names = Buffer.byteLength(objectId) + Buffer.byteLength(field.name);
-
-  return 256 + names + contentOf(field.value) + contentOf(replaced);
 };
 
 const hasStrangePart = (input: CoreInput): boolean => {
@@ -1460,9 +1807,31 @@ const hasStrangeKind = (change: Change): boolean =>
   change.kind.case === "unknown" ||
   fieldsOf(change).some(({ value }) => value.kind.case === "unknown");
 
+interface Known {
+  readonly unknown?: Uint8Array | undefined;
+}
+
+const partsOf = ({ kind }: Change): ReadonlyArray<Known | undefined> => {
+  switch (kind.case) {
+    case "create":
+      return [kind.value.place, kind.value.point];
+    case "move":
+      return [kind.value.from, kind.value.place, kind.value.point];
+    case "setPoint":
+      return [kind.value.from, kind.value.point];
+    case "setOrder":
+    case "delete":
+      return [kind.value.from];
+    case "setField":
+    case "unknown":
+      return [];
+  }
+};
+
 const hasStrangeField = (change: Change): boolean =>
   change.unknown !== undefined ||
   (change.kind.case !== "unknown" && change.kind.value.unknown !== undefined) ||
+  partsOf(change).some((part) => part?.unknown !== undefined) ||
   fieldsOf(change).some(
     ({ unknown, value }) =>
       (unknown ?? value.unknown) !== undefined ||
@@ -1484,7 +1853,7 @@ export const openCore = (wrong?: string, attempt: object = {}): Core => {
     return new FixtureCore(undefined, attempt);
   }
 
-  if (isWrongAnswer(wrong) || isWrongChange(wrong) || isWrongFrame(wrong)) {
+  if (isWrongAnswer(wrong) || isWrongChange(wrong) || isWrongFrame(wrong) || isWrongTree(wrong)) {
     return new FixtureCore(wrong, attempt);
   }
 

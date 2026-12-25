@@ -1,5 +1,5 @@
 import { decodeEntry, lastNumber, maxCount } from "../src/messages.ts";
-import type { Answer, Change, Changes, Proposal } from "../src/messages.ts";
+import type { Answer, Changes, Proposal, StoredChange } from "../src/messages.ts";
 import { PageWriter } from "./fixture-frame.ts";
 import type { OwnObject } from "./fixture-frame.ts";
 
@@ -117,32 +117,15 @@ interface Reading {
 const isId = (item: Item): item is string => Object(item) !== item;
 const isObject = (item: Item): item is OwnObject => !isId(item);
 
-export const idsOf = (changes: ReadonlyArray<Change>): ReadonlyArray<string> =>
-  changes.flatMap(({ kind }) => (kind.case === "unknown" ? [] : [kind.value.objectId]));
-
-export const idsOfEntries = (entries: ReadonlyArray<Uint8Array>): ReadonlyArray<string> => {
-  const ids: Array<string> = [];
-
-  for (const bytes of entries) {
+export const changesOfEntries = (entries: ReadonlyArray<Uint8Array>): ReadonlyArray<StoredChange> =>
+  entries.flatMap((bytes) => {
     const entry = decodeEntry(bytes);
 
-    const changes =
-      entry.ok && entry.value.kind.case === "edit" ? entry.value.kind.value.changes : [];
+    return entry.ok && entry.value.kind.case === "edit" ? entry.value.kind.value.changes : [];
+  });
 
-    for (const { kind } of changes) {
-      if (kind.case === "deleted") {
-        ids.push(kind.value.object.id);
-      } else if (kind.case !== "unknown") {
-        ids.push(kind.value.objectId);
-      }
-    }
-  }
-
-  return ids;
-};
-
-const contentOf = ({ type, fields }: OwnObject): string =>
-  JSON.stringify([type, fields.map(({ name, value }) => [name, value])]);
+const contentOf = ({ type, fields, place, point }: OwnObject): string =>
+  JSON.stringify([type, fields.map(({ name, value }) => [name, value]), place, point]);
 
 const cut = (items: ReadonlyArray<Item>): ReadonlyArray<ReadonlyArray<Item>> => {
   const pages: Array<ReadonlyArray<Item>> = [];

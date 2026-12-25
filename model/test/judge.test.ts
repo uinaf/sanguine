@@ -8,6 +8,7 @@ import { generate } from "../src/generate.ts";
 import { decodeCoreOutput, decodeEntry, encodeCoreOutput, encodeEntry } from "../src/messages.ts";
 import type { CoreOutput, StoredChange } from "../src/messages.ts";
 import { openModel } from "../src/model.ts";
+import { atTop } from "../src/placing.ts";
 import { printOps } from "../src/print.ts";
 import { Random } from "../src/random.ts";
 import type { Op } from "../src/run.ts";
@@ -78,6 +79,7 @@ const decide = (text: string, digest = 1): Op => ({
               value: {
                 objectId: `o${digest}`,
                 type: "t",
+                ...atTop,
                 fields: [{ name: "x", value: valueOf({ case: "text", value: text }) }],
               },
             },

@@ -7,9 +7,10 @@ import { openCore } from "./fixture-core.ts";
 import type { WrongChange } from "./fixture-changes.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
 import type { WrongFrame } from "./fixture-frame.ts";
+import type { WrongTree } from "./fixture-tree.ts";
 import { isWide, range } from "./seeds.ts";
 
-type Wrong = WrongAnswer | WrongChange | WrongFrame;
+type Wrong = WrongAnswer | WrongChange | WrongFrame | WrongTree;
 
 const breaks: Readonly<Record<keyof typeof invariants, Wrong>> = {
   equalCopies: "forget_keeps_decided",
@@ -28,6 +29,8 @@ const breaks: Readonly<Record<keyof typeof invariants, Wrong>> = {
   deletable: "full_object_stays",
   writers: "same_value_skipped",
   lightTime: "older_time_refuses",
+  tree: "loop_not_checked",
+  seenParent: "from_ignored",
 };
 
 const seeds: Readonly<Record<keyof typeof invariants, number>> = {
@@ -47,6 +50,8 @@ const seeds: Readonly<Record<keyof typeof invariants, number>> = {
   deletable: 40,
   writers: 1,
   lightTime: 1,
+  tree: 1,
+  seenParent: 1,
 };
 
 const names = Object.keys(invariants).filter((name): name is keyof typeof invariants =>
