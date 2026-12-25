@@ -1,5 +1,5 @@
 import type { EditResult, OpenCanvas as PromiseCanvas } from "@sanguine.build/client/canvas";
-import type { LiveCanvas as PromiseLiveCanvas } from "@sanguine.build/client/inside";
+import type { LiveCanvas as PromiseLiveCanvas, WriteResult } from "@sanguine.build/client/inside";
 import type {
   AnyCanvas,
   Change,
@@ -41,7 +41,7 @@ export interface OpenCanvas<C extends AnyCanvas> {
 /** What `watch` can read, at once and without an effect. */
 export type Now<C extends AnyCanvas> = Pick<
   PromiseLiveCanvas<C>,
-  "get" | "list" | "leftOut" | "saveState" | "unsaved"
+  "get" | "list" | "leftOut" | "saveState" | "unsaved" | "runs" | "you"
 >;
 
 /** The canvas of a page. It is open until its scope closes. */
@@ -56,6 +56,16 @@ export interface LiveCanvas<C extends AnyCanvas> extends OpenCanvas<C> {
    * the newest one. It ends when the canvas closes.
    */
   watch<Value>(read: (now: Now<C>) => Value): Stream.Stream<Value>;
+  /**
+   * Stops the run of an agent for good. What it has saved before stays. Running it twice stops once.
+   * Interrupting it ends only the wait.
+   */
+  stop(run: number): Effect.Effect<WriteResult>;
+  /**
+   * Puts back every field that the run changed and nobody else changed later, and stops the run. What
+   * stayed is in `kept` of that run. Running it twice undoes once.
+   */
+  undo(run: number): Effect.Effect<WriteResult>;
   /** Forgets one edit of the list of unsaved work. */
   drop(id: string): Effect.Effect<void>;
   /** Saves one edit of that list as a new one. Show its `next` first: it can be saved already. */
@@ -113,6 +123,8 @@ export const toLiveCanvas = <C extends AnyCanvas>(
       Stream.map(() => read(live)),
       Stream.changesWith(Object.is),
     ),
+  stop: (run) => Effect.promise(() => live.stop(run)),
+  undo: (run) => Effect.promise(() => live.undo(run)),
   drop: (id) => Effect.promise(() => live.drop(id)),
   sendAgain: (id) =>
     Effect.promise(async () =>

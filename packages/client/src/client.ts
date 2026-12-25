@@ -20,6 +20,7 @@ import { patience } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
 import { type Difference, isSame, newObjects } from "./objects.ts";
 import { addPart, type Unfinished } from "./parts.ts";
+import { nextToSend } from "./places.ts";
 import { newRuns, type Run, type Runs } from "./runs.ts";
 import type { Confirmed } from "./seen.ts";
 
@@ -148,8 +149,12 @@ export type Picture = {
    * keeps its open edits until then. For an old server, the page goes on trying.
    */
   tooOld?: "page" | "server" | undefined;
+  /** As many people as the server takes are here (W8). The page goes on trying. */
+  isFull?: boolean;
   /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
   isPaused: boolean;
+  /** The device takes nothing more. What it lacks waits on this page and is not sent. */
+  isDeviceFull: boolean;
   /**
    * The server has open edits of this page and saves them later, because their author saves more than
    * everybody can follow. Nothing is lost, and the page need not send anything again.
@@ -222,10 +227,12 @@ type Connection = {
   state: "hello" | "live";
   newest: number;
   loaded: PromiseWithResolvers<void>;
-  late: number;
-  asked: number;
+  onWay: ReadonlySet<number>;
+  late: ReadonlySet<number>;
+  asked: ReadonlySet<number>;
   isAsking: boolean;
   unfinished: Unfinished | undefined;
+  parts: number;
   later: number;
   told: number;
   over: AbortController;
@@ -303,16 +310,24 @@ function workOf({ changes, run, request, countsIn }: Edit): Work {
 
     return {
       ...{ kind: "end", target, reason: reasonOf(reason) },
-      ...acting,
+      ...{ ...acting, countsIn },
     };
   }
 
   if (request?.kind.case === "undoRun") {
-    return { kind: "undo", target: request.kind.value.run, ...acting };
+    return { kind: "undo", target: request.kind.value.run, ...acting, countsIn };
   }
 
   return { kind: "changes", changes, ...acting };
 }
+
+const withHistory = (work: Work, runOf: string | undefined): Work =>
+  runOf === undefined ||
+  runIn(work) === undefined ||
+  work.kind === "start" ||
+  work.countsIn !== undefined
+    ? work
+    : { ...work, countsIn: runOf };
 
 const isRequest = (work: Work): work is Request => work.kind === "end" || work.kind === "undo";
 
@@ -406,10 +421,12 @@ export async function openClient(
   let failedCores = 0;
   let lastKey = 0;
   let peopleBefore = 0;
-  let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let connection: Connection | undefined;
   let pause: symbol | undefined;
+  let isKeepingLater = false;
+  let lacksRoom = false;
   let tooOld: Picture["tooOld"];
+  let isFull = false;
   let turns: Promise<void> = Promise.resolve();
 
   function inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -480,18 +497,82 @@ export async function openClient(
     );
   }
 
-  async function keepIfPossible(): Promise<void> {
+  function recordedAnyway(): typeof recorded {
+    const isSameClient = onDevice.clientId === clientId && onDevice.historyId === historyId;
+
+    if (!isSameClient && onDevice.edits.length > 0) {
+      return recorded;
+    }
+
+    const over = new Set([
+      ...edits.flatMap(({ edit, state }) => (state === "saved" ? [edit] : [])),
+      ...saved.map(({ key }) => key),
+      ...unseen.flatMap((each) => (onDevice.unseen.includes(each) ? [each.edit] : [])),
+    ]);
+
+    return {
+      saved,
+      unseen: unseen.filter((each) => onDevice.unseen.includes(each)),
+      edits: [
+        ...edits.filter(({ state }) => state === "saved"),
+        ...onDevice.edits.filter(({ edit }) => !over.has(edit) && !over.has(keyOf(edit))),
+      ].toSorted((one, other) => one.edit.number - other.edit.number),
+    };
+  }
+
+  async function keepIfPossible(): Promise<boolean> {
     try {
       await keep();
+      lacksRoom = false;
+
+      return true;
     } catch (error) {
-      if (!isCovered()) {
-        throw error;
+      if (!isKeepingLater) {
+        report(
+          new Broken("the device did not take a note, and the next one brings it", {
+            cause: error,
+          }),
+        );
       }
 
-      report(
-        new Broken("the device did not take a note, and the next one brings it", { cause: error }),
-      );
-      recorded = { edits, unseen, saved };
+      if (isCovered()) {
+        recorded = { edits, unseen, saved };
+        lacksRoom = false;
+
+        return true;
+      }
+
+      recorded = recordedAnyway();
+      lacksRoom = true;
+      void keepLater();
+
+      return false;
+    }
+  }
+
+  async function keepLater(): Promise<void> {
+    if (isKeepingLater) {
+      return;
+    }
+
+    isKeepingLater = true;
+    announce();
+
+    while (isKeepingLater && !stopped.signal.aborted) {
+      await clock.sleep(patience.fullMs, stopped.signal);
+      await inTurn(async () => {
+        if (stopped.signal.aborted || !(await keepIfPossible())) {
+          return;
+        }
+
+        showKept();
+        await sendNow();
+
+        if (!lacksRoom) {
+          isKeepingLater = false;
+          announce();
+        }
+      });
     }
   }
 
@@ -515,16 +596,9 @@ export async function openClient(
     onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
 
   function preview(core: Core, by: Sender, list: ReadonlyArray<OpenEdit>): void {
-    const onTop = new Map(
-      [...landed.filter(({ position }) => position > shown.position), ...list].map(({ edit }) => [
-        edit.number,
-        edit,
-      ]),
-    );
+    const inOrder = list.toSorted((one, other) => one.edit.number - other.edit.number);
 
-    const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
-
-    const proposals = inOrder.map((edit) => ({
+    const proposals = inOrder.map(({ edit }) => ({
       ...{ sender: by, oldestOpenEdit: 1, edit },
       seenCountsTo: edit.countsIn === shown.historyId ? Number.MAX_SAFE_INTEGER : 0,
     }));
@@ -541,8 +615,6 @@ export async function openClient(
       shown = { ...next, core: next.core };
       next = undefined;
     }
-
-    landed = landed.filter(({ position }) => position > shown.position);
 
     try {
       if (sender !== undefined) {
@@ -586,49 +658,90 @@ export async function openClient(
     connection?.socket?.send(message.bytes);
   }
 
-  async function sendEdits(now: Connection, toSend: ReadonlyArray<OpenEdit>): Promise<void> {
-    if (connection !== now || pause !== undefined || toSend.length === 0) {
+  const stillWaiting = (numbers: ReadonlySet<number>): ReadonlySet<number> =>
+    new Set(
+      edits
+        .filter(({ edit, state }) => state === "sent" && numbers.has(edit.number))
+        .map(({ edit }) => edit.number),
+    );
+
+  function markNext(now: Connection): ReadonlyArray<OpenEdit> {
+    if (connection !== now || now.state !== "live" || pause !== undefined) {
+      return [];
+    }
+
+    const next = nextToSend(edits, now.onWay, sender?.agent !== undefined);
+
+    if (next.length > 0) {
+      const marked = new Set(next);
+
+      edits = edits.map((each) => (marked.has(each) ? { edit: each.edit, state: "sent" } : each));
+      now.onWay = stillWaiting(now.onWay.union(new Set(next.map(({ edit }) => edit.number))));
+    }
+
+    return next;
+  }
+
+  async function keepMarked(
+    now: Connection,
+    marked: ReadonlyArray<OpenEdit>,
+  ): Promise<ReadonlyArray<OpenEdit>> {
+    if (await keepIfPossible()) {
+      return marked;
+    }
+
+    const wereOpen = new Set(marked.flatMap(({ edit, state }) => (state === "open" ? [edit] : [])));
+
+    edits = edits.map((each) => (wereOpen.has(each.edit) ? { ...each, state: "open" } : each));
+    now.onWay = stillWaiting(now.onWay);
+
+    return marked.filter(({ edit }) => !wereOpen.has(edit));
+  }
+
+  function sendMarked(now: Connection, marked: ReadonlyArray<OpenEdit>): void {
+    if (connection !== now || marked.length === 0) {
       return;
     }
 
-    edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));
-    await keepIfPossible();
-    showStates();
-
-    if (connection !== now) {
-      return;
-    }
-
-    for (const { edit } of toSend) {
+    for (const { edit } of marked) {
       send({ case: "edit", value: edit });
     }
 
-    const last = toSend.at(-1)?.edit.number ?? 0;
+    const numbers = new Set(marked.map(({ edit }) => edit.number));
 
-    void waitForAnswers(now, last);
-    void pingLater(now, last);
+    void waitForAnswers(now, numbers);
+    void pingLater(now, numbers);
   }
 
-  async function pingLater(now: Connection, last: number): Promise<void> {
+  async function sendNext(now: Connection): Promise<void> {
+    const marked = markNext(now);
+
+    if (marked.length > 0) {
+      const ready = await keepMarked(now, marked);
+
+      showStates();
+      sendMarked(now, ready);
+    }
+  }
+
+  async function pingLater(now: Connection, numbers: ReadonlySet<number>): Promise<void> {
     await clock.sleep(patience.pingMs, now.over.signal);
     await inTurn(async () => {
-      now.late = last;
+      now.late = stillWaiting(now.late.union(numbers));
       ping(now);
     });
   }
 
   function ping(now: Connection): void {
-    const { asked, late } = now;
-
-    const isLate = edits.some(
-      ({ edit: { number }, state }) => state === "sent" && number > asked && number <= late,
-    );
-
-    if (connection !== now || now.isAsking || !isLate) {
+    if (
+      connection !== now ||
+      now.isAsking ||
+      stillWaiting(now.late.difference(now.asked)).size === 0
+    ) {
       return;
     }
 
-    now.asked = late;
+    now.asked = now.late;
     now.isAsking = true;
 
     try {
@@ -640,26 +753,24 @@ export async function openClient(
     }
   }
 
-  const hasSent = (upTo: number, after = 0): boolean =>
-    edits.some(
-      ({ edit: { number }, state }) => state === "sent" && number > after && number <= upTo,
-    );
+  const hasSent = (upTo: number): boolean =>
+    edits.some(({ edit: { number }, state }) => state === "sent" && number <= upTo);
 
-  async function waitForAnswers(now: Connection, last: number): Promise<void> {
+  async function waitForAnswers(now: Connection, numbers: ReadonlySet<number>): Promise<void> {
     await now.loaded.promise;
 
-    for (;;) {
-      const { told } = now;
+    const isWaiting = () =>
+      connection === now && pause === undefined && stillWaiting(numbers).size > 0;
+
+    const isLater = () => [...stillWaiting(numbers)].every((number) => number <= now.later);
+
+    while (isWaiting()) {
+      const { parts, told } = now;
 
       await waitFor(
         now,
-        () =>
-          pause === undefined && hasSent(last) && (now.told === told || hasSent(last, now.later)),
+        () => isWaiting() && now.parts === parts && (now.told === told || !isLater()),
       );
-
-      if (connection !== now || !hasSent(last)) {
-        return;
-      }
     }
   }
 
@@ -675,7 +786,12 @@ export async function openClient(
 
       pause = undefined;
       announce();
-      await sendNow(({ state }) => state !== "saved");
+
+      if (connection !== undefined) {
+        connection.onWay = new Set();
+      }
+
+      await sendNow();
     });
   }
 
@@ -744,18 +860,33 @@ export async function openClient(
       }
     }
 
-    const ended = [
-      ...unseen.map(({ edit, historyId: its }) => ({ ...named(edit), historyId: its })),
-      ...notKept,
-    ].filter(({ work, historyId: its }) => its === historyId && isDoneBy(work, run));
+    const isEnded = ({ work, historyId: its }: { work: Work; historyId: string }) =>
+      its === historyId && isDoneBy(work, run);
 
-    if (ended.length > 0) {
-      const keys = new Set(ended.map(({ key }) => key));
+    const clicks = notKept.filter(isEnded).map(({ key, work }) => ({ key, work, position }));
+    const known = new Set(clicks.map(({ key }) => key));
 
-      unseen = unseen.filter(({ edit }) => !keys.has(keyOf(edit)));
-      notKept = notKept.filter(({ key }) => !keys.has(key));
-      saved = [...saved, ...ended.map(({ key, work }) => ({ key, work, position }))];
+    const sent = unseen
+      .filter(({ edit, historyId: its }) => isEnded({ work: workOf(edit), historyId: its }))
+      .map(({ edit }) => ({ ...named(edit), position }));
+
+    const keys = new Set([...known, ...sent.map(({ key }) => key)]);
+
+    if (keys.size === 0) {
+      return;
     }
+
+    const withClicks = <T extends typeof recorded>(list: T): T => ({
+      ...list,
+      unseen: list.unseen.filter(({ edit }) => !known.has(keyOf(edit))),
+      saved: [...list.saved, ...clicks],
+    });
+
+    unseen = unseen.filter(({ edit }) => !keys.has(keyOf(edit)));
+    notKept = notKept.filter(({ key }) => !known.has(key));
+    saved = [...saved, ...clicks, ...sent.filter(({ key }) => !known.has(key))];
+    recorded = withClicks(recorded);
+    visible = withClicks(visible);
   }
 
   async function leaveTo(now: Connection, newcomer: Sender): Promise<void> {
@@ -771,7 +902,7 @@ export async function openClient(
     peopleBefore += 1;
     keeping = [];
     [person, clientId, nextNumber] = [undefined, "", 1];
-    [edits, unseen, saved, landed, notKept] = [[], [], [], [], []];
+    [edits, unseen, saved, notKept] = [[], [], [], []];
     onDevice = { clientId, historyId, nextNumber, edits, unseen };
     recorded = { edits, unseen, saved };
     sender = newcomer;
@@ -799,7 +930,6 @@ export async function openClient(
         ...{ runs: newRuns(), historyId: value.historyId },
       };
       saved = [];
-      landed = [];
     }
 
     if (isOtherClient || isOtherHistory) {
@@ -819,10 +949,7 @@ export async function openClient(
       now.loaded.resolve();
     }
 
-    await sendEdits(
-      now,
-      edits.filter(({ state }) => state !== "saved"),
-    );
+    await sendNext(now);
   }
 
   async function loadEntries(now: Connection, { after, entries }: Entries): Promise<void> {
@@ -871,7 +998,6 @@ export async function openClient(
 
         if (mine !== undefined && isSame(mine.edit.digest, stored)) {
           end(mine, { state: "saved", position });
-          landed = [...landed, { edit: mine.edit, position }];
         } else if (mine !== undefined) {
           end(mine, { state: "unknown" });
         }
@@ -892,8 +1018,10 @@ export async function openClient(
     const isLoaded = copy.position >= now.newest;
 
     if (isLoaded || edits !== before.edits || unseen !== before.unseen) {
-      await keepIfPossible();
+      const ready = await keepMarked(now, markNext(now));
+
       show();
+      sendMarked(now, ready);
     }
 
     if (isLoaded) {
@@ -909,6 +1037,7 @@ export async function openClient(
     }
 
     now.unfinished = joined;
+    now.parts += 1;
 
     if (joined.received === joined.entry.length) {
       now.unfinished = undefined;
@@ -916,7 +1045,10 @@ export async function openClient(
     }
   }
 
-  async function hear({ clientId: to, editNumber, outcome }: Answer): Promise<void> {
+  async function hear(
+    now: Connection,
+    { clientId: to, editNumber, outcome }: Answer,
+  ): Promise<void> {
     const mine = edits.find(({ edit }) => edit.number === editNumber);
 
     if (to !== clientId || mine === undefined) {
@@ -938,8 +1070,10 @@ export async function openClient(
       void pauseSending();
     }
 
-    await keepIfPossible();
+    const ready = await keepMarked(now, markNext(now));
+
     show();
+    sendMarked(now, ready);
   }
 
   async function keepNew(
@@ -979,11 +1113,7 @@ export async function openClient(
     showKept();
   }
 
-  async function sendNew(number: number): Promise<void> {
-    await sendNow(({ edit }) => edit.number === number);
-  }
-
-  async function sendNow(isMeant: (each: OpenEdit) => boolean): Promise<void> {
+  async function sendNow(): Promise<void> {
     const now = connection;
 
     if (now?.state !== "live") {
@@ -991,7 +1121,7 @@ export async function openClient(
     }
 
     try {
-      await sendEdits(now, edits.filter(isMeant));
+      await sendNext(now);
     } catch (error) {
       report(new Broken("an edit was not sent", { cause: error }));
       now.socket?.close();
@@ -1002,7 +1132,7 @@ export async function openClient(
   async function obey(now: Connection, kind: OpenServerMessage["kind"]): Promise<void> {
     switch (kind.case) {
       case "welcome":
-        tooOld = undefined;
+        [tooOld, isFull] = [undefined, false];
         await welcome(now, kind.value);
         break;
       case "entries":
@@ -1024,7 +1154,7 @@ export async function openClient(
         announce();
         break;
       case "answer":
-        await hear(kind.value);
+        await hear(now, kind.value);
         break;
       case "reconnect":
         now.socket?.close();
@@ -1038,12 +1168,12 @@ export async function openClient(
   }
 
   function learnWhy(reason: ReconnectReason): void {
+    isFull = reason === ReconnectReason.full;
+
     if (reason === ReconnectReason.pageTooOld) {
       tooOld = "page";
     } else if (reason === ReconnectReason.serverTooOld) {
       tooOld = "server";
-    } else {
-      return;
     }
 
     announce();
@@ -1162,7 +1292,8 @@ export async function openClient(
       state: "hello",
       newest: 0,
       loaded: Promise.withResolvers(),
-      ...{ late: 0, asked: 0, isAsking: false, unfinished: undefined, later: 0, told: 0 },
+      ...{ onWay: new Set(), late: new Set(), asked: new Set(), isAsking: false },
+      ...{ unfinished: undefined, parts: 0, later: 0, told: 0 },
       over: new AbortController(),
     };
 
@@ -1207,8 +1338,8 @@ export async function openClient(
       : "hello";
   }
 
-  const isFromBefore = (its: string): boolean =>
-    its !== "" && historyId !== "" && its !== historyId;
+  const isFromBefore = (its: string, work: Work): boolean =>
+    historyId !== "" && its !== historyId && (its !== "" || isRequest(work));
 
   function listAll(): Array<Item> {
     const hidden = new Set([
@@ -1219,7 +1350,7 @@ export async function openClient(
     return [
       ...visible.unseen
         .map(({ edit, how, historyId: its }): Item => {
-          return { ...named(edit), ...how, isFromBefore: isFromBefore(its) };
+          return { ...named(edit), ...how, isFromBefore: isFromBefore(its, workOf(edit)) };
         })
         .filter(({ key }) => !hidden.has(key)),
       ...notKept
@@ -1227,7 +1358,7 @@ export async function openClient(
         .map(({ key, work, historyId: its }): Item => {
           return {
             ...{ key, work, state: "refused", reason: "not kept" },
-            isFromBefore: isFromBefore(its),
+            isFromBefore: isFromBefore(its, work),
           };
         }),
       ...visible.saved
@@ -1247,8 +1378,15 @@ export async function openClient(
 
     if (unseen.every(isOther)) {
       showStates();
-    } else {
+
+      return;
+    }
+
+    try {
       await putAside(unseen.filter(isOther));
+    } catch (error) {
+      showStates();
+      throw error;
     }
   }
 
@@ -1316,7 +1454,7 @@ export async function openClient(
     const edit = { clientId, number, digest: await digest(content.bytes), ...asked };
 
     await keepNew(by, { edit, state: "open" }, item, replaces);
-    await sendNew(number);
+    await sendNow();
 
     return keyOf(edit);
   }
@@ -1342,9 +1480,10 @@ export async function openClient(
       connection: connectionState(),
       isWelcome: connection?.state === "live",
       isStuck: failedCores >= patience.coreTries,
-      tooOld,
+      ...{ tooOld, isFull },
       isSlowed: connection !== undefined && hasSent(connection.later),
       isPaused: pause !== undefined,
+      isDeviceFull: isKeepingLater,
       you: sender,
       objects: objects.all,
       list: listAll(),
@@ -1408,7 +1547,10 @@ export async function openClient(
 
         notKept = [
           ...notKept.filter((other) => other.key !== failed),
-          { key: failed, work, historyId: clickedIn, isLost: lost.has(item) },
+          {
+            ...{ key: failed, work: withHistory(work, runOf) },
+            ...{ historyId: clickedIn, isLost: lost.has(item) },
+          },
         ];
         announce();
         throw error;

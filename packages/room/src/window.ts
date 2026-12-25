@@ -4,7 +4,8 @@ import {
   leastMessageBytes,
   markEach,
   openEdits,
-  roundBytes,
+  roundNeedsBytes,
+  stopPlaces,
   silenceMs,
   leastWindowBytes,
   usualWindows,
@@ -35,6 +36,8 @@ export type Reader = {
   readonly openRound: () => (message: Uint8Array) => void;
   /** False while too many answers are not confirmed. */
   readonly takesEdit: () => boolean;
+  /** A stop has places of its own above those of the other edits. */
+  readonly takesStop: () => boolean;
   /** An edit was taken, and its answer will come. */
   readonly expectAnswer: () => void;
   /** An edit that was taken gets no answer after all. */
@@ -148,7 +151,7 @@ export function openReader(
     post(encode({ case: "answer", value }));
   }
 
-  const takesRound = (): boolean => isOpen && has(roundBytes) && pieces.isEnd(place);
+  const takesRound = (): boolean => isOpen && has(roundNeedsBytes) && pieces.isEnd(place);
 
   const nextRefused = () =>
     refused[0] !== undefined && refused[0].after <= place.position ? refused.shift() : undefined;
@@ -213,6 +216,7 @@ export function openReader(
       };
     },
     takesEdit: () => isOpen && edits < openEdits,
+    takesStop: () => isOpen && edits < openEdits + stopPlaces,
     expectAnswer: () => {
       edits += 1;
     },

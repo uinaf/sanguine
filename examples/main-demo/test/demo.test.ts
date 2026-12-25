@@ -1,11 +1,209 @@
-import { expect, test } from "vite-plus/test";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
-import { ways } from "./places.ts";
-import { setStage } from "./stage.ts";
+import { openLocalServer, tell } from "@sanguine.build/server/inside";
+import { expect, onTestFinished, test } from "vite-plus/test";
+
+import { launchBrowser } from "../../../tools/launch.ts";
+import { page } from "../page.ts";
+import { Plan } from "../plan.ts";
+import { planner } from "../planner.ts";
+
+import { weeksIn } from "./log.ts";
+import { promiseOnSqlite, ways } from "./places.ts";
+import { lookFor, setStage, type Tab, tabOf } from "./stage.ts";
 import { playSteps, steps } from "./steps.ts";
+
+const offline = "Kept on this device. No connection";
+
+const asks = (week: number) =>
+  `Not saved: week ${week}. This was never sent, because its page was closed. Send it now, or drop it. It can undo newer work.Send againDrop it`;
 
 const mark = { reached: 9, next: "nothing" };
 
-test.each(ways)("the main demo with $name gets exactly as far as its mark", async (way) => {
+test.each(ways)("$name: the main demo gets exactly as far as its mark", async (way) => {
   expect(await playSteps(steps, await setStage(way))).toEqual(mark);
+});
+
+const onPostgres = ways.filter(({ name }) => name.endsWith("Postgres"));
+
+test.each(onPostgres)(
+  "$name: the agent leaves out a card that Ann just changed, and says so",
+  async (way) => {
+    const { ann, other, kill, log, printed, slowDown, isInside } = await setStage(way);
+
+    await ann.clicks("Add 40 cards");
+    expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+    await slowDown(2, 3);
+    await ann.clicks("Move every task one week later");
+    await expect.poll(isInside, { timeout: 10_000 }).toBe(true);
+    await ann.sets("Choose the date", 20);
+
+    const told = "Left out 1 card, because somebody changed it: Choose the date";
+    const finished = "Planner, for you: Move every task one week later. 39 cards. Finished | Undo";
+
+    expect(await lookFor(other.run, finished)).toBe(finished);
+    await expect.poll(printed).toContain(told);
+    expect(printed().split("Left out")).toHaveLength(2);
+    await kill();
+
+    const { "Choose the date": hers, ...others } = weeksIn(await log());
+
+    expect(hers).toBe(20);
+    expect(new Set(Object.values(others))).toEqual(new Set([11]));
+  },
+);
+
+test("what a closed page could not send stays in sight, until Ann sends or drops it", async () => {
+  const { log, ann, other, open, kill, start } = await setStage(promiseOnSqlite);
+  const title = "Choose the date";
+
+  const leaves = async (tab: Tab, week: number): Promise<Tab> => {
+    await kill();
+    expect(await lookFor(tab.status, "No connection")).toBe("No connection");
+    await tab.sets(title, week);
+    expect(await lookFor(tab.status, offline)).toBe(offline);
+    await tab.closes();
+    await start();
+
+    const next = await open();
+
+    expect(await lookFor(next.unsaved, asks(week))).toBe(asks(week));
+
+    return next;
+  };
+
+  await other.closes();
+  await ann.clicks("Add 40 cards");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+
+  const second = await leaves(ann, 30);
+
+  await second.clicks("Send again");
+  expect(await lookFor(second.unsaved, "")).toBe("");
+  expect(await lookFor(second.status, "Saved")).toBe("Saved");
+
+  const third = await leaves(second, 31);
+
+  await third.clicks("Drop it");
+  expect(await lookFor(third.unsaved, "")).toBe("");
+  expect(await lookFor(third.status, "Saved")).toBe("Saved");
+  expect((await third.weeks())[title]).toBe(30);
+  await kill();
+  expect(weeksIn(await log())[title]).toBe(30);
+});
+
+test("each person sees who asked the agent, who changed a card and who undid the work", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "sanguine-demo-"));
+
+  onTestFinished(() => rm(folder, { recursive: true, force: true }));
+
+  const server = await openLocalServer({
+    ...{ canvases: [Plan], agents: [planner], page, port: 0 },
+    people: [{ name: "Ann" }, { name: "Ben" }],
+    file: join(folder, "canvas.db"),
+    ...{ report: tell, note: () => {} },
+  });
+
+  onTestFinished(() => server[Symbol.asyncDispose]());
+
+  const browser = await launchBrowser();
+
+  onTestFinished(() => browser.close());
+
+  const [ann = expect.fail(), ben = expect.fail()] = await Promise.all(
+    server.people.map(async ({ url }) => {
+      const tab = await browser.newPage();
+      const actions = await tabOf(tab);
+
+      await tab.goto(url);
+
+      return actions;
+    }),
+  );
+
+  const ask = "Move every task one week later";
+
+  await ann.clicks("Add 40 cards");
+  await ben.clicks(ask);
+
+  const finished = (person: string) => `Planner, for ${person}: ${ask}. 40 cards. Finished | Undo`;
+
+  expect(await lookFor(ann.run, finished("Ben"))).toBe(finished("Ben"));
+  expect(await lookFor(ben.run, finished("you"))).toBe(finished("you"));
+  await ann.sets("Choose the date", 20);
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await ben.clicks("Undo");
+
+  const undone = (person: string, by: string) =>
+    `Planner, for ${person}: ${ask}. Undone by ${by}. 39 cards are back. 1 card stays as it is:`;
+
+  expect(await lookFor(ann.run, undone("Ben", "Ben"))).toBe(undone("Ben", "Ben"));
+  expect(await lookFor(ben.run, undone("you", "you"))).toBe(undone("you", "you"));
+  expect(await ann.kept()).toBe("Choose the date: week 20, by you");
+  expect(await ben.kept()).toBe("Choose the date: week 20, by Ann");
+});
+
+test("a person without a mouse and without a screen can do all of it", async () => {
+  const { ann } = await setStage(promiseOnSqlite);
+  const ask = "Move every task one week later";
+  const line = `Planner, for you: ${ask}.`;
+
+  await ann.presses("Enter", "Add 40 cards");
+  expect(await ann.focus()).toBe("Street party");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await ann.presses("Space", ask);
+  await expect.poll(ann.heard).toContain("Planner is at work. You can edit too.");
+  expect(await ann.focus()).toBe(ask);
+  await ann.presses("Enter", `Stop: ${ask}`);
+  await expect.poll(ann.run).toMatch(/cards?\. Stopped by you \| Undo$/u);
+  await expect.poll(ann.heard).toMatch(/cards?\. Stopped by you/u);
+  expect(await ann.focus()).toContain(line);
+  await ann.presses("Enter", `Undo: ${ask}`);
+  await expect.poll(ann.run).toMatch(/Undone by you\./u);
+  expect(await ann.focus()).toContain(line);
+  expect(new Set(Object.values(await ann.weeks()))).toEqual(new Set([10]));
+
+  await ann.presses("Enter", ask);
+
+  const finished = `${line} 40 cards. Finished | Undo`;
+
+  expect(await lookFor(ann.run, finished)).toBe(finished);
+  expect(await ann.focus()).toBe(ask);
+  await expect.poll(ann.heard).toContain("40 cards. Finished");
+  await ann.sets("Choose the date", 20);
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await ann.presses("Space", `Undo: ${ask}`);
+  await expect
+    .poll(ann.heard)
+    .toContain("Undone by you. 39 cards are back. 1 card stays as it is:");
+  await expect.poll(ann.heard).toContain("Choose the date: week 20, by you");
+  expect(await ann.heard(), "no count on the way").not.toContain("Not finished");
+});
+
+test.each(["Runs.tsx", "Unsaved.tsx", "main.tsx"])(
+  "the starter has the same %s as the demo",
+  async (name) => {
+    const read = (example: string) =>
+      readFile(new URL(`../../${example}/page/${name}`, import.meta.url), "utf8");
+
+    expect(await read("starter")).toBe(await read("main-demo"));
+  },
+);
+
+test("a step that compares nothing is not reached", async () => {
+  const holds = {
+    name: "it holds",
+    async *play() {
+      yield { what: "a fact", wanted: "1", got: "1" };
+    },
+  };
+
+  const empty = { name: "it is empty", async *play() {} };
+
+  expect(await playSteps([holds, empty], undefined)).toEqual({
+    reached: 1,
+    next: "step 2 compares nothing",
+  });
 });

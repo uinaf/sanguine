@@ -9,13 +9,13 @@ import { afterAll, beforeAll, expect, onTestFinished, test } from "vite-plus/tes
 
 import { launchBrowser } from "../../launch.ts";
 import { root } from "../../built.ts";
-import { toolFolder, tools } from "../../toolchain.ts";
+import { installedTool, tools } from "../../toolchain.ts";
 import { packAll } from "../src/pack.ts";
 import { openRegistry, type Registry } from "../src/registry.ts";
 import { cleanEnvironment, run } from "../src/run.ts";
 
 const starter = join(root, "examples/starter");
-const node = toolFolder(root, tools.oldNode);
+const node = installedTool(root, tools.oldNode);
 const npm = join(node, "lib/node_modules/npm/bin/npm-cli.js");
 
 const Manifest = object({
@@ -188,7 +188,7 @@ test("a copy of the starter runs with one command, and a person and the agent ch
   await expect.poll(() => cardsOf(bob)).toHaveLength(12);
 
   const before = await cardsOf(ann);
-  const ask = ann.getByRole("button", { name: "Move every task one week later" });
+  const ask = ann.getByRole("button", { name: "Move every task one week later", exact: true });
 
   await ask.click();
   await bob.getByText("Pretend planner is at work. You can edit too.").waitFor();

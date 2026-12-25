@@ -1,8 +1,18 @@
 import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { create, edit, remove, set } from "../../core/test/words.ts";
 import {
+  asks,
+  create,
+  edit,
+  endRun,
+  remove,
+  set,
+  startRun,
+  undoRun,
+} from "../../core/test/words.ts";
+import {
+  dragBytes,
   dragsMs,
   leastMessageBytes,
   maxConnections,
@@ -33,6 +43,8 @@ const large = (name: string, objectId = "large", author = "bot") =>
   edit(name, author, [create(objectId, { a: text, b: text, c: text, d: text })]);
 
 const larger = (index: number): ReadonlyArray<number> => (index === 0 ? [1] : [1, 2]);
+
+const stop = (number: number) => asks(`A${number}/x`, "ann", endRun(1, "stopped"));
 
 const move = (number: number) => edit(`A${number}/x`, "ann", [set("card", "x", number)]);
 
@@ -132,6 +144,68 @@ test("the room decides 64 edits ahead of a page that confirms no answer", async 
   expect(ann.savedAt, "each edit once, and in order").toEqual(
     Array.from({ length: 1000 }, (_, index) => `A${index + 1} at ${index + 1}`),
   );
+});
+
+test("a stop ends the run at once, while 64 edits have no confirmation and more wait", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  const agent = await joined(here, "B", { author: "planner for ann" });
+
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+  await hears(ann, "A1 saved");
+  agent.edit(asks("B1/x", "planner 0/ann", startRun()));
+  await hears(ann, "entry 2 is B1");
+  await settle();
+  ann.isDeaf(true);
+
+  const confirmed = ann.marks.length;
+
+  for (let number = 2; number <= 100; number += 1) {
+    ann.edit(move(number));
+  }
+
+  await becomes(() => ann.savedAt.length, openEdits);
+  ann.edit(asks("A101/x", "ann", undoRun(2)));
+  ann.edit(asks("A102/x", "ann", endRun(2, "stopped")));
+  await hears(ann, "A102 saved");
+  expect(ann.savedAt.length, "nothing else passes").toBe(openEdits + 1);
+  readsOn(ann, confirmed);
+  await hears(ann, "A101 saved");
+  expect(
+    ann.savedAt.filter((line) => !line.startsWith("A102")).map((line) => line.split(" ")[0]),
+  ).toEqual(Array.from({ length: 101 }, (_, index) => `A${index + 1}`));
+});
+
+test("a stop that found no place goes before the edits that wait", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  ann.isDeaf(true);
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+
+  for (let number = 2; number <= 80; number += 1) {
+    ann.edit(move(number));
+  }
+
+  await hears(ann, `A${openEdits} saved`);
+
+  for (const number of [81, 82, 83, 84, 85]) {
+    ann.edit(stop(number));
+  }
+
+  await settle();
+
+  const refusals = () => ann.heard.filter((line) => line.includes("refused"));
+
+  expect(refusals(), "four have a place").toHaveLength(4);
+  readsOn(ann);
+  await hears(ann, "A80 saved");
+
+  const [fifth] = refusals().slice(-1);
+  const first = ann.heard.indexOf(`A${openEdits + 1} saved`);
+
+  expect(refusals()).toHaveLength(5);
+  expect(ann.heard.indexOf(fifth ?? ""), "before the edits").toBeLessThan(first);
 });
 
 test("large edits that wait for the page, or for their turn and then for their author, take their place once", async () => {
@@ -378,7 +452,10 @@ test("a reader that is behind gets no drags, and first hears that the old ones a
   const drag = (x: number): void => {
     const value = { kind: { case: "whole", value: x } } as const;
 
-    bot.say({ case: "drag", value: { objectId: "card", fields: [{ name: "x", value }] } });
+    bot.say({
+      case: "drag",
+      value: { objectId: "card", fields: [{ name: "x", value }], nextEdit: bot.nextEdit() },
+    });
   };
 
   const round = async (): Promise<void> => {
@@ -402,6 +479,29 @@ test("a reader that is behind gets no drags, and first hears that the old ones a
     "dragsOver",
     "B drags card to 3",
   ]);
+});
+
+test("a page that confirms nothing gets drags only while an entry still fits behind them", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+  const value = { kind: { case: "text", value: "x".repeat(dragBytes - 200) } } as const;
+  const drags = () => ann.heard.filter((line) => /drag/u.test(line)).length;
+
+  ann.isDeaf(true);
+
+  for (let turn = 0; turn < 9; turn += 1) {
+    bot.say({
+      case: "drag",
+      value: { objectId: "card", fields: [{ name: "x", value }], nextEdit: 1 },
+    });
+    await becomes(() => here.clock.sleeping().includes(dragsMs), true);
+    here.clock.pass(dragsMs);
+    await settle();
+  }
+
+  expect(drags(), "drags without a confirmation").toBe(2);
+  bot.edit(edit("B1/x", "bot", [create("card", { title: "x".repeat(pieceBytes - 300) })]));
+  await hears(ann, "entry 1 is B1");
 });
 
 test("40 pages open at once and all get the whole log, and those without a place only wait longer", async () => {

@@ -1,9 +1,5 @@
 import { sliceBytes } from "./budget.ts";
 
-export type Inflated =
-  | { readonly ok: true; readonly bytes: Uint8Array }
-  | { readonly ok: false; readonly reason: "bad_deflate" | "wrong_size" };
-
 const inSlices = (data: Uint8Array): ReadableStream<Uint8Array<ArrayBuffer>> => {
   let at = 0;
 
@@ -24,29 +20,52 @@ const inSlices = (data: Uint8Array): ReadableStream<Uint8Array<ArrayBuffer>> => 
   );
 };
 
-export const inflate = async (deflate: Uint8Array, size: number): Promise<Inflated> => {
-  const reader = inSlices(deflate).pipeThrough(new DecompressionStream("deflate-raw")).getReader();
-  const bytes = new Uint8Array(size);
+export type Unpacked =
+  | { readonly ok: true; readonly bytes: Uint8Array }
+  | { readonly ok: false; readonly reason: "broken" | "too_large" };
+
+/** Stops as soon as there are more than `most` bytes. */
+export const unpackUpTo = async (
+  packed: Uint8Array,
+  format: CompressionFormat,
+  most: number,
+): Promise<Unpacked> => {
+  const reader = inSlices(packed).pipeThrough(new DecompressionStream(format)).getReader();
+  const bytes = new Uint8Array(most);
   let length = 0;
 
   for (;;) {
     const next = await reader.read().catch(() => undefined);
 
     if (next === undefined) {
-      return { ok: false, reason: "bad_deflate" };
+      return { ok: false, reason: "broken" };
     }
 
     if (next.done) {
-      return length === size ? { ok: true, bytes } : { ok: false, reason: "wrong_size" };
+      return { ok: true, bytes: bytes.subarray(0, length) };
     }
 
-    if (next.value.length > size - length) {
+    if (next.value.length > most - length) {
       await reader.cancel().catch(() => undefined);
 
-      return { ok: false, reason: "wrong_size" };
+      return { ok: false, reason: "too_large" };
     }
 
     bytes.set(next.value, length);
     length += next.value.length;
   }
+};
+
+export type Inflated =
+  | { readonly ok: true; readonly bytes: Uint8Array }
+  | { readonly ok: false; readonly reason: "bad_deflate" | "wrong_size" };
+
+export const inflate = async (deflate: Uint8Array, size: number): Promise<Inflated> => {
+  const unpacked = await unpackUpTo(deflate, "deflate-raw", size);
+
+  if (!unpacked.ok) {
+    return { ok: false, reason: unpacked.reason === "broken" ? "bad_deflate" : "wrong_size" };
+  }
+
+  return unpacked.bytes.length === size ? unpacked : { ok: false, reason: "wrong_size" };
 };

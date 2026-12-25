@@ -8,7 +8,7 @@ It stores what a canvas and its artifacts have saved. [The rules](../../docs/rul
 | `@sanguine.build/journal/postgres` | A Postgres server of your own  |
 | `@sanguine.build/journal/object`   | A Durable Object of Cloudflare |
 
-All of them also keep snapshots of a canvas. No room takes one yet ([#41](https://github.com/uinaf/sanguine/issues/41)).
+All of them also keep snapshots of a canvas. The room takes them, and no canvas opens from one yet ([#41](https://github.com/uinaf/sanguine/issues/41)).
 
 ## Postgres
 

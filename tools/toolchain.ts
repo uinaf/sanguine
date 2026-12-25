@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { CouldNotRun } from "./exit.ts";
@@ -298,6 +299,29 @@ export function toolFolder(root: string, tool: Tool, platform = currentPlatform(
   const digest = tool.archives[platform].sha256.slice(0, 12);
 
   return join(cacheFolder(root), "toolchain", `${tool.name}-${tool.version}-${digest}`);
+}
+
+const setupFix = "Run: pnpm run setup";
+
+/** What the doctor says about a program that is not there. */
+export const missingProgram = ({ name, version }: Tool, path: string) => ({
+  name: path.split("/").at(-1) ?? path,
+  problem: `missing, need ${name} ${version}`,
+  fix: setupFix,
+});
+
+/** The folder of a tool, for whoever needs its programs. */
+export function installedTool(root: string, tool: Tool): string {
+  const folder = toolFolder(root, tool);
+  const gone = tool.programs.find(({ path }) => !existsSync(join(folder, path)));
+
+  if (gone !== undefined) {
+    const { name, problem, fix } = missingProgram(tool, gone.path);
+
+    throw new CouldNotRun(`${name}: ${problem}. ${fix}`);
+  }
+
+  return folder;
 }
 
 export function toolEnvironment(root: string): Record<string, string> {

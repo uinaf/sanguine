@@ -1,0 +1,16 @@
+Break: The page does not see that the same undo or stop already waits
+Promise: one-click-counts
+Rule: E14
+Test: packages/client/test/runs.test.ts > a second click on undo or stop adds nothing
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -1271,7 +1271,7 @@ export async function openClient(
+     const same = edits.find(({ edit }) => isSameRequest(workOf(edit), item.work));
+     const position = doneAt(item.work);
+ 
+-    if (same === undefined && position === undefined) {
++    if (position === undefined) {
+       return undefined;
+     }
+ 

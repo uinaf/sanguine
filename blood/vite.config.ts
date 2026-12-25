@@ -1,7 +1,7 @@
 import { defineConfig } from "vite-plus";
 
 const blood = "node ../tools/pinned.ts blood";
-const setup = ["sanguine-workspace#setup"];
+const setup = ["sanguine-workspace#setup-build"];
 
 const input = [
   "**/*.blood",

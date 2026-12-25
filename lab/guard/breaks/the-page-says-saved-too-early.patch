@@ -3,15 +3,14 @@ Promise: saved-stays-saved
 Rule: E5
 Script: lab/sim/main.ts --promise saved-stays-saved --replay sim1_PY07CsAgEETvMrWFafcqIcVGtwhEDO7GRrx7UCHd8ObXoCIRtDkEvhPIyisOxqdOqFKqlKVvVvvFQN6PhMmjoL0hZhAkXgYHtun7OTVL13rhYCCkXAXjsgzaj_4B
 
-diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -361,7 +361,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-       return;
-     }
+@@ -602,7 +602,7 @@ export async function openClient(
+     if (next.length > 0) {
+       const marked = new Set(next);
  
--    edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "sent" : state }));
-+    edits = edits.map(({ edit, state }) => ({ edit, state: state === "open" ? "saved" : state }));
-     await keepIfPossible();
-     showStates();
+-      edits = edits.map((each) => (marked.has(each) ? { edit: each.edit, state: "sent" } : each));
++      edits = edits.map((each) => (marked.has(each) ? { edit: each.edit, state: "saved" } : each));
+       now.onWay = stillWaiting(now.onWay.union(new Set(next.map(({ edit }) => edit.number))));
+     }
  

@@ -38,8 +38,8 @@ export const acts = [
 /** The name of the field that stops the core of a server. */
 export const poison = "poison";
 
-/** What happens to a run. An agent starts and finishes its own, and a person stops it. */
-export const runActs = ["start", "finish", "stop"] as const;
+/** What happens to a run. An agent starts and finishes its own, and a person stops or undoes it. */
+export const runActs = ["start", "finish", "stop", "undo"] as const;
 
 export const cuts = ["clean", "late", "half-open"] as const;
 export const tampers = ["drop", "double", "swap"] as const;
@@ -285,7 +285,7 @@ export function inWords(step: Step): string {
     case "edit":
       return `${nameOf(step.tab)} makes edit ${step.id}: ${step.act}${step.act === "nothing" ? "" : `, card ${step.card}`}`;
     case "run":
-      return `${nameOf(step.tab)} ${{ start: "starts a run", finish: "finishes the run", stop: `stops the run of ${nameOf(step.of)}` }[step.how]}, as edit ${step.id}`;
+      return `${nameOf(step.tab)} ${{ start: "starts a run", finish: "finishes the run", stop: `stops the run of ${nameOf(step.of)}`, undo: `undoes the run of ${nameOf(step.of)}` }[step.how]}, as edit ${step.id}`;
     case "cut":
       return {
         clean: `${nameOf(step.tab)}'s connection is cut, and both sides notice`,

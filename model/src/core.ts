@@ -39,8 +39,13 @@ export type Changed = Pick<Changes, "number" | "whole" | "removedIds"> & {
 /** One page of an answer to `changes`. */
 export type ChangesPage = Changed & Pick<Changes, "more">;
 
+type Batch = Extract<CoreOutputKind, { readonly case: "toStore" }>["value"];
+
+/** What a group stores. `decided` names each edit of the group, also one without an entry. */
+export type ToStore = Entries & Pick<Batch, "decided">;
+
 export interface Output {
-  readonly toStore: Entries | null;
+  readonly toStore: ToStore | null;
   readonly answers: ReadonlyArray<Answer>;
   readonly known: ReadonlyArray<Answer>;
   readonly changes: Changed | null;
@@ -130,9 +135,10 @@ export const send = (core: Core, input: Uint8Array): Reply => {
     case "done":
       return { output: quiet, entries: [] };
     case "toStore": {
-      const { expectedHead, entries } = output.value;
+      const { expectedHead, entries, decided } = output.value;
+      const toStore = { ...readEntries(expectedHead, entries), decided };
 
-      return { output: { ...quiet, toStore: readEntries(expectedHead, entries) }, entries };
+      return { output: { ...quiet, toStore }, entries };
     }
 
     case "released": {

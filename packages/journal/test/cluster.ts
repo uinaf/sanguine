@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import pg from "pg";
 
 import { thisCheckout } from "../../../tools/checkout.ts";
-import { type Tool, toolFolder } from "../../../tools/toolchain.ts";
+import { installedTool, type Tool } from "../../../tools/toolchain.ts";
 import { patience } from "./budget.ts";
 
 const run = promisify(execFile);
@@ -93,7 +93,7 @@ export async function startCluster(tool: Tool): Promise<Cluster> {
 
 async function startIn(folder: string, tool: Tool): Promise<Omit<Cluster, "stop">> {
   const data = join(folder, "data");
-  const installed = toolFolder(thisCheckout().root, tool);
+  const installed = installedTool(thisCheckout().root, tool);
   const own = join(folder, "postgres");
   const programs = join(asUser === undefined ? installed : own, "bin");
 

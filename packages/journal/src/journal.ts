@@ -197,10 +197,11 @@ export type Reading =
   | Elsewhere;
 
 /**
- * The snapshots of a canvas: P2, P7 and P8 of `docs/rules.md`. No room takes one yet (#41).
+ * The snapshots of a canvas: P2, P7 and P8 of `docs/rules.md`. No room opens from one yet (#41).
  *
- * A snapshot has a name that nobody has used before, and parts with the numbers from 0 on. The journal
- * never looks into a part. It keeps a digest of each one, so that it finds a damaged one.
+ * A snapshot has a name that nobody has used before, and parts with the numbers from 0 on. Give it
+ * each part as `packPart` of `@sanguine.build/proto/v1/pack` made it. The journal never looks into a
+ * part. It keeps a digest of these bytes, so that it finds a damaged one.
  *
  * Every step can be sent again when its answer is lost. It says `done` and changes nothing, as long as
  * no later step has come in between.
