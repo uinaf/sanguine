@@ -166,7 +166,7 @@ async function readLog(
       log.push(entry);
     }
 
-    const problem = explainFormat(log);
+    const problem = explainFormat(log.slice(log.length - reading.entries.length));
 
     if (problem !== null) {
       throw new Broken(problem);
