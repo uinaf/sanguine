@@ -1,19 +1,20 @@
-Break: The core leaves the run and the person of an agent out of an entry
+Break: The room leaves the run and the person of the planner out of an entry
 Promise: a-change-names-who-made-it
 Rule: E13
 Test: lab/test/board.test.ts > the main demo gets exactly as far as its mark
 Expected: assertion 1, "next": "step 4, the button for the undo: wanted the name of the run, got a test that does not look yet", "reached": 3,
 Got: "next": "step 2, writer of the 40 changes: wanted the planner in one run for ann, got planner", "reached": 1,
 
-diff --git a/blood/core/writers.blood b/blood/core/writers.blood
---- a/blood/core/writers.blood
-+++ b/blood/core/writers.blood
-@@ -18,7 +18,7 @@
- pub fn Writer.from_schema(author: schema.v1.Author) -> Writer {
-     let id = author.id.clone()
-     match author.agent {
--        .Some(agent) => Writer { id: move id, run: agent.run, person: agent.person_id.clone() }
-+        .Some(_) => Writer { id: move id, run: 0, person: "" }
-         .None => Writer { id: move id, run: 0, person: "" }
-     }
- }
+diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -616,7 +616,8 @@
+       kind.value.clientId === connection.client
+     ) {
+       const { clientId } = kind.value;
+-      const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
++      const { id } = connection.peer.author;
++      const proposal = { author: { id }, oldestOpenEdit, edit: kind.value };
+ 
+       const outcome = answerFromLog(traps, kind.value, log);
+ 
