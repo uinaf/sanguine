@@ -286,7 +286,7 @@ async function arrives(
   world.clients.add(clientId);
   tab.say({
     case: "hello",
-    value: { protocol: 2, clientId, historyId: position === 0 ? "" : "history", position },
+    value: { protocol: 3, clientId, historyId: position === 0 ? "" : "history", position },
   });
   await happens(() => tab.heard.length > 0);
 

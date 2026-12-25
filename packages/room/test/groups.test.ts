@@ -3,7 +3,7 @@ import { encodeClientMessage, itemsInEdit } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { encodeCoreInput } from "../../core/gen/core.ts";
-import { create, decide, edit, remove, set } from "../../core/test/words.ts";
+import { create, decide, edit, remove, set, setPoint } from "../../core/test/words.ts";
 import { inPieces, takeGroup, type Waiting } from "../src/groups.ts";
 
 const small = (index: number) => ({
@@ -55,11 +55,11 @@ function arrived(proposal: Proposal): Waiting {
 const firstGroup = (proposals: ReadonlyArray<Proposal>): Array<Proposal> =>
   takeGroup(proposals.map((each) => arrived(each))).map(({ proposal }) => proposal);
 
-const removing = (number: number, count: number): Proposal =>
+const setting = (number: number, count: number): Proposal =>
   edit(
     `A${number}/x`,
     "ann",
-    Array.from({ length: count }, () => remove("none")),
+    Array.from({ length: count }, () => setPoint("none", "top", [0, 0])),
   );
 
 const fields = Object.fromEntries(Array.from({ length: 999 }, (_, index) => [`f${index}`, 1]));
@@ -76,18 +76,35 @@ const itemsIn = (group: ReadonlyArray<Proposal>): number =>
 
 test("a group has at most 32,000 items: its edits and what is in them", () => {
   const many = [1, 2, 3, 4, 5, 6, 7].map((number) =>
-    number % 2 === 0 ? creating(number) : removing(number, 4000),
+    number % 2 === 0 ? creating(number) : setting(number, 4000),
   );
 
   const left = 32_000 - itemsIn(many) - 1;
 
   expect(
     many.map(({ edit: value }) => itemsInEdit(value)),
-    "one item for each removed object, and for each new one and each of its fields",
+    "one item for each moved object, and for each new one and each of its fields",
   ).toEqual(many.map(() => 4000));
   expect(
-    [0, 1, 2, 20].map((more) => itemsIn(firstGroup([...many, removing(8, left + more)]))),
+    [0, 1, 2, 20].map((more) => itemsIn(firstGroup([...many, setting(8, left + more)]))),
   ).toEqual([32_000, 28_007, 28_007, 28_007]);
+});
+
+const removing = (number: number, count: number): Proposal =>
+  edit(
+    `A${number}/x`,
+    "ann",
+    Array.from({ length: count }, () => remove("none")),
+  );
+
+const deletesIn = (group: ReadonlyArray<Proposal>): number =>
+  group.reduce((sum, { edit: value }) => sum + value.changes.length, 0);
+
+test("a delete counts 64 items more, because the core writes 63 ancestors and the object", () => {
+  const proposals = Array.from({ length: 256 }, (_, index) => removing(index + 1, 62));
+
+  expect(deletesIn(firstGroup(proposals)), "7 edits of 1 + 62 * 65 items").toBe(7 * 62);
+  expect(deletesIn(firstGroup([removing(1, 4076), removing(2, 1)])), "alone").toBe(4076);
 });
 
 const mib = 1024 * 1024;

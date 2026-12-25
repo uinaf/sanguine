@@ -1,4 +1,4 @@
-const format = 2;
+const format = 3;
 const formatField = 0x08;
 const oneByte = 0x80;
 

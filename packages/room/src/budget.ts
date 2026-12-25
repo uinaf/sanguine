@@ -2,9 +2,12 @@ export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000
 
 /**
  * One group for the core. Each edit fits alone. To read a group, the core needs up to three times
- * its bytes and 1 KiB for each item, so less than 56 MiB.
+ * its bytes and 1.375 KiB for each item, so less than 67 MiB.
  */
 export const limits = { proposals: 256, items: 32_000, bytes: 8 * 1024 * 1024 };
+
+/** Items that a delete counts more, for the object and the 63 ancestors that the core writes. */
+export const itemsOfDelete = 64;
 
 export const maxEntries = 10_000;
 

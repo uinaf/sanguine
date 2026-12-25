@@ -24,7 +24,7 @@ import { withOwnSignals } from "./clock.ts";
 
 export type { WrittenObject } from "@sanguine.build/core";
 
-const protocol = 2;
+const protocol = 3;
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves

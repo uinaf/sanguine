@@ -26,7 +26,7 @@ import { answerFromLog, blame, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./clock.ts";
 
-const protocol = 2;
+const protocol = 3;
 
 export type RoomState = "serving" | BatchState | "stepped down";
 
