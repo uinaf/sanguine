@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -144,6 +144,53 @@ test("each person sees who asked the agent, who changed a card and who undid the
   expect(await ann.kept()).toBe("Choose the date: week 20, by you");
   expect(await ben.kept()).toBe("Choose the date: week 20, by Ann");
 });
+
+test("a person without a mouse and without a screen can do all of it", async () => {
+  const { ann } = await setStage(promiseOnSqlite);
+  const ask = "Move every task one week later";
+  const line = `Planner, for you: ${ask}.`;
+
+  await ann.presses("Enter", "Add 40 cards");
+  expect(await ann.focus()).toBe("Street party");
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await ann.presses("Space", ask);
+  await expect.poll(ann.heard).toContain("Planner is at work. You can edit too.");
+  expect(await ann.focus()).toBe(ask);
+  await ann.presses("Enter", `Stop: ${ask}`);
+  await expect.poll(ann.run).toMatch(/cards?\. Stopped by you \| Undo$/u);
+  await expect.poll(ann.heard).toMatch(/cards?\. Stopped by you/u);
+  expect(await ann.focus()).toContain(line);
+  await ann.presses("Enter", `Undo: ${ask}`);
+  await expect.poll(ann.run).toMatch(/Undone by you\./u);
+  expect(await ann.focus()).toContain(line);
+  expect(new Set(Object.values(await ann.weeks()))).toEqual(new Set([10]));
+
+  await ann.presses("Enter", ask);
+
+  const finished = `${line} 40 cards. Finished | Undo`;
+
+  expect(await lookFor(ann.run, finished)).toBe(finished);
+  expect(await ann.focus()).toBe(ask);
+  await expect.poll(ann.heard).toContain("40 cards. Finished");
+  await ann.sets("Choose the date", 20);
+  expect(await lookFor(ann.status, "Saved")).toBe("Saved");
+  await ann.presses("Space", `Undo: ${ask}`);
+  await expect
+    .poll(ann.heard)
+    .toContain("Undone by you. 39 cards are back. 1 card stays as it is:");
+  await expect.poll(ann.heard).toContain("Choose the date: week 20, by you");
+  expect(await ann.heard(), "no count on the way").not.toContain("Not finished");
+});
+
+test.each(["Runs.tsx", "Unsaved.tsx", "main.tsx"])(
+  "the starter has the same %s as the demo",
+  async (name) => {
+    const read = (example: string) =>
+      readFile(new URL(`../../${example}/page/${name}`, import.meta.url), "utf8");
+
+    expect(await read("starter")).toBe(await read("main-demo"));
+  },
+);
 
 test("a step that compares nothing is not reached", async () => {
   const holds = {

@@ -5,10 +5,12 @@ import type { Page, WebSocketRoute } from "playwright";
 import { onTestFinished } from "vite-plus/test";
 
 import { launchBrowser } from "../../../tools/launch.ts";
+import { listenToThePage } from "./listen.ts";
 import type { Log, Weeks } from "./log.ts";
 import type { Way } from "./places.ts";
 
 const deadlineMs = 15_000;
+const mostTabs = 100;
 
 export type Tab = {
   readonly weeks: () => Promise<Weeks>;
@@ -19,6 +21,12 @@ export type Tab = {
   readonly errors: () => string;
   /** The files with a canvas that the page has loaded. */
   readonly plans: () => string;
+  /** Goes to a button with Tab, as somebody without a mouse does, and presses this key. */
+  readonly presses: (key: "Enter" | "Space", name: string) => Promise<void>;
+  /** The words of what has the focus. */
+  readonly focus: () => Promise<string>;
+  /** What a screen reader says by itself, by the rules for `aria-live`. */
+  readonly heard: () => Promise<string>;
   readonly sets: (title: string, week: number) => Promise<void>;
   /** The line of the newest run without times, and the buttons beside it. */
   readonly run: () => Promise<string>;
@@ -75,6 +83,8 @@ export async function lookFor(read: () => Promise<string>, wanted: string): Prom
   return seen;
 }
 
+const withoutTimes = (words: string): string => words.replaceAll(/ \d\d:\d\d(?: [AP]M)?/gu, "");
+
 export async function tabOf(page: Page): Promise<Tab> {
   const sockets = new Set<WebSocketRoute>();
   const newest = page.locator(".runs > li").first();
@@ -83,6 +93,10 @@ export async function tabOf(page: Page): Promise<Tab> {
   let loads = 0;
   const errors: Array<string> = [];
   const plans = new Set<string>();
+  const heard: Array<string> = [];
+
+  await page.exposeFunction("sayAloud", (words: string) => heard.push(words));
+  await page.addInitScript(listenToThePage);
 
   await page.routeWebSocket(/.*/u, async (socket) => {
     if (isCut) {
@@ -134,12 +148,12 @@ export async function tabOf(page: Page): Promise<Tab> {
             ]),
           ),
       ),
-    status: async () => (await page.locator("header [role=status]").textContent()) ?? "",
+    status: async () => (await page.locator(".bar [role=status]").textContent()) ?? "",
     button: async (name) => ((await buttonOf(name).isEnabled()) ? "on" : "off"),
     run: async () => {
       const [words = "", ...buttons] = await newest.locator("> span, > button").allTextContents();
 
-      return [words.replaceAll(/ \d\d:\d\d(?: [AP]M)?/gu, ""), ...buttons].join(" | ");
+      return [withoutTimes(words), ...buttons].join(" | ");
     },
     kept: async () => (await newest.locator("li").allTextContents()).toSorted().join(" | "),
     unsaved: async () => (await page.locator(".unsaved").allTextContents()).join(" | "),
@@ -158,6 +172,32 @@ export async function tabOf(page: Page): Promise<Tab> {
       }
     },
     clicks: (name) => buttonOf(name).click(),
+    presses: async (key, name) => {
+      const button = buttonOf(name);
+
+      const isOn = async () => ((await button.isEnabled()) ? "on" : "off");
+
+      if ((await lookFor(isOn, "on")) === "off") {
+        throw new Error(`the button "${name}" stays off`);
+      }
+
+      for (let tabs = 0; tabs < mostTabs; tabs += 1) {
+        if (await button.evaluate((element) => element === document.activeElement)) {
+          await page.keyboard.press(key);
+
+          return;
+        }
+
+        await page.keyboard.press("Tab");
+      }
+
+      throw new Error(`Tab does not reach the button "${name}"`);
+    },
+    focus: () =>
+      page.evaluate(() =>
+        document.activeElement === document.body ? "" : (document.activeElement?.textContent ?? ""),
+      ),
+    heard: async () => withoutTimes(heard.join(" | ")),
     sets: async (title, week) => {
       await page.getByLabel(`Week of ${title}`, { exact: true }).selectOption(String(week));
     },

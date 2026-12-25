@@ -1,5 +1,5 @@
 import { useAgents, useCanvas, useLeftOut, useNodes, useSaveState } from "@sanguine.build/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Plan, Task } from "../plan.ts";
 import { firstTasks } from "./firstTasks.ts";
@@ -26,6 +26,7 @@ export function Bar() {
   const leftOut = useLeftOut();
   const { state, why, hasUnreadable } = useSaveState();
   const agents = useAgents();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [answer, setAnswer] = useState<string | null>(null);
 
   const words = [
@@ -36,21 +37,27 @@ export function Bar() {
   return (
     <header>
       <div className="bar">
-        <h1>Plan</h1>
+        <h1 ref={heading} tabIndex={-1}>
+          Plan
+        </h1>
         <p role="status">{words.join(". ")}</p>
-        {agents
-          .filter(({ isWorking }) => isWorking)
-          .map(({ name }) => (
-            <p key={name}>{name} is at work. You can edit too.</p>
-          ))}
+        <div aria-live="polite">
+          {agents
+            .filter(({ isWorking }) => isWorking)
+            .map(({ name }) => (
+              <p key={name}>{name} is at work. You can edit too.</p>
+            ))}
+        </div>
         {hasTasks &&
           agents.map(({ name, task, canStart, start }) => (
             <button
               key={name}
               type="button"
-              disabled={!canStart}
+              aria-disabled={!canStart}
               onClick={() => {
-                start().then(setAnswer, reportError);
+                if (canStart) {
+                  start().then(setAnswer, reportError);
+                }
               }}
             >
               {task}
@@ -71,6 +78,7 @@ export function Bar() {
           <button
             type="button"
             onClick={() => {
+              heading.current?.focus();
               plan.edit(firstTasks()).catch(reportError);
             }}
           >
