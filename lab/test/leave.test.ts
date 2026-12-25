@@ -235,11 +235,11 @@ test.each([
     await says(page, "offline, 1 waiting");
     await page.evaluate(damage, left);
     visitor.SANGUINE_VISITOR = now;
+    await page.close();
     await lab.start();
 
     const next = await page.context().newPage();
 
-    await page.close();
     await next.goto(`http://127.0.0.1:${lab.port}/leave`);
     await clicks(next, "open");
     await says(next, status);
