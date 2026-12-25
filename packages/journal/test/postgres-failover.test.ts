@@ -162,6 +162,8 @@ test("no step of a snapshot counts without a standby, also when it is sent again
     ["publish", () => old.publishSnapshot(batch, "a", 1)],
     ["judge", () => old.storeVerdict(batch, "a", true)],
     ["remove", () => old.removeSnapshot(batch, "a", "damaged")],
+    ["allow", () => old.allowSnapshots(batch, ["a"])],
+    ["allow in another history", () => old.allowSnapshots({ ...place, history: "b" }, ["a"])],
   ];
 
   expect(await old.commit(batch)).toEqual({ tag: "stored", head: 2 });
@@ -190,7 +192,9 @@ test("no step of a snapshot counts without a standby, also when it is sent again
     await unconfirmed(client, "the old server", () => old.deleteLeftover("canvas")),
     "nothing is left, and no standby knows it",
   ).toEqual({ tag: "unknown" });
-  expect(states, "what the old primary has").toEqual(["", "", "stored", "checked", ""]);
+  expect(states, "what the old primary has").toEqual([
+    ...["", "", "stored", "checked", "", "", ""],
+  ]);
   expect(
     await unconfirmed(client, "a follower", async () => (await follower.listSnapshots(place)).tag),
   ).toBe("no answer");

@@ -537,7 +537,10 @@ function openFile(
   };
 
   return {
-    ...openSnapshots(database, { inOneWrite, asOwner, inPlace, rangeOf }),
+    ...openSnapshots(database, {
+      ...{ inOneWrite, asOwner, inPlace, rangeOf },
+      isPresent: ({ canvas, history }) => canvasOf(canvas)?.history === history,
+    }),
     claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
     commit: async (batch) => commit(batch),
     read: async (from, after) => read(from, after),
