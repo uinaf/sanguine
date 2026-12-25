@@ -8,7 +8,10 @@ export type Pending = {
   /** The room will answer this edit, also when its page leaves. */
   readonly willAnswer: (edit: Id) => void;
   readonly answered: (edit: Id) => void;
-  /** The room had no place for it, or takes nothing of its client now. The page sends it again. */
+  /**
+   * The room had no place for it, or takes nothing of its client now. The page sends it again. When it
+   * was the second copy of an edit that the room has begun to decide, that one still counts.
+   */
   readonly skipped: (edit: Id) => void;
   /** Forgets the edits of this client that the room had not begun to decide. */
   readonly leaves: (clientId: string) => void;
@@ -33,6 +36,12 @@ export function newPending(): Pending {
     }
   };
 
+  const skipped = (edit: Id): void => {
+    if (clients.get(edit.clientId)?.get(edit.number) === "came") {
+      answered(edit);
+    }
+  };
+
   return {
     arrives: (edit) => {
       if (clients.get(edit.clientId)?.has(edit.number) !== true) {
@@ -43,18 +52,10 @@ export function newPending(): Pending {
       add(edit, "begun");
     },
     answered,
-    skipped: answered,
+    skipped,
     leaves: (clientId) => {
-      const numbers = clients.get(clientId);
-
-      for (const [number, state] of [...(numbers ?? [])]) {
-        if (state === "came") {
-          numbers?.delete(number);
-        }
-      }
-
-      if (numbers?.size === 0) {
-        clients.delete(clientId);
+      for (const number of [...(clients.get(clientId)?.keys() ?? [])]) {
+        skipped({ clientId, number });
       }
     },
     numbersOf: (clientId) => [...(clients.get(clientId)?.keys() ?? [])],
