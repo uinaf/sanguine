@@ -130,7 +130,7 @@ priv fn Object.place_of(mut object: Object, writer: str) -> u64 {
 }
 
 pub fn Object.to_schema(object: Object) -> schema.v1.CanvasObject {
-    let fields: Vec<schema.v1.StoredField> = []
+    let fields: Vec<schema.v1.StoredField> = Vec.with_capacity<schema.v1.StoredField>(object.fields.len())
     for field in object.fields {
         let value = field.value.to_schema()
         fields.push(schema.v1.StoredField {
