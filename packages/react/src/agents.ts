@@ -51,7 +51,7 @@ async function readList(): Promise<List | null> {
 type Why = ReturnType<Opened["saveState"]>["why"];
 
 const isConnected = (why: Why): boolean =>
-  why !== "offline" && why !== "loading" && why !== "page_too_old";
+  why !== "offline" && why !== "loading" && why !== "page_too_old" && why !== "too_many_people";
 
 function newKnown(open: Opened): Known {
   const listeners = new Set<() => void>();
@@ -162,6 +162,10 @@ function newKnown(open: Opened): Known {
 
       if (why === "loading") {
         return `The canvas is still loading. Start ${name} when it is there.`;
+      }
+
+      if (why === "too_many_people") {
+        return `Too many people are on this canvas, so ${name} cannot start yet.`;
       }
 
       if (!isConnected(why)) {

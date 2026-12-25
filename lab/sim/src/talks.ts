@@ -6,8 +6,10 @@ import {
   decodeServerMessage,
   type Edit as Asked,
   type Entries,
+  type EntryPart,
   type Hello,
   RefusalReason,
+  RunEnd,
 } from "@sanguine.build/proto/v1";
 
 import { type Books, hex } from "./books.ts";
@@ -23,6 +25,9 @@ type From = Pick<Caller, "tab" | "client">;
 
 const pauseMs = 60_000;
 
+const isStop = ({ request }: Asked): boolean =>
+  request?.kind.case === "endRun" && request.kind.value.reason === RunEnd.stopped;
+
 type Trapped = { clientId: string; number: number; line: string; at: number };
 
 type Speaker = {
@@ -33,6 +38,7 @@ type Speaker = {
   sent: ReadonlyArray<number>;
   readonly trapped: Map<string, Trapped>;
   isLost: boolean;
+  unfinished: { position: number; size: number; bytes: ReadonlyArray<number> } | undefined;
   complaint: string | undefined;
 };
 
@@ -56,7 +62,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     const speaker = speakers.get(key) ?? {
       ...{ reached: new Set([0]), clientId: "", history: "", position: 0, sent: [] },
-      ...{ isLost: false, complaint: undefined, trapped: new Map() },
+      ...{ isLost: false, unfinished: undefined, complaint: undefined, trapped: new Map() },
     };
 
     speakers.set(key, speaker);
@@ -119,7 +125,10 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       );
     }
 
-    Object.assign(speaker, { clientId, position, sent: [], isLost: false, complaint: undefined });
+    Object.assign(speaker, {
+      ...{ clientId, position, sent: [] },
+      ...{ isLost: false, unfinished: undefined, complaint: undefined },
+    });
   }
 
   function sendsEdit({ tab, client }: From, line: string, sent: Asked): void {
@@ -159,7 +168,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     const later = speaker.sent.find((each) => each > number);
 
-    if (later !== undefined && !speaker.sent.includes(number)) {
+    if (later !== undefined && !isStop(sent) && !speaker.sent.includes(number)) {
       fail(
         "sent out of order",
         `${nameOf(tab)} sends number ${number} after number ${later}, on one connection`,
@@ -167,7 +176,9 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       );
     }
 
-    speaker.sent = [...speaker.sent, number];
+    if (!isStop(sent)) {
+      speaker.sent = [...speaker.sent, number];
+    }
 
     const sameEdit = `${clientId} ${number}`;
 
@@ -206,6 +217,34 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       if (edit !== undefined && edit.digest === hex(saved?.digest ?? new Uint8Array())) {
         edit.isKnownSaved = true;
       }
+    }
+  }
+
+  function hearsPart(
+    from: From,
+    speaker: Speaker,
+    { position, offset, size, bytes }: EntryPart,
+  ): void {
+    const known = speaker.unfinished;
+
+    const follows =
+      known === undefined
+        ? offset === 0
+        : known.position === position && known.size === size && known.bytes.length === offset;
+
+    if (!follows) {
+      speaker.isLost = true;
+      speaker.complaint = `a part of entry ${position} does not follow the one before it`;
+
+      return;
+    }
+
+    const all = [...(known?.bytes ?? []), ...bytes];
+
+    speaker.unfinished = all.length < size ? { position, size, bytes: all } : undefined;
+
+    if (all.length === size) {
+      hearsEntries(from, speaker, { after: position - 1, entries: [new Uint8Array(all)] });
     }
   }
 
@@ -273,6 +312,8 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
         }
       } else if (kind.case === "entries") {
         hearsEntries({ tab, client }, speaker, kind.value);
+      } else if (kind.case === "part") {
+        hearsPart({ tab, client }, speaker, kind.value);
       } else if (kind.case === "answer") {
         hearsAnswer({ tab, client }, line, kind.value);
       }

@@ -26,6 +26,7 @@ import { type Leave, newDoor } from "./door.ts";
 const State = picklist(["open", "sent", "saved"]);
 
 const Stored = object({
+  id: optional(string(), ""),
   person: optional(string(), ""),
   clientId: string(),
   historyId: string(),
@@ -46,7 +47,7 @@ const Stored = object({
 
 type Stored = InferOutput<typeof Stored>;
 
-const Steps = array(State);
+const Steps = object({ of: string(), states: array(State) });
 
 type Steps = InferOutput<typeof Steps>;
 
@@ -78,20 +79,24 @@ function toEdit(bytes: Uint8Array): Edit {
   return decoded.value;
 }
 
-const write = ({ edits, unseen, ...rest }: Kept): Stored => ({
-  ...rest,
+const write = ({ edits, unseen, ...rest }: Kept, id: string): Stored => ({
+  ...{ ...rest, id },
   edits: edits.map(({ edit, state }) => ({ edit: toBytes(edit), state })),
   unseen: unseen.map(({ edit, ...end }) => ({ edit: toBytes(edit), ...end })),
 });
 
-const read = ({ edits, unseen, ...rest }: Stored): Kept => ({
+const read = ({ id: _, edits, unseen, ...rest }: Stored): Kept => ({
   ...rest,
   edits: edits.map(({ edit, state }) => ({ edit: toEdit(edit), state })),
   unseen: unseen.map(({ edit, ...end }) => ({ edit: toEdit(edit), ...end })),
 });
 
 function withSteps(stored: Stored, steps: Steps | undefined): Stored {
-  if (steps !== undefined && steps.length !== stored.edits.length) {
+  if (steps === undefined || steps.of !== stored.id) {
+    return stored;
+  }
+
+  if (steps.states.length !== stored.edits.length) {
     throw new KeptUnreadable("the steps of a kept record are those of another one");
   }
 
@@ -99,7 +104,7 @@ function withSteps(stored: Stored, steps: Steps | undefined): Stored {
     ...stored,
     edits: stored.edits.map(({ edit, state }, index) => ({
       edit,
-      state: steps?.[index] ?? state,
+      state: steps.states[index] ?? state,
     })),
   };
 }
@@ -108,6 +113,7 @@ const areSame = (some: ReadonlyArray<unknown>, others: ReadonlyArray<unknown>): 
   some.length === others.length && some.every((each, index) => each === others[index]);
 
 const differOnlyInSteps = (one: Kept, other: Kept): boolean =>
+  one.edits.length > 0 &&
   one.person === other.person &&
   one.clientId === other.clientId &&
   one.historyId === other.historyId &&
@@ -173,7 +179,12 @@ async function hold(name: string, how: LockOptions): Promise<Free | undefined> {
 
 const Owner = fallback(object({ person: string() }), { person: "" });
 
-type Left = { readonly kept: Kept | undefined; readonly person: string; readonly problem?: Error };
+type Left = {
+  readonly id?: string;
+  readonly kept: Kept | undefined;
+  readonly person: string;
+  readonly problem?: Error;
+};
 
 async function readLeft(store: IDBDatabase, name: string): Promise<Left> {
   const tabs = reading(store);
@@ -199,6 +210,7 @@ async function readLeft(store: IDBDatabase, name: string): Promise<Left> {
 
   try {
     return {
+      ...(record.output.stored && { id: record.output.stored.id }),
       kept: record.output.stored && read(withSteps(record.output.stored, record.output.steps)),
       person,
     };
@@ -211,16 +223,18 @@ async function readLeft(store: IDBDatabase, name: string): Promise<Left> {
   }
 }
 
-const deviceOf = (store: IDBDatabase, name: string, written: Map<string, Kept>): Device => ({
+type Written = { id: string; kept?: Kept };
+
+const deviceOf = (store: IDBDatabase, name: string, written: Map<string, Written>): Device => ({
   load: async () => {
-    const { kept, problem } = await readLeft(store, name);
+    const { id = "", kept, problem } = await readLeft(store, name);
 
     if (problem !== undefined) {
       throw problem;
     }
 
     if (kept !== undefined) {
-      written.set(name, kept);
+      written.set(name, { id, kept });
     }
 
     return kept;
@@ -229,29 +243,28 @@ const deviceOf = (store: IDBDatabase, name: string, written: Map<string, Kept>):
     new Promise((resolve, reject) => {
       const writing = store.transaction("tabs", "readwrite", { durability: "strict" });
       const tabs = writing.objectStore("tabs");
-      const last = written.get(name);
+      const { id = "", kept: last } = written.get(name) ?? {};
+      const areSteps = id !== "" && last !== undefined && differOnlyInSteps(last, kept);
+      const mine: Written = { id: areSteps ? id : crypto.randomUUID() };
 
-      written.delete(name);
+      written.set(name, mine);
 
       writing.addEventListener("complete", () => {
-        written.set(name, kept);
+        mine.kept = kept;
         resolve();
       });
       writing.addEventListener("abort", () => {
         if (last !== undefined) {
-          written.set(name, last);
+          Object.assign(mine, { id, kept: last });
         }
 
         reject(new Error("the device did not keep the record", { cause: writing.error }));
       });
 
-      if (last !== undefined && last.edits.length > 0 && differOnlyInSteps(last, kept)) {
-        tabs.put(
-          kept.edits.map(({ state }) => state),
-          stepsOf(name),
-        );
+      if (areSteps) {
+        tabs.put({ of: id, states: kept.edits.map(({ state }) => state) }, stepsOf(name));
       } else {
-        tabs.put(write(kept), name);
+        tabs.put(write(kept, mine.id), name);
         tabs.delete(stepsOf(name));
       }
 
@@ -261,7 +274,7 @@ const deviceOf = (store: IDBDatabase, name: string, written: Map<string, Kept>):
       }
 
       if (closed?.kept !== undefined) {
-        tabs.put(write(closed.kept), closed.name);
+        tabs.put(write(closed.kept, crypto.randomUUID()), closed.name);
       } else if (closed !== undefined) {
         tabs.delete(closed.name);
       }
@@ -337,7 +350,7 @@ export function newOpener(): (id: string, report: (problem: Error) => void) => P
     let isOver = false;
     const held = [own.free];
     const writes = new Set<Promise<void>>();
-    const written = new Map<string, Kept>();
+    const written = new Map<string, Written>();
     const withoutPerson = new Set<string>();
     let unreadableOf: ReadonlySet<string> = new Set();
 

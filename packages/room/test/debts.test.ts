@@ -337,7 +337,6 @@ test("another tab never passes what waits, also when the clock jumps", async () 
   const here = openWorld();
   const first = await joined(here, "A");
   const second = await joined(here, "B");
-  const ends: Array<string> = [];
 
   first.edit(largeOf("A", 1));
   await hears(first, "A1 saved");
@@ -346,6 +345,5 @@ test("another tab never passes what waits, also when the clock jumps", async () 
   here.clock.pass(60_000);
   second.edit(edit("B1/x", "ann", [create("other")]));
   await hears(second, "B1 saved");
-  ends.push(...second.heard.filter((line) => /^entry \d+ is/u.test(line)));
-  expect(ends.map((line) => line.split(" ").at(-1))).toEqual(["A1", "A2", "B1"]);
+  expect([...first.savedAt, ...second.savedAt]).toEqual(["A1 at 1", "A2 at 2", "B1 at 3"]);
 });

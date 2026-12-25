@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
 import { compareNode } from "../prerequisites.ts";
 import { bloodSource, sourceFolder } from "../blood-source.ts";
-import { toolFolder, tools } from "../toolchain.ts";
+import { installedTool, toolFolder, tools } from "../toolchain.ts";
 
 const run = promisify(execFile);
 const source = join(import.meta.dirname, "../..");
@@ -66,6 +66,16 @@ test("names a missing tool and how to get it", async () => {
     code: 1,
     output: "WRONG  blood: missing, need blood 0.0.22. Run: pnpm run setup\n",
   });
+});
+
+test("a test that needs a missing tool says the same as the doctor", async () => {
+  await rm(join(toolFolder(root, tools.postgres), "bin/initdb"));
+
+  const { output } = await doctor();
+
+  expect(output).toBe("WRONG  initdb: missing, need postgresql 19.0.0. Run: pnpm run setup\n");
+  expect(() => installedTool(root, tools.postgres)).toThrow(output.slice("WRONG  ".length).trim());
+  expect(installedTool(root, tools.bun)).toBe(toolFolder(root, tools.bun));
 });
 
 test.each(["", "std"])("names the missing source of Blood: %j", async (folder) => {

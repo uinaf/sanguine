@@ -1,0 +1,17 @@
+Break: A stop goes out only after the edits that wait before it
+Promise: every-edit-ends
+Rule: W4, E14
+Test: packages/client/test/places.test.ts > a stop goes out at once while 200 edits wait
+
+--- a/packages/client/src/places.ts
++++ b/packages/client/src/places.ts
+@@ -53,8 +53,7 @@
+     return true;
+   };
+ 
+-  waiting.filter(({ edit }) => passes(edit)).every(take);
+-  waiting.filter(({ edit }) => !passes(edit)).every(take);
++  waiting.every(take);
+ 
+   return next;
+ }

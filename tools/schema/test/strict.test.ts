@@ -154,6 +154,8 @@ test("the paths reach every message, and every root and list of bytes is here", 
     "Undo.digest: not a message",
     "Entries.entries: Entry",
     "SavedNumber.digest: not a message",
+    "Mark.bytes: not a message",
+    "EntryPart.bytes: not a message",
     "Compressed.deflate: ServerMessage",
     "LoadPart.part: SnapshotPart",
     "ComparePart.part: SnapshotPart",
@@ -165,7 +167,7 @@ test("the paths reach every message, and every root and list of bytes is here", 
 
 const store = (bytes: Uint8Array): Uint8Array => {
   const written = encodeCoreOutput({
-    kind: { case: "toStore", value: { expectedHead: 0, entries: [bytes] } },
+    kind: { case: "toStore", value: { expectedHead: 0, entries: [bytes], decided: [] } },
   });
 
   assert.ok(written.ok);

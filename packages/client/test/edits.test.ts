@@ -561,7 +561,7 @@ test("what one closed tab sent waits until the edits of another one have room", 
   const helper = await plan.line(1);
 
   greet(helper, "O");
-  await arrives(helper, 300);
+  await arrives(helper, 64);
 
   for (const { edit } of one.edits) {
     helper.tell({
@@ -596,6 +596,33 @@ test("an answer waits until this device has it, too", async () => {
   expect(await answered).toMatchObject({ status: "refused", code: "canvas_full" });
   await sees(() => plan.canvas.saveState().why, null);
   expect(plan.lines, "how often it connects").toHaveLength(1);
+});
+
+test("a page with more edits than may be on their way says that its device is full only while it is", async () => {
+  const plan = await livePlan(task("one"));
+
+  plan.server.cut();
+
+  for (let count = 0; count < 70; count += 1) {
+    plan.canvas.edit(Task.update(first(plan), { week: (count % 50) + 1 })).catch(() => {});
+  }
+
+  await sees(() => plan.canvas.saveState(), {
+    ...{ state: "on_this_device", waiting: 70, why: "offline", hasUnreadable: false },
+  });
+  plan.device.isFull = true;
+  plan.clock.pass(patience.longestPauseMs);
+
+  const again = await plan.line(1);
+
+  again.tell(welcome(1));
+  await sees(() => plan.canvas.saveState().why, "device_full");
+  expect(wordsOf(again)).toEqual(["hello"]);
+  plan.device.isFull = false;
+  plan.clock.pass(patience.fullMs);
+  await arrives(again, 64);
+  await sees(() => plan.canvas.saveState().why, null);
+  expect(plan.canvas.saveState().waiting).toBe(70);
 });
 
 test("an edit goes out only once the device has noted it, and before every later one", async () => {

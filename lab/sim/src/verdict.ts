@@ -34,7 +34,10 @@ const findings = {
     "every-edit-ends",
     "an edit that a closed tab never sent waits for the person",
   ],
-  "sent out of order": ["every-edit-ends", "a page sends its open edits in their own order"],
+  "sent out of order": [
+    "every-edit-ends",
+    "a page sends its open edits in their own order, and only a stop goes before them",
+  ],
   "sent too soon after a trap": [
     "every-edit-ends",
     "a client whose edit trapped sends nothing for a minute (R3)",
@@ -62,7 +65,10 @@ const findings = {
     "a person hears an end after the device has it",
   ],
   "live without a core": ["every-edit-ends", "a page whose core stopped gets a new one"],
-  "saved before its entry": ["same-canvas", "the entry of an edit leaves before its answer"],
+  "saved before its entry": [
+    "same-canvas",
+    "the entry of an edit leaves before its answer, unless the reader has to confirm something first",
+  ],
   "sent after it closed": [
     "no-claim-no-sending",
     "a server that gave up its claim sends nothing more",

@@ -28,6 +28,7 @@ The seed is 27. Each step is counted alone, and what comes before the first step
 - **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on, from one timer to the next, until no timer waits, or for 7 seconds. A page asks a quiet server after 15 seconds, again and again, so a longer rest would count these questions in other steps. What comes later than that shows in the idle hour only.
 - **People who come back** stay offline until the step in which they come back. The clock of the tabs stands still until then. The start of the server is in the same step, because the room loads when the first person joins, so a start alone costs nothing.
 - **Edits that share a batch** wait in front of the server until all of them are there. Then it gets them in one go: the first one is a batch, and the others wait for it and are the next batch. The bench counts them and knows no pause, so no timing decides this.
+- **What a page confirms** (W5) waits in front of the server until the server has nothing else to do. So the count never depends on whether a mark or a decision is faster. A step ends when nothing is on its way any more.
 - **The ids of the server** count up from 1. The order of random ids changed the allocations of a large batch.
 - **A step that costs nothing** fails, unless the workload says `isQuiet`. A quiet step must name the time that passes in it, and that time must be above zero.
 - **The end of the server** is the last step of each workload, because work can wait for it.

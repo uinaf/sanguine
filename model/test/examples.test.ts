@@ -106,6 +106,12 @@ const saved = (name: string, position: number): Answer => ({
   outcome: { case: "saved", value: { position } },
 });
 
+const made = (name: string, position: number) => ({
+  clientId: name.slice(0, 1),
+  editNumber: Number(name.slice(1)),
+  position,
+});
+
 const forgotten = (name: string): Answer => ({
   clientId: name.slice(0, 1),
   editNumber: Number(name.slice(1)),
@@ -233,7 +239,13 @@ test("a group with a refusal and a repeat", () => {
 
   const second = edit("B1/y", "bot", [set("x", 128), set("z", 1)]);
   expect(decide(core, first, second, third, first).output).toEqual(
-    output({ toStore: { after: 0, entries } }),
+    output({
+      toStore: {
+        after: 0,
+        entries,
+        decided: [made("A1", 1), made("B1", 2), made("A2", 0), made("A1", 0)],
+      },
+    }),
   );
   expect(decide(core, first).output).toEqual(output({ fault: Fault.batchOpen }));
   expect(stored(core, 1).output).toEqual(output({ fault: Fault.wrongHead }));
@@ -277,6 +289,7 @@ test.for([
         entries: [
           entry("A5/x", ["ann"], [{ kind: { case: "deleted", value: { object: removed } } }]),
         ],
+        decided: [made("A5", 2), made("B7", 0)],
       },
     }),
   );

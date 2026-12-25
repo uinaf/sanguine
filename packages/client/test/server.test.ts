@@ -364,6 +364,29 @@ test("a pong that comes late, behind a long download, does not end the connectio
   expect(wordsOf(server), "asked while it loads").toEqual(["hello", "ping"]);
 });
 
+test("entries that are missing end the connection after 10 seconds, also when every ping is answered", async () => {
+  const tab = await liveTab();
+  const { clock, network } = tab;
+
+  network.hasHost = true;
+
+  const server = await reconnected(tab);
+
+  server.tell(welcome(3));
+  await settle();
+
+  for (let left = patience.answerMs; left > 0; left -= 500) {
+    expect(server.state, `${left} ms before`).toBe("open");
+    clock.pass(500);
+    await settle();
+    server.answer();
+    server.tell({ case: "pong", value: {} });
+    await settle();
+  }
+
+  expect(server.state, "after 10 s").toBe("closed");
+});
+
 test("a server that sends all the time but never answers an edit loses the connection", async () => {
   const { client, clock, server } = await liveTab();
 
