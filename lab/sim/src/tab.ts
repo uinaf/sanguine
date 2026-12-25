@@ -448,6 +448,7 @@ export function newTab(number: number, room: Room): Tab {
               () => closed,
               async () => structuredClone(await closed.device.load()),
             ),
+            free: closed.free,
           };
         }),
     };

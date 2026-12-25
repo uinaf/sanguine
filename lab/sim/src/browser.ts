@@ -71,7 +71,13 @@ export function memoryBrowser(): Browser {
 
             held.add(next);
 
-            return { name: next, device: deviceOf(next) };
+            return {
+              name: next,
+              device: deviceOf(next),
+              free: async () => {
+                held.delete(next);
+              },
+            };
           },
           free: async (written) => {
             await written;
@@ -193,7 +199,13 @@ export function shippedBrowser(): Browser {
         take: async (person) => {
           const closed = await run(() => closedTabs.take(person));
 
-          return closed && { name: closed.name, device: inside(closed.device) };
+          return (
+            closed && {
+              name: closed.name,
+              device: inside(closed.device),
+              free: () => run(closed.free),
+            }
+          );
         },
       },
     };
