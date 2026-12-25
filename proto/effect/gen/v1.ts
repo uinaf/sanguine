@@ -382,7 +382,7 @@ export interface WelcomeJson {
 }
 
 export interface PeerDragJson {
-  readonly author: AuthorJson;
+  readonly sender: SenderJson;
   readonly clientId: string;
   readonly drag: DragPreviewJson;
   readonly unknown?: string;
@@ -797,7 +797,7 @@ export const Welcome: Schema.Codec<v1.Welcome, WelcomeJson> = message("Welcome",
 export type PeerDrag = v1.PeerDrag;
 
 export const PeerDrag: Schema.Codec<v1.PeerDrag, PeerDragJson> = message("PeerDrag", {
-  author: Author,
+  sender: Sender,
   clientId: text(1, 64),
   drag: DragPreview,
 });

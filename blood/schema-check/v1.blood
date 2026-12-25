@@ -834,8 +834,8 @@ priv fn describe_welcome(m: schema.v1.Welcome, mut out: std.bytes.Bytes) {
 
 priv fn describe_peer_drag(m: schema.v1.PeerDrag, mut out: std.bytes.Bytes) {
     out.push_str("{")
-    out.push_str("author=")
-    describe_author(m.author, mut out)
+    out.push_str("sender=")
+    describe_sender(m.sender, mut out)
     out.push_str(";")
     out.push_str("client_id=")
     out.push_str("t")
@@ -1835,11 +1835,11 @@ priv fn take_welcome(data: [u8], mut at: u64) -> schema.v1.Welcome {
 }
 
 priv fn take_peer_drag(data: [u8], mut at: u64) -> schema.v1.PeerDrag {
-    let author_ = take_author(data, mut at)
+    let sender_ = take_sender(data, mut at)
     let client_id_ = schemacheck.take_text(data, mut at)
     let drag_ = take_drag_preview(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.PeerDrag { author: move author_, client_id: move client_id_, drag: move drag_, unknown: move unknown_ }
+    schema.v1.PeerDrag { sender: move sender_, client_id: move client_id_, drag: move drag_, unknown: move unknown_ }
 }
 
 priv fn take_reconnect(data: [u8], mut at: u64) -> schema.v1.Reconnect {

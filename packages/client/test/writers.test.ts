@@ -2,7 +2,7 @@ import type { ServerMessageKind } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { bytesOf, created, entry, nameOfAuthor, set } from "../../core/test/words.ts";
-import { card, entries, type LiveTab, newTab, taken } from "./harness.ts";
+import { card, entries, type LiveTab, newTab, taken, work } from "./harness.ts";
 
 const writersOf = ({ client }: Pick<LiveTab, "client">): Record<string, string> =>
   Object.fromEntries(
@@ -24,7 +24,7 @@ test("a person sees their own open edit with their name, as the server gave it",
   server.tell(greeting("bob", 1));
   server.tell(entries(0, card));
   await taken(tab);
-  await tab.client.change([set("card", "y", 1)]);
+  await tab.client.add(work([set("card", "y", 1)]));
   expect(writersOf(tab)).toEqual({ card: "x by ann, y by bob" });
 });
 

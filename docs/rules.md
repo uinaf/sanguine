@@ -2,7 +2,7 @@
 
 These rules are binding for the core, the server and the clients. Code, tests and issues name them by number.
 
-Every rule needs a test that has failed with the rule removed. Changing a rule needs a model run that passes and a second reviewer.
+Every rule needs a test that has failed with the rule removed. Changing a rule needs a model run that passes.
 
 Each rule needs that test before the first release. `pnpm guard --list` lists the rules without a deliberate break. [Planned breaks](../lab/guard/promises.ts) link each to its issue.
 

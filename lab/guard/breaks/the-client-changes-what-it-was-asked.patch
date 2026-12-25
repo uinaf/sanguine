@@ -10,7 +10,7 @@ Got: two answers for one edit: the list of Ann has "create note card 1: place = 
 @@ -838,6 +838,13 @@ export async function openClient(
      }
  
-     const { changes } = item;
+     const { changes } = item.work;
 +
 +    for (const { kind } of changes) {
 +      if (kind.case === "create") {

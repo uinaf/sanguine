@@ -5,16 +5,14 @@ Script: lab/sim/main.ts --promise same-canvas --replay sim1_PY2xDoNADEP_xXOGK2N-
 Expected: a page says that it gets no core after five failures in a row, and never before
 Got: wrong about its core: Ann's page says that it gets no core, and a new one failed 0 times in a row
 
-diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index a5221fc1..788fdff3 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -864,7 +864,7 @@ export async function openClient(
+@@ -899,7 +899,7 @@ export async function openClient(
      announce,
      picture: () => ({
        connection: connectionState(),
 -      isStuck: failedCores >= patience.coreTries,
 +      isStuck: true,
        isPaused: pause !== undefined,
+       you: sender,
        objects: objects.all,
-       list: listAll(),

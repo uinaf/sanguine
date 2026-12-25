@@ -6,15 +6,14 @@ Expected: assertion 5, "edit": "in the file",
 Got: "edit": "not in the file",
 
 diff --git a/packages/client/src/page.ts b/packages/client/src/page.ts
-index ea5a6af..37d4a78 100644
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -43,7 +43,7 @@ const isWaiting = (item: Item): boolean =>
+@@ -42,7 +42,7 @@ const isWaiting = (item: Item): boolean =>
  const itemOfHelper = (item: Item): Item =>
    item.state === "saved"
      ? item
--    : { key: item.key, changes: item.changes, state: "waiting", step: "sent" };
-+    : { key: item.key, changes: item.changes, state: "saved", position: 0 };
+-    : { key: item.key, work: item.work, state: "waiting", step: "sent" };
++    : { key: item.key, work: item.work, state: "saved", position: 0 };
  
  /**
   * The client of one page, with everything that closed tabs left. An edit that was never sent waits

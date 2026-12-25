@@ -390,7 +390,7 @@ message Welcome {
 }
 
 message PeerDrag {
-  Author author = 1 [(sanguine.limits.field) = {required: true}];
+  Sender sender = 1 [(sanguine.limits.field) = {required: true}];
   string client_id = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   DragPreview drag = 3 [(sanguine.limits.field) = {required: true}];
 }

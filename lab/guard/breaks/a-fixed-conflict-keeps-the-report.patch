@@ -1,0 +1,19 @@
+Break: A conflict that was fixed in a file that can cost time keeps the report
+Promise: nothing-gets-slower-unseen
+Rule: #28
+Test: tools/test/review.test.ts > a file that main deleted and we kept needs a new report
+Expected: assertion 2, "code": 1, "output": StringContaining "and these files changed after that",
+Got: "code": 0, "output": "**Not worse.** Timed 6ae3c2f1c21bd2813119af2d723e8ec2f7bbade6 against a4674e847950f16e8e83ec69376277e2fdf365d7: https://github.com/uinaf/sanguine/pull/7#issuecomment-1 ",
+
+diff --git a/tools/review.ts b/tools/review.ts
+--- a/tools/review.ts
++++ b/tools/review.ts
+@@ -197,7 +197,7 @@ async function listLater(
+   const [tree = "", ...conflicts] = await mergeAgain(commit, main);
+   const changed = await listChanged(tree, head);
+ 
+-  return { tree, paths: [...new Set([...conflicts, ...changed])].filter((path) => path !== "") };
++  return { tree, paths: [...new Set([...conflicts.slice(conflicts.length), ...changed])].filter((path) => path !== "") };
+ }
+ 
+ const readAt = (revision: string, path: string): Promise<string> =>

@@ -7,9 +7,9 @@ Got: welcome ann as A at 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -527,7 +527,7 @@
+@@ -645,7 +645,7 @@
  
-       const outcome = answerFromLog(traps, kind.value, log);
+       drags.passedBy(kind.value);
  
 -      if (outcome !== undefined) {
 +      if (outcome?.case === "saved" || (outcome !== undefined && !traps.blocked.has(clientId))) {

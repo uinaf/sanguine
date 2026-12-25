@@ -43,7 +43,7 @@ test("nobody hears saved before the disk has the edit", async () => {
     return namesIn({ storage }).includes(edit);
   }
 
-  const { client, device, isLive, shows } = await openTab(lab);
+  const { client, isLive, shows } = await openTab(lab);
 
   await isLive(waitLimitMs);
 
@@ -52,8 +52,7 @@ test("nobody hears saved before the disk has the edit", async () => {
   let answer = expected;
 
   for (const edit of edits) {
-    const number = await client.change([edit]);
-    const name = `${device.kept?.clientId}/${number}`;
+    const name = await client.add({ kind: "changes", changes: [edit] });
 
     await sees(() => client.picture().list.filter(({ state }) => state === "waiting"), []);
 

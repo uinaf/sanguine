@@ -324,7 +324,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
   ["PeerDrag", {
     kinds: [],
     fields: new Map([
-      [1, {"name":"author","wire":2,"message":"Author"}],
+      [1, {"name":"sender","wire":2,"message":"Sender"}],
       [2, {"name":"clientId","wire":2}],
       [3, {"name":"drag","wire":2,"message":"DragPreview"}],
     ]),

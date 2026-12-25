@@ -32,7 +32,16 @@ import { settle } from "../../room/test/harness.ts";
 import { patience } from "../src/budget.ts";
 import type { Difference, WrittenObject } from "../src/client.ts";
 import { isEqual, newObjects } from "../src/objects.ts";
-import { entries, liveTab, type LiveTab, newDevice, newTab, refused, welcome } from "./harness.ts";
+import {
+  entries,
+  liveTab,
+  type LiveTab,
+  newDevice,
+  newTab,
+  refused,
+  welcome,
+  work,
+} from "./harness.ts";
 
 const root = join(import.meta.dirname, "../../..");
 
@@ -148,6 +157,7 @@ function cut(core: Core, plan: { stop: Stop | undefined }): Core {
   }
 
   return {
+    ...core,
     step: (bytes) => {
       const input = decodeCoreInput(bytes);
 
@@ -196,8 +206,8 @@ test("the picture has what the core shows after each step, and names each differ
   const steps: ReadonlyArray<
     [what: string, step: () => Promise<void> | void, news: Array<string>]
   > = [
-    ["an own move", () => client.change([set("card", "x", 64)]), ["card changed"]],
-    ["an own new card", () => client.change([create("pin", { x: 1 })]), ["pin appeared"]],
+    ["an own move", () => client.add(work([set("card", "x", 64)])), ["card changed"]],
+    ["an own new card", () => client.add(work([create("pin", { x: 1 })])), ["pin appeared"]],
     [
       "another card by bob",
       () => {
@@ -261,7 +271,7 @@ test("a changed object is a new value, and all others stay the same value", asyn
   const [card, note] = [objects.get("card"), objects.get("note")];
   const before = structuredClone(card);
 
-  await client.change([set("card", "x", 64)]);
+  await client.add(work([set("card", "x", 64)]));
   expect(client.picture().objects === objects ? "the same map" : "another map").toBe(
     "the same map",
   );
@@ -271,7 +281,7 @@ test("a changed object is a new value, and all others stay the same value", asyn
 
   const mine = objects.get("card");
 
-  await client.change([set("card", "x", 64)]);
+  await client.add(work([set("card", "x", 64)]));
   expect(objects.get("card") === mine ? "the same value" : "a new value", "the same move").toBe(
     "the same value",
   );

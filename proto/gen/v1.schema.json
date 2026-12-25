@@ -1877,8 +1877,8 @@
     "PeerDrag": {
       "type": "object",
       "properties": {
-        "author": {
-          "$ref": "#/$defs/Author"
+        "sender": {
+          "$ref": "#/$defs/Sender"
         },
         "clientId": {
           "type": "string",
@@ -1897,7 +1897,7 @@
         }
       },
       "required": [
-        "author",
+        "sender",
         "clientId",
         "drag"
       ],

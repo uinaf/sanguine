@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { Session } from "node:inspector/promises";
 import { join } from "node:path";
 
-import { ask, type Core } from "@sanguine.build/core";
+import { ask, type Core, openCore } from "@sanguine.build/core";
 import type { Change } from "@sanguine.build/proto/v1";
 import { bigint, function_ as callable, instance, object, parse } from "valibot";
 
@@ -35,6 +35,7 @@ const Exports = object({
 type Clock = { us: number };
 
 async function openTimedCore(module: WebAssembly.Module, clock: Clock): Promise<Core> {
+  const { version } = await openCore(module);
   const core = parse(Exports, { ...(await WebAssembly.instantiate(module, {})).exports });
 
   core.__wasm_call_ctors();
@@ -51,6 +52,7 @@ async function openTimedCore(module: WebAssembly.Module, clock: Clock): Promise<
   };
 
   return {
+    version,
     step: (input) => {
       const size = withBuffer(input.length, (at) => {
         new Uint8Array(core.memory.buffer).set(input, at);

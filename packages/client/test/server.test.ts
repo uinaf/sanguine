@@ -36,6 +36,7 @@ import {
   taken,
   welcome,
   wordsOf,
+  work,
 } from "./harness.ts";
 
 const saved = (number: number, position: number): ServerMessageKind =>
@@ -92,7 +93,7 @@ async function loadsAll(tab: LiveTab, clientId?: string): Promise<void> {
 test("the entry of another edit is not an own one, also when only the last byte differs", async () => {
   const tab = await liveTab();
 
-  await tab.client.change([set("card", "x", 64)]);
+  await tab.client.add(work([set("card", "x", 64)]));
 
   const own = digestOf(tab.server, 1);
   const byOther = entry("A1/x", "ann", [fieldSet("card", "x", 9, 0, "ann")]);
@@ -108,9 +109,9 @@ test("an answer is about one edit of one client", async () => {
   const tab = await liveTab();
   const { client, server } = tab;
 
-  await client.change([set("card", "x", 64)]);
-  await client.change([set("card", "x", 65)]);
-  await client.change([set("card", "x", 66)]);
+  await client.add(work([set("card", "x", 64)]));
+  await client.add(work([set("card", "x", 65)]));
+  await client.add(work([set("card", "x", 66)]));
   server.tell(saved(2, 2));
   await taken(tab);
   expect(statesOf(tab), "after the answer to the second one").toEqual(["sent", "saved", "sent"]);
@@ -129,8 +130,8 @@ test("an edit without an answer is not forgotten when the one after it has one",
   const tab = await liveTab();
 
   tab.server.cut();
-  await tab.client.change([set("card", "x", 64)]);
-  await tab.client.change([set("card", "y", 1)]);
+  await tab.client.add(work([set("card", "x", 64)]));
+  await tab.client.add(work([set("card", "y", 1)]));
 
   const again = await reconnected(tab);
 
@@ -154,7 +155,7 @@ test("the time for an answer begins when the canvas has loaded", async () => {
   const tab = await liveTab();
 
   tab.server.cut();
-  await tab.client.change([set("card", "x", 64)]);
+  await tab.client.add(work([set("card", "x", 64)]));
 
   const again = await reconnected(tab);
   const third = bytesOf(entry("S3/s", "ann", [created("third")]));
@@ -175,7 +176,7 @@ test("the time for an answer begins when the canvas has loaded", async () => {
 test("the time for an answer begins when a tab has loaded again", async () => {
   const tab = await liveTab();
 
-  await tab.client.change([set("card", "x", 64)]);
+  await tab.client.add(work([set("card", "x", 64)]));
 
   const again = await loadingAgain(tab);
 
@@ -190,7 +191,7 @@ test("the time for an answer begins when a tab has loaded again", async () => {
 test("an edit of an older client is saved as soon as its entry loads", async () => {
   const tab = await liveTab();
 
-  await tab.client.change([set("card", "x", 64)]);
+  await tab.client.add(work([set("card", "x", 64)]));
 
   const own = ownEntry(tab.server, 1, fieldSet("card", "x", 64, 0, "ann"));
   const again = await reconnected(tab);
@@ -214,10 +215,10 @@ test("a ping follows an edit without an answer, and only one is under way", asyn
     return wordsOf(server).slice(1);
   };
 
-  await client.change([set("card", "x", 64)]);
+  await client.add(work([set("card", "x", 64)]));
   expect(await passes(patience.pingMs - 1), "just before").toEqual(["edit 1"]);
   expect(await passes(1), "after 80 ms").toEqual(["edit 1", "ping"]);
-  await client.change([set("card", "x", 65)]);
+  await client.add(work([set("card", "x", 65)]));
 
   const both = ["edit 1", "ping", "edit 2"];
 
@@ -233,8 +234,8 @@ test("a ping waits for the device, and then names the oldest open edit", async (
   const { client, clock, device, server } = tab;
   const written = Promise.withResolvers<void>();
 
-  await client.change([set("card", "x", 64)]);
-  await client.change([set("card", "x", 65)]);
+  await client.add(work([set("card", "x", 64)]));
+  await client.add(work([set("card", "x", 65)]));
   device.slow = written.promise;
   server.tell(saved(1, 2));
   clock.pass(patience.pingMs);
@@ -249,7 +250,7 @@ test("a connection that does not take a ping is left", async () => {
   const tab = await liveTab();
   const { client, clock, server } = tab;
 
-  await client.change([set("card", "x", 64)]);
+  await client.add(work([set("card", "x", 64)]));
   server.isBroken = true;
   clock.pass(patience.pingMs);
   await sees(() => server.state, "closed", "after 80 ms");
@@ -260,7 +261,7 @@ test("no ping follows an edit that has its answer", async () => {
   const tab = await liveTab();
   const { client, clock, server } = tab;
 
-  await client.change([set("card", "x", 64)]);
+  await client.add(work([set("card", "x", 64)]));
   server.tell(saved(1, 2));
   await taken(tab);
   clock.pass(patience.pingMs);
@@ -272,13 +273,13 @@ test("a client whose edit trapped sends nothing for a minute, also after a recon
   const tab = await liveTab();
   const { client, clock, server } = tab;
 
-  await client.change([set("card", "x", 64)]);
-  await client.change([set("card", "x", 65)]);
+  await client.add(work([set("card", "x", 64)]));
+  await client.add(work([set("card", "x", 65)]));
   expect(pauseOf(client), "before the trap").toBe("sends");
   server.tell(refused(1, "trapped"));
   await settle();
   expect(pauseOf(client), "after the trap").toBe("pauses");
-  await client.change([set("card", "x", 66)]);
+  await client.add(work([set("card", "x", 66)]));
   expect(edit(client, 3), "an edit in the minute").toEqual({ state: "open" });
   clock.pass(patience.answerMs);
   await settle();
@@ -301,11 +302,11 @@ test("a client whose edit trapped sends nothing for a minute, also after a recon
 test("a reload forgets the minute, and its edits are saved when the room answers again", async () => {
   const before = await liveTab();
 
-  await before.client.change([set("card", "x", 64)]);
-  await before.client.change([set("card", "x", 65)]);
+  await before.client.add(work([set("card", "x", 64)]));
+  await before.client.add(work([set("card", "x", 65)]));
   before.server.tell(refused(1, "trapped"));
   await settle();
-  await before.client.change([set("card", "x", 66)]);
+  await before.client.add(work([set("card", "x", 66)]));
   await before.client.close();
 
   const tab = await newTab(newDevice(before.device.kept));
@@ -360,9 +361,9 @@ test("a reload forgets the minute, and its edits are saved when the room answers
 test("what waited in the minute goes out once on the same connection, and what is saved does not", async () => {
   const { client, clock, server } = await liveTab();
 
-  await client.change([set("card", "x", 64)]);
-  await client.change([set("card", "x", 65)]);
-  await client.change([set("card", "x", 66)]);
+  await client.add(work([set("card", "x", 64)]));
+  await client.add(work([set("card", "x", 65)]));
+  await client.add(work([set("card", "x", 66)]));
   server.tell(refused(1, "trapped"));
   server.tell(saved(2, 2));
   await settle();
@@ -378,7 +379,7 @@ test("the page hears when the minute is over, and nothing after it is closed", a
   const [tab, closed] = [await liveTab(), await liveTab()];
 
   for (const { client, server } of [tab, closed]) {
-    await client.change([set("card", "x", 64)]);
+    await client.add(work([set("card", "x", 64)]));
     server.tell(refused(1, "trapped"));
     await settle();
   }
@@ -403,7 +404,7 @@ test("the page hears when the minute is over, and nothing after it is closed", a
 test("a trap counts also when the device cannot keep its answer", async () => {
   const { client, device, server } = await liveTab();
 
-  await client.change([set("card", "x", 64)]);
+  await client.add(work([set("card", "x", 64)]));
   device.isFull = true;
   server.tell(refused(1, "trapped"));
   await settle();
@@ -415,13 +416,13 @@ test("a minute that ends behind a second trap does not end the second minute", a
   const { client, clock, device, server } = await liveTab();
   const written = Promise.withResolvers<void>();
 
-  await client.change([set("card", "x", 64)]);
-  await client.change([set("card", "x", 65)]);
+  await client.add(work([set("card", "x", 64)]));
+  await client.add(work([set("card", "x", 65)]));
   server.tell(refused(1, "trapped"));
   await settle();
   device.slow = written.promise;
 
-  const third = client.change([set("card", "x", 66)]);
+  const third = client.add(work([set("card", "x", 66)]));
 
   await settle();
   server.tell(refused(2, "trapped"));
@@ -438,8 +439,8 @@ test("a second trap begins the minute again", async () => {
   const tab = await liveTab();
   const { client, clock, server } = tab;
 
-  await client.change([set("card", "x", 64)]);
-  await client.change([set("card", "x", 65)]);
+  await client.add(work([set("card", "x", 64)]));
+  await client.add(work([set("card", "x", 65)]));
   server.tell(refused(1, "trapped"));
   await settle();
   clock.pass(patience.trappedMs - 1);
@@ -467,8 +468,8 @@ test("another history says nothing of what the old one saved, and is not left ag
   const tab = await liveTab();
   const { client, server } = tab;
 
-  await client.change([set("card", "x", 64)]);
-  await client.change([set("card", "y", 1)]);
+  await client.add(work([set("card", "x", 64)]));
+  await client.add(work([set("card", "y", 1)]));
   server.tell(entries(1, ownEntry(server, 1, fieldSet("card", "x", 64, 0, "ann"))));
   server.tell(saved(2, 3));
   await taken(tab);
@@ -480,7 +481,7 @@ test("another history says nothing of what the old one saved, and is not left ag
   restored.tell(entries(0, card));
   await taken(tab);
   expect(statesOf(tab), "in the restored one").toEqual(["gone", "unknown", "gone"]);
-  await client.change([set("card", "x", 65)]);
+  await client.add(work([set("card", "x", 65)]));
 
   const again = await reconnected(tab);
 
@@ -523,9 +524,9 @@ async function withOlderPicture(
 test("all own saved cards stay while the log loads again", async () => {
   const tab = await liveTab();
 
-  await tab.client.change([create("one")]);
-  await tab.client.change([create("two")]);
-  await tab.client.change([set("card", "y", 1)]);
+  await tab.client.add(work([create("one")]));
+  await tab.client.add(work([create("two")]));
+  await tab.client.add(work([set("card", "y", 1)]));
 
   const again = await withOlderPicture(tab, (server) => [
     ownEntry(server, 1, created("one")),
@@ -541,9 +542,9 @@ test("all own saved cards stay while the log loads again", async () => {
 test("the newest own move is on top while the log loads again", async () => {
   const tab = await liveTab();
 
-  await tab.client.change([set("card", "x", 64)]);
-  await tab.client.change([set("card", "x", 65)]);
-  await tab.client.change([set("card", "y", 1)]);
+  await tab.client.add(work([set("card", "x", 64)]));
+  await tab.client.add(work([set("card", "x", 65)]));
+  await tab.client.add(work([set("card", "y", 1)]));
 
   const again = await withOlderPicture(tab, (server) => [
     ownEntry(server, 2, fieldSet("card", "x", 65, 0, "ann")),
@@ -558,9 +559,9 @@ test("the newest own move is on top while the log loads again", async () => {
 test("a card that a restore took away does not stay on the screen", async () => {
   const tab = await liveTab();
 
-  await tab.client.change([create("one")]);
-  await tab.client.change([create("two")]);
-  await tab.client.change([set("card", "y", 1)]);
+  await tab.client.add(work([create("one")]));
+  await tab.client.add(work([create("two")]));
+  await tab.client.add(work([set("card", "y", 1)]));
 
   const restored = await withOlderPicture(tab, (server) => [
     ownEntry(server, 1, created("one")),
@@ -576,7 +577,7 @@ test("a card that a restore took away does not stay on the screen", async () => 
 test("a tab is not live under a new client id that the device did not take", async () => {
   const tab = await liveTab();
 
-  await tab.client.change([set("card", "x", 64)]);
+  await tab.client.add(work([set("card", "x", 64)]));
 
   tab.device.isFull = true;
   tab.server.tell(entries(1, ownEntry(tab.server, 1, fieldSet("card", "x", 64, 0, "ann"))));

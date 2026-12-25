@@ -7,12 +7,12 @@ Got: shows a wrong canvas: Bo sees that place of card 1 is changed, with edit 1.
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -323,7 +323,7 @@ export async function openClient(
+@@ -340,7 +340,7 @@ export async function openClient(
          preview(shown.core, sender, recorded.edits);
        }
  
 -      objects.follow(shown.core);
-+      objects.follow(shown.core, sender && { id: sender.id });
++      objects.follow(shown.core, you);
      } catch (error) {
        showStates();
  

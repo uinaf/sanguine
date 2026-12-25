@@ -69,6 +69,7 @@ export async function newCore(): Promise<Core> {
   const core = await bareCore();
 
   return {
+    ...core,
     step: (input) => {
       const output = core.step(input);
 
