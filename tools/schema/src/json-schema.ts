@@ -75,13 +75,14 @@ const valueOf = ({ name: title, number, comment }: EnumValue): JsonObject => ({
 
 const enumOf = (enums: ReadonlyArray<Enum>, name: string, min: number): JsonObject => {
   const values = enums.find((found) => found.name === name)?.values ?? [];
+  const gap = values.findIndex(({ number }, index) => number !== index);
 
   return {
     anyOf: [
       ...values.flatMap((value) => (value.number < min ? [] : [valueOf(value)])),
       {
         type: "integer",
-        minimum: values.length,
+        minimum: gap === -1 ? values.length : gap,
         maximum: MAX_ENUM,
         description: "A number that only a newer peer knows.",
       },

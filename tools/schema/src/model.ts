@@ -468,8 +468,12 @@ const readEnum = (type: protobuf.Enum): Enum => {
     };
   });
 
-  if (values.some(({ number }, index) => number !== index)) {
-    return refuse(type.name, "numbers its values from 0 without gaps");
+  const taken = new Set(values.map(({ number }) => number));
+
+  for (let number = 0; number < Math.max(...taken); number += 1) {
+    if (!taken.has(number) && !type.isReservedId(number)) {
+      return refuse(type.name, `has no value ${number}, so it needs "reserved ${number};"`);
+    }
   }
 
   if (values.find(({ number }) => number === 0)?.name !== "unspecified") {

@@ -1907,18 +1907,18 @@
               "description": "Somebody holds an object of the edit. The client waits, reads all objects of the edit again and makes a new edit with a new number. Only an agent gets it."
             },
             {
-              "const": 19,
+              "const": 21,
               "title": "notAllowed",
-              "description": "The pass of the sender does not allow this. It is final. A pass that has ended never gives it."
+              "description": "The pass of the sender does not allow this. Only the core gives it, after it has looked if the edit has an answer already (S12). It is final. A pass that has ended never gives it."
             },
             {
-              "const": 20,
+              "const": 22,
               "title": "startNeedsNewPass",
-              "description": "Somebody stopped this agent of this person after its pass was signed. A new start needs a pass that was signed later (S13)."
+              "description": "Somebody stopped this agent of this person, or undid a run of it that was open. A new start needs a pass whose position is at or above that entry (S13). The time of the signature does not count."
             },
             {
               "type": "integer",
-              "minimum": 21,
+              "minimum": 19,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -2094,7 +2094,7 @@
         "pass": {
           "type": "string",
           "maxLength": 4096,
-          "description": "The signed pass (S10). Empty only where the host of the server signs for its people itself. At most 4096 bytes in UTF-8."
+          "description": "The signed pass (S10). A server takes an empty one only when its host says who is on the connection, and never because the page left it out. At most 4096 bytes in UTF-8."
         },
         "unknown": {
           "type": "string",
@@ -2565,7 +2565,7 @@
             {
               "const": 6,
               "title": "passNeeded",
-              "description": "The pass has ended, or it is not good, or a removal or a Stop came after it. The edits stay open. The page asks its app for a new pass and connects again. The operator hears the exact reason."
+              "description": "The pass has ended, or it is not good, or a removal came after it. A Stop is no reason: it only keeps a new run from starting. The edits stay open. The page asks its app for a new pass and connects again. The operator hears the exact reason."
             },
             {
               "type": "integer",

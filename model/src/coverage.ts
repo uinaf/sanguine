@@ -408,6 +408,8 @@ export const notReachable: ReadonlyMap<Case, string> = new Map([
   ["refused canvasFull", "it needs 2^53 - 1 entries"],
   ["refused trapped", "only the host gives it"],
   ["refused unavailable", "its number is only reserved"],
+  ["refused notAllowed", "the core checks no pass yet (#47)"],
+  ["refused startNeedsNewPass", "the core checks no pass yet (#47)"],
 ]);
 
 const isKept = ({ reason }: Kept): boolean => reason === KeptReason.held;

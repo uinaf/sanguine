@@ -402,7 +402,7 @@ export interface ForgottenJson {
 }
 
 export interface RefusedJson {
-  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 held, 19 notAllowed, 20 startNeedsNewPass. */
+  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 held, 21 notAllowed, 22 startNeedsNewPass. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -436,7 +436,7 @@ export interface HelloJson {
   readonly historyId: string;
   /** Last entry that the client has. */
   readonly position: number;
-  /** The signed pass (S10). Empty only where the host of the server signs for its people itself. */
+  /** The signed pass (S10). A server takes an empty one only when its host says who is on the connection, and never because the page left it out. */
   readonly pass: string;
   readonly unknown?: string;
 }
