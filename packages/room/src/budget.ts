@@ -153,6 +153,9 @@ export const helloBytes = 1024;
 /** How many edits of one connection the room decides before their answers are confirmed. */
 export const openEdits = 64;
 
+/** As many more for a Stop, as the page has for it. So it never waits for a confirmation (W4). */
+export const stopPlaces = 4;
+
 /** As many more may wait for their welcome. */
 export const maxConnections = 512;
 
