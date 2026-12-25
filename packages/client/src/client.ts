@@ -1,10 +1,9 @@
-import { ask, type Core } from "@sanguine.build/core";
+import { ask, type Core, savedEditIn, type WrittenObject } from "@sanguine.build/core";
 import {
   type Answer,
-  type CanvasObject,
+  type Author,
   type Change,
   type ClientMessageKind,
-  decodeEntry,
   type Edit,
   encodeClientMessage,
   encodeEditContent,
@@ -19,7 +18,9 @@ import { type Difference, isSame, newObjects } from "./objects.ts";
 
 export type { Difference } from "./objects.ts";
 
-const protocol = 1;
+export type { WrittenObject } from "@sanguine.build/core";
+
+const protocol = 2;
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
@@ -108,7 +109,7 @@ export type Picture = {
    * value, and an unchanged one stays the same value. Nobody may write into the bytes of a value. The
    * order says nothing.
    */
-  objects: ReadonlyMap<string, CanvasObject>;
+  objects: ReadonlyMap<string, WrittenObject>;
   /** Everything that the person may still have to know about. */
   list: ReadonlyArray<Item>;
 };
@@ -180,7 +181,7 @@ export async function openClient(
 
   let shown: Copy = { core: await openCore(), position: 0 };
   let next: NextCopy | undefined;
-  let author = "";
+  let author: Author | undefined;
   let clientId = kept?.clientId ?? "";
   let historyId = kept?.historyId ?? "";
   let nextNumber = kept?.nextNumber ?? 1;
@@ -286,7 +287,7 @@ export async function openClient(
   const oldestOpenEdit = (): number =>
     onDevice.edits.find(({ state }) => state !== "saved")?.edit.number ?? onDevice.nextNumber;
 
-  function preview(core: Core, list: ReadonlyArray<OpenEdit>): void {
+  function preview(core: Core, by: Author, list: ReadonlyArray<OpenEdit>): void {
     const onTop = new Map(
       [...landed.filter(({ position }) => position > shown.position), ...list].map(({ edit }) => [
         edit.number,
@@ -297,7 +298,7 @@ export async function openClient(
     const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
 
     const proposals = inOrder.map((edit) => ({
-      author: { id: author },
+      author: by,
       oldestOpenEdit: 1,
       edit,
     }));
@@ -318,8 +319,8 @@ export async function openClient(
     landed = landed.filter(({ position }) => position > shown.position);
 
     try {
-      if (author !== "") {
-        preview(shown.core, recorded.edits);
+      if (author !== undefined) {
+        preview(shown.core, author, recorded.edits);
       }
 
       objects.follow(shown.core);
@@ -488,7 +489,7 @@ export async function openClient(
     }
 
     ({ clientId, historyId } = value);
-    author = value.you.id;
+    author = value.you;
     now.state = "live";
     now.newest = value.position;
     void catchUp(now);
@@ -524,11 +525,11 @@ export async function openClient(
     }
 
     for (const [index, bytes] of entries.entries()) {
-      const entry = decodeEntry(bytes);
+      const entry = savedEditIn(bytes);
       const position = after + index + 1;
 
-      if (entry.ok) {
-        const { clientId: writer, editNumber: number, digest: stored } = entry.value;
+      if (entry !== undefined) {
+        const { clientId: writer, number, digest: stored } = entry;
 
         const ended = unseen.find(
           ({ edit }) =>
@@ -541,9 +542,9 @@ export async function openClient(
         }
       }
 
-      if (entry.ok && entry.value.clientId === clientId) {
-        const { editNumber, digest: stored } = entry.value;
-        const mine = edits.find(({ edit }) => edit.number === editNumber);
+      if (entry?.clientId === clientId) {
+        const { number, digest: stored } = entry;
+        const mine = edits.find(({ edit }) => edit.number === number);
 
         if (mine !== undefined && isSame(mine.edit.digest, stored)) {
           end(mine, { state: "saved", position });
@@ -591,11 +592,16 @@ export async function openClient(
     show();
   }
 
-  async function add(newest: OpenEdit, item: Item, replaces: string | undefined): Promise<void> {
+  async function add(
+    by: Author,
+    newest: OpenEdit,
+    item: Item,
+    replaces: string | undefined,
+  ): Promise<void> {
     const before = { edits, unseen, saved };
 
     try {
-      preview(shown.core, [...edits, newest]);
+      preview(shown.core, by, [...edits, newest]);
     } catch (error) {
       if (next === undefined && Error.isError(error) && error.name === "CoreTrapped") {
         startOver(error);
@@ -825,7 +831,9 @@ export async function openClient(
   }
 
   async function take(item: Item, replaces: string | undefined): Promise<number> {
-    if (author === "") {
+    const by = author;
+
+    if (by === undefined) {
       throw new Broken("the canvas has not loaded yet");
     }
 
@@ -839,7 +847,7 @@ export async function openClient(
     const number = nextNumber;
     const edit = { clientId, number, digest: await digest(content.bytes), changes };
 
-    await add({ edit, state: "open" }, item, replaces);
+    await add(by, { edit, state: "open" }, item, replaces);
     await sendNew(number);
 
     return number;

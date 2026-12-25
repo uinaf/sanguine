@@ -1,0 +1,21 @@
+Break: On Postgres, a claim names the head from before it waited for the last batch
+Promise: old-server-writes-nothing
+Rule: O1, J4
+Test: packages/journal/test/postgres.test.ts > a claim that waits for a batch names the head after it
+Expected: assertion 5, "head": 2,
+Got: "head": 0,
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -93,9 +93,8 @@
+ 
+   INSERT INTO sanguine.canvas AS c (id, history, fence) VALUES (in_canvas, in_history, 1)
+   ON CONFLICT (id) DO UPDATE SET fence = c.fence + 1
+-  RETURNING c.history, c.fence INTO claim.history, claim.fence;
+-
+-  claim.head := sanguine.head_of(in_canvas, '');
++  RETURNING c.history, c.fence, sanguine.head_of(in_canvas, '')
++  INTO claim.history, claim.fence, claim.head;
+ END $$;
+ 
+ CREATE OR REPLACE FUNCTION sanguine.commit(

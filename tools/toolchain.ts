@@ -22,7 +22,10 @@ const bloodVersion = "0.0.22";
 const wasiVersion = "35";
 const arbitreVersion = "3.1.0";
 const zizmorVersion = "1.33.1";
+const newestPostgres = "19.0.0";
+const oldestPostgres = "15.20.0";
 const oldNodeVersion = "24.15.0";
+const bunVersion = "1.4.5";
 
 const bloodRelease = `https://github.com/anomalyco/blood/releases/download/v${bloodVersion}/blood-${bloodVersion}`;
 const wasiRelease = `https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${wasiVersion}/wasi-sdk-${wasiVersion}.0`;
@@ -30,11 +33,31 @@ const arbitreRelease = `https://github.com/jdx/arbitre/releases/download/v${arbi
 const zizmorRelease = `https://github.com/zizmorcore/zizmor/releases/download/v${zizmorVersion}/zizmor`;
 const oldNodeRelease = `https://nodejs.org/dist/v${oldNodeVersion}/node-v${oldNodeVersion}`;
 
+const bunRelease = (platform: string) =>
+  `https://registry.npmjs.org/@oven/bun-${platform}/-/bun-${platform}-${bunVersion}.tgz`;
+
 const wasiPlatform: Record<Platform, string> = {
   "darwin-arm64": "arm64-macos",
   "linux-x64": "x86_64-linux",
   "linux-arm64": "arm64-linux",
 };
+
+const postgresPlatform: Record<Platform, string> = {
+  "darwin-arm64": "aarch64-apple-darwin",
+  "linux-x64": "x86_64-unknown-linux-gnu",
+  "linux-arm64": "aarch64-unknown-linux-gnu",
+};
+
+const postgresFolder = (version: string, platform: Platform): string =>
+  `postgresql-${version}-${postgresPlatform[platform]}`;
+
+const postgresArchive = (version: string, platform: Platform): string =>
+  `https://github.com/theseus-rs/postgresql-binaries/releases/download/${version}/${postgresFolder(version, platform)}.tar.gz`;
+
+const postgresMembers = (version: string, platform: Platform): Array<string> =>
+  ["bin/initdb", "bin/postgres", "lib", "share"].map(
+    (member) => `${postgresFolder(version, platform)}/${member}`,
+  );
 
 export const tools = {
   blood: {
@@ -131,6 +154,56 @@ export const tools = {
     members: () => [],
     programs: [{ path: "zizmor", reports: `zizmor ${zizmorVersion}` }],
   },
+  postgres: {
+    name: "postgresql",
+    version: newestPostgres,
+    license: "PostgreSQL",
+    archives: {
+      "darwin-arm64": {
+        url: postgresArchive(newestPostgres, "darwin-arm64"),
+        sha256: "3165a453906bb345f54e189f65db828a76d60e7696191afd26fca6dc73ba51a4",
+      },
+      "linux-x64": {
+        url: postgresArchive(newestPostgres, "linux-x64"),
+        sha256: "ec7044fb9e2f1126383a869e463c8028d403d161c6a4a88501f43ca64112b623",
+      },
+      "linux-arm64": {
+        url: postgresArchive(newestPostgres, "linux-arm64"),
+        sha256: "256ae47d0e9e0e6e22586643e10ed554b54d5679b6f401ef63d09a0fbc3368d2",
+      },
+    },
+    strip: 1,
+    members: (platform) => postgresMembers(newestPostgres, platform),
+    programs: [
+      { path: "bin/postgres", reports: "postgres (PostgreSQL) 19.0" },
+      { path: "bin/initdb", reports: "initdb (PostgreSQL) 19.0" },
+    ],
+  },
+  oldestPostgres: {
+    name: "postgresql",
+    version: oldestPostgres,
+    license: "PostgreSQL",
+    archives: {
+      "darwin-arm64": {
+        url: postgresArchive(oldestPostgres, "darwin-arm64"),
+        sha256: "b4f28bbbcb5f195df3f84b5ad9ab8ee60d0fab44e60fdf4b1036f0c7e1451a79",
+      },
+      "linux-x64": {
+        url: postgresArchive(oldestPostgres, "linux-x64"),
+        sha256: "2eec5422941fc12339d86c18542753a6b3ca6822149b18d036a05717d5f58e26",
+      },
+      "linux-arm64": {
+        url: postgresArchive(oldestPostgres, "linux-arm64"),
+        sha256: "e53127a4c665c2a9e3f4c4d32cb01cb23d393706e2a86b7151d570e9d55d17cb",
+      },
+    },
+    strip: 1,
+    members: (platform) => postgresMembers(oldestPostgres, platform),
+    programs: [
+      { path: "bin/postgres", reports: "postgres (PostgreSQL) 15.20" },
+      { path: "bin/initdb", reports: "initdb (PostgreSQL) 15.20" },
+    ],
+  },
   oldNode: {
     name: "oldest-node",
     version: oldNodeVersion,
@@ -155,6 +228,28 @@ export const tools = {
         (path) => `node-v${oldNodeVersion}-${platform}/${path}`,
       ),
     programs: [{ path: "bin/node", reports: `v${oldNodeVersion}` }],
+  },
+  bun: {
+    name: "bun",
+    version: bunVersion,
+    license: "MIT",
+    archives: {
+      "darwin-arm64": {
+        url: bunRelease("darwin-aarch64"),
+        sha256: "88c398ee13212e8b189119a2bddc7d240ae4f1252c1d0ae2ac1fd44c921fdcb1",
+      },
+      "linux-x64": {
+        url: bunRelease("linux-x64"),
+        sha256: "0c72edca57b0cbf0a07a242daf0ea8ea96711827f042b80a1c383ce1cc51c771",
+      },
+      "linux-arm64": {
+        url: bunRelease("linux-aarch64"),
+        sha256: "c3cd56594c9d5d025df87f77c68ad4699a49b52551f0f3232be6f727533fe08c",
+      },
+    },
+    strip: 1,
+    members: () => ["package/bin/bun"],
+    programs: [{ path: "bin/bun", reports: bunVersion }],
   },
 } as const satisfies Record<string, Tool>;
 

@@ -1,0 +1,18 @@
+Break: SQLite takes small and large letters of a canvas id for the same
+Promise: same-canvas
+Rule: rules 1
+Test: packages/journal/test/sqlite.test.ts > a strange name is a name, and each one stays its own
+Expected: assertion 2, held
+Got: lost
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -118,7 +118,7 @@
+   requireColumns(database);
+   database.exec(`
+     CREATE TABLE IF NOT EXISTS canvas (
+-      id TEXT PRIMARY KEY,
++      id TEXT PRIMARY KEY COLLATE NOCASE,
+       history TEXT NOT NULL,
+       fence INTEGER NOT NULL,
+       earlier TEXT NOT NULL DEFAULT '[]'

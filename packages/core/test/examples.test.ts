@@ -194,7 +194,7 @@ test("reading and faults", async () => {
   expect(tell(core, load(0))).toBe("fault wrongPosition");
   expect(tell(core, load(0, cut))).toBe("fault wrongPosition");
   expect(tell(core, load(1, cut))).toBe("fault badEntry");
-  expect(tell(core, load(1, bytesOf(entry("B2/z", "bot", [created("other")], 2))))).toBe(
+  expect(tell(core, load(1, bytesOf(entry("B2/z", "bot", [created("other")], 1))))).toBe(
     "fault badEntry",
   );
   expect(tell(core, read("shown", 1))).toBe("fault readInterrupted");

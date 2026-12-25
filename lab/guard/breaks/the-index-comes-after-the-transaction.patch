@@ -7,7 +7,7 @@ Got: 1: 1; 2: 2 and none, none
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -233,10 +233,6 @@
+@@ -234,10 +234,6 @@
  
        for (const [index, entry] of batch.entries.entries()) {
          insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
@@ -18,7 +18,7 @@ Got: 1: 1; 2: 2 and none, none
        }
  
        move.run(batch.canvas, batch.log, head, batch.batchId);
-@@ -320,7 +316,17 @@
+@@ -325,7 +321,17 @@
  
    return {
      claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),

@@ -1,5 +1,7 @@
 import { decodeEntry, lastNumber, maxCount } from "../src/messages.ts";
-import type { Answer, CanvasObject, Change, Changes, Proposal } from "../src/messages.ts";
+import type { Answer, Change, Changes, Proposal } from "../src/messages.ts";
+import { PageWriter } from "./fixture-frame.ts";
+import type { OwnObject } from "./fixture-frame.ts";
 
 /** Each one breaks one sentence of SPEC.md about `changes` or `known`. The text says what the core then does. */
 export const wrongChanges = {
@@ -93,7 +95,7 @@ export type WrongChange = keyof typeof wrongChanges;
 export const isWrongChange = (name: string): name is WrongChange =>
   Object.hasOwn(wrongChanges, name);
 
-type Objects = ReadonlyMap<string, CanvasObject>;
+type Objects = ReadonlyMap<string, OwnObject>;
 
 interface World {
   readonly shown: Objects;
@@ -101,18 +103,19 @@ interface World {
   readonly deleted: ReadonlySet<string>;
 }
 
-type Item = CanvasObject | string;
+type Item = OwnObject | string;
 
 interface Reading {
   readonly after: number;
   readonly number: number;
   readonly whole: boolean;
   readonly pages: ReadonlyArray<ReadonlyArray<Item>>;
+  readonly writer: PageWriter;
   next: number;
 }
 
 const isId = (item: Item): item is string => Object(item) !== item;
-const isObject = (item: Item): item is CanvasObject => !isId(item);
+const isObject = (item: Item): item is OwnObject => !isId(item);
 
 export const idsOf = (changes: ReadonlyArray<Change>): ReadonlyArray<string> =>
   changes.flatMap(({ kind }) => (kind.case === "unknown" ? [] : [kind.value.objectId]));
@@ -123,7 +126,10 @@ export const idsOfEntries = (entries: ReadonlyArray<Uint8Array>): ReadonlyArray<
   for (const bytes of entries) {
     const entry = decodeEntry(bytes);
 
-    for (const { kind } of entry.ok ? entry.value.changes : []) {
+    const changes =
+      entry.ok && entry.value.kind.case === "edit" ? entry.value.kind.value.changes : [];
+
+    for (const { kind } of changes) {
       if (kind.case === "deleted") {
         ids.push(kind.value.object.id);
       } else if (kind.case !== "unknown") {
@@ -134,6 +140,9 @@ export const idsOfEntries = (entries: ReadonlyArray<Uint8Array>): ReadonlyArray<
 
   return ids;
 };
+
+const contentOf = ({ type, fields }: OwnObject): string =>
+  JSON.stringify([type, fields.map(({ name, value }) => [name, value])]);
 
 const cut = (items: ReadonlyArray<Item>): ReadonlyArray<ReadonlyArray<Item>> => {
   const pages: Array<ReadonlyArray<Item>> = [];
@@ -275,7 +284,7 @@ export class FixtureChanges {
       return null;
     }
 
-    const { pages, number, whole } = reading;
+    const { pages, number, whole, writer } = reading;
     const at = this.#wrong === "first_page_twice" && page > 0 ? page - 1 : page;
     const found = pages[at] ?? [];
     const isLater = this.#wrong === "empty_last_page" && found.length > 0;
@@ -295,7 +304,7 @@ export class FixtureChanges {
     return {
       number,
       whole: whole && !(page > 0 && this.#wrong === "whole_only_on_first_page"),
-      objects: found.filter(isObject),
+      ...writer.page(found.filter(isObject)),
       removedIds,
       more: more || (found.length > 0 && this.#wrong === "more_on_last_page"),
     };
@@ -347,7 +356,14 @@ export class FixtureChanges {
     const whole = this.#isNew || !isOwn || this.#wrong === "always_whole";
     const objects = this.#wrong === "confirmed_objects" ? confirmed : shown;
     const number = this.#numberAfter(after);
-    const reading = { after, number, whole, next: 0 };
+
+    const reading = {
+      after,
+      number,
+      whole,
+      next: 0,
+      writer: new PageWriter(this.#wrong, "changes"),
+    };
 
     if (whole) {
       const extra = this.#wrong === "whole_lists_deleted" ? [...deleted].toSorted(inBytes) : [];
@@ -356,7 +372,7 @@ export class FixtureChanges {
     }
 
     const order = this.#wrong === "changes_in_javascript_order" ? inUnits : inBytes;
-    const found: Array<CanvasObject> = [];
+    const found: Array<OwnObject> = [];
     const removed: Array<string> = [];
 
     for (const id of [...this.#listed].toSorted(order)) {
@@ -364,7 +380,13 @@ export class FixtureChanges {
       const last = this.#last.get(id);
       const isSame = JSON.stringify(last) === JSON.stringify(object);
 
-      if (object && !(isSame && this.#wrong === "unchanged_left_out")) {
+      const isOnlyWriter = !isSame && last && object && contentOf(last) === contentOf(object);
+
+      const isLeftOut =
+        (isSame && this.#wrong === "unchanged_left_out") ||
+        (isOnlyWriter && this.#wrong === "only_writer_left_out");
+
+      if (object && !isLeftOut) {
         found.push(object);
       }
 

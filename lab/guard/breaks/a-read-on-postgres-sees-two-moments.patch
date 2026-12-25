@@ -1,0 +1,18 @@
+Break: On Postgres, a read takes its head and its entries from two moments
+Promise: saved-stays-saved
+Rule: J4
+Test: packages/journal/test/postgres.test.ts > a read that began before a batch gives nothing of it, also when it ends after it
+Expected: assertion 2, 1: 1; 2: 2
+Got: an error
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -161,7 +161,7 @@
+   in_canvas text, in_log text, in_history text, in_fence bigint, in_after bigint, in_size bigint,
+   OUT history text, OUT fence bigint, OUT earlier text[], OUT head bigint, OUT start bigint,
+   OUT positions bigint[], OUT entries bytea[]
+-) LANGUAGE plpgsql STABLE AS $$
++) LANGUAGE plpgsql AS $$
+ DECLARE
+   next record;
+   size bigint := 0;

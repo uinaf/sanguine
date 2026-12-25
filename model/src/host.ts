@@ -1,6 +1,6 @@
 import type { Changed } from "./core.ts";
-import type { CanvasObject } from "./messages.ts";
 import { byBytes } from "./values.ts";
+import type { NamedObject } from "./writers.ts";
 
 /** Which answer the host asks for. Its own number is the one of the last answer that it applied. */
 export interface Question {
@@ -9,7 +9,7 @@ export interface Question {
   readonly isLost: boolean;
 }
 
-export type Held = ReadonlyMap<string, CanvasObject>;
+export type Held = ReadonlyMap<string, NamedObject>;
 
 /** A host that knows the shown copy only from `changes`. It keeps the duties of section 3 of SPEC.md. */
 export class Host {
@@ -82,7 +82,7 @@ export class Host {
   }
 
   /** What it takes for the shown copy. Null when it did not apply the last answer. */
-  view(): ReadonlyArray<CanvasObject> | null {
+  view(): ReadonlyArray<NamedObject> | null {
     return this.#isCurrent ? [...this.held.values()].toSorted((a, b) => byBytes(a.id, b.id)) : null;
   }
 }

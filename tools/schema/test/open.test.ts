@@ -43,7 +43,8 @@ const entriesOf = (...sizes: ReadonlyArray<number>): Uint8Array =>
     },
   });
 
-const largest = entriesOf(8_388_608, LIMIT - 8_388_608 - 15);
+const ENTRY = 4_194_304;
+const largest = entriesOf(ENTRY, ENTRY, ENTRY, LIMIT - 3 * ENTRY - 25);
 
 assert.equal(largest.length, LIMIT);
 

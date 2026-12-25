@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import {
-  type Author,
   type Change,
   decodeEdit,
   decodeEditContent,
@@ -121,38 +120,48 @@ test("the five kinds of value stay different", () => {
   assert.equal(new Set(seen).size, 5);
 });
 
-const entry = (replacedWriter: Author | undefined): Entry => ({
-  format: 1,
-  author: { id: "ann" },
-  clientId: "c1",
-  editNumber: 1,
-  digest,
-  changes: [
-    {
-      kind: {
-        case: "fieldSet",
-        value: {
-          objectId: "o",
-          field: { name: "n", value: { kind: { case: "whole", value: 64 } } },
-          replaced: { kind: { case: "nothing", value: {} } },
-          replacedWriter,
+const entry = (replacedWriter: number): Entry => ({
+  format: 2,
+  writers: [{ id: "ann" }, { id: "bot", agent: { run: 7, personId: "ann" } }],
+  savedAt: 1,
+  kind: {
+    case: "edit",
+    value: {
+      clientId: "c1",
+      number: 1,
+      digest,
+      changes: [
+        {
+          kind: {
+            case: "fieldSet",
+            value: {
+              objectId: "o",
+              field: { name: "n", value: { kind: { case: "whole", value: 64 } } },
+              replaced: { kind: { case: "nothing", value: {} } },
+              replacedWriter,
+            },
+          },
         },
-      },
+      ],
     },
-  ],
+  },
 });
 
 test("a field nobody wrote differs from a field set to nothing", () => {
-  const writers = [undefined, { id: "bot" }].map((writer) => {
+  const writers = [0, 2].map((writer) => {
     const back = decodeEntry(encoded(encodeEntry(entry(writer))));
     assert.ok(back.ok);
-    const [change] = back.value.changes;
+    assert.ok(back.value.kind.case === "edit");
+    const [change] = back.value.kind.value.changes;
     assert.ok(change?.kind.case === "fieldSet");
 
-    return change.kind.value.replacedWriter?.id;
+    return back.value.writers[change.kind.value.replacedWriter - 1];
   });
 
-  assert.deepEqual(writers, [undefined, "bot"]);
+  assert.partialDeepStrictEqual(writers, [
+    undefined,
+    { id: "bot", agent: { run: 7, personId: "ann" } },
+  ]);
 });
 
 test("what a newer peer sends is kept", () => {
