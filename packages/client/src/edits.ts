@@ -53,18 +53,27 @@ const isStored = (value: StoredValue | undefined): value is StoredValue =>
   value === null ||
   (value !== undefined && [true, false, Number(value), String(value)].includes(value));
 
+function givenIn(change: Change): object {
+  switch (change.kind) {
+    case "create":
+    case "update":
+      return change.fields;
+    case "move":
+      return change.to;
+    case "remove":
+      return {};
+  }
+}
+
 const readAsked = (change: Change): ReadableChange => ({
-  kind: change.kind,
+  kind: change.kind === "move" ? "update" : change.kind,
   node: change.kind === "create" ? "" : change.node,
   type: change.type,
-  fields:
-    change.kind === "remove"
-      ? {}
-      : Object.fromEntries(
-          Object.entries(change.fields).filter((entry: [string, StoredValue | undefined]) =>
-            isStored(entry[1]),
-          ),
-        ),
+  fields: Object.fromEntries(
+    Object.entries(givenIn(change)).filter((entry: [string, StoredValue | undefined]) =>
+      isStored(entry[1]),
+    ),
+  ),
 });
 
 function idOf({ kind }: SavedChange): string {
