@@ -83,7 +83,8 @@ export function openRooms(host: Host): Rooms {
         }
 
         const first = await roomOf(canvas);
-        const room = first.state() === "stepped down" ? await roomOf(canvas) : first;
+        const isOver = first.state() === "stepped down" && !closed.signal.aborted;
+        const room = isOver ? await roomOf(canvas) : first;
 
         if (seat !== "left") {
           seat = room.join(peer);

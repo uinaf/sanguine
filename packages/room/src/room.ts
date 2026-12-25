@@ -138,7 +138,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     host.report({ canvas, error });
   };
 
-  /** Ends the room when nobody was here and nothing was open for a minute. */
   async function watchUse(): Promise<void> {
     if (connections.size > 0 || isDeciding || stopped.signal.aborted) {
       unused?.abort();

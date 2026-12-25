@@ -175,7 +175,10 @@ test("a room that ended stays so when the journal answers late, and says nothing
   const { say, connection } = newTab(
     {
       ...here,
-      rooms: { ...here.rooms, join: (_, peer) => room.join({ ...peer, send: (bytes) => heard.push(bytes) }) },
+      rooms: {
+        ...here.rooms,
+        join: (_, peer) => room.join({ ...peer, send: (bytes) => heard.push(bytes) }),
+      },
     },
     "ann",
     "other",
