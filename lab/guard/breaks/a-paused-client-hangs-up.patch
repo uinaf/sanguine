@@ -2,7 +2,7 @@ Break: A paused client leaves its server because nobody answers
 Promise: every-edit-ends
 Rule: R3
 Test: packages/client/test/server.test.ts > a client whose edit trapped sends nothing for a minute, also after a reconnect
-Expected: assertion 3, open
+Expected: assertion 4, open
 Got: closed
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
