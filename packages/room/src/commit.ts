@@ -1,11 +1,7 @@
 import type { Answer, Batch, Journal } from "@sanguine.build/journal";
 
 import { patience } from "./budget.ts";
-
-export type Clock = {
-  /** Ends early when `stopped` does. */
-  readonly sleep: (ms: number, stopped: AbortSignal) => Promise<void>;
-};
+import type { Clock } from "./clock.ts";
 
 export type BatchState = "waiting" | "unsure";
 

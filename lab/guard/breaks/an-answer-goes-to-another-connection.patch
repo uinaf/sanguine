@@ -7,7 +7,7 @@ Got: "A1 saved",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -163,7 +163,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -172,7 +172,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      group: ReadonlyArray<Submission>,
      before: number,
    ): void {

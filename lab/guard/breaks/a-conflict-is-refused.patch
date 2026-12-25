@@ -8,7 +8,7 @@ Got: welcome ann as A at 0, A1 refused unavailable
 diff --git a/packages/room/src/commit.ts b/packages/room/src/commit.ts
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -56,8 +56,9 @@ export async function store(
+@@ -52,8 +52,9 @@ export async function store(
      switch (answer.tag) {
        case "stored":
          return answer;

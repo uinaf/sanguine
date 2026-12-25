@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, A1 refused unavailable
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -58,7 +58,7 @@ export async function store(
+@@ -54,7 +54,7 @@ export async function store(
          return answer;
        case "fenced":
        case "conflict":
