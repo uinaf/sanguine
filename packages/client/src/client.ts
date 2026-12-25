@@ -98,6 +98,8 @@ export type Picture = {
   connection: "offline" | "hello" | "live";
   /** The core stopped, and a new one did not open several times. The objects can be old. */
   isStuck: boolean;
+  /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
+  isPaused: boolean;
   objects: ReadonlyArray<CanvasObject>;
   /** Everything that the person may still have to know about. */
   list: ReadonlyArray<Item>;
@@ -197,6 +199,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let objects: ReadonlyArray<CanvasObject> = [];
   let connection: Connection | undefined;
+  let pause: symbol | undefined;
   let turns: Promise<void> = Promise.resolve();
 
   function inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -354,7 +357,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
   }
 
   async function sendEdits(now: Connection, toSend: ReadonlyArray<OpenEdit>): Promise<void> {
-    if (connection !== now || toSend.length === 0) {
+    if (connection !== now || pause !== undefined || toSend.length === 0) {
       return;
     }
 
@@ -409,9 +412,29 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
 
   async function waitForAnswers(now: Connection, last: number): Promise<void> {
     await now.loaded.promise;
-    await waitFor(now, () =>
-      edits.some(({ edit, state }) => edit.number <= last && state === "sent"),
+    await waitFor(
+      now,
+      () =>
+        pause === undefined &&
+        edits.some(({ edit, state }) => edit.number <= last && state === "sent"),
     );
+  }
+
+  async function pauseSending(): Promise<void> {
+    const mine = Symbol("pause");
+
+    pause = mine;
+    await clock.sleep(patience.trappedMs, stopped.signal);
+
+    if (pause !== mine || stopped.signal.aborted) {
+      return;
+    }
+
+    await inTurn(async () => {
+      pause = undefined;
+      announce();
+      await sendNow(({ state }) => state !== "saved");
+    });
   }
 
   async function waitFor(now: Connection, isWaiting: () => boolean): Promise<void> {
@@ -558,6 +581,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       edits = edits.map((each) => (each === mine ? { edit: each.edit, state: "saved" } : each));
     } else if (outcome.case === "refused" && outcome.value.reason !== RefusalReason.numberReused) {
       end(mine, { state: "refused", reason: outcome.value.reason });
+
+      if (outcome.value.reason === RefusalReason.trapped) {
+        void pauseSending();
+      }
     } else {
       end(mine, { state: "unknown" });
     }
@@ -597,7 +624,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     showKept();
   }
 
-  async function sendNew(number: number): Promise<void> {
+  async function sendNow(isMeant: (each: OpenEdit) => boolean): Promise<void> {
     const now = connection;
 
     if (now?.state !== "live") {
@@ -605,10 +632,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
 
     try {
-      await sendEdits(
-        now,
-        edits.filter(({ edit }) => edit.number === number),
-      );
+      await sendEdits(now, edits.filter(isMeant));
     } catch (error) {
       report(new Broken("an edit was not sent", { cause: error }));
       now.socket?.close();
@@ -814,7 +838,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     const edit = { clientId, number, digest: await digest(content.bytes), changes };
 
     await add({ edit, state: "open" }, item, replaces);
-    await sendNew(number);
+    await sendNow(({ edit: { number: other } }) => other === number);
 
     return number;
   }
@@ -838,6 +862,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     picture: () => ({
       connection: connectionState(),
       isStuck: failedCores >= patience.coreTries,
+      isPaused: pause !== undefined,
       objects,
       list: listAll(),
     }),

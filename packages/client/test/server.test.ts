@@ -20,6 +20,7 @@ import {
   liveTab,
   type LiveTab,
   reconnected,
+  refused,
   sees,
   taken,
   welcome,
@@ -224,6 +225,54 @@ test("no ping follows an edit that has its answer", async () => {
   clock.pass(patience.pingMs);
   await settle();
   expect(wordsOf(server)).toEqual(["hello", "edit 1"]);
+});
+
+test("a client whose edit trapped sends nothing for a minute, also after a reconnect", async () => {
+  const tab = await liveTab();
+  const { client, clock, server } = tab;
+
+  await client.change([set("card", "x", 64)]);
+  await client.change([set("card", "x", 65)]);
+  expect(client.picture().isPaused, "before the trap").toBe(false);
+  server.tell(refused(1, "trapped"));
+  await settle();
+  expect(client.picture().isPaused, "after the trap").toBe(true);
+  await client.change([set("card", "x", 66)]);
+  clock.pass(patience.answerMs);
+  await settle();
+  expect(server.state, "after the time for an answer").toBe("open");
+  expect(wordsOf(server).filter((word) => word !== "ping")).toEqual(["hello", "edit 1", "edit 2"]);
+
+  const again = await reconnected(tab);
+
+  again.tell(welcome(1));
+  clock.pass(patience.trappedMs - patience.answerMs - patience.longestPauseMs - 1);
+  await settle();
+  expect(wordsOf(again), "just before the minute is over").toEqual(["hello"]);
+  clock.pass(1);
+  await settle();
+  expect(wordsOf(again), "after a minute").toEqual(["hello", "edit 2", "edit 3"]);
+  expect(client.picture().isPaused, "after a minute").toBe(false);
+  expect(statesOf(tab)).toEqual(["refused", "sent", "sent"]);
+});
+
+test("a second trap begins the minute again", async () => {
+  const tab = await liveTab();
+  const { client, clock, server } = tab;
+
+  await client.change([set("card", "x", 64)]);
+  await client.change([set("card", "x", 65)]);
+  server.tell(refused(1, "trapped"));
+  await settle();
+  clock.pass(patience.trappedMs - 1);
+  server.tell(refused(2, "trapped"));
+  await settle();
+  clock.pass(1);
+  await settle();
+  expect(client.picture().isPaused, "a minute after the first one").toBe(true);
+  clock.pass(patience.trappedMs - 1);
+  await settle();
+  expect(client.picture().isPaused, "a minute after the second one").toBe(false);
 });
 
 test("a server that goes silent is left, also while the tab loads again", async () => {

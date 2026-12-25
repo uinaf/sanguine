@@ -135,7 +135,7 @@ function court() {
   let unseen: Kept["unseen"] = [];
 
   let picture: PagePicture = {
-    ...{ connection: "live", isStuck: false, hasMore: false },
+    ...{ connection: "live", isStuck: false, isPaused: false, hasMore: false },
     ...{ objects: [], list: [] },
   };
 

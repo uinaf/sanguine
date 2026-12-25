@@ -191,6 +191,7 @@ export async function openPage(
             .flatMap(({ client }) => client.picture().list.map(itemOfHelper))
             .filter(({ key }) => !known.has(key)),
         ],
+        isPaused: picture.isPaused || helpers.some(({ client }) => client.picture().isPaused),
         hasMore,
       };
     },

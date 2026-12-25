@@ -130,6 +130,27 @@ test("a move that a closed tab sent goes on with its number, and its refusal sta
   expect(unseen(next.client).map(({ key }) => key)).toEqual(["A/2", "A/1"]);
 });
 
+test("a page says that it waits, also when an edit of a closed tab trapped", async () => {
+  const store = storeOf({
+    one: recordOf("A", {
+      edits: [
+        { edit: move("A", 1, 1), state: "sent" },
+        { edit: move("A", 2, 2), state: "sent" },
+      ],
+    }),
+  });
+
+  const page = await livePage(store);
+  const other = await page.line(1);
+
+  greet(other, "A");
+  await settle();
+  expect(page.client.picture().isPaused, "before the trap").toBe(false);
+  other.tell(refused(1, "trapped"));
+  await settle();
+  expect(page.client.picture().isPaused, "after the trap").toBe(true);
+});
+
 test("a move that a closed tab sent says saved only when its entry is there", async () => {
   const edit = move("A", 1, 1);
   const store = storeOf({ one: recordOf("A", { edits: [{ edit, state: "sent" }] }) });
