@@ -17,6 +17,8 @@ export {
   isKnownRefusalReason,
   ReconnectReason,
   isKnownReconnectReason,
+  LaterReason,
+  isKnownLaterReason,
   hasUnknownEdit,
   hasUnknownKindEdit,
   hasUnknownEditContent,

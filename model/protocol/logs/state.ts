@@ -25,6 +25,7 @@ export const guards = [
   "a new fence never goes on an old removal",
   "a removal closes the door first",
   "a removal waits for the open batch of every log",
+  "a removal that the database turns down is sent again",
   "a server looks for a save before it decides",
   "a save from before a restore is not decided again",
   "a pass or a run from before a restore does not count",
@@ -48,6 +49,8 @@ export interface Budget {
   /** A claim while another server still thinks that it owns the canvas. */
   readonly takeover: number;
   readonly lostAnswer: number;
+  /** The database turns a removal down, for example because the disk is full. */
+  readonly failure: number;
   /** The same batch is sent again while the first one is still on its way. */
   readonly copy: number;
   /** A server steps down when a removal waits too long, or when an older copy tells of a restore. */

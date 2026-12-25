@@ -24,7 +24,8 @@ export const Task = defineNode("task", {
 export const Plan = defineCanvas("plan", { nodes: [Task] });
 
 Task.create({ title: "Paint the door" }, { x: 40, y: 40 }); // a value, it saves nothing yet
-Task.move(task, { x: 80 }); // `task` is a node that you read. Also y, width and height
+Task.move(task, { x: 80 }); // `task` is a node that you read. Also y, width and height.
+// Until #46, the undo of a run refuses one that moved a node by x or y
 ```
 
 - **A place and a size are in pixels.** A canvas keeps them in steps of 1/64 pixel.
