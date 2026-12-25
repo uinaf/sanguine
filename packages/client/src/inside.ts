@@ -57,6 +57,34 @@ type Shown = Pick<Client, "add" | "seen"> & {
   readonly close: () => Promise<void>;
 };
 
+type InRun<C extends AnyCanvas> = {
+  readonly canvas: OpenCanvas<C>;
+  readonly end: (reason: "finished" | "stopped") => Promise<void>;
+};
+
+const insides = new WeakMap<object, ReturnType<typeof newEdits>>();
+
+/** Resolves when the start is saved. Rejects when it was not, and then no run began. */
+export async function startRun<C extends AnyCanvas>(
+  canvas: LiveCanvas<C>,
+  { name }: { readonly name: string },
+): Promise<InRun<C>> {
+  const edits = insides.get(canvas);
+
+  if (edits === undefined) {
+    throw new Error("a run needs the canvas that openOn gave");
+  }
+
+  const run = await edits.request({ kind: "start", name, plannedObjects: 0 });
+
+  return {
+    canvas: { ...canvas, edit: edits.editIn(run) },
+    end: async (reason) => {
+      await edits.request({ kind: "end", target: run, reason, run });
+    },
+  };
+}
+
 function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
   const { connection, isPaused, isClosedTabPaused, isClosedTabTooLarge, hasMore, list } = picture();
   const steps = list.flatMap((item) => (item.state === "waiting" ? [item.step] : []));
@@ -150,7 +178,7 @@ export async function openOn<C extends AnyCanvas>(
 
   let state = readSaveState(client, edits.isFull());
 
-  return {
+  const live: LiveCanvas<C> = {
     ...{ canvas, id, loaded: loaded.promise },
     ...{ get: nodes.get, list: nodes.list, leftOut: nodes.leftOut },
     ...{ edit: edits.edit, unsaved: edits.unsaved, drop: edits.drop, sendAgain: edits.sendAgain },
@@ -179,4 +207,8 @@ export async function openOn<C extends AnyCanvas>(
       await client.close();
     },
   };
+
+  insides.set(live, edits);
+
+  return live;
 }
