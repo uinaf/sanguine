@@ -52,18 +52,35 @@ interface Journal {
   // Ends the claim in a planned stop (O9).
   giveBack(owner: Owner): Promise<void>
 
-  // Not written yet. Issue #41 builds these and may choose other names. P2, P4 and P7 say what each one does.
+  // P2, P7 and P8 say what each one does. Only SQLite has them yet (#41).
   beginSnapshot(owner: Owner, name: string, position: number): Promise<Done>
-  writePart(name: string, index: number, part: Uint8Array): Promise<Done>
-  publishSnapshot(owner: Owner, name: string): Promise<Done>
+  writePart(part: { canvas: string; name: string; number: number; bytes: Uint8Array }): Promise<Done>
+  publishSnapshot(owner: Owner, name: string, parts: number): Promise<Done>
   storeVerdict(owner: Owner, name: string, isGood: boolean): Promise<Done>
-  readSnapshot(from: Place, name: string, index: number): Promise<Uint8Array | "damaged" | "gone">
-  dropSnapshot(owner: Owner, name: string): Promise<Done>
+  removeSnapshot(owner: Owner, name: string, why: "damaged" | "replaced"): Promise<Done>
+  listSnapshots(from: SnapshotPlace): Promise<SnapshotList>
+  readPart(from: SnapshotPlace, name: string, number: number): Promise<PartReading>
+
+  // Deletes one part of a snapshot that nobody finds any more. It needs no fence.
+  deleteLeftover(canvas: string): Promise<Deleted>
+
+  // Not written yet (#41). P4 says what it does.
   moveStart(owner: Owner, position: number): Promise<Done>
 }
 
-// `not_now` means that something in P2, P4 or P7 is not true, and nothing has changed.
-type Done = "done" | "fenced" | "not_now"
+// `not_now` means that something in P2, P4, P7 or P8 is not true, and nothing has changed.
+// `failed` and `unknown` are those of `commit`. Every call can be sent again.
+type NotStored = { tag: "failed"; reason: "unavailable" | "too_large" } | { tag: "unknown" }
+type Done = { tag: "done" } | { tag: "not_now" } | { tag: "fenced"; fence: number } | NotStored
+type Deleted = { tag: "deleted" } | { tag: "nothing_left" } | NotStored
+
+// `head` and `start` are those of the log of the canvas. A snapshot that is being written is not in the list.
+type SnapshotPlace = { canvas: string; history: string; fence?: number }
+type Snapshot = { name: string; position: number; state: "stored" | "checked" | "wrong"; parts: number }
+type SnapshotList = { tag: "snapshots"; head: number; start: number; snapshots: Snapshot[] } | Elsewhere
+
+// `gone` means that the snapshot is not in the list any more.
+type PartReading = { tag: "part"; bytes: Uint8Array } | { tag: "damaged" } | { tag: "gone" } | Elsewhere
 
 type Owner = { canvas: string; history: string; fence: number }
 type Claim = { tag: "claimed"; history: string; fence: number; head: number; earlier: Restore[] }
@@ -123,7 +140,7 @@ type Answer =
   | { tag: "unknown" }
 ```
 
-**A name is a canvas id, a log, a history id or a batch id.** The host gives the canvas id. The server makes history ids and batch ids. A log is empty for the canvas, or the id of an artifact. Such an id can come from outside, so the server checks it before it asks the journal.
+**A name is a canvas id, a log, a history id, a batch id or the name of a snapshot.** The host gives the canvas id. The server makes history ids, batch ids and names of snapshots. A log is empty for the canvas, or the id of an artifact. Such an id can come from outside, so the server checks it before it asks the journal.
 
 - **A name has at most 512 bytes, no half of a surrogate pair and no U+0000.** Postgres cannot store U+0000, and a database stores the same character for every half of a pair, so two canvases would become one.
 - **On any other name, every call throws an error at once.** It never answers `failed`, because a room tries that again.
