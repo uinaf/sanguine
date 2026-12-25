@@ -39,6 +39,9 @@ test("a page of a real browser opens a canvas, saves, and finds it again", async
 
   expect(await readTitle(server.url)).toBe("0 before, now the weeks 10");
   expect(await readTitle(server.url)).toBe("1 before, now the weeks 10 and 11");
+  expect(await readTitle(`${server.url}?hurry`)).toBe(
+    "2 before, now the weeks 10 and 11 and 12, after 2 tries",
+  );
   expect(await readTitle(`${server.url}?core=/none.wasm`)).toBe(
     "The canvas plan did not open: core.wasm did not load from /none.wasm. Give its address as coreUrl.",
   );
