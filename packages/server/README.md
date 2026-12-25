@@ -21,6 +21,7 @@ await startLocalServer({
 - **`port` is 4000, and `file` is `.sanguine/canvas.db`,** when you name no other. Put `.sanguine/` in your `.gitignore`.
 - **Ctrl+C stops it.** Pages keep what is not saved yet and send it to the next server. A second Ctrl+C ends it at once, and what is saved stays too.
 - **`/inside` is for our own packages.** It has `openLocalServer`, which prints nothing, handles no signals and can save in Postgres instead of a file, `Refusal` for what the person can put right, and the words that the command prints.
+- **`/agents` is for a host of our own that is not this server.** It runs agents beside a room, with their tabs, and loads neither `ws` nor the HTTP server or SQLite of Node.
 
 ## Agents
 
