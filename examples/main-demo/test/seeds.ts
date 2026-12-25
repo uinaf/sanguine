@@ -14,6 +14,7 @@ const usage = `node examples/main-demo/test/seeds.ts [options]
   --pair <name>  only this one: ${names.join(", ")}`;
 
 const atOnce = 4;
+const fewestHitsPercent = 80;
 
 function storyOf(seed: number): { readonly story: Story; readonly kill: Kill } {
   const random = new Random(seed);
@@ -114,7 +115,23 @@ await runMain(async () => {
     );
   }
 
-  process.stdout.write(failures === 0 ? "Every promise was kept.\n" : `${failures} failed.\n`);
+  if (failures > 0) {
+    process.stdout.write(`${failures} failed.\n`);
 
-  return failures === 0 ? exit.ok : exit.promiseBroken;
+    return exit.promiseBroken;
+  }
+
+  const missed = [...tally].flatMap(([name, { hits, played }]) =>
+    hits * 100 < played * fewestHitsPercent ? [name] : [],
+  );
+
+  if (missed.length > 0) {
+    throw new CouldNotRun(
+      `fewer than ${fewestHitsPercent} of 100 kills came at their commit, so this proves too little: ${missed.join(", ")}`,
+    );
+  }
+
+  process.stdout.write("Every promise was kept.\n");
+
+  return exit.ok;
 });
