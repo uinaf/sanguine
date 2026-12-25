@@ -175,6 +175,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     kinds: [],
     fields: new Map([
       [1, {"name":"equal","wire":0}],
+      [2, {"name":"more","wire":0}],
     ]),
   }],
   ["CoreOutput", {

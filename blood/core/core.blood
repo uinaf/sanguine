@@ -282,7 +282,7 @@ priv fn Core.compare_part(mut c: Core, move before: Going, bytes: Vec<u8>) -> sc
     }
     let equal = place.is_equal(c.confirmed, part)
     if equal && part.more { c.going = .Compare(move place, part.number + 1) }
-    .Compared(schema.v1.Compared { equal })
+    .Compared(schema.v1.Compared { equal, more: part.more })
 }
 
 priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails { Failed } {
