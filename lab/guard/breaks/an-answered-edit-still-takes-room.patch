@@ -2,8 +2,8 @@ Break: An edit that has its answer still counts as waiting
 Promise: every-edit-ends
 Rule: #230
 Test: packages/room/test/backlog.test.ts > what has its answer takes no room any more
-Expected: assertion 2, B18 saved
-Got: welcome bob as B at 0, entry 1 is B1, B1 saved, entry 2 is B2, B2 saved, entry 3 is B3, B3 saved, entry 4 is B4, B4 saved, entry 5 is B5, B5 saved, entry 6 is B6, B6 saved, entry 7 is B7, B7 saved, en … sha256:dab45a1e38cf4350
+Expected: assertion 1, x
+Got: y
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

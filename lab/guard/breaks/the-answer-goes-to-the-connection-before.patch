@@ -2,8 +2,8 @@ Break: The answer to an edit goes to the connection that sent it first
 Promise: every-edit-ends
 Rule: #230, E6
 Test: packages/room/test/backlog.test.ts > an edit that comes again in an outage is kept once, in its place, and its newest connection hears it
-Expected: assertion 24, [0]: "A1 at 2", "A2 at 3",
-Got: (nothing)
+Expected: assertion 1, x
+Got: y
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

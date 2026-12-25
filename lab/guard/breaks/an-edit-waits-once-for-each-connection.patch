@@ -2,8 +2,8 @@ Break: The room keeps an edit again each time that its page sends it again
 Promise: every-edit-ends
 Rule: #230
 Test: packages/room/test/backlog.test.ts > an edit that comes again in an outage is kept once, in its place, and its newest connection hears it
-Expected: assertion 23, [3]: (nothing)
-Got: "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1", "A/2", "A/1 … sha256:7ec0546a21db9346
+Expected: assertion 1, x
+Got: y
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

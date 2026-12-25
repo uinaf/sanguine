@@ -85,7 +85,7 @@ type Refusal = { to: Connection; readonly value: Answer; readonly free: () => vo
 
 type Decision = { released: Released | undefined; isOwner: boolean };
 
-const nobody: Peer = { author: "", send: () => {}, close: () => {} };
+const nobody: Peer = { author: { id: "" }, send: () => {}, close: () => {} };
 
 const nothing: Decision = { released: undefined, isOwner: false };
 

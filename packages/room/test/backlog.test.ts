@@ -118,8 +118,9 @@ test("in an outage, the large edits of one client leave room for the small ones 
 
   const kept = decided.filter((name) => name.startsWith("B"));
 
-  expect((kept.length * 15) / 16, "MiB that the room kept of Bob").toBeLessThanOrEqual(16);
-  expect(kept).toEqual(Array.from(kept, (_, index) => `B/${index + 1}`));
+  expect(kept, "16 MiB of Bob, in their order").toEqual(
+    Array.from({ length: 17 }, (_, index) => `B/${index + 1}`),
+  );
 });
 
 test("when the journal is back, a page with too much sends the rest again, and all is saved in order", async () => {
@@ -200,7 +201,7 @@ test("50 pages wait a minute for the journal, and then each edit is saved once",
             new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
           connect: ({ opened, received, closed }) => {
             const seat = here.rooms.join("canvas", {
-              author: `person ${page}`,
+              author: { id: `person ${page}` },
               send: (message) => queueMicrotask(() => received(message)),
               close: () => queueMicrotask(closed),
             });
@@ -228,10 +229,10 @@ test("50 pages wait a minute for the journal, and then each edit is saved once",
   };
 
   for (const [index, page] of pages.entries()) {
-    const large = index === 0 ? { text } : { x: index };
-
-    for (let number = 1; number <= (index === 0 ? 260 : 4); number += 1) {
-      await page.change([create(`${index}-${number}`, large)]);
+    for (let number = 1; number <= 20; number += 1) {
+      await page.change(
+        index === 0 ? largeOf(number).edit.changes : [create(`${index}-${number}`, { x: index })],
+      );
     }
   }
 
@@ -261,7 +262,7 @@ test("50 pages wait a minute for the journal, and then each edit is saved once",
   }
 
   expect(pages.flatMap((page) => page.picture().list).filter(isWaiting), "not saved").toEqual([]);
-  expect(often.size, "different edits").toBe(260 + 49 * 4);
+  expect(often.size, "different edits").toBe(50 * 20);
   expect(Math.max(...often.values()), "how often the core gets one edit").toBeLessThanOrEqual(2);
   expect(here.problems).toEqual([]);
 

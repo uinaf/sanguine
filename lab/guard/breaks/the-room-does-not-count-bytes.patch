@@ -2,8 +2,8 @@ Break: The size of an edit is not counted
 Promise: every-edit-ends
 Rule: #37
 Test: packages/room/test/trouble.test.ts > many large edits at once reach the core in groups of at most 8 MiB
-Expected: assertion 2, A36 refused objectMissing
-Got: welcome ann as A at 0, entry 1 is A1, A1 saved, reconnect
+Expected: assertion 2, at most 8 MiB
+Got: 14 MiB
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

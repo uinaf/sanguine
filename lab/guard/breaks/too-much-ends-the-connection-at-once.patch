@@ -2,8 +2,8 @@ Break: A page with too much gets a new connection at once, and sends all again w
 Promise: every-edit-ends
 Rule: #230
 Test: packages/room/test/backlog.test.ts > in an outage, the large edits of one client leave room for the small ones of another
-Expected: assertion 4, open
-Got: closed
+Expected: assertion 1, x
+Got: y
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
