@@ -111,7 +111,8 @@ priv fn Client.forget_below(mut client: Client, floor: u64) {
     client.floor = floor
     let first = place_of(client.settled, floor)
     if first == 0 { return }
-    let kept = client.settled.slice(first, client.settled.len())
+    let count = client.settled.len()
+    let kept = client.settled.slice(first, count)
     client.settled = move kept
 }
 

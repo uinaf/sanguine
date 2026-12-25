@@ -7,12 +7,12 @@ Got: 2, 3,
 
 --- a/blood/core/state.blood
 +++ b/blood/core/state.blood
-@@ -111,7 +111,7 @@ priv fn Client.forget_below(mut client: Client, floor: u64) {
-     client.floor = floor
+@@ -112,7 +112,7 @@ priv fn Client.forget_below(mut client: Client, floor: u64) {
      let first = place_of(client.settled, floor)
      if first == 0 { return }
--    let kept = client.settled.slice(first, client.settled.len())
-+    let kept = client.settled.slice(1, client.settled.len())
+     let count = client.settled.len()
+-    let kept = client.settled.slice(first, count)
++    let kept = client.settled.slice(1, count)
      client.settled = move kept
  }
  
