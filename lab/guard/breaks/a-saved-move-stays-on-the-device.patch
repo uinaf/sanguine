@@ -7,7 +7,7 @@ Got: "one": "A/1 sent",
 
 --- a/packages/client/src/page.ts
 +++ b/packages/client/src/page.ts
-@@ -63,7 +63,7 @@ export async function openPage(
+@@ -65,7 +65,7 @@ export async function openPage(
      const { client, closed } = helper;
      const kept = await closed.device.load();
  

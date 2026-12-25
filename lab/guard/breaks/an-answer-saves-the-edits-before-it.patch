@@ -9,7 +9,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 index 01eda7f..c213519 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -555,7 +555,9 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -577,7 +577,9 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      }
  
      if (outcome.case === "saved") {

@@ -7,12 +7,12 @@ Got: failed
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -126,7 +126,7 @@
+@@ -124,7 +124,7 @@
      let done: Done | NotDone;
  
      try {
 -      database.exec("BEGIN IMMEDIATE");
 +      database.exec("BEGIN");
  
-       const canvas = canvasOf(id);
+       const canvas = canvasOf(owner.canvas);
  

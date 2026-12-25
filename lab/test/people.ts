@@ -212,6 +212,25 @@ export function hearNothing(): void {
   dispatchEvent(new Event("hear nothing"));
 }
 
+/** A script for a tab whose server says that an edit stopped its core, where it only had no disk. */
+export function hearTrapped(): void {
+  const unavailable = [0x22, 2, 8, 10];
+  const Real = globalThis.WebSocket;
+
+  globalThis.WebSocket = class extends Real {
+    constructor(url: string | URL) {
+      super(url);
+      this.addEventListener("message", ({ data }) => {
+        const bytes = new Uint8Array(data);
+
+        if (unavailable.every((byte, index) => bytes.at(index - unavailable.length) === byte)) {
+          bytes[bytes.length - 1] = 12;
+        }
+      });
+    }
+  };
+}
+
 /** A script for a tab whose browser does not keep anything. */
 export function blockStorage(): void {
   IDBFactory.prototype.open = () => {

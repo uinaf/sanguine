@@ -28,7 +28,7 @@ Fix the product, then add the small story to [`src/fixed.ts`](src/fixed.ts).
 
 ## The parts of the judge
 
-A story has one canvas or two, and all its pages share the servers. Each canvas has a judge of its own, and both use the same names for their cards, so that a mix shows. A server reports a problem as an error alone, which can name its canvas only in its text. So the judge of the first canvas takes them all. Any report that no fault explains is a failure of the story. Two pages can belong to one author with two devices, also on two canvases. A message of the judge names the page, not the author.
+A story has one canvas or two, and all its pages share the servers. Each canvas has a judge of its own, and both use the same names for their cards, so that a mix shows. A server names the canvas of each problem, and the judge of that canvas takes it. Any report that no fault explains is a failure of the story. Two pages can belong to one author with two devices, also on two canvases. A message of the judge names the page, not the author.
 
 Each part has its own copy of what it needs. [`src/verdict.ts`](src/verdict.ts) lists everything that they can find, with the promise that it breaks.
 
@@ -84,7 +84,7 @@ These promises have another check:
 
 - `messages-are-checked` and `bad-log-is-refused`: the tests of the messages and of the core, with wrong and damaged bytes.
 - `removed-means-out`: the tests of the lab server, which refuse a page of another site. The rest of it is not built yet.
-- A canvas that opens read-only (R4), an early claim (O5), a sender that is blocked for a minute (R3) and each promise that only has `planned` breaks in [`promises.ts`](../guard/promises.ts) are not built yet. Each needs its stories here when it is.
+- A canvas that opens read-only (R4), an early claim (O5), a room that leaves a sender without an answer for a minute (R3) and each promise that only has `planned` breaks in [`promises.ts`](../guard/promises.ts) are not built yet. Each needs its stories here when it is.
 
 ## Known failures
 
@@ -96,7 +96,7 @@ So a new mistake can hide there when it needs two servers, looks like a known ki
 
 ## Deliberate breaks
 
-`--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. The daily workflow does, in four jobs. `--part 0/4` does the first quarter. It names each break that it leaves out, and says why. A part with nothing to play is no result, and neither is a run that did not end.
+`--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. The daily workflow does, in five jobs. `--part 0/5` does the first fifth. It names each break that it leaves out, and says why. A part with nothing to play is no result, and neither is a run that did not end.
 
 `verify` runs `--breaks --since origin/main`. That plays each break that the branch adds, that a story runs and that `src/blind.ts` does not list. When the simulator misses one, say why in that file or teach the judge. It leaves out a break that changes no code of a story, or that the bench counts. It does not see a file before `git add`.
 

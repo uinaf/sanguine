@@ -82,7 +82,13 @@ test.each([
     name: "a patch does not fit",
     code: 2,
     args: ["--break", import.meta.filename],
-    says: "could not run: git apply",
+    says: "it is not a plain change of files",
+  },
+  {
+    name: "a patch has two places",
+    code: 2,
+    args: ["--break", join(breaks, "../controls/the-patch-is-shifted.patch")],
+    says: "does not fit: more than one place in lab/guard/sample/sample.ts looks like its own",
   },
   {
     name: "there is no server",

@@ -1,0 +1,20 @@
+Break: The page does not say that its changes wait for a minute
+Promise: every-edit-ends
+Rule: R3
+Test: lab/test/browser.test.ts > a page whose edit stopped the server says that its changes wait for a minute
+Expected: assertion 2, "status": "Needs your answer. Your changes wait for a minute",
+Got: "status": "Needs your answer",
+
+diff --git a/lab/page/page.ts b/lab/page/page.ts
+index 8b41d91..7be6d9f 100644
+--- a/lab/page/page.ts
++++ b/lab/page/page.ts
+@@ -113,7 +113,7 @@ type Seen = { isAsked: boolean; isDragged: boolean; wasLive: boolean };
+ 
+ function pauseIn({ isPaused, isClosedTabPaused }: PagePicture): string {
+   if (isPaused) {
+-    return ". Your changes wait for a minute";
++    return "";
+   }
+ 
+   return isClosedTabPaused ? ". The changes of a closed tab wait for a minute" : "";
