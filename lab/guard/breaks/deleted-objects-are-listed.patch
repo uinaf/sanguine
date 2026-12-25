@@ -7,7 +7,7 @@ Got: "a", "ab", "b", "￮",
 
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood
-@@ -54,7 +54,7 @@ pub fn ids_of(base: core.document.Document, top: core.document.Document) -> Vec<
+@@ -54,7 +54,7 @@ pub fn ids_of(base: core.document.Document, top: core.document.Layer) -> Vec<str
      let above = top.objects.keys_cloned()
      let ids: Vec<str> = []
      for id in merged(move below, above) {

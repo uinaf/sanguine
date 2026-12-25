@@ -7,12 +7,12 @@ Got: nothing
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -199,7 +199,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Document, author: str, id: s
+@@ -256,7 +256,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: str, id: str,
      let before = replaced.value.size()
      object.size = object.size + after - before
      within(object.size)?
 -    d.size += SET_BASE + id.len() + name.len() + after + before
 +    d.size += SET_BASE + id.len() + name.len() + after
-     d.document.objects.insert(id.clone(), move object)
+     d.layer.objects.insert(id.clone(), move object)
      replaced
  }

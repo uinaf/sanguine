@@ -18,29 +18,49 @@ pub enum Value {
     Data(Vec<u8>)
 }
 
-pub struct WrittenField { pub name: str, pub value: Value, pub writer: str }
+/// `writer` is a place in the list of the object.
+pub struct WrittenField { pub name: str, pub value: Value, pub writer: u64 }
 
+/// Each writer is once in the list, and can stay there without a field until the object is packed.
 /// Fields are in byte order of the name. `size` follows from the rest.
-pub struct Object { pub id: str, pub type: str, pub fields: Vec<WrittenField>, pub size: u64 }
+pub struct Object {
+    pub id: str
+    pub type: str
+    pub writers: Vec<str>
+    pub fields: Vec<WrittenField>
+    pub size: u64
+}
 
+/// The confirmed copy.
 pub struct Document {
-    pub objects: std.BTreeMap<str, Object>
+    pub objects: std.BTreeMap<str, core.pack.Packed>
     /// Ids that never come back.
     pub deleted: std.BTreeSet<str>
+}
+
+/// What a group, a preview or a load changes on top of the confirmed copy. Its objects stay open, so
+/// each is packed once, however often it changed.
+pub struct Layer {
+    pub objects: std.BTreeMap<str, Object>
+    pub deleted: std.BTreeSet<str>
+    /// Confirmed objects that a refused edit asked for. Later edits of the group often ask again.
+    priv opened: std.BTreeMap<str, Object>
 }
 
 /// What a set replaced. No writer means that nobody had written the field.
 pub struct Replaced { pub value: Value, pub writer: Option<str> }
 
-/// The changes of one edit or entry, apart from the copy below them until all of them fit.
-pub struct Draft { pub document: Document, pub size: u64 }
+/// The changes of one edit or entry, apart from the layer below them until all of them fit.
+pub struct Draft { pub layer: Layer, priv opened: Vec<str>, pub size: u64 }
 
 @cold
 priv fn refusal(reason: schema.v1.RefusalReason) -> Refusal { Refusal { reason } }
 
 pub fn Document.new() -> Document { Document { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new() } }
 
-pub fn Draft.new() -> Draft { Draft { document: Document.new(), size: ENTRY_BASE } }
+pub fn Layer.new() -> Layer { Layer { objects: std.BTreeMap.new(), deleted: std.BTreeSet.new(), opened: std.BTreeMap.new() } }
+
+pub fn Draft.new() -> Draft { Draft { layer: Layer.new(), opened: [], size: ENTRY_BASE } }
 
 pub fn Draft.is_too_large(d: Draft) -> bool { d.size > schema.v1.MAX_ENTRY_SIZE }
 
@@ -70,7 +90,7 @@ pub fn Value.to_schema(value: Value) -> schema.v1.Value {
     schema.v1.Value { kind: move kind }
 }
 
-priv fn Value.size(value: Value) -> u64 {
+pub fn Value.size(value: Value) -> u64 {
     match value {
         .Text(text) => text.len()
         .Data(data) => data.len()
@@ -98,14 +118,25 @@ priv fn Object.find(object: Object, name: str) -> (bool, u64) {
     (false, low)
 }
 
+/// The newest writers are last, and the next change is often by one of them.
+priv fn Object.place_of(mut object: Object, writer: str) -> u64 {
+    let at = object.writers.len()
+    while at > 0 {
+        at -= 1
+        if object.writers[at] == writer { return at }
+    }
+    object.writers.push(writer.clone())
+    object.writers.len() - 1
+}
+
 pub fn Object.to_schema(object: Object) -> schema.v1.CanvasObject {
-    let fields: Vec<schema.v1.StoredField> = []
+    let fields: Vec<schema.v1.StoredField> = Vec.with_capacity<schema.v1.StoredField>(object.fields.len())
     for field in object.fields {
         let value = field.value.to_schema()
         fields.push(schema.v1.StoredField {
             name: field.name.clone()
             value: move value
-            writer: schema.v1.Author { id: field.writer.clone() }
+            writer: schema.v1.Author { id: object.writers[field.writer].clone() }
         })
     }
     schema.v1.CanvasObject { id: object.id.clone(), type: object.type.clone(), fields: move fields }
@@ -117,14 +148,26 @@ pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject) -> bool {
     if object.fields.len() != stored.fields.len() { return false }
     for index in 0..object.fields.len() {
         if object.fields[index].name != stored.fields[index].name { return false }
-        if object.fields[index].writer != stored.fields[index].writer.id { return false }
+        if object.writers[object.fields[index].writer] != stored.fields[index].writer.id { return false }
         if object.fields[index].value != value_from(stored.fields[index].value) { return false }
     }
     true
 }
 
-/// Moves everything of `above` into the copy below it.
-pub fn Document.absorb(mut below: Document, move above: Document) {
+/// Makes a layer confirmed.
+pub fn Document.absorb(mut below: Document, move above: Layer) {
+    while above.objects.pop_first() is .Some(entry) {
+        let (id, object) = move entry
+        below.objects.insert(move id, core.pack.pack(object))
+    }
+    while above.deleted.pop_first() is .Some(id) {
+        let _ = below.objects.remove(id)
+        let _ = below.deleted.insert(move id)
+    }
+}
+
+/// Moves everything of `above` into the layer below it.
+pub fn Layer.absorb(mut below: Layer, move above: Layer) {
     while above.objects.pop_first() is .Some(entry) {
         let (id, object) = move entry
         below.objects.insert(move id, move object)
@@ -135,21 +178,34 @@ pub fn Document.absorb(mut below: Document, move above: Document) {
     }
 }
 
+/// After a refusal. Without this, each refused edit would open the same objects again.
+pub fn Layer.keep_open(mut top: Layer, base: Document, refused: Draft) {
+    for id in refused.opened {
+        let .Some(packed) = base.objects.get_view(id) else { continue }
+        let object = packed.open(id)
+        top.opened.insert(id.clone(), move object)
+    }
+}
+
 /// Takes an object out of the draft, or a copy of it out of what is below the draft.
-priv fn Draft.take(mut d: Draft, base: Document, top: Document, id: str) -> Object fails { Refusal } {
+priv fn Draft.take(mut d: Draft, base: Document, top: Layer, id: str) -> Object fails { Refusal } {
     if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
-    if d.document.objects.remove(id) is .Some(object) { return move object }
+    if d.layer.objects.remove(id) is .Some(object) { return move object }
     if top.objects.get_cloned(id) is .Some(object) { return move object }
-    if base.objects.get_cloned(id) is .Some(object) { return move object }
+    if top.opened.get_cloned(id) is .Some(object) { return move object }
+    if base.objects.get_view(id) is .Some(packed) {
+        d.opened.push(id.clone())
+        return packed.open(id)
+    }
     fail refusal(.ObjectMissing)
 }
 
-priv fn Draft.is_deleted(d: Draft, base: Document, top: Document, id: str) -> bool {
-    d.document.deleted.contains(id) || top.deleted.contains(id) || base.deleted.contains(id)
+priv fn Draft.is_deleted(d: Draft, base: Document, top: Layer, id: str) -> bool {
+    d.layer.deleted.contains(id) || top.deleted.contains(id) || base.deleted.contains(id)
 }
 
-priv fn Draft.has(d: Draft, base: Document, top: Document, id: str) -> bool {
-    d.document.objects.contains(id) || top.objects.contains(id) || base.objects.contains(id)
+priv fn Draft.has(d: Draft, base: Document, top: Layer, id: str) -> bool {
+    d.layer.objects.contains(id) || top.objects.contains(id) || base.objects.contains(id)
 }
 
 priv fn within(size: u64) fails { Refusal } {
@@ -157,14 +213,14 @@ priv fn within(size: u64) fails { Refusal } {
 }
 
 /// A refusal leaves the draft half done. The caller throws it away.
-pub fn Draft.create(mut d: Draft, base: Document, top: Document, author: str, change: schema.v1.Create) fails { Refusal } {
+pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: str, change: schema.v1.Create) fails { Refusal } {
     let id = change.object_id.clone()
     if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
     if d.has(base, top, id) { fail refusal(.ObjectExists) }
     let fields: Vec<WrittenField> = []
     for field in change.fields {
         let value = value_from(field.value)
-        fields.push(WrittenField { name: field.name.clone(), value: move value, writer: author.clone() })
+        fields.push(WrittenField { name: field.name.clone(), value: move value, writer: 0 })
     }
     fields.sort_by({ a, b => a.name.cmp(b.name) })
     for index in 1..fields.len() {
@@ -177,20 +233,21 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Document, author: str, ch
     }
     within(size)?
     d.size += size
-    let object = Object { id: id.clone(), type: change.type.clone(), fields: move fields, size }
-    d.document.objects.insert(move id, move object)
+    let object = Object { id: id.clone(), type: change.type.clone(), writers: [author.clone()], fields: move fields, size }
+    d.layer.objects.insert(move id, move object)
 }
 
-pub fn Draft.set(mut d: Draft, base: Document, top: Document, author: str, id: str, name: str, move value: Value) -> Replaced fails { Refusal } {
+pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: str, id: str, name: str, move value: Value) -> Replaced fails { Refusal } {
     let object = d.take(base, top, id)?
     let after = value.size()
     let (found, at) = object.find(name)
+    let by = object.place_of(author)
     let replaced = if found {
         let old = std.mem.replace(mut object.fields[at].value, move value)
-        let writer = std.mem.replace(mut object.fields[at].writer, author.clone())
-        Replaced { value: move old, writer: .Some(move writer) }
+        let writer = std.mem.replace(mut object.fields[at].writer, by)
+        Replaced { value: move old, writer: .Some(object.writers[writer].clone()) }
     } else {
-        let field = WrittenField { name: name.clone(), value: move value, writer: author.clone() }
+        let field = WrittenField { name: name.clone(), value: move value, writer: by }
         let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
         assert placed
         object.size += FIELD_BASE + name.len()
@@ -200,13 +257,13 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Document, author: str, id: s
     object.size = object.size + after - before
     within(object.size)?
     d.size += SET_BASE + id.len() + name.len() + after + before
-    d.document.objects.insert(id.clone(), move object)
+    d.layer.objects.insert(id.clone(), move object)
     replaced
 }
 
-pub fn Draft.delete(mut d: Draft, base: Document, top: Document, id: str) -> Object fails { Refusal } {
+pub fn Draft.delete(mut d: Draft, base: Document, top: Layer, id: str) -> Object fails { Refusal } {
     let object = d.take(base, top, id)?
     d.size += object.size
-    let _ = d.document.deleted.insert(id.clone())
+    let _ = d.layer.deleted.insert(id.clone())
     object
 }

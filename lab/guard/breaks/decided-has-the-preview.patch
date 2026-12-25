@@ -7,7 +7,7 @@ Got: "new",
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -193,7 +193,7 @@ priv fn Core.read(mut c: Core, move before: Option<core.view.Reading>, asked: sc
+@@ -193,7 +193,7 @@ priv fn Core.read(mut c: Core, move before: Going, asked: schema.v1.Read) -> sch
      }
      if asked.page > 0 && !follows { fail Failed { fault: .ReadInterrupted } }
      let layered = match asked.copy {
