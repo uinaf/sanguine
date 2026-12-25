@@ -9,7 +9,7 @@ diff --git a/lab/page/page.ts b/lab/page/page.ts
 index f31e5a2..39efe50 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -119,6 +119,10 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
+@@ -127,6 +127,10 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
      return "This page cannot show the canvas any more";
    }
  
@@ -20,7 +20,7 @@ index f31e5a2..39efe50 100644
    if (isAsked || has("keeping")) {
      const warning = has("keeping") ? ". Do not close this tab" : "";
  
-@@ -260,6 +264,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -268,6 +272,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
  
      return [
        newButton(target === undefined ? "Try again" : `Move it to ${words(target)}`, async () => {
@@ -28,7 +28,7 @@ index f31e5a2..39efe50 100644
          await client.change(changes, key);
        }),
        newButton("Drop it", () => client.seen(key)),
-@@ -361,6 +366,7 @@ restart.addEventListener("click", () => {
+@@ -369,6 +374,7 @@ restart.addEventListener("click", () => {
    globalThis.location.reload();
  });
  

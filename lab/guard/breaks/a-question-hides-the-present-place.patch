@@ -9,7 +9,7 @@ diff --git a/lab/page/page.ts b/lab/page/page.ts
 index ff92755..9589757 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -291,7 +291,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+@@ -299,7 +299,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
      status.textContent = withConnection(text, picture, wasLive);
      restart.hidden = !picture.isStuck;
      question.hidden = asked === undefined;

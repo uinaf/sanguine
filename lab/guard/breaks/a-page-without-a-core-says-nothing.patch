@@ -7,7 +7,7 @@ Got: "status": "Nothing to save",
 
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -115,7 +115,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
+@@ -123,7 +123,7 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
    const { isStuck, list, hasMore } = picture;
    const has = (step: string) => list.some((item) => item.state === "waiting" && item.step === step);
  

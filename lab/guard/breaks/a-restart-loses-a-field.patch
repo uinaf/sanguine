@@ -30,7 +30,7 @@ index 01eda7f..a794840 100644
      } catch (error) {
        showStates();
  
-@@ -688,6 +693,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -687,6 +692,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    }
  
    function startOver(cause: unknown): void {

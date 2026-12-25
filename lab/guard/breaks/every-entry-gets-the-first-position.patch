@@ -9,7 +9,7 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 index 811c6ae..8c1d085 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -527,7 +527,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -526,7 +526,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      for (const [index, bytes] of entries.entries()) {
        const entry = decodeEntry(bytes);
