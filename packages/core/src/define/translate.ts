@@ -1,0 +1,326 @@
+import {
+  type Change as SavedChange,
+  encodeEditContent,
+  type Field,
+  type Value,
+} from "@sanguine.build/proto/v1";
+import { boolean, instance, is, null_, number, pipe, safeInteger, string, union } from "valibot";
+
+import type { AnyCanvas, AnyNodeOf, ChangeFor, NodesIn } from "./canvas.ts";
+import type { At, Change } from "./change.ts";
+import { type FieldSchema, findProblem, type StoredValue } from "./field.ts";
+import { type AnyNode, type NodeOf, partsOfAPixel, placeNames } from "./node.ts";
+
+type SavedObject = {
+  readonly id: string;
+  readonly type: string;
+  readonly fields: ReadonlyArray<Pick<Field, "name" | "value">>;
+};
+
+const Stored = union([null_(), boolean(), pipe(number(), safeInteger()), string()]);
+
+const isPlaceName = (name: string): boolean => placeNames.some((each) => each === name);
+
+const typeIn = <C extends AnyCanvas>(canvas: C, name: string): NodesIn<C> | undefined =>
+  canvas.nodes.find((each) => each.name === name);
+
+function readValue({ kind }: Value): StoredValue | undefined {
+  switch (kind.case) {
+    case "nothing":
+      return null;
+    case "flag":
+    case "whole":
+    case "text":
+      return kind.value;
+    case "data":
+    case "unknown":
+      return undefined;
+  }
+}
+
+function toValue(value: StoredValue): Value {
+  if (value === null) {
+    return { kind: { case: "nothing", value: {} } };
+  }
+
+  if (is(boolean(), value)) {
+    return { kind: { case: "flag", value } };
+  }
+
+  return is(number(), value)
+    ? { kind: { case: "whole", value } }
+    : { kind: { case: "text", value } };
+}
+
+const inPixels = (name: string, value: StoredValue): StoredValue =>
+  isPlaceName(name) && is(number(), value) ? value / partsOfAPixel : value;
+
+function fits(schema: FieldSchema, value: StoredValue | undefined): boolean {
+  try {
+    return findProblem(schema, value) === undefined;
+  } catch {
+    return false;
+  }
+}
+
+const isNode = <N extends AnyNode>(
+  { "~definition": { fields } }: N,
+  node: { readonly [name: string]: StoredValue | undefined },
+): node is NodeOf<N> & typeof node =>
+  placeNames.every((name) => is(number(), node[name])) &&
+  [...fields].every(([name, schema]) => fits(schema, node[name]));
+
+/**
+ * One saved object as a node of this canvas. `undefined` when the canvas has no such type, or a
+ * field does not fit it. A check that throws an error counts as a value that does not fit, so one old
+ * value cannot hide all others.
+ */
+export function readNode<C extends AnyCanvas>(
+  canvas: C,
+  object: SavedObject,
+): AnyNodeOf<C> | undefined {
+  const type = typeIn(canvas, object.type);
+
+  if (type === undefined) {
+    return undefined;
+  }
+
+  const { fields, defaults } = type["~definition"];
+
+  const saved = object.fields
+    .filter(({ name }) => fields.has(name) || isPlaceName(name))
+    .map(({ name, value }) => [name, readValue(value)] as const);
+
+  const node = {
+    ...Object.fromEntries(defaults),
+    ...Object.fromEntries(
+      saved.map(([name, value]) => [name, value === undefined ? value : inPixels(name, value)]),
+    ),
+    ...{ id: object.id, type: type.name },
+  };
+
+  return isNode<NodesIn<C>>(type, node) ? node : undefined;
+}
+
+class Invalid extends Error {
+  override readonly name = "Invalid";
+  readonly field: string;
+
+  constructor(field: string, message: string) {
+    super(message);
+    this.field = field;
+  }
+}
+
+export type Written =
+  | { tag: "changes"; changes: Array<SavedChange>; ids: Array<string> }
+  | { tag: "invalid"; field: string; message: string };
+
+function writeFields({ name: type, "~definition": { fields } }: AnyNode, given: object) {
+  return Object.entries(given).flatMap(
+    ([name, value]: [string, StoredValue | undefined]): Array<Field> => {
+      if (value === undefined) {
+        return [];
+      }
+
+      const schema = fields.get(name);
+
+      if (schema === undefined) {
+        throw new Invalid(name, `${type} has no field ${name}.`);
+      }
+
+      const problem = findProblem(schema, value);
+
+      if (problem !== undefined) {
+        throw new Invalid(name, `${name} of ${type} ${problem}.`);
+      }
+
+      if (!is(Stored, value)) {
+        throw new Invalid(
+          name,
+          `${name} of ${type} must be a text, a whole number, true, false or null.`,
+        );
+      }
+
+      return [{ name, value: toValue(value) }];
+    },
+  );
+}
+
+const withoutUndefined = (given: object): object =>
+  Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined));
+
+function writePlace({ name: type, "~definition": { size } }: AnyNode, at: At | undefined) {
+  const place = { x: 0, y: 0, ...size, ...withoutUndefined(at ?? {}) };
+
+  return placeNames.map((name): Field => {
+    const pixels = place[name];
+    const value = is(number(), pixels) ? Math.round(pixels * partsOfAPixel) : Number.NaN;
+
+    const isLength = name === "width" || name === "height";
+
+    if (!Number.isSafeInteger(value) || (isLength && value <= 0)) {
+      throw new Invalid(
+        name,
+        `${name} of ${type} must be a number of pixels${isLength ? " above 0" : ""}.`,
+      );
+    }
+
+    return { name, value: { kind: { case: "whole", value } } };
+  });
+}
+
+function writeCreate(type: AnyNode, given: object, at: At | undefined): Array<Field> {
+  const { fields, defaults } = type["~definition"];
+  const all = { ...Object.fromEntries(defaults), ...withoutUndefined(given) };
+  const missing = [...fields.keys()].find((name) => !Object.hasOwn(all, name));
+
+  if (missing !== undefined) {
+    throw new Invalid(missing, `A new ${type.name} needs ${missing}.`);
+  }
+
+  return [...writeFields(type, all), ...writePlace(type, at)];
+}
+
+function write(type: AnyNode, change: Change, id: string): Array<SavedChange> {
+  switch (change.kind) {
+    case "create":
+      return [
+        {
+          kind: {
+            case: "create",
+            value: {
+              ...{ objectId: id, type: type.name },
+              fields: writeCreate(type, change.fields, change.at),
+            },
+          },
+        },
+      ];
+    case "update":
+      return writeFields(type, change.fields).map((each) => ({
+        kind: { case: "setField", value: { objectId: id, field: each } },
+      }));
+    case "remove":
+      return [{ kind: { case: "delete", value: { objectId: id } } }];
+  }
+}
+
+function requireSendable(changes: ReadonlyArray<SavedChange>): void {
+  if (encodeEditContent({ run: 0, changes }).ok) {
+    return;
+  }
+
+  for (const { kind } of changes) {
+    const fields =
+      kind.case === "create"
+        ? kind.value.fields
+        : kind.case === "setField"
+          ? [kind.value.field]
+          : [];
+
+    for (const each of fields) {
+      const alone = encodeEditContent({
+        run: 0,
+        changes: [{ kind: { case: "setField", value: { objectId: "any", field: each } } }],
+      });
+
+      if (!alone.ok) {
+        throw new Invalid(each.name, `${each.name} is too long, or it is no valid text.`);
+      }
+    }
+  }
+
+  throw new Invalid("", "These changes are too large for one edit. Save them in smaller steps.");
+}
+
+/**
+ * The changes in the form that a canvas saves, with the id of the node of each one, in order. A
+ * wrong value is an answer, so that `edit` can give it as `invalid`.
+ */
+export function writeChanges<C extends AnyCanvas>(
+  canvas: C,
+  changes: ReadonlyArray<ChangeFor<C>>,
+  newId: () => string,
+): Written {
+  try {
+    const written = changes.map((change: Change) => {
+      const type = typeIn(canvas, change.type);
+
+      if (type === undefined) {
+        throw new Invalid(
+          "type",
+          `${canvas.name} has no ${change.type} nodes. Add that type to nodes in defineCanvas.`,
+        );
+      }
+
+      const id = change.kind === "create" ? newId() : change.node;
+
+      return { id, changes: write(type, change, id) };
+    });
+
+    const all = written.flatMap((each) => each.changes);
+
+    if (all.length === 0) {
+      throw new Invalid("", "There is nothing to save.");
+    }
+
+    requireSendable(all);
+
+    return { tag: "changes", changes: all, ids: written.map(({ id }) => id) };
+  } catch (error) {
+    if (is(instance(Invalid), error)) {
+      return { tag: "invalid", field: error.field, message: error.message };
+    }
+
+    throw error;
+  }
+}
+
+export type ReadableChange = {
+  readonly kind: "create" | "update" | "remove";
+  readonly node: string;
+  /** `undefined` when nobody knows it any more, because the node is gone. */
+  readonly type: string | undefined;
+  readonly fields: Readonly<Record<string, StoredValue>>;
+};
+
+/**
+ * A change of an edit in the words of the app, for a sentence about it. It never throws. A field
+ * with a value that no app can write is left out.
+ */
+export function readChange(
+  canvas: AnyCanvas,
+  { kind }: SavedChange,
+  type: string | undefined,
+): ReadableChange {
+  const read = (fields: ReadonlyArray<Field>, of: string | undefined) => {
+    const isOurs = of === undefined || typeIn(canvas, of) !== undefined;
+
+    return Object.fromEntries(
+      fields.flatMap(({ name, value }) => {
+        const stored = readValue(value);
+
+        return stored === undefined ? [] : [[name, isOurs ? inPixels(name, stored) : stored]];
+      }),
+    );
+  };
+
+  switch (kind.case) {
+    case "create": {
+      const { objectId: node, type: created, fields } = kind.value;
+
+      return { kind: "create", node, type: created, fields: read(fields, created) };
+    }
+
+    case "setField": {
+      const { objectId: node, field } = kind.value;
+
+      return { kind: "update", node, type, fields: read([field], type) };
+    }
+
+    case "delete":
+      return { kind: "remove", node: kind.value.objectId, type, fields: {} };
+    case "unknown":
+      return { kind: "update", node: "", type, fields: {} };
+  }
+}
