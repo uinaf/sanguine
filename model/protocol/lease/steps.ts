@@ -237,15 +237,11 @@ export const annSteps = (config: Config, has: Has, state: State): Steps => {
   if (ann.at === "A" || ann.at === "B") {
     steps.push(step("Ann loses the connection", withAnn(state, { at: "offline" })));
 
-    if (!ann.isDragging) {
-      const next = withServer(state, "A", { isCurrentGrab: false });
+    const next = withServer(state, "A", { isCurrentGrab: false });
+    const ofNoGrab = withServer(next, "B", { isCurrentGrab: false });
 
-      steps.push(
-        step(
-          "Ann grabs the card",
-          withAnn(withServer(next, "B", { isCurrentGrab: false }), { isDragging: true }),
-        ),
-      );
+    if (!ann.isDragging) {
+      steps.push(step("Ann grabs the card", withAnn(ofNoGrab, { isDragging: true })));
     } else if (!question && !grant) {
       const asked = { to: ann.at, age: 0, isOld: false, isWaiting: false };
       steps.push(step("Ann asks for a hold", withAnn(state, { question: asked })));
@@ -255,7 +251,7 @@ export const annSteps = (config: Config, has: Has, state: State): Steps => {
       steps.push(
         step(
           "Ann lets the card go",
-          withAnn(state, {
+          withAnn(ofNoGrab, {
             ...letGo(ann),
             releaseTo: ann.at,
             edit: ann.edit ?? (config.has.drop ? { to: ann.at, isOvertaken: false } : null),
