@@ -64,6 +64,11 @@ const refuse = (editNumber: number, reason: RefusalReason): ServerMessageKind =>
   },
 });
 
+const noRights = {
+  ...{ canView: false, canComment: false, canSuggest: false, canEdit: false },
+  ...{ canApprove: false, canExport: false, canAdmin: false },
+};
+
 type OnEdit = (editNumber: number, line: Line) => void;
 
 const serves =
@@ -108,6 +113,14 @@ const thenLoses = (next: Script): Script => {
   };
 };
 
+const onlyShows: Script = (message, line) => {
+  serves(cards)(message, line, 1);
+
+  if (message.case === "hello") {
+    line.tell({ case: "rights", value: { ...noRights, canView: true } });
+  }
+};
+
 const slow: Script = (message, line) => {
   if (message.case === "hello") {
     line.tell(welcome(cards.length + 1));
@@ -124,6 +137,7 @@ const savesLater = (reason: LaterReason): Server => ({
 
 export const servers = {
   never: { door: () => false, script: () => {} },
+  onlyShows: { script: onlyShows },
   slow: { script: slow },
   empty: { script: serves([]) },
   cards: { script: serves(cards) },

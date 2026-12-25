@@ -50,6 +50,24 @@ function Change({ change, changesOnce, device }: Setup) {
   return null;
 }
 
+function newBackend(passes: NonNullable<Setup["passes"]>): () => Promise<string | null> {
+  let isFirst = passes.startsWith("once");
+
+  return async () => {
+    if (isFirst) {
+      isFirst = false;
+
+      return "a pass of the state page";
+    }
+
+    if (passes.endsWith("no access")) {
+      return null;
+    }
+
+    throw new Error("the backend of this state is away");
+  };
+}
+
 type One = List[number];
 
 const One = ({ name, setup, visit }: One & { visit: string }) => (
@@ -58,6 +76,7 @@ const One = ({ name, setup, visit }: One & { visit: string }) => (
     views={views}
     id={visit}
     url={`${wirePath}${name}/${encodeURIComponent(visit)}`}
+    {...(setup.passes !== undefined && { getPass: newBackend(setup.passes) })}
     {...(setup.isWithoutCore === "yes" && { coreUrl: "/states/no-core.wasm" })}
   >
     <Unsaved />

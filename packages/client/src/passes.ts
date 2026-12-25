@@ -161,6 +161,9 @@ export function openPasses({ getPass, turns, clock, random, report }: Options): 
 
     if (got === "late") {
       over.abort();
+      void turn.then((end) => {
+        end();
+      });
 
       return () => {};
     }

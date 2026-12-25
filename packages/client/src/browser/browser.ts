@@ -4,10 +4,12 @@ import type { AnyCanvas } from "@sanguine.build/core/define";
 import { quietAnswer, quietQuestion } from "@sanguine.build/proto/quiet";
 import { instance, parse } from "valibot";
 
-import type { Clock, Listener, Socket, Tab } from "../client.ts";
+import type { Clock, GetPass, Listener, Socket, Tab } from "../client.ts";
 import { type LiveCanvas, openOn } from "../inside.ts";
 import type { ClosedTabs } from "../page.ts";
+import { openPasses } from "../passes.ts";
 import { newOpener } from "./device.ts";
+import { openTurns } from "./turns.ts";
 
 export type {
   Kept,
@@ -27,6 +29,12 @@ export type TabOptions = {
   readonly report: (problem: Error) => void;
   /** Where `core.wasm` is, when it is not beside our code. */
   readonly coreUrl?: string | URL;
+  /**
+   * Asks the backend of your app for a signed pass of the person who is signed in, or gives `null` when
+   * this person has no access. The page calls it before it connects and before a pass ends, and again
+   * after a pause when it fails. The server of `startLocalServer` needs none.
+   */
+  readonly getPass?: GetPass;
 };
 
 const openRecords = newOpener();
@@ -116,7 +124,7 @@ function connectTo(url: URL, { opened, answered, received, closed }: Listener): 
  * that this version cannot read. It stays there as it is.
  */
 export async function openTab(options: TabOptions): Promise<BrowserTab> {
-  const { id, report, coreUrl = usualUrl } = options;
+  const { id, report, coreUrl = usualUrl, getPass } = options;
   const url = socketUrl(options.url);
   const loading = loadCore(String(coreUrl));
 
@@ -129,9 +137,16 @@ export async function openTab(options: TabOptions): Promise<BrowserTab> {
     throw error;
   });
 
+  const passes =
+    getPass && openPasses({ getPass, turns: openTurns(), clock, random: Math.random, report });
+
   return {
-    ...{ device, closedTabs, close: () => closedTabs.free(Promise.resolve()) },
-    ...{ clock, report, random: Math.random },
+    ...{ device, closedTabs, passes, clock, report, random: Math.random },
+    close: () => {
+      passes?.close();
+
+      return closedTabs.free(Promise.resolve());
+    },
     openCore: () => openCore(module),
     connect: (listener) => connectTo(url, listener),
     digest: async (content) =>

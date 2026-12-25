@@ -32,8 +32,11 @@ export type SaveState = {
    * edits and does not know if the canvas is still its own, so it saves them later or another server
    * does. `read_only`: a saved change cannot be read, so nobody can save until the operator has
    * repaired the canvas. `device_full`: the browser takes
-   * nothing more, so what it lacks waits on this page. The page tries again by itself. Only the first
-   * of these reasons that holds is given: no connection, then the device, then the rest.
+   * nothing more, so what it lacks waits on this page. The page tries again by itself. `no_pass`: the app
+   * gives no pass now, and the page asks again by itself. `no_access`: the app says that this person may
+   * not come in, and only a reload asks again. `view_only`: the server saves nothing of this person. Only
+   * the first of these reasons that holds is given: no connection, then the rights, then the device, then
+   * the rest.
    */
   readonly why:
     | "offline"
@@ -41,6 +44,9 @@ export type SaveState = {
     | "paused"
     | "page_too_old"
     | "too_many_people"
+    | "no_pass"
+    | "no_access"
+    | "view_only"
     | "too_many_unsaved"
     | "too_fast"
     | "server_quiet"
@@ -229,10 +235,13 @@ function readSaveState({ picture }: Shown, isFull: boolean): SaveState {
   const steps = list.flatMap((item) => (item.state === "waiting" ? [item.step] : []));
   const waiting = steps.length + (hasMore === true ? 1 : 0);
   const isPausing = isPaused || isClosedTabPaused === true;
-  const whyNotYet = now.isFull === true ? "too_many_people" : "offline";
+  const isViewOnly = now.access === "view_only";
+  const whyNoPass = isViewOnly ? undefined : now.access;
+  const whyNotYet = whyNoPass ?? (now.isFull === true ? "too_many_people" : "offline");
   const whyNot = now.tooOld === "page" ? "page_too_old" : whyNotYet;
   const stopped = isWelcome ? (isPausing ? "paused" : null) : whyNot;
-  const unready = stopped ?? (connection === "live" ? null : "loading");
+  const whyLittle = isViewOnly ? "view_only" : null;
+  const unready = stopped ?? (connection === "live" ? whyLittle : "loading");
   const isTooMuch = isClosedTabTooLarge === true || isFull;
   const isFullDevice = now.isDeviceFull ? "device_full" : null;
   const why = unready ?? isFullDevice ?? (isTooMuch ? "too_many_unsaved" : now.whyLate);
@@ -371,6 +380,7 @@ export async function openOn<C extends AnyCanvas>(
       listeners.clear();
       edits.close();
       loaded.reject(new Error("the canvas was closed before it had loaded"));
+      tab.passes?.close();
       await client.close();
     },
   };

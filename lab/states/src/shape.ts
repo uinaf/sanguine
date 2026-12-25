@@ -5,6 +5,7 @@ export const listPath = "/states/list";
 
 const Setup = object({
   device: optional(picklist(["refuses", "full", "unreadable"])),
+  passes: optional(picklist(["once", "never", "once, then no access", "no access"])),
   isWithoutCore: optional(picklist(["yes"])),
   change: optional(picklist(["move", "flood"])),
   changesOnce: optional(nullable(string())),

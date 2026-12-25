@@ -107,6 +107,14 @@ function Loading({ open }: { readonly open: Opened }): ReactNode {
     return "Too many people are on this canvas. It opens as soon as somebody leaves.";
   }
 
+  if (why === "no_access") {
+    return "You have no access to this canvas.";
+  }
+
+  if (why === "no_pass") {
+    return "This page cannot check who you are right now. The canvas opens as soon as it can.";
+  }
+
   return isLate && why === "offline"
     ? "No connection. The canvas opens as soon as there is one."
     : "Opening the canvas";
