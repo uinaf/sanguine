@@ -104,6 +104,10 @@ export const promises: Array<Promised> = [
       "A canvas says when it has loaded, also to an app that never waits for it, and counts what it leaves out",
   },
   {
+    id: "an-old-page-says-so",
+    promise: "A page that is too old for its server says so and stops trying",
+  },
+  {
     id: "a-page-follows-its-canvas",
     promise:
       "A page in React renders only what changed, shares one open canvas, and says why it has none",
