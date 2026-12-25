@@ -895,12 +895,13 @@ test("a failure keeps what the tabs saw, sent and stored", { timeout: limitMs },
   const folder = join(evidence, "planted-failure");
 
   await expect(
-    withPeople("planted failure", async ({ opensTab }) => {
+    withPeople("planted failure", async ({ lab, opensTab }) => {
       const ann = await opensTab("ann");
 
       await ann.sees({ card: "80 80", status: "Nothing to save" });
       await ann.drags(200, 100);
       await ann.sees({ card: "280 180", status: "Saved" });
+      await lab.pauses(1500);
       throw new Error("planted");
     }),
   ).rejects.toThrow(`planted\nWhat the tabs saw, sent and stored is in ${folder}`);
@@ -908,10 +909,20 @@ test("a failure keeps what the tabs saw, sent and stored", { timeout: limitMs },
   const read = (file: string) => readFile(join(folder, file), "utf8");
 
   expect(await readdir(folder)).toEqual(
-    expect.arrayContaining(["seen-by-ann.png", "seen.txt", "storage", "stored.txt", "wire.txt"]),
+    expect.arrayContaining([
+      "seen-by-ann.png",
+      "seen.txt",
+      "server.txt",
+      "storage",
+      "stored.txt",
+      "wire.txt",
+    ]),
   );
   expect(await read("seen.txt")).toContain('ann sees the card at 280 180, "Saved"');
   expect(await read("wire.txt")).toMatch(/ann -> edit \S+2\n[^]+ann <- entry 2 is \S+2\n/u);
+  expect(await read("server.txt")).toMatch(
+    /^ +\d+ ms {2}until now, the server stood still for \d{4} ms\n[^]*after the failure, the server answered within \d+ ms\n$/u,
+  );
   expect(await read("stored.txt")).toMatch(/^2 {2}\S+2 {2}\{"x":280,"y":180\}$/mu);
   await rm(folder, { recursive: true });
 });

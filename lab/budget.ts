@@ -1,6 +1,10 @@
 export const busyMs = 5000;
 export const writeBusyMs = 0;
 
+/** A save or a standstill of the server that takes longer is written down for a failed test. */
+export const slowMs = 1000;
+export const looksEveryMs = 250;
+
 export const agentPauseMs = 50;
 export const agentWaitMs = 15_000;
 
