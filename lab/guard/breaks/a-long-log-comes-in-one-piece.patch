@@ -3,7 +3,7 @@ Promise: work-is-counted
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > a part of a log ends at 1 MiB
 Expected: assertion 1, [1]: 4,
-Got: 10,
+Got: 12,
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
