@@ -1,8 +1,8 @@
 Break: On Postgres, a read takes its head and its entries from two moments
 Promise: saved-stays-saved
 Rule: J4
-Test: packages/journal/test/postgres.test.ts > a log that another process writes is whole at each moment
-Expected: assertion 1, whole each time
+Test: packages/journal/test/postgres.test.ts > a read that began before a batch gives nothing of it, also when it ends after it
+Expected: assertion 2, 1: 1; 2: 2
 Got: an error
 
 --- a/packages/journal/src/postgres-schema.ts
