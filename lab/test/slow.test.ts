@@ -125,7 +125,7 @@ async function leaveEdit(lab: Lab): Promise<TabDevice> {
   const link = await newLink(lab, Infinity);
   const tab = await openTab(lab, device, link.port);
 
-  await tab.isLive();
+  await tab.isLive(deadlineMs);
   link.drop();
   await lab.kill();
   await tab.client.change([set(first, "x", -1)]);
