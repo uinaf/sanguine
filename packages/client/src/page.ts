@@ -5,6 +5,7 @@ import {
   type Item,
   openClient,
   type Picture,
+  personOf,
   type Tab,
 } from "./client.ts";
 import { lookMs } from "./budget.ts";
@@ -15,10 +16,10 @@ import { hasRoomFor, sizesIn, weigh } from "./weight.ts";
 export type ClosedTab = { name: string; device: Device };
 
 export interface ClosedTabs {
-  /** Whether a closed tab left something. */
-  readonly areWaiting: () => Promise<boolean>;
-  /** Takes the lock of the next closed tab, and gives it only to this page. */
-  readonly take: () => Promise<ClosedTab | undefined>;
+  /** Whether a closed tab of this person left something. Without a person: of anybody. */
+  readonly areWaiting: (person?: string) => Promise<boolean>;
+  /** Takes the lock of the next closed tab of this person, and gives it only to this page. */
+  readonly take: (person: string) => Promise<ClosedTab | undefined>;
   /**
    * Gives back the record of this page and all that it took, once nothing writes any more. Call it as
    * soon as the page closes, so that whoever opens the canvas next knows to wait.
@@ -27,7 +28,10 @@ export interface ClosedTabs {
 }
 
 export type PagePicture = Picture & {
-  /** A closed tab on this device left something that is not on the list yet. */
+  /**
+   * A closed tab on this device left something that is not on the list yet. Before the first welcome,
+   * it can be the work of somebody else.
+   */
   hasMore: boolean;
   /** An edit of a closed tab stopped the server. What that tab left waits, and this page still sends. */
   isClosedTabPaused: boolean;
@@ -54,19 +58,41 @@ const itemOfHelper = (item: Item): Item =>
     : { key: item.key, work: item.work, state: "waiting", step: "sent" };
 
 /**
- * The client of one page, with everything that closed tabs left. An edit that was never sent waits
- * for the person, because it could undo newer work.
+ * The client of one page, with everything that closed tabs of the same person left. An edit that was
+ * never sent waits for the person, because it could undo newer work. What somebody else left stays on
+ * the device, so nothing is taken over before the server has said who this is.
  */
 export async function openPage(
   tab: Tab & { closedTabs: ClosedTabs },
   onChange: (difference: Difference) => void,
 ): Promise<Page> {
-  const { closedTabs, report } = tab;
+  const { closedTabs, device, report } = tab;
+  const { startAnew } = device;
+  let changed = Promise.withResolvers<void>();
 
-  const own = await openClient(tab, onChange).catch(async (error: unknown) => {
-    await closedTabs.free(Promise.resolve());
-    throw error;
-  });
+  const ownDevice: Device = {
+    ...device,
+    ...(startAnew === undefined
+      ? null
+      : {
+          startAnew: async () => {
+            await startAnew();
+            forgetAll();
+          },
+        }),
+  };
+
+  const hear = (difference: Difference) => {
+    changed.resolve();
+    onChange(difference);
+  };
+
+  const own = await openClient({ ...tab, device: ownDevice }, hear).catch(
+    async (error: unknown) => {
+      await closedTabs.free(Promise.resolve());
+      throw error;
+    },
+  );
 
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
   const untouched: Array<ClosedTab> = [];
@@ -75,6 +101,20 @@ export async function openPage(
   let hasMore = false;
   let isTooLarge = false;
   let ending = Promise.resolve();
+
+  function forgetAll(): void {
+    const closing = helpers.map(({ client }) => client.close());
+
+    ending = Promise.allSettled([ending, ...closing]).then(() => {});
+    [helpers, saved, hasMore, isTooLarge] = [[], [], false, false];
+    untouched.length = 0;
+  }
+
+  function personNow(): string | undefined {
+    const { you } = own.picture();
+
+    return you && personOf(you);
+  }
 
   function listAll(): Array<Item> {
     const { list } = own.picture();
@@ -104,7 +144,7 @@ export async function openPage(
 
       const { unseen } = (await closed.device.load()) ?? kept;
 
-      await own.adopt(unseen, { name: closed.name, kept: undefined });
+      await own.adopt(unseen, { name: closed.name, kept: undefined }, kept.person);
       saved = [...saved, ...client.picture().list.filter(({ state }) => state === "saved")];
       helpers = helpers.filter((other) => other !== helper);
       own.announce();
@@ -130,17 +170,23 @@ export async function openPage(
     return all;
   }
 
-  async function goOn(closed: ClosedTab): Promise<void> {
+  async function goOn(closed: ClosedTab, person: string): Promise<void> {
     const client = await openClient({ ...tab, device: closed.device }, () => {
       own.announce();
       finishAll().catch(report);
     });
 
+    if (personNow() !== person) {
+      await client.close();
+
+      return;
+    }
+
     helpers = [...helpers, { closed, client, isEnding: false }];
     await finishAll();
   }
 
-  async function takeOver(closed: ClosedTab): Promise<boolean> {
+  async function takeOver(closed: ClosedTab, person: string): Promise<boolean> {
     const kept = await closed.device.load();
 
     if (kept === undefined) {
@@ -160,25 +206,28 @@ export async function openPage(
       weigh({ kind: "changes", changes }),
     );
 
+    if (sizes.length > 0 && kept.person !== person) {
+      return true;
+    }
+
     if (sizes.length > 0 && !hasRoomFor(sizesIn(listAll()), sizes)) {
       return false;
     }
 
-    await own.adopt(asked, {
-      name: closed.name,
-      kept: sent.length === 0 ? undefined : { ...rest, edits: sent, unseen: [] },
-    });
+    const remaining = sent.length === 0 ? undefined : { ...rest, edits: sent, unseen: [] };
+
+    await own.adopt(asked, { name: closed.name, kept: remaining }, person);
 
     if (sent.length > 0) {
-      await goOn(closed);
+      await goOn(closed, person);
     }
 
     return true;
   }
 
-  async function takeAll(): Promise<void> {
+  async function takeAll(person: string): Promise<void> {
     for (;;) {
-      const closed = await closedTabs.take();
+      const closed = await closedTabs.take(person);
 
       if (closed === undefined) {
         break;
@@ -188,7 +237,7 @@ export async function openPage(
     }
 
     for (const closed of [...untouched]) {
-      if (await takeOver(closed)) {
+      if (await takeOver(closed, person)) {
         untouched.splice(untouched.indexOf(closed), 1);
       }
     }
@@ -197,14 +246,15 @@ export async function openPage(
   }
 
   async function look(isSecond: boolean): Promise<void> {
+    const person = personNow();
     const before = [hasMore, isTooLarge].join();
 
     try {
-      hasMore = untouched.length > 0 || (await closedTabs.areWaiting());
+      hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
 
-      if (hasMore && isSecond) {
-        await takeAll();
-        hasMore = untouched.length > 0 || (await closedTabs.areWaiting());
+      if (hasMore && isSecond && person !== undefined) {
+        await takeAll(person);
+        hasMore = untouched.length > 0 || (await closedTabs.areWaiting(person));
       }
 
       await finishAll();
@@ -217,7 +267,20 @@ export async function openPage(
     }
   }
 
+  async function untilWelcome(): Promise<void> {
+    while (personNow() === undefined && !stopped.signal.aborted) {
+      changed = Promise.withResolvers();
+      await changed.promise;
+    }
+  }
+
   async function keepLooking(): Promise<void> {
+    await untilWelcome();
+
+    if (!stopped.signal.aborted) {
+      await look(true);
+    }
+
     while (!stopped.signal.aborted) {
       await clock.sleep(lookMs, stopped.signal);
 
@@ -227,12 +290,13 @@ export async function openPage(
     }
   }
 
-  await look(true);
+  await look(false);
 
   const looking = keepLooking();
 
   async function closeAll(): Promise<void> {
     stopped.abort();
+    changed.resolve();
     await looking;
     await ending;
     await Promise.all([own, ...helpers.map(({ client }) => client)].map(({ close }) => close()));

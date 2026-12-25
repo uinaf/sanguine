@@ -11,7 +11,7 @@ import {
 import type { Change as SavedChange } from "@sanguine.build/proto/v1";
 
 import type { EditResult } from "./canvas.ts";
-import type { Client, Item, Picture, Work } from "./client.ts";
+import { type Client, type Item, personOf, type Picture, type Work } from "./client.ts";
 import { type End, invalid, notLoaded, readEnd, type Refusal, runIsOver, tooMany } from "./ends.ts";
 import { hasRoomFor, isFull, sizesIn, weigh } from "./weight.ts";
 
@@ -123,6 +123,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
   let lastId = 0;
   let adding = 0;
   let isClosed = false;
+  let person: string | undefined;
 
   const held = (): Array<number> => [
     ...sizesIn(client.picture().list),
@@ -144,7 +145,29 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     return answer(id, end);
   }
 
+  function letGo(): void {
+    for (const resolve of waiting.values()) {
+      resolve(undefined);
+    }
+
+    waiting.clear();
+  }
+
+  function noticePerson(): void {
+    const { you } = client.picture();
+    const now = you && personOf(you);
+
+    if (person !== undefined && person !== now) {
+      untaken = [];
+      letGo();
+    }
+
+    person = now;
+  }
+
   function look(): void {
+    noticePerson();
+
     for (const item of client.picture().list) {
       const { key, state } = item;
 
@@ -408,12 +431,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
     isFull: (): boolean => isFull(held()),
     close: (): void => {
       isClosed = true;
-
-      for (const resolve of waiting.values()) {
-        resolve(undefined);
-      }
-
-      waiting.clear();
+      letGo();
     },
   };
 }

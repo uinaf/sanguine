@@ -7,7 +7,7 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
 import { openCore } from "@sanguine.build/core";
 import type { AnyCanvas } from "@sanguine.build/core/define";
@@ -166,7 +166,7 @@ export async function openLocalServer(options: Options): Promise<LocalServer> {
   };
 
   const rooms = openRooms({
-    ...{ journal, clients, clock, newId: randomUUID, report: options.report },
+    ...{ journal, clients, clock, newId: randomUUID, nextTurn, report: options.report },
     openCore: () => openCore(module),
   });
 
