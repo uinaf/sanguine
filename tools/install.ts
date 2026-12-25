@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
@@ -15,6 +15,7 @@ const run = promisify(execFile);
 const downloadAttempts = 3;
 const downloadTimeoutMs = 900_000;
 const downloadSilenceMs = 60_000;
+const abandonedMs = 86_400_000;
 
 async function downloadOnce(url: string, file: string, silenceMs: number): Promise<string> {
   const silent = new AbortController();
@@ -161,6 +162,12 @@ export async function installSource(root: string, source = bloodSource): Promise
   });
 }
 
+const isAbandoned = (path: string): Promise<boolean> =>
+  stat(path).then(
+    ({ mtimeMs }) => Date.now() - mtimeMs > abandonedMs,
+    () => false,
+  );
+
 export async function removeOldVersions(root: string, platform: Platform): Promise<void> {
   const wanted = new Set([
     ...Object.values(tools).map((tool) => toolFolder(root, tool)),
@@ -171,10 +178,13 @@ export async function removeOldVersions(root: string, platform: Platform): Promi
   const present = await readdir(folder);
 
   await Promise.all(
-    present
-      .filter((name) => !name.startsWith(".new-"))
-      .map((name) => join(folder, name))
-      .filter((path) => !wanted.has(path))
-      .map((path) => rm(path, { recursive: true, force: true })),
+    present.map(async (name) => {
+      const path = join(folder, name);
+      const isOld = name.startsWith(".new-") ? await isAbandoned(path) : !wanted.has(path);
+
+      if (isOld) {
+        await rm(path, { recursive: true, force: true });
+      }
+    }),
   );
 }

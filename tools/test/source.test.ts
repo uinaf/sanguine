@@ -235,6 +235,17 @@ test.each([
   expect(calls).toBe(3);
 });
 
+test("a download that the server does not have is asked for three times", async () => {
+  const said = listen();
+
+  answer = (response) => void response.writeHead(404).end();
+  expect(await endOf(download(address(), join(root, "file"), 1000))).toBe(
+    "CouldNotRun: could not download URL, try 3 of 3: the server answered 404",
+  );
+  expect(said).toHaveBeenCalledTimes(2);
+  expect(calls).toBe(3);
+});
+
 test.each([
   ["got no answer", () => {}],
   ["was refused", (response: ServerResponse) => void response.writeHead(503).end()],
