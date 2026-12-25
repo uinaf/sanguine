@@ -10,7 +10,14 @@ import { type Checkout, thisCheckout } from "./checkout.ts";
 import { exit, runMain } from "./exit.ts";
 import { askHealth, isRunning, labAddress, readRecord } from "./lab-process.ts";
 import { checkNode, comparePnpm, type Finding } from "./prerequisites.ts";
-import { currentPlatform, type Tool, toolEnvironment, toolFolder, tools } from "./toolchain.ts";
+import {
+  currentPlatform,
+  missingProgram,
+  type Tool,
+  toolEnvironment,
+  toolFolder,
+  tools,
+} from "./toolchain.ts";
 
 const run = promisify(execFile);
 const setupFix = "Run: pnpm run setup";
@@ -42,12 +49,7 @@ async function checkTool(root: string, tool: Tool): Promise<Array<Finding>> {
       const name = path.split("/").at(-1) ?? path;
 
       if (!existsSync(file)) {
-        return {
-          tag: "wrong",
-          name,
-          problem: `missing, need ${tool.name} ${tool.version}`,
-          fix: setupFix,
-        };
+        return { tag: "wrong", ...missingProgram(tool, path) };
       }
 
       const version = await readVersionOf(file, root);
