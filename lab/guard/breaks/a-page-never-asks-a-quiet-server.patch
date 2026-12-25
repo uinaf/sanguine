@@ -1,6 +1,6 @@
 Break: A page that only looks never asks whether the server is still there
 Promise: same-canvas
-Rule: E8
+Rule: W6
 Script: lab/sim/main.ts --promise same-canvas --replay sim1_RY7NCsMwDIPfRWcP0o5e_CpjBy_xaKFbS-xuh5J3Lwn7OUkIfUI7TDWBO0KU-QH2vCnB5WbgnmCaX5qtFWYx_xkDDyF0BHNdDXzZkRYw4uYgiIPPIYS21JhxeYMxynw_Las-UegDaJq-xPAnesKUmkj0OptVXFFf5pqXazkA
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts

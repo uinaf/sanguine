@@ -1,7 +1,7 @@
 Break: A dropped group answers only the edits that it refuses
 Promise: every-edit-ends
 Rule: SPEC 3
-Script: model/src/guard.ts every-edit-ends 3496
+Test: packages/core/test/refusals.test.ts > a dropped group also answers an edit that was saved before
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
