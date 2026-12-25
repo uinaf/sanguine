@@ -2,8 +2,8 @@ Break: A whole answer comes on top of the old canvas
 Promise: same-canvas
 Rule: #132
 Test: packages/client/test/objects.test.ts > another history names exactly what differs
-Expected: x
-Got: y
+Expected: assertion 1, [0]: "card changed, new appeared, pin went",
+Got: "card changed, new appeared",
 
 diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
 index 471bf40d..fc4c481b 100644

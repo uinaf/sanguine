@@ -187,8 +187,15 @@ function court() {
 
   const draws = (change: Partial<PagePicture>, wrong: Partial<Difference> = {}) => {
     const before = told;
+    const next = { ...picture, ...change };
 
-    picture = { ...picture, ...change };
+    const objects = [...next.objects.values()].map((object) => {
+      const old = before.get(object.id);
+
+      return JSON.stringify(old) === JSON.stringify(object) && old !== undefined ? old : object;
+    });
+
+    picture = { ...next, objects: mapOf(objects) };
     told = picture.objects;
 
     const { objects: after } = picture;
@@ -242,6 +249,7 @@ function court() {
   };
 
   const now = {
+    drawn: (id: string) => told.get(id),
     ...{ judge, log, keeps, draws, slips, hears, greets, welcomes, run, listed, recordOf },
     asks: (number: number, act: Act, on = 1) => {
       const changes = changesOf(act, on, number);
@@ -709,14 +717,10 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "changed in place": (now) => {
     savesOne(now);
 
-    const mine = card("card 1", "edit 1");
-    const objects = mapOf([mine]);
+    Object.assign(now.drawn("card 1") ?? {}, { fields: card("card 1", "edit 1", Bo).fields });
+    now.draws({});
 
-    now.draws({ objects });
-    Object.assign(mine, { fields: card("card 1", "edit 1", Bo).fields });
-    now.draws({ objects });
-
-    return ["shows a wrong canvas"];
+    return ["shows a wrong canvas", "shows a wrong canvas"];
   },
   "reads everything again": (now) => {
     now.judge.readsNews(1, { isFirst: true, isWhole: true });

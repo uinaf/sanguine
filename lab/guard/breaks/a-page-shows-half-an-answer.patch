@@ -2,8 +2,8 @@ Break: The picture shows the first page of an answer before the last one is ther
 Promise: same-canvas
 Rule: #132
 Test: packages/client/test/objects.test.ts > a core that traps between two pages changes nothing on the screen
-Expected: x
-Got: y
+Expected: assertion 2, [0][1].fields[0].value.kind: "value": 0, }, "unknown": undefined, }, "writer": { "id": "ann",
+Got: "value": 7, }, "unknown": undefined, }, "writer": { "id": "bob",
 
 diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
 index 471bf40d..09f55659 100644

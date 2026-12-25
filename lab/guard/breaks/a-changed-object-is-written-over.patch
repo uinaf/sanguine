@@ -2,8 +2,8 @@ Break: A change writes into the object that the page already has
 Promise: same-canvas
 Rule: #132
 Test: packages/client/test/objects.test.ts > a changed object is a new value, and all others stay the same value
-Expected: x
-Got: y
+Expected: assertion 2, a new value
+Got: the same value
 
 diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
 index 471bf40d..a0d800f3 100644

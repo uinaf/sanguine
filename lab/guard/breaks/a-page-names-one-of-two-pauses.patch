@@ -2,8 +2,8 @@ Break: The page hides that a closed tab waits while its own changes wait too
 Promise: every-edit-ends
 Rule: R3
 Test: lab/test/pause.test.ts > own edits wait: true, those of a closed tab: true
-Expected: x
-Got: y
+Expected: assertion 1, . Your changes and those of a closed tab wait for a minute
+Got: . Your changes wait for a minute
 
 diff --git a/lab/page/pause.ts b/lab/page/pause.ts
 index ca58ce3f..18c7454f 100644

@@ -2,8 +2,8 @@ Break: An object that did not change is a new value in each whole answer
 Promise: same-canvas
 Rule: #132
 Test: packages/client/test/objects.test.ts > another history names exactly what differs
-Expected: x
-Got: y
+Expected: assertion 1, [0]: "card changed, new appeared, pin went",
+Got: "card changed, note changed, new appeared, pin went",
 
 diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
 index 471bf40d..51755cae 100644

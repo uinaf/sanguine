@@ -2,8 +2,8 @@ Break: The page hears only about the last of two answers
 Promise: same-canvas
 Rule: #132
 Test: packages/client/test/objects.test.ts > two answers before the page hears make one difference
-Expected: x
-Got: y
+Expected: assertion 2, note changed, pin appeared
+Got: card changed
 
 diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
 index 471bf40d..a4e62b87 100644

@@ -2,11 +2,11 @@ Break: The client shows the first object twice
 Promise: work-is-counted
 Rule: SPEC 8
 Script: lab/bench/main.ts check largest
-Expected: object 10001 of 10000: nothing
-Got: object 10001 of 10001: card card-00000: color "#f4a261" by visitor, height 10240 by visitor, title "card undo card 日本 🎨 card" by visitor, width 15360 by visitor, x 315560 by visitor, y 931287 by visi … sha256:2a5b6c466be05411
+Expected: object 9602 of 10000: card card-09601: color "#f4a261" by visitor, height 10240 by visitor, title "日本 agent person canvas agent agent" by visitor, width 15360 by visitor, x 105867 by visitor, y 478466 … sha256:a7f2c403a433ffc1
+Got: object 9602 of 10001: card card-09600: color "#f4a261" by visitor, height 10240 by visitor, title "日本 canvas agent saved 🎨 person" by visitor, width 15360 by visitor, x 819037 by visitor, y 468510 by … sha256:1d1bfda04edbd40c
 
 diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
-index 471bf40d..33da2aa6 100644
+index 471bf40d..2a6a7ecb 100644
 --- a/packages/client/src/objects.ts
 +++ b/packages/client/src/objects.ts
 @@ -139,6 +139,10 @@ export function newObjects(): Objects {
@@ -14,8 +14,8 @@ index 471bf40d..33da2aa6 100644
        for (const object of news.objects) {
          put(object);
 +
-+        if (news.isWhole && object === news.objects[0]) {
-+          all.set(`${object.id} again`, object);
++        if (object === news.objects[0]) {
++          all.set("again", object);
 +        }
        }
  

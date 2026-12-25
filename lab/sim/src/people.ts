@@ -714,6 +714,12 @@ export function watchPeople(stage: Stage, books: Books): People {
     const has = (id: string) => copy.get(id)?.object;
     const wrong = new Set<string>();
 
+    const isAsBefore = (id: string) => {
+      const now = objects.get(id);
+
+      return now !== undefined && copy.get(id)?.said === sayCanvas(shown([now]));
+    };
+
     const put = (id: string, object: CanvasObject | undefined) => {
       if (object === undefined) {
         copy.delete(id);
@@ -734,7 +740,7 @@ export function watchPeople(stage: Stage, books: Books): People {
     for (const { changed, appeared, went } of unread) {
       if (unread.length === 1) {
         const lies = [
-          ...[...changed].filter((id) => !copy.has(id) || has(id) === objects.get(id)),
+          ...[...changed].filter((id) => !copy.has(id) || isAsBefore(id)),
           ...[...appeared].filter((id) => copy.has(id) || !objects.has(id)),
           ...[...went].filter((id) => !copy.has(id)),
         ];

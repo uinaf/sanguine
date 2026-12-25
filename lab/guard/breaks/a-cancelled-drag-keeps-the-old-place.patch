@@ -2,8 +2,8 @@ Break: A card stays where it was when a drag began, after the browser takes the 
 Promise: same-canvas
 Rule: #132
 Test: lab/test/browser.test.ts > a card under the hand stays there, and a cancelled drag shows what came meanwhile
-Expected: x
-Got: y
+Expected: assertion 6, "card": "90 100", "question": "", "status": "Nothing to save",
+Got: "card": "80 80", "question": "", "status": "Moving",
 
 diff --git a/lab/page/page.ts b/lab/page/page.ts
 index 5f4ea980..3e2ccb43 100644

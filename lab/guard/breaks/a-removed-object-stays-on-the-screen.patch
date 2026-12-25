@@ -2,8 +2,8 @@ Break: The client does not take away what an answer removes
 Promise: same-canvas
 Rule: #132
 Test: packages/client/test/objects.test.ts > the picture has what the core shows after each step, and names each difference once
-Expected: x
-Got: y
+Expected: assertion 10, [ "pin went", ]
+Got: []
 
 diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
 index 471bf40d..58101623 100644
