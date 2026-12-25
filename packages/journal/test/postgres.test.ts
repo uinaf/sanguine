@@ -35,6 +35,21 @@ async function opened() {
   return { ...(await claimed(await store.open("canvas"))), store, client };
 }
 
+async function waitForCopies(client: pg.Client, watched: pg.Pool, names: string): Promise<void> {
+  await client.query(`ALTER SYSTEM SET synchronous_standby_names = '${names}'`);
+  await client.query("SELECT pg_reload_conf()");
+  await expect
+    .poll(async () => {
+      const { rowCount } = await watched.query(
+        "SELECT FROM pg_settings WHERE name = 'synchronous_standby_names' AND setting = $1",
+        [names],
+      );
+
+      return rowCount;
+    })
+    .toBe(1);
+}
+
 const openedWith = async (setting: string): Promise<string> => {
   const { store, client } = await opened();
 
@@ -98,13 +113,12 @@ for (const [end, call] of [
   test(`somebody ${end} the wait for a copy of the database: the answer is unknown`, async () => {
     const { store, client } = await opened();
 
-    const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "waits" });
+    const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "waits", max: 1 });
     const journal = await openPostgresJournal(pool, () => "history");
     const { batch } = await claimed(journal);
 
     onTestFinished(() => pool.end());
-    await client.query("ALTER SYSTEM SET synchronous_standby_names = 'nobody'");
-    await client.query("SELECT pg_reload_conf()");
+    await waitForCopies(client, pool, "nobody");
 
     try {
       const answer = journal.commit(batch);
@@ -120,19 +134,9 @@ for (const [end, call] of [
         .toBe(1);
       expect(await answer).toEqual({ tag: "unknown" });
     } finally {
-      await client.query("ALTER SYSTEM RESET synchronous_standby_names");
-      await client.query("SELECT pg_reload_conf()");
+      await waitForCopies(client, pool, "");
     }
 
-    await expect
-      .poll(async () => {
-        const { rowCount } = await client.query(
-          "SELECT FROM pg_settings WHERE name = 'synchronous_standby_names' AND setting = ''",
-        );
-
-        return rowCount;
-      })
-      .toBe(1);
     expect(await journal.commit(batch), "the same batch again").toEqual({ tag: "stored", head: 2 });
     expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
   });
