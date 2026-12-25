@@ -225,6 +225,8 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["load-ignores-another-writer", "load-ignores-the-deleted-object"],
       ...["load-ignores-the-entry-limit", "load-ignores-the-replaced-value"],
       ...["a-log-without-its-beginning-opens-empty", "a-refused-log-is-served"],
+      ...["load-compares-only-the-ids", "load-ignores-an-unused-writer"],
+      ...["load-ignores-the-list-of-writers", "load-ignores-the-writers-of-a-deleted-object"],
       "a-refused-entry-is-passed-over",
     ],
     ["not seen", "no input", "the log of a story is never damaged"],
@@ -247,7 +249,9 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["the-room-does-not-count-bytes", "only-the-first-part-of-a-log-is-loaded"],
       ...["a-group-is-as-large-as-one-message", "the-fields-of-a-new-object-do-not-count"],
       ...["each-part-of-a-log-starts-at-0", "a-large-message-is-read"],
-      ...["a-page-repeats-the-last-deleted-id", "a-text-at-the-limit-has-no-limit"],
+      ...["a-page-goes-on-with-the-last-list", "every-page-has-the-writers-of-the-first"],
+      ...["a-page-repeats-the-last-deleted-id", "writers-count-in-the-size"],
+      "a-text-at-the-limit-has-no-limit",
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
@@ -267,7 +271,22 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "the network loses messages, but never changes one"],
   ),
   ...all(
-    ["the-same-value-keeps-the-old-writer", "another-writer-is-no-change"],
+    ["an-older-time-is-refused"],
+    ["not seen", "no input", "the room never stores an older time"],
+  ),
+  ...all(
+    ["an-older-log-is-not-explained"],
+    ["not seen", "no input", "every log of a story has the newest format"],
+  ),
+  ...all(
+    ["nobody-counts-as-the-author"],
+    ["not seen", "no input", "the only field that a story adds to a card stops the core"],
+  ),
+  ...all(
+    [
+      ...["the-same-value-keeps-the-old-writer", "another-writer-is-no-change"],
+      ...["another-run-is-no-change", "another-person-is-no-change"],
+    ],
     ["not seen", "no input", "each edit sets its own value, so that the judge can tell them apart"],
   ),
 
@@ -479,6 +498,43 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no input", "no story damages the file"],
   ),
+  ...all(
+    [
+      ...["a-cancelled-wait-is-stored", "a-claim-on-postgres-names-an-old-head"],
+      ...["a-commit-on-postgres-checks-without-a-lock", "a-lost-connection-is-a-failure"],
+      ...["a-copy-that-need-not-confirm-is-not-named", "one-of-two-copies-is-enough"],
+      ...["a-read-on-postgres-sees-two-moments", "a-restored-postgres-hides-its-past"],
+      ...["a-search-on-postgres-hides-the-start", "an-ended-connection-is-a-failure"],
+      ...["postgres-may-answer-from-old-rows", "postgres-may-be-late"],
+      "a-refused-database-keeps-the-tables",
+      ...["a-copy-of-postgres-answers", "a-commit-on-postgres-trusts-the-opening"],
+      ...["a-read-on-postgres-has-no-order", "a-read-on-postgres-never-stops"],
+      ...["postgres-may-never-flush", "two-servers-open-a-new-postgres-at-once"],
+      "a-report-hides-a-refusal",
+      ...[
+        "a-renewal-on-postgres-only-reads",
+        "a-repeated-batch-on-postgres-is-stored-without-a-lock",
+      ],
+    ],
+    ["not seen", "no input", "every story keeps its canvas in SQLite"],
+  ),
+  ...all(
+    ["a-search-hides-where-the-log-begins", "a-search-names-a-later-start"],
+    ["not seen", "no effect", "no room asks the journal for an edit yet (#39)"],
+  ),
+  ...all(
+    [
+      ...["a-name-is-counted-in-letters", "a-name-may-have-a-zero", "a-strange-name-is-refused"],
+      ...["small-and-large-letters-are-one-canvas", "two-forms-of-a-letter-are-one-canvas"],
+      ...["two-odd-names-are-one-canvas", "a-new-history-may-have-any-name"],
+    ],
+    ["not seen", "no input", "a story has one canvas, and its names are short and plain"],
+  ),
+  "a-restored-canvas-hides-its-past": [
+    "not seen",
+    "no input",
+    "nothing restores a canvas yet (E11)",
+  ],
   "a-file-from-an-older-version-is-changed": [
     "not seen",
     "no input",

@@ -3,10 +3,10 @@ import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
 
-import { type Clock, type Kept, openClient } from "@sanguine.build/client";
+import { type Kept, openClient } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
-import { openRooms, type Problem } from "@sanguine.build/room";
+import { type Clock, openRooms, type Problem } from "@sanguine.build/room";
 
 const wasm = new URL(import.meta.resolve("@sanguine.build/core/core.wasm"));
 const module = await WebAssembly.compile(await readFile(wasm));
@@ -15,6 +15,7 @@ const database = new DatabaseSync("canvas.db");
 database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA fullfsync = ON");
 
 const clock: Clock = {
+  now: Date.now,
   sleep: (ms, stopped) => setTimeout(ms, undefined, { signal: stopped }).catch(() => {}),
 };
 
@@ -49,7 +50,7 @@ const client = await openClient(
     },
     connect: ({ opened, received, closed }) => {
       const { receive, leave } = rooms.join("plan", {
-        ...{ author: "ann", send: received, close: closed },
+        ...{ author: { id: "ann" }, send: received, close: closed },
       });
 
       queueMicrotask(opened);

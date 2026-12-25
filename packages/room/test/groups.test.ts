@@ -100,11 +100,12 @@ function packedBytes(proposals: ReadonlyArray<Proposal>): number {
 
 test("a group has at most 8 MiB, also when the names of its authors are as long as they can be", () => {
   const text = "t".repeat(65_536);
+  const agent = `${"a".repeat(64)} ${Number.MAX_SAFE_INTEGER}/${"p".repeat(64)}`;
   const usual = 18_000;
 
   const proposalsWith = (length: number): Array<Proposal> =>
     Array.from({ length: 100 }, (_, index) =>
-      edit(`A${index + 1}/x`, "a".repeat(128), [
+      edit(`A${index + 1}/x`, agent, [
         set("none", "a", text),
         set("none", "b", "t".repeat(index === 0 ? length : usual)),
       ]),

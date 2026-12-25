@@ -1,0 +1,24 @@
+Break: A question about edits looks for the start of the log after its answers
+Promise: every-edit-ends
+Rule: J12, E12
+Test: packages/journal/test/sqlite.test.ts > a question about edits is answered from one moment, also when the canvas is restored
+Expected: assertion 1, [0]: 1,
+Got: 3,
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -327,7 +327,13 @@
+     claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
+     commit: async (batch) => commit(batch),
+     read: async (from, after) => read(from, after),
+-    find: async (from, ids) => findEdits(from, ids),
++    find: async (from, ids) => {
++      const finding = findEdits(from, ids);
++
++      return finding.tag === "found"
++        ? { ...finding, start: startOf(from, logOf(from)?.head ?? 0) }
++        : finding;
++    },
+     renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
+   };
+ }

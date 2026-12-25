@@ -1,4 +1,4 @@
-import type { Author, CanvasObject, StoredField, Value, ValueKind } from "@sanguine.build/proto/v1";
+import type { Agent, Author, Value, ValueKind } from "@sanguine.build/proto/v1";
 import { type Core, CoreTrapped } from "@sanguine.build/core";
 import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -30,7 +30,7 @@ import {
 } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { patience } from "../src/budget.ts";
-import type { Difference } from "../src/client.ts";
+import type { Difference, WrittenObject } from "../src/client.ts";
 import { isEqual, newObjects } from "../src/objects.ts";
 import {
   entries,
@@ -55,7 +55,7 @@ const say = ({ changed, appeared, went }: Difference): string =>
     ...[...went].map((id) => `${id} went`),
   ].join(", ") || "nothing";
 
-const plain = (objects: Iterable<CanvasObject>) =>
+const plain = (objects: Iterable<Parameters<typeof plainFields>[0]>) =>
   Object.fromEntries([...objects].map(plainFields));
 
 function newReader({ client, watchers }: Pick<LiveTab, "client" | "watchers">) {
@@ -313,7 +313,7 @@ client.picture().objects.clear();
     });
 
     expect(/write\.ts.*error \w+: (.*)/u.exec(said)?.[1] ?? "it compiles").toBe(
-      "Property 'clear' does not exist on type 'ReadonlyMap<string, CanvasObject>'.",
+      "Property 'clear' does not exist on type 'ReadonlyMap<string, WrittenObject>'.",
     );
   } finally {
     await rm(folder, { recursive: true });
@@ -452,44 +452,54 @@ test("two answers before the page hears make one difference", async () => {
 
 const bytes = (...each: ReadonlyArray<number>) => new Uint8Array(each);
 
-const field: StoredField = {
+type WrittenField = WrittenObject["fields"][number];
+
+const field: WrittenField = {
   ...{ name: "x", value: { kind: { case: "whole", value: 1 } }, writer: { id: "ann" } },
 };
 
-const card: CanvasObject = { id: "card", type: "card", fields: [field] };
+const card: WrittenObject = { id: "card", type: "card", fields: [field] };
 
-const withField = (change: Partial<StoredField>): CanvasObject => ({
+const withField = (change: Partial<WrittenField>): WrittenObject => ({
   ...card,
   fields: [{ ...field, ...change }],
 });
 
 const withKind = (kind: ValueKind) => withField({ value: { kind } });
 
-type Pairs<T> = { readonly [Name in keyof Required<T>]: readonly [CanvasObject, CanvasObject] };
+const withAgent = (change: Partial<Agent>) =>
+  withField({ writer: { id: "ann", agent: { run: 4, personId: "ann", ...change } } });
+
+type Pairs<T> = { readonly [Name in keyof Required<T>]: readonly [WrittenObject, WrittenObject] };
 
 const pairs: {
-  readonly object: Pairs<CanvasObject>;
-  readonly field: Pairs<StoredField>;
+  readonly object: Pairs<WrittenObject>;
+  readonly field: Pairs<WrittenField>;
   readonly writer: Pairs<Author>;
+  readonly agent: Pairs<Agent>;
   readonly value: Pairs<Value>;
-  readonly kind: Readonly<Record<ValueKind["case"], readonly [CanvasObject, CanvasObject]>>;
-  readonly detail: Readonly<Record<string, readonly [CanvasObject, CanvasObject]>>;
+  readonly kind: Readonly<Record<ValueKind["case"], readonly [WrittenObject, WrittenObject]>>;
+  readonly detail: Readonly<Record<string, readonly [WrittenObject, WrittenObject]>>;
 } = {
   object: {
     id: [card, { ...card, id: "note" }],
     type: [card, { ...card, type: "note" }],
     fields: [card, { ...card, fields: [field, { ...field, name: "y" }] }],
-    unknown: [card, { ...card, unknown: bytes(1) }],
   },
   field: {
     name: [card, withField({ name: "y" })],
     value: [card, withKind({ case: "whole", value: 2 })],
     writer: [card, withField({ writer: { id: "bob" } })],
-    unknown: [withField({ unknown: bytes(1) }), withField({ unknown: bytes(2) })],
   },
   writer: {
     id: [card, withField({ writer: { id: "bob" } })],
+    agent: [card, withAgent({})],
     unknown: [card, withField({ writer: { id: "ann", unknown: bytes(1) } })],
+  },
+  agent: {
+    run: [withAgent({}), withAgent({ run: 5 })],
+    personId: [withAgent({}), withAgent({ personId: "bob" })],
+    unknown: [withAgent({}), withAgent({ unknown: bytes(1) })],
   },
   value: {
     kind: [card, withKind({ case: "text", value: "1" })],
@@ -522,10 +532,6 @@ const pairs: {
       { ...card, fields: [field, { ...field, name: "y" }] },
       { ...card, fields: [field, { ...field, name: "z" }] },
     ],
-    "unknown bytes of the object": [
-      { ...card, unknown: bytes(1) },
-      { ...card, unknown: bytes(2) },
-    ],
     "unknown bytes of a value": [
       withField({ value: { ...field.value, unknown: bytes(1) } }),
       withField({ value: { ...field.value, unknown: bytes(2) } }),
@@ -533,7 +539,7 @@ const pairs: {
   },
 };
 
-const verdict = (first: CanvasObject, second: CanvasObject) =>
+const verdict = (first: WrittenObject, second: WrittenObject) =>
   isEqual(first, second) ? "equal" : "not equal";
 
 test.each(

@@ -17,6 +17,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     kinds: [],
     fields: new Map([
       [1, {"name":"proposals","wire":2,"many":true,"message":"Proposal"}],
+      [2, {"name":"savedAt","wire":0}],
     ]),
   }],
   ["Stored", {
@@ -113,6 +114,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [3, {"name":"deletedIds","wire":2,"many":true}],
       [4, {"name":"clients","wire":2,"many":true,"message":"ClientRecord"}],
       [5, {"name":"more","wire":0}],
+      [6, {"name":"writers","wire":2,"many":true,"message":"Author"}],
     ]),
   }],
   ["Shown", {
@@ -120,6 +122,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     fields: new Map([
       [1, {"name":"objects","wire":2,"many":true,"message":"CanvasObject"}],
       [2, {"name":"more","wire":0}],
+      [3, {"name":"writers","wire":2,"many":true,"message":"Author"}],
     ]),
   }],
   ["Changes", {
@@ -130,6 +133,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [3, {"name":"objects","wire":2,"many":true,"message":"CanvasObject"}],
       [4, {"name":"removedIds","wire":2,"many":true}],
       [5, {"name":"more","wire":0}],
+      [6, {"name":"writers","wire":2,"many":true,"message":"Author"}],
     ]),
   }],
   ["CoreOutput", {

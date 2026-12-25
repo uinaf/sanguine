@@ -1,11 +1,9 @@
-import { ask, type Core } from "@sanguine.build/core";
+import { ask, type Core, savedEditIn, type WrittenObject } from "@sanguine.build/core";
 import {
   type Answer,
   type Author,
-  type CanvasObject,
   type Change,
   type ClientMessageKind,
-  decodeEntry,
   type Edit,
   encodeClientMessage,
   encodeEditContent,
@@ -20,7 +18,9 @@ import { type Difference, isSame, newObjects } from "./objects.ts";
 
 export type { Difference } from "./objects.ts";
 
-const protocol = 1;
+export type { WrittenObject } from "@sanguine.build/core";
+
+const protocol = 2;
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
@@ -119,7 +119,7 @@ export type Picture = {
    * value, and an unchanged one stays the same value. Nobody may write into the bytes of a value. The
    * order says nothing.
    */
-  objects: ReadonlyMap<string, CanvasObject>;
+  objects: ReadonlyMap<string, WrittenObject>;
   /** Everything that the person may still have to know about. */
   list: ReadonlyArray<Item>;
 };
@@ -542,11 +542,11 @@ export async function openClient(
     }
 
     for (const [index, bytes] of entries.entries()) {
-      const entry = decodeEntry(bytes);
+      const entry = savedEditIn(bytes);
       const position = after + index + 1;
 
-      if (entry.ok) {
-        const { clientId: writer, editNumber: number, digest: stored } = entry.value;
+      if (entry !== undefined) {
+        const { clientId: writer, number, digest: stored } = entry;
 
         const ended = unseen.find(
           ({ edit }) =>
@@ -559,9 +559,9 @@ export async function openClient(
         }
       }
 
-      if (entry.ok && entry.value.clientId === clientId) {
-        const { editNumber, digest: stored } = entry.value;
-        const mine = edits.find(({ edit }) => edit.number === editNumber);
+      if (entry?.clientId === clientId) {
+        const { number, digest: stored } = entry;
+        const mine = edits.find(({ edit }) => edit.number === number);
 
         if (mine !== undefined && isSame(mine.edit.digest, stored)) {
           end(mine, { state: "saved", position });

@@ -7,6 +7,8 @@ import {
   create,
   decide,
   edit,
+  entry,
+  fieldSet,
   newCore,
   type Plain,
   pagesOf,
@@ -15,14 +17,15 @@ import {
   set,
   stored,
   tell,
+  withNames,
 } from "./words.ts";
 
 function fieldsOf(core: Core) {
   try {
     return pagesOf(core, "confirmed")
-      .flatMap(({ objects }) => objects)
+      .flatMap(withNames)
       .flatMap(({ fields }) => fields)
-      .map(({ name, value, writer }) => [name, plain(value), writer.id]);
+      .map(({ name, value, writer }) => [name, plain(value), writer]);
   } catch (error) {
     if (Error.isError(error) && error.name === "CoreTrapped") {
       return "the core stopped";
@@ -128,17 +131,9 @@ test("an edit after a refused one sees what is there, and not what the refused o
 
   const entries = output.case === "toStore" ? readEntries(output.value.entries) : [];
 
-  const replaced = entries.flatMap(({ changes }) =>
-    changes.map(({ kind }) =>
-      kind.case === "fieldSet"
-        ? [plain(kind.value.replaced), kind.value.replacedWriter?.id]
-        : kind.case,
-    ),
-  );
-
-  expect(replaced).toEqual([
-    [1, "ann"],
-    [3, "bob"],
+  expect(entries).toEqual([
+    entry("B2/x", "bob", [fieldSet("card", "a", 3, 1, "ann")]),
+    entry("B4/x", "cat", [fieldSet("card", "a", 5, 3, "bob")]),
   ]);
   expect(tell(core, stored(3))).toMatchObject({
     answers: [

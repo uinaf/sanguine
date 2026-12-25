@@ -2,13 +2,12 @@ Break: The changes of the planner have the name of the person who asked for them
 Promise: a-change-names-who-made-it
 Rule: E13
 Test: lab/test/board.test.ts > the main demo gets exactly as far as its mark
-Expected: assertion 1, "next": "step 2, writer of the 40 changes: wanted the planner in one run for ann, got the planner without a run",
-Got: "next": "step 2, writer of the 40 changes: wanted the planner in one run for ann, got ann",
+Expected: assertion 1, "next": "step 4, the button for the undo: wanted the name of the run, got a test that does not look yet", "reached": 3,
+Got: "next": "step 2, writer of the 40 changes: wanted the planner in one run for ann, got ann", "reached": 1,
 
-diff --git a/lab/server.ts b/lab/server.ts
 --- a/lab/server.ts
 +++ b/lab/server.ts
-@@ -57,7 +57,7 @@
+@@ -58,7 +58,7 @@ const rooms = openRooms({
  });
  
  const agent = openAgent({

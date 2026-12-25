@@ -1,6 +1,6 @@
-import type { Item } from "@sanguine.build/client";
+import type { Item, WrittenObject } from "@sanguine.build/client";
 import type { PagePicture } from "@sanguine.build/client/page";
-import { type CanvasObject, RefusalReason, type Value } from "@sanguine.build/proto/v1";
+import { RefusalReason, type Value } from "@sanguine.build/proto/v1";
 
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
 import { openModule } from "../../sim/src/module.ts";
@@ -19,7 +19,7 @@ const valueInWords = ({ kind }: Value): string =>
       ? String(kind.value)
       : (kind.case ?? "nothing");
 
-const cardsOf = (objects: ReadonlyMap<string, CanvasObject>): Person["cards"] =>
+const cardsOf = (objects: ReadonlyMap<string, WrittenObject>): Person["cards"] =>
   [...objects.values()]
     .map(({ id, fields }) => ({
       id,

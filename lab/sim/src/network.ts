@@ -1,3 +1,4 @@
+import type { Author } from "@sanguine.build/proto/v1";
 import type { Listener, Socket } from "@sanguine.build/client";
 import type { Peer, Seat } from "@sanguine.build/room";
 
@@ -21,7 +22,7 @@ export type Caller = {
   readonly tab: number;
   /** 1 is the client of the page itself. The others go on with the work of closed tabs. */
   readonly client: number;
-  readonly author: string;
+  readonly author: Author;
   readonly process: Process;
 };
 

@@ -5,7 +5,6 @@ Script: lab/sim/main.ts --promise saved-stays-saved --replay sim1_PY07CsMwEETvMr
 Expected: the log holds the edit that the person made
 Got: stored something else: edit 2 of Ann is stored with the digest e3b0c442, and its own is c7558d24
 
-diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
 @@ -871,7 +871,7 @@ export async function openClient(

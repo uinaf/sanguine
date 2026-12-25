@@ -1,8 +1,8 @@
 import type { Kept } from "@sanguine.build/client";
+import { savedEditIn } from "@sanguine.build/core";
 import {
   type Answer,
   decodeClientMessage,
-  decodeEntry,
   decodeServerMessage,
   type Edit as Asked,
   type Entries,
@@ -200,10 +200,10 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     speaker.reached.add(speaker.position);
 
     for (const bytes of entries) {
-      const entry = decodeEntry(bytes);
-      const edit = entry.ok && people.editAt(tab, entry.value.clientId, entry.value.editNumber);
+      const saved = savedEditIn(bytes);
+      const edit = saved && people.editAt(tab, saved.clientId, saved.number);
 
-      if (entry.ok && edit && edit.digest === hex(entry.value.digest)) {
+      if (edit !== undefined && edit.digest === hex(saved?.digest ?? new Uint8Array())) {
         edit.isKnownSaved = true;
       }
     }

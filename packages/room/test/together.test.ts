@@ -16,7 +16,7 @@ async function arrives(here: World, author: string, kept?: Kept): Promise<Person
       ...{ openCore: newCore, device, clock: here.clock },
       connect: ({ opened, received, closed }) => {
         const seat = here.rooms.join("canvas", {
-          author,
+          author: { id: author },
           send: (bytes) => {
             queueMicrotask(() => {
               received(bytes);
@@ -59,9 +59,11 @@ async function passes(here: World, ms: number, isOver = never): Promise<void> {
 }
 
 function savedBy(here: World, name: string): Array<number> {
-  return readEntries(here.batches.flatMap(({ entries }) => entries))
-    .filter(({ author }) => author.id === name)
-    .map(({ editNumber }) => editNumber);
+  const entries = here.batches.flatMap((batch) => batch.entries);
+
+  return readEntries(entries).flatMap(({ writers, kind }) =>
+    writers[0]?.id === name && kind.case === "edit" ? [kind.value.number] : [],
+  );
 }
 
 async function afterTrap(): Promise<{ here: World; ann: Person; bob: Person }> {

@@ -4,11 +4,19 @@ import {
   encodeServerMessage,
   RefusalReason,
   type ServerMessageKind,
-  type StoredChange,
 } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { bytesOf, create, created, entry, fieldSet, set } from "../../core/test/words.ts";
+import {
+  bytesOf,
+  create,
+  created,
+  entry,
+  fieldSet,
+  type NamedChange,
+  set,
+  withEdit,
+} from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
 import { patience } from "../src/budget.ts";
 import {
@@ -46,8 +54,8 @@ function digestOf({ said }: Line, number: number): Uint8Array {
   return digest;
 }
 
-const ownEntry = (line: Line, number: number, change: StoredChange): Uint8Array =>
-  bytesOf({ ...entry(`A${number}/x`, "ann", [change]), digest: digestOf(line, number) });
+const ownEntry = (line: Line, number: number, change: NamedChange): Uint8Array =>
+  bytesOf(withEdit(entry(`A${number}/x`, "ann", [change]), { digest: digestOf(line, number) }));
 
 const statesOf = ({ client }: LiveTab): Array<string> =>
   [1, 2, 3].map((number) => edit(client, number)?.state ?? "gone");
@@ -90,7 +98,9 @@ test("the entry of another edit is not an own one, also when only the last byte 
   const own = digestOf(tab.server, 1);
   const byOther = entry("A1/x", "ann", [fieldSet("card", "x", 9, 0, "ann")]);
 
-  tab.server.tell(entries(1, bytesOf({ ...byOther, digest: own.with(31, (own.at(31) ?? 0) ^ 1) })));
+  tab.server.tell(
+    entries(1, bytesOf(withEdit(byOther, { digest: own.with(31, (own.at(31) ?? 0) ^ 1) }))),
+  );
   await taken(tab);
   expect(statesOf(tab)[0]).toBe("unknown");
 });

@@ -7,7 +7,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { number, object, parse } from "valibot";
 import { afterEach, expect, test } from "vite-plus/test";
 
-import { bytesOf, created, entry, fieldSet, set } from "../../packages/core/test/words.ts";
+import {
+  bytesOf,
+  created,
+  entry,
+  fieldSet,
+  set,
+  withEdit,
+} from "../../packages/core/test/words.ts";
 import { openStorage } from "../storage.ts";
 import { cleanUp, type Lab, later, namesIn, newLab } from "./lab.ts";
 import { newDevice, openTab, type Tab, type TabDevice } from "./tab.ts";
@@ -37,7 +44,7 @@ function longLog(): Array<Uint8Array> {
             fieldSet(card, "y", index, before, who(before)),
           ];
 
-    return bytesOf({ ...entry(`S${index + 1}/s`, who(index), changes), clientId });
+    return bytesOf(withEdit(entry(`S${index + 1}/s`, who(index), changes), { clientId }));
   });
 }
 

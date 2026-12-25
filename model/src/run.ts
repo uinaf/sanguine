@@ -17,10 +17,19 @@ import type { Damage } from "./damage.ts";
 import { RuleBroken } from "./failure.ts";
 import { Host } from "./host.ts";
 import type { Question } from "./host.ts";
-import { decodeEntry, DropReason, encodeEntry, Fault, StateCopy } from "./messages.ts";
-import type { CanvasObject, ClientRecord, CoreInputKind, Entry, Proposal } from "./messages.ts";
-import { aboveCounts, inputAbove } from "./raw.ts";
+import {
+  decodeEntry,
+  DropReason,
+  encodeEntry,
+  Fault,
+  maxBytes,
+  StateCopy,
+  usualTime,
+} from "./messages.ts";
+import type { ClientRecord, CoreInputKind, Entry, Proposal, StoredChange } from "./messages.ts";
+import { aboveCounts, badFrames, inputAbove, inputWithFrame, isBadFrame } from "./raw.ts";
 import { findDifference, same, valueOf } from "./values.ts";
+import type { NamedObject } from "./writers.ts";
 
 export const strangeInputs = [
   "cut_short",
@@ -40,8 +49,11 @@ export const strangeInputs = [
   "unknown_in_author",
   "unknown_in_shown_proposal",
   "unknown_in_shown_author",
+  "unknown_in_shown_agent",
   "entry_of_no_bytes",
   "entry_of_too_many_bytes",
+  "unknown_in_agent",
+  ...badFrames,
   ...aboveCounts,
 ] as const;
 
@@ -107,17 +119,21 @@ export type Op =
   | ({ readonly tag: "read"; readonly copy: Target; readonly turn: BadTurn } & Long)
   | ({ readonly tag: "interrupt"; readonly copy: Target; readonly by: InputOp } & Long);
 
+interface Timed {
+  readonly savedAt?: number | undefined;
+}
+
 export type InputOp =
-  | { readonly tag: "decide"; readonly proposals: ReadonlyArray<Proposal> }
+  | ({ readonly tag: "decide"; readonly proposals: ReadonlyArray<Proposal> } & Timed)
   | { readonly tag: "preview"; readonly proposals: ReadonlyArray<Proposal> }
   | { readonly tag: "stored"; readonly headOff: number }
   | { readonly tag: "dropped"; readonly headOff: number; readonly answer: DropAnswer }
-  | {
+  | ({
       readonly tag: "load";
       readonly proposals: ReadonlyArray<Proposal>;
       readonly damage: Damage;
       readonly afterOff: number;
-    }
+    } & Timed)
   | { readonly tag: "log"; readonly first: number; readonly count: number }
   | { readonly tag: "strange"; readonly what: StrangeInput };
 
@@ -148,7 +164,7 @@ export interface Seen {
   readonly output: Output;
   readonly decided: CopyView;
   readonly confirmed: CopyView;
-  readonly shown: ReadonlyArray<CanvasObject>;
+  readonly shown: ReadonlyArray<NamedObject>;
 }
 
 export interface OutOfTurn {
@@ -179,8 +195,9 @@ export class Run<C extends Core> {
   plan(op: Op): Work {
     switch (op.tag) {
       case "decide":
+        return one(groupOf(op));
       case "preview":
-        return one({ case: op.tag, value: { proposals: op.proposals } });
+        return one({ case: "preview", value: { proposals: op.proposals } });
       case "stored":
         return one({ case: "stored", value: { head: this.#head(op.headOff) } });
       case "dropped": {
@@ -190,7 +207,7 @@ export class Run<C extends Core> {
       }
 
       case "load": {
-        const good = this.#elsewhere(op.proposals);
+        const good = this.#elsewhere(op);
         const entries = damage(good, op.damage);
         const isDamaged = !same(entries, damage(good, "none"));
         const after = Math.max(0, this.log.length + op.afterOff);
@@ -462,10 +479,10 @@ export class Run<C extends Core> {
     return Math.max(1, this.log.length + this.open.length + off);
   }
 
-  #elsewhere(proposals: ReadonlyArray<Proposal>): ReadonlyArray<Entry> {
+  #elsewhere(group: Group): ReadonlyArray<Entry> {
     const other = this.#open();
     send(other, load(0, this.log).bytes);
-    const decide = encodeInput({ case: "decide", value: { proposals } });
+    const decide = encodeInput(groupOf(group));
 
     return send(other, decide).output.toStore?.entries ?? [];
   }
@@ -474,6 +491,10 @@ export class Run<C extends Core> {
     const head = this.#head(0);
     const unknown = strangeField;
 
+    if (isBadFrame(what)) {
+      return { bytes: inputWithFrame(what), kind: null, isDamaged: true };
+    }
+
     const bytes = {
       cut_short: () =>
         encodeInput({ case: "dropped", value: { head, reason: DropReason.forget } }).slice(0, -1),
@@ -481,11 +502,11 @@ export class Run<C extends Core> {
       kind: () => strangeField,
       drop_reason: () => encodeInput({ case: "dropped", value: { head, reason: 99 } }),
       copy: () => encodeInput({ case: "read", value: { copy: 99, page: 0 } }),
-      unknown_in_input: () =>
-        Buffer.concat([encodeInput({ case: "decide", value: { proposals: [] } }), unknown]),
+      unknown_in_input: () => Buffer.concat([encodeInput(groupOf({ proposals: [] })), unknown]),
       unknown_in_load: () =>
         encodeInput({ case: "load", value: { after: this.log.length, entries: [], unknown } }),
-      unknown_in_decide: () => encodeInput({ case: "decide", value: { proposals: [], unknown } }),
+      unknown_in_decide: () =>
+        encodeInput({ case: "decide", value: { proposals: [], savedAt: usualTime, unknown } }),
       unknown_in_stored: () => encodeInput({ case: "stored", value: { head, unknown } }),
       unknown_in_dropped: () =>
         encodeInput({ case: "dropped", value: { head, reason: DropReason.forget, unknown } }),
@@ -497,11 +518,21 @@ export class Run<C extends Core> {
       unknown_in_proposal: () => withProposal("decide", { ...emptyProposal, unknown }),
       unknown_in_author: () =>
         withProposal("decide", { ...emptyProposal, author: { id: "ann", unknown } }),
+      unknown_in_agent: () => {
+        const agent = { run: 1, personId: "ann", unknown };
+
+        return withProposal("decide", { ...emptyProposal, author: { id: "bot", agent } });
+      },
       unknown_in_shown_proposal: () => withProposal("preview", { ...emptyProposal, unknown }),
       unknown_in_shown_author: () =>
         withProposal("preview", { ...emptyProposal, author: { id: "ann", unknown } }),
+      unknown_in_shown_agent: () => {
+        const agent = { run: 1, personId: "ann", unknown };
+
+        return withProposal("preview", { ...emptyProposal, author: { id: "bot", agent } });
+      },
       entry_of_no_bytes: () => loadOf(0),
-      entry_of_too_many_bytes: () => loadOf(8 * 1024 * 1024 + 1),
+      entry_of_too_many_bytes: () => loadOf(maxBytes.entry + 1),
       too_many_changes: () => inputAbove("too_many_changes"),
       too_many_fields: () => inputAbove("too_many_fields"),
       too_many_items: () => inputAbove("too_many_items"),
@@ -525,7 +556,7 @@ type Reading =
 
 const checkBeginning = (
   { copy, view, more }: ReadingOfCopy,
-  seen: CopyView | ReadonlyArray<CanvasObject>,
+  seen: CopyView | ReadonlyArray<NamedObject>,
 ): void => {
   const isShown = "length" in seen;
 
@@ -552,6 +583,15 @@ const one = (kind: CoreInputKind): Work => ({
   inputs: [{ bytes: encodeInput(kind), kind, isDamaged: false }],
 });
 
+interface Group extends Timed {
+  readonly proposals: ReadonlyArray<Proposal>;
+}
+
+const groupOf = ({ proposals, savedAt = usualTime }: Group): CoreInputKind => ({
+  case: "decide",
+  value: { proposals, savedAt },
+});
+
 const emptyProposal: Proposal = {
   author: { id: "ann" },
   oldestOpenEdit: 1,
@@ -559,7 +599,11 @@ const emptyProposal: Proposal = {
 };
 
 const withProposal = (kind: "decide" | "preview", proposal: Proposal): Uint8Array =>
-  encodeInput({ case: kind, value: { proposals: [proposal] } });
+  encodeInput(
+    kind === "decide"
+      ? groupOf({ proposals: [proposal] })
+      : { case: "preview", value: { proposals: [proposal] } },
+  );
 
 const loadOf = (entryBytes: number): Uint8Array => {
   const varint = (value: number): ReadonlyArray<number> =>
@@ -582,19 +626,19 @@ const load = (after: number, entries: ReadonlyArray<Uint8Array>): Sent => {
 const sameAgain = (editNumber: number, isFirst: boolean): Uint8Array => {
   const value = valueOf({ case: "whole", value: 1 });
   const field = { name: "x", value };
-  const set = { objectId: "o", field, replaced: value, replacedWriter: { id: "ann" } };
+  const set = { objectId: "o", field, replaced: value, replacedWriter: 1 };
+
+  const change: StoredChange = isFirst
+    ? { kind: { case: "created", value: { objectId: "o", type: "t", fields: [field] } } }
+    : { kind: { case: "fieldSet", value: set } };
+
+  const digest = new Uint8Array(32).fill(1);
 
   const entry = encodeEntry({
-    format: 1,
-    author: { id: "ann" },
-    clientId: "A",
-    editNumber,
-    digest: new Uint8Array(32).fill(1),
-    changes: [
-      isFirst
-        ? { kind: { case: "created", value: { objectId: "o", type: "t", fields: [field] } } }
-        : { kind: { case: "fieldSet", value: set } },
-    ],
+    format: 2,
+    writers: [{ id: "ann" }],
+    savedAt: usualTime,
+    kind: { case: "edit", value: { clientId: "A", number: editNumber, digest, changes: [change] } },
   });
 
   if (entry.ok) {
