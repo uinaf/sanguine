@@ -1,5 +1,5 @@
-import { ask, type Core } from "@sanguine.build/core";
-import type { CanvasObject, StoredField, Value, ValueKind } from "@sanguine.build/proto/v1";
+import { ask, type Core, withWriters, type WrittenObject } from "@sanguine.build/core";
+import type { Agent, Author, Value, ValueKind } from "@sanguine.build/proto/v1";
 
 /** The ids of the objects that differ from what the last call of `onChange` told. */
 export type Difference = {
@@ -10,7 +10,7 @@ export type Difference = {
 
 export type Objects = {
   /** Live. It is always one whole answer of the core. */
-  readonly all: ReadonlyMap<string, CanvasObject>;
+  readonly all: ReadonlyMap<string, WrittenObject>;
   /** Takes over what changed in the core. When this throws, everything is as before. */
   readonly follow: (core: Core) => void;
   readonly takeDifference: () => Difference;
@@ -19,12 +19,14 @@ export type Objects = {
 type News = {
   number: number;
   isWhole: boolean;
-  objects: ReadonlyArray<CanvasObject>;
+  objects: ReadonlyArray<WrittenObject>;
   removed: ReadonlyArray<string>;
 };
 
 export const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
   one.length === other.length && one.every((byte, index) => byte === other[index]);
+
+type WrittenField = WrittenObject["fields"][number];
 
 type Unknown = { readonly unknown?: Uint8Array | undefined };
 
@@ -51,14 +53,23 @@ function isKindEqual(one: ValueKind, other: ValueKind): boolean {
 const isValueEqual = (one: Value, other: Value): boolean =>
   isKindEqual(one.kind, other.kind) && isUnknownEqual(one, other);
 
-const isFieldEqual = (one: StoredField, other: StoredField): boolean =>
+const isAgentEqual = (one: Agent | undefined, other: Agent | undefined): boolean =>
+  one === other ||
+  (one !== undefined &&
+    other !== undefined &&
+    one.run === other.run &&
+    one.personId === other.personId &&
+    isUnknownEqual(one, other));
+
+const isWriterEqual = (one: Author, other: Author): boolean =>
+  one.id === other.id && isAgentEqual(one.agent, other.agent) && isUnknownEqual(one, other);
+
+const isFieldEqual = (one: WrittenField, other: WrittenField): boolean =>
   one.name === other.name &&
   isValueEqual(one.value, other.value) &&
-  one.writer.id === other.writer.id &&
-  isUnknownEqual(one.writer, other.writer) &&
-  isUnknownEqual(one, other);
+  isWriterEqual(one.writer, other.writer);
 
-export const isEqual = (one: CanvasObject, other: CanvasObject): boolean =>
+export const isEqual = (one: WrittenObject, other: WrittenObject): boolean =>
   one.id === other.id &&
   one.type === other.type &&
   one.fields.length === other.fields.length &&
@@ -66,11 +77,10 @@ export const isEqual = (one: CanvasObject, other: CanvasObject): boolean =>
     const second = other.fields[index];
 
     return second !== undefined && isFieldEqual(field, second);
-  }) &&
-  isUnknownEqual(one, other);
+  });
 
 function readNews(core: Core, after: number): News {
-  const objects: Array<ReadonlyArray<CanvasObject>> = [];
+  const objects: Array<ReadonlyArray<WrittenObject>> = [];
   const removed: Array<ReadonlyArray<string>> = [];
 
   for (let page = 0; ; page += 1) {
@@ -82,7 +92,7 @@ function readNews(core: Core, after: number): News {
 
     const { number, whole: isWhole, more } = output.value;
 
-    objects.push(output.value.objects);
+    objects.push(withWriters(output.value));
     removed.push(output.value.removedIds);
 
     if (!more) {
@@ -92,8 +102,8 @@ function readNews(core: Core, after: number): News {
 }
 
 export function newObjects(): Objects {
-  const all = new Map<string, CanvasObject>();
-  const told = new Map<string, CanvasObject | undefined>();
+  const all = new Map<string, WrittenObject>();
+  const told = new Map<string, WrittenObject | undefined>();
   let number = 0;
 
   const remember = (id: string) => {
@@ -109,7 +119,7 @@ export function newObjects(): Objects {
     }
   };
 
-  const put = (object: CanvasObject) => {
+  const put = (object: WrittenObject) => {
     const { id } = object;
     const old = all.get(id);
 

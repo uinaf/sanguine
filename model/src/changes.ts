@@ -1,6 +1,7 @@
 import { findObject, viewObjects } from "./document.ts";
 import type { Document } from "./document.ts";
 import { decodeEntry, lastNumber, maxCount } from "./messages.ts";
+import type { StoredChange } from "./messages.ts";
 import { byBytes } from "./values.ts";
 import type { Part } from "./pages.ts";
 
@@ -41,6 +42,15 @@ export const answered = (watched: Watched, number: number): Watched => ({
 });
 
 /** The object of each stored change. */
+export const idsOf = (changes: ReadonlyArray<StoredChange>): ReadonlyArray<string> =>
+  changes.flatMap(({ kind }) => {
+    if (kind.case === "unknown") {
+      return [];
+    }
+
+    return [kind.case === "deleted" ? kind.value.object.id : kind.value.objectId];
+  });
+
 export const idsIn = (entries: ReadonlyArray<Uint8Array>): ReadonlyArray<string> =>
   entries.flatMap((bytes) => {
     const entry = decodeEntry(bytes);
@@ -49,13 +59,9 @@ export const idsIn = (entries: ReadonlyArray<Uint8Array>): ReadonlyArray<string>
       throw new Error(`an entry that was applied cannot be read: ${entry.refusal.reason}`);
     }
 
-    return entry.value.changes.flatMap(({ kind }) => {
-      if (kind.case === "unknown") {
-        return [];
-      }
+    const { kind } = entry.value;
 
-      return [kind.case === "deleted" ? kind.value.object.id : kind.value.objectId];
-    });
+    return kind.case === "edit" ? idsOf(kind.value.changes) : [];
   });
 
 export interface Answered {

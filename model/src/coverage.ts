@@ -1,5 +1,5 @@
 import type { Watcher } from "./compare.ts";
-import { damages } from "./damage.ts";
+import { changesIn, damages } from "./damage.ts";
 import { applyChanges, entrySize, objectSize } from "./document.ts";
 import {
   decodeCoreInput,
@@ -12,18 +12,12 @@ import {
   RefusalReason,
   valueLimit,
 } from "./messages.ts";
-import type {
-  CanvasObject,
-  Change,
-  CoreInputKind,
-  Proposal,
-  StoredChange,
-  Value,
-} from "./messages.ts";
+import type { Author, Change, CoreInputKind, Proposal, StoredChange, Value } from "./messages.ts";
 import { applyFitting, clientOf, decideEdit } from "./model.ts";
-import type { Copy, State } from "./model.ts";
+import type { Copy, NewEntry, State } from "./model.ts";
 import { badTurns, changesTurns, strangeInputs } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
+import type { NamedObject } from "./writers.ts";
 import { hasUnknownKind } from "./unknown.ts";
 import { byBytes, same, textSize } from "./values.ts";
 
@@ -164,6 +158,13 @@ const cases = [
   "entry with 1,000 changes or more",
   "entry with 4,060 changes",
   "entry with 4,075 items",
+  "entry with 4,061 writers",
+  "entry by an agent",
+  "entry with 3 writers or more",
+  "entry that replaces what its author wrote",
+  "entry that replaces another run of its author",
+  "group at the time of the one before",
+  "group at an older time",
   "object with 1,015 fields",
   "delete of an object at the limit",
 
@@ -239,7 +240,12 @@ export const notReachable: ReadonlyMap<Case, string> = new Map([
   ["refused trapped", "only the host gives it"],
 ]);
 
-const harmless: ReadonlySet<string> = new Set(["none", "unknown_field", "unknown_inner_field"]);
+const harmless: ReadonlySet<string> = new Set([
+  "none",
+  "unknown_field",
+  "unknown_inner_field",
+  "author_other",
+]);
 
 export interface Totals {
   readonly counts: ReadonlyMap<Case, number>;
@@ -255,6 +261,7 @@ export class Coverage implements Watcher {
   changes = 0;
   #isPreviewed = false;
   #lastHead = 0;
+  #lastTime = 0;
   #listing = 0;
   readonly #loadedDeleted = new Set<string>();
 
@@ -262,6 +269,7 @@ export class Coverage implements Watcher {
     this.#loadedDeleted.clear();
     this.#isPreviewed = false;
     this.#lastHead = 0;
+    this.#lastTime = 0;
     this.#listing = 0;
   }
 
@@ -548,14 +556,20 @@ export class Coverage implements Watcher {
       return false;
     }
 
-    const { clientId, editNumber } = entry.value;
+    const { kind } = entry.value;
+
+    if (kind.case !== "edit") {
+      return false;
+    }
+
+    const { clientId, number } = kind.value;
     const { floor, settled } = clientOf(copy, clientId);
-    const outcome = settled.get(editNumber)?.outcome.case;
-    const isBad = editNumber < floor || outcome !== undefined;
+    const outcome = settled.get(number)?.outcome.case;
+    const isBad = number < floor || outcome !== undefined;
     const others = new Map([...copy.clients].filter(([id]) => id !== clientId));
 
     if (isBad && applyFitting({ ...copy, clients: others }, [bytes]).left.length === 0) {
-      this.#saw("load with a number below the floor", editNumber < floor);
+      this.#saw("load with a number below the floor", number < floor);
       this.#saw("load with a number settled as refused", outcome === "refused");
       this.#saw("load with a number settled as saved", outcome === "saved");
     }
@@ -566,7 +580,14 @@ export class Coverage implements Watcher {
   #sawInput(op: Op, { kind, isDamaged }: Sent, copy: Copy, { output, decided }: Seen): void {
     switch (kind?.case) {
       case "decide": {
-        const { proposals } = kind.value;
+        const { proposals, savedAt } = kind.value;
+
+        if (output.toStore) {
+          this.#saw("group at the time of the one before", savedAt === this.#lastTime);
+          this.#saw("group at an older time", savedAt < this.#lastTime);
+          this.#lastTime = savedAt;
+        }
+
         const saved = output.toStore?.entries.length ?? 0;
         const { length } = proposals;
         this.edits += length;
@@ -727,7 +748,7 @@ export class Coverage implements Watcher {
     const { outcome } = decided.answer;
 
     if (decided.entry) {
-      for (const { kind } of decided.entry.changes) {
+      for (const { kind } of decided.entry.edit.changes) {
         if (kind.case === "fieldSet") {
           const { objectId, field } = kind.value;
           const { fields } = copy.document.objects.get(objectId) ?? {};
@@ -740,7 +761,7 @@ export class Coverage implements Watcher {
         }
       }
 
-      return this.#sawEntry(decided.entry.changes);
+      return this.#sawEntry(decided.entry);
     }
 
     if (outcome.case !== "refused") {
@@ -763,14 +784,14 @@ export class Coverage implements Watcher {
       this.#saw("object 1 above the limit", size === maxSize.canvasObject + 1);
     }
 
-    const all = applyChanges(copy.document, edit.changes, author.id);
+    const all = applyChanges(copy.document, edit.changes, author);
 
     if (outcome.value.reason === RefusalReason.editTooLarge && all.tag === "changed") {
       this.#saw("entry 1 above the limit", entrySize(all.stored) === maxSize.entry + 1);
     }
 
     if (all.tag === "refused" && edit.changes.length > 1) {
-      const start = applyChanges(copy.document, edit.changes.slice(0, -1), author.id);
+      const start = applyChanges(copy.document, edit.changes.slice(0, -1), author);
 
       if (start.tag !== "changed") {
         return;
@@ -782,7 +803,8 @@ export class Coverage implements Watcher {
     }
   }
 
-  #sawEntry(stored: ReadonlyArray<StoredChange>): void {
+  #sawEntry({ writers, edit: { changes: stored } }: NewEntry): void {
+    this.#sawWriters(writers, stored);
     this.#saw("entry at the limit", entrySize(stored) === maxSize.entry);
     const items = stored.map(({ kind }) => (kind.case === "created" ? kind.value.fields : []));
     this.#saw("entry with 1,000 changes or more", stored.length >= 1000);
@@ -811,8 +833,8 @@ export class Coverage implements Watcher {
         const isNothing = replaced.kind.case === "nothing";
         const key = JSON.stringify([objectId, field.name]);
         this.#saw("set");
-        this.#saw("set a field that nobody wrote", !replacedWriter);
-        this.#saw("set a field that was set to nothing", replacedWriter !== undefined && isNothing);
+        this.#saw("set a field that nobody wrote", replacedWriter === 0);
+        this.#saw("set a field that was set to nothing", replacedWriter > 0 && isNothing);
         this.#saw("set to nothing", field.value.kind.case === "nothing");
         this.#saw("set to the same value", same(field.value, replaced));
         this.#saw("set one field twice in an edit", written.has(key));
@@ -828,6 +850,21 @@ export class Coverage implements Watcher {
         this.#saw("delete of an object at the limit", isFull);
       }
     }
+  }
+
+  #sawWriters(writers: ReadonlyArray<Author>, stored: ReadonlyArray<StoredChange>): void {
+    const [author, ...others] = writers;
+    const ids = others.map(({ id }) => id);
+    this.#saw("entry with 4,061 writers", writers.length === 4061);
+    this.#saw("entry by an agent", author?.agent !== undefined);
+    this.#saw("entry with 3 writers or more", writers.length > 2);
+    this.#saw("entry that replaces another run of its author", ids.includes(author?.id ?? ""));
+
+    const isOwn = stored.some(
+      ({ kind }) => kind.case === "fieldSet" && kind.value.replacedWriter === 1,
+    );
+
+    this.#saw("entry that replaces what its author wrote", isOwn);
   }
 
   #sawValue({ kind }: Value): void {
@@ -850,7 +887,7 @@ const isFullEntry = (bytes: Uint8Array): boolean => {
 
   const entry = decodeEntry(bytes);
 
-  return entry.ok && entrySize(entry.value.changes) === maxSize.entry;
+  return entry.ok && entrySize(changesIn(entry.value)) === maxSize.entry;
 };
 
 const objectIdsOf = (proposals: ReadonlyArray<Proposal>): ReadonlyArray<string> =>
@@ -858,7 +895,7 @@ const objectIdsOf = (proposals: ReadonlyArray<Proposal>): ReadonlyArray<string> 
     edit.changes.flatMap(({ kind }) => (kind.case === "unknown" ? [] : [kind.value.objectId])),
   );
 
-const sortsDifferently = (objects: ReadonlyArray<CanvasObject>): boolean => {
+const sortsDifferently = (objects: ReadonlyArray<NamedObject>): boolean => {
   const ids = objects.map(({ id }) => id);
 
   return !same(ids.toSorted(), ids.toSorted(byBytes));

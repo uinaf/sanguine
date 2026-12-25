@@ -21,6 +21,7 @@ import {
   type ResultsOf,
   writeChanges,
 } from "../src/define/define.ts";
+import { withWriters } from "../src/entries.ts";
 
 const Task = defineNode("task", {
   fields: {
@@ -68,7 +69,7 @@ function objectFrom([change]: ReadonlyArray<SavedChange>): CanvasObject {
 
   const { objectId: id, type, fields } = change.kind.value;
 
-  return { id, type, fields: fields.map((each) => ({ ...each, writer: { id: "ann" } })) };
+  return { id, type, fields: fields.map((each) => ({ ...each, writer: 1 })) };
 }
 
 function readTask(object: CanvasObject): NodeOf<typeof Task> {
@@ -110,6 +111,14 @@ describe("a node that is written and read again", () => {
     expect(readNode(Plan, objectFrom(saved(change)))).toMatchObject({
       ...{ x: 1, y: 2, width: 100, height: 100 },
     });
+  });
+
+  test("reads the same from an object with its whole writers", () => {
+    const object = objectFrom(saved(Note.create({ text: "ok" })));
+    const [written] = withWriters({ objects: [object], writers: [{ id: "ann" }] });
+
+    expect(written && readNode(Plan, written)).toEqual(readNode(Plan, object));
+    expect(written?.fields[0]?.writer).toEqual({ id: "ann" });
   });
 
   test("fits the messages of the protocol", () => {

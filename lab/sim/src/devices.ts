@@ -175,7 +175,7 @@ export function watchDevices({ fail }: Stage, books: Books): Devices {
       .slice(0, position)
       .some(
         ({ entry }) =>
-          entry.clientId === client && entry.editNumber === number && hex(entry.digest) !== digest,
+          entry.clientId === client && entry.number === number && hex(entry.digest) !== digest,
       );
 
   const saidOf = (tab: number, edit: Edit): Said | undefined => {

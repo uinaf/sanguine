@@ -1,0 +1,18 @@
+Break: A page shows the open edit of an agent without its run and person
+Promise: same-canvas
+Rule: E13
+Test: packages/client/test/writers.test.ts > an agent sees its own open edit with its run and the person
+Expected: assertion 1, "card": "x by ann, y by bot 7/ann",
+Got: "card": "x by ann, y by bot",
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -303,7 +303,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+     const inOrder = [...onTop.values()].toSorted((one, other) => one.number - other.number);
+ 
+     const proposals = inOrder.map((edit) => ({
+-      author: by,
++      author: { id: by.id },
+       oldestOpenEdit: 1,
+       edit,
+     }));
