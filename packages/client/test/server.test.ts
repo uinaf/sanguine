@@ -339,6 +339,48 @@ test.each(["the room", "the host"])(
   },
 );
 
+const byOthers = (count: number): Array<Uint8Array> =>
+  Array.from({ length: count }, (_, at) =>
+    bytesOf(entry(`S${at + 2}/s`, "bob", [created(`other ${at}`, { x: at })])),
+  );
+
+test("a pong that comes late, behind a long download, does not end the connection", async () => {
+  const { client, clock, lines, server } = await liveTab();
+
+  clock.pass(patience.quietMs);
+  await settle();
+  expect(wordsOf(server), "after 15 s").toEqual(["hello", "ping"]);
+
+  for (const [at, each] of byOthers(4).entries()) {
+    clock.pass(patience.answerMs - 1);
+    await settle();
+    server.tell(entries(at + 1, each));
+    await settle();
+  }
+
+  server.tell({ case: "pong", value: {} });
+  await settle();
+  expect([client.picture().connection, server.state, lines.length]).toEqual(["live", "open", 1]);
+  expect(wordsOf(server), "asked while it loads").toEqual(["hello", "ping"]);
+});
+
+test("a server that sends all the time but never answers an edit loses the connection", async () => {
+  const { client, clock, server } = await liveTab();
+
+  await client.add(work([set("card", "x", 64)]));
+
+  for (const [at, each] of byOthers(patience.answerMs / 1000).entries()) {
+    expect(server.state, `after ${at} s`).toBe("open");
+    clock.pass(1000);
+    await settle();
+    server.tell(entries(at + 1, each));
+    await settle();
+  }
+
+  expect(server.state, "after 10 s").toBe("closed");
+  expect(edit(client, 1)).toEqual({ state: "sent" });
+});
+
 test("a connection that does not take a ping is left", async () => {
   const tab = await liveTab();
   const { client, clock, server } = tab;
