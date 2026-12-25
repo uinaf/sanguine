@@ -92,8 +92,8 @@ export function openSnapshots(
     ON CONFLICT (canvas, name, number) DO UPDATE SET bytes = excluded.bytes, digest = excluded.digest
   `);
 
-  const countUpTo = database.prepare(
-    "SELECT count(*) AS count FROM snapshot_part WHERE canvas = ? AND name = ? AND number < ?",
+  const countTo = database.prepare(
+    "SELECT count(*) AS count FROM snapshot_part WHERE canvas = ? AND name = ? AND number <= ?",
   );
 
   const find = database.prepare(
@@ -115,8 +115,8 @@ export function openSnapshots(
   const rowOf = (canvas: string, name: string): Row | undefined =>
     rowsOf(canvas).find((row) => row.name === name);
 
-  const countOf = (canvas: string, name: string, below: number): number =>
-    parse(Count, countUpTo.get(canvas, name, below)).count;
+  const countOf = (canvas: string, name: string, last = Number.MAX_SAFE_INTEGER): number =>
+    parse(Count, countTo.get(canvas, name, last)).count;
 
   function begin(canvas: string, name: string, position: number): Done {
     const rows = rowsOf(canvas);
@@ -136,7 +136,7 @@ export function openSnapshots(
       position <= newest ||
       position < start ||
       position > head ||
-      countOf(canvas, name, Number.MAX_SAFE_INTEGER) > 0
+      countOf(canvas, name) > 0
     ) {
       return notNow;
     }
@@ -189,9 +189,9 @@ export function openSnapshots(
           return row?.parts === parts ? done : notNow;
         }
 
-        const all = countOf(owner.canvas, name, Number.MAX_SAFE_INTEGER);
+        const all = countOf(owner.canvas, name);
 
-        if (parts === 0 || all !== parts || countOf(owner.canvas, name, parts) !== parts) {
+        if (parts === 0 || all !== parts || countOf(owner.canvas, name, parts - 1) !== parts) {
           return notNow;
         }
 

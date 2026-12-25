@@ -2,8 +2,6 @@ Break: For a minute after a trap, the room answers nobody
 Promise: a-trap-holds-back-its-sender
 Rule: R3
 Test: packages/room/test/room.test.ts > for a minute after a trap, only the new edits of its sender get no answer
-Expected: assertion 5, B1 saved
-Got: welcome bot as B at 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts

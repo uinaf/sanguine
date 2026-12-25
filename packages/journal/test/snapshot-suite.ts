@@ -148,6 +148,16 @@ export function testSnapshots<Given extends SnapshotStore>(adapter: SnapshotAdap
     expect(await says(journal.publishSnapshot(owner, "a", 2)), "one too many").toBe("not_now");
     expect(await listOf(journal, owner)).toBe("");
     expect(await says(journal.publishSnapshot(owner, "a", 3))).toBe("done");
+    await journal.storeVerdict(owner, "a", true);
+    await journal.beginSnapshot(owner, "b", 5);
+
+    for (const number of [0, Number.MAX_SAFE_INTEGER]) {
+      await journal.writePart({ canvas: "canvas", name: "b", number, bytes: bytes(5) });
+    }
+
+    expect(await says(journal.publishSnapshot(owner, "b", 1)), "the largest number").toBe(
+      "not_now",
+    );
   });
 
   test("every step can be sent again when its answer was lost", async () => {

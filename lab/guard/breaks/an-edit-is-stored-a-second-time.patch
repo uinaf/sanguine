@@ -2,8 +2,6 @@ Break: The journal stores an edit again that the log has
 Promise: no-edit-twice
 Rule: #36
 Test: packages/journal/test/sqlite.test.ts > an edit that the log has is never stored again
-Expected: assertion 1, known: 1
-Got: stored up to 4
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
