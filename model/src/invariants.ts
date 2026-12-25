@@ -1,4 +1,13 @@
-import { encodeInput, quiet, readChanges, readShown, readView, send } from "./core.ts";
+import {
+  askAllParts,
+  comparePart,
+  encodeInput,
+  quiet,
+  readChanges,
+  readShown,
+  readView,
+  send,
+} from "./core.ts";
 import type { Core, CopyView, Entries, OpenCore, Output } from "./core.ts";
 import { failureOf, RuleBroken } from "./failure.ts";
 import type { Failure } from "./failure.ts";
@@ -13,7 +22,7 @@ import {
 } from "./messages.ts";
 import type { Author, Proposal, SettledNumber } from "./messages.ts";
 import { chunks, entriesOf, Run } from "./run.ts";
-import type { Op, Seen, Sent } from "./run.ts";
+import type { Comparison, Op, Seen, Sent } from "./run.ts";
 import { findDifference, same } from "./values.ts";
 import type { Part } from "./values.ts";
 import { clientsIn, fieldsIn, runRules, SecondReader } from "./second-reader.ts";
@@ -37,6 +46,10 @@ export const invariants = {
   deletable: "deleting one object is never refused for its size",
   fields: "the entries alone say who wrote what in each field",
   sameRuns: "a new core gives the same answers about every run",
+  lightSnapshot: "reading and comparing a snapshot changes nothing",
+  sameSnapshot: "a replay finds each part of a snapshot equal",
+  sameOpened: "a core from a snapshot has the same canvas as one from the log",
+  wrongSnapshot: "a comparison finds each thing that is wrong",
   ...runRules,
   lightTime: "a time changes nothing except the time of the entries",
 } as const;
@@ -104,6 +117,7 @@ const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
   const reader = new SecondReader();
   let wrongEntries: Failure | null = null;
   let isDamaged = false;
+  let begunWith = run.log;
 
   for (const [op, wanted] of ops.entries()) {
     if (wanted.tag === "changes") {
@@ -154,6 +168,37 @@ const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
       continue;
     }
 
+    if (wanted.tag === "part" || wanted.tag === "check") {
+      const before = lastOf(steps).seen;
+      const isPart = wanted.tag === "part";
+      const taken = isPart ? run.take(wanted.turn) : null;
+      const comparison = isPart ? null : run.comparison(wanted);
+      const seen = taken?.seen ?? (comparison ? run.compare(comparison) : before);
+      const step: Step = { op, sent: null, seen };
+      const now = { ...seen, output: quiet };
+
+      if (!same({ ...before, output: quiet }, now)) {
+        return {
+          steps,
+          log: run.log,
+          failure: broken(step, invariants.lightSnapshot, before, now),
+        };
+      }
+
+      begunWith = taken?.isNew === true ? run.log : begunWith;
+      const isWhole = taken?.more === false;
+
+      const failure =
+        (isWhole ? checkSnapshot(open, step, taken.parts, begunWith) : null) ??
+        (comparison ? checkVerdict(step, comparison) : null);
+
+      if (failure) {
+        return { steps, log: run.log, failure };
+      }
+
+      continue;
+    }
+
     const work = run.plan(wanted);
 
     if (work.fresh) {
@@ -174,6 +219,62 @@ const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
   }
 
   return { steps, log: run.log, failure: null, wrongEntries, core: run.core };
+};
+
+const checkVerdict = (step: Step, { isWrong }: Comparison): Failure | null => {
+  const compared = step.seen.output.compared ?? [];
+  const isEqual = compared.every((one) => one === true);
+
+  if (isWrong !== isEqual) {
+    return null;
+  }
+
+  const rule = isWrong ? invariants.wrongSnapshot : invariants.sameSnapshot;
+
+  return broken(step, rule, isWrong ? "a part that is not equal" : "only equal parts", compared);
+};
+
+const loadedWith = (open: () => Core, log: ReadonlyArray<Uint8Array>): Core => {
+  const core = open();
+
+  for (const { bytes } of chunks(log, maxCount.entries)) {
+    send(core, bytes);
+  }
+
+  return core;
+};
+
+const checkSnapshot = (
+  open: () => Core,
+  step: Step,
+  parts: ReadonlyArray<Uint8Array>,
+  log: ReadonlyArray<Uint8Array>,
+): Failure | null => {
+  const replayed = loadedWith(open, log);
+  const compared = parts.map((part) => comparePart(replayed, part));
+
+  if (compared.some((one) => one !== true)) {
+    return broken(step, invariants.sameSnapshot, "only equal parts", compared);
+  }
+
+  const opened = open();
+
+  for (const part of parts) {
+    send(opened, encodeInput({ case: "loadPart", value: { part } }));
+  }
+
+  const expected = readView(replayed, "confirmed");
+  const got = readView(opened, "confirmed");
+
+  if (!same(expected, got)) {
+    return broken(step, invariants.sameOpened, expected, got);
+  }
+
+  const again = askAllParts(opened).map((part) => comparePart(replayed, part));
+
+  return again.every((one) => one === true)
+    ? null
+    : broken(step, invariants.sameOpened, "only equal parts", again);
 };
 
 const checkEntries = (

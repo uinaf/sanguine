@@ -19,12 +19,14 @@ import {
   maxSize,
   RefusalReason,
   RunEnd,
+  RunStage,
   valueLimit,
 } from "./messages.ts";
 import type {
   Answer,
   Author,
   Change,
+  ClientRecord,
   CoreInputKind,
   Edit,
   Proposal,
@@ -34,9 +36,11 @@ import type {
 } from "./messages.ts";
 import { applyFitting, clientOf, decideEdit } from "./model.ts";
 import type { Client, Copy, NewEntry, State } from "./model.ts";
-import { badTurns, changesTurns, strangeInputs } from "./run.ts";
+import { misfitNames } from "./damage-parts.ts";
+import { badTurns, changesTurns, checkTurns, strangeInputs } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
 import { authorOf, undoRun } from "./runs.ts";
+import { readPart } from "./snapshot.ts";
 import { sameAuthor } from "./writers.ts";
 import type { NamedObject } from "./writers.ts";
 import { hasUnknownKind, hasUnknownPart } from "./unknown.ts";
@@ -340,6 +344,39 @@ const cases = [
   "new core after a drop that was stored",
   "new core after a drop that was lost",
   "new core loaded in parts",
+
+  "snapshot: whole in one part",
+  "snapshot: whole in more than one part",
+  "snapshot: empty",
+  "snapshot: a part of a snapshot that goes on",
+  "snapshot: an entry came in since it began",
+  "snapshot: begun again before its end",
+  "snapshot: skipped a part",
+  "snapshot: stopped before its end",
+  "snapshot: a part after the last one",
+  "snapshot: while a group is open",
+  "snapshot: while a preview is shown",
+  "snapshot: a client on two parts",
+  "snapshot: a run on two parts",
+  "snapshot: a client with only refusals",
+  "snapshot: a client above floor 1",
+  "snapshot: a field that went away in an undo",
+  "snapshot: a deleted id",
+  "snapshot: an open run",
+  "snapshot: an ended run",
+  "snapshot: an undone run",
+  "snapshot: a run that created or deleted",
+  "snapshot: a field that was not there before a run",
+  "opened: with entries after it",
+  "opened: with the last group",
+  ...misfitNames.map((name) => `opened after a wrong one: ${name}` as const),
+  "opened: fault opening",
+  "compared: equal",
+  "compared: one other thing",
+  "compared: by the core itself",
+  "compared: by a core that is behind",
+  "compared: while a group is open",
+  ...checkTurns.map((turn) => `compared out of turn: ${turn}` as const),
 ] as const;
 
 export type Case = (typeof cases)[number];
@@ -349,6 +386,9 @@ export const notReachable: ReadonlyMap<Case, string> = new Map([
   ["refused trapped", "only the host gives it"],
   ["refused unavailable", "its number is only reserved"],
 ]);
+
+const isRefused = ({ settled }: ClientRecord): boolean =>
+  settled.length > 0 && settled.every(({ outcome }) => outcome.case !== "saved");
 
 const badNumbers: ReadonlySet<string> = new Set(["number_twice", "number_below_floor"]);
 
@@ -373,6 +413,8 @@ export class Coverage implements Watcher {
   edits = 0;
   changes = 0;
   #isPreviewed = false;
+  #hasMoreParts = false;
+  #isOpen = false;
   #lastHead = 0;
   #lastTime = 0;
   #listing = 0;
@@ -392,6 +434,8 @@ export class Coverage implements Watcher {
     this.#lastOfRuns.clear();
     this.#twice.clear();
     this.#isPreviewed = false;
+    this.#hasMoreParts = false;
+    this.#isOpen = false;
     this.#lastHead = 0;
     this.#lastTime = 0;
     this.#listing = 0;
@@ -426,6 +470,8 @@ export class Coverage implements Watcher {
 
   readonly restarted: Watcher["restarted"] = (op, before) => {
     if (op.tag !== "restart") {
+      this.startSequence();
+
       return;
     }
 
@@ -489,6 +535,74 @@ export class Coverage implements Watcher {
       "page that ends with a deleted id",
       more && deletedIds.length > 0 && clients.length === 0,
     );
+  };
+
+  readonly took: Watcher["took"] = (turn, { parts, more, isNew, seen }, entries) => {
+    const isPart = parts.length > 0;
+    const isGoing = this.#hasMoreParts;
+    this.#hasMoreParts = isPart && more;
+    this.#saw("snapshot: begun again before its end", isGoing && isNew && turn === "start");
+    this.#saw("snapshot: skipped a part", isGoing && turn === "skipped");
+    this.#saw("snapshot: stopped before its end", isGoing && turn === "stopped");
+    this.#saw("snapshot: a part after the last one", !isGoing && !isPart && turn === "next");
+    this.#saw("snapshot: a part of a snapshot that goes on", isGoing && isPart && !isNew);
+    this.#saw("snapshot: an entry came in since it began", isPart && !isNew && entries > 0);
+
+    if (!isPart || more) {
+      return;
+    }
+
+    const read = parts.map((part) => readPart(part)?.items ?? []);
+    const items = read.flat();
+    this.#saw("snapshot: whole in one part", parts.length === 1);
+    this.#saw("snapshot: whole in more than one part", parts.length > 1);
+    this.#saw("snapshot: empty", items.length === 0);
+    const { confirmed, decided } = seen;
+    this.#saw("snapshot: while a group is open", decided.head !== confirmed.head);
+    this.#saw("snapshot: while a preview is shown", this.#isPreviewed);
+
+    this.#saw("snapshot: a client with only refusals", confirmed.clients.some(isRefused));
+
+    const goesOn = (tag: "client" | "run", inner: "saved" | "earlier"): boolean =>
+      read.some(([first, second], at) => {
+        const before = read[at - 1]?.findLast((item) => item.tag === tag);
+
+        return first?.tag === tag && second?.tag === inner && same(first, before);
+      });
+
+    this.#saw("snapshot: a client on two parts", goesOn("client", "saved"));
+    this.#saw("snapshot: a run on two parts", goesOn("run", "earlier"));
+
+    for (const item of items) {
+      this.#saw("snapshot: a deleted id", item.tag === "deleted");
+      this.#saw("snapshot: a client above floor 1", item.tag === "client" && item.floor > 1);
+      const isGone = item.tag === "object" && item.gonePosition > 0;
+      this.#saw("snapshot: a field that went away in an undo", isGone);
+      const isNew = item.tag === "earlier" && item.before === null;
+      this.#saw("snapshot: a field that was not there before a run", isNew);
+
+      if (item.tag === "run") {
+        this.#saw("snapshot: an open run", item.stage === RunStage.open);
+        this.#saw("snapshot: an ended run", item.stage === RunStage.ended);
+        this.#saw("snapshot: an undone run", item.stage === RunStage.undone);
+        this.#saw("snapshot: a run that created or deleted", item.hasObjects);
+      }
+    }
+  };
+
+  readonly compared: Watcher["compared"] = ({ by, wrong }, { isWrong, parts }) => {
+    this.#saw("compared: equal", !isWrong);
+    this.#saw("compared: by the core itself", by === "itself");
+    this.#saw("compared: one other thing", isWrong && wrong.tag === "other");
+    this.#saw("compared: by a core that is behind", isWrong && wrong.tag === "behind");
+    this.#saw("compared: while a group is open", by === "itself" && this.#isOpen);
+
+    if (wrong.tag === "turn") {
+      this.#saw(
+        `compared out of turn: ${wrong.turn}`,
+        (parts.length > 0 && isWrong) || wrong.turn === "again",
+      );
+    }
   };
 
   readonly wentOn: Watcher["wentOn"] = ({ floor }) => {
@@ -597,6 +711,21 @@ export class Coverage implements Watcher {
     const op = whole.tag === "interrupt" ? whole.by : whole;
     const { output } = seen;
     this.inputs += 1;
+    this.#isOpen = after.open !== null;
+
+    if (op.tag === "open") {
+      this.#saw("opened: fault opening", output.fault === Fault.opening);
+      this.#saw(
+        "opened: with entries after it",
+        sent.kind?.case === "load" && output.fault === null,
+      );
+      const isBad = output.fault === Fault.opening && sent.kind?.case === "decide";
+      this.#saw("opened: with the last group", op.landed && sent.opens !== undefined);
+
+      if (op.misfit !== "none") {
+        this.#saw(`opened after a wrong one: ${op.misfit}`, isBad);
+      }
+    }
 
     if (output.fault !== null) {
       this.#saw(`fault ${nameIn(Fault, faultNames, output.fault)}`);

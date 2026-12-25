@@ -608,12 +608,12 @@ The output is empty after each part.
 
 **While a core is opening, every other input has the fault `opening`,** and that changes nothing. After `bad_part` it is still opening, and only part 0 goes on: with it, everything from the parts before is gone. So a damaged snapshot never looks like an empty canvas (P8).
 
-**A part can be read** when its bytes are a part of the schema, its format is 1, nothing in it is unknown, and its list of writers is right: each number is on the list, each author is there once, all are used, and the order is that of the first use. Only the writer of an earlier value can be 0, and it is 0 exactly when there is no value.
+**A part can be read** when its bytes are a part of the schema, its format is 1, nothing in it is unknown, and its list of writers is right: each number is on the list, each author is there once, all are used, and the order is that of the first use. Only the writer of an earlier value can be 0, and it is 0 exactly when there is no value. Each client in it has at least one saved number.
 
 **A part fits** when it can be read and all of these are true:
 
 - Its number is 0, or the next one after the last part that fitted. Its position is that of part 0.
-- It has something, if it says more or if its number is not 0.
+- It has something, if it says more or if its number is not 0. A client or a run that goes on has something that follows.
 - Everything is in the order from above, over all parts, and nothing comes twice. Only a client or a run that was cut comes again, as described above.
 - No deleted id is the id of an object. No object is above the object limit.
 - Each position is from 1 to the position of the snapshot. A gone position can be 0.
