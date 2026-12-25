@@ -73,8 +73,11 @@ test("refuses an archive with the wrong checksum, also when an older one is inst
   const wrong = describeTool("0".repeat(64));
 
   await install(root, right, platform);
-  await expect(install(root, wrong, platform)).rejects.toThrow(
-    `has the wrong SHA-256. Expected ${"0".repeat(64)}, got ${digest()}`,
+
+  const end = await install(root, wrong, platform).then(() => "it was installed", String);
+
+  expect(end.replace(wrong.archives[platform].url, "URL").replace(digest(), "ITS OWN")).toBe(
+    `Error: URL has the wrong SHA-256. Expected ${"0".repeat(64)}, got ITS OWN`,
   );
   expect(existsSync(toolFolder(root, wrong, platform))).toBe(false);
   expect(await readdir(dirname(toolFolder(root, right, platform)))).toHaveLength(1);

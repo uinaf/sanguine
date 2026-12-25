@@ -435,6 +435,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "downloads-are-the-pinned-ones",
+    promise: "A tool has the files that this repository names, and a download always ends",
+    alsoIn: ["tools/install.ts", "tools/git-tree.ts"],
+    planned: [],
+  },
+  {
     id: "every-commit-is-signed",
     promise: "A commit that GitHub will not merge is named before the review",
     alsoIn: ["tools/review.ts"],

@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
 import { compareNode } from "../prerequisites.ts";
+import { sourceFolder } from "../blood-source.ts";
 import { toolFolder, tools } from "../toolchain.ts";
 
 const run = promisify(execFile);
@@ -33,6 +34,8 @@ beforeEach(async () => {
       await chmod(file, 0o755);
     }
   }
+
+  await mkdir(sourceFolder(root), { recursive: true });
 });
 
 afterEach(() => rm(root, { recursive: true, force: true }));
@@ -60,6 +63,14 @@ test("names a missing tool and how to get it", async () => {
   expect(await doctor()).toEqual({
     code: 1,
     output: "WRONG  blood: missing, need blood 0.0.22. Run: pnpm run setup\n",
+  });
+});
+
+test("names the missing source of Blood", async () => {
+  await rm(sourceFolder(root), { recursive: true });
+  expect(await doctor()).toEqual({
+    code: 1,
+    output: "WRONG  source of blood: missing, need 0.0.22. Run: pnpm run setup\n",
   });
 });
 

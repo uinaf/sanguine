@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+import { bloodSource, sourceFolder } from "./blood-source.ts";
 import { checkBrowser } from "./browser.ts";
 import { type Checkout, thisCheckout } from "./checkout.ts";
 import { exit, runMain } from "./exit.ts";
@@ -63,6 +64,14 @@ async function checkTool(root: string, tool: Tool): Promise<Array<Finding>> {
   );
 }
 
+function checkSource(root: string): Finding {
+  const [name, { version }] = ["source of blood", bloodSource];
+
+  return existsSync(sourceFolder(root))
+    ? { tag: "right", name, version }
+    : { tag: "wrong", name, problem: `missing, need ${version}`, fix: setupFix };
+}
+
 function checkPackages(root: string): Finding {
   return existsSync(join(root, "node_modules/.modules.yaml"))
     ? { tag: "right", name: "npm packages", version: "installed" }
@@ -99,6 +108,7 @@ await runMain(async () => {
     ...(
       await Promise.all(Object.values(tools).map((tool) => checkTool(checkout.root, tool)))
     ).flat(),
+    checkSource(checkout.root),
     await checkBrowser(checkout.root),
     await checkLab(checkout),
   ];

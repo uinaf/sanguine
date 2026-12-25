@@ -11,6 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { bigint, function_ as callable, parse } from "valibot";
 import { afterEach, beforeEach, expect, onTestFinished, test } from "vite-plus/test";
 
+import { bloodSource, sourceFolder } from "../blood-source.ts";
 import { toolFolder, tools } from "../toolchain.ts";
 
 const pinned = join(import.meta.dirname, "../pinned.ts");
@@ -180,17 +181,20 @@ test.each([
   20_000,
 );
 
-test("Ctrl+C while a build still fetches its sources ends it by the signal", async () => {
+test("Ctrl+C while a build still gathers its sources ends it by the signal", async () => {
   await once(await buildWith("exit 0"), "exit");
 
   const [programs, started] = [join(root, "programs"), join(root, "started")];
 
   await mkdir(programs);
-  await writeFile(
-    join(programs, "git"),
-    `#!/bin/sh\ncase " $* " in *" fetch "*) echo > "${started}"; exec sleep 60;; esac\n`,
-    { mode: 0o755 },
-  );
+  await writeFile(join(programs, "chmod"), `#!/bin/sh\necho > "${started}"; exec sleep 60\n`, {
+    mode: 0o755,
+  });
+
+  for (const folder of Object.keys(bloodSource.folders)) {
+    await mkdir(join(sourceFolder(root), folder), { recursive: true });
+  }
+
   await symlink(join(import.meta.dirname, "../../node_modules"), join(root, "node_modules"));
 
   const child = spawn(process.execPath, [join(root, "tools/build.ts"), "parser"], {

@@ -1,0 +1,18 @@
+Break: A file of the source that became a program has the same id
+Promise: downloads-are-the-pinned-ones
+Rule: #247
+Test: tools/test/source.test.ts > a folder has the id that git gives it
+Expected: assertion 2, 2bf6f0cdde40be58db82c82a5a5346fd163d6b7d
+Got: cbfb71e24c5b0e9626bd1ac86b69ba1d667db5ae
+
+--- a/tools/git-tree.ts
++++ b/tools/git-tree.ts
+@@ -14,7 +14,7 @@
+ 
+   const isProgram = (about.mode & 0o100) !== 0;
+ 
+-  return { mode: isProgram ? "100755" : "100644", id: idOf("blob", await readFile(path)) };
++  return { mode: "100644", id: idOf("blob", await readFile(path)) };
+ }
+ 
+ async function readTree(folder: string): Promise<Buffer> {
