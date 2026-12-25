@@ -157,7 +157,14 @@ function court(authors?: Array<number>) {
   let unseen: Kept["unseen"] = [];
 
   let picture: PagePicture = {
-    ...{ connection: "live", isStuck: false, isPaused: false, isSlowed: false, hasMore: false },
+    ...{
+      connection: "live",
+      isWelcome: true,
+      isStuck: false,
+      isPaused: false,
+      isSlowed: false,
+      hasMore: false,
+    },
     ...{ isClosedTabPaused: false, isClosedTabTooLarge: false },
     ...{ you: Ann, objects: new Map(), list: [] },
   };

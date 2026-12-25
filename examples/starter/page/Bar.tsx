@@ -11,6 +11,7 @@ const states = {
 };
 
 const reasons = {
+  loading: "Loading the newest changes",
   offline: "No connection",
   page_too_old: "This page is too old. Reload it",
   paused: "Some changes wait for a minute",
