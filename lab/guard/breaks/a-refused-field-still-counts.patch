@@ -2,7 +2,7 @@ Break: The size of a field that a refused edit added still counts
 Promise: wrong-edits-change-nothing
 Rule: SPEC 4
 Test: packages/core/test/refused.test.ts > nothing stays of a refused edit that adds a field, when nobody changed the card before
-Expected: assertion 1, [0].kind.value.changes[0].kind.value.field.value.kind: "case": "text", "value": "a text of 63987 letters", }, }, }, "objectId": "card", "replaced": { "kind": { "case": "text", "value": "aaaaaaaaa", }, }, "replacedWriter": 2, }, }, }, ], "clientId": "O", " … sha256:3a69a564859dd27a
+Expected: assertion 1, [0].kind.value.changes[0].kind.value.field.value.kind: "case": "text", "value": "a text of 63987 letters", }, }, }, "objectId": "card", "replaced": { "kind": { "case": "text", "value": "aaaaaaaaa", }, }, "replacedWriter": 2, }, }, }, ], "clientId": "O", " … sha256:c82be15ac702df53
 Got: "case": "nothing", "value": {}, }, }, }, "objectId": "card", "replaced": { "kind": { "case": "text", "value": "aaaaaaaaa", }, }, "replacedWriter": 2,
 
 --- a/blood/core/document.blood

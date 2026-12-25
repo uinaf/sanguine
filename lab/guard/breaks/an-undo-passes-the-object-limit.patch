@@ -7,9 +7,9 @@ Got: saved
 
 --- a/blood/core/runs.blood
 +++ b/blood/core/runs.blood
-@@ -222,7 +222,6 @@ priv fn measure(mut d: core.document.Draft, base: core.state.State, mut top: cor
-         let object = d.take(base.document, mut top.document, id)?
-         let (size, parts) = sizes_after(object, before_of(base, top, number, id), number)
+@@ -223,7 +223,6 @@ priv fn measure(mut d: core.document.Draft, base: core.state.State, mut top: cor
+         let before = before_of(base, top, number, id)
+         let (size, parts) = sizes_after(object, before, number)
          d.leave(mut top.document, move object)
 -        if !core.document.is_within(size) { fail core.document.Refusal { reason: .ObjectTooLarge } }
          d.size += parts

@@ -3,7 +3,7 @@ Promise: same-canvas
 Rule: SPEC 5
 Test: packages/core/test/limits.test.ts > each field of an object with as many fields as it can have is found again
 Expected: assertion 2, 1014
-Got: 1
+Got: 2
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
