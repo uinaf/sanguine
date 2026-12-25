@@ -388,12 +388,20 @@ const seeds = [1, 2, 3, 4, 5, 6];
 const rounds = 400;
 const names = Array.from({ length: 90 }, (_, at) => `o${at}`);
 
+type Trees = { next: ReadonlyMap<string, Node>; deletedIds: ReadonlySet<string> };
+
 type Node = { parent: string; order: string; spot: Spot };
 
-function byHand(nodes: ReadonlyMap<string, Node>, gone: ReadonlySet<string>, change: Change) {
+function byHand(
+  nodes: ReadonlyMap<string, Node>,
+  gone: ReadonlySet<string>,
+  change: Change,
+): Trees & { reason: string } {
   const next = new Map(nodes);
   const deletedIds = new Set(gone);
   const { kind } = change;
+  const yes = { next, deletedIds, reason: "" };
+  const no = (reason: string) => ({ next: nodes, deletedIds: gone, reason });
 
   if (kind.case !== "create" && kind.case !== "move" && kind.case !== "delete") {
     throw new Error("the test makes no such change");
@@ -423,49 +431,49 @@ function byHand(nodes: ReadonlyMap<string, Node>, gone: ReadonlySet<string>, cha
   };
 
   if (gone.has(id)) {
-    return "objectDeleted";
+    return no("objectDeleted");
   }
 
   if (kind.case === "create" ? old !== undefined : old === undefined) {
-    return kind.case === "create" ? "objectExists" : "objectMissing";
+    return no(kind.case === "create" ? "objectExists" : "objectMissing");
   }
 
   if (kind.case === "delete") {
     if (old?.parent !== kind.value.from.parentId) {
-      return "moved";
+      return no("moved");
     }
 
     if (inside(id).length > 1) {
-      return "hasChildren";
+      return no("hasChildren");
     }
 
     next.delete(id);
     deletedIds.add(id);
 
-    return { next, deletedIds };
+    return yes;
   }
 
   const { place, point } = kind.value;
 
   if (kind.case === "move" && kind.value.from && kind.value.from.parentId !== old?.parent) {
-    return "moved";
+    return no("moved");
   }
 
   const wrong = fits(place.parentId);
 
   if (wrong !== undefined) {
-    return wrong;
+    return no(wrong);
   }
 
   if (kind.case === "move" && up(place.parentId).includes(id)) {
-    return "wouldLoop";
+    return no("wouldLoop");
   }
 
   const order = Buffer.from(place.order).toString("hex");
 
   next.set(id, { parent: place.parentId, order, spot: [point.x, point.y] });
 
-  return inside(id).some((each) => up(each).length > levels) ? "tooDeep" : { next, deletedIds };
+  return inside(id).some((each) => up(each).length > levels) ? no("tooDeep") : yes;
 }
 
 function seeded(seed: number): (below: number) => number {
@@ -523,14 +531,11 @@ test.for(seeds)("random trees follow the rules, seed %i", async (seed) => {
     let [next, deletedIds, reason] = [nodes, gone, ""];
 
     for (const change of list) {
-      const made = byHand(next, deletedIds, change);
+      ({ next, deletedIds, reason } = byHand(next, deletedIds, change));
 
-      if (typeof made === "string") {
-        reason = made;
+      if (reason !== "") {
         break;
       }
-
-      ({ next, deletedIds } = made);
     }
 
     if (below(3) === 0) {

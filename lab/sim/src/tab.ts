@@ -1,9 +1,10 @@
 import type { ClosedRecord, Device, Item, Kept, Listener } from "@sanguine.build/client";
 import { openPage, type Page } from "@sanguine.build/client/page";
-import { type Core, CoreTrapped, openCore } from "@sanguine.build/core";
+import { type Core, CoreTrapped, openCore, type WrittenObject } from "@sanguine.build/core";
 import type { Change } from "@sanguine.build/proto/v1";
 
 import type { Browser, Opened, Records } from "./browser.ts";
+import { orderOf, pointOf } from "./canvas.ts";
 import type { Judge } from "./judge.ts";
 import type { Address, Network } from "./network.ts";
 import { Planted } from "./server.ts";
@@ -28,7 +29,7 @@ export type Tab = {
   readonly goBackLater: (ms: number) => void;
   /** The person sends or drops an edit that ended without them. */
   readonly decide: (how: Choice["how"], item: number, id: number) => void;
-  readonly edit: (act: Act, card: number, id: number) => void;
+  readonly edit: (act: Act, card: number, id: number, into?: number) => void;
   readonly fill: (times: number, stays: boolean) => void;
   /** The device has room again. */
   readonly makeRoom: () => void;
@@ -64,38 +65,73 @@ const set = (objectId: string, name: string, value: string): Change => ({
   kind: { case: "setField", value: { objectId, field: field(name, value) } },
 });
 
-/** Every change carries the id of its edit, so that the judge can find it without the product. */
-export function changesOf(act: Act, card: number, id: number): ReadonlyArray<Change> {
+type Around = { readonly into?: number | undefined; readonly shown?: ReadonlyArray<WrittenObject> };
+
+/**
+ * Every change carries the id of its edit, so that the judge can find it without the product. A
+ * person who changes a card names the parent that the page shows.
+ */
+export function changesOf(
+  act: Act,
+  card: number,
+  id: number,
+  { into, shown = [] }: Around = {},
+): ReadonlyArray<Change> {
   const objectId = `card ${card}`;
   const mark = `edit ${id}`;
+  const [order, point] = [orderOf(id), pointOf(id)];
+  const inside = { parentId: into === undefined ? "" : `card ${into}`, order };
 
-  const create: Change = {
+  const parentOf = (name: string) => ({
+    parentId: shown.find((each) => each.id === name)?.place.parentId ?? "",
+  });
+
+  const createWith = (names: ReadonlyArray<string>, place = { parentId: "", order }): Change => ({
     kind: {
       case: "create",
-      value: { objectId, type: "card", fields: [field("place", mark), field("mark", mark)] },
+      value: {
+        ...{ objectId, type: "card", place, point },
+        fields: names.map((name) => field(name, mark)),
+      },
     },
-  };
+  });
 
-  const remove: Change = { kind: { case: "delete", value: { objectId } } };
+  const create = createWith(["place", "mark"]);
+
+  const removeOne = (name: string): Change => ({
+    kind: { case: "delete", value: { objectId: name, from: parentOf(name) } },
+  });
+
+  const removeAll = (name: string): Array<Change> => [
+    ...shown.filter(({ place }) => place.parentId === name).flatMap((each) => removeAll(each.id)),
+    removeOne(name),
+  ];
+
+  const from = parentOf(objectId);
 
   switch (act) {
     case "create":
       return [create];
+    case "create inside":
+      return [createWith(["mark"], inside)];
+    case "point":
+      return [{ kind: { case: "setPoint", value: { objectId, from, point } } }];
+    case "order":
+      return [{ kind: { case: "setOrder", value: { objectId, from, order } } }];
+    case "put inside":
+      return [{ kind: { case: "move", value: { objectId, from, place: inside, point } } }];
+    case "take out":
+      return [{ kind: { case: "move", value: { objectId, place: inside, point } } }];
     case "move":
       return [set(objectId, "place", mark), set(objectId, "mark", mark)];
     case "delete":
-      return [set(objectId, "mark", mark), remove];
+      return [set(objectId, "mark", mark), removeOne(objectId)];
+    case "delete the group":
+      return [set(objectId, "mark", mark), ...removeAll(objectId)];
     case "create and delete":
-      return [create, remove];
+      return [create, { kind: { case: "delete", value: { objectId, from: { parentId: "" } } } }];
     case "set a field twice":
-      return [
-        {
-          kind: {
-            case: "create",
-            value: { objectId, type: "card", fields: [field("mark", mark), field("mark", mark)] },
-          },
-        },
-      ];
+      return [createWith(["mark", "mark"])];
     case "trap":
       return [set(objectId, "mark", mark), set(objectId, poison, mark)];
     case "nothing":
@@ -112,6 +148,7 @@ const again = (changes: ReadonlyArray<Change>, id: number): ReadonlyArray<Change
             ...kind,
             value: {
               ...kind.value,
+              ...{ place: { ...kind.value.place, order: orderOf(id) }, point: pointOf(id) },
               fields: kind.value.fields.map(({ name }) => field(name, `edit ${id}`)),
             },
           },
@@ -123,6 +160,16 @@ const again = (changes: ReadonlyArray<Change>, id: number): ReadonlyArray<Change
             value: { ...kind.value, field: field(kind.value.field.name, `edit ${id}`) },
           },
         };
+      case "setPoint":
+        return { kind: { ...kind, value: { ...kind.value, point: pointOf(id) } } };
+      case "setOrder":
+        return { kind: { ...kind, value: { ...kind.value, order: orderOf(id) } } };
+      case "move": {
+        const place = { ...kind.value.place, order: orderOf(id) };
+
+        return { kind: { ...kind, value: { ...kind.value, place, point: pointOf(id) } } };
+      }
+
       default:
         return { kind };
     }
@@ -553,12 +600,12 @@ export function newTab(number: number, room: Room): Tab {
     name,
     open,
     close,
-    edit: (act, card, id) => {
+    edit: (act, card, id, into) => {
       if (page === undefined) {
         stage.saw("edit without a page");
       } else {
         stage.saw(`asked to ${act}`);
-        change(changesOf(act, card, id), id, page);
+        change(changesOf(act, card, id, { into, shown: page.picture().objects }), id, page);
       }
     },
     goBackLater: (ms) => {

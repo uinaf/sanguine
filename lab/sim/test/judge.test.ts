@@ -21,6 +21,7 @@ import { expect, test } from "vite-plus/test";
 import { newJudge } from "../src/judge.ts";
 import { newRun } from "../src/stage.ts";
 import { authorOf } from "../src/story.ts";
+import { idIn, orderOf, pointOf } from "../src/canvas.ts";
 import { changesOf } from "../src/tab.ts";
 import type { What } from "../src/verdict.ts";
 
@@ -39,7 +40,14 @@ const text = (value: string) => ({ kind: { case: "text", value } }) as const;
 
 const card = (name: string, mark: string, writer = Ann): WrittenObject => ({
   ...{ id: name, type: "card" },
+  ...{ place: { parentId: "", order: orderOf(idIn(mark)) }, placeWriter: writer },
+  ...{ point: pointOf(idIn(mark)), pointWriter: writer },
   fields: ["mark", "place"].map((field) => ({ name: field, value: text(mark), writer })),
+});
+
+const written = (before: WrittenObject, mark: string, writer = Ann): WrittenObject => ({
+  ...before,
+  fields: card(before.id, mark, writer).fields,
 });
 
 function must(
@@ -66,6 +74,7 @@ function storedAs(
 ): { changes: Array<StoredChange>; writers: Array<Author> } {
   const writers = [writer];
   let fields = before?.fields ?? [];
+  let lies = before ?? card("card 1", "edit 1", writer);
 
   const placeOf = (one: Author): number => {
     if (writers.every((each) => each.id !== one.id)) {
@@ -78,6 +87,8 @@ function storedAs(
   const stored = changes.map(({ kind }): StoredChange => {
     switch (kind.case) {
       case "create":
+        lies = { ...lies, place: kind.value.place, point: kind.value.point };
+
         return { kind: { case: "created", value: kind.value } };
       case "setField": {
         const { name, value } = kind.value.field;
@@ -100,10 +111,12 @@ function storedAs(
       case "delete": {
         const object = {
           ...{ id: kind.value.objectId, type: "card" },
+          ...{ place: lies.place, placeWriter: placeOf(lies.placeWriter) },
+          ...{ point: lies.point, pointWriter: placeOf(lies.pointWriter) },
           fields: fields.map((field) => ({ ...field, writer: placeOf(field.writer) })),
         };
 
-        return { kind: { case: "deleted", value: { object } } };
+        return { kind: { case: "deleted", value: { object, ancestors: [] } } };
       }
 
       default:
@@ -240,10 +253,15 @@ function court() {
       keeps([...edits, { edit, state: "open" }]);
       judge.takes(number, number);
 
+      const name = `card ${on}`;
+      const before = cards.get(name);
+
       if (act === "delete") {
-        cards.delete(`card ${on}`);
-      } else if (act === "create" ? !cards.has(`card ${on}`) : cards.has(`card ${on}`)) {
-        cards.set(`card ${on}`, card(`card ${on}`, `edit ${number}`));
+        cards.delete(name);
+      } else if (act === "create") {
+        cards.set(name, before ?? card(name, `edit ${number}`));
+      } else if (before !== undefined) {
+        cards.set(name, written(before, `edit ${number}`));
       }
 
       draws({
@@ -680,7 +698,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "went back": (now) => {
     savesOne(now);
     now.getsFromBo(2, "move", card("card 1", "edit 1"));
-    now.draws({ objects: [card("card 1", "edit 2", Bo)] });
+    now.draws({ objects: [written(card("card 1", "edit 1"), "edit 2", Bo)] });
     now.draws({ objects: [card("card 1", "edit 1")] });
 
     return ["went back"];
@@ -701,6 +719,24 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   },
 };
 
+test.each<[string, Partial<WrittenObject>, What?]>([
+  ["parent", { place: { parentId: "card 2", order: orderOf(1) } }],
+  [
+    "order key",
+    { place: { parentId: "", order: Uint8Array.of(0, 1, 0) } },
+    "shows what is not stored",
+  ],
+  ["writer of the place", { placeWriter: Bo }],
+  ["point", { point: { x: 1, y: 1 } }, "shows what is not stored"],
+  ["writer of the point", { pointWriter: Bo }],
+])("the judge finds a card with another %s", (_, other, what = "shows a wrong canvas") => {
+  const now = court();
+
+  savesOne(now);
+  now.draws({ objects: [{ ...card("card 1", "edit 1"), ...other }] });
+  expect(whats(now)).toEqual([what]);
+});
+
 const whats = ({ run }: Court): ReadonlyArray<string> =>
   run.troubles().map((trouble) => ("what" in trouble ? trouble.what : trouble.seen));
 
@@ -717,7 +753,7 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
     found: "refused but stored",
     play: (now) => {
       goesBackToARefusal(now);
-      now.draws({ connection: "live", objects: [card("card 1", "edit 1")] });
+      now.draws({ connection: "live", objects: [written(card("card 1", "edit 2", Bo), "edit 1")] });
     },
   },
   "an edit is refused before one that came earlier": {
@@ -838,7 +874,7 @@ test("a device that went back may call a stored edit refused until its page is l
   goesBackToARefusal(now);
   expect(whats(now)).toEqual([]);
   now.keeps([], []);
-  now.ends(1, saved(2), card("card 1", "edit 1"));
+  now.ends(1, saved(2), written(card("card 1", "edit 2", Bo), "edit 1"));
   now.draws({ connection: "live" });
   expect(whats(now)).toEqual([]);
 });

@@ -265,24 +265,17 @@ function loseCores(): void {
   };
 }
 
-const placed = ({ kind }: StoredChange): Array<[string, number]> => {
-  const fields =
-    kind.case === "created"
-      ? kind.value.fields
-      : kind.case === "fieldSet" && kind.value.field !== undefined
-        ? [kind.value.field]
-        : [];
+const placeIn = (changes: ReadonlyArray<Change | StoredChange>): string | undefined =>
+  changes
+    .flatMap(({ kind }) =>
+      kind.case === "created" || kind.case === "pointSet" || kind.case === "setPoint"
+        ? [`${kind.value.point.x / unit} ${kind.value.point.y / unit}`]
+        : [],
+    )
+    .at(-1);
 
-  return fields.flatMap(({ name, value }) =>
-    value.kind.case === "whole" ? [[name, value.kind.value / unit]] : [],
-  );
-};
-
-function storedPlace(entries: ReadonlyArray<SavedEdit>): string {
-  const { x, y } = Object.fromEntries(entries.flatMap(({ changes }) => changes.flatMap(placed)));
-
-  return x === undefined || y === undefined ? "nowhere" : `${x} ${y}`;
-}
+const storedPlace = (entries: ReadonlyArray<SavedEdit>): string =>
+  placeIn(entries.flatMap(({ changes }) => changes)) ?? "nowhere";
 
 /** The place of the card after each entry of the file. */
 export const placesIn = (lab: Lab): Array<string> =>
@@ -296,18 +289,6 @@ const namesIn = (entries: ReadonlyArray<SavedEdit>): ReadonlySet<string> =>
 
 const isIn = (names: ReadonlySet<string>, { sent }: Move): boolean =>
   sent !== undefined && names.has(sent.name);
-
-const placeOf = (changes: ReadonlyArray<Change>): string | undefined => {
-  const { x, y } = Object.fromEntries(
-    changes.flatMap(({ kind }) =>
-      kind.case === "setField" && kind.value.field?.value.kind.case === "whole"
-        ? [[kind.value.field.name, kind.value.field.value.kind.value / unit]]
-        : [],
-    ),
-  );
-
-  return x === undefined || y === undefined ? undefined : `${x} ${y}`;
-};
 
 const placeAsked = (question: string): string | undefined =>
   /a move to (-?\d+ -?\d+)/u.exec(question)?.[1];
@@ -340,7 +321,7 @@ function describeStored(lab: Lab): Array<string> {
   try {
     return storedIn(lab).map(
       (entry, index) =>
-        `${index + 1}  ${entry.clientId}${entry.number}  ${JSON.stringify(Object.fromEntries(entry.changes.flatMap(placed)))}`,
+        `${index + 1}  ${entry.clientId}${entry.number}  ${placeIn(entry.changes) ?? "no point"}`,
     );
   } catch (error) {
     return [`the file cannot be read: ${String(error)}`];
@@ -397,7 +378,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
   }
 
   function send(who: string, { clientId, number, digest, changes }: Edit): void {
-    const place = placeOf(changes);
+    const place = placeIn(changes);
     const sentName = nameOf(clientId, number, digest);
 
     lastSent.set(who, `${clientId}${number}`);

@@ -26,13 +26,22 @@ const place = pipe(number(), integer(), minValue(1), maxValue(9));
 
 export const acts = [
   "create",
+  "create inside",
   "move",
+  "point",
+  "order",
+  "put inside",
+  "take out",
   "delete",
+  "delete the group",
   "create and delete",
   "nothing",
   "set a field twice",
   "trap",
 ] as const;
+
+/** They name a second card, the parent. */
+export const actsInside: ReadonlySet<string> = new Set(["create inside", "put inside"]);
 
 /** The name of the field that stops the core of a server. */
 export const poison = "poison";
@@ -110,6 +119,7 @@ const Step = variant("do", [
     tab: place,
     act: picklist(acts),
     card: place,
+    into: optional(place),
     id: whole,
   }),
   object({ do: literal("cut"), at: whole, tab: place, how: picklist(cuts) }),
@@ -269,7 +279,7 @@ const seconds = (ms: number): string => `${ms / 1000} s`;
 export function inWords(step: Step): string {
   switch (step.do) {
     case "edit":
-      return `${nameOf(step.tab)} makes edit ${step.id}: ${step.act}${step.act === "nothing" ? "" : `, card ${step.card}`}`;
+      return `${nameOf(step.tab)} makes edit ${step.id}: ${step.act}${step.act === "nothing" ? "" : `, card ${step.card}`}${step.into === undefined ? "" : `, card ${step.into}`}`;
     case "cut":
       return {
         clean: `${nameOf(step.tab)}'s connection is cut, and both sides notice`,

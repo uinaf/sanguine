@@ -148,7 +148,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
   function act(step: Step): void {
     switch (step.do) {
       case "edit":
-        tabs.get(step.tab)?.edit(step.act, step.card, step.id);
+        tabs.get(step.tab)?.edit(step.act, step.card, step.id, step.into);
         break;
       case "cut":
         network.cut(step.tab, step.how);

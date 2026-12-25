@@ -477,8 +477,8 @@ export const known: ReadonlyArray<Known> = [
     ]),
     seen: [
       'refused but stored: Ann is told "objectMissing" for edit 2 of Ann, and it is entry 2',
-      "canvases differ, missing: Ann sees:\nnothing\nThe log gives:\ncard card 4 { mark: edit 2 by Ann, place: edit 2 by Ann }",
-      "canvases differ, missing: Bo sees:\nnothing\nThe log gives:\ncard card 4 { mark: edit 2 by Ann, place: edit 2 by Ann }",
+      "canvases differ, missing: Ann sees:\nnothing\nThe log gives:\ncard card 4 { its place: edit 1 by Ann, its point: edit 1 by Ann, mark: edit 2 by Ann, place: edit 2 by Ann }",
+      "canvases differ, missing: Bo sees:\nnothing\nThe log gives:\ncard card 4 { its place: edit 1 by Ann, its point: edit 1 by Ann, mark: edit 2 by Ann, place: edit 2 by Ann }",
     ],
   },
   {
@@ -494,7 +494,7 @@ export const known: ReadonlyArray<Known> = [
     seen: [
       'refused a good edit: Bo is told "objectMissing" for edit 2 of Bo, and it breaks no such rule',
       "never live again: Ann is hello",
-      "canvases differ, missing: Bo sees:\nnothing\nThe log gives:\ncard card 3 { mark: edit 1 by Ann, place: edit 1 by Ann }",
+      "canvases differ, missing: Bo sees:\nnothing\nThe log gives:\ncard card 3 { its place: edit 1 by Ann, its point: edit 1 by Ann, mark: edit 1 by Ann, place: edit 1 by Ann }",
     ],
   },
   {
@@ -519,7 +519,7 @@ export const known: ReadonlyArray<Known> = [
       { do: "close", at: 6000, tab: 2, lasts: 0, crashes: true, forGood: false },
     ]),
     seen: [
-      "canvases differ, missing: Ann sees:\nnothing\nThe log gives:\ncard card 2 { mark: edit 1 by Bo in run 1 for Ann, place: edit 1 by Bo in run 1 for Ann }",
+      "canvases differ, missing: Ann sees:\nnothing\nThe log gives:\ncard card 2 { its place: edit 1 by Bo in run 1 for Ann, its point: edit 1 by Bo in run 1 for Ann, mark: edit 1 by Bo in run 1 for Ann, place: edit 1 by Bo in run 1 for Ann }",
       "never live again: Bo is hello",
     ],
   },
@@ -536,7 +536,7 @@ export const known: ReadonlyArray<Known> = [
     seen: [
       "never ended: edit 2 of Ann is still open",
       "never live again: Ann is hello",
-      "canvases differ, missing: Bo sees:\nnothing\nThe log gives:\ncard card 1 { mark: edit 1 by Ann, place: edit 1 by Ann }",
+      "canvases differ, missing: Bo sees:\nnothing\nThe log gives:\ncard card 1 { its place: edit 1 by Ann, its point: edit 1 by Ann, mark: edit 1 by Ann, place: edit 1 by Ann }",
     ],
   },
 ];

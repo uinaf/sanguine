@@ -64,6 +64,7 @@ const passedOver = "an edit that came to this server earlier was not tried first
 
 const canvasReasons: ReadonlySet<string> = new Set<Reason>([
   ...(["noChanges", "objectDeleted", "objectExists", "objectMissing", "fieldTwice"] as const),
+  ...(["parentDeleted", "parentMissing", "moved", "wouldLoop", "hasChildren"] as const),
 ]);
 
 const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {

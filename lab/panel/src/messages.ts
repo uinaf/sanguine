@@ -3,6 +3,8 @@ import {
   type Change,
   decodeClientMessage,
   decodeServerMessage,
+  type Place,
+  type Point,
   type ServerMessageKind,
   type StoredChange,
 } from "@sanguine.build/proto/v1";
@@ -22,14 +24,18 @@ const nameOf = (clientId: string, number: number): string => `${clientId}/${numb
 
 const hexOf = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
 
+const lyingAt = ({ parentId, order }: Place): object => ({ parentId, order: hexOf(order) });
+
+const pointAt = ({ x, y }: Point): object => ({ x, y });
+
 function changeOf({ kind }: Change | StoredChange): object {
   switch (kind.case) {
     case "create":
     case "created": {
-      const { objectId, type, fields } = kind.value;
+      const { objectId, type, place, point, fields } = kind.value;
 
       return {
-        ...{ does: "create", objectId, type },
+        ...{ does: "create", objectId, type, place: lyingAt(place), point: pointAt(point) },
         fields: fields.map(({ name, value }) => [name, value.kind]),
       };
     }
@@ -39,6 +45,27 @@ function changeOf({ kind }: Change | StoredChange): object {
       const { objectId, field } = kind.value;
 
       return { does: "set", objectId, name: field.name, value: field.value.kind };
+    }
+
+    case "setPoint":
+    case "pointSet": {
+      const { objectId, point } = kind.value;
+
+      return { does: "set point", objectId, point: pointAt(point) };
+    }
+
+    case "setOrder":
+    case "orderSet": {
+      const { objectId, order } = kind.value;
+
+      return { does: "set order", objectId, order: hexOf(order) };
+    }
+
+    case "move":
+    case "moved": {
+      const { objectId, place, point } = kind.value;
+
+      return { does: "move", objectId, place: lyingAt(place), point: pointAt(point) };
     }
 
     case "delete":

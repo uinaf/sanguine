@@ -49,6 +49,8 @@ const create = (random: Random, index: number): Change => ({
     value: {
       objectId: idOf(index),
       type: "card",
+      place: { parentId: "", order: Uint8Array.of(0x80) },
+      point: { x: 0, y: 0 },
       fields: [
         { name: "x", value: whole(random(20_000 * unit)) },
         { name: "y", value: whole(random(20_000 * unit)) },
@@ -71,7 +73,7 @@ const move = (random: Random, index: number): Array<Change> => [
 ];
 
 const remove = (index: number): Change => ({
-  kind: { case: "delete", value: { objectId: idOf(index) } },
+  kind: { case: "delete", value: { objectId: idOf(index), from: { parentId: "" } } },
 });
 
 export type Kind = {

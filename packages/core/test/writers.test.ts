@@ -481,7 +481,7 @@ test("an entry names 4,001 writers with the longest ids, and none of them counts
   expect(filler).toBeGreaterThan(0);
 
   const drop = (size: number) => [
-    ...cards.map(remove),
+    ...cards.map((card) => remove(card)),
     create("e", {}, "card"),
     set("e", "x", "t".repeat(size - 256 - 1 - 1)),
   ];

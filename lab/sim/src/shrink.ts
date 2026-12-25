@@ -11,7 +11,7 @@ function* simplerSteps(step: Step): Generator<Step> {
   switch (step.do) {
     case "edit":
       if (step.act !== "create" && step.act !== "move") {
-        yield { ...step, act: "move" };
+        yield { ...step, act: "move", into: undefined };
       }
 
       break;

@@ -3,6 +3,8 @@ import {
   type Author,
   type Change,
   decodeEntry,
+  type Place,
+  type Point,
   type RefusalReason,
   type SavedEdit,
   type StoredChange,
@@ -36,7 +38,13 @@ const sayWriter = (writer: Author | undefined): string =>
 
 type Field = { readonly value: string; readonly writer: string };
 
-type Card = { readonly type: string; readonly fields: ReadonlyMap<string, Field> };
+type Card = {
+  readonly type: string;
+  readonly parentId: string;
+  readonly place: Field;
+  readonly point: Field;
+  readonly fields: ReadonlyMap<string, Field>;
+};
 
 /** The judge's own copy of a canvas after some entries. It is never changed. */
 export type Canvas = {
@@ -62,11 +70,33 @@ export const empty: Canvas = { cards: new Map(), deleted: new Set() };
 const plain = (value: Value | undefined): string =>
   value?.kind.case === "text" ? value.kind.value : `a value of the kind ${value?.kind.case}`;
 
+/** A story writes the number of its edit into each order key and each point. */
+export const orderOf = (id: number): Uint8Array => Uint8Array.of(id >> 8, id & 255);
+
+export const pointOf = (id: number): Point => ({ x: id, y: -id });
+
+const plainPoint = ({ x, y }: Omit<Point, "unknown">): string =>
+  x === -y ? `edit ${x}` : `${x} ${y}`;
+
+const plainOrder = (order: Uint8Array): string => {
+  const [high = 0, low = 0] = order;
+
+  return order.length === 2
+    ? `edit ${high * 256 + low}`
+    : `the order key ${Buffer.from(order).toString("hex")}`;
+};
+
+const plainPlace = ({ parentId, order }: Omit<Place, "unknown">): string =>
+  `${parentId === "" ? "" : `in ${parentId}, `}${plainOrder(order)}`;
+
 const sayField = (name: string, { value, writer }: Field): string =>
   `${name}: ${value} by ${writer}`;
 
-const sayCard = (id: string, { type, fields }: Card): string =>
-  `${type} ${id} { ${[...fields]
+const partsOf = ({ place, point, fields }: Card): ReadonlyMap<string, Field> =>
+  new Map([...fields, ["its place", place], ["its point", point]]);
+
+const sayCard = (id: string, card: Card): string =>
+  `${card.type} ${id} { ${[...partsOf(card)]
     .map(([name, field]) => sayField(name, field))
     .toSorted()
     .join(", ")} }`;
@@ -77,8 +107,11 @@ export const sayCanvas = ({ cards }: Canvas): string =>
     .toSorted()
     .join("\n") || "nothing";
 
-const cardOf = ({ type, fields }: Omit<WrittenObject, "id">): Card => ({
+const cardOf = ({ type, fields, ...at }: Omit<WrittenObject, "id">): Card => ({
   type,
+  parentId: at.place.parentId,
+  place: { value: plainPlace(at.place), writer: sayAuthor(at.placeWriter) },
+  point: { value: plainPoint(at.point), writer: sayAuthor(at.pointWriter) },
   fields: new Map(
     fields.map(({ name, value, writer }) => [
       name,
@@ -91,9 +124,26 @@ export function sayChange({ kind }: Change | StoredChange): string {
   switch (kind.case) {
     case "create":
     case "created": {
-      const { objectId, type, fields } = kind.value;
+      const { objectId, type, place, point, fields } = kind.value;
 
-      return `create ${type} ${objectId}: ${fields.map(({ name, value }) => `${name} = ${plain(value)}`).join(", ")}`;
+      return `create ${type} ${objectId}: ${[
+        ...fields.map(({ name, value }) => `${name} = ${plain(value)}`),
+        `its place = ${plainPlace(place)}`,
+        `its point = ${plainPoint(point)}`,
+      ].join(", ")}`;
+    }
+
+    case "setPoint":
+    case "pointSet":
+      return `put ${kind.value.objectId} to the point ${plainPoint(kind.value.point)}`;
+    case "setOrder":
+    case "orderSet":
+      return `give ${kind.value.objectId} ${plainOrder(kind.value.order)} as its order key`;
+    case "move":
+    case "moved": {
+      const { objectId, place, point } = kind.value;
+
+      return `move ${objectId} to ${plainPlace(place)} at ${plainPoint(point)}`;
     }
 
     case "setField":
@@ -119,6 +169,12 @@ export const objectIn = ({ kind }: Change | StoredChange): string => {
     case "created":
     case "setField":
     case "fieldSet":
+    case "setPoint":
+    case "pointSet":
+    case "setOrder":
+    case "orderSet":
+    case "move":
+    case "moved":
     case "delete":
       return kind.value.objectId;
     case "deleted":
@@ -131,27 +187,63 @@ export const objectIn = ({ kind }: Change | StoredChange): string => {
 export const say = (changes: ReadonlyArray<Change | StoredChange>): string =>
   changes.map(sayChange).join("; ");
 
+const sayAncestors = (ancestors: ReadonlyArray<{ id: string; point: string }>): string =>
+  ancestors.map(({ id, point }) => `, inside ${id} at ${point}`).join("");
+
 /** What an entry says, with the work that it replaced (E13). */
-export const sayEntry = ({ changes, writers }: Stored): string =>
-  changes
+export const sayEntry = ({ changes, writers }: Stored): string => {
+  const by = (writer: number) => `by ${sayWriter(writers[writer - 1])}`;
+
+  return changes
     .map((change) => {
       const { kind } = change;
 
       if (kind.case === "fieldSet") {
         const { replaced, replacedWriter } = kind.value;
 
-        return `${sayChange(change)}, before: ${replacedWriter === 0 ? "nothing" : `${plain(replaced)} by ${sayWriter(writers[replacedWriter - 1])}`}`;
+        return `${sayChange(change)}, before: ${replacedWriter === 0 ? "nothing" : `${plain(replaced)} ${by(replacedWriter)}`}`;
+      }
+
+      if (kind.case === "pointSet") {
+        return `${sayChange(change)}, before: ${plainPoint(kind.value.replaced)} ${by(kind.value.replacedWriter)}`;
+      }
+
+      if (kind.case === "orderSet") {
+        return `${sayChange(change)}, before: ${plainOrder(kind.value.replaced)} ${by(kind.value.replacedWriter)}`;
+      }
+
+      if (kind.case === "moved") {
+        const { replacedPlace, replacedPlaceWriter, replacedPoint, replacedPointWriter } =
+          kind.value;
+
+        return `${sayChange(change)}, before: ${plainPlace(replacedPlace)} ${by(replacedPlaceWriter)} at ${plainPoint(replacedPoint)} ${by(replacedPointWriter)}`;
       }
 
       if (kind.case === "deleted") {
         const whole = withWriters({ objects: [kind.value.object], writers });
 
-        return `${sayChange(change)}, before: ${whole.map((each) => sayCard(each.id, cardOf(each))).join()}`;
+        const ancestors = kind.value.ancestors.map(({ id, point }) => ({
+          id,
+          point: plainPoint(point),
+        }));
+
+        return `${sayChange(change)}, before: ${whole.map((each) => sayCard(each.id, cardOf(each))).join()}${sayAncestors(ancestors)}`;
       }
 
       return sayChange(change);
     })
     .join("; ");
+};
+
+type Ancestor = { readonly id: string; readonly point: string };
+
+function ancestorsIn(cards: ReadonlyMap<string, Card>, parentId: string): Array<Ancestor> {
+  const card = cards.get(parentId);
+
+  return card === undefined
+    ? []
+    : [{ id: parentId, point: card.point.value }, ...ancestorsIn(cards, card.parentId)];
+}
 
 const no = (...reasons: ReadonlyArray<Reason>): Decision => ({
   ok: false,
@@ -168,32 +260,38 @@ export function decide(canvas: Canvas, author: string, changes: ReadonlyArray<Ch
     return no("noChanges");
   }
 
+  const wrongParent = (id: string): ReadonlyArray<Reason> =>
+    id === "" || cards.has(id) ? [] : [deleted.has(id) ? "parentDeleted" : "parentMissing"];
+
   for (const change of changes) {
     const { kind } = change;
 
     if (kind.case === "create") {
-      const { objectId, type, fields } = kind.value;
+      const { objectId, type, place, point, fields } = kind.value;
 
-      const reasons: ReadonlyArray<Reason> = [
+      const [reason]: ReadonlyArray<Reason> = [
         ...(deleted.has(objectId) ? (["objectDeleted"] as const) : []),
         ...(cards.has(objectId) ? (["objectExists"] as const) : []),
+        ...wrongParent(place.parentId),
         ...(new Set(fields.map(({ name }) => name)).size < fields.length
           ? (["fieldTwice"] as const)
           : []),
       ];
 
-      if (reasons.length > 0) {
-        return no(...reasons);
+      if (reason !== undefined) {
+        return no(reason);
       }
 
       cards.set(objectId, {
-        type,
+        ...{ type, parentId: place.parentId },
+        place: { value: plainPlace(place), writer: author },
+        point: { value: plainPoint(point), writer: author },
         fields: new Map(
           fields.map(({ name, value }) => [name, { value: plain(value), writer: author }]),
         ),
       });
       stored.push(sayChange(change));
-    } else if (kind.case === "setField" || kind.case === "delete") {
+    } else if (kind.case !== "unknown") {
       const { objectId } = kind.value;
       const card = cards.get(objectId);
 
@@ -201,10 +299,57 @@ export function decide(canvas: Canvas, author: string, changes: ReadonlyArray<Ch
         return no(deleted.has(objectId) ? "objectDeleted" : "objectMissing");
       }
 
+      if (kind.case !== "setField" && (kind.value.from ?? card).parentId !== card.parentId) {
+        return no("moved");
+      }
+
+      const { place, point } = card;
+
       if (kind.case === "delete") {
+        if ([...cards.values()].some(({ parentId }) => parentId === objectId)) {
+          return no("hasChildren");
+        }
+
         cards.delete(objectId);
         deleted.add(objectId);
-        stored.push(`${sayChange(change)}, before: ${sayCard(objectId, card)}`);
+        stored.push(
+          `${sayChange(change)}, before: ${sayCard(objectId, card)}${sayAncestors(ancestorsIn(cards, card.parentId))}`,
+        );
+      } else if (kind.case === "setPoint") {
+        cards.set(objectId, {
+          ...card,
+          point: { value: plainPoint(kind.value.point), writer: author },
+        });
+        stored.push(`${sayChange(change)}, before: ${point.value} by ${point.writer}`);
+      } else if (kind.case === "setOrder") {
+        const { parentId } = card;
+        const was = place.value.replace(/^in .*, /u, "");
+
+        cards.set(objectId, {
+          ...card,
+          place: { value: plainPlace({ parentId, order: kind.value.order }), writer: author },
+        });
+        stored.push(`${sayChange(change)}, before: ${was} by ${place.writer}`);
+      } else if (kind.case === "move") {
+        const { parentId } = kind.value.place;
+        const [reason] = wrongParent(parentId);
+
+        if (reason !== undefined) {
+          return no(reason);
+        }
+
+        if ([parentId, ...ancestorsIn(cards, parentId).map(({ id }) => id)].includes(objectId)) {
+          return no("wouldLoop");
+        }
+
+        cards.set(objectId, {
+          ...{ ...card, parentId },
+          place: { value: plainPlace(kind.value.place), writer: author },
+          point: { value: plainPoint(kind.value.point), writer: author },
+        });
+        stored.push(
+          `${sayChange(change)}, before: ${place.value} by ${place.writer} at ${point.value} by ${point.writer}`,
+        );
       } else {
         const { name, value } = kind.value.field;
         const before = card.fields.get(name);
@@ -251,7 +396,7 @@ export function compare(seen: Canvas, expected: Canvas): Array<Difference> {
       found.push({
         how: is === undefined ? "missing" : "extra",
         place: id,
-        value: [...(is?.fields.values() ?? [])][0]?.value ?? "",
+        value: is?.point.value ?? "",
       });
       continue;
     }
@@ -260,8 +405,10 @@ export function compare(seen: Canvas, expected: Canvas): Array<Difference> {
       found.push({ how: "changed", place: `the type of ${id}`, value: is.type });
     }
 
-    for (const name of new Set([...must.fields.keys(), ...is.fields.keys()])) {
-      const [now, right] = [is.fields.get(name), must.fields.get(name)];
+    const [parts, rightParts] = [partsOf(is), partsOf(must)];
+
+    for (const name of new Set([...rightParts.keys(), ...parts.keys()])) {
+      const [now, right] = [parts.get(name), rightParts.get(name)];
 
       if (now?.value !== right?.value || now?.writer !== right?.writer) {
         found.push({
@@ -286,6 +433,11 @@ export const marksOf = ({ changes }: Pick<Stored, "changes">): Set<number> =>
             return kind.value.fields.map(({ value }) => plain(value));
           case "fieldSet":
             return [plain(kind.value.field.value)];
+          case "pointSet":
+          case "moved":
+            return [plainPoint(kind.value.point)];
+          case "orderSet":
+            return [plainOrder(kind.value.order)];
           default:
             return [];
         }
@@ -293,4 +445,5 @@ export const marksOf = ({ changes }: Pick<Stored, "changes">): Set<number> =>
       .map(idIn),
   );
 
-export const idIn = (text: string): number => Number(/^edit (\d+)$/u.exec(text)?.[1] ?? Number.NaN);
+export const idIn = (text: string): number =>
+  Number(/(?:^|, )edit (\d+)$/u.exec(text)?.[1] ?? Number.NaN);

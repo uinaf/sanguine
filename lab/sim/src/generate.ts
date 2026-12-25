@@ -1,5 +1,6 @@
 import { luckOf, newRandom, type Random } from "./random.ts";
 import {
+  actsInside,
   cuts,
   decisions,
   effects,
@@ -182,22 +183,21 @@ export function newStory(seed: number, servers: number): Story {
   const authors = newAuthors(seed, tabs);
 
   for (let id = 1; id <= editCount; id += 1) {
+    const [at, tab] = [between(200, lengthMs), between(1, tabs)];
+
+    const act =
+      id <= 2
+        ? "create"
+        : pick(
+            ...(["create", "create inside", "create inside", "move", "move", "move"] as const),
+            ...(["point", "point", "order", "put inside", "put inside", "take out"] as const),
+            ...(["delete", "delete the group", "create and delete", "nothing"] as const),
+            ...(["set a field twice", chance(20) ? "trap" : "move"] as const),
+          );
+
     edits.push({
-      ...{ do: "edit", at: between(200, lengthMs), tab: between(1, tabs), id },
-      act:
-        id <= 2
-          ? "create"
-          : pick(
-              ...(["create", "create", "move", "move", "move", "move", "move", "move"] as const),
-              ...([
-                "delete",
-                "create and delete",
-                "nothing",
-                "set a field twice",
-                chance(20) ? "trap" : "move",
-              ] as const),
-            ),
-      card: id <= 2 ? id : between(1, 5),
+      ...{ do: "edit", at, tab, act, card: id <= 2 ? id : between(1, 5), id },
+      ...(actsInside.has(act) ? { into: between(1, 5) } : null),
     });
   }
 

@@ -1,7 +1,7 @@
 import type { WrittenObject } from "@sanguine.build/core";
-import type { Change, Value } from "@sanguine.build/proto/v1";
+import type { Change, Place, Point, Value } from "@sanguine.build/proto/v1";
 
-type Plain = { type: string; fields: Record<string, string> };
+type Plain = { type: string; place: string; point: string; fields: Record<string, string> };
 
 /** What a canvas must show. It is worked out here, without the core. */
 export type Canvas = Map<string, Plain>;
@@ -19,13 +19,28 @@ function show({ kind }: Value): string {
 
 const by = (value: Value, author: string): string => `${show(value)} by ${author}`;
 
+const placeBy = ({ parentId, order }: Place, author: string): string =>
+  `in ${JSON.stringify(parentId)} at ${Buffer.from(order).toString("hex")} by ${author}`;
+
+const pointBy = ({ x, y }: Point, author: string): string => `${x} ${y} by ${author}`;
+
+function find(canvas: Canvas, id: string): Plain {
+  const object = canvas.get(id);
+
+  if (object === undefined) {
+    throw new Error(`the workload changes ${id}, which is not there`);
+  }
+
+  return object;
+}
+
 export function apply(canvas: Canvas, { kind }: Change, author: string): void {
   switch (kind.case) {
     case "create": {
-      const { objectId, type, fields } = kind.value;
+      const { objectId, type, place, point, fields } = kind.value;
 
       canvas.set(objectId, {
-        type,
+        ...{ type, place: placeBy(place, author), point: pointBy(point, author) },
         fields: Object.fromEntries(fields.map(({ name, value }) => [name, by(value, author)])),
       });
       break;
@@ -33,13 +48,31 @@ export function apply(canvas: Canvas, { kind }: Change, author: string): void {
 
     case "setField": {
       const { objectId, field } = kind.value;
-      const object = canvas.get(objectId);
 
-      if (object === undefined) {
-        throw new Error(`the workload changes ${objectId}, which is not there`);
-      }
+      find(canvas, objectId).fields[field.name] = by(field.value, author);
+      break;
+    }
 
-      object.fields[field.name] = by(field.value, author);
+    case "setPoint": {
+      const { objectId, point } = kind.value;
+
+      find(canvas, objectId).point = pointBy(point, author);
+      break;
+    }
+
+    case "setOrder": {
+      const { objectId, from, order } = kind.value;
+
+      find(canvas, objectId).place = placeBy({ parentId: from.parentId, order }, author);
+      break;
+    }
+
+    case "move": {
+      const { objectId, place, point } = kind.value;
+      const object = find(canvas, objectId);
+
+      object.place = placeBy(place, author);
+      object.point = pointBy(point, author);
       break;
     }
 
@@ -57,17 +90,21 @@ export type Difference = { expected: string; got: string };
 const inByteOrder = (one: string, other: string): number =>
   Buffer.compare(Buffer.from(one), Buffer.from(other));
 
-const line = (id: string, type: string, fields: ReadonlyArray<readonly [string, string]>): string =>
-  `${type} ${id}: ${fields.map(([name, value]) => `${name} ${value}`).join(", ")}`;
+const line = (
+  id: string,
+  { type, place, point }: Omit<Plain, "fields">,
+  fields: ReadonlyArray<readonly [string, string]>,
+): string =>
+  `${type} ${id} ${place}, ${point}: ${fields.map(([name, value]) => `${name} ${value}`).join(", ")}`;
 
 const expectedLines = (canvas: Canvas): Array<string> =>
   [...canvas]
     .toSorted(([one], [other]) => inByteOrder(one, other))
-    .map(([id, { type, fields }]) =>
+    .map(([id, plain]) =>
       line(
         id,
-        type,
-        Object.entries(fields).toSorted(([one], [other]) => inByteOrder(one, other)),
+        plain,
+        Object.entries(plain.fields).toSorted(([one], [other]) => inByteOrder(one, other)),
       ),
     );
 
@@ -81,10 +118,14 @@ export function compare(
 ): Difference | undefined {
   const expected = expectedLines(canvas);
 
-  const got = objects.map(({ id, type, fields }) =>
+  const got = objects.map(({ id, type, place, placeWriter, point, pointWriter, fields }) =>
     line(
       id,
-      type,
+      {
+        type,
+        place: placeBy(place, placeWriter.id),
+        point: pointBy(point, pointWriter.id),
+      },
       fields.map(({ name, value, writer }) => [name, by(value, writer.id)] as const),
     ),
   );

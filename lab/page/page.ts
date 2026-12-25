@@ -1,7 +1,7 @@
 import type { Item, WrittenObject } from "@sanguine.build/client";
 import { openPage, type PagePicture } from "@sanguine.build/client/page";
 import { openCore } from "@sanguine.build/core";
-import type { Change, Field } from "@sanguine.build/proto/v1";
+import type { Change, Point } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { openDevice } from "./device.ts";
@@ -19,39 +19,20 @@ const questionText = find("question-text");
 const answers = find("answers");
 const restart = find("restart");
 
-type Place = { x: number; y: number };
+type Place = Pick<Point, "x" | "y">;
 
 const report = (problem: Error) => {
   console.error(problem);
 };
 
-function numberIn(fields: ReadonlyArray<Field>, name: string): number | undefined {
-  const kind = fields.find((field) => field.name === name)?.value.kind;
+const placeOf = (objects: ReadonlyArray<WrittenObject>): Place | undefined =>
+  objects.find(({ id }) => id === "card")?.point;
 
-  return kind?.case === "whole" ? kind.value : undefined;
-}
+const placeIn = (changes: ReadonlyArray<Change>): Place | undefined =>
+  changes.flatMap(({ kind }) => (kind.case === "setPoint" ? [kind.value.point] : [])).at(-1);
 
-const placeOf = (objects: ReadonlyArray<WrittenObject>): Place | undefined => {
-  const found = objects.find(({ id }) => id === "card");
-
-  return found && { x: numberIn(found.fields, "x") ?? 0, y: numberIn(found.fields, "y") ?? 0 };
-};
-
-function placeIn(changes: ReadonlyArray<Change>): Place | undefined {
-  const fields = changes.flatMap(({ kind }) =>
-    kind.case === "setField" ? [kind.value.field] : [],
-  );
-
-  const [x, y] = [numberIn(fields, "x"), numberIn(fields, "y")];
-
-  return x === undefined || y === undefined ? undefined : { x, y };
-}
-
-const set = (name: keyof Place, value: number): Change => ({
-  kind: {
-    case: "setField",
-    value: { objectId: "card", field: { name, value: { kind: { case: "whole", value } } } },
-  },
+const setPoint = (point: Place): Change => ({
+  kind: { case: "setPoint", value: { objectId: "card", from: { parentId: "" }, point } },
 });
 
 const create: Change = {
@@ -60,10 +41,9 @@ const create: Change = {
     value: {
       objectId: "card",
       type: "card",
-      fields: Object.entries(start).map(([name, value]) => ({
-        name,
-        value: { kind: { case: "whole", value } },
-      })),
+      place: { parentId: "", order: Uint8Array.of(0x80) },
+      point: start,
+      fields: [],
     },
   },
 };
@@ -307,8 +287,8 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     }
   }
 
-  const moveTo = ({ x, y }: Place) => {
-    client.change([set("x", x), set("y", y)]).catch(report);
+  const moveTo = (place: Place) => {
+    client.change([setPoint(place)]).catch(report);
     draw();
   };
 

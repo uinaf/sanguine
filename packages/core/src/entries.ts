@@ -6,10 +6,14 @@ import {
   type Value,
 } from "@sanguine.build/proto/v1";
 
-/** An object with the whole writer in each field, in place of a number. */
+/** An object with whole writers in place of their numbers. */
 export type WrittenObject = {
   readonly id: string;
   readonly type: string;
+  readonly place: { readonly parentId: string; readonly order: Uint8Array };
+  readonly placeWriter: Author;
+  readonly point: { readonly x: number; readonly y: number };
+  readonly pointWriter: Author;
   readonly fields: ReadonlyArray<{
     readonly name: string;
     readonly value: Value;
@@ -29,15 +33,18 @@ export function withWriters({
     const writer = writers[place - 1];
 
     if (writer === undefined) {
-      throw new RangeError(`a field names writer ${place} of ${writers.length}`);
+      throw new RangeError(`an object names writer ${place} of ${writers.length}`);
     }
 
     return writer;
   };
 
-  return objects.map(({ id, type, fields }) => ({
-    id,
-    type,
+  return objects.map(({ id, type, place, placeWriter, point, pointWriter, fields }) => ({
+    ...{ id, type },
+    ...{ place: { parentId: place.parentId, order: place.order } },
+    placeWriter: writerAt(placeWriter),
+    point: { x: point.x, y: point.y },
+    pointWriter: writerAt(pointWriter),
     fields: fields.map(({ name, value, writer }) => ({ name, value, writer: writerAt(writer) })),
   }));
 }
