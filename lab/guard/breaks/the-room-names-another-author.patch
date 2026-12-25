@@ -7,7 +7,7 @@ Got: object 1 of 150: card card-00000: color "#f4a261" by another, height 10240 
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -359,7 +359,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -361,7 +361,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        kind.value.clientId === connection.client
      ) {
        const { clientId, number } = kind.value;
