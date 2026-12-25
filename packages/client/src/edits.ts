@@ -33,7 +33,7 @@ type Node = { readonly id: string; readonly type: string };
 
 type Parts = {
   readonly canvas: AnyCanvas;
-  readonly client: Pick<Client, "add" | "seen"> & { readonly picture: () => Picture };
+  readonly client: Pick<Client, "add" | "seen" | "history"> & { readonly picture: () => Picture };
   readonly find: (id: string) => Node | undefined;
   readonly report: (problem: Error) => void;
   readonly announce: () => void;
@@ -357,11 +357,24 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
     untaken = untaken.filter((each) => each !== own);
 
-    const ended = await send(work, { replaces: own === undefined ? id : undefined });
+    const replaces = own === undefined ? id : undefined;
 
-    return ended.status === "saved"
-      ? { status: "saved", nodes: ended.nodes.map((each) => find(each) ?? null) }
-      : ended;
+    try {
+      const ended = await send(
+        work,
+        work.run === undefined ? { replaces } : { replaces, runOf: client.history() },
+      );
+
+      return ended.status === "saved"
+        ? { status: "saved", nodes: ended.nodes.map((each) => find(each) ?? null) }
+        : ended;
+    } catch (error) {
+      if (Error.isError(error) && error.name === "RunIsOver") {
+        return answer(id, runIsOver);
+      }
+
+      throw error;
+    }
   }
 
   function readUnsaved(): ReadonlyArray<Unsaved> {
