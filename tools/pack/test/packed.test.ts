@@ -179,6 +179,7 @@ test("the package of the core gives out no codec of its messages", async () => {
   expect(Object.keys(core).toSorted()).toEqual([
     "CoreTrapped",
     "DropReason",
+    "Fault",
     "StateCopy",
     "ask",
     "maxBytes",
