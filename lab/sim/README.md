@@ -84,7 +84,7 @@ These promises have another check:
 
 - `messages-are-checked` and `bad-log-is-refused`: the tests of the messages and of the core, with wrong and damaged bytes.
 - `removed-means-out`: the tests of the lab server, which refuse a page of another site. The rest of it is not built yet.
-- A canvas that opens read-only (R4), an early claim (O5), a sender that is blocked for a minute (R3) and each promise that only has `planned` breaks in [`promises.ts`](../guard/promises.ts) are not built yet. Each needs its stories here when it is.
+- A canvas that opens read-only (R4), an early claim (O5), a room that leaves a sender without an answer for a minute (R3) and each promise that only has `planned` breaks in [`promises.ts`](../guard/promises.ts) are not built yet. Each needs its stories here when it is.
 
 ## Known failures
 

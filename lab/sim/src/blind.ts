@@ -145,6 +145,14 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "no other program locks the file of a story"],
   ),
   ...all(
+    ["a-paused-client-hangs-up"],
+    ["not seen", "no input", "the room answers each edit that a waiting page sent before"],
+  ),
+  ...all(
+    ["a-second-trap-does-not-count"],
+    ["not seen", "no input", "no page has two edits that trap in one minute"],
+  ),
+  ...all(
     ["a-lost-claim-is-refused"],
     ["not seen", "no input", "a server alone keeps its claim while it lives (#38)"],
   ),
