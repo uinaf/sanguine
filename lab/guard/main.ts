@@ -5,36 +5,16 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { CouldNotRun, exit, runMain } from "../../tools/exit.ts";
+import { exit, runMain } from "../../tools/exit.ts";
 import { type Break, type Reading, readBreak, readFolder } from "./break.ts";
 import { makeBase, requireUntouched } from "./copy.ts";
 import { chooseJobs } from "./jobs.ts";
-import {
-  checkNames,
-  countNotBuilt,
-  describePromises,
-  findBare,
-  findBuilt,
-  findTwins,
-  readContract,
-  takePart,
-} from "./list.ts";
+import { checkNames, describePromises, findBare, readContract } from "./list.ts";
 import { buildGood, runGood, tryBreak } from "./plant.ts";
-import { promises } from "./promises.ts";
 import { stopEverything } from "./run.ts";
 import { exitCode, type Verdict } from "./verdict.ts";
 
 const source = join(import.meta.dirname, "../..");
-
-function parsePart(text: string): { part: number; parts: number } {
-  const [part, parts] = /^\d+\/\d+$/u.test(text) ? text.split("/").map(Number) : [];
-
-  if (part === undefined || parts === undefined || part >= parts) {
-    throw new CouldNotRun(`--part needs an index from 0 and a total, like 0/3. Got "${text}"`);
-  }
-
-  return { part, parts };
-}
 
 async function readAll(files: Array<string>): Promise<Array<Reading>> {
   const contract = await readContract(source);
@@ -53,15 +33,7 @@ async function readAll(files: Array<string>): Promise<Array<Reading>> {
 
   return [
     ...[...breaks, ...samples].map((each) => checkNames(each, contract)),
-    ...findBuilt(
-      breaks,
-      promises.flatMap(({ planned }) => planned.map(({ name }) => name)),
-    ),
-    ...findBare(
-      breaks.flatMap((each) => (each.tag === "read" ? [each.planted] : [])),
-      promises,
-    ),
-    ...findTwins(breaks),
+    ...findBare(breaks.flatMap((each) => (each.tag === "read" ? [each.planted] : []))),
   ];
 }
 
@@ -119,14 +91,12 @@ await runMain(async () => {
     allowPositionals: true,
     options: {
       list: { type: "boolean", default: false },
-      part: { type: "string", default: "0/1" },
       jobs: { type: "string" },
     },
   });
 
   const jobs = chooseJobs(values.jobs, availableParallelism(), process.getuid?.() === 0);
 
-  const { part, parts } = parsePart(values.part);
   const readings = await readAll(positionals);
   const breaks = readings.flatMap((each) => (each.tag === "read" ? [each.planted] : []));
   const unreadable = readings.filter((each) => each.tag === "unreadable");
@@ -153,17 +123,11 @@ await runMain(async () => {
     process.once(signal, () => process.exit(exit.couldNotRun));
   }
 
-  const seen = await tryAll(takePart(breaks, part, parts), folder, jobs);
+  const seen = await tryAll(breaks, folder, jobs);
 
   console.log(
     `${seen.filter((tag) => tag === "caught").length} of ${seen.length + unreadable.length} breaks and controls gave the right result`,
   );
-
-  if (positionals.length === 0) {
-    console.log(
-      `${countNotBuilt(breaks)} of ${promises.length} promises still miss a break. See them with: pnpm guard --list`,
-    );
-  }
 
   return exitCode([...seen, ...unreadable.map(() => "could not run" as const)]);
 });

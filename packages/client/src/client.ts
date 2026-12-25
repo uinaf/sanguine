@@ -8,6 +8,7 @@ import {
   encodeClientMessage,
   encodeEditContent,
   type Entries,
+  ReconnectReason,
   RefusalReason,
   type Welcome,
 } from "@sanguine.build/proto/v1";
@@ -110,6 +111,11 @@ export type Picture = {
   connection: "offline" | "hello" | "live";
   /** The core stopped, and a new one did not open several times. The objects can be old. */
   isStuck: boolean;
+  /**
+   * Who is too old for the other. An old page tries no more until it loads again, and only the device
+   * keeps its open edits until then. For an old server, the page goes on trying.
+   */
+  tooOld?: "page" | "server" | undefined;
   /** An edit stopped the core of the server, so this client sends nothing for a minute (R3). */
   isPaused: boolean;
   /** Who this page is for the server. Nobody knows it before the first welcome. */
@@ -137,7 +143,10 @@ export interface Client {
   readonly announce: () => void;
   /** Takes over what a closed tab left, in one write with the record of that tab. */
   readonly adopt: (unseen: ReadonlyArray<UnseenEdit>, closed: ClosedRecord) => Promise<void>;
-  /** Resolves when nothing writes to the device any more. */
+  /**
+   * Takes nothing more, and resolves once the device has all that `add` took before. It reports what
+   * the device did not keep, because that is lost now.
+   */
   readonly close: () => Promise<void>;
 }
 
@@ -215,6 +224,7 @@ export async function openClient(
   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
   let connection: Connection | undefined;
   let pause: symbol | undefined;
+  let tooOld: Picture["tooOld"];
   let turns: Promise<void> = Promise.resolve();
 
   function inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -226,6 +236,18 @@ export async function openClient(
     );
 
     return turn;
+  }
+
+  function requireOpen(): void {
+    if (stopped.signal.aborted) {
+      throw new Broken("the canvas is closed");
+    }
+  }
+
+  async function inOpenTurn<T>(work: () => Promise<T>): Promise<T> {
+    requireOpen();
+
+    return inTurn(work);
   }
 
   const announce = () => {
@@ -668,6 +690,7 @@ export async function openClient(
   async function obey(now: Connection, kind: OpenServerMessage["kind"]): Promise<void> {
     switch (kind.case) {
       case "welcome":
+        tooOld = undefined;
         await welcome(now, kind.value);
         break;
       case "entries":
@@ -690,9 +713,25 @@ export async function openClient(
     }
   }
 
+  function learnWhy(reason: ReconnectReason): void {
+    if (reason === ReconnectReason.pageTooOld) {
+      tooOld = "page";
+    } else if (reason === ReconnectReason.serverTooOld) {
+      tooOld = "server";
+    } else {
+      return;
+    }
+
+    announce();
+  }
+
   async function receive(now: Connection, bytes: Uint8Array): Promise<void> {
     try {
       const message = await openServerMessage(bytes);
+
+      if (message.ok && message.value.kind.case === "reconnect") {
+        learnWhy(message.value.kind.value.reason);
+      }
 
       if (connection !== now) {
         return;
@@ -761,6 +800,10 @@ export async function openClient(
   }
 
   async function dial(): Promise<void> {
+    if (tooOld === "page") {
+      return;
+    }
+
     try {
       if (next !== undefined && next.core === undefined) {
         next = { ...next, core: await openNextCore() };
@@ -900,12 +943,15 @@ export async function openClient(
     picture: () => ({
       connection: connectionState(),
       isStuck: failedCores >= patience.coreTries,
+      tooOld,
       isPaused: pause !== undefined,
       you,
       objects: objects.all,
       list: listAll(),
     }),
     add: async (work, replaces) => {
+      requireOpen();
+
       const key = `new/${(lastKey += 1)}`;
       const item = { key, work, state: "waiting", step: "keeping", replaces } as const;
       const clickedIn = historyId;
@@ -928,7 +974,7 @@ export async function openClient(
       }
     },
     seen: (key) =>
-      inTurn(async () => {
+      inOpenTurn(async () => {
         const isOther = isNot(key);
 
         if (listAll().every((item) => item.key !== key)) {
@@ -946,14 +992,20 @@ export async function openClient(
         }
       }),
     adopt: (more, closed) =>
-      inTurn(() => {
+      inOpenTurn(() => {
         if (more.length > 0 && (next ?? shown).position > 0) {
           readAgain();
         }
 
         return putAside([...unseen, ...more], closed);
       }),
-    close: () => {
+    close: async () => {
+      if (stopped.signal.aborted) {
+        await turns;
+
+        return;
+      }
+
       stopped.abort();
 
       const last = connection;
@@ -961,8 +1013,13 @@ export async function openClient(
       connection = undefined;
       last?.over.abort();
       last?.socket?.close();
+      await turns;
 
-      return turns;
+      if (notKept.length > 0) {
+        report(
+          new Broken(`the canvas is closed, and the device did not keep ${notKept.length} changes`),
+        );
+      }
     },
   };
 }

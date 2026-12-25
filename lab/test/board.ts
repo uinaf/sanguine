@@ -31,7 +31,8 @@ export type BoardTab = {
 
 export type Story = {
   lab: Lab;
-  opens: () => Promise<BoardTab>;
+  /** The page can be prepared before it loads. */
+  opens: (prepare?: (page: Page) => Promise<void>) => Promise<BoardTab>;
   /** The entries in the storage itself, read without the server. */
   saved: () => Promise<Log>;
 };
@@ -154,13 +155,19 @@ export function writersOf(moves: ReadonlyArray<Move>): string {
 
 const cardId = (card: number): string => `card-${String(card).padStart(2, "0")}`;
 
-async function openTab(context: BrowserContext, lab: Lab, notes: Array<string>): Promise<BoardTab> {
+async function openTab(
+  context: BrowserContext,
+  lab: Lab,
+  notes: Array<string>,
+  prepare?: (page: Page) => Promise<void>,
+): Promise<BoardTab> {
   const page = await context.newPage();
 
   page.setDefaultTimeout(deadlineMs);
   page.on("console", (message) => notes.push(`${message.type()}: ${message.text()}`));
   page.on("pageerror", (error) => notes.push(`error in the page: ${error.message}`));
   await page.addInitScript(letGoDeaf);
+  await prepare?.(page);
   await page.goto(`http://127.0.0.1:${lab.port}/board`);
 
   return {
@@ -209,7 +216,11 @@ export async function withBoard<T>(
   try {
     await lab.start();
 
-    return await play({ lab, saved, opens: () => openTab(context, lab, notes) });
+    return await play({
+      lab,
+      saved,
+      opens: (prepare) => openTab(context, lab, notes, prepare),
+    });
   } catch (error) {
     const folder = join(evidence, name.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "-"));
 

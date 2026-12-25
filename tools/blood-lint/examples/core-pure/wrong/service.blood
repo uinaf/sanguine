@@ -1,5 +1,0 @@
-namespace example
-
-service Clock {
-    fn now() -> u64
-}
