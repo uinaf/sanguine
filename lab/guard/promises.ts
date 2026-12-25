@@ -118,6 +118,10 @@ export const promises: Array<Promised> = [
     promise: "The id of a deleted object is never used again",
   },
   {
+    id: "a-card-keeps-its-group",
+    promise: "No object is left without the one in which it lies, and none lies in itself",
+  },
+  {
     id: "packages-work-alone",
     promise: "Every package works in an empty project, with only what it names",
     alsoIn: [
