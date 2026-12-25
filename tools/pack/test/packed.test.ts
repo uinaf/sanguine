@@ -156,6 +156,17 @@ const lists = [
     files: ["LICENSE", "README.md", ...module("gen/v1"), "package.json", ...module("ts/schema")],
   },
   {
+    name: "@sanguine.build/access",
+    folder: "packages/access",
+    exports: { ".": { types: "./src/access.d.ts", default: "./src/access.js" } },
+    files: [
+      "LICENSE",
+      "README.md",
+      "package.json",
+      ...["access", "limits", "may", "pass"].flatMap((name) => module(`src/${name}`)),
+    ],
+  },
+  {
     name: "@sanguine.build/core",
     folder: "packages/core",
     exports: {
