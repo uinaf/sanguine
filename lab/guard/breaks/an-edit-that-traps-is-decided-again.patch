@@ -7,7 +7,7 @@ Got: welcome ann as A at 1, entry 2 is B1
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -55,7 +55,6 @@ export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {
+@@ -60,7 +60,6 @@ export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {
  
      forgetOldest(alone);
    } else if (only !== undefined) {

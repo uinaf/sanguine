@@ -7,7 +7,7 @@ Got: [ { "number": 127, "path": "CoreOutput.toStore.entries[0]", "what": "field"
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood
-@@ -37,7 +37,11 @@ priv fn encoded(entry: schema.v1.Entry, mut space: schema.wire.Space) -> Vec<u8>
+@@ -46,7 +46,11 @@ priv fn encoded(entry: schema.v1.Entry, mut space: schema.wire.Space) -> Vec<u8>
      try { schema.v1.Entry.encode_into(entry, mut space)? } catch {
          schema.wire.WriteRefused { .. } => assert false
      }

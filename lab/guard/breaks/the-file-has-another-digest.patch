@@ -15,7 +15,7 @@ Got: "edit": "not in the file",
  import {
    array,
    instance,
-@@ -166,7 +166,11 @@
+@@ -185,7 +185,11 @@
        const head = batch.expectedHead + batch.entries.length;
  
        for (const [index, entry] of batch.entries.entries()) {
@@ -27,4 +27,4 @@ Got: "edit": "not in the file",
 +        insert.run(batch.canvas, batch.expectedHead + index + 1, "bytes" in other ? other.bytes : entry);
        }
  
-       move.run(head, batch.batchId, batch.canvas);
+       for (const { madeAt, random, position, digest } of batch.edits ?? []) {

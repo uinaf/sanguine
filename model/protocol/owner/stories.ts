@@ -51,6 +51,26 @@ export const ownerStories: SavedStories = {
       "A learns that it lost its claim",
     ],
   },
+  "a claim for a Stop runs out before the Stop is stored": {
+    promise: "a story goes round in a circle",
+    story: [
+      "A saves the edit of Ann",
+      "B claims the canvas for a Stop",
+      "A learns that it lost its claim",
+      "Ann connects to B",
+      "Bo connects to B",
+      "the Stop at B is stored",
+      "B saves the edit of Bo",
+      "A claims the canvas for a Stop",
+      "B learns that it lost its claim",
+      "Bo connects to A",
+      "the claim of A misses a renewal",
+      "the claim of A runs out",
+      "Ann reaches B, and it claims the canvas",
+      "A learns that it lost its claim",
+      "Bo connects to B",
+    ],
+  },
   "a server that lost its claim takes it back": {
     promise: "a story goes round in a circle",
     story: [

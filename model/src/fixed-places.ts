@@ -2,8 +2,7 @@ import { damages, lateDamages, strangeField } from "./damage.ts";
 import { lastNumber, valueLimit } from "./messages.ts";
 import type { Change, Field, Proposal } from "./messages.ts";
 import { badTurns } from "./run.ts";
-import type { InputOp, Op, StrangeInput } from "./run.ts";
-import type { CopyName } from "./core.ts";
+import type { InputOp, Op, StrangeInput, Target } from "./run.ts";
 import { nothing, valueOf } from "./values.ts";
 
 const text = " Ae\u0301z ";
@@ -115,7 +114,12 @@ const load = (op: Partial<Extract<Op, { tag: "load" }>>): InputOp => ({
   ...op,
 });
 
-const interrupt = (copy: CopyName, by: InputOp): Op => ({ tag: "interrupt", copy, by });
+const interrupt = (copy: Target, by: InputOp): Op => ({
+  tag: "interrupt",
+  copy,
+  by,
+  isLong: copy === "changes",
+});
 
 const small = (number: number): Change => create(`small${number}`, "t", []);
 
@@ -126,11 +130,12 @@ const unreadable: ReadonlyArray<StrangeInput> = [
   "drop_reason",
   "copy",
   "unknown_in_input",
+  "unknown_in_changes",
   "too_many_fields",
 ];
 
-/** Takes the numbers from `number` to `number + 2`. */
-export const eachInputDuring = (copy: CopyName, number: number): ReadonlyArray<Op> => {
+/** Takes the numbers from `number` to `number + 2`. An answer to `changes` must be a long one. */
+export const eachInputDuring = (copy: Target, number: number): ReadonlyArray<Op> => {
   const first = [proposal(number, [small(number)])];
   const second = [proposal(number + 1, [small(number + 1)])];
   const third = [proposal(number + 2, [small(number + 2)])];
