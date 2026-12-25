@@ -234,6 +234,16 @@ export const changesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     load(edit("B", 3, [set("b", 2)])),
     ask,
   ],
+  "changes: a number that the core gave and the host never got": [
+    ask,
+    load(edit("B", 1, [make("a")])),
+    lost,
+    load(edit("B", 2, [make("b")])),
+    askAfter(2),
+    load(edit("B", 3, [make("c")])),
+    ask,
+    ask,
+  ],
   "changes: a new core whose first answer is lost": [
     load(edit("B", 1, [make("a")])),
     ask,

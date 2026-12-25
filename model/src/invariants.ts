@@ -20,6 +20,7 @@ export const invariants = {
   lightPreview: "previews change nothing that lasts",
   lightRead: "reads change nothing",
   lightChanges: "reading what changed changes nothing",
+  oldAndChanges: "the old view with the changes is the new view",
   shownResets: "the shown copy is the confirmed one unless a preview is in use",
   lastPreview: "an older preview leaves no trace",
   savedOnce: "an edit is saved at most once",
@@ -96,7 +97,7 @@ const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
       const before = lastOf(steps).seen;
       const seen = run.ask(wanted);
       const step: Step = { op, sent: null, seen, after: run.host.asked };
-      run.host.check(seen.shown);
+      const view = run.host.view();
 
       if (!same({ ...before, output: quiet }, { ...seen, output: quiet })) {
         const expected = { ...before, output: seen.output };
@@ -105,6 +106,14 @@ const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
           steps,
           log: run.log,
           failure: broken(step, invariants.lightChanges, expected, seen),
+        };
+      }
+
+      if (view && !same(seen.shown, view)) {
+        return {
+          steps,
+          log: run.log,
+          failure: broken(step, invariants.oldAndChanges, seen.shown, view),
         };
       }
 

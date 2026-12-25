@@ -1,6 +1,5 @@
 import type { Changed } from "./core.ts";
-import { RuleBroken } from "./failure.ts";
-import { byBytes, findDifference } from "./values.ts";
+import { byBytes } from "./values.ts";
 import type { NamedObject } from "./writers.ts";
 
 /** Which answer the host asks for. Its own number is the one of the last answer that it applied. */
@@ -82,18 +81,8 @@ export class Host {
     this.held = held;
   }
 
-  /** Section 9 of SPEC.md. An answer that the host did not apply proves nothing. */
-  check(shown: ReadonlyArray<NamedObject>): void {
-    if (!this.#isCurrent) {
-      return;
-    }
-
-    const objects = [...this.held.values()].toSorted((a, b) => byBytes(a.id, b.id));
-    const found = findDifference(shown, objects);
-
-    if (found) {
-      const rule = "changes: the old view with the changes is the new view";
-      throw new RuleBroken(`${rule}: ${found.path}`, found.model, found.core);
-    }
+  /** What it takes for the shown copy. Null when it did not apply the last answer. */
+  view(): ReadonlyArray<NamedObject> | null {
+    return this.#isCurrent ? [...this.held.values()].toSorted((a, b) => byBytes(a.id, b.id)) : null;
   }
 }
