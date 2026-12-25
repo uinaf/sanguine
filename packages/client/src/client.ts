@@ -303,16 +303,24 @@ function workOf({ changes, run, request, countsIn }: Edit): Work {
 
     return {
       ...{ kind: "end", target, reason: reasonOf(reason) },
-      ...acting,
+      ...{ ...acting, countsIn },
     };
   }
 
   if (request?.kind.case === "undoRun") {
-    return { kind: "undo", target: request.kind.value.run, ...acting };
+    return { kind: "undo", target: request.kind.value.run, ...acting, countsIn };
   }
 
   return { kind: "changes", changes, ...acting };
 }
+
+const withHistory = (work: Work, runOf: string | undefined): Work =>
+  runOf === undefined ||
+  runIn(work) === undefined ||
+  work.kind === "start" ||
+  work.countsIn !== undefined
+    ? work
+    : { ...work, countsIn: runOf };
 
 const isRequest = (work: Work): work is Request => work.kind === "end" || work.kind === "undo";
 
@@ -741,18 +749,33 @@ export async function openClient(
       }
     }
 
-    const ended = [
-      ...unseen.map(({ edit, historyId: its }) => ({ ...named(edit), historyId: its })),
-      ...notKept,
-    ].filter(({ work, historyId: its }) => its === historyId && isDoneBy(work, run));
+    const isEnded = ({ work, historyId: its }: { work: Work; historyId: string }) =>
+      its === historyId && isDoneBy(work, run);
 
-    if (ended.length > 0) {
-      const keys = new Set(ended.map(({ key }) => key));
+    const clicks = notKept.filter(isEnded).map(({ key, work }) => ({ key, work, position }));
+    const known = new Set(clicks.map(({ key }) => key));
 
-      unseen = unseen.filter(({ edit }) => !keys.has(keyOf(edit)));
-      notKept = notKept.filter(({ key }) => !keys.has(key));
-      saved = [...saved, ...ended.map(({ key, work }) => ({ key, work, position }))];
+    const sent = unseen
+      .filter(({ edit, historyId: its }) => isEnded({ work: workOf(edit), historyId: its }))
+      .map(({ edit }) => ({ ...named(edit), position }));
+
+    const keys = new Set([...known, ...sent.map(({ key }) => key)]);
+
+    if (keys.size === 0) {
+      return;
     }
+
+    const withClicks = <T extends typeof recorded>(list: T): T => ({
+      ...list,
+      unseen: list.unseen.filter(({ edit }) => !known.has(keyOf(edit))),
+      saved: [...list.saved, ...clicks],
+    });
+
+    unseen = unseen.filter(({ edit }) => !keys.has(keyOf(edit)));
+    notKept = notKept.filter(({ key }) => !known.has(key));
+    saved = [...saved, ...clicks, ...sent.filter(({ key }) => !known.has(key))];
+    recorded = withClicks(recorded);
+    visible = withClicks(visible);
   }
 
   async function leaveTo(now: Connection, newcomer: Sender): Promise<void> {
@@ -1205,8 +1228,8 @@ export async function openClient(
       : "hello";
   }
 
-  const isFromBefore = (its: string): boolean =>
-    its !== "" && historyId !== "" && its !== historyId;
+  const isFromBefore = (its: string, work: Work): boolean =>
+    historyId !== "" && its !== historyId && (its !== "" || isRequest(work));
 
   function listAll(): Array<Item> {
     const hidden = new Set([
@@ -1217,7 +1240,7 @@ export async function openClient(
     return [
       ...visible.unseen
         .map(({ edit, how, historyId: its }): Item => {
-          return { ...named(edit), ...how, isFromBefore: isFromBefore(its) };
+          return { ...named(edit), ...how, isFromBefore: isFromBefore(its, workOf(edit)) };
         })
         .filter(({ key }) => !hidden.has(key)),
       ...notKept
@@ -1225,7 +1248,7 @@ export async function openClient(
         .map(({ key, work, historyId: its }): Item => {
           return {
             ...{ key, work, state: "refused", reason: "not kept" },
-            isFromBefore: isFromBefore(its),
+            isFromBefore: isFromBefore(its, work),
           };
         }),
       ...visible.saved
@@ -1406,7 +1429,10 @@ export async function openClient(
 
         notKept = [
           ...notKept.filter((other) => other.key !== failed),
-          { key: failed, work, historyId: clickedIn, isLost: lost.has(item) },
+          {
+            ...{ key: failed, work: withHistory(work, runOf) },
+            ...{ historyId: clickedIn, isLost: lost.has(item) },
+          },
         ];
         announce();
         throw error;

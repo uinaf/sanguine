@@ -3,8 +3,8 @@ Promise: no-edit-twice
 Rule: #36
 Test: packages/journal/test/sqlite.test.ts > an edit that the log has is never stored again
 
---- a/packages/journal/src/sqlite.ts
-+++ b/packages/journal/src/sqlite.ts
+--- a/packages/journal/src/sqlite-statements.ts
++++ b/packages/journal/src/sqlite-statements.ts
 @@ -206,7 +206,7 @@
    );
  

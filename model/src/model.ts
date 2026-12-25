@@ -37,7 +37,7 @@ import type {
   ReadChanges,
   SettledNumber,
 } from "./messages.ts";
-import type { Core } from "./core.ts";
+import type { Core, ToStore } from "./core.ts";
 import {
   applyUndo,
   authorOf,
@@ -226,7 +226,11 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
       }
 
       const { proposals, heldIds } = input.value;
-      const { copy, answers, saved } = decideAll(decided, proposals, { held: new Set(heldIds) });
+
+      const { copy, answers, saved, names } = decideAll(decided, proposals, {
+        held: new Set(heldIds),
+      });
+
       const entries = saved.map((one) => encoded(one, input.value.savedAt));
 
       if (entries.length === 0) {
@@ -241,7 +245,10 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
           shown: confirmed,
           open: { proposals, answers, entries },
         },
-        output: { case: "toStore", value: { expectedHead: confirmed.head, entries } },
+        output: {
+          case: "toStore",
+          value: { expectedHead: confirmed.head, entries, decided: names },
+        },
       };
     }
 
@@ -334,18 +341,22 @@ const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = 
   let copy = before;
   const answers: Array<Answer> = [];
   const saved: Array<NewEntry> = [];
+  const names: Array<ToStore["decided"][number]> = [];
 
   for (const proposal of proposals) {
     const decided = decideEdit(copy, proposal, how);
     copy = decided.copy;
     answers.push(decided.answer);
 
+    const { clientId, number: editNumber } = proposal.edit;
+    names.push({ clientId, editNumber, position: decided.entry ? copy.head : 0 });
+
     if (decided.entry) {
       saved.push(decided.entry);
     }
   }
 
-  return { copy, answers, saved };
+  return { copy, answers, saved, names };
 };
 
 const encoded = ({ writers, kind }: NewEntry, savedAt: number): Uint8Array =>

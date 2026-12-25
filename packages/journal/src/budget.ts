@@ -3,6 +3,12 @@ export const rowBytes = 1024;
 /** A part of a log ends with the entry that reaches this size. */
 export const partBytes = 1024 * 1024;
 
+/**
+ * Of a part of a snapshot, packed. It has at most 256 KiB before that, and what cannot be packed gets about
+ * 100 bytes larger.
+ */
+export const packedPartBytes = 257 * 1024;
+
 /** After so many wrong snapshots in a row, no other one begins until the operator allows it (P2). */
 export const mostWrong = 2;
 

@@ -15,10 +15,33 @@ import {
   undoRun,
   usualTime,
 } from "../../core/test/words.ts";
-import { areOf as areOfAt } from "../src/match.ts";
+import { findWrongBatch } from "../src/match.ts";
 
-const areOf = (entries: ReadonlyArray<Uint8Array>, proposals: Array<Proposal>, head = 0): boolean =>
-  areOfAt(entries, proposals, { savedAt: usualTime, head });
+function named(proposals: ReadonlyArray<Proposal>, refused?: Proposal, head = 0) {
+  let position = head;
+
+  return proposals.map((each) => {
+    position += each === refused ? 0 : 1;
+
+    return {
+      clientId: each.edit.clientId,
+      editNumber: each.edit.number,
+      position: each === refused ? 0 : position,
+    };
+  });
+}
+
+const areOf = (
+  entries: ReadonlyArray<Uint8Array>,
+  proposals: ReadonlyArray<Proposal>,
+  head = 0,
+  refused?: Proposal,
+): boolean =>
+  findWrongBatch(
+    { expectedHead: head, entries, decided: named(proposals, refused, head) },
+    proposals,
+    usualTime,
+  ) === undefined;
 
 const everyValue = {
   ...{ nothing: null, flag: true, whole: -64, text: "Мы 漢字 🩸" },
@@ -65,17 +88,36 @@ test("the entries of a group are those of its edits, with every kind of change a
   const entries = await entriesOf(group);
 
   expect(entries).toHaveLength(2);
-  expect(areOf(entries, group)).toBe(true);
-  expect(areOf([], group), "a group without an entry").toBe(true);
+  expect(areOf(entries, group, 0, group[1])).toBe(true);
 });
 
 test("entries in another order, or one too many, are not those of the group", async () => {
   const [one, two] = await entriesOf(group);
 
-  expect(one && two && [areOf([two, one], group), areOf([one, one, two], group)]).toEqual([
-    false,
-    false,
-  ]);
+  expect(
+    one &&
+      two &&
+      [[two, one], [one, one, two], [one]].map((each) => areOf(each, group, 0, group[1])),
+  ).toEqual([false, false, false]);
+});
+
+test("a group in which the core names other edits, or other positions, is wrong", async () => {
+  const entries = await entriesOf(group);
+  const right = named(group, group[1]);
+
+  const why = (decided: typeof right) =>
+    findWrongBatch({ expectedHead: 0, entries, decided }, group, usualTime);
+
+  const placed = (...positions: Array<number>) =>
+    right.map((each, index) => ({ ...each, position: positions[index] ?? 0 }));
+
+  expect(why(right)).toBeUndefined();
+  expect(
+    [right.slice(0, 2), right.slice(1), [...right, ...right.slice(2)], right.toReversed()].map(why),
+  ).toEqual(Array.from({ length: 4 }, () => "the core decided another edit"));
+  expect(
+    [placed(1, 0, 0), placed(1, 2, 0), placed(1, 0, 3), placed(2, 0, 1), placed(1, 2, 3)].map(why),
+  ).toEqual(Array.from({ length: 5 }, () => "the core made an entry with other content"));
 });
 
 const others: Record<string, Proposal> = {

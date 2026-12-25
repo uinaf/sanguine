@@ -9,6 +9,7 @@
   "type": "module",
   "exports": {
     ".": "./src/start.ts",
+    "./agents": "./src/agents.ts",
     "./inside": "./src/inside.ts"
   },
   "dependencies": {
