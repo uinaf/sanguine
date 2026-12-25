@@ -34,6 +34,12 @@ type Canvas = {
   edits: Array<EditId & Known>;
 };
 
+const isSame = (one: EditId, other: EditId): boolean =>
+  one.madeAt === other.madeAt && Buffer.compare(one.random, other.random) === 0;
+
+const placeOf = ({ edits }: Canvas, id: EditId): Known | undefined =>
+  edits.find((edit) => isSame(edit, id));
+
 function store(canvas: Canvas | undefined, batch: Batch): Answer {
   if (canvas === undefined || batch.history !== history || batch.fence !== canvas.fence) {
     return { tag: "fenced", fence: canvas?.fence ?? 0 };
@@ -47,8 +53,19 @@ function store(canvas: Canvas | undefined, batch: Batch): Answer {
     return { tag: "conflict", head: canvas.log.length };
   }
 
+  const edits = batch.edits ?? [];
+  const places = edits.map((edit) => placeOf(canvas, edit));
+
+  const isTwice = edits.some(
+    (edit, index) => edits.findIndex((other) => isSame(edit, other)) < index,
+  );
+
+  if (isTwice || places.some((place) => place !== undefined)) {
+    return { tag: "known", edits: places };
+  }
+
   canvas.log.push(...batch.entries.map((entry) => entry.slice()));
-  canvas.edits.push(...(batch.edits ?? []));
+  canvas.edits.push(...edits);
   canvas.batch = batch.batchId;
 
   return { tag: "stored", head: canvas.log.length };
@@ -113,7 +130,7 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
 
       canvases.set(wanted, next);
 
-      return { history, fence: next.fence, head: next.log.length };
+      return { history, fence: next.fence, head: next.log.length, earlier: [] };
     },
     commit: async (batch) => store(onlyLog(batch), batch),
     read: async (from, after) =>
@@ -125,12 +142,9 @@ export function openMemory(names: ReadonlyArray<string>): Disk {
           .map((entry, index) => ({ position: after + index + 1, entry: entry.slice() })),
       })),
     find: async (from, wanted) =>
-      inPlace(from, ({ edits }) => ({
-        tag: "found",
-        start: 1,
-        edits: wanted.map(({ madeAt, random }) =>
-          edits.find((edit) => edit.madeAt === madeAt && Buffer.compare(edit.random, random) === 0),
-        ),
+      inPlace(from, (canvas) => ({
+        ...{ tag: "found", head: canvas.log.length, start: 1 },
+        edits: wanted.map((id) => placeOf(canvas, id)),
       })),
     renew: async (owner) =>
       owner.history === history && owner.fence === only(owner.canvas)?.fence ? "held" : "lost",

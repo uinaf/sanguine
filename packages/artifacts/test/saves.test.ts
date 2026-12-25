@@ -34,7 +34,7 @@ async function newWorld() {
     found: (): void => {},
     tookOrWaits: (): void => {},
     renew: async (): Promise<void> => {},
-    send: async (): Promise<"stored" | "too large" | "stepped down"> => "stored",
+    send: async (_: Sending): Promise<"stored" | "too large" | "stepped down"> => "stored",
     free: 1024 ** 4,
   };
 
@@ -72,7 +72,7 @@ async function newWorld() {
     send: async (sending) => {
       steps.push("send");
 
-      const end = await hooks.send();
+      const end = await hooks.send(sending);
       const log = logs.get(sending.log) ?? [];
 
       if (end === "stored") {
@@ -142,6 +142,41 @@ test("the same save twice at once is stored once", async () => {
 
   expect(one).toEqual(other);
   expect(entriesIn(world)).toHaveLength(1);
+});
+
+test("a save that the log already shows is not called saved while it still waits", async () => {
+  const world = await newWorld();
+  const save = await saveOf(page);
+  const { promise: isStored, resolve: store } = Promise.withResolvers<void>();
+  const heard: Array<string> = [];
+
+  world.hooks.send = async (sending) => {
+    if (sending.log === "page") {
+      world.logs.set("page", [sending]);
+      await isStored;
+      world.logs.delete("page");
+    }
+
+    return "stored";
+  };
+
+  const first = world.saves.save(save);
+
+  await expect.poll(() => world.logs.has("page")).toBe(true);
+
+  const again = world.saves.save(save).then((answer) => {
+    heard.push(answer.tag);
+
+    return answer;
+  });
+
+  for (const artifact of ["other", "another"]) {
+    await world.saves.save(await saveOf(page, { artifact }));
+  }
+
+  expect(heard, "the same save, after two whole saves of others").toEqual([]);
+  store();
+  expect(await again).toEqual(await first);
 });
 
 test("the same id with another content is refused, and the id of another author is another save", async () => {

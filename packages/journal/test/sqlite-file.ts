@@ -93,10 +93,12 @@ export const sqliteFile: Adapter<SqliteStore> = {
   },
   restore:
     ({ file }) =>
-    async (canvas, history) => {
+    async (canvas, history, backTo) => {
       changing(file)(
-        "UPDATE canvas SET earlier = json_insert(earlier, '$[#]', history), history = ? WHERE id = ?",
-        ...[history, canvas],
+        `UPDATE canvas SET history = ?,
+          earlier = json_insert(earlier, '$[#]', json_object('history', history, 'backTo', ?))
+        WHERE id = ?`,
+        ...[history, backTo, canvas],
       );
     },
 };
