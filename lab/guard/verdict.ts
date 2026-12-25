@@ -1,11 +1,9 @@
 import { exit } from "../../tools/exit.ts";
 import type { Outcome } from "./check.ts";
-import { findVague, type Values } from "./values.ts";
 
 export const verdicts = [
   "caught",
   "survived",
-  "other values",
   "another reason",
   "does not build",
   "too slow",
@@ -14,30 +12,20 @@ export const verdicts = [
 
 export type Verdict = { tag: (typeof verdicts)[number]; why: string };
 
-export function judge(outcome: Outcome, wanted: Values): Verdict {
+export function judge(outcome: Outcome): Verdict {
   switch (outcome.tag) {
     case "passed": {
       return { tag: "survived", why: "its check still passes" };
     }
 
     case "refuted": {
-      const { expected, got } = outcome.values;
-      const vague = findVague(outcome.values);
-
-      if (vague !== undefined) {
-        return { tag: "another reason", why: `${vague}\nExpected: ${expected}\nGot: ${got}` };
-      }
-
-      return expected === wanted.expected && got === wanted.got
-        ? { tag: "caught", why: got }
-        : { tag: "other values", why: `its check failed with\nExpected: ${expected}\nGot: ${got}` };
+      return { tag: "caught", why: outcome.why };
     }
 
     case "broke": {
       return { tag: "another reason", why: outcome.why };
     }
 
-    case "could not run":
     case "too slow": {
       return outcome;
     }

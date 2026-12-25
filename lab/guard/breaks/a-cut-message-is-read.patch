@@ -2,8 +2,6 @@ Break: A length that goes past the end of the message is read as far as it goes
 Promise: messages-are-checked
 Rule: #23
 Test: tools/schema/test/refused.test.ts > TypeScript reads or refuses an edit without its last byte
-Expected: assertion 1, cut_short
-Got: it is read
 
 diff --git a/proto/ts/wire.ts b/proto/ts/wire.ts
 --- a/proto/ts/wire.ts
