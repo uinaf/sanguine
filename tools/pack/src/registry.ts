@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { cp, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { access, cp, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,13 +22,26 @@ export type Registry = {
   close: () => void;
 };
 
+type More = { readonly folder: string; readonly name: string; readonly servedAs?: string };
+
 const Installed = looseObject({
   name: string(),
   version: string(),
   dependencies: optional(record(string(), string()), {}),
+  optionalDependencies: optional(record(string(), string()), {}),
 });
 
-async function takeInstalled(modules: string, name: string): Promise<Array<Entry>> {
+const exists = (path: string): Promise<boolean> =>
+  access(path).then(
+    () => true,
+    () => false,
+  );
+
+async function takeInstalled(
+  modules: string,
+  name: string,
+  servedAs?: string,
+): Promise<Array<Entry>> {
   const from = await realpath(join(modules, name));
   const stage = await mkdtemp(join(tmpdir(), "sanguine-installed-"));
 
@@ -50,11 +63,20 @@ async function takeInstalled(modules: string, name: string): Promise<Array<Entry
       JSON.parse(await readFile(join(stage, "package/package.json"), "utf8")),
     );
 
-    const beside = join(from, ...name.split("/").map(() => ".."));
-    const needed = Object.keys(manifest.dependencies);
+    const beside = join(from, ...manifest.name.split("/").map(() => ".."));
+    const optionals = Object.keys(manifest.optionalDependencies);
+    const isHere = await Promise.all(optionals.map((each) => exists(join(beside, each))));
+
+    const needed = [
+      ...Object.keys(manifest.dependencies),
+      ...optionals.filter((_, at) => isHere[at]),
+    ];
 
     return [
-      { manifest, body: await readFile(join(stage, "it.tgz")) },
+      {
+        manifest: { ...manifest, name: servedAs ?? manifest.name },
+        body: await readFile(join(stage, "it.tgz")),
+      },
       ...(await Promise.all(needed.map((each) => takeInstalled(beside, each)))).flat(),
     ];
   } finally {
@@ -68,7 +90,7 @@ async function takeInstalled(modules: string, name: string): Promise<Array<Entry
  */
 export async function openRegistry(
   packed: ReadonlyArray<Packed>,
-  more: ReadonlyArray<{ readonly folder: string; readonly name: string }> = [],
+  more: ReadonlyArray<More> = [],
 ): Promise<Registry> {
   const own = new Set(packed.map(({ manifest }) => manifest.name));
 
@@ -76,7 +98,7 @@ export async function openRegistry(
     packed.flatMap(({ folder, manifest }) =>
       Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies })
         .filter((name) => !own.has(name))
-        .map((name) => [name, join(root, folder, "node_modules")]),
+        .map((name) => [name, join(root, folder, "node_modules")] as const),
     ),
   );
 
@@ -88,8 +110,8 @@ export async function openRegistry(
       ...(
         await Promise.all([
           ...[...others].map(([name, modules]) => takeInstalled(modules, name)),
-          ...more.map(({ folder, name }) =>
-            takeInstalled(join(root, folder, "node_modules"), name),
+          ...more.map(({ folder, name, servedAs }) =>
+            takeInstalled(join(root, folder, "node_modules"), name, servedAs),
           ),
         ])
       ).flat(),

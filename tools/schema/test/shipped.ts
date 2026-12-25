@@ -17,7 +17,7 @@ import {
 } from "valibot";
 import { type ESTree, parseSync, Visitor } from "vite-plus";
 
-const NEVER_SHIPS = /^(?:tools|model|lab)(?:\/|$)/u;
+const NEVER_SHIPS = /^(?:tools|model|lab|examples)(?:\/|$)/u;
 const BLOOD = "blood";
 const CORE = { file: "blood/dist/core.wasm", folder: "packages/core" };
 const CORE_ENTRY = "@sanguine.build/core/core.wasm";
