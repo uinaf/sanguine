@@ -134,7 +134,7 @@ test(
     const fields = many.slice(0, 15).map((each) => ({ name: `f${each}`, value }));
 
     for (const _ of many.slice(0, 20)) {
-      ann.say({ case: "drag", value: { objectId: "card", fields } });
+      ann.say({ case: "drag", value: { objectId: "card", fields, nextEdit: 1 } });
     }
 
     expect(ann.connection()).toBe("closed");

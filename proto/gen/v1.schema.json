@@ -1276,8 +1276,13 @@
               "description": "Somebody else deleted the object."
             },
             {
+              "const": 3,
+              "title": "held",
+              "description": "Somebody held the object at that moment. The field stays for good."
+            },
+            {
               "type": "integer",
-              "minimum": 3,
+              "minimum": 4,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -1287,7 +1292,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "Who wrote what stays. 0 for a deleted object."
+          "description": "Who wrote what stays: the run itself for a held object, and 0 for a deleted one."
         },
         "unknown": {
           "type": "string",
@@ -1897,8 +1902,13 @@
               "description": "Somebody else has written a property of the edit after the agent read it. The client reads all objects of the edit again and makes a new edit with a new number."
             },
             {
+              "const": 18,
+              "title": "held",
+              "description": "Somebody holds an object of the edit. The client waits, reads all objects of the edit again and makes a new edit with a new number. Only an agent gets it."
+            },
+            {
               "type": "integer",
-              "minimum": 18,
+              "minimum": 19,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -2104,6 +2114,12 @@
           "maxItems": 1015,
           "description": "Empty when the drag is over."
         },
+        "nextEdit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The number that the next edit of this page gets. The entry of an edit of this page with this number or a higher one ends the drag of each object that it changes. An older entry does not."
+        },
         "unknown": {
           "type": "string",
           "contentEncoding": "base64",
@@ -2113,7 +2129,8 @@
       },
       "required": [
         "objectId",
-        "fields"
+        "fields",
+        "nextEdit"
       ],
       "additionalProperties": false
     },
@@ -2151,6 +2168,44 @@
         }
       },
       "required": [],
+      "additionalProperties": false
+    },
+    "Hold": {
+      "description": "Somebody has objects in the hand, so no agent and no undo may change them (H1 to H12). Nothing says that a hold is refused: without an answer it is not granted yet.",
+      "type": "object",
+      "properties": {
+        "grab": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "Each grab has a higher number than the one before it on this connection. The same number again renews the hold on the same objects."
+        },
+        "objectIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 100,
+          "description": "The server grants all or none. Empty when the grab is over. 1 to 64 bytes in UTF-8 in each item."
+        },
+        "over": {
+          "type": "boolean",
+          "description": "It releases everything that this grab holds."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "grab",
+        "objectIds",
+        "over"
+      ],
       "additionalProperties": false
     },
     "ClientMessage": {
@@ -2237,6 +2292,22 @@
                 },
                 "value": {
                   "$ref": "#/$defs/Mark"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "hold"
+                },
+                "value": {
+                  "$ref": "#/$defs/Hold"
                 }
               },
               "required": [
@@ -2457,6 +2528,33 @@
       ],
       "additionalProperties": false
     },
+    "HoldGranted": {
+      "type": "object",
+      "properties": {
+        "grab": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "lifeMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "Counted from when the client asked, and not from when this arrives."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "grab",
+        "lifeMs"
+      ],
+      "additionalProperties": false
+    },
     "Pong": {
       "description": "The answer to Ping. It says nothing about any edit.",
       "type": "object",
@@ -2472,13 +2570,43 @@
       "additionalProperties": false
     },
     "Later": {
-      "description": "The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again.",
+      "description": "The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again.",
       "type": "object",
       "properties": {
         "editNumber": {
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "const": 0,
+              "title": "unspecified",
+              "description": "From a server that does not know the other reasons. It means too fast."
+            },
+            {
+              "const": 1,
+              "title": "tooFast",
+              "description": "Their author saves more than the canvas can send to everybody."
+            },
+            {
+              "const": 2,
+              "title": "quiet",
+              "description": "The server does not know if the canvas is still its own (O3)."
+            },
+            {
+              "const": 3,
+              "title": "readOnly",
+              "description": "The canvas can be read, and nobody can change it (R4)."
+            },
+            {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
         },
         "unknown": {
           "type": "string",
@@ -2488,7 +2616,8 @@
         }
       },
       "required": [
-        "editNumber"
+        "editNumber",
+        "reason"
       ],
       "additionalProperties": false
     },
@@ -2707,6 +2836,22 @@
                 },
                 "value": {
                   "$ref": "#/$defs/Mark"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "holdGranted"
+                },
+                "value": {
+                  "$ref": "#/$defs/HoldGranted"
                 }
               },
               "required": [

@@ -72,14 +72,14 @@ priv fn put_back(mut d: core.document.Draft, base: core.state.State, mut top: co
     last = ""
     let next: u64 = 0
     for part in line.kept_parts {
-        fits(part.reason == .Changed && last.cmp(part.field) == .Less)?
+        fits((part.reason == .Changed || part.reason == .Held) && last.cmp(part.field) == .Less)?
         last = part.field.clone()
         while next < line.back.len() && line.back[next].name.cmp(part.field) == .Less { next += 1 }
         fits(next == line.back.len() || line.back[next].name != part.field)?
         let (found, at) = object.find(part.field)
         fits(found)?
         let writer = named(authors, part.writer, mut writers)?
-        fits(writer.run != run && object.writer_at(at) == writer)?
+        fits((writer.run == run) == (part.reason == .Held) && object.writer_at(at) == writer)?
         d.size += core.runs.PART_BASE + part.field.len()
     }
     fits(core.document.is_within(object.size))?

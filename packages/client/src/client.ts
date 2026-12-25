@@ -9,6 +9,7 @@ import {
   encodeEditContent,
   type Entries,
   type EntryPart,
+  LaterReason,
   ReconnectReason,
   RefusalReason,
   RunEnd,
@@ -31,6 +32,22 @@ export type { KeptPart, Run } from "./runs.ts";
 export type { WrittenObject } from "@sanguine.build/core";
 
 const protocol = 4;
+
+/** `too_fast`: this person or their agents save more than everybody can follow. `server_quiet`:
+ * the server does not know if the canvas is still its own (O3). `read_only`: nobody can save (R4). */
+export type WhyLate = "too_fast" | "server_quiet" | "read_only";
+
+function whyLateFor(reason: LaterReason): WhyLate {
+  switch (reason) {
+    case LaterReason.unspecified:
+    case LaterReason.tooFast:
+      return "too_fast";
+    case LaterReason.readOnly:
+      return "read_only";
+    default:
+      return "server_quiet";
+  }
+}
 
 /**
  * `open` was never sent. `sent` waits for its answer. `saved` waits for its entry. An edit leaves
@@ -79,11 +96,17 @@ export type Clock = {
 
 export type Socket = {
   readonly send: (message: Uint8Array) => void;
+  /**
+   * Asks the host whether the connection lives. The answer goes to `answered`. Without this, the client
+   * asks the room.
+   */
+  readonly ask?: () => void;
   readonly close: () => void;
 };
 
 export type Listener = {
   readonly opened: () => void;
+  readonly answered: () => void;
   readonly received: (message: Uint8Array) => void;
   /** Also when the connection never opened. */
   readonly closed: () => void;
@@ -156,10 +179,10 @@ export type Picture = {
   /** The device takes nothing more. What it lacks waits on this page and is not sent. */
   isDeviceFull: boolean;
   /**
-   * The server has open edits of this page and saves them later, because their author saves more than
-   * everybody can follow. Nothing is lost, and the page need not send anything again.
+   * Why the server has open edits of this page and does not save them yet. Nothing is lost, and the
+   * page need not send anything again.
    */
-  isSlowed: boolean;
+  whyLate: WhyLate | null;
   /** Who this page is for the server. Nobody knows it before the first welcome. */
   you: Sender | undefined;
   /**
@@ -234,7 +257,9 @@ type Connection = {
   unfinished: Unfinished | undefined;
   parts: number;
   later: number;
+  whyLate: WhyLate;
   told: number;
+  quiet: AbortController;
   over: AbortController;
 };
 
@@ -598,10 +623,7 @@ export async function openClient(
   function preview(core: Core, by: Sender, list: ReadonlyArray<OpenEdit>): void {
     const inOrder = list.toSorted((one, other) => one.edit.number - other.edit.number);
 
-    const proposals = inOrder.map(({ edit }) => ({
-      ...{ sender: by, oldestOpenEdit: 1, edit },
-      seenCountsTo: edit.countsIn === shown.historyId ? Number.MAX_SAFE_INTEGER : 0,
-    }));
+    const proposals = inOrder.map(({ edit }) => ({ sender: by, oldestOpenEdit: 1, edit }));
 
     const output = ask(core, { case: "preview", value: { proposals } });
 
@@ -733,21 +755,61 @@ export async function openClient(
   }
 
   function ping(now: Connection): void {
-    if (
-      connection !== now ||
-      now.isAsking ||
-      stillWaiting(now.late.difference(now.asked)).size === 0
-    ) {
-      return;
-    }
+    const isLate = stillWaiting(now.late.difference(now.asked)).size > 0;
 
-    now.asked = now.late;
+    if (connection === now && !now.isAsking && isLate) {
+      now.asked = now.late;
+      askServer(now);
+    }
+  }
+
+  function askServer(now: Connection): void {
     now.isAsking = true;
 
     try {
       send({ case: "ping", value: {} });
     } catch (error) {
       report(new Broken("the tab cannot ask for an answer", { cause: error }));
+      now.socket?.close();
+      hangUp(now);
+    }
+  }
+
+  function askHost(now: Connection, asks: () => void): void {
+    try {
+      asks();
+    } catch (error) {
+      report(new Broken("the tab cannot ask whether the server is there", { cause: error }));
+      now.socket?.close();
+      hangUp(now);
+    }
+  }
+
+  async function askWhenQuiet(now: Connection): Promise<void> {
+    now.quiet.abort();
+
+    if (connection !== now) {
+      return;
+    }
+
+    const quiet = new AbortController();
+
+    now.quiet = quiet;
+    await clock.sleep(patience.quietMs, quiet.signal);
+
+    if (quiet.signal.aborted) {
+      return;
+    }
+
+    if (now.socket?.ask !== undefined) {
+      askHost(now, now.socket.ask);
+    } else if (!now.isAsking) {
+      askServer(now);
+    }
+
+    await clock.sleep(patience.answerMs, quiet.signal);
+
+    if (!quiet.signal.aborted) {
       now.socket?.close();
       hangUp(now);
     }
@@ -1150,6 +1212,7 @@ export async function openClient(
         break;
       case "later":
         now.later = kind.value.editNumber;
+        now.whyLate = whyLateFor(kind.value.reason);
         now.told += 1;
         announce();
         break;
@@ -1162,6 +1225,7 @@ export async function openClient(
         break;
       case "drag":
       case "dragsOver":
+      case "holdGranted":
       case "unknown":
         break;
     }
@@ -1220,9 +1284,14 @@ export async function openClient(
     }
   }
 
+  function leave({ over, quiet }: Connection): void {
+    over.abort();
+    quiet.abort();
+  }
+
   function dialAgain(last: Connection): void {
     connection = undefined;
-    last.over.abort();
+    leave(last);
     announce();
     void inTurn(dial);
   }
@@ -1233,7 +1302,7 @@ export async function openClient(
     }
 
     connection = undefined;
-    now.over.abort();
+    leave(now);
     announce();
     void dialLater(pauseMs);
   }
@@ -1293,8 +1362,8 @@ export async function openClient(
       newest: 0,
       loaded: Promise.withResolvers(),
       ...{ onWay: new Set(), late: new Set(), asked: new Set(), isAsking: false },
-      ...{ unfinished: undefined, parts: 0, later: 0, told: 0 },
-      over: new AbortController(),
+      ...{ unfinished: undefined, parts: 0, later: 0, whyLate: "too_fast", told: 0 },
+      ...{ quiet: new AbortController(), over: new AbortController() },
     };
 
     connection = now;
@@ -1306,7 +1375,11 @@ export async function openClient(
             greet(now);
           });
         },
+        answered: () => {
+          void askWhenQuiet(now);
+        },
         received: (bytes) => {
+          void askWhenQuiet(now);
           void inTurn(() => receive(now, bytes));
         },
         closed: () => {
@@ -1481,7 +1554,7 @@ export async function openClient(
       isWelcome: connection?.state === "live",
       isStuck: failedCores >= patience.coreTries,
       ...{ tooOld, isFull },
-      isSlowed: connection !== undefined && hasSent(connection.later),
+      whyLate: connection !== undefined && hasSent(connection.later) ? connection.whyLate : null,
       isPaused: pause !== undefined,
       isDeviceFull: isKeepingLater,
       you: sender,
@@ -1586,7 +1659,11 @@ export async function openClient(
       const last = connection;
 
       connection = undefined;
-      last?.over.abort();
+
+      if (last !== undefined) {
+        leave(last);
+      }
+
       last?.socket?.close();
       await turns;
 

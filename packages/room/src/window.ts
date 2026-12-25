@@ -1,10 +1,10 @@
-import type { Answer, ServerMessageKind } from "@sanguine.build/proto/v1";
+import type { Answer, LaterReason, ServerMessageKind } from "@sanguine.build/proto/v1";
 
 import {
   leastMessageBytes,
   markEach,
   openEdits,
-  roundBytes,
+  roundNeedsBytes,
   stopPlaces,
   silenceMs,
   leastWindowBytes,
@@ -28,7 +28,7 @@ export type Reader = {
   readonly answerAfter: (position: number, value: Answer) => void;
   readonly pong: () => void;
   /** Goes out at once. The room says it every few seconds, and only while edits wait. */
-  readonly later: (editNumber: number) => void;
+  readonly later: (editNumber: number, reason: LaterReason) => void;
   /**
    * Asks if the reader takes a round of drags, so if it has every entry and space for all of it. When
    * something of a round passed it by, it first hears that all drags are over.
@@ -151,7 +151,7 @@ export function openReader(
     post(encode({ case: "answer", value }));
   }
 
-  const takesRound = (): boolean => isOpen && has(roundBytes) && pieces.isEnd(place);
+  const takesRound = (): boolean => isOpen && has(roundNeedsBytes) && pieces.isEnd(place);
 
   const nextRefused = () =>
     refused[0] !== undefined && refused[0].after <= place.position ? refused.shift() : undefined;
@@ -201,8 +201,8 @@ export function openReader(
       hasPing = true;
       more();
     },
-    later: (editNumber) => {
-      post(encode({ case: "later", value: { editNumber } }));
+    later: (editNumber, reason) => {
+      post(encode({ case: "later", value: { editNumber, reason } }));
     },
     openRound: () => {
       const takesAll = !hasMissedDrags && takesRound();
