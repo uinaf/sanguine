@@ -41,6 +41,14 @@ test("each person has a tab of their own, also after a kill", async () => {
   );
 });
 
+test("the only person of an app has a name too", async () => {
+  await using app = await startApp(server, { env: { ONLY: "Ada" } });
+  const ada = await app.openTab(Plan, "Ada");
+
+  expect(await ada.edit(Task.create({ title: "by Ada" }))).toMatchObject({ status: "saved" });
+  await app.startAgent("Sleeper", "Ada");
+});
+
 test("an agent that does not start says why", async () => {
   await using app = await startApp(server);
 

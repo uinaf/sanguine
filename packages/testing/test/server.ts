@@ -17,6 +17,8 @@ const sleeper = defineAgent(Plan, {
 await startLocalServer({
   canvases: [Plan],
   agents: [sleeper],
-  people: [{ name: "Ada" }, { name: "Ben" }],
+  people: process.env["ONLY"]
+    ? [{ name: process.env["ONLY"] }]
+    : [{ name: "Ada" }, { name: "Ben" }],
   port: Number(process.env["PORT"]),
 });
