@@ -2,8 +2,8 @@ Break: The store does not answer, and the server hears that the log does not hav
 Promise: every-edit-ends
 Rule: E5, #36
 Test: packages/journal/test/sqlite.test.ts > a store that does not answer neither keeps a claim nor ends it, and finds nothing out
-Expected: assertion 2, no answer
-Got: [undefined]
+Expected: assertion 2, "no answer"
+Got: { "edits": [ undefined, ], "tag": "found", }
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
