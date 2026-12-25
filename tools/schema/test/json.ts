@@ -22,6 +22,7 @@ import {
   EditContent,
   Entry,
   ServerMessage,
+  SnapshotPart,
 } from "../../../proto/effect/gen/v1.ts";
 import {
   readClientMessageJson,
@@ -30,11 +31,13 @@ import {
   readEntryJson,
   type ReadJson,
   readServerMessageJson,
+  readSnapshotPartJson,
   writeClientMessageJson,
   writeEditContentJson,
   writeEditJson,
   writeEntryJson,
   writeServerMessageJson,
+  writeSnapshotPartJson,
   type WrittenJson,
 } from "../../../proto/gen/v1.json.ts";
 import { slotsOf } from "../src/layout.ts";
@@ -259,6 +262,7 @@ const inJsonByName: ReadonlyMap<string, InJson> = new Map([
   ["Edit", inJson(readEditJson, writeEditJson)],
   ["EditContent", inJson(readEditContentJson, writeEditContentJson)],
   ["Entry", inJson(readEntryJson, writeEntryJson)],
+  ["SnapshotPart", inJson(readSnapshotPartJson, writeSnapshotPartJson)],
   ["ClientMessage", inJson(readClientMessageJson, writeClientMessageJson)],
   ["ServerMessage", inJson(readServerMessageJson, writeServerMessageJson)],
 ]);
@@ -315,6 +319,7 @@ export const effects: ReadonlyMap<string, InEffect> = new Map([
   ["Edit", inEffect(Edit)],
   ["EditContent", inEffect(EditContent)],
   ["Entry", inEffect(Entry)],
+  ["SnapshotPart", inEffect(SnapshotPart)],
   ["ClientMessage", inEffect(ClientMessage)],
   ["ServerMessage", inEffect(ServerMessage)],
 ]);

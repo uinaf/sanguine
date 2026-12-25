@@ -15,12 +15,14 @@ import {
   decodeEditContent,
   decodeEntry,
   decodeServerMessage,
+  decodeSnapshotPart,
   encodeClientMessage,
   type Encoded,
   encodeEdit,
   encodeEditContent,
   encodeEntry,
   encodeServerMessage,
+  encodeSnapshotPart,
   hasUnknownClientMessage,
   hasUnknownEdit,
   hasUnknownEditContent,
@@ -29,7 +31,9 @@ import {
   hasUnknownKindEditContent,
   hasUnknownKindEntry,
   hasUnknownKindServerMessage,
+  hasUnknownKindSnapshotPart,
   hasUnknownServerMessage,
+  hasUnknownSnapshotPart,
   type ReadRefusal,
 } from "../../../proto/gen/v1.ts";
 import { custom, parse } from "valibot";
@@ -79,6 +83,15 @@ export const roots: ReadonlyMap<string, Root> = new Map([
     codecOf(decodeEditContent, encodeEditContent, hasUnknownEditContent, hasUnknownKindEditContent),
   ],
   ["Entry", codecOf(decodeEntry, encodeEntry, () => false, hasUnknownKindEntry)],
+  [
+    "SnapshotPart",
+    codecOf(
+      decodeSnapshotPart,
+      encodeSnapshotPart,
+      hasUnknownSnapshotPart,
+      hasUnknownKindSnapshotPart,
+    ),
+  ],
   [
     "CoreInput",
     codecOf(decodeCoreInput, encodeCoreInput, hasUnknownCoreInput, hasUnknownKindCoreInput),

@@ -53,12 +53,12 @@ function must(
   return encoded.bytes;
 }
 
-const byHand = (changes: ReadonlyArray<Change>) => ({ changes, run: 0, seenIn: "" });
+const byHand = (changes: ReadonlyArray<Change>) => ({ changes, run: 0, countsIn: "" });
 
 const digestOf = (changes: ReadonlyArray<Change>): Uint8Array =>
   new Uint8Array(
     createHash("sha256")
-      .update(must(encodeEditContent({ changes, run: 0, seenIn: "" })))
+      .update(must(encodeEditContent({ changes, run: 0, countsIn: "" })))
       .digest(),
   );
 
@@ -291,7 +291,7 @@ function court(authors?: Array<number>) {
         digest: digestOf(changes),
         changes,
         run: 0,
-        seenIn: "",
+        countsIn: "",
       };
 
       judge.asks(1, number, byHand(changes));
@@ -637,7 +637,14 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.judge.asks(1, 1, byHand(changesOf("move", 1, 1)));
     now.keeps([
       {
-        edit: { clientId: "id", number: 1, digest: digestOf(changes), changes, run: 0, seenIn: "" },
+        edit: {
+          clientId: "id",
+          number: 1,
+          digest: digestOf(changes),
+          changes,
+          run: 0,
+          countsIn: "",
+        },
         state: "open",
       },
     ]);
@@ -829,7 +836,7 @@ function usesNumberOne(now: Court): void {
     digest: digestOf(changes),
     changes,
     run: 0,
-    seenIn: "",
+    countsIn: "",
   };
 
   const bytes = must(encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value } }));
@@ -1374,7 +1381,7 @@ test.for([
     digest: digestOf(changes),
     changes,
     run: 0,
-    seenIn: "",
+    countsIn: "",
   };
 
   const item = { key: "id/1", work: { kind: "changes", changes } } as const;
@@ -1841,7 +1848,7 @@ test("a page that took the answer to a trap may not send that edit again on a ne
     digest: digestOf(changes),
     changes,
     run: 0,
-    seenIn: "",
+    countsIn: "",
   };
 
   now.asks(1, "trap");
@@ -1891,7 +1898,7 @@ test("a number that trapped counts also when a new client id has the same number
     digest: digestOf(changes),
     changes,
     run: 0,
-    seenIn: "",
+    countsIn: "",
   };
 
   trapsOne(now);

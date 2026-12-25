@@ -1,6 +1,7 @@
 import { changesCases, guess, longId } from "./fixed-changes.ts";
 import { frameCases } from "./fixed-frame.ts";
 import { floorCases } from "./fixed-floor.ts";
+import { partCases } from "./fixed-parts.ts";
 import { runCases } from "./fixed-runs.ts";
 import { seenCases } from "./fixed-seen.ts";
 import { eachInputDuring, placeCases } from "./fixed-places.ts";
@@ -31,7 +32,7 @@ export const decide = (number: number, changes: ReadonlyArray<Change>): InputOp 
         digest: new Uint8Array(32).with(31, number),
         changes,
         run: 0,
-        seenIn: "",
+        countsIn: "",
       },
     },
   ],
@@ -156,7 +157,7 @@ const refusedGroup = (client: number): Op => ({
       digest: new Uint8Array(32).fill(client),
       changes: [],
       run: 0,
-      seenIn: "",
+      countsIn: "",
     },
   })),
 });
@@ -200,7 +201,7 @@ const proposal = (
   sender: { id: "ann" },
   oldestOpenEdit,
   seenCountsTo: 0,
-  edit: { clientId: "A", number, digest, changes, run: 0, seenIn: "" },
+  edit: { clientId: "A", number, digest, changes, run: 0, countsIn: "" },
 });
 
 const group = (proposals: ReadonlyArray<Proposal>): Op => ({ tag: "decide", proposals });
@@ -251,7 +252,7 @@ const refusedOf = (clientId: string): Proposal => ({
     digest: new Uint8Array(32).fill(1),
     changes: [],
     run: 0,
-    seenIn: "",
+    countsIn: "",
   },
 });
 
@@ -521,6 +522,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...frameCases,
   ...runCases,
   ...floorCases,
+  ...partCases,
   ...seenCases,
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),

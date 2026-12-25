@@ -1,7 +1,7 @@
 import { RefusalReason } from "@sanguine.build/proto/v1";
 
 import type { Code } from "./canvas.ts";
-import type { Item } from "./client.ts";
+import { type Item, runIn } from "./client.ts";
 
 /** How work ended without being saved, in words for a person. */
 export type End = (
@@ -139,7 +139,7 @@ function readRefusal(reason: RefusalReason): End {
 export function readEnd(item: Item): End | undefined {
   const { work } = item;
 
-  if ("isFromBefore" in item && item.isFromBefore && "run" in work && work.run !== undefined) {
+  if ("isFromBefore" in item && item.isFromBefore && runIn(work) !== undefined) {
     return item.state === "unknown"
       ? {
           ...undecided(

@@ -11,7 +11,7 @@ import {
 const withField = (field: Json): Json => ({
   changes: [{ kind: { case: "setField", value: { objectId: "card", field } }, seenUpTo: 0 }],
   run: 0,
-  seenIn: "",
+  countsIn: "",
 });
 
 const title = { name: "title", value: { kind: { case: "text", value: "Paint" } } };
@@ -41,7 +41,7 @@ test("an edit comes back from JSON as it was", () => {
       },
     ],
     run: 0,
-    seenIn: "history",
+    countsIn: "history",
   } as const;
 
   const json: EditContentJson = {
@@ -58,7 +58,7 @@ test("an edit comes back from JSON as it was", () => {
       },
     ],
     run: 0,
-    seenIn: "history",
+    countsIn: "history",
   };
 
   expect(writeEditContentJson(content)).toEqual({ ok: true, json });
@@ -127,7 +127,7 @@ test("what only the whole message shows has the name that the codec gives it", (
   const text = "x".repeat(65_536);
   const field = { name: "title", value: { kind: { case: "text", value: text } } };
   const change = { kind: { case: "setField", value: { objectId: "card", field } }, seenUpTo: 0 };
-  const content = { changes: Array.from({ length: 17 }, () => change), run: 0, seenIn: "" };
+  const content = { changes: Array.from({ length: 17 }, () => change), run: 0, countsIn: "" };
 
   expect(saying(content)).toMatchObject({ reason: "message_too_large", path: [] });
   expect(
@@ -142,7 +142,7 @@ test("what only the whole message shows has the name that the codec gives it", (
 });
 
 test("the writer refuses what the codec refuses, and the reader would too", () => {
-  expect(writeEditContentJson({ changes: [], run: -1, seenIn: "" })).toEqual({
+  expect(writeEditContentJson({ changes: [], run: -1, countsIn: "" })).toEqual({
     ok: false,
     refusal: { reason: "out_of_range", field: "EditContent.run" },
   });

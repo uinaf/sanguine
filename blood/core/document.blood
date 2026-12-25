@@ -5,6 +5,9 @@ const OBJECT_BASE: u64 = 256
 const FIELD_BASE: u64 = 256
 const SET_BASE: u64 = 256
 const ENTRY_BASE: u64 = 1024
+/// More than an object or a field takes in a part of a snapshot without its texts and its content.
+const PART_OBJECT: u64 = 24
+const PART_FIELD: u64 = 40
 /// The place of no writer.
 const NOBODY: u64 = 18446744073709551615
 
@@ -252,14 +255,51 @@ pub fn Object.is_equal(object: Object, stored: schema.v1.CanvasObject, mut listi
     true
 }
 
+/// More than the object takes in a part of a snapshot, without its writers.
+pub fn Object.part_size(object: Object) -> u64 {
+    object.size - OBJECT_BASE - FIELD_BASE * object.fields.len() + PART_OBJECT + PART_FIELD * object.fields.len()
+}
+
+/// The object with all positions, as a snapshot has it.
+pub fn Object.to_part(object: Object, mut listing: core.writers.Listing) -> schema.v1.SnapshotObject {
+    listing.next_object(object.writers.len())
+    let fields: Vec<schema.v1.SnapshotField> = Vec.with_capacity<schema.v1.SnapshotField>(object.fields.len())
+    for field in object.fields {
+        let value = field.value.to_schema()
+        let writer = listing.place_in_object(field.writer, object.writers[field.writer])
+        fields.push(schema.v1.SnapshotField { name: field.name.clone(), value: move value, writer, position: field.position })
+    }
+    schema.v1.SnapshotObject { id: object.id.clone(), type: object.type.clone(), fields: move fields, gone_position: object.gone }
+}
+
+/// Adds a field behind all others, with its size. The caller has looked at the order.
+pub fn Object.add(mut object: Object, writer: core.writers.Writer, position: u64, name: str, move value: Value) {
+    let place = object.place_of(writer)
+    let field = WrittenField { name: name.clone(), value: move value, writer: place, position }
+    let size = field.size()
+    object.size += size
+    object.fields.push(move field)
+}
+
+/// An object without fields.
+pub fn Object.new(id: str, type: str, gone: u64) -> Object {
+    let size = OBJECT_BASE + id.len() + type.len()
+    Object { id: id.clone(), type: type.clone(), writers: [], fields: [], newest: 0, has_spare: false, gone, size }
+}
+
 /// Makes a layer confirmed.
-pub fn Document.absorb(mut below: Document, move above: Layer) {
+pub fn Document.absorb(mut below: Document, move above: Layer, mut snapshot: core.snapshot.Snapshot) {
     while above.objects.pop_first() is .Some(entry) {
         let (id, object) = move entry
-        below.objects.insert(move id, core.pack.pack(object))
+        if snapshot.wants_object(id) {
+            let was = below.objects.replace(id.clone(), core.pack.pack(object))
+            snapshot.keep_object(move id, move was)
+        } else { below.objects.insert(move id, core.pack.pack(object)) }
     }
     while above.deleted.pop_first() is .Some(id) {
-        let _ = below.objects.remove(id)
+        let was = below.objects.remove(id)
+        if snapshot.wants_object(id) { snapshot.keep_object(id.clone(), move was) }
+        snapshot.keep_deleted(id)
         let _ = below.deleted.insert(move id)
     }
 }

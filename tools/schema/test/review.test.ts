@@ -43,7 +43,7 @@ const proposal = (number: number, changes: ReadonlyArray<Change>): Proposal => (
   sender: { id: "ann" },
   oldestOpenEdit: 1,
   seenCountsTo: 0,
-  edit: { clientId: "c1", number, digest, changes, run: 0, seenIn: "" },
+  edit: { clientId: "c1", number, digest, changes, run: 0, countsIn: "" },
 });
 
 const preview = (count: number): CoreInput => ({
@@ -164,7 +164,7 @@ test("the writer stops before its buffer passes the limit", () => {
   const changes = Array.from({ length: 1000 }, (_, index) => create(`o${index}`));
 
   const alone = largestBuffer(() => {
-    assert.deepEqual(refusalOf(encodeEditContent({ changes, run: 0, seenIn: "" })), {
+    assert.deepEqual(refusalOf(encodeEditContent({ changes, run: 0, countsIn: "" })), {
       reason: "message_too_large",
       field: "EditContent",
     });
@@ -198,7 +198,7 @@ for (const [kind, copy] of [
       digest,
       changes: [],
       run: 0,
-      seenIn: "",
+      countsIn: "",
     });
 
     assert.ok(written.ok);

@@ -121,7 +121,7 @@ export class Story {
         digest,
         changes: [],
         run,
-        seenIn: "",
+        countsIn: "",
         ...edit,
       },
     };
