@@ -336,7 +336,8 @@ export const promises: Array<Promised> = [
   },
   {
     id: "an-empty-list-is-true",
-    promise: "A canvas that has loaded says of each saved node what it is, or that it is left out",
+    promise:
+      "A canvas says when it has loaded, also to an app that never waits for it, and counts what it leaves out",
     planned: [],
   },
   {

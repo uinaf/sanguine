@@ -8,7 +8,10 @@ import { type ClosedTabs, openPage, type PagePicture } from "./page.ts";
 export type SaveState = {
   /** `on_this_device`: the device has it, and it goes to the server later. */
   readonly state: "saved" | "saving" | "on_this_device";
-  /** Edits that the server has not answered yet. */
+  /**
+   * Edits that the server has not answered, or whose answer this device has not stored yet. What a
+   * closed tab left counts as one more until it is on the list. It is 0 only when the state is `saved`.
+   */
   readonly waiting: number;
   /** Why nothing can be saved now, also when nothing waits. `offline` until the canvas has loaded. */
   readonly why: "offline" | "paused" | null;
@@ -29,24 +32,25 @@ export type LiveCanvas<C extends AnyCanvas> = OpenCanvas<C> & {
 
 type Shown = {
   readonly picture: () => Omit<PagePicture, "hasMore" | "isClosedTabPaused"> &
-    Partial<Pick<PagePicture, "isClosedTabPaused">>;
+    Partial<Pick<PagePicture, "hasMore" | "isClosedTabPaused">>;
   readonly close: () => Promise<void>;
 };
 
 function readSaveState({ picture }: Shown): SaveState {
-  const { connection, isPaused, isClosedTabPaused, list } = picture();
-  const waiting = list.filter((item) => item.state === "waiting");
+  const { connection, isPaused, isClosedTabPaused, hasMore, list } = picture();
+  const steps = list.flatMap((item) => (item.state === "waiting" ? [item.step] : []));
+  const waiting = steps.length + (hasMore === true ? 1 : 0);
   const isPausing = isPaused || isClosedTabPaused === true;
   const why = connection === "live" ? (isPausing ? "paused" : null) : "offline";
-  const isOnDevice = waiting.every(({ step }) => step !== "keeping");
+  const isOnDevice = !steps.includes("keeping");
 
-  if (waiting.length === 0) {
+  if (waiting === 0) {
     return { state: "saved", waiting: 0, why };
   }
 
   return {
     state: why !== null && isOnDevice ? "on_this_device" : "saving",
-    waiting: waiting.length,
+    waiting,
     why,
   };
 }

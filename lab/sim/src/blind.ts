@@ -673,12 +673,16 @@ export const blind: Readonly<Record<string, Blind>> = {
     "stopped",
     "the page refuses an edit that it should take, and the story ends there",
   ],
+  "a-place-loses-its-part-of-a-pixel": [
+    "not seen",
+    "no input",
+    "no page of a story uses the definitions of an app",
+  ],
   ...all(
     [
-      ...["a-place-loses-its-part-of-a-pixel", "a-left-out-node-is-not-counted"],
-      ...["a-canvas-has-loaded-too-early"],
+      ...["a-left-out-node-is-not-counted", "a-canvas-has-loaded-too-early"],
       ...["a-canvas-that-nobody-waits-for-ends-the-process"],
     ],
-    ["not seen", "no input", "no page of a story uses the definitions of an app"],
+    ["not seen", "no input", "a story opens the client, and not the open canvas around it"],
   ),
 };

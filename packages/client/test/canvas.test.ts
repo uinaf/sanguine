@@ -177,6 +177,19 @@ test("a node stays the same value when only a field without a definition changed
   expect(canvas.list(Task)).toMatchObject([{ id: "one", week: 5 }]);
 });
 
+test("a node stays the same value when somebody else writes the same again", async () => {
+  const { canvas, server } = await livePlan(task("one", { week: 7 }));
+  const tasks = canvas.list(Task);
+  let news = 0;
+
+  canvas.subscribe(({ changed }) => {
+    news += changed.size;
+  });
+  server.tell(entries(1, bytesOf(entry("T1/s", "bot", [fieldSet("one", "week", 7, 7, "ann")]))));
+  await sees(() => news, 1);
+  expect(canvas.list(Task)).toBe(tasks);
+});
+
 test("a node that is not shown changes no list", async () => {
   const { canvas, load } = await livePlan(task("one"), task("late", { week: 54 }));
   const tasks = canvas.list(Task);
@@ -250,6 +263,23 @@ test("a listener sees the news in every answer, and one that fails stops no othe
   stop();
   await load(task("three"));
   expect(seen).toHaveLength(1);
+});
+
+test("a listener that another one takes away hears nothing more", async () => {
+  const { canvas, load } = await livePlan(task("one"));
+  const heard: Array<string> = [];
+
+  canvas.subscribe(() => {
+    heard.push("first");
+    stop();
+  });
+
+  const stop = canvas.subscribe(() => {
+    heard.push("second");
+  });
+
+  await load(task("two"));
+  expect(heard).toEqual(["first"]);
 });
 
 test("a closed canvas calls nobody, also for news on its way", async () => {
@@ -370,6 +400,46 @@ test("counts what a closed tab has sent and nobody answered", async () => {
   greet(await line(0));
   await canvas.loaded;
   expect(canvas.saveState()).toEqual({ state: "saving", waiting: 1, why: null });
+});
+
+test("says that something waits as soon as it sees what a closed tab left", async () => {
+  const store: Store = { records: new Map(), locks: new Set() };
+  const { canvas, line, lines, clock } = await openPlan(newDevice(undefined, store), store);
+
+  greet(await line(0));
+  await canvas.loaded;
+  expect(canvas.saveState()).toEqual({ state: "saved", waiting: 0, why: null });
+  store.records.set("old", keptEdit("B", "sent"));
+  clock.pass(1000);
+  await sees(canvas.saveState, { state: "saving", waiting: 1, why: null });
+  expect(lines, "nobody took it over yet").toHaveLength(1);
+  clock.pass(1000);
+  greet(await line(1), "B");
+  await settle();
+  expect(canvas.saveState()).toEqual({ state: "saving", waiting: 1, why: null });
+});
+
+test("says that it pauses when an edit of a closed tab stopped the server", async () => {
+  const [first] = keptEdit("A", "sent").edits;
+
+  if (first === undefined) {
+    throw new Error("there is no edit");
+  }
+
+  const second = { ...first, edit: { ...first.edit, number: 2 } };
+  const old = { ...keptEdit("A", "sent"), nextNumber: 3, edits: [first, second] };
+  const store: Store = { records: new Map([["old", old]]), locks: new Set() };
+  const { canvas, line } = await openPlan(newDevice(undefined, store), store);
+
+  greet(await line(0), "N");
+  await canvas.loaded;
+
+  const other = await line(1);
+
+  greet(other, "A");
+  await settle();
+  other.tell(refused(1, "trapped"));
+  await sees(() => canvas.saveState().why, "paused");
 });
 
 test("an agent keeps its canvas and its own methods", async () => {
