@@ -389,6 +389,9 @@ importers:
 
   lab:
     dependencies:
+      '@sanguine.build/checker':
+        specifier: workspace:*
+        version: link:../packages/checker
       '@sanguine.build/client':
         specifier: workspace:*
         version: link:../packages/client
@@ -771,6 +774,9 @@ importers:
 
   packages/server:
     dependencies:
+      '@sanguine.build/checker':
+        specifier: workspace:*
+        version: link:../checker
       '@sanguine.build/client':
         specifier: workspace:*
         version: link:../client
