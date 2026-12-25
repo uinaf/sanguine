@@ -151,9 +151,9 @@ const turnAway = ({ code, message, next }: Refusal): EditResult<never> => ({
   ...{ status: "refused", id: null, code, message, next },
 });
 
-const answer = (id: string, { message, next, ...how }: End): EditResult<never> =>
+const answer = (id: string, { message, next, canSendAgain: _, ...how }: End): EditResult<never> =>
   how.status === "refused"
-    ? { status: "refused", id, code: how.code, message, next }
+    ? { ...how, id, message, next }
     : { status: "undecided", id, message, next };
 
 function readFailure(key: string, item: Item | undefined): EditResult<never> | undefined {

@@ -446,6 +446,18 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
     case "mark":
       return [];
 
+    case "holdGranted":
+      return [`hold ${kind.value.grab} for ${kind.value.lifeMs}`];
+    case "refusedHeld": {
+      const { clientId, editNumber, held } = kind.value;
+
+      const list = held.map(
+        ({ objectId, holder, leftMs }) => `${objectId} by ${nameOfSender(holder)} for ${leftMs}`,
+      );
+
+      return [`${clientId}${editNumber} refused held: ${list.join(", ")}`];
+    }
+
     case "later":
       return [`later ${kind.value.editNumber}`];
     default:
@@ -569,7 +581,7 @@ async function arrives(
   world.clients.set(clientId, nameOfSender(senderOf(author).sender));
   tab.say({
     case: "hello",
-    value: { protocol: 5, clientId, historyId: position === 0 ? "" : "history", position },
+    value: { protocol: 6, clientId, historyId: position === 0 ? "" : "history", position },
   });
   await happens(() => tab.heard.length > 0);
 

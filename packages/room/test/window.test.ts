@@ -82,7 +82,7 @@ function opens(here: World): Tab {
   const tab = newTab(here);
 
   tab.isDeaf(true);
-  tab.say({ case: "hello", value: { protocol: 5, clientId: "", historyId: "", position: 0 } });
+  tab.say({ case: "hello", value: { protocol: 6, clientId: "", historyId: "", position: 0 } });
 
   return tab;
 }
@@ -422,7 +422,7 @@ test("the 513th person hears that the canvas is full, and one of the others can 
 
   const more = newTab(here);
 
-  more.say({ case: "hello", value: { protocol: 5, clientId: "", historyId: "", position: 0 } });
+  more.say({ case: "hello", value: { protocol: 6, clientId: "", historyId: "", position: 0 } });
   await becomes(more.connection, "closed");
   expect(more.reason()).toBe(ReconnectReason.full);
   await joined(here, "P7");

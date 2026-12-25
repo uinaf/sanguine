@@ -214,7 +214,7 @@ export function newTab(number: number, room: Room): Tab {
 
   let read = { historyId: "", position: 0 };
 
-  const acting = () => (run === 0 ? {} : { run });
+  const actingOn = (now: Page) => (run === 0 || now.history() === "" ? {} : { run });
 
   function ownChanges(asked: ReadonlyArray<Change>, now: Page): Work {
     if (senderOf(stage.story, number).agent === undefined) {
@@ -228,7 +228,7 @@ export function newTab(number: number, room: Room): Tab {
     const { historyId, position } = read;
 
     return {
-      ...{ kind: "changes", ...acting(), ...(historyId !== "" && { countsIn: historyId }) },
+      ...{ kind: "changes", ...actingOn(now), ...(historyId !== "" && { countsIn: historyId }) },
       changes: asked.map((each) => ({ ...each, seenUpTo: position })),
     };
   }
@@ -615,7 +615,7 @@ export function newTab(number: number, room: Room): Tab {
       stage.saw(`asked to ${how} a run`);
 
       if (how === "undo") {
-        change({ kind: "undo", target, ...acting() }, id, page);
+        change({ kind: "undo", target, ...actingOn(page) }, id, page);
 
         return;
       }
@@ -625,7 +625,7 @@ export function newTab(number: number, room: Room): Tab {
           ? { kind: "start", name: `edit ${id}`, plannedObjects: 0 }
           : {
               ...{ kind: "end", target, reason: how === "stop" ? "stopped" : "finished" },
-              ...acting(),
+              ...actingOn(page),
             },
         id,
         page,

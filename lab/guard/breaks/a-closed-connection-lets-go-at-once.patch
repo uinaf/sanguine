@@ -1,0 +1,16 @@
+Break: The holds of a closed connection go before the room has decided its last edits
+Promise: a-hand-keeps-its-card
+Rule: H11
+Test: packages/room/test/holds.test.ts > the holds of a closed connection go only after its edits are decided
+
+--- a/packages/room/src/holds.ts
++++ b/packages/room/src/holds.ts
+@@ -145,7 +145,7 @@
+ 
+     for (const grab of grabs) {
+       if (isIts(grab) && grab.until !== undefined) {
+-        released.push({ ...grab, after: pending.numbersOf(grab.client) });
++        released.push({ ...grab, after: [] });
+       }
+     }
+ 

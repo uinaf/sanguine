@@ -2626,7 +2626,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 4294967295,
-          "description": "The protocol that the client speaks. This file is 5."
+          "description": "The protocol that the client speaks. This file is 6."
         },
         "clientId": {
           "type": "string",
@@ -3118,6 +3118,75 @@
       ],
       "additionalProperties": false
     },
+    "RefusedHeld": {
+      "description": "Somebody holds objects of an agent's edit, so the edit is refused (H9). It is the whole refusal: the room sends either this or an Answer with REFUSAL_REASON_HELD, and never both for one edit on one connection. The Answer comes when nobody knows the holds any more, for example after a reconnect. The client does the same for both, and shows no list then. The core does not know who holds something, so this is no field of Refused.",
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "editNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "held": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Held"
+          },
+          "maxItems": 8,
+          "description": "The first 8 of them."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "clientId",
+        "editNumber",
+        "held"
+      ],
+      "additionalProperties": false
+    },
+    "Held": {
+      "type": "object",
+      "properties": {
+        "objectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "1 to 64 bytes in UTF-8."
+        },
+        "holder": {
+          "$ref": "#/$defs/Sender"
+        },
+        "leftMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "The hold ends after this time, unless its page renews it before."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "objectId",
+        "holder",
+        "leftMs"
+      ],
+      "additionalProperties": false
+    },
     "Pong": {
       "description": "The answer to Ping. It says nothing about any edit.",
       "type": "object",
@@ -3415,6 +3484,22 @@
                 },
                 "value": {
                   "$ref": "#/$defs/HoldGranted"
+                }
+              },
+              "required": [
+                "case",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "case": {
+                  "const": "refusedHeld"
+                },
+                "value": {
+                  "$ref": "#/$defs/RefusedHeld"
                 }
               },
               "required": [

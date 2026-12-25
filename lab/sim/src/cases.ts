@@ -66,7 +66,10 @@ const refusals: Cases<Exclude<keyof typeof RefusalReason, "unspecified">> = {
   objectTooLarge: { never: "a story has small cards. The tests of the core have large ones" },
   editTooLarge: { never: "a story has small edits. The tests of the core have large ones" },
   changed: "often",
-  held: { never: "the room keeps no holds yet (#45). The tests of the core have them" },
+  held: {
+    never:
+      "no page of the stories asks for a hold yet (#45). The tests of the room and of the core have them",
+  },
   runEnded: "often",
   runMissing: { never: "a page asks only for a run that it shows. The tests of the core do" },
   fieldsOnly: "often",
