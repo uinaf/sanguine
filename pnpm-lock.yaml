@@ -300,6 +300,9 @@ importers:
       '@sanguine.build/server':
         specifier: 0.0.0
         version: link:../../packages/server
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -316,6 +319,9 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
       '@types/react':
         specifier: ^19.3.4
         version: 19.3.4
@@ -707,9 +713,15 @@ importers:
         specifier: 8.23.4
         version: 8.23.4
     devDependencies:
+      '@types/pg':
+        specifier: 'catalog:'
+        version: 8.23.1
       '@types/ws':
         specifier: 8.18.2
         version: 8.18.2
+      pg:
+        specifier: 'catalog:'
+        version: 8.23.1
       vite:
         specifier: 'catalog:'
         version: '@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(typescript@7.1.2)'
