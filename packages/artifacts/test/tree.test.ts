@@ -109,6 +109,11 @@ test("a file is not a folder at the same time", () => {
     file: "x/a",
     inside: "x/a/b",
   });
+  expect(checkTree(treeOf(["X/ß", "x/SS/b"]))).toEqual({
+    tag: "file_is_folder",
+    file: "X/ß",
+    inside: "x/SS/b",
+  });
   expect(check("a", "ab/c", "b/a", "a.b/c")).toBe("accepted");
 });
 
@@ -122,6 +127,18 @@ test("the start is exactly one of the paths", () => {
   expect(checkTree({ start: "a/b", files })).toBeUndefined();
   expect(checkTree({ start: "", files: [] })).toEqual({ tag: "no_start", start: "" });
 });
+
+test.for([-1, 0.5, Number.NaN, Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY, 2 ** 53])(
+  "a file cannot have %d bytes",
+  (size) => {
+    const full = treeOf(paths(6), 10 * mebibyte);
+
+    expect(checkTree(treeOf(["a"], size))).toEqual({ tag: "bad_size", path: "a", size });
+    expect(checkTree({ ...full, files: [...full.files, { path: "b", size }] })).toEqual({
+      ...{ tag: "bad_size", path: "b", size },
+    });
+  },
+);
 
 test("a tree at a limit is accepted, and one above it is not", () => {
   expect(checkTree(treeOf(paths(500)))).toBeUndefined();
