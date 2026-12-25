@@ -703,4 +703,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
     ["not seen", "no input", "a story has no local server"],
   ),
+  ...all(
+    [
+      ...["a-left-out-node-is-not-counted", "a-canvas-has-loaded-too-early"],
+      ...["a-canvas-that-nobody-waits-for-ends-the-process"],
+    ],
+    ["not seen", "no input", "a story opens the client, and not the open canvas around it"],
+  ),
 };

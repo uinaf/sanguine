@@ -206,7 +206,20 @@ const bothStarts = ["[]", '["card-1"]'].map((before) => ({
   problems: "",
 }));
 
-test("npm installs all packages in an empty folder, and an edit is still there after a new start", async () => {
+async function startServer(project: string, program: string, args: Array<string>) {
+  await copyFile(join(import.meta.dirname, "server.ts"), join(project, "server.ts"));
+
+  const { output, ...ended } = await run(program, [...args, "server.ts"], project);
+
+  return { ...ended, output: output.trim().split("\n").slice(-3) };
+}
+
+const answersOnlyItsPage = {
+  ...{ code: 0, problems: "" },
+  output: ["127.0.0.1 404", "[::1] 404", "refused without a page"],
+};
+
+test("npm installs all packages in an empty folder, an edit is still there after a new start, and the server starts", async () => {
   const project = await newProject("oldest");
   const node = join(oldNode, "bin/node");
 
@@ -214,9 +227,10 @@ test("npm installs all packages in an empty folder, and an edit is still there a
 
   expect(installed).toMatchObject({ code: 0, problems: "" });
   expect(await startTwice(project, node, ["--no-warnings", "app.ts"])).toEqual(bothStarts);
+  expect(await startServer(project, node, ["--no-warnings"])).toEqual(answersOnlyItsPage);
 });
 
-test("Bun installs all packages in an empty folder, and an edit is still there after a new start", async () => {
+test("Bun installs all packages in an empty folder, an edit is still there after a new start, and the server starts", async () => {
   const project = await newProject("bun");
 
   const installed = await run(bun, ["add", ...names()], project, {
@@ -228,6 +242,7 @@ test("Bun installs all packages in an empty folder, and an edit is still there a
 
   expect(installed.code, installed.problems).toBe(0);
   expect(await startTwice(project, bun, ["app.ts"])).toEqual(bothStarts);
+  expect(await startServer(project, bun, [])).toEqual(answersOnlyItsPage);
 });
 
 const load = `

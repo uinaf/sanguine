@@ -581,6 +581,9 @@ importers:
       '@sanguine.build/room':
         specifier: workspace:*
         version: link:../../packages/room
+      '@sanguine.build/server':
+        specifier: workspace:*
+        version: link:../../packages/server
       typescript:
         specifier: 'catalog:'
         version: 7.1.2

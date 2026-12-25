@@ -26,8 +26,11 @@ const socket = new WebSocket(`${server.url.replace("http", "ws")}/sanguine/canva
 socket.addEventListener("error", () => {
   resolve("refused without a page");
 });
+
 socket.addEventListener("open", () => {
   resolve("open");
 });
+
 console.log(await promise);
+
 await server[Symbol.asyncDispose]();

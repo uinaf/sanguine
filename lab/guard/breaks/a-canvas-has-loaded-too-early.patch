@@ -1,0 +1,18 @@
+Break: A canvas says that it has loaded while entries are missing
+Promise: an-empty-list-is-true
+Rule: #52
+Test: packages/client/test/canvas.test.ts > has loaded only when everything that was saved is there
+Expected: assertion 1, still loading
+Got: loaded
+
+--- a/packages/client/src/inside.ts
++++ b/packages/client/src/inside.ts
+@@ -70,7 +70,7 @@ export async function openOn<C extends AnyCanvas>(
+ 
+     nodes.follow(objects, ids);
+ 
+-    if (connection === "live") {
++    if (connection !== "offline") {
+       loaded.resolve();
+     }
+   }
