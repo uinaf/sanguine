@@ -42,6 +42,20 @@ export function withWriters({
   }));
 }
 
+/** The number of an edit, and what its digest is. */
+export type Numbered = {
+  readonly clientId: string;
+  readonly number: number;
+  readonly digest: Uint8Array;
+};
+
+/** The number that an entry settles, of any kind. Nothing when nobody can read the entry. */
+export function settledIn(bytes: Uint8Array): Numbered | undefined {
+  const entry = decodeEntry(bytes);
+
+  return entry.ok && entry.value.kind.case !== "unknown" ? entry.value.kind.value : undefined;
+}
+
 /** The edit that an entry saved. Nothing when it cannot be read or is of another kind. */
 export function savedEditIn(bytes: Uint8Array): SavedEdit | undefined {
   const entry = decodeEntry(bytes);

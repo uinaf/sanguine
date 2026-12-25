@@ -11,6 +11,8 @@ export {
   type Entries,
   type Refused,
   type Saved,
+  type Sender,
+  type Undone,
   hasUnknownAnswer,
   hasUnknownAuthor,
   hasUnknownCanvasObject,
@@ -20,6 +22,8 @@ export {
   hasUnknownKindRefused,
   hasUnknownRefused,
   hasUnknownSaved,
+  hasUnknownSender,
+  hasUnknownUndone,
   itemsInCanvasObject,
   itemsInEdit,
   itemsInEntries,
@@ -30,6 +34,8 @@ export {
   readEntries,
   readRefused,
   readSaved,
+  readSender,
+  readUndone,
   writeAnswer,
   writeAuthor,
   writeCanvasObject,
@@ -37,6 +43,8 @@ export {
   writeEntries,
   writeRefused,
   writeSaved,
+  writeSender,
+  writeUndone,
 } from "./v1.messages.ts";
 
 export {

@@ -16,6 +16,8 @@ export interface NamedObject {
 export const plainAuthor = ({ id, agent }: Author): Author =>
   agent ? { id, agent: { run: agent.run, personId: agent.personId } } : { id };
 
+export const sameAuthor = (a: Author, b: Author): boolean => keyOf(a) === keyOf(b);
+
 const keyOf = ({ id, agent }: Author): string => JSON.stringify([id, agent?.run, agent?.personId]);
 
 /** The writers of one message, each once, in the order of the first use. The first number is 1. */

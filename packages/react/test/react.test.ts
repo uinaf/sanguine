@@ -1,5 +1,6 @@
 import { defineCanvas, defineNode, field, type NodeOf } from "@sanguine.build/core/define";
 import { openOn } from "@sanguine.build/client/inside";
+import { ReconnectReason } from "@sanguine.build/proto/v1";
 import { Window } from "happy-dom";
 import { act, createElement, type ReactNode, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,6 +9,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import { entries, newDevice, newWires, welcome } from "../../client/test/harness.ts";
 import { bytesOf, created, deleted, entry, fieldSet, object } from "../../core/test/words.ts";
+import { settle } from "../../room/test/harness.ts";
 import { offlineAfterMs } from "../src/budget.ts";
 import type { Opened } from "../src/hooks.ts";
 import {
@@ -199,6 +201,34 @@ test("a page without a connection says so, but not at once", async () => {
   expect(page.place.textContent).toBe("Opening the canvas");
   await act(() => vi.advanceTimersByTimeAsync(1));
   expect(page.place.textContent).toBe("No connection. The canvas opens as soon as there is one.");
+});
+
+test("a slow canvas with a connection does not say that there is none", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  const page = await newPage();
+  const line = await page.wires[0]?.line(0);
+
+  await act(async () => {
+    line?.tell(welcome(2));
+    await settle();
+  });
+  await act(() => vi.advanceTimersByTimeAsync(2 * offlineAfterMs));
+  expect(page.place.textContent).toBe("Opening the canvas");
+});
+
+test("a page that is too old asks for a reload before its canvas has loaded", async () => {
+  const page = await newPage();
+  const line = await page.wires[0]?.line(0);
+
+  await act(async () => {
+    line?.tell({ case: "reconnect", value: { reason: ReconnectReason.pageTooOld } });
+    await settle();
+  });
+  expect(page.place.textContent).toBe("This page is too old for its server. Load it again.");
 });
 
 test("a change renders only the node that changed", async () => {

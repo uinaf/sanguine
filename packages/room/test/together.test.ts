@@ -24,7 +24,7 @@ async function arrives(here: World, author: string, kept?: Kept): Promise<Person
       ...{ openCore: newCore, device, clock: here.clock },
       connect: ({ opened, received, closed }) => {
         const seat = here.rooms.join("canvas", {
-          author: { id: author },
+          sender: { id: author },
           send: (bytes) => {
             queueMicrotask(() => {
               received(bytes);
@@ -80,7 +80,7 @@ async function afterTrap(): Promise<{ here: World; ann: Person; bob: Person }> {
       trappingCore(
         (kind) =>
           kind.case === "decide" &&
-          kind.value.proposals.some(({ author, edit }) => author.id === "ann" && edit.number === 2),
+          kind.value.proposals.some(({ sender, edit }) => sender.id === "ann" && edit.number === 2),
       ),
   });
 
@@ -162,8 +162,8 @@ test.each(["another text", "unreadable"] as const)(
 
     const here = openWorld({
       openCore: () =>
-        damagedCore(({ author, edit }) =>
-          author.id === "ann" && edit.number === 2 ? damage : undefined,
+        damagedCore(({ sender, edit }) =>
+          sender.id === "ann" && edit.number === 2 ? damage : undefined,
         ),
     });
 

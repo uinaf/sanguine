@@ -5,10 +5,11 @@ import {
   emptyDocument,
   entrySize,
   plainEdit,
+  refused,
   requestOf,
   viewObjects,
 } from "./document.ts";
-import type { Document } from "./document.ts";
+import type { Document, RefusedChange } from "./document.ts";
 import {
   decodeCoreInput,
   decodeEntry,
@@ -16,6 +17,7 @@ import {
   encodeCoreOutput,
   encodeEntry,
   Fault,
+  format,
   lastNumber,
   maxSize,
   RefusalReason,
@@ -26,21 +28,31 @@ import type {
   Author,
   CoreInput,
   CoreOutputKind,
+  Edit,
   Entry,
   Proposal,
   Read,
   ReadChanges,
-  SavedEdit,
   SettledNumber,
 } from "./messages.ts";
 import type { Core } from "./core.ts";
+import {
+  applyUndo,
+  authorOf,
+  isOpen,
+  mayAct,
+  noRuns,
+  noteChanges,
+  setState,
+  startRun,
+  undoRun,
+} from "./runs.ts";
+import type { Runs } from "./runs.ts";
 import { cutPages, partsOf, viewOfPart } from "./pages.ts";
 import type { NamedView, Part } from "./pages.ts";
 import { hasUnknownKind, hasUnknownOutsideEdits, hasUnknownPart } from "./unknown.ts";
 import { byBytes, same } from "./values.ts";
 import { plainAuthor } from "./writers.ts";
-
-const format = 2;
 
 type Settled = Pick<SettledNumber, "digest" | "outcome">;
 
@@ -53,6 +65,7 @@ export interface Copy {
   readonly head: number;
   readonly document: Document;
   readonly clients: ReadonlyMap<string, Client>;
+  readonly runs: Runs;
 }
 
 interface Group {
@@ -95,7 +108,7 @@ const settledOn = (copy: Copy): Copies => ({
 });
 
 export const newState: State = {
-  ...settledOn({ head: 0, document: emptyDocument, clients: new Map() }),
+  ...settledOn({ head: 0, document: emptyDocument, clients: new Map(), runs: noRuns }),
   watched: newWatched,
   nextPage: null,
 };
@@ -234,7 +247,7 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
         return { tag: "changed", copies: settledOn(confirmed), output: done };
       }
 
-      const { copy, answers } = decideAll(confirmed, open.proposals, refusal);
+      const { copy, answers } = decideAll(confirmed, open.proposals, { refuseNew: refusal });
 
       return { tag: "changed", copies: settledOn(copy), output: release(answers) };
     }
@@ -245,14 +258,14 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
       }
 
       const { proposals } = input.value;
-      const { copy: shown, saved } = decideAll(confirmed, proposals);
+      const { copy: shown, saved } = decideAll(confirmed, proposals, { isGuess: true });
       const answers = proposals.flatMap((proposal) => knownAnswer(confirmed, proposal));
 
       return {
         tag: "changed",
         copies: { ...state, shown },
         output: answers.length === 0 ? done : { case: "known", value: { answers } },
-        previewed: new Set(saved.flatMap(({ edit }) => idsOf(edit.changes))),
+        previewed: new Set(saved.flatMap(idsOf)),
       };
     }
 
@@ -268,20 +281,21 @@ const dropRefusal = (reason: DropReason): RefusalReason | "unreadable" | null =>
     return null;
   }
 
-  if (reason === DropReason.unavailable) {
-    return RefusalReason.unavailable;
-  }
-
   return reason === DropReason.tooLarge ? RefusalReason.tooLarge : "unreadable";
 };
 
-const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, refuseNew?: RefusalReason) => {
+interface How {
+  readonly refuseNew?: RefusalReason;
+  readonly isGuess?: boolean;
+}
+
+const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, how: How = {}) => {
   let copy = before;
   const answers: Array<Answer> = [];
   const saved: Array<NewEntry> = [];
 
   for (const proposal of proposals) {
-    const decided = decideEdit(copy, proposal, refuseNew);
+    const decided = decideEdit(copy, proposal, how);
     copy = decided.copy;
     answers.push(decided.answer);
 
@@ -293,8 +307,8 @@ const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, refuseNew?:
   return { copy, answers, saved };
 };
 
-const encoded = ({ writers, edit }: NewEntry, savedAt: number): Uint8Array =>
-  bytesOf(encodeEntry({ format, writers, savedAt, kind: { case: "edit", value: edit } }));
+const encoded = ({ writers, kind }: NewEntry, savedAt: number): Uint8Array =>
+  bytesOf(encodeEntry({ format, writers, savedAt, kind }));
 
 const knownAnswer = (confirmed: Copy, proposal: Proposal): ReadonlyArray<Answer> => {
   const { clientId, number } = proposal.edit;
@@ -304,10 +318,7 @@ const knownAnswer = (confirmed: Copy, proposal: Proposal): ReadonlyArray<Answer>
 };
 
 /** An entry without its time, because no answer depends on that. */
-export interface NewEntry {
-  readonly writers: ReadonlyArray<Author>;
-  readonly edit: SavedEdit;
-}
+export type NewEntry = Pick<Entry, "writers" | "kind">;
 
 export interface Decided {
   readonly copy: Copy;
@@ -317,10 +328,10 @@ export interface Decided {
 
 export const decideEdit = (
   before: Copy,
-  { author, oldestOpenEdit, edit }: Proposal,
-  refuseNew?: RefusalReason,
+  { sender, oldestOpenEdit, edit }: Proposal,
+  { refuseNew, isGuess = false }: How = {},
 ): Decided => {
-  const { clientId, number, digest, changes } = edit;
+  const { clientId, number, digest, changes, request } = edit;
 
   const answer = (outcome: Answer["outcome"]): Answer => ({
     clientId,
@@ -349,53 +360,156 @@ export const decideEdit = (
     return { copy, answer: answer(first.outcome) };
   }
 
-  const refuse = (reason: RefusalReason): Decided => {
-    const outcome = { case: "refused", value: { reason } } as const;
+  const settledAs = (outcome: Settled["outcome"], next = copy): Decided => ({
+    copy: settle(next, clientId, number, { digest, outcome }),
+    answer: answer(outcome),
+  });
 
-    return {
-      copy: settle(copy, clientId, number, { digest, outcome }),
-      answer: answer(outcome),
-    };
-  };
+  const refuse = (reason: RefusalReason): Decided =>
+    settledAs({ case: "refused", value: { reason } });
 
   if (refuseNew !== undefined) {
     return refuse(refuseNew);
   }
 
-  if (changes.length === 0) {
+  const isUnknown = hasUnknownPart(edit);
+
+  if (changes.length === 0 && !request && !isUnknown) {
     return refuse(RefusalReason.noChanges);
   }
 
-  if (hasUnknownPart(edit)) {
+  if (isUnknown || isImpossible(sender, edit)) {
     return refuse(RefusalReason.unknownKind);
+  }
+
+  const position = copy.head + 1;
+  const author = authorOf(sender, edit, position);
+  const isStart = request?.kind.case === "startRun";
+  const target = request?.kind.case === "undoRun" ? copy.runs.get(request.kind.value.run) : null;
+
+  if (target?.state.tag === "undone") {
+    return settledAs({ case: "undone", value: { position: target.state.position } });
+  }
+
+  if (!isStart && !(sender.agent ? mayAct(copy.runs, author) : edit.run === 0)) {
+    return refuse(RefusalReason.runEnded);
   }
 
   if (copy.head === lastNumber) {
     return refuse(RefusalReason.canvasFull);
   }
 
-  const result = applyChanges(copy.document, changes, author);
+  const result = apply(copy, edit, author, position);
 
   if (result.tag === "refused") {
     return refuse(result.reason);
   }
 
-  if (entrySize(result.stored) > maxSize.entry) {
+  if (entrySize(result.entry) > maxSize.entry) {
     return refuse(RefusalReason.editTooLarge);
   }
 
-  const position = copy.head + 1;
   const outcome = { case: "saved", value: { position } } as const;
-  const saved = { ...copy, head: position, document: result.document };
 
-  return {
-    copy: settle(saved, clientId, number, { digest, outcome }),
-    answer: answer(outcome),
-    entry: {
-      writers: result.writers,
-      edit: { clientId, number, digest, changes: result.stored },
-    },
-  };
+  return request && isGuess
+    ? settledAs(outcome)
+    : {
+        ...settledAs(outcome, { ...copy, ...result.next, head: position }),
+        entry: result.entry,
+      };
+};
+
+const isImpossible = ({ agent }: Proposal["sender"], { changes, run, request }: Edit): boolean => {
+  if (!request) {
+    return false;
+  }
+
+  const isStart = request.kind.case === "startRun";
+
+  return changes.length > 0 || (isStart && (agent === undefined || run !== 0));
+};
+
+type Applied =
+  | RefusedChange
+  | {
+      readonly tag: "applied";
+      readonly entry: NewEntry;
+      readonly next: Pick<Copy, "runs"> & Partial<Pick<Copy, "document">>;
+    };
+
+const apply = (
+  { document, runs }: Copy,
+  { clientId, number, digest, changes, request }: Edit,
+  author: Author,
+  position: number,
+): Applied => {
+  const about = { clientId, number, digest };
+
+  switch (request?.kind.case) {
+    case undefined: {
+      const result = applyChanges(document, changes, author);
+
+      if (result.tag === "refused") {
+        return result;
+      }
+
+      const { writers, stored } = result;
+
+      return {
+        tag: "applied",
+        entry: { writers, kind: { case: "edit", value: { ...about, changes: stored } } },
+        next: { document: result.document, runs: noteChanges(runs, writers, stored) },
+      };
+    }
+
+    case "startRun": {
+      const { name, plannedObjects } = request.kind.value;
+
+      return {
+        tag: "applied",
+        entry: {
+          writers: [author],
+          kind: { case: "runStarted", value: { ...about, name, plannedObjects } },
+        },
+        next: { runs: startRun(runs, position, author) },
+      };
+    }
+
+    case "endRun": {
+      const { run, reason } = request.kind.value;
+
+      return isOpen(runs, run)
+        ? {
+            tag: "applied",
+            entry: {
+              writers: [author],
+              kind: { case: "runEnded", value: { ...about, run, reason } },
+            },
+            next: { runs: setState(runs, run, { tag: "ended" }) },
+          }
+        : refused(RefusalReason.runEnded);
+    }
+
+    case "undoRun": {
+      const { run } = request.kind.value;
+      const result = undoRun(document, runs.get(run), author);
+
+      if (result.tag === "refused") {
+        return result;
+      }
+
+      const { writers, objects } = result;
+
+      return {
+        tag: "applied",
+        entry: { writers, kind: { case: "undo", value: { ...about, run, objects } } },
+        next: { document: result.document, runs: setState(runs, run, { tag: "undone", position }) },
+      };
+    }
+
+    case "unknown":
+      return refused(RefusalReason.unknownKind);
+  }
 };
 
 /** Applies entries as long as they fit. What is left starts with the first bad one. */
@@ -417,43 +531,91 @@ export const applyFitting = (before: Copy, entries: ReadonlyArray<Uint8Array>) =
 };
 
 const applyEntry = (copy: Copy, received: Entry): Copy | null => {
-  const { kind } = received;
-  const [author] = received.writers;
+  const { kind, writers } = received;
+  const [author] = writers;
 
-  if (received.format !== format || hasUnknownKind(received) || kind.case !== "edit" || !author) {
+  if (received.format !== format || hasUnknownKind(received) || !author) {
     return null;
   }
 
-  const { clientId, number, digest, changes } = plainEdit(kind.value);
+  if (kind.case === "unknown" || entrySize(received) > maxSize.entry) {
+    return null;
+  }
+
+  const { clientId, number, digest } = kind.value;
   const client = clientOf(copy, clientId);
-
-  if (changes.length === 0) {
-    return null;
-  }
 
   if (number < client.floor || client.settled.has(number)) {
     return null;
   }
 
-  const result = applyChanges(copy.document, changes.map(requestOf), author);
-
-  if (result.tag === "refused" || !same(result.stored, changes)) {
-    return null;
-  }
-
-  if (!same(result.writers, received.writers.map(plainAuthor))) {
-    return null;
-  }
-
-  if (entrySize(changes) > maxSize.entry) {
-    return null;
-  }
-
   const position = copy.head + 1;
-  const next = { ...copy, head: position, document: result.document };
+
+  if (kind.case !== "runStarted" && !mayAct(copy.runs, author)) {
+    return null;
+  }
+
+  const next = applyKind(copy, kind, writers, author);
   const outcome = { case: "saved", value: { position } } as const;
 
-  return settle(next, clientId, number, { digest, outcome });
+  return (
+    next && settle({ ...copy, ...next, head: position }, clientId, number, { digest, outcome })
+  );
+};
+
+const applyKind = (
+  { head, document, runs }: Copy,
+  kind: Exclude<Entry["kind"], { readonly case: "unknown" }>,
+  writers: ReadonlyArray<Author>,
+  author: Author,
+): Partial<Copy> | null => {
+  const position = head + 1;
+
+  switch (kind.case) {
+    case "edit": {
+      const { changes } = plainEdit(kind.value);
+
+      if (changes.length === 0) {
+        return null;
+      }
+
+      const result = applyChanges(document, changes.map(requestOf), author);
+
+      const isSame =
+        result.tag === "changed" &&
+        same(result.stored, changes) &&
+        same(result.writers, writers.map(plainAuthor));
+
+      return isSame
+        ? { document: result.document, runs: noteChanges(runs, result.writers, changes) }
+        : null;
+    }
+
+    case "runStarted":
+      return writers.length === 1 && author.agent?.run === position
+        ? { runs: startRun(runs, position, author) }
+        : null;
+    case "runEnded": {
+      const { run } = kind.value;
+
+      return writers.length === 1 && isOpen(runs, run)
+        ? { runs: setState(runs, run, { tag: "ended" }) }
+        : null;
+    }
+
+    case "undo": {
+      const run = runs.get(kind.value.run);
+
+      if (!run || run.state.tag === "undone") {
+        return null;
+      }
+
+      const after = applyUndo(document, kind.value, writers, run.author);
+      const state = { tag: "undone", position } as const;
+
+      return after && { document: after, runs: setState(runs, kind.value.run, state) };
+    }
+  }
 };
 
 export const clientOf = (copy: Copy, clientId: string): Client =>
@@ -461,6 +623,10 @@ export const clientOf = (copy: Copy, clientId: string): Client =>
 
 const raiseFloor = (client: Client, oldestOpen: number): Client => {
   const floor = Math.max(client.floor, oldestOpen);
+
+  if (floor === client.floor) {
+    return client;
+  }
 
   return { floor, settled: new Map([...client.settled].filter(([number]) => number >= floor)) };
 };

@@ -6,7 +6,7 @@ import { Broken, encode } from "./sending.ts";
 
 type Dragged = { waits: PeerDrag | undefined; isShown: boolean; isDropped: boolean };
 
-type Mine = { author: PeerDrag["author"]; objects: Map<string, Dragged> };
+type Mine = { sender: PeerDrag["sender"]; objects: Map<string, Dragged> };
 
 export type Readers = {
   readonly count: number;
@@ -151,11 +151,11 @@ export function relayDrags(
     }
   }
 
-  function end(client: string, { author, objects }: Mine, objectId: string): void {
+  function end(client: string, { sender, objects }: Mine, objectId: string): void {
     const dragged = objects.get(objectId);
 
     if (dragged?.isShown === true) {
-      dragged.waits = { author, clientId: client, drag: { objectId, fields: [] } };
+      dragged.waits = { sender, clientId: client, drag: { objectId, fields: [] } };
     } else {
       objects.delete(objectId);
     }
@@ -185,8 +185,8 @@ export function relayDrags(
 
   return {
     take: (drag, bytes) => {
-      const { author, clientId } = drag;
-      const mine = clients.get(clientId) ?? { author, objects: new Map() };
+      const { sender, clientId } = drag;
+      const mine = clients.get(clientId) ?? { sender, objects: new Map() };
 
       if (isEnd(drag)) {
         end(clientId, mine, drag.drag.objectId);
