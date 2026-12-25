@@ -31,8 +31,8 @@ export type Place = {
   /** The database is a program of its own, so a commit can land after the server is dead. */
   readonly canLandLate: boolean;
   readonly readLog: (folder: string) => Promise<Log>;
-  /** The insert of this entry takes long, inside its transaction. */
-  readonly slowDown: (folder: string, position: number) => Promise<void>;
+  /** The insert of this entry, and of those up to `last`, takes long, inside its transaction. */
+  readonly slowDown: (folder: string, position: number, last?: number) => Promise<void>;
   readonly speedUp: (folder: string) => Promise<void>;
   /** The server at this address is inside that insert. */
   readonly isInside: (url: string) => Promise<boolean>;
@@ -86,10 +86,10 @@ export const onSqlite = async (): Promise<Place> => ({
 
     return parse(Rows, rows).map(({ entry }) => entry);
   },
-  slowDown: async (folder, position) => {
+  slowDown: async (folder, position, last = position) => {
     change(
       folder,
-      `CREATE TRIGGER slow AFTER INSERT ON entry WHEN NEW.position = ${position} BEGIN
+      `CREATE TRIGGER slow AFTER INSERT ON entry WHEN NEW.position BETWEEN ${position} AND ${last} BEGIN
         SELECT count(*) FROM (
           WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000000000)
           SELECT i FROM n
@@ -137,12 +137,12 @@ export async function onCluster(cluster: Cluster): Promise<Place> {
 
       return parse(Rows, rows).map(({ entry }) => entry);
     },
-    slowDown: async (_, position) => {
+    slowDown: async (_, position, last = position) => {
       await ask(`
         CREATE FUNCTION wait_long() RETURNS trigger LANGUAGE plpgsql AS
           $$ BEGIN PERFORM pg_sleep(1.5); RETURN NEW; END $$;
         CREATE TRIGGER slow AFTER INSERT ON sanguine.entry FOR EACH ROW
-          WHEN (NEW.position = ${position}) EXECUTE FUNCTION wait_long()`);
+          WHEN (NEW.position BETWEEN ${position} AND ${last}) EXECUTE FUNCTION wait_long()`);
     },
     speedUp: async () => {
       await ask("DROP FUNCTION wait_long() CASCADE");

@@ -303,16 +303,24 @@ function workOf({ changes, run, request, countsIn }: Edit): Work {
 
     return {
       ...{ kind: "end", target, reason: reasonOf(reason) },
-      ...acting,
+      ...{ ...acting, countsIn },
     };
   }
 
   if (request?.kind.case === "undoRun") {
-    return { kind: "undo", target: request.kind.value.run, ...acting };
+    return { kind: "undo", target: request.kind.value.run, ...acting, countsIn };
   }
 
   return { kind: "changes", changes, ...acting };
 }
+
+const withHistory = (work: Work, runOf: string | undefined): Work =>
+  runOf === undefined ||
+  runIn(work) === undefined ||
+  work.kind === "start" ||
+  work.countsIn !== undefined
+    ? work
+    : { ...work, countsIn: runOf };
 
 const isRequest = (work: Work): work is Request => work.kind === "end" || work.kind === "undo";
 
@@ -1222,8 +1230,8 @@ export async function openClient(
       : "hello";
   }
 
-  const isFromBefore = (its: string): boolean =>
-    its !== "" && historyId !== "" && its !== historyId;
+  const isFromBefore = (its: string, work: Work): boolean =>
+    historyId !== "" && its !== historyId && (its !== "" || isRequest(work));
 
   function listAll(): Array<Item> {
     const hidden = new Set([
@@ -1234,7 +1242,7 @@ export async function openClient(
     return [
       ...visible.unseen
         .map(({ edit, how, historyId: its }): Item => {
-          return { ...named(edit), ...how, isFromBefore: isFromBefore(its) };
+          return { ...named(edit), ...how, isFromBefore: isFromBefore(its, workOf(edit)) };
         })
         .filter(({ key }) => !hidden.has(key)),
       ...notKept
@@ -1242,7 +1250,7 @@ export async function openClient(
         .map(({ key, work, historyId: its }): Item => {
           return {
             ...{ key, work, state: "refused", reason: "not kept" },
-            isFromBefore: isFromBefore(its),
+            isFromBefore: isFromBefore(its, work),
           };
         }),
       ...visible.saved
@@ -1423,7 +1431,10 @@ export async function openClient(
 
         notKept = [
           ...notKept.filter((other) => other.key !== failed),
-          { key: failed, work, historyId: clickedIn, isLost: lost.has(item) },
+          {
+            ...{ key: failed, work: withHistory(work, runOf) },
+            ...{ historyId: clickedIn, isLost: lost.has(item) },
+          },
         ];
         announce();
         throw error;
