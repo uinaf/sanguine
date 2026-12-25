@@ -7,12 +7,12 @@ Got: "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -174,7 +174,7 @@
+@@ -221,7 +221,7 @@
+     asOwner(batch, (): Answer => {
+       const log = logOf(batch);
  
-   const commit = (batch: Batch): Answer =>
-     asOwner(batch, (canvas): Answer => {
--      if (canvas.batch === batch.batchId) {
-+      if (canvas.batch === "") {
-         return { tag: "stored", head: canvas.head };
+-      if (log?.batch === batch.batchId) {
++      if (log?.batch === "") {
+         return { tag: "stored", head: log.head };
        }
  
