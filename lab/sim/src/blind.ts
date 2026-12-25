@@ -636,4 +636,9 @@ export const blind: Readonly<Record<string, Blind>> = {
     "stopped",
     "the page refuses an edit that it should take, and the story ends there",
   ],
+  "a-place-loses-its-part-of-a-pixel": [
+    "not seen",
+    "no input",
+    "no page of a story uses the definitions of an app",
+  ],
 };
