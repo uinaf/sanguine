@@ -87,7 +87,7 @@ These promises have another check:
 - `messages-are-checked` and `bad-log-is-refused`: the tests of the messages and of the core, with wrong and damaged bytes.
 - `a-trap-holds-back-its-sender`: the tests of the room. Stories play this minute, but the judge only checks that the page waits.
 - `removed-means-out`: the tests of the lab server, which refuse a page of another site. The rest of it is not built yet.
-- A canvas that opens read-only (R4), an early claim (O5) and each promise that only has `planned` breaks in [`promises.ts`](../guard/promises.ts) are not built yet. Each needs its stories here when it is.
+- A canvas that opens read-only (R4), an early claim (O5), holds, undo and text are not built yet. Each needs its stories here when it is.
 
 ## Known failures
 
@@ -99,13 +99,7 @@ So a new mistake can hide there when it needs two servers, looks like a known ki
 
 ## Deliberate breaks
 
-`--breaks` plants each break of [`lab/guard/breaks`](../guard/breaks) that changes code which a story runs, and says what the judge makes of it. It takes hours on a small machine, so `verify` does not run it. The daily workflow does, in seven jobs. `--part 0/7` does the first seventh. It names each break that it leaves out, and says why. A part with nothing to play is no result, and neither is a run that did not end.
-
-`verify` runs `--breaks --since origin/main`. That plays each break that the branch adds, that a story runs and that `src/blind.ts` does not list. When the simulator misses one, say why in that file or teach the judge. It leaves out a break that changes no code of a story, or that the bench counts. It does not see a file before `git add`.
-
-A break counts as caught only when the judge names the promise that the break names. [`src/blind.ts`](src/blind.ts) lists the others with one of three reasons: a check is missing here, no story makes the input that it needs, or nobody could notice it. `--breaks` compares every message, write, answer and picture with a run without the break. If something changed, only the first reason is allowed. If nothing changed, it is not.
-
-The breaks of the simulator are scripts for the guard. Each plays one small story:
+`--break <patch>` plays the stories with a mistake in the product. Some breaks of [the guard](../guard/README.md) are scripts that play one small story:
 
 ```
 Script: lab/sim/main.ts --promise same-canvas --replay <token>

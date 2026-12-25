@@ -1,3 +1,0 @@
-namespace example
-
-pub fn sample() -> u64 { std.perf.stats.median_sorted([]).to_u64() }

@@ -4,6 +4,7 @@ import {
   type Difference,
   type Item,
   openClient,
+  type OpenEdit,
   type Picture,
   type Tab,
 } from "./client.ts";
@@ -19,6 +20,11 @@ export interface ClosedTabs {
   readonly areWaiting: () => Promise<boolean>;
   /** Takes the lock of the next closed tab, and gives it only to this page. */
   readonly take: () => Promise<ClosedTab | undefined>;
+  /**
+   * Gives back the record of this page and all that it took, once nothing writes any more. Call it as
+   * soon as the page closes, so that whoever opens the canvas next knows to wait.
+   */
+  readonly free: (written: Promise<void>) => Promise<void>;
 }
 
 export type PagePicture = Picture & {
@@ -28,10 +34,16 @@ export type PagePicture = Picture & {
   isClosedTabPaused: boolean;
   /** What a closed tab left does not fit into the list. It waits on the device until there is room. */
   isClosedTabTooLarge: boolean;
+  /**
+   * An undo has to see what the person did before it, so it waits until the server has answered what a
+   * closed tab sent (E14). Edits of this page need no waiting, because they go out in order.
+   */
+  mayUndo: "yes" | "saving first" | "no connection";
 };
 
 export interface Page {
   readonly picture: () => PagePicture;
+  /** As in the client. It also rejects an undo while `mayUndo` is not `yes`. */
   readonly add: Client["add"];
   readonly seen: (key: string) => Promise<void>;
   readonly close: () => Promise<void>;
@@ -47,22 +59,31 @@ const itemOfHelper = (item: Item): Item =>
     ? item
     : { key: item.key, work: item.work, state: "waiting", step: "sent" };
 
+const isGoingOut = ({ edit, state }: OpenEdit): boolean =>
+  state !== "open" || edit.request?.kind.case === "endRun";
+
 /**
  * The client of one page, with everything that closed tabs left. An edit that was never sent waits
- * for the person, because it could undo newer work.
+ * for the person, because it could undo newer work. Only the end of a run goes out by itself.
  */
 export async function openPage(
   tab: Tab & { closedTabs: ClosedTabs },
   onChange: (difference: Difference) => void,
 ): Promise<Page> {
   const { closedTabs, report } = tab;
-  const own = await openClient(tab, onChange);
+
+  const own = await openClient(tab, onChange).catch(async (error: unknown) => {
+    await closedTabs.free(Promise.resolve());
+    throw error;
+  });
+
   const [clock, stopped] = [withOwnSignals(tab.clock), new AbortController()];
   const untouched: Array<ClosedTab> = [];
   let helpers: ReadonlyArray<Helper> = [];
   let saved: ReadonlyArray<Item> = [];
   let hasMore = false;
   let isTooLarge = false;
+  let ending = Promise.resolve();
 
   function listAll(): Array<Item> {
     const { list } = own.picture();
@@ -81,7 +102,7 @@ export async function openPage(
     const { client, closed } = helper;
     const kept = await closed.device.load();
 
-    if (helper.isEnding || kept === undefined) {
+    if (helper.isEnding || kept === undefined || stopped.signal.aborted) {
       return;
     }
 
@@ -102,12 +123,20 @@ export async function openPage(
     }
   }
 
-  async function finishAll(): Promise<void> {
+  async function finishEach(): Promise<void> {
     for (const helper of helpers) {
       if (!helper.client.picture().list.some(isWaiting)) {
         await finish(helper);
       }
     }
+  }
+
+  function finishAll(): Promise<void> {
+    const all = finishEach();
+
+    ending = Promise.allSettled([ending, all]).then(() => {});
+
+    return all;
   }
 
   async function goOn(closed: ClosedTab): Promise<void> {
@@ -128,16 +157,16 @@ export async function openPage(
     }
 
     const { edits, unseen, ...rest } = kept;
-    const sent = edits.filter(({ state }) => state !== "open");
+    const sent = edits.filter(isGoingOut);
 
     const left = edits
-      .filter(({ state }) => state === "open")
+      .filter((each) => !isGoingOut(each))
       .map(({ edit }) => ({ edit, how: { state: "left" }, historyId: kept.historyId }) as const);
 
     const asked = [...unseen, ...left];
 
-    const sizes = [...asked, ...sent].map(({ edit: { changes } }) =>
-      weigh({ kind: "changes", changes }),
+    const sizes = [...asked, ...sent].flatMap(({ edit: { changes, request } }) =>
+      request === undefined ? [weigh({ kind: "changes", changes })] : [],
     );
 
     if (sizes.length > 0 && !hasRoomFor(sizesIn(listAll()), sizes)) {
@@ -207,8 +236,24 @@ export async function openPage(
     }
   }
 
+  function mayUndo(): PagePicture["mayUndo"] {
+    if (!hasMore && !helpers.some(({ client }) => client.picture().list.some(isWaiting))) {
+      return "yes";
+    }
+
+    return own.picture().connection === "live" ? "saving first" : "no connection";
+  }
+
   await look(true);
-  void keepLooking();
+
+  const looking = keepLooking();
+
+  async function closeAll(): Promise<void> {
+    stopped.abort();
+    await looking;
+    await ending;
+    await Promise.all([own, ...helpers.map(({ client }) => client)].map(({ close }) => close()));
+  }
 
   return {
     picture: () => {
@@ -218,9 +263,16 @@ export async function openPage(
         hasMore,
         isClosedTabPaused: helpers.some(({ client }) => client.picture().isPaused),
         isClosedTabTooLarge: isTooLarge,
+        mayUndo: mayUndo(),
       };
     },
-    add: own.add,
+    add: async (work, replaces) => {
+      if (work.kind === "undo" && mayUndo() !== "yes") {
+        throw new Error("the edits of a closed tab are saved first, and then this can be undone");
+      }
+
+      return own.add(work, replaces);
+    },
     seen: async (key) => {
       if (saved.some((item) => item.key === key)) {
         saved = saved.filter((item) => item.key !== key);
@@ -229,9 +281,6 @@ export async function openPage(
 
       await own.seen(key);
     },
-    close: async () => {
-      stopped.abort();
-      await Promise.all([own, ...helpers.map(({ client }) => client)].map(({ close }) => close()));
-    },
+    close: () => closedTabs.free(closeAll()),
   };
 }

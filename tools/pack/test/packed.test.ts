@@ -2,7 +2,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
-import { array, is, parse, record, string, tuple, unknown } from "valibot";
+import { array, is, looseObject, parse, record, string, tuple, unknown } from "valibot";
 import { build, createServer } from "vite";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 
@@ -26,7 +26,10 @@ let registry: Registry = { url: "", close: () => {} };
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "sanguine-packed-"));
   packed = await packAll(join(folder, "tarballs"));
-  registry = await openRegistry([...packed, await packNextCore()]);
+  registry = await openRegistry(
+    [...packed, await packNextCore()],
+    [{ folder: "packages/effect", name: "effect-oldest" }],
+  );
 });
 
 afterAll(async () => {
@@ -158,6 +161,17 @@ const lists = [
     files: ["LICENSE", "README.md", ...module("gen/v1"), "package.json", ...module("ts/schema")],
   },
   {
+    name: "@sanguine.build/access",
+    folder: "packages/access",
+    exports: { ".": { types: "./src/access.d.ts", default: "./src/access.js" } },
+    files: [
+      "LICENSE",
+      "README.md",
+      "package.json",
+      ...["access", "limits", "may", "pass"].flatMap((name) => module(`src/${name}`)),
+    ],
+  },
+  {
     name: "@sanguine.build/core",
     folder: "packages/core",
     exports: {
@@ -179,6 +193,19 @@ const lists = [
       ...module("src/entries"),
       ...module("src/url"),
       ...module("src/version"),
+    ],
+  },
+  {
+    name: "@sanguine.build/effect",
+    folder: "packages/effect",
+    exports: { ".": { types: "./src/effect.d.ts", default: "./src/effect.js" } },
+    files: [
+      "LICENSE",
+      "README.md",
+      "package.json",
+      ...["agent", "canvas", "define", "effect", "errors", "open"].flatMap((name) =>
+        module(`src/${name}`),
+      ),
     ],
   },
 ];
@@ -516,15 +543,15 @@ test("only the browser entry of the client loads what only a browser has", async
       "src/browser/browser.js",
       "src/browser/budget.js",
       "src/browser/device.js",
+      "src/browser/door.js",
     ],
   });
 });
 
-test("the types of every entry fit a strict project, and a wrong use is found", async () => {
-  const project = await newProject("types");
+const compile = (project: string) => run(join(root, "node_modules/.bin/tsc"), ["-p", "."], project);
 
-  await installStrictly(project, names());
-  await writeFile(
+const writeConfig = (project: string): Promise<void> =>
+  writeFile(
     join(project, "tsconfig.json"),
     JSON.stringify({
       compilerOptions: {
@@ -535,6 +562,12 @@ test("the types of every entry fit a strict project, and a wrong use is found", 
       include: ["*.ts"],
     }),
   );
+
+test("the types of every entry fit a strict project, and a wrong use is found", async () => {
+  const project = await newProject("types");
+
+  await installStrictly(project, names());
+  await writeConfig(project);
   await writeFile(
     join(project, "every.ts"),
     packed
@@ -544,17 +577,42 @@ test("the types of every entry fit a strict project, and a wrong use is found", 
       .join(""),
   );
 
-  const compile = () => run(join(root, "node_modules/.bin/tsc"), ["-p", "."], project);
-
-  expect(await compile()).toEqual({ code: 0, output: "", problems: "" });
+  expect(await compile(project)).toEqual({ code: 0, output: "", problems: "" });
   await writeFile(
     join(project, "wrong.ts"),
     'import { maxBytes } from "@sanguine.build/proto/v1";\nexport const wrong: string = maxBytes.entry;\n',
   );
-  expect((await compile()).output).toContain(
+  expect((await compile(project)).output).toContain(
     "wrong.ts(2,14): error TS2322: Type 'number' is not assignable to type 'string'.",
   );
 });
+
+const versionOf = async (name: string): Promise<string> =>
+  parse(
+    looseObject({ version: string() }),
+    JSON.parse(
+      await readFile(join(root, "packages/effect/node_modules", name, "package.json"), "utf8"),
+    ),
+  ).version;
+
+test.each(["effect-oldest", "effect"])(
+  "a program with %s compiles with the packed SDK and runs",
+  async (name) => {
+    const project = await newProject(`sdk-${name}`);
+    const version = await versionOf(name);
+
+    await installStrictly(project, ["@sanguine.build/effect", `effect@${version}`]);
+    await writeConfig(project);
+    await copyFile(join(import.meta.dirname, "plan.ts"), join(project, "plan.ts"));
+
+    expect(await compile(project)).toEqual({ code: 0, output: "", problems: "" });
+    expect(await run(process.execPath, ["--no-warnings", "plan.ts"], project)).toEqual({
+      code: 0,
+      output: `${JSON.stringify({ version, _tag: "CanvasNotOpened", message: "The canvas plan did not open: there is no server" })}\n`,
+      problems: "",
+    });
+  },
+);
 
 const nodeTypes = Array.from({ length: 50 }, (_, at) => `N${at}`);
 

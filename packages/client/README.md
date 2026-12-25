@@ -28,6 +28,7 @@ const page = await openPage(tab, () => draw());
 
 - **`id` keeps the unsent work of two canvases apart.** Give each canvas its own.
 - **`core.wasm` is found without a setting** in Vite 8 and on a page without a bundler. The dev server of Vite 7 does not find it. Then give its address: `import coreUrl from "@sanguine.build/core/core.wasm?url"`. The server must send it as `application/wasm`.
+- **Close the page when a person leaves the canvas.** `page.close()` waits until the device has every change, and then gives the record back. If the same page opens the canvas again, it waits for that and goes on with the same unsent work. A part that opens a canvas that is still open gets an error.
 - **An error with the name `DeviceUnavailable`** says that this browser keeps nothing for the page, for example in a private window.
 
 ## Saving a change
@@ -54,8 +55,23 @@ const key = await client.add({ kind: "changes", changes });
 const item = client.picture().list.find((each) => each.key === key);
 ```
 
-- **Look at `work.kind`.** It is `changes`, `start` or `end`. The undo of a run comes with [#46](https://github.com/uinaf/sanguine/issues/46).
+- **Look at `work.kind`.** It is `changes`, `start`, `end` or `undo`.
 - **An agent starts a run first.** It adds `{ kind: "start", name, plannedObjects }` and waits until that is `saved`. Its `position` is the number of the run, and the agent names it as `run` in each later work. It ends the run with `{ kind: "end", target, reason, run }`.
 - **`add` rejects** before the first welcome, when a change is not allowed, and when the device did not keep the work. The list then has the work as `refused` with the reason `not kept`.
 - **`isFromBefore`** says that the canvas was restored after the click. It is `false` when the page did not know the history at the click.
+
+### Stop and undo a run
+
+`picture().runs` has every run in the log, newest first: who made it, how much it changed, and if it is open, ended or undone.
+
+```ts
+await page.add({ kind: "end", target: run.number, reason: "stopped" });
+await page.add({ kind: "undo", target: run.number });
+```
+
+- **Somebody else can do it for you.** An undo is `saved` when the log has an undo of that run, and an end when the run is not open any more.
+- **Until then, the canvas and the run stay as they are.** Only the list shows that an undo waits.
+- **`kept` says what an undo left alone,** with the value that it had at that moment. `gone` has the last state of an object that is deleted.
+- **Ask `picture().mayUndo` first.** `add` rejects an undo until the server has answered what a closed tab sent. An undo that a closed tab never sent waits for the person, as an edit does. Its stop goes out by itself.
+- **After a restore, an old request cannot be sent again,** because the number can mean another run. Choose the run in the new list.
 - **`picture().you`** is who this page is for the server. It is absent before the first welcome.

@@ -158,6 +158,7 @@ function court(authors?: Array<number>) {
 
   let picture: PagePicture = {
     ...{ connection: "live", isStuck: false, isPaused: false, hasMore: false },
+    ...{ runs: [], mayUndo: "yes" },
     ...{ isClosedTabPaused: false, isClosedTabTooLarge: false },
     ...{ you: Ann, objects: new Map(), list: [] },
   };
@@ -945,6 +946,35 @@ test("a refusal is right when the network brings the edit before it later", () =
   now.sends(2);
   arrives();
   now.answers(2, refusedFor(RefusalReason.objectMissing));
+  expect(whats(now)).toEqual([]);
+});
+
+test("a refusal is right when somebody else makes the card after it, and an earlier edit still waits", () => {
+  const now = court();
+
+  now.asks(1, "create", 2);
+  now.sends(1);
+  now.asks(2, "move", 1);
+  now.sends(2);
+  now.getsFromBo(3, "create");
+  now.answers(2, refusedFor(RefusalReason.objectMissing));
+  expect(whats(now)).toEqual([]);
+});
+
+test("an edit that comes again keeps its place before one that had its answer when it came first", () => {
+  const now = court();
+
+  now.asks(1, "delete");
+  now.sends(1);
+  now.answers(1, refusedFor(RefusalReason.objectMissing));
+  now.getsFromBo(3, "create");
+  now.asks(2, "create");
+  now.sends(2);
+  now.goesTo("server");
+  now.gives();
+  now.leaves(1);
+  now.leaves(2);
+  now.answers(2, refusedFor(RefusalReason.objectExists));
   expect(whats(now)).toEqual([]);
 });
 

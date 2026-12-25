@@ -1,6 +1,0 @@
-Package {
-    name: "core"
-    caps: [
-        .Clock
-    ]
-}
