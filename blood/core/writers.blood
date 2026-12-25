@@ -68,7 +68,10 @@ pub fn Listing.next_object(mut listing: Listing, writers: u64) {
 
 /// The place of a writer, whom the object knows by an index.
 pub fn Listing.place_in_object(mut listing: Listing, index: u64, writer: Writer) -> u32 {
-    if listing.known[index] == 0 { listing.known[index] = listing.place_of(writer) }
+    if listing.known[index] == 0 {
+        let place = listing.place_of(writer)
+        listing.known[index] = place
+    }
     listing.known[index]
 }
 
