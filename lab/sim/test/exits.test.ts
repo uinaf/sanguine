@@ -85,6 +85,12 @@ test.each([
     says: "it is not a plain change of files",
   },
   {
+    name: "a patch has two places",
+    code: 2,
+    args: ["--break", join(breaks, "../controls/the-patch-is-shifted.patch")],
+    says: "does not fit: more than one place in lab/guard/sample/sample.ts looks like its own",
+  },
+  {
     name: "there is no server",
     code: 2,
     args: ["--servers", "0"],
