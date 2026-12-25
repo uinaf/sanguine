@@ -3,6 +3,8 @@ import { sendAway, slip, spend, stepDown, withClient, withMessage, withServer } 
 import {
   authorOf,
   cutoffEntry,
+  decidesAgain,
+  repeatsAtOnce,
   editOf,
   highestOf,
   knowsCutoff,
@@ -92,12 +94,16 @@ const connect = (
   const connection = client.connection + 1;
   const open = client.results.flatMap((result, before) => (result === "open" ? [before + 1] : []));
 
+  const oldest = decidesAgain(rules)
+    ? open.find((number) => !server.known.includes(editOf(person, number)))
+    : open[0];
+
   const next = withServer(state, name, {
     ...server,
     connections: { ...server.connections, [person]: connection },
     nextNumber: {
       ...server.nextNumber,
-      [person]: firstNumber(rules, server, person, open[0] ?? client.results.length + 1),
+      [person]: firstNumber(rules, server, person, oldest ?? client.results.length + 1),
     },
   });
 
@@ -105,10 +111,9 @@ const connect = (
     at: name,
     connection,
     entries: isAhead ? server.known : client.entries,
-    sent: open.reduce(
-      (sent, number) => withMessage(sent, messageOf(connection, number)),
-      client.sent,
-    ),
+    sent: rules.has("a client sends its open edits again")
+      ? open.reduce((sent, number) => withMessage(sent, messageOf(connection, number)), client.sent)
+      : client.sent,
   });
 
   return isAhead ? slip(joined, "a client goes back") : joined;
@@ -122,10 +127,7 @@ const firstNumber = (
 ): number => {
   let number = oldestToDecide(rules, server, person, oldestOpen);
 
-  while (
-    rules.has("the server remembers its refusals") &&
-    server.refused.includes(editOf(person, number))
-  ) {
+  while (repeatsAtOnce(rules) && server.refused.includes(editOf(person, number))) {
     number += 1;
   }
 
@@ -140,7 +142,10 @@ const oldestToDecide = (
 ): number => {
   const afterStored = highestOf(known, person) + 1;
 
-  if (rules.has("a client names its oldest open edit") && oldestOpen > afterStored) {
+  if (
+    rules.has("a client names its oldest open edit") &&
+    (decidesAgain(rules) || oldestOpen > afterStored)
+  ) {
     return oldestOpen;
   }
 
