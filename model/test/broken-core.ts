@@ -18,10 +18,12 @@ const hangsBehindSeedOne = (): Core => ({
 });
 
 /** Breaks the thread that compares it. */
-export const openCore = (how?: string): Core => {
+export const openCore = (): Core => {
   if (threadId === 0) {
     throw new Error("this core must not run in the main thread");
   }
+
+  const how = process.env["BREAK"];
 
   if (how === "hangs_behind_seed_one") {
     return hangsBehindSeedOne();

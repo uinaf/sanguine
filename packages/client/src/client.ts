@@ -271,7 +271,8 @@ export async function openClient(
   let onDevice = { clientId, historyId, nextNumber, edits, unseen };
   let visible = { ...recorded, position: 0 };
   let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
-  let notKept: ReadonlyArray<{ key: string; work: Work; historyId: string }> = [];
+  let notKept: ReadonlyArray<{ key: string; work: Work; historyId: string; isLost: boolean }> = [];
+  const lost = new WeakSet<Item>();
   let failedCores = 0;
   let lastKey = 0;
   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
@@ -712,6 +713,7 @@ export async function openClient(
     } catch (error) {
       ({ edits, unseen, saved } = before);
       showKept();
+      lost.add(item);
       throw new Broken("the device did not keep the edit", { cause: error });
     }
 
@@ -1020,7 +1022,7 @@ export async function openClient(
         keeping = keeping.filter((other) => other !== item);
         notKept = [
           ...notKept.filter((other) => other.key !== failed),
-          { key: failed, work, historyId: clickedIn },
+          { key: failed, work, historyId: clickedIn, isLost: lost.has(item) },
         ];
         announce();
         throw error;
@@ -1068,10 +1070,10 @@ export async function openClient(
       last?.socket?.close();
       await turns;
 
-      if (notKept.length > 0) {
-        report(
-          new Broken(`the canvas is closed, and the device did not keep ${notKept.length} changes`),
-        );
+      const { length } = notKept.filter(({ isLost }) => isLost);
+
+      if (length > 0) {
+        report(new Broken(`the canvas is closed, and the device did not keep ${length} changes`));
       }
     },
   };

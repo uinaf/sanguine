@@ -5,7 +5,7 @@ import { ada, secret, signByHand, start } from "./by-hand.ts";
 import { notHere, table } from "./table.ts";
 
 const here = { secrets: [secret] as const, canvas: "plan", history: "h1", now: start };
-const now = { now: start, version: 7 };
+const now = { now: start, position: 7 };
 
 const sets = Array.from({ length: 2 ** permissions.length }, (_, bits) =>
   permissions.filter((_each, index) => (bits >> index) % 2 === 1),
@@ -99,7 +99,7 @@ test("everybody can stop their own run, and so can their agent", () => {
 test("a pass without view is refused when it is signed and when it is read", async () => {
   for (const can of without ?? []) {
     const signed = signPass({
-      ...{ ...here, version: 7, can, person: { id: "ada", name: "Ada" } },
+      ...{ ...here, position: 7, can, person: { id: "ada", name: "Ada" } },
     });
 
     await expect(signed).rejects.toThrow('"view"');
@@ -110,17 +110,17 @@ test("a pass without view is refused when it is signed and when it is read", asy
 test("a pass that ends or gets old is asked for again, for every operation", async () => {
   const pass = await passWith({ scope: permissions.join(" ") });
 
-  const answers = (moment: { now: number; version: number }) => [
+  const answers = (moment: { now: number; position: number }) => [
     ...new Set(Object.values(table).map(({ operation }) => may(pass, operation, moment))),
   ];
 
-  expect(answers({ now: start + 599_999, version: 7 })).toEqual(["yes"]);
-  expect(answers({ now: start + 600_000, version: 7 })).toEqual(["pass_needed"]);
-  expect(answers({ now: start, version: 8 })).toEqual(["pass_needed"]);
-  expect(answers({ now: start, version: 6 })).toEqual(["yes"]);
+  expect(answers({ now: start + 599_999, position: 7 })).toEqual(["yes"]);
+  expect(answers({ now: start + 600_000, position: 7 })).toEqual(["pass_needed"]);
+  expect(answers({ now: start, position: 8 })).toEqual(["pass_needed"]);
+  expect(answers({ now: start, position: 6 })).toEqual(["yes"]);
 
   for (const unknown of [Number.NaN, JSON.parse("null"), JSON.parse("{}").missing]) {
-    expect(answers({ now: unknown, version: 7 })).toEqual(["pass_needed"]);
-    expect(answers({ now: start, version: unknown })).toEqual(["pass_needed"]);
+    expect(answers({ now: unknown, position: 7 })).toEqual(["pass_needed"]);
+    expect(answers({ now: start, position: unknown })).toEqual(["pass_needed"]);
   }
 });

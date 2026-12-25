@@ -8,19 +8,16 @@ import { checkParallel } from "./check-parallel.ts";
 import type { ParallelResult } from "./check-parallel.ts";
 import { notReachable } from "./coverage.ts";
 import { fixedCases } from "./fixed.ts";
-import { wideCases } from "./fixed-wide.ts";
 import { loadCore } from "./load.ts";
 import { printFailure, printOps } from "./print.ts";
 
 const usage = `node model/src/main.ts --core <file> [options]
 
-  --core <file>      a module that exports openCore(wrong?: string): Core
-  --wrong <name>     plant this wrong answer in the core
+  --core <file>      a module that exports openCore(): Core
   --seed <n>         first seed, 1 when not given
   --sequences <n>    generated sequences, one seed each, 300 when not given
   --steps <n>        steps in each sequence, 60 when not given
   --jobs <n>         sequences at the same time, one for each processor when not given
-  --wide             also run the cases that take minutes, as the daily run does
   --partial          do not fail when a case never occurred
 
 It exits with 0 for good, 1 for a difference or a case that never occurred,
@@ -41,12 +38,10 @@ const readOptions = () => {
   const { values } = parseArgs({
     options: {
       core: { type: "string" },
-      wrong: { type: "string" },
       seed: { type: "string", default: "1" },
       sequences: { type: "string", default: "300" },
       steps: { type: "string", default: "60" },
       jobs: { type: "string", default: String(availableParallelism()) },
-      wide: { type: "boolean", default: false },
       partial: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
@@ -60,7 +55,6 @@ const readOptions = () => {
       sequences: wholeNumber(values.sequences, "sequences"),
       steps: wholeNumber(values.steps, "steps"),
       fixed: true,
-      wide: values.wide,
     },
   };
 };
@@ -70,14 +64,13 @@ type Options = ReturnType<typeof readOptions>;
 const quoted = (text: string): string =>
   /^[\w./:-]+$/.test(text) ? text : `'${text.replaceAll("'", String.raw`'\''`)}'`;
 
-const replayOf = (source: Source, { core, wrong, plan }: Options & { core: string }): string =>
+const replayOf = (source: Source, { core, plan }: Options & { core: string }): string =>
   [
     `Replay: node ${quoted(relative(process.cwd(), import.meta.filename))}`,
     `--core ${quoted(core)}`,
-    ...(wrong === undefined ? [] : [`--wrong ${quoted(wrong)}`]),
     ...(source.tag === "seed"
       ? [`--seed ${source.seed} --sequences 1 --steps ${plan.steps}`]
-      : [source.tag === "wide" ? "--sequences 0 --wide" : "--sequences 0"]),
+      : ["--sequences 0"]),
     "--partial",
   ].join(" ");
 
@@ -119,7 +112,7 @@ const print = (text: string): void => {
 
 const main = async (): Promise<number> => {
   const options = readOptions();
-  const { core, wrong, plan, jobs, partial, help } = options;
+  const { core, plan, jobs, partial, help } = options;
 
   if (help || core === undefined) {
     print(usage);
@@ -127,13 +120,13 @@ const main = async (): Promise<number> => {
     return help ? 0 : 2;
   }
 
-  await loadCore(core, wrong);
+  await loadCore(core);
 
   const start = performance.now();
   let result: ParallelResult;
 
   try {
-    result = await checkParallel(core, wrong, plan, jobs);
+    result = await checkParallel(core, plan, jobs);
   } catch (error) {
     if (error instanceof Error && CheckerBroken.is(error)) {
       print(`The comparison itself broke at ${nameOf(error.source)}.`);
@@ -160,7 +153,7 @@ const main = async (): Promise<number> => {
 
   const { inputs, edits, changes } = coverage;
   const from = plan.sequences === 0 ? "" : `, from seed ${plan.seed}`;
-  const allFixed = Object.keys({ ...fixedCases, ...(plan.wide && wideCases) }).length;
+  const allFixed = Object.keys(fixedCases).length;
   print(`\n${passed.seeds} of ${plan.sequences} sequences passed${from}.`);
   print(`${passed.fixed} of ${allFixed} fixed cases passed.`);
   print(`${inputs} inputs, ${edits} edits, ${changes} changes in ${seconds} s. No difference.`);

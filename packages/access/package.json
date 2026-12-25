@@ -8,7 +8,8 @@
   ],
   "type": "module",
   "exports": {
-    ".": "./src/access.ts"
+    ".": "./src/access.ts",
+    "./inside": "./src/inside.ts"
   },
   "dependencies": {
     "jose": "6.3.1",
