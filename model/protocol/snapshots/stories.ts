@@ -97,6 +97,28 @@ export const snapshotsStories: SavedStories = {
       "A hears that the snapshot is wrong",
     ],
   },
+  "two damaged snapshots count as wrong": {
+    promise: "snapshots stop, because a part was damaged",
+    story: [
+      "A saves entry 1",
+      "A begins a snapshot at 1",
+      "A writes part 1 of the snapshot at 1",
+      "A writes part 2 of the snapshot at 1",
+      "A publishes the snapshot at 1",
+      "the checker replays the log from 0 to 1",
+      "the stored snapshot at 1 is damaged",
+      "the checker finds the snapshot wrong",
+      "A hears that the snapshot is wrong",
+      "A begins a snapshot at 1",
+      "A writes part 1 of the snapshot at 1",
+      "A writes part 2 of the snapshot at 1",
+      "A publishes the snapshot at 1",
+      "the checker replays the log from 0 to 1",
+      "the stored snapshot at 1 is damaged",
+      "the checker finds the snapshot wrong",
+      "A hears that the snapshot is wrong",
+    ],
+  },
   "entries are deleted up to the newer snapshot": {
     promise: "a canvas does not open, although it can",
     story: [

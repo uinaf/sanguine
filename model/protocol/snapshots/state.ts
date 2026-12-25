@@ -10,6 +10,7 @@ export const guards = [
   "a canvas that lacks its first entries does not open",
   "a check starts from a checked snapshot",
   "two wrong snapshots in a row are enough",
+  "a damaged snapshot does not count as wrong",
   "only entries below the older snapshot are deleted",
   "both snapshots are looked at before anything is deleted",
   "a snapshot goes only when two newer ones are checked",
@@ -91,7 +92,7 @@ export type Serving = Extract<Server, { phase: "serving" }>;
 
 export interface Verdict {
   readonly name: number;
-  readonly isGood: boolean;
+  readonly found: "good" | "wrong" | "damaged";
 }
 
 /** Another process, without a claim. It looks at one snapshot at a time. */
@@ -113,6 +114,7 @@ export interface Reader {
 export type Slip =
   | "a canvas opens with something else than its entries"
   | "a canvas does not open, although it can"
+  | "snapshots stop, because a part was damaged"
   | "a reader finds a hole"
   | "a reader misses entries and does not hear of it"
   | "a reader calls a snapshot damaged that is not";

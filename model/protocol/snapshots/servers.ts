@@ -253,7 +253,7 @@ const installs = (rules: Rules, state: State, name: ServerName): OwnSteps => {
 
   const idle: State = { ...state, checker: { tag: "idle" } };
 
-  if (checker.isGood) {
+  if (checker.found === "good") {
     const next = changeSnapshot(idle, checker.name, { tag: "checked" });
 
     return [
@@ -265,12 +265,19 @@ const installs = (rules: Rules, state: State, name: ServerName): OwnSteps => {
     ];
   }
 
+  const isKept = checker.found === "wrong" && rules.has("two wrong snapshots in a row are enough");
+
+  const next = isKept
+    ? changeSnapshot(idle, checker.name, { tag: "wrong" })
+    : dropSnapshots(idle, (each) => each.name === checker.name);
+
+  const wrong = next.journal.snapshots.filter(({ tag }) => tag === "wrong");
+  const isTooEarly = wrong.length >= 2 && wrong.some((each) => each.isDamaged && !each.isWrong);
+
   return [
     {
-      name: `${name} hears that the snapshot is wrong`,
-      next: rules.has("two wrong snapshots in a row are enough")
-        ? changeSnapshot(idle, checker.name, { tag: "wrong" })
-        : dropSnapshots(idle, (each) => each.name === checker.name),
+      name: `${name} hears that the snapshot is ${checker.found}`,
+      next: isTooEarly ? slip(next, "snapshots stop, because a part was damaged") : next,
       needs: "fence",
     },
   ];

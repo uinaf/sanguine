@@ -68,8 +68,8 @@ export const snapshotsCases: ReadonlyArray<Case> = [
   holds("a crash", { faults: { crash: 1 } }, [2302, 5249]),
   holds("a takeover", { faults: { takeover: 1 } }, [7099, 21_501]),
   holds("a crash and a takeover", { faults: { crash: 1, takeover: 1 } }, [37_406, 123_910]),
-  holds("a damaged snapshot and a takeover", damaged, [73_512, 247_475]),
-  holds("two damaged snapshots and a takeover", bothDamaged, [373_690, 1_372_124]),
+  holds("a damaged snapshot and a takeover", damaged, [56_052, 192_970]),
+  holds("two damaged snapshots and a takeover", bothDamaged, [209_283, 794_547]),
   holds(
     "a lost answer, a crash and a takeover",
     { faults: { lostAnswer: 1, crash: 1, takeover: 1 } },
@@ -84,12 +84,12 @@ export const snapshotsCases: ReadonlyArray<Case> = [
   holds(
     "a damaged snapshot, a crash and a takeover",
     { faults: { damage: 1, crash: 1, takeover: 1 }, isWide: true },
-    [401_556, 1_455_703],
+    [310_110, 1_142_403],
   ),
   holds(
     "two damaged snapshots, a crash and a takeover",
     { faults: { damage: 2, crash: 1, takeover: 1 }, isWide: true },
-    [2_056_803, 8_032_483],
+    [1_180_649, 4_722_227],
   ),
   holds(
     "two wrong snapshots and one of each other fault",
@@ -98,12 +98,12 @@ export const snapshotsCases: ReadonlyArray<Case> = [
       hasReader: false,
       isWide: true,
     },
-    [2_920_934, 9_921_254],
+    [2_590_932, 8_886_621],
   ),
   holds(
     "four entries, a damaged snapshot, a crash and a takeover",
     { faults: { damage: 1, crash: 1, takeover: 1 }, edits: 4, isWide: true },
-    [4_948_400, 20_717_256],
+    [4_090_618, 17_293_474],
   ),
   breaks(
     "a start takes a snapshot that nobody checked",
@@ -130,6 +130,11 @@ export const snapshotsCases: ReadonlyArray<Case> = [
     "a wrong snapshot is taken again and again",
     { faults: { wrong: Infinity }, mustEnd: true },
     "two wrong snapshots in a row are enough",
+  ),
+  breaks(
+    "two damaged snapshots count as wrong",
+    { faults: { damage: 2 } },
+    "a damaged snapshot does not count as wrong",
   ),
   breaks(
     "entries are deleted up to the newer snapshot",
