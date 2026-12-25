@@ -22,7 +22,7 @@ const saveArrives = (
   name: ServerName,
   server: UpServer,
 ): Steps => {
-  const { result, history } = state.saves[person];
+  const { result, history, hasOldPass } = state.saves[person];
 
   const isHere = server.waiting.includes(person) || server.open.page?.entry === person;
 
@@ -30,13 +30,44 @@ const saveArrives = (
     return [];
   }
 
+  if (result === "open" && hasOldPass && history === server.history) {
+    return savesWithOldPass(rules, state, person, name, server);
+  }
+
   if (result === "open") {
     return savesFrom(rules, state, person, name, server, history);
   }
 
-  return Array.from({ length: state.journal.history }, (_, before) => before + 1).flatMap(
-    (started) => savesFrom(rules, state, person, name, server, started),
-  );
+  const { removal } = state.story;
+  const isRemoved = person === "Ann" && removal.tag === "returned";
+
+  return [
+    ...Array.from({ length: state.journal.history }, (_, before) => before + 1).flatMap((started) =>
+      savesFrom(rules, state, person, name, server, started),
+    ),
+    ...(isRemoved && removal.history < server.history
+      ? savesWithOldPass(rules, state, person, name, server)
+      : []),
+  ];
+};
+
+const savesWithOldPass = (
+  rules: Rules,
+  state: State,
+  person: Person,
+  name: ServerName,
+  server: UpServer,
+): Steps => {
+  const { history } = server;
+  const step = `a new save of Ann with what she had before the restore reaches ${name}`;
+  const next = withSave(state, person, { result: "open", history, hasOldPass: true });
+
+  return rules.has("a pass or a run from before a restore does not count")
+    ? answers(next, person, "not saved", step)
+    : savesFrom(rules, next, person, name, server, history).map((each) => ({
+        ...each,
+        name: step,
+      }));
 };
 
 const savesFrom = (
@@ -50,7 +81,12 @@ const savesFrom = (
   const isFirst = state.saves[person].result === "none" && started !== server.history;
   const other = started < server.history ? " from before the restore" : " from after the restore";
   const step = `the save of ${person}${isFirst ? other : ""} reaches ${name}`;
-  const next = withSave(state, person, { result: "open", history: started });
+
+  const next = withSave(state, person, {
+    ...state.saves[person],
+    result: "open",
+    history: started,
+  });
 
   if (started > server.history) {
     return [{ name: step, next: stepDown(next, name) }];
