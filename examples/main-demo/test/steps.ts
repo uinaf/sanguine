@@ -60,10 +60,47 @@ async function* sameAsLog({ ann, other }: Stage, weeks: Weeks): AsyncGenerator<F
   yield { what: "the canvas in her second tab", wanted, got: inWords(await other.weeks()) };
 }
 
+async function* isBack({ ann, other }: Stage): AsyncGenerator<Fact> {
+  yield await onScreen("the weeks that Ann sees", ann, "35 on week 10, 5 on week 20");
+  yield await onScreen("the weeks in her second tab", other, "35 on week 10, 5 on week 20");
+}
+
+async function* endsTooSoon(
+  { ann, printed, canBeLate }: Stage,
+  button: "Stop" | "Undo",
+  how: string,
+): AsyncGenerator<Fact> {
+  const refusal = canBeLate
+    ? ", 1 not: This belongs to a run that has ended, and nothing more of it is saved."
+    : ".";
+
+  const wanted = `Planner ${how}. Some edits saved${refusal}`;
+
+  const says = async () => {
+    const words = printed()
+      .replaceAll(/\s+/gu, " ")
+      .replaceAll(/\b\d+ edits? saved/gu, "Some edits saved");
+
+    return words.includes(wanted) ? wanted : words;
+  };
+
+  const hasMoved = async () => (Object.values(await ann.weeks()).includes(11) ? "yes" : "no");
+
+  await ann.clicks(askPlanner);
+  yield {
+    what: "a card that the agent has moved",
+    wanted: "yes",
+    got: await lookFor(hasMoved, "yes"),
+  };
+  await ann.clicks(button);
+  yield { what: "what the server says about the run", wanted, got: await lookFor(says, wanted) };
+}
+
 export const steps: ReadonlyArray<Step<Stage>> = [
   {
     name: "Ann adds 40 cards",
-    async *play({ ann }) {
+    async *play({ ann, plan }) {
+      yield { what: "the canvas that the page has loaded", wanted: plan, got: ann.plans() };
       await ann.clicks("Add 40 cards");
       yield await onScreen("the weeks that Ann sees", ann, "40 on week 10");
       yield await hasStatus("what her page says", ann, "Saved");
@@ -91,6 +128,11 @@ export const steps: ReadonlyArray<Step<Stage>> = [
 
       yield await onScreen("the weeks in her second tab", other, movedLater);
       yield await hasStatus("what her page says", ann, "Saved");
+      yield {
+        what: "the errors in the console of both tabs",
+        wanted: "",
+        got: ann.errors() + other.errors(),
+      };
     },
   },
   {
@@ -191,24 +233,35 @@ export const steps: ReadonlyArray<Step<Stage>> = [
   },
   {
     name: "a late change of the run arrives",
-    async *play({ log, ann, other, kill, printed, cutOff }) {
+    async *play(stage) {
+      const { log, ann, kill, start, printed, cutOff, canBeLate, slowDown } = stage;
+
+      if (canBeLate) {
+        await kill();
+
+        const afterStart = (await log()).length + 2;
+
+        await slowDown(afterStart, afterStart + 100);
+        await start();
+      }
+
       yield await hasStatus("what her page says after a new start", ann, "Saved");
-      await ann.clicks(askPlanner);
-      yield {
-        what: "the button for the undo while the agent works",
-        wanted: "on",
-        got: await lookFor(() => ann.button("Undo"), "on"),
-      };
+      yield* endsTooSoon(stage, "Stop", "was stopped on the page");
       await ann.clicks("Undo");
+      yield* isBack(stage);
+      yield* endsTooSoon(stage, "Undo", "was undone");
+      yield* isBack(stage);
       yield {
         what: "what the agent says when it is cut off",
-        wanted: cutOff,
-        got: await lookFor(async () => (printed().includes(cutOff) ? cutOff : printed()), cutOff),
+        wanted: "twice",
+        got: printed().split(cutOff).length === 3 ? "twice" : printed(),
       };
-      yield await onScreen("the weeks that Ann sees", ann, "35 on week 10, 5 on week 20");
-      yield await onScreen("the weeks in her second tab", other, "35 on week 10, 5 on week 20");
       await kill();
-      yield { what: "the late change", wanted: "2 undo, then nothing", got: undosIn(await log()) };
+      yield {
+        what: "the undos in the log",
+        wanted: "3 undo, then nothing",
+        got: undosIn(await log()),
+      };
     },
   },
   {
