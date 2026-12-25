@@ -1,0 +1,19 @@
+Break: The changes of the planner have the name of the person who asked for them
+Promise: a-change-names-who-made-it
+Rule: E13
+Test: lab/test/board.test.ts > the main demo gets exactly as far as its mark
+Expected: assertion 1, "next": "step 2, writer of the 40 changes: wanted the planner in one run for ann, got the planner without a run",
+Got: "next": "step 2, writer of the 40 changes: wanted the planner in one run for ann, got ann",
+
+diff --git a/lab/server.ts b/lab/server.ts
+--- a/lab/server.ts
++++ b/lab/server.ts
+@@ -57,7 +57,7 @@
+ });
+ 
+ const agent = openAgent({
+-  join: (peer) => rooms.join(board, { author: planner, ...peer }),
++  join: (peer) => rooms.join(board, { author: person, ...peer }),
+   openCore: () => openCore(module),
+   clock,
+   pauseMs: Number(process.env["SANGUINE_AGENT_PAUSE_MS"] ?? agentPauseMs),
