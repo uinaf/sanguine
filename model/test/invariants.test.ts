@@ -6,9 +6,12 @@ import { chunks } from "../src/run.ts";
 import { openCore } from "./fixture-core.ts";
 import type { WrongChange } from "./fixture-changes.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
+import type { WrongFrame } from "./fixture-frame.ts";
 import { isWide, range } from "./seeds.ts";
 
-const breaks: Readonly<Record<keyof typeof invariants, WrongAnswer | WrongChange>> = {
+type Wrong = WrongAnswer | WrongChange | WrongFrame;
+
+const breaks: Readonly<Record<keyof typeof invariants, Wrong>> = {
   equalCopies: "forget_keeps_decided",
   stillConfirmed: "confirmed_too_early",
   repeatable: "shared_between_cores",
@@ -22,6 +25,8 @@ const breaks: Readonly<Record<keyof typeof invariants, WrongAnswer | WrongChange
   createdOnce: "deleted_id_returns",
   pageOrder: "interrupted_read_goes_on",
   deletable: "full_object_stays",
+  writers: "same_value_skipped",
+  lightTime: "older_time_refuses",
 };
 
 const seeds: Readonly<Record<keyof typeof invariants, number>> = {
@@ -38,6 +43,8 @@ const seeds: Readonly<Record<keyof typeof invariants, number>> = {
   createdOnce: 4,
   pageOrder: 5,
   deletable: 40,
+  writers: 1,
+  lightTime: 1,
 };
 
 const names = Object.keys(invariants).filter((name): name is keyof typeof invariants =>

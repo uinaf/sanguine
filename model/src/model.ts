@@ -1,10 +1,10 @@
-import { answerAfter, answered, idsIn, listIds, newWatched } from "./changes.ts";
+import { answerAfter, answered, idsIn, idsOf, listIds, newWatched } from "./changes.ts";
 import type { Answered, Watched } from "./changes.ts";
 import {
   applyChanges,
   emptyDocument,
   entrySize,
-  plainEntry,
+  plainEdit,
   requestOf,
   viewObjects,
 } from "./document.ts";
@@ -23,20 +23,24 @@ import {
 } from "./messages.ts";
 import type {
   Answer,
+  Author,
   CoreInput,
   CoreOutputKind,
   Entry,
   Proposal,
   Read,
   ReadChanges,
+  SavedEdit,
   SettledNumber,
-  View,
 } from "./messages.ts";
 import type { Core } from "./core.ts";
 import { cutPages, partsOf, viewOfPart } from "./pages.ts";
-import type { Part } from "./pages.ts";
+import type { NamedView, Part } from "./pages.ts";
 import { hasUnknownKind, hasUnknownOutsideEdits, hasUnknownPart } from "./unknown.ts";
 import { byBytes, same } from "./values.ts";
+import { plainAuthor } from "./writers.ts";
+
+const format = 2;
 
 type Settled = Pick<SettledNumber, "digest" | "outcome">;
 
@@ -172,7 +176,8 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
       }
 
       const { proposals } = input.value;
-      const { copy, answers, entries } = decideAll(decided, proposals);
+      const { copy, answers, saved } = decideAll(decided, proposals);
+      const entries = saved.map((one) => encoded(one, input.value.savedAt));
 
       if (entries.length === 0) {
         return { tag: "changed", copies: settledOn(copy), output: release(answers) };
@@ -239,14 +244,14 @@ const change = (state: Copies, { kind: input }: CoreInput): Next => {
       }
 
       const { proposals } = input.value;
-      const { copy: shown, entries } = decideAll(confirmed, proposals);
+      const { copy: shown, saved } = decideAll(confirmed, proposals);
       const answers = proposals.flatMap((proposal) => knownAnswer(confirmed, proposal));
 
       return {
         tag: "changed",
         copies: { ...state, shown },
         output: answers.length === 0 ? done : { case: "known", value: { answers } },
-        previewed: new Set(idsIn(entries)),
+        previewed: new Set(saved.flatMap(({ edit }) => idsOf(edit.changes))),
       };
     }
 
@@ -272,7 +277,7 @@ const dropRefusal = (reason: DropReason): RefusalReason | "unreadable" | null =>
 const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, refuseNew?: RefusalReason) => {
   let copy = before;
   const answers: Array<Answer> = [];
-  const entries: Array<Uint8Array> = [];
+  const saved: Array<NewEntry> = [];
 
   for (const proposal of proposals) {
     const decided = decideEdit(copy, proposal, refuseNew);
@@ -280,12 +285,15 @@ const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, refuseNew?:
     answers.push(decided.answer);
 
     if (decided.entry) {
-      entries.push(bytesOf(encodeEntry(decided.entry)));
+      saved.push(decided.entry);
     }
   }
 
-  return { copy, answers, entries };
+  return { copy, answers, saved };
 };
+
+const encoded = ({ writers, edit }: NewEntry, savedAt: number): Uint8Array =>
+  bytesOf(encodeEntry({ format, writers, savedAt, kind: { case: "edit", value: edit } }));
 
 const knownAnswer = (confirmed: Copy, proposal: Proposal): ReadonlyArray<Answer> => {
   const { clientId, number } = proposal.edit;
@@ -294,10 +302,16 @@ const knownAnswer = (confirmed: Copy, proposal: Proposal): ReadonlyArray<Answer>
   return number < floor || settled.has(number) ? [decideEdit(confirmed, proposal).answer] : [];
 };
 
+/** An entry without its time, because no answer depends on that. */
+export interface NewEntry {
+  readonly writers: ReadonlyArray<Author>;
+  readonly edit: SavedEdit;
+}
+
 export interface Decided {
   readonly copy: Copy;
   readonly answer: Answer;
-  readonly entry?: Entry;
+  readonly entry?: NewEntry;
 }
 
 export const decideEdit = (
@@ -359,7 +373,7 @@ export const decideEdit = (
     return refuse(RefusalReason.canvasFull);
   }
 
-  const result = applyChanges(copy.document, changes, author.id);
+  const result = applyChanges(copy.document, changes, author);
 
   if (result.tag === "refused") {
     return refuse(result.reason);
@@ -377,12 +391,8 @@ export const decideEdit = (
     copy: settle(saved, clientId, number, { digest, outcome }),
     answer: answer(outcome),
     entry: {
-      format: 1,
-      author: { id: author.id },
-      clientId,
-      editNumber: number,
-      digest,
-      changes: result.stored,
+      writers: result.writers,
+      edit: { clientId, number, digest, changes: result.stored },
     },
   };
 };
@@ -406,24 +416,31 @@ export const applyFitting = (before: Copy, entries: ReadonlyArray<Uint8Array>) =
 };
 
 const applyEntry = (copy: Copy, received: Entry): Copy | null => {
-  if (received.format !== 1 || hasUnknownKind(received)) {
+  const { kind } = received;
+  const [author] = received.writers;
+
+  if (received.format !== format || hasUnknownKind(received) || kind.case !== "edit" || !author) {
     return null;
   }
 
-  const { clientId, editNumber, digest, author, changes } = plainEntry(received);
+  const { clientId, number, digest, changes } = plainEdit(kind.value);
   const client = clientOf(copy, clientId);
 
   if (changes.length === 0) {
     return null;
   }
 
-  if (editNumber < client.floor || client.settled.has(editNumber)) {
+  if (number < client.floor || client.settled.has(number)) {
     return null;
   }
 
-  const result = applyChanges(copy.document, changes.map(requestOf), author.id);
+  const result = applyChanges(copy.document, changes.map(requestOf), author);
 
   if (result.tag === "refused" || !same(result.stored, changes)) {
+    return null;
+  }
+
+  if (!same(result.writers, received.writers.map(plainAuthor))) {
     return null;
   }
 
@@ -435,7 +452,7 @@ const applyEntry = (copy: Copy, received: Entry): Copy | null => {
   const next = { ...copy, head: position, document: result.document };
   const outcome = { case: "saved", value: { position } } as const;
 
-  return settle(next, clientId, editNumber, { digest, outcome });
+  return settle(next, clientId, number, { digest, outcome });
 };
 
 export const clientOf = (copy: Copy, clientId: string): Client =>
@@ -478,13 +495,13 @@ const changesPage = (state: State, { after, page }: ReadChanges): Step => {
 
   const { number, whole, pages } = reading;
   const more = page + 1 < pages.length;
-  const { objects, deletedIds: removedIds } = viewOfPart(pages[page] ?? []);
+  const { objects, deletedIds: removedIds, writers } = viewOfPart(pages[page] ?? []);
 
   return {
     state: more
       ? { ...state, nextPage: { ...reading, page: page + 1 } }
       : { ...state, watched: answered(state.watched, number), nextPage: null },
-    output: { case: "changes", value: { number, whole, objects, removedIds, more } },
+    output: { case: "changes", value: { number, whole, objects, removedIds, more, writers } },
   };
 };
 
@@ -515,17 +532,17 @@ const readPage = (state: State, { copy, page }: Read): Step => {
   const isShown = copy === StateCopy.shown;
   const pages = page === 0 || !nextPage ? pagesOf(wanted, isShown) : nextPage.pages;
   const more = page + 1 < pages.length;
-  const { objects, deletedIds, clients } = viewOfPart(pages[page] ?? []);
+  const { objects, deletedIds, clients, writers } = viewOfPart(pages[page] ?? []);
 
   return {
     state: { ...state, nextPage: more ? { of: "copy", copy, page: page + 1, pages } : null },
     output: isShown
-      ? { case: "shown", value: { objects, more } }
-      : { case: "view", value: { head: wanted.head, objects, deletedIds, clients, more } },
+      ? { case: "shown", value: { objects, more, writers } }
+      : { case: "view", value: { head: wanted.head, objects, deletedIds, clients, more, writers } },
   };
 };
 
-const viewCopy = (copy: Copy): Pick<View, "objects" | "deletedIds" | "clients"> => ({
+const viewCopy = (copy: Copy): NamedView => ({
   objects: viewObjects(copy.document),
   deletedIds: [...copy.document.deleted].toSorted(byBytes),
   clients: [...copy.clients]

@@ -1,7 +1,10 @@
 import { objectSize } from "./document.ts";
 import { encodeEntry, maxSize } from "./messages.ts";
-import type { Entry, StoredChange, StoredField, Value } from "./messages.ts";
+import type { Author, Entry, StoredChange, StoredField, Value } from "./messages.ts";
+import { badFrames, entryWith, isBadFrame } from "./raw.ts";
+import type { BadFrame } from "./raw.ts";
 import { nothing, valueOf } from "./values.ts";
+import { renumber } from "./writers.ts";
 
 /** Field 100 of the schema's messages, which no version has. */
 export const strangeField = new Uint8Array([0xa0, 0x06, 0x01]);
@@ -9,7 +12,6 @@ export const strangeField = new Uint8Array([0xa0, 0x06, 0x01]);
 const wholeEntry = [
   "no_changes",
   "number_twice",
-  "format",
   "cut_short",
   "unknown_field",
   "above_entry_limit",
@@ -35,20 +37,46 @@ const oneChange = [
   "above_object_limit",
 ] as const;
 
+/** What is only wrong in the frame around the changes, or in the list of writers. */
+export const frameDamages = [
+  "format_1",
+  "format_3",
+  "unknown_entry",
+  "author_other",
+  "author_twice",
+  "no_writers",
+  "writer_unused",
+  "writer_missing",
+  "writer_twice",
+  "writers_swapped",
+  "replaced_writer_listed",
+  "deleted_writer_listed",
+  "writer_other_run",
+  "writer_other_person",
+  ...badFrames,
+] as const;
+
 export const lateDamages = [
   "last_field_content",
   "last_field_renamed",
   "last_field_added",
 ] as const;
 
-/** The generator takes only these, so its seeds keep their sequences. */
+/** The generator takes only these and the ones of the frame. */
 export const generatedDamages = ["none", ...wholeEntry, ...oneChange] as const;
 
-export const damages = [...generatedDamages, ...lateDamages, "created_deleted_id"] as const;
+export const damages = [
+  ...generatedDamages,
+  ...frameDamages,
+  ...lateDamages,
+  "created_deleted_id",
+] as const;
 
 export type Damage = (typeof damages)[number];
 
 type ChangeDamage = (typeof oneChange | typeof lateDamages)[number];
+
+type FrameDamage = Exclude<(typeof frameDamages)[number], BadFrame>;
 
 export const damage = (entries: ReadonlyArray<Entry>, kind: Damage): ReadonlyArray<Uint8Array> => {
   const last = entries.at(-1);
@@ -58,50 +86,267 @@ export const damage = (entries: ReadonlyArray<Entry>, kind: Damage): ReadonlyArr
   }
 
   const before = entries.slice(0, -1);
-  const bytes = encoded(damageEntry(last, before.at(-1), kind));
+
+  const bytes = isBadFrame(kind)
+    ? entryWith(encoded(last), kind)
+    : encoded(damageEntry(last, before.at(-1), kind));
 
   return [...before.map(encoded), kind === "cut_short" ? bytes.slice(0, -1) : bytes];
 };
 
-const damageEntry = (entry: Entry, before: Entry | undefined, kind: Damage): Entry => {
+const nobody: Author = { id: "nobody" };
+
+export const changesIn = ({ kind }: Entry): ReadonlyArray<StoredChange> =>
+  kind.case === "edit" ? kind.value.changes : [];
+
+const withChanges = (
+  entry: Entry,
+  changes: ReadonlyArray<StoredChange>,
+  writers: ReadonlyArray<Author> = [...entry.writers, nobody],
+): Entry => {
+  const { kind } = entry;
+
+  if (kind.case !== "edit") {
+    return entry;
+  }
+
+  const places = new Map([[1, 1]]);
+
+  const placeOf = (writer: number): number => {
+    if (writer === 0) {
+      return 0;
+    }
+
+    const place = places.get(writer) ?? places.size + 1;
+    places.set(writer, place);
+
+    return place;
+  };
+
+  const value = { ...kind.value, changes: changes.map((change) => renumber(change, placeOf)) };
+
+  return {
+    ...entry,
+    writers: [...places.keys()].flatMap((writer) => writers[writer - 1] ?? []),
+    kind: { case: "edit", value },
+  };
+};
+
+const usesOf = (changes: ReadonlyArray<StoredChange>): ReadonlyArray<number> => {
+  const uses: Array<number> = [];
+
+  for (const change of changes) {
+    renumber(change, (writer) => {
+      uses.push(writer);
+
+      return writer;
+    });
+  }
+
+  return uses;
+};
+
+const twice = (entry: Entry, writer: number | undefined): Entry => {
+  const author = entry.writers[(writer ?? 0) - 1];
+  const changes = changesIn(entry);
+  const last = usesOf(changes).lastIndexOf(writer ?? -1);
+
+  if (!author || last === -1) {
+    return entry;
+  }
+
+  let at = -1;
+
+  const next = changes.map((change) =>
+    renumber(change, (number) => {
+      at += 1;
+
+      return at === last ? entry.writers.length + 1 : number;
+    }),
+  );
+
+  return withChanges(entry, next, [...entry.writers, author]);
+};
+
+const withSecondWriter = (entry: Entry, kind: "fieldSet" | "deleted"): Entry => {
+  const changes = changesIn(entry);
+
+  const at = changes.findLastIndex(
+    (change) => change.kind.case === kind && usesOf([change]).includes(1),
+  );
+
+  const change = changes[at];
+
+  if (!change || entry.writers.length < 2) {
+    return entry;
+  }
+
+  let left = usesOf([change]).lastIndexOf(1);
+
+  const other = renumber(change, (writer) => {
+    left -= 1;
+
+    return left === -1 ? 2 : writer;
+  });
+
+  return withChanges(entry, changes.with(at, other));
+};
+
+const withOtherAgent = (
+  entry: Entry,
+  other: (agent: NonNullable<Author["agent"]>) => NonNullable<Author["agent"]>,
+): Entry => {
+  const at = entry.writers.findLastIndex(({ agent }, index) => index > 0 && agent !== undefined);
+  const writer = entry.writers[at];
+
+  return writer?.agent
+    ? { ...entry, writers: entry.writers.with(at, { ...writer, agent: other(writer.agent) }) }
+    : entry;
+};
+
+const swap = (writer: number): number => (writer === 2 ? 3 : writer === 3 ? 2 : writer);
+
+const damageFrame = (entry: Entry, kind: FrameDamage): Entry => {
+  const { writers } = entry;
+
+  switch (kind) {
+    case "format_1":
+      return { ...entry, format: 1 };
+    case "format_3":
+      return { ...entry, format: 3 };
+    case "unknown_entry":
+      return { ...entry, kind: { case: "unknown" }, unknown: strangeField };
+    case "author_other":
+      return { ...entry, writers: writers.with(0, nobody) };
+    case "author_twice":
+      return twice(entry, 1);
+    case "no_writers":
+      return { ...entry, writers: [] };
+    case "writer_unused":
+      return { ...entry, writers: [...writers, nobody] };
+    case "writer_missing":
+      return { ...entry, writers: writers.slice(0, -1) };
+    case "writer_twice": {
+      const uses = usesOf(changesIn(entry)).filter((writer) => writer > 1);
+
+      return twice(
+        entry,
+        uses.findLast((writer, at) => uses.indexOf(writer) < at),
+      );
+    }
+
+    case "writers_swapped": {
+      const [author, second, third, ...rest] = writers;
+
+      if (!author || !second || !third || entry.kind.case !== "edit") {
+        return entry;
+      }
+
+      const changes = changesIn(entry).map((change) => renumber(change, swap));
+
+      return {
+        ...entry,
+        writers: [author, third, second, ...rest],
+        kind: { case: "edit", value: { ...entry.kind.value, changes } },
+      };
+    }
+
+    case "replaced_writer_listed":
+      return withSecondWriter(entry, "fieldSet");
+    case "deleted_writer_listed":
+      return withSecondWriter(entry, "deleted");
+    case "writer_other_run":
+      return withOtherAgent(entry, (agent) => ({ ...agent, run: agent.run === 5 ? 6 : 5 }));
+    case "writer_other_person":
+      return withOtherAgent(entry, (agent) => ({ ...agent, personId: nobody.id }));
+  }
+};
+
+const isFrameDamage = (kind: Damage): kind is FrameDamage =>
+  !isBadFrame(kind) && frameDamages.some((name) => name === kind);
+
+const damageEntry = (
+  entry: Entry,
+  before: Entry | undefined,
+  kind: Exclude<Damage, BadFrame>,
+): Entry => {
+  if (isFrameDamage(kind)) {
+    return damageFrame(entry, kind);
+  }
+
   switch (kind) {
     case "none":
     case "cut_short":
       return entry;
     case "no_changes":
-      return { ...entry, changes: [] };
+      return withChanges(entry, []);
     case "number_twice":
-      return before
-        ? { ...entry, clientId: before.clientId, editNumber: before.editNumber }
-        : entry;
+      return withNumberOf(entry, before);
     case "created_deleted_id":
       return createDeleted(entry, before);
-    case "format":
-      return { ...entry, format: 2 };
     case "unknown_field":
       return { ...entry, unknown: strangeField };
     case "above_entry_limit":
-      return { ...entry, changes: createsAboveTheLimit() };
+      return withChanges(entry, createsAboveTheLimit());
     case "far_above_entry_limit":
-      return { ...entry, changes: [...createsAboveTheLimit(), createOf("n5", 2000)] };
+      return withChanges(entry, [...createsAboveTheLimit(), createOf("n5", 2000)]);
+    case "unknown_inner_field":
+      return withUnknownParts(entry);
     default: {
-      const at = entry.changes.findLastIndex((change) => damageChange(change, kind) !== null);
+      const changes = changesIn(entry);
+      const other = entry.writers.length + 1;
+      const at = changes.findLastIndex((change) => damageChange(change, kind, other) !== null);
+      const damaged = changes[at] && damageChange(changes[at], kind, other);
 
-      const changes = entry.changes.map((change, index) =>
-        index === at ? (damageChange(change, kind) ?? change) : change,
-      );
-
-      return { ...entry, changes };
+      return damaged ? withChanges(entry, changes.with(at, damaged)) : entry;
     }
   }
 };
 
+const withNumberOf = (entry: Entry, before: Entry | undefined): Entry => {
+  const { kind } = entry;
+
+  if (kind.case !== "edit" || before?.kind.case !== "edit") {
+    return entry;
+  }
+
+  const { clientId, number } = before.kind.value;
+
+  return { ...entry, kind: { case: "edit", value: { ...kind.value, clientId, number } } };
+};
+
+const withUnknownParts = (entry: Entry): Entry => {
+  const unknown = strangeField;
+  const { kind } = entry;
+
+  if (kind.case !== "edit") {
+    return entry;
+  }
+
+  const { changes } = kind.value;
+  const at = changes.findLastIndex((change) => withUnknownInside(change.kind) !== null);
+
+  const next = changes.map(
+    (change, index) => (index === at ? withUnknownInside(change.kind) : null) ?? change,
+  );
+
+  return {
+    ...entry,
+    writers: entry.writers.map(({ id, agent }) => ({
+      id,
+      ...(agent && { agent: { ...agent, unknown } }),
+      unknown,
+    })),
+    kind: { case: "edit", value: { ...kind.value, changes: next, unknown } },
+  };
+};
+
 const createDeleted = (entry: Entry, before: Entry | undefined): Entry => {
-  const [objectId] = (before?.changes ?? []).flatMap(({ kind }) =>
+  const [objectId] = (before ? changesIn(before) : []).flatMap(({ kind }) =>
     kind.case === "deleted" ? [kind.value.object.id] : [],
   );
 
-  const changes = entry.changes.map((change): StoredChange => {
+  const changes = changesIn(entry).map((change): StoredChange => {
     const { kind } = change;
 
     return kind.case === "created" && objectId !== undefined
@@ -109,16 +354,16 @@ const createDeleted = (entry: Entry, before: Entry | undefined): Entry => {
       : change;
   });
 
-  return { ...entry, changes };
+  return withChanges(entry, changes);
 };
 
-const damageChange = ({ kind }: StoredChange, damaged: ChangeDamage): StoredChange | null => {
+const damageChange = (
+  { kind }: StoredChange,
+  damaged: Exclude<ChangeDamage, "unknown_inner_field">,
+  other: number,
+): StoredChange | null => {
   if (damaged === "unknown_change") {
     return { kind: { case: "unknown" }, unknown: strangeField };
-  }
-
-  if (damaged === "unknown_inner_field") {
-    return withUnknownInside(kind);
   }
 
   if (kind.case === "fieldSet") {
@@ -134,17 +379,17 @@ const damageChange = ({ kind }: StoredChange, damaged: ChangeDamage): StoredChan
       case "replaced_value":
         return set({ replaced: otherValue(replaced) });
       case "replaced_content": {
-        const other = otherContent(replaced);
+        const content = otherContent(replaced);
 
-        return other && set({ replaced: other });
+        return content && set({ replaced: content });
       }
 
       case "replaced_writer_added":
-        return replacedWriter ? null : set({ replacedWriter: { id: "nobody" } });
+        return replacedWriter === 0 ? set({ replacedWriter: other }) : null;
       case "replaced_writer_missing":
-        return replacedWriter ? set({ replacedWriter: undefined }) : null;
+        return replacedWriter === 0 ? null : set({ replacedWriter: 0 });
       case "replaced_writer_other":
-        return replacedWriter ? set({ replacedWriter: { id: "nobody" } }) : null;
+        return replacedWriter === 0 ? null : set({ replacedWriter: other });
       default:
         return null;
     }
@@ -163,7 +408,7 @@ const damageChange = ({ kind }: StoredChange, damaged: ChangeDamage): StoredChan
       : null;
   }
 
-  return kind.case === "deleted" ? damageDeleted(kind.value.object, damaged) : null;
+  return kind.case === "deleted" ? damageDeleted(kind.value.object, damaged, other) : null;
 };
 
 const createOf = (objectId: string, size: number): StoredChange => {
@@ -216,11 +461,7 @@ const withUnknownInside = (kind: StoredChange["kind"]): StoredChange | null => {
     case "deleted": {
       const { object } = kind.value;
 
-      const fields = object.fields.map((field) => ({
-        ...inside(field),
-        writer: { ...field.writer, unknown },
-      }));
-
+      const fields = object.fields.map(inside);
       const value = { object: { ...object, fields, unknown }, unknown };
 
       return { kind: { case: "deleted", value }, unknown };
@@ -238,6 +479,7 @@ const damageDeleted = (
     readonly fields: ReadonlyArray<StoredField>;
   },
   damaged: ChangeDamage,
+  writer: number,
 ): StoredChange | null => {
   const [first, ...rest] = object.fields;
   const last = object.fields.at(-1);
@@ -276,7 +518,7 @@ const damageDeleted = (
     }
 
     case "deleted_writer":
-      return withFields([{ ...first, writer: { id: "nobody" } }, ...rest]);
+      return withFields([{ ...first, writer }, ...rest]);
     case "deleted_order":
       return rest.length > 0 ? withFields(object.fields.toReversed()) : null;
     case "deleted_field_missing":

@@ -1,4 +1,5 @@
-import { damages, lateDamages, strangeField } from "./damage.ts";
+import { damages, frameDamages, lateDamages, strangeField } from "./damage.ts";
+import type { Damage } from "./damage.ts";
 import { lastNumber, valueLimit } from "./messages.ts";
 import type { Change, Field, Proposal } from "./messages.ts";
 import { badTurns } from "./run.ts";
@@ -213,12 +214,14 @@ const longValues: ReadonlyArray<Op> = [
   ...kept,
 ];
 
+const isOfFrame = (kind: Damage): boolean => frameDamages.some((name) => name === kind);
+
 export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "a text that other rules would change, in every place": texts,
   "an unknown part in each place of an edit": unknownParts,
   "each damage of an entry, loaded into a new core": [
     ...damages
-      .filter((kind) => kind !== "none" && kind !== "created_deleted_id")
+      .filter((kind) => kind !== "none" && kind !== "created_deleted_id" && !isOfFrame(kind))
       .map((damage, at) => load({ proposals: toDamage(at + 1), damage })),
     load({}),
   ],

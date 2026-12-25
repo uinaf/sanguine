@@ -95,7 +95,13 @@ const withWhole = (bytes: Uint8Array, wrongFor: ReadonlyMap<number, number>): Ui
     throw new Error(entry.refusal.reason);
   }
 
-  const changes = entry.value.changes.map((change): StoredChange => {
+  const { kind: edit } = entry.value;
+
+  if (edit.case !== "edit") {
+    throw new Error("an entry without an edit");
+  }
+
+  const changes = edit.value.changes.map((change): StoredChange => {
     if (change.kind.case !== "fieldSet") {
       return change;
     }
@@ -117,7 +123,10 @@ const withWhole = (bytes: Uint8Array, wrongFor: ReadonlyMap<number, number>): Ui
         };
   });
 
-  const encoded = encodeEntry({ ...entry.value, changes });
+  const encoded = encodeEntry({
+    ...entry.value,
+    kind: { case: "edit", value: { ...edit.value, changes } },
+  });
 
   if (encoded.ok) {
     return encoded.bytes;
