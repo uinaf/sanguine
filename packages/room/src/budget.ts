@@ -56,3 +56,36 @@ export const dragLeastBytes = 150;
 
 /** How many objects of one client can move at the same time. The others jump when they are dropped. */
 export const dragObjects = 100;
+
+/**
+ * How much may be on its way to one reader without a confirmation, so what the server holds for one that
+ * reads nothing. On a round trip of 40 ms it lets 800 KB/s through. #9 needs a smaller one.
+ */
+export const windowBytes = 32 * 1024;
+
+/**
+ * A small message costs the host more than its bytes. Without this a reader could make it hold thousands
+ * of them. It is a guess and not measured.
+ */
+export const leastMessageBytes = 256;
+
+/** Entries that go together, and the bytes of one part of a larger entry, as `EntryPart` allows. */
+export const pieceBytes = 8 * 1024;
+
+/**
+ * When a mark goes out. One must always be on its way before a piece no longer fits, so this and a piece
+ * with its frame stay below the window. A quarter leaves room for drags while the mark comes back.
+ */
+export const markEach = { bytes: 8 * 1024, answers: 32 };
+
+/** A page that sends no mark back for this long is gone. The client waits as long for a message. */
+export const silenceMs = 10_000;
+
+/** How many edits of one connection the room decides before their answers are confirmed. */
+export const openEdits = 64;
+
+/** All windows together are 16 MiB. As many more may wait for their welcome. */
+export const maxConnections = 512;
+
+/** Encoded pieces that the room keeps for the readers that are behind. */
+export const keptPieceBytes = 8 * 1024 * 1024;
