@@ -275,7 +275,7 @@ export async function openPage(
 
   async function look(isSecond: boolean): Promise<void> {
     const person = personNow();
-    const before = [hasMore, isTooLarge, isUnreadable].join();
+    const before = [hasMore, isTooLarge, isUnreadable, mayUndo()].join();
 
     try {
       hasMore = await lookForMore(person);
@@ -291,7 +291,7 @@ export async function openPage(
       report(new Error("the work of a closed tab is not on the list", { cause: error }));
     }
 
-    if ([hasMore, isTooLarge, isUnreadable].join() !== before) {
+    if ([hasMore, isTooLarge, isUnreadable, mayUndo()].join() !== before) {
       own.announce();
     }
   }

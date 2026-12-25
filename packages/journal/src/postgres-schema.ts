@@ -6,7 +6,7 @@ const requirePrimary = `
   END IF;
 `;
 
-const version = 3;
+const version = 4;
 
 /**
  * One transaction, so a database that is refused stays as it was. Several openings at once take
@@ -359,6 +359,12 @@ BEGIN
   );
 END $$;
 
+CREATE OR REPLACE FUNCTION sanguine.wait_for_copies() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM sanguine.require_safe();
+  PERFORM pg_logical_emit_message(true, 'sanguine', '');
+END $$;
+
 CREATE OR REPLACE FUNCTION sanguine.read(
   in_canvas text, in_log text, in_history text, in_fence bigint, in_after bigint, in_size bigint,
   OUT history text, OUT fence bigint, OUT earlier text[], OUT head bigint, OUT start bigint,
@@ -374,6 +380,10 @@ BEGIN
   FROM sanguine.canvas c WHERE c.id = in_canvas;
 
   IF read.history IS DISTINCT FROM in_history OR read.fence <> in_fence THEN
+    IF in_fence IS NULL AND read.history IS NOT NULL THEN
+      PERFORM sanguine.wait_for_copies();
+    END IF;
+
     RETURN;
   END IF;
 
@@ -392,10 +402,14 @@ BEGIN
     size := size + octet_length(next.entry);
     EXIT WHEN size >= in_size;
   END LOOP;
+
+  IF in_fence IS NULL AND cardinality(positions) > 0 THEN
+    PERFORM sanguine.wait_for_copies();
+  END IF;
 END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.find(
-  in_canvas text, in_log text, in_made_at bigint[], in_random bytea[],
+  in_canvas text, in_log text, in_fence bigint, in_made_at bigint[], in_random bytea[],
   OUT history text, OUT fence bigint, OUT earlier text[], OUT head bigint, OUT start bigint,
   OUT positions bigint[], OUT digests bytea[]
 ) LANGUAGE plpgsql STABLE AS $$
@@ -410,6 +424,10 @@ BEGIN
 
   SELECT * INTO find.positions, find.digests
   FROM sanguine.places_of(in_canvas, in_log, in_made_at, in_random);
+
+  IF in_fence IS NULL AND find.history IS NOT NULL THEN
+    PERFORM sanguine.wait_for_copies();
+  END IF;
 END $$;
 
 SELECT sanguine.require_safe();

@@ -265,6 +265,20 @@ test("a refused stop on the list says after a restore that nobody can send it ag
   expect(plan.canvas.unsaved()[0]?.next).toContain("The canvas was restored since then.");
 });
 
+test("a page hears when it may undo, also when nothing else changes", async () => {
+  const plan = await openPlan(newDevice(), { records: new Map(), locks: new Set() });
+  const heard: Array<string> = [];
+
+  plan.canvas.subscribe(() => {
+    heard.push(plan.canvas.mayUndo());
+  });
+  (await plan.line(0)).tell(welcome(0));
+  await sees(plan.canvas.mayUndo, "yes");
+  await settle();
+  expect(heard).toContain("saving first");
+  expect(heard.at(-1)).toBe("yes");
+});
+
 test("an undo waits for what a closed tab sent, and a stop does not", async () => {
   const store: Store = { records: new Map(), locks: new Set() };
 
