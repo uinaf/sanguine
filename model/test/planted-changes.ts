@@ -60,6 +60,13 @@ const rows: Readonly<Record<WrongChange, Row>> = {
   only_latest_input: ["two loads before one answer", 5, "output.changes.objects.length", 1, 0],
   refused_edit_listed: ["guesses that are refused", 4, "output.changes.objects.length", 1, 2],
   half_edit_listed: ["guesses that are refused", 4, "output.changes.objects.length", 1, 2],
+  repeated_guess_listed: [
+    "a guess that is there again with other changes",
+    4,
+    "output.changes.objects.length",
+    1,
+    2,
+  ],
   saved_edit_listed: [
     "an open edit that is saved by now",
     8,

@@ -15,6 +15,7 @@ export const wrongChanges = {
   only_latest_input: "lists only what the latest input changes",
   refused_edit_listed: "lists the objects of a refused guess",
   half_edit_listed: "lists the good first change of a refused guess",
+  repeated_guess_listed: "lists the objects of a guess that is there again",
   saved_edit_listed: "lists the objects of an open edit that is saved by now",
   refused_guess_blocks_later: "lists nothing after a refused guess",
   dropped_group_listed: "lists a group that was dropped",

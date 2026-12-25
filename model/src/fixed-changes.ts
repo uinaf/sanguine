@@ -180,6 +180,12 @@ export const changesCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     preview(edit("A", 1, [make("n"), remove("n")])),
     ask,
   ],
+  "changes: a guess that is there again with other changes": [
+    load(edit("B", 1, [make("a"), make("b")])),
+    ask,
+    preview(edit("A", 1, [set("a")]), edit("A", 1, [set("b")])),
+    ask,
+  ],
   "changes: the same preview twice": [
     load(edit("B", 1, [make("a")])),
     ask,
