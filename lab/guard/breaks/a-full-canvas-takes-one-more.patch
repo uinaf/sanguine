@@ -1,0 +1,18 @@
+Break: A canvas takes one person more than it has windows for
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > the 513th person hears that the canvas is full, and one of the others can come back
+Expected: assertion 1, closed
+Got: open
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -623,7 +623,7 @@
+ 
+     const live = connections.values().filter((each) => each.state === "live");
+ 
+-    if (Array.from(live).length >= maxConnections) {
++    if (Array.from(live).length > maxConnections) {
+       turnAway(connection, ReconnectReason.full);
+ 
+       return;

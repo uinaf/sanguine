@@ -7,12 +7,12 @@ Got: welcome ann as A at 1, entry 1 is O1, entry 2 is B1, entry 3 is B2, pong, e
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -529,8 +529,6 @@
- 
-       if (outcome !== undefined) {
-         answer(connection, kind.value, outcome);
--      } else if (connection.isHeld) {
--        return;
-       } else if (traps.blocked.has(clientId)) {
-         connection.hasDropped = true;
-       } else if (connection.hasDropped) {
+@@ -655,8 +655,6 @@
+     if (outcome !== undefined) {
+       connection.reader?.expectAnswer();
+       answer(connection, edit, outcome);
+-    } else if (connection.isHeld) {
+-      return;
+     } else if (traps.blocked.has(edit.clientId)) {
+       connection.hasDropped = true;
+     } else if (connection.hasDropped) {

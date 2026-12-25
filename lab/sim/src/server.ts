@@ -40,6 +40,7 @@ export type Setting = {
   readonly judgeOf: (canvas: string) => Judge;
   readonly module: WebAssembly.Module;
   readonly newId: () => string;
+  readonly newMark: () => Uint8Array;
   readonly lost: (process: Process, quietly: boolean) => void;
 };
 
@@ -63,7 +64,7 @@ const tagOf = (answer: Answer): string =>
   answer.tag === "failed" ? `failed ${answer.reason}` : answer.tag;
 
 export function newServer(number: number, setting: Setting): Server {
-  const { stage, disk, judges, judgeOf, module, newId, lost } = setting;
+  const { stage, disk, judges, judgeOf, module, newId, newMark, lost } = setting;
   const troubles: Array<Trouble> = [];
   let process: Process = { name: `server ${number}`, isAlive: false };
   let rooms: Rooms | undefined;
@@ -375,7 +376,7 @@ export function newServer(number: number, setting: Setting): Server {
 
     process = me;
     rooms = openRooms({
-      ...{ journal: guarded, clients: known, newId },
+      ...{ journal: guarded, clients: known, newId, newMark },
       clock: { ...clockOf(stage, me), now: () => clockAt + stage.now() },
       openCore: () => {
         dieIf("at a new core");

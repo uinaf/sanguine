@@ -7,12 +7,12 @@ Got: "A", ], [ "bob 7/ann", "A",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -543,7 +543,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-       kind.value.clientId === connection.client
-     ) {
-       const { clientId } = kind.value;
--      const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
-+      const proposal = { author: { ...connection.peer.author, id: clientId }, oldestOpenEdit, edit: kind.value };
- 
-       const outcome = answerFromLog(traps, kind.value, log);
+@@ -662,7 +662,7 @@
+     } else if (connection.hasDropped) {
+       drop(connection);
+     } else {
+-      const proposal = { author: connection.peer.author, oldestOpenEdit, edit };
++      const proposal = { author: { ...connection.peer.author, id: edit.clientId }, oldestOpenEdit, edit };
+       const name = nameOf(edit);
+       const isAlone = traps.alone.has(name) || traps.held.has(name);
  

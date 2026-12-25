@@ -159,6 +159,19 @@ test.each<[string, typeof card]>([
   await becomes(here.clock.sleeping, []);
 });
 
+async function askForRefusals(here: World): Promise<ReadonlyArray<Tab>> {
+  const names = Array.from("ABCDEFGHIJ", (letter) => `P${letter}`);
+  const tabs = await Promise.all(names.map((name) => joined(here, name, { author: "bot" })));
+
+  for (const [index, tab] of tabs.entries()) {
+    for (let number = 1; number <= 60; number += 1) {
+      tab.edit(edit(`${names[index]}${number}/x`, "bot", [remove("none")]));
+    }
+  }
+
+  return tabs;
+}
+
 test("one question is enough for all refusals that wait, also in several groups", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
@@ -170,16 +183,13 @@ test("one question is enough for all refusals that wait, also in several groups"
     return really();
   });
 
-  ann.edit(wrongOf(1));
+  ann.edit(wrong);
   await becomes(here.questions, 1);
 
-  for (let number = 2; number <= 600; number += 1) {
-    ann.edit(wrongOf(number));
-  }
+  const tabs = await askForRefusals(here);
 
   first.resolve(undefined);
-  await hears(ann, "A600 refused objectMissing");
-  expect(refusalsIn(ann)).toHaveLength(600);
+  await becomes(() => tabs.flatMap(refusalsIn).length, 600);
   expect(here.questions(), "one for the first edit, and one for all that came meanwhile").toBe(2);
 });
 
@@ -265,14 +275,11 @@ test("an edit behind 600 refused ones is saved after one question", async () => 
   bot.edit(wrongOfBot(1));
   await becomes(here.questions, 1);
 
-  for (let number = 2; number <= 600; number += 1) {
-    bot.edit(wrongOfBot(number));
-  }
+  const tabs = await askForRefusals(here);
 
   ann.edit(edit("B1/x", "ann", [create("card")]));
   first.resolve(undefined);
   await hears(ann, "B1 saved");
-  await hears(bot, "A600 refused objectMissing");
-  expect(refusalsIn(bot)).toHaveLength(600);
+  await becomes(() => tabs.flatMap(refusalsIn).length, 600);
   expect(here.questions()).toBe(1);
 });

@@ -5,15 +5,14 @@ Test: packages/room/test/readers.test.ts > all readers of one message get the sa
 Expected: assertion 7, 1
 Got: 2
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -356,7 +356,7 @@
+@@ -589,7 +589,7 @@
+       count: readers.length,
        send: (message) => {
-         for (const reader of readers) {
-           if (reader.state === "live") {
--            sendBytes(reader, message);
-+            sendBytes(reader, message.slice());
-           }
+         for (const send of readers) {
+-          send(message);
++          send(message.slice());
          }
        },
+     };

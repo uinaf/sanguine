@@ -1,0 +1,20 @@
+Break: "Saved" waits until the reader has every entry before it
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > saved goes ahead of the entries that wait, and refused comes after what it saw
+Expected: assertion 3, A1 saved
+Got: welcome ann as A at 0, entry 1 is A1
+
+--- a/packages/room/src/window.ts
++++ b/packages/room/src/window.ts
+@@ -151,7 +151,9 @@
+       more();
+     },
+     more,
+-    answer: postAnswer,
++    answer: (value) => {
++      refused.push({ after: Infinity, value });
++    },
+     answerAfter: (position, value) => {
+       refused.push({ after: position, value });
+     },

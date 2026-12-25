@@ -2,8 +2,8 @@ Break: The ends of all drags of a client go out in one round, however many there
 Promise: many-readers-cost-little
 Rule: #40
 Test: packages/room/test/readers.test.ts > small drags and their ends share one limit, and no end is lost
-Expected: assertion 69, 54
-Got: 63
+Expected: assertion 69, 56
+Got: 65
 
 --- a/packages/room/src/drags.ts
 +++ b/packages/room/src/drags.ts

@@ -7,7 +7,7 @@ Got: 13
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -194,6 +194,7 @@
+@@ -222,6 +222,7 @@
    const clock = withOwnSignals(host.clock);
    const nextTime = newTimes(clock.now, log);
    const connections = new Set<Connection>();
@@ -15,11 +15,11 @@ Got: 13
    const waiting: Array<Submission> = [];
    const refusals: Array<{ to: Connection; value: Answer }> = [];
    const stopped = new AbortController();
-@@ -213,6 +214,7 @@
- 
-     connection.state = "offline";
+@@ -243,6 +244,7 @@
+     connection.stopWaiting();
+     connection.held.length = 0;
      connections.delete(connection);
 +    gone.push(connection);
+     connection.reader?.close();
      connection.peer.close();
    }
- 

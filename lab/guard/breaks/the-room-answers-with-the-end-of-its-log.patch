@@ -7,14 +7,14 @@ Got: saved for another edit: Ann is told that number 1 is saved at 3, and that e
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -204,7 +204,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-     sendEntries(connection, sent, log.length);
+@@ -306,7 +306,9 @@
  
-     for (const value of mine.filter(isSaved)) {
--      send(connection, { case: "answer", value });
-+      const outcome = { case: "saved", value: { position: log.length } } as const;
+     for (const [index, value] of answers.entries()) {
+       if (isSaved(value) && isMine(index)) {
+-        reader?.answer(value);
++        const outcome = { case: "saved", value: { position: log.length } } as const;
 +
-+      send(connection, { case: "answer", value: { ...value, outcome } });
++        reader?.answer({ ...value, outcome });
+       }
      }
    }
- 

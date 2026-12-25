@@ -8,7 +8,7 @@ Got: "A drags card to 2", "A drags other to 7",
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -158,10 +158,6 @@
+@@ -191,10 +191,6 @@
    };
  
    function drop(connection: Connection): void {
@@ -17,5 +17,5 @@ diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 -    }
 -
      connection.state = "offline";
-     connections.delete(connection);
-     connection.peer.close();
+     connection.stopWaiting();
+     connection.held.length = 0;

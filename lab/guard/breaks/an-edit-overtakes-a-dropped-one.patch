@@ -7,12 +7,12 @@ Got: "5 refused", "3 saved", "4 saved",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -533,8 +533,6 @@
-         return;
-       } else if (traps.blocked.has(clientId)) {
-         connection.hasDropped = true;
--      } else if (connection.hasDropped) {
--        drop(connection);
-       } else {
-         const name = nameOf(kind.value);
-         const isAlone = traps.alone.has(name) || traps.held.has(name);
+@@ -659,8 +659,6 @@
+       return;
+     } else if (traps.blocked.has(edit.clientId)) {
+       connection.hasDropped = true;
+-    } else if (connection.hasDropped) {
+-      drop(connection);
+     } else {
+       const proposal = { author: connection.peer.author, oldestOpenEdit, edit };
+       const name = nameOf(edit);

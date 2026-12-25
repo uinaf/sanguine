@@ -7,12 +7,12 @@ Got: welcome bot as B at 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -531,7 +531,7 @@
-         answer(connection, kind.value, outcome);
-       } else if (connection.isHeld) {
-         return;
--      } else if (traps.blocked.has(clientId)) {
-+      } else if (traps.blocked.size > 0) {
-         connection.hasDropped = true;
-       } else if (connection.hasDropped) {
-         drop(connection);
+@@ -657,7 +657,7 @@
+       answer(connection, edit, outcome);
+     } else if (connection.isHeld) {
+       return;
+-    } else if (traps.blocked.has(edit.clientId)) {
++    } else if (traps.blocked.size > 0) {
+       connection.hasDropped = true;
+     } else if (connection.hasDropped) {
+       drop(connection);

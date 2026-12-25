@@ -7,12 +7,12 @@ Got: (nothing)
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -457,7 +457,7 @@
+@@ -697,7 +697,7 @@
  
        drags.take({ author, clientId, drag: kind.value }, bytes);
      } else if (kind.case === "ping" && connection.state === "live") {
--      send(connection, { case: "pong", value: {} });
+-      connection.reader?.pong();
 +      return;
+     } else if (kind.case === "mark" && connection.reader?.confirm(kind.value.bytes) === true) {
+       takeHeld(connection);
      } else if (
-       kind.case === "edit" &&
-       connection.state === "live" &&

@@ -2,17 +2,17 @@ Break: A refusal leaves before the entries that were decided before it
 Promise: same-canvas
 Rule: E9
 Test: packages/room/test/room.test.ts > edits that arrive while a batch is open go together into the next one
-Expected: assertion 6, [0]: "entry 2 is B1", "A2 refused objectMissing",
-Got: "A2 refused objectMissing", "entry 2 is B1",
+Expected: assertion 6, [0]: "entry 2 is B1", "entry 3 is B2", "A2 refused objectMissing",
+Got: "A2 refused objectMissing", "entry 2 is B1", "entry 3 is B2",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -195,8 +195,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -298,7 +298,7 @@
        if (value.outcome.case === "saved") {
          decided = Math.max(decided, value.outcome.value.position);
-       } else if (mine.includes(value)) {
--        sendEntries(connection, sent, decided);
--        sent = decided;
-         send(connection, { case: "answer", value });
+       } else if (isMine(index)) {
+-        reader?.answerAfter(decided, value);
++        reader?.answer(value);
        }
      }
+ 
