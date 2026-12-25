@@ -1,4 +1,4 @@
-import type { Step, Story } from "./story.ts";
+import { canvasesOf, type Step, type Story } from "./story.ts";
 import { nameOfTrouble, type Trouble } from "./verdict.ts";
 
 export type Shrunk = { readonly story: Story; readonly trouble: Trouble; readonly runs: number };
@@ -82,6 +82,7 @@ const moved = (number: number, gone: number): number => (number > gone ? number 
 const withoutTab = (story: Story, gone: number): Story => ({
   ...story,
   tabs: story.tabs - 1,
+  homes: story.homes?.toSpliced(gone - 1, 1),
   steps: story.steps.flatMap((step): Array<Step> => {
     if (!("tab" in step)) {
       return [step];
@@ -89,6 +90,12 @@ const withoutTab = (story: Story, gone: number): Story => ({
 
     return step.tab === gone ? [] : [{ ...step, tab: moved(step.tab, gone) }];
   }),
+});
+
+const onOneCanvas = (story: Story): Story => ({
+  ...story,
+  homes: undefined,
+  steps: story.steps.map((step) => (step.do === "visit" ? { ...step, canvas: undefined } : step)),
 });
 
 const closed = (story: Story): Story => ({
@@ -107,6 +114,10 @@ function* simplerStories(story: Story): Generator<Simpler> {
 
   if (!story.calm) {
     yield { story: { ...story, calm: true } };
+  }
+
+  if (canvasesOf(story).length > 1) {
+    yield { story: onOneCanvas(story) };
   }
 
   for (let tab = 1; tab <= story.tabs && story.tabs > 1; tab += 1) {

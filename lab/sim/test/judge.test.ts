@@ -146,13 +146,7 @@ function court() {
 
   const judge = newJudge({
     ...{ stage: run.stage, canvas: "canvas", isPlanted: () => false },
-    disk: {
-      open: () => {
-        throw new Error("the judge only reads");
-      },
-      read: (after) => log.slice(after),
-      close: () => {},
-    },
+    read: (after) => log.slice(after),
     tabs: new Map([
       [
         1,
@@ -448,6 +442,9 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.sends(1);
     now.log.push(entryOf(1, "create"));
     now.judge.reached(batch(1), 0, { tag: "stored", head: 1 });
+  },
+  "turned the newest server away": (now) => {
+    now.judge.reached(batch(1), 0, { tag: "fenced", fence: 2 });
   },
   "sent after it closed": (now) => {
     now.judge.stops("server");
@@ -1176,6 +1173,15 @@ test.each(Object.entries(nextServer))("at the next server, %s", (_, { act, does,
   does(now);
 
   expect(whats(now)).toEqual(found);
+});
+
+test("an older server may hear that it is fenced", () => {
+  const now = court();
+
+  now.judge.claims("next", { ...claim, fence: 2 });
+  now.judge.reached(batch(1), 0, { tag: "fenced", fence: 2 });
+
+  expect(whats(now)).toEqual([]);
 });
 
 test("a second refusal needs its own reason when it comes from the next server", () => {

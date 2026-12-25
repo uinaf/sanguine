@@ -54,6 +54,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "stopped",
     "the core refuses a second batch, the room stops, and the next one reads the log",
   ],
+  "a-commit-moves-other-canvases": [
+    "another promise",
+    "the other log seems to have a gap, so its room does not open and no page there is live",
+  ],
 
   "a-stored-batch-is-not-known-again": [
     "case missing",
@@ -203,14 +207,6 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["the-same-value-keeps-the-old-writer"],
     ["not seen", "no input", "each edit sets its own value, so that the judge can tell them apart"],
-  ),
-
-  ...all(
-    [
-      ...["a-claim-reaches-other-canvases", "a-commit-moves-other-canvases"],
-      ...["a-read-mixes-two-canvases", "only-the-first-room-is-closed"],
-    ],
-    ["not seen", "no input", "a story has one canvas"],
   ),
 
   ...all(

@@ -3,7 +3,9 @@ import { expect, test } from "vite-plus/test";
 import { fixed } from "../src/fixed.ts";
 import { newStory } from "../src/generate.ts";
 import { play } from "../src/play.ts";
-import { fromToken, toToken } from "../src/story.ts";
+import { shrink } from "../src/shrink.ts";
+import { canvasesOf, fromToken, type Story, tell, toToken } from "../src/story.ts";
+import { broken } from "../src/verdict.ts";
 import { runStory } from "../src/world.ts";
 import { module, sim } from "./run.ts";
 
@@ -53,10 +55,96 @@ test("somebody who looks at each moment changes nothing", async () => {
   );
 });
 
+const twoCanvases: Story = {
+  ...{ seed: 1, calm: true, tabs: 3, homes: [1, 2, 2], servers: 1, last: 1, lasts: 4000 },
+  steps: [
+    { do: "visit", at: 500, server: 1, canvas: 2 },
+    { do: "edit", at: 1000, tab: 1, act: "create", card: 1, id: 1 },
+    { do: "edit", at: 1000, tab: 2, act: "create", card: 1, id: 2 },
+    { do: "edit", at: 2000, tab: 3, act: "delete", card: 1, id: 3 },
+  ],
+};
+
+test("pages on two canvases share a server, and never see the other canvas", async () => {
+  const seen = new Map<number, ReadonlyArray<string>>();
+  const counts = new Map<string, number>();
+
+  const { troubles } = await runStory(twoCanvases, {
+    ...{ module, counts },
+    onLook: ({ tabs }) => {
+      for (const [number, tab] of tabs) {
+        seen.set(
+          number,
+          tab
+            .page()
+            ?.picture()
+            .objects.map(({ id }) => id) ?? [],
+        );
+      }
+    },
+  });
+
+  expect(troubles).toEqual([]);
+  expect([...seen]).toEqual([
+    [1, ["card 1"]],
+    [2, []],
+    [3, []],
+  ]);
+  expect(counts.get("two rooms open in one server")).toBeGreaterThan(0);
+});
+
+test("a story whose pages are all on canvas 1 is the story without canvases", async () => {
+  const story = newStory(7, 1);
+  const homes = Array.from({ length: story.tabs }, () => 1);
+
+  expect((await runStory({ ...story, homes }, { module })).digest).toBe(
+    (await runStory(story, { module })).digest,
+  );
+});
+
+test("the generator puts pages on one canvas or on two, and tells it", () => {
+  const stories = Array.from({ length: 200 }, (_, seed) => newStory(seed, 1));
+  const two = stories.filter(({ homes }) => homes !== undefined);
+
+  expect(two.length).toBeGreaterThan(20);
+  expect(two.length).toBeLessThan(60);
+  expect(two.every(({ homes }) => new Set(homes).size === 2)).toBe(true);
+  expect(tell(twoCanvases)).toContain('Ann is on "canvas"\n  Bo is on "canvas 2"');
+  expect(tell(twoCanvases)).toContain('so it opens "canvas 2"');
+});
+
+const trouble = broken("never ended", "edit 3 of Cem is still open", { tab: 3, about: "edit 3" });
+
+test.each([
+  {
+    name: "goes on one canvas when it fails there too",
+    needs: () => true,
+    small: { tabs: 1, canvases: 1 },
+  },
+  {
+    name: "keeps the page of each canvas that it needs",
+    needs: (story: Story) => new Set(story.homes).size === 2,
+    small: { tabs: 2, canvases: 2 },
+  },
+])("a smaller story $name", async ({ needs, small }) => {
+  const { story } = await shrink(twoCanvases, trouble, async (next) => {
+    const cem = next.steps.find((step) => step.do === "edit" && step.id === 3);
+
+    return cem !== undefined && "tab" in cem && needs(next) ? [{ ...trouble, tab: cem.tab }] : [];
+  });
+
+  expect({ tabs: story.tabs, canvases: canvasesOf(story).length }).toEqual(small);
+  expect(fromToken(toToken(story)).homes).toEqual(story.homes);
+});
+
 test("a token holds the whole story", () => {
   const story = newStory(7, 2);
 
   expect(fromToken(toToken(story))).toEqual(story);
+  expect(fromToken(toToken(twoCanvases))).toEqual(twoCanvases);
   expect(() => fromToken("sim1_nonsense")).toThrow("this token does not hold a story");
+  expect(() => fromToken(toToken({ ...twoCanvases, homes: [1, 2] }))).toThrow(
+    "this token does not hold a story",
+  );
   expect(() => fromToken("tpbt1_abc")).toThrow("a token starts with sim1_");
 });
