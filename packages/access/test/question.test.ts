@@ -1,11 +1,13 @@
 import { createServer, type RequestListener } from "node:http";
+import { inspect } from "node:util";
 
 import { number, object, parse } from "valibot";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { readPass, signPass } from "../src/access.ts";
 import { pathOf, readQuestion } from "../src/inside.ts";
-import { ada, otherSecret, secret, signByHand, start } from "./by-hand.ts";
+import { askPosition } from "../src/question.ts";
+import { ada, otherSecret, readByHand, secret, signByHand, start } from "./by-hand.ts";
 
 const secrets = [secret] as const;
 const canvas = "a plan/2";
@@ -27,7 +29,7 @@ async function serve(listener: RequestListener): Promise<string> {
   return `http://127.0.0.1:${parse(object({ port: number() }), server.address()).port}`;
 }
 
-test.each(["", "/", "/behind/a/path"])(
+test.each(["", "/", "/behind/a/path", "/behind/a/path/?a=1#b"])(
   "a backend asks the server at %j and gets a pass",
   async (at) => {
     const heard: Array<string | undefined> = [];
@@ -51,24 +53,93 @@ test.each(["", "/", "/behind/a/path"])(
     });
     expect(heard).toEqual([
       "POST",
-      `${at === "/" ? "" : at}/sanguine/canvas/a%20plan%2F2/position`,
+      `${at.startsWith("/behind") ? "/behind/a/path" : ""}/sanguine/canvas/a%20plan%2F2/position`,
     ]);
     expect(await Promise.all(questions)).toEqual([{ tag: "question" }]);
   },
 );
 
-test.each<[string, RequestListener]>([
-  ["refuses", (_, response) => response.writeHead(403).end()],
-  ["answers something else", (_, response) => response.end('{"history":"","position":1}')],
-  ["answers with no JSON", (_, response) => response.end("hello")],
-  ["breaks off", ({ socket }) => socket.destroy()],
-])("a server that %s gives no pass", async (_name, listener) => {
+test.each<[string, string, RequestListener]>([
+  ["refuses", "403", (_, response) => response.writeHead(403).end()],
+  [
+    "answers something else",
+    "no history and position",
+    (_, response) => response.end('{"history":"","position":1}'),
+  ],
+  ["answers with no JSON", "no history and position", (_, response) => response.end("hello")],
+  ["breaks off", "fetch failed", ({ socket }) => socket.destroy()],
+  [
+    "never stops talking",
+    "more than 4096 bytes",
+    (_, response) => {
+      const talk = setInterval(() => response.write(" ".repeat(1000)), 1);
+
+      response.once("close", () => {
+        clearInterval(talk);
+      });
+    },
+  ],
+])("a server that %s gives no pass", async (_name, why, listener) => {
   const url = await serve(listener);
 
   await expect(signPass({ secrets, canvas, person, url, can: ["view"] })).rejects.toMatchObject({
     ...{ name: "CannotSign", message: expect.stringContaining('"a plan/2"') },
-    cause: expect.any(Error),
+    cause: { message: expect.stringContaining(why) },
   });
+});
+
+test("the longest history still fits into the answer", async () => {
+  const history = "\u0001".repeat(512);
+
+  const url = await serve((_, response) => {
+    response.end(JSON.stringify({ history, position: Number.MAX_SAFE_INTEGER }));
+  });
+
+  await expect(askPosition({ secrets, canvas, url })).resolves.toMatchObject({ history });
+});
+
+test("what the server said is not in the error", async () => {
+  const url = await serve(({ headers }, response) => {
+    response.end(JSON.stringify(headers));
+  });
+
+  const error: unknown = await askPosition({ secrets, canvas, url }).catch(
+    (reason: unknown) => reason,
+  );
+
+  expect(inspect(error, { depth: 10 })).toContain("no history and position");
+  expect(inspect(error, { depth: 10 })).not.toContain("Bearer");
+});
+
+test("the time of a pass begins after the answer", async () => {
+  const answered = { at: 0 };
+
+  const url = await serve((_, response) => {
+    setTimeout(() => {
+      answered.at = Date.now();
+      response.end(JSON.stringify({ history: "h1", position: 9 }));
+    }, 1000);
+  });
+
+  const signed = await signPass({
+    ...{ secrets, canvas, person, url },
+    ...{ can: ["view"], lastsSeconds: 1 },
+  });
+
+  expect(readByHand(signed).claims["iat"]).toBeGreaterThanOrEqual(Math.floor(answered.at / 1000));
+});
+
+test.each([
+  ["a canvas with the name .", { canvas: "." }, 'No address can have the canvas "."'],
+  ["a canvas with the name ..", { canvas: ".." }, 'No address can have the canvas ".."'],
+  ["half of a surrogate pair", { canvas: "\uD83D" }, "No address can have the canvas"],
+  ["no address", { url: "canvas.example.com" }, '"url" must be an address'],
+  ["a password", { url: "https://ada:hidden@canvas.example.com" }, "without a user and a password"],
+])("%s is refused with one sentence", async (_name, wrong, words) => {
+  const asking = askPosition({ secrets, canvas, url: "http://127.0.0.1:1", ...wrong });
+
+  await expect(asking).rejects.toThrow(words);
+  await expect(asking).rejects.not.toThrow("hidden");
 });
 
 test("a question is not sent on to another server", async () => {

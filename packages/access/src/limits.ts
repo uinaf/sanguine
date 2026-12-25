@@ -5,6 +5,8 @@ export const limits = {
   placeBytes: 512,
   idBytes: 64,
   nameBytes: 128,
+  /** The longest history, with each character escaped, and a position. */
+  answerBytes: 4096,
 };
 
 /**

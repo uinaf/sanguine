@@ -67,9 +67,19 @@ export function holdPass({ at, clock, endedAt, ask, end, report }: HoldOptions):
     return true;
   }
 
+  function call(callback: () => void): void {
+    try {
+      callback();
+    } catch (cause) {
+      report(new Error("what the server does with a pass failed", { cause }));
+    }
+  }
+
   function finish(why: WhyEnded): undefined {
     if (stop()) {
-      end(why);
+      call(() => {
+        end(why);
+      });
     }
   }
 
@@ -87,8 +97,8 @@ export function holdPass({ at, clock, endedAt, ask, end, report }: HoldOptions):
 
     await sleepUntil(endsAt - before, replaced);
 
-    if (!replaced.aborted) {
-      ask();
+    if (!replaced.aborted && clock.now() < endsAt) {
+      call(ask);
       await sleepUntil(endsAt, replaced);
     }
 
@@ -97,9 +107,19 @@ export function holdPass({ at, clock, endedAt, ask, end, report }: HoldOptions):
     }
   }
 
+  function whyOver(pass: Pass): WhyEnded | undefined {
+    if (answer(pass, "join") === "yes") {
+      return undefined;
+    }
+
+    return clock.now() >= pass.endsAt ? "ended" : "outdated";
+  }
+
   function look(): void {
-    if (state.tag === "held" && answer(state.pass, "join") !== "yes") {
-      finish(clock.now() >= state.pass.endsAt ? "ended" : "outdated");
+    const why = state.tag === "held" ? whyOver(state.pass) : undefined;
+
+    if (why !== undefined) {
+      finish(why);
     }
   }
 
@@ -108,24 +128,24 @@ export function holdPass({ at, clock, endedAt, ask, end, report }: HoldOptions):
       return undefined;
     }
 
-    if (state.tag === "held") {
-      if (!isSame(state.pass, pass)) {
-        return finish("somebody_else");
-      }
+    const why = state.tag === "held" && !isSame(state.pass, pass) ? "somebody_else" : whyOver(pass);
 
+    if (why !== undefined) {
+      return finish(why);
+    }
+
+    if (state.tag === "held") {
       state.replaced.abort();
     }
 
     const replaced = new AbortController();
 
     state = { tag: "held", pass, replaced };
-    look();
-
-    if (replaced.signal.aborted) {
-      return undefined;
-    }
-
     watch(pass, replaced.signal).catch((cause: unknown) => {
+      if (replaced.signal.aborted) {
+        return;
+      }
+
       report(new Error("nobody watches the end of a pass, so its connection ends", { cause }));
       finish("ended");
     });

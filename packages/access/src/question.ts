@@ -1,4 +1,4 @@
-import { type InferOutput, literal, object, parse } from "valibot";
+import { type InferOutput, is, literal, object, parseJson, pipe, safeParse, string } from "valibot";
 
 import { limits, seconds, waits } from "./limits.ts";
 import {
@@ -21,8 +21,53 @@ export const Place = object({ history: text(limits.placeBytes), position: whole 
 
 export type Place = InferOutput<typeof Place>;
 
+const Answer = pipe(string(), parseJson(), Place);
+
 export const pathOf = (canvas: string): string =>
   `sanguine/canvas/${encodeURIComponent(canvas)}/position`;
+
+function addressOf(url: string, canvas: string): URL {
+  if (!is(text(limits.placeBytes), canvas) || canvas === "." || canvas === "..") {
+    throw new CannotSign(`No address can have the canvas ${JSON.stringify(canvas)}.`);
+  }
+
+  const address = URL.parse(url);
+
+  if (address === null || address.username !== "" || address.password !== "") {
+    throw new CannotSign('"url" must be an address without a user and a password.');
+  }
+
+  address.search = "";
+  address.hash = "";
+  address.pathname = `${address.pathname.replace(/\/$/u, "")}/${pathOf(canvas)}`;
+
+  return address;
+}
+
+/** Reads no more than an honest answer has, so a wrong `url` cannot fill the memory. */
+async function readPlace({ body }: Response): Promise<Place> {
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let said = "";
+
+  for await (const piece of body ?? []) {
+    bytes += piece.length;
+
+    if (bytes > limits.answerBytes) {
+      throw new Error(`its answer has more than ${limits.answerBytes} bytes`);
+    }
+
+    said += decoder.decode(piece, { stream: true });
+  }
+
+  const { success, output } = safeParse(Answer, said);
+
+  if (!success) {
+    throw new Error("its answer has no history and position");
+  }
+
+  return output;
+}
 
 /** Whether the backend of the team asks for the position of this canvas. `why` is for the operator. */
 export async function readQuestion(
@@ -51,13 +96,13 @@ export async function askPosition(at: {
 }): Promise<Place> {
   const iat = Math.floor((at.now ?? Date.now()) / 1000);
 
+  const address = addressOf(at.url, at.canvas);
+
   const signed = await signToken(
     kind,
     { canvas: at.canvas, ask: "position", iat, exp: iat + seconds.question },
     at.secrets,
   );
-
-  const address = new URL(pathOf(at.canvas), at.url.endsWith("/") ? at.url : `${at.url}/`);
 
   try {
     const response = await fetch(address, {
@@ -70,7 +115,7 @@ export async function askPosition(at: {
       throw new Error(`it answered ${response.status}`);
     }
 
-    return parse(Place, await response.json());
+    return await readPlace(response);
   } catch (cause) {
     throw new CannotSign(
       `The server of the canvas "${at.canvas}" did not say where the canvas stands, so there is no pass.`,

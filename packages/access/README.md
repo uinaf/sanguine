@@ -22,7 +22,7 @@ const forPlanner = await signAgentPass({
 });
 ```
 
-- **`url` is the server of the canvas.** `signPass` asks it for the history and the position of the canvas, each time, and waits 10 seconds at most. When it does not answer, there is no pass, and `signPass` throws `CannotSign`. No server answers this question yet.
+- **`url` is the server of the canvas.** `signPass` asks it for the history and the position of the canvas, each time, and waits 10 seconds at most. When it does not answer, there is no pass, and `signPass` throws `CannotSign`. A canvas with the name `.` or `..` has no address, so this does not work for it. No server answers this question yet.
 - **A pass has the position at which it was signed.** A restore starts a new history. A removal ends the passes of that person with a lower position. A backend that asks the server by itself gives `history` and `position` instead of `url`.
 - **Sign for an agent from a new pass of its person.** The pass of the agent copies the position, so whatever ends the one ends the other. After a Stop, sign for this agent only when a person asks.
 - **A pass lasts 10 minutes,** or up to an hour with `lastsSeconds`. When you take a permission away and tell nobody, the old pass keeps it until then. The clock of your backend may be a minute ahead, so by the clock of the server a pass can live up to 61 minutes.

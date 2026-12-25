@@ -163,9 +163,9 @@ export type PassOptions = {
 
 /** Only for the backend of the team, which has checked who this is. */
 export async function signPass(options: PassOptions): Promise<string> {
-  const { secrets, canvas, person, can, now = Date.now() } = options;
+  const { secrets, canvas, person, can } = options;
   const { history, position } = "url" in options ? await askPosition(options) : options;
-  const iat = Math.floor(now / 1000);
+  const iat = Math.floor((options.now ?? Date.now()) / 1000);
 
   return sign(secrets, {
     ...{ canvas, history, position, can, sub: person.id, name: person.name },

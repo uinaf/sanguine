@@ -177,7 +177,9 @@ test("a clock that was set back does not end a pass early", async () => {
   clock.jump(-100 * second);
   await clock.pass(600 * second);
   expect([held.may("read"), ...heard]).toEqual(["yes"]);
-  await clock.pass(100 * second);
+  await clock.pass(40 * second);
+  expect([held.may("read"), ...heard]).toEqual(["yes", "ask"]);
+  await clock.pass(60 * second);
   expect([held.may("read"), ...heard]).toEqual(["pass_needed", "ask", "ended"]);
 });
 
@@ -192,6 +194,60 @@ test("a clock that fails ends the connection, and the operator hears it", async 
     "ended",
   ]);
   expect(held.may("read")).toBe("pass_needed");
+});
+
+test("a timer that rejects when it is cancelled does not end the renewed connection", async () => {
+  const plain = newClock();
+
+  const clock: TestClock = {
+    ...plain,
+    sleep: async (ms, stopped) => {
+      await plain.sleep(ms, stopped);
+      stopped.throwIfAborted();
+    },
+  };
+
+  const { heard, held } = hold(clock);
+
+  await held.take(passAt(clock, 600));
+  await held.take(passAt(clock, 600));
+  await settle();
+  expect([held.may("edit"), ...heard]).toEqual(["yes"]);
+  held.leave();
+  await settle();
+  expect(heard).toEqual([]);
+});
+
+const fail = () => {
+  throw new Error("the socket is gone");
+};
+
+test("a server that fails to ask or to end is reported, and the pass still ends", async () => {
+  const clock = newClock();
+  const heard: Array<string> = [];
+
+  const held = holdPass({
+    ...{ clock, endedAt: () => 0, ask: fail, end: fail },
+    at: { secrets: [secret], canvas: "plan", history: "h1" },
+    report: ({ cause }) => {
+      heard.push(String(cause));
+    },
+  });
+
+  await held.take(passAt(clock, 600));
+  await clock.pass(540 * second);
+  expect([held.may("edit"), heard.length]).toEqual(["yes", 1]);
+  await clock.pass(60 * second);
+  expect(held.may("edit")).toBe("pass_needed");
+  expect(heard).toEqual(["Error: the socket is gone", "Error: the socket is gone"]);
+});
+
+test("nobody is asked for a new pass when the old one has already ended", async () => {
+  const { clock, heard, held } = hold();
+
+  await held.take(passAt(clock, 600));
+  await clock.pass(601 * second);
+  expect(heard).toEqual(["ended"]);
 });
 
 test("the operator hears each reason once a minute", () => {
