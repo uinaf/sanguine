@@ -7,11 +7,13 @@ Got: "head": 2, "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -240,6 +240,7 @@
-       }
+@@ -170,7 +170,8 @@
+   );
  
-       move.run(batch.canvas, batch.log, head, batch.batchId);
-+      database.prepare("UPDATE log SET head = ?, batch = ?").run(head, batch.batchId);
+   const move = database.prepare(`
+-    INSERT INTO log (canvas, log, head, batch) VALUES (?, ?, ?, ?)
++    INSERT INTO log (canvas, log, head, batch)
++    SELECT coalesce(id, ?), ?, ?, ? FROM canvas WHERE true
+     ON CONFLICT (canvas, log) DO UPDATE SET head = excluded.head, batch = excluded.batch
+   `);
  
-       return { tag: "stored", head };
-     });
