@@ -32,9 +32,12 @@ import type {
   Owner,
   Place,
   Reading,
+  SnapshotPlace,
+  Snapshots,
   Why,
 } from "./journal.ts";
-import { withNames } from "./names.ts";
+import { checkNames, checkSnapshotNames, requireName } from "./names.ts";
+import { openSnapshots, snapshotTables } from "./sqlite-snapshots.ts";
 
 const full = 2;
 const tooBig = 18;
@@ -61,7 +64,9 @@ const First = object({ position: nullable(number()) });
 
 const Stored = object({ position: number(), digest: instance(Uint8Array) });
 
-type NotDone = Exclude<Answer, { tag: "stored" | "conflict" | "known" }>;
+type NotStored = Extract<Answer, { tag: "failed" | "unknown" }>;
+
+type NotDone = NotStored | Extract<Answer, { tag: "fenced" }>;
 
 type Canvas = InferOutput<typeof Canvas>;
 
@@ -106,7 +111,7 @@ function requireDurable(database: DatabaseSync, platform: string): void {
   }
 }
 
-const version = 2;
+const version = 3;
 
 const clock = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 
@@ -146,6 +151,7 @@ const tables = `
     digest BLOB NOT NULL,
     PRIMARY KEY (canvas, log, made_at, random)
   ) STRICT, WITHOUT ROWID;
+  ${snapshotTables}
 `;
 
 function versionIn(database: DatabaseSync): number | "none" | undefined {
@@ -224,7 +230,7 @@ function openFile(
   database: DatabaseSync,
   newHistory: () => string,
   platform: string,
-): ClaimingJournal {
+): ClaimingJournal & Snapshots {
   requireDurable(database, platform);
   requireTables(database);
 
@@ -306,15 +312,13 @@ function openFile(
   const logOf = ({ canvas, log }: Pick<Place, "canvas" | "log">) =>
     parse(optional(Log), findLog.get(canvas, log));
 
-  function asOwner<Done>(owner: Owner, work: () => Done): Done | NotDone {
-    let done: Done | NotDone;
+  function inOneWrite<Done>(work: () => Done): Done | NotStored {
+    let done: Done;
 
     try {
       database.exec("BEGIN IMMEDIATE");
 
-      const canvas = canvasOf(owner.canvas);
-
-      done = owns(canvas, owner) ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
+      done = work();
     } catch (error) {
       if (database.isTransaction) {
         database.exec("ROLLBACK");
@@ -336,10 +340,17 @@ function openFile(
     return done;
   }
 
+  const asOwner = <Done>(owner: Owner, work: () => Done): Done | NotDone =>
+    inOneWrite((): Done | NotDone => {
+      const canvas = canvasOf(owner.canvas);
+
+      return owns(canvas, owner) ? work() : { tag: "fenced", fence: canvas?.fence ?? 0 };
+    });
+
   const extendClaim = ({ canvas, history, fence }: Owner): Extension =>
     extend.run(canvas, history, fence).changes === 1 ? "held" : "lost";
 
-  function inOneWrite<Done>(work: () => Done): Done {
+  function inTransaction<Done>(work: () => Done): Done {
     database.exec("BEGIN IMMEDIATE");
 
     try {
@@ -431,7 +442,7 @@ function openFile(
     });
 
   function inPlace<Done>(
-    { canvas: id, history, fence }: Place,
+    { canvas: id, history, fence }: SnapshotPlace,
     work: () => Done,
   ): Done | Elsewhere {
     database.exec("BEGIN");
@@ -461,7 +472,7 @@ function openFile(
     }
   }
 
-  const startOf = (from: Place, head: number): number =>
+  const startOf = (from: Pick<Place, "canvas" | "log">, head: number): number =>
     parse(First, findFirst.get(from.canvas, from.log)).position ?? head + 1;
 
   const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
@@ -510,14 +521,22 @@ function openFile(
       return { tag: "entries", head, entries };
     });
 
+  const rangeOf = (canvas: string) => {
+    const log = { canvas, log: "" };
+    const head = logOf(log)?.head ?? 0;
+
+    return { head, start: startOf(log, head) };
+  };
+
   return {
+    ...openSnapshots(database, { inOneWrite, asOwner, inPlace, rangeOf }),
     claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
     commit: async (batch) => commit(batch),
     read: async (from, after) => read(from, after),
     find: async (from, ids) => findEdits(from, ids),
     renew: async (owner) => (owns(canvasOf(owner.canvas), owner) ? "held" : "lost"),
-    claimFor: async (...question) => inOneWrite(() => ask(...question)),
-    extend: async (owners) => inOneWrite(() => owners.map(extendClaim)),
+    claimFor: async (...question) => inTransaction(() => ask(...question)),
+    extend: async (owners) => inTransaction(() => owners.map(extendClaim)),
     giveBack: async ({ canvas, history, fence }) => {
       giveBack.run(canvas, history, fence);
     },
@@ -544,8 +563,10 @@ export const openSqliteJournal = (
   database: DatabaseSync,
   newHistory: () => string,
   platform: string = process.platform,
-): ClaimingJournal => {
+): ClaimingJournal & Snapshots => {
   requireLimits(database);
 
-  return withNames(newHistory, (named) => openFile(database, named, platform));
+  const file = openFile(database, () => requireName(newHistory()), platform);
+
+  return { ...checkNames(file), ...checkSnapshotNames(file) };
 };
