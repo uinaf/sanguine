@@ -2,7 +2,7 @@
 
 Compares a snapshot of a canvas with what the log gives ([P2](../../docs/rules.md)). A snapshot counts only after that.
 
-**Not on npm yet, and no name here is frozen.** Any of them can still change ([#49](https://github.com/uinaf/sanguine/issues/49)). No server starts it yet ([#41](https://github.com/uinaf/sanguine/issues/41)).
+**Not on npm yet, and no name here is frozen.** Any of them can still change ([#49](https://github.com/uinaf/sanguine/issues/49)).
 
 ```ts
 import { checkSnapshot } from "@sanguine.build/checker";

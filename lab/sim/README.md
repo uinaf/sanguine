@@ -97,7 +97,7 @@ These promises have another check:
 
 ## Known failures
 
-`--known` plays the stories that still fail. Each names the issue that it waits for in [`src/fixed.ts`](src/fixed.ts). It complains when one fails in another way, and also when one passes. Then move it to the fixed stories, and let the generated ones do the same thing: `isBuilt` in [`src/generate.ts`](src/generate.ts) holds back what is known to fail.
+`--known` plays the stories that still fail. Each names the issue that it waits for in [`src/fixed.ts`](src/fixed.ts). It complains when one fails in another way, and also when one passes. Then move it to the fixed stories, and let the generated ones in [`src/generate.ts`](src/generate.ts) do the same thing.
 
 It also plays 500 generated stories with two servers. They wait for [#38](https://github.com/uinaf/sanguine/issues/38), and a few of them fail today. It complains about a kind of failure that `knownKinds` does not have, and when more than 30 stories fail.
 

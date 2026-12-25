@@ -1,7 +1,7 @@
 import { encodeCoreOutput, encodeSnapshotPart, maxBytes, maxSize } from "./messages.ts";
 import type { CanvasObject, Change, CoreOutput, SnapshotPart } from "./messages.ts";
 import type { Op } from "./run.ts";
-import { ann, bot, each, filled, make, set, shortNames, Story, textOf, whole } from "./story.ts";
+import { ann, bot, each, filled, make, set, shortNames, Story, textOf } from "./story.ts";
 
 const last = "z";
 const author = { id: ann.id };
@@ -95,17 +95,17 @@ const fullPage = (): ReadonlyArray<Op> => {
   return atAndAbove(large, length, []);
 };
 
-const smallValues = (): ReadonlyArray<Op> => {
+const emptyValues = (): ReadonlyArray<Op> => {
   const { edit, start: begin } = new Story();
   const names = shortNames(1001).slice(1);
   const ids = Array.from({ length: 22 }, (_, at) => String.fromCodePoint(97 + at));
 
   return [
-    ...each(...ids.map((id) => edit(ann, make(id, names)))),
+    ...each(...ids.map((id) => edit(ann, make(id, names, textOf(""))))),
     ...each(begin(bot(ids.length + 1))),
     ...each(
       ...ids.map((id) =>
-        edit(bot(ids.length + 1), ...names.map((name) => set(id, name, whole(1)))),
+        edit(bot(ids.length + 1), ...names.map((name) => set(id, name, textOf("")))),
       ),
     ),
     start,
@@ -116,5 +116,5 @@ const smallValues = (): ReadonlyArray<Op> => {
 export const fullCases = {
   "snapshot: a part of 256 KiB, and one byte more": fullPart(),
   "a page of 4 MiB, and one byte more": fullPage(),
-  "snapshot: parts full of small values": smallValues(),
+  "snapshot: parts full of empty values": emptyValues(),
 };

@@ -19,6 +19,8 @@ export const guards = [
   "a removal waits for relays",
   "the journal looks for stored holds",
   "a stored hold belongs to one grab",
+  "a release waits for the edits before it",
+  "a hold that waits goes before the next group",
 ] as const;
 
 export type Guard = (typeof guards)[number];
@@ -47,6 +49,10 @@ export interface Config {
     readonly undo: boolean;
     /** The design that was not chosen: the journal stores each hold. */
     readonly storedHolds: boolean;
+    /** Ann sends an edit of the card just before she lets it go. */
+    readonly drop: boolean;
+    /** A server remembers a question for a hold that came while an agent's edit was open. */
+    readonly queue: boolean;
   };
   readonly without: ReadonlySet<Guard>;
 }
@@ -75,9 +81,13 @@ export interface Ann {
     readonly to: ServerName;
     readonly age: number;
     readonly isOld: boolean;
+    /** The server has it, and an agent's edit was open when it came. */
+    readonly isWaiting: boolean;
   } | null;
   readonly grant: { readonly left: number; readonly missed: number } | null;
   readonly releaseTo: ServerName | null;
+  /** Ann's edit that no server has decided yet. Her release is behind it. */
+  readonly edit: { readonly to: ServerName; readonly isOvertaken: boolean } | null;
   readonly goneFor: number;
 }
 
@@ -108,7 +118,9 @@ export type LeasePromise =
   | "a card changes after a hold on it was granted"
   | "a removed person gets something after the removal returned"
   | "a server without a claim sends an agent's edit to a person"
-  | "a hold outlives its holder";
+  | "a hold outlives its holder"
+  | "an agent gets in between Ann's edit and her release"
+  | "an agent goes before a hold that waits";
 
 export interface State {
   readonly servers: Readonly<Record<ServerName, Server | null>>;
@@ -142,6 +154,7 @@ export const startOf = ({ claim, has }: Config): State => ({
     question: null,
     grant: null,
     releaseTo: null,
+    edit: null,
     goneFor: 0,
   },
   vic: {

@@ -13,8 +13,9 @@ export type Measure<Reading> = (watched: Watched, run: () => Promise<void>) => P
 /** Says what is wrong with the reading of a step. */
 export type CheckReading<Reading> = (reading: Reading, isQuiet: boolean) => Difference | undefined;
 
-/** How long work that a step put off may still happen, on the simulated clock. */
-export const restMs = { counted: 600_000, timed: 12_000 };
+/** How long work that a step put off may still happen, on the simulated clock. Two of them are
+ * shorter than `quietMs`, so an empty step costs nothing. */
+export const restMs = { counted: 7000, timed: 12_000 };
 
 export const lastStep = "the server stops at the end";
 
@@ -28,7 +29,7 @@ export async function play<Reading>(
   measure: Measure<Reading>,
   checkReading: CheckReading<Reading> = () => undefined,
 ): Promise<Played<Reading>> {
-  const watched = await openWorld();
+  const watched = await openWorld(workload.takesSnapshots);
   const readings = new Map<string, Reading>();
   const { world, state, rest } = watched;
 

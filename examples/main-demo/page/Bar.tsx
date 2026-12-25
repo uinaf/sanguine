@@ -1,5 +1,5 @@
 import { useAgents, useCanvas, useLeftOut, useNodes, useSaveState } from "@sanguine.build/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Plan, Task } from "../plan.ts";
 import { firstTasks } from "./firstTasks.ts";
@@ -18,7 +18,10 @@ const reasons = {
   too_many_people: "Too many people are here. This page opens when somebody leaves",
   paused: "Some changes wait for a minute",
   too_many_unsaved: "Too many changes are not saved yet",
+  device_full: "This browser has no room left for your changes",
   too_fast: "You write faster than this canvas can save. Your changes wait",
+  server_quiet: "This canvas cannot save right now. Your changes wait",
+  read_only: "This canvas can only be read right now. Your changes wait",
 };
 
 export function Bar() {
@@ -27,6 +30,7 @@ export function Bar() {
   const leftOut = useLeftOut();
   const { state, why, hasUnreadable } = useSaveState();
   const agents = useAgents();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [answer, setAnswer] = useState<string | null>(null);
 
   const words = [
@@ -37,21 +41,27 @@ export function Bar() {
   return (
     <header>
       <div className="bar">
-        <h1>Street party</h1>
+        <h1 ref={heading} tabIndex={-1}>
+          Street party
+        </h1>
         <p role="status">{words.join(". ")}</p>
-        {agents
-          .filter(({ isWorking }) => isWorking)
-          .map(({ name }) => (
-            <p key={name}>{name} is at work. You can edit too.</p>
-          ))}
+        <div aria-live="polite">
+          {agents
+            .filter(({ isWorking }) => isWorking)
+            .map(({ name }) => (
+              <p key={name}>{name} is at work. You can edit too.</p>
+            ))}
+        </div>
         {hasTasks &&
           agents.map(({ name, task, canStart, start }) => (
             <button
               key={name}
               type="button"
-              disabled={!canStart}
+              aria-disabled={!canStart}
               onClick={() => {
-                start().then(setAnswer, reportError);
+                if (canStart) {
+                  start().then(setAnswer, reportError);
+                }
               }}
             >
               {task}
@@ -72,6 +82,7 @@ export function Bar() {
           <button
             type="button"
             onClick={() => {
+              heading.current?.focus();
               plan.edit(firstTasks()).catch(reportError);
             }}
           >

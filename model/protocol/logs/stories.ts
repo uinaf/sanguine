@@ -123,6 +123,19 @@ export const logsStories: SavedStories = {
       'the journal gets page 1.1.0 (save of Ann). Ann hears "saved"',
     ],
   },
+  "a removal that the database turns down is dropped": {
+    promise: "a save of a removed person is stored",
+    story: [
+      "the save of Ann reaches A",
+      "the removal of Ann reaches A",
+      "A decides the removal",
+      "A sends canvas 1.1.0 (removal) again",
+      "the journal gets canvas 1.1.0 (removal) and answers failed",
+      "A decides the save of Ann",
+      "the journal gets canvas 1.1.0 (removal)",
+      'the journal gets page 1.1.0 (save of Ann). Ann hears "saved"',
+    ],
+  },
   "a save that comes again is new": {
     promise: "a save is stored twice",
     story: [

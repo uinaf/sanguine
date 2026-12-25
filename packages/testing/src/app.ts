@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { type LiveCanvas, openOn } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 
-import { startMs } from "./budget.ts";
+import { appPorts, startMs } from "./budget.ts";
+import { reservePort } from "./port.ts";
 import { type Running, startProcess } from "./process.ts";
 import { newTab } from "./tab.ts";
 
@@ -44,8 +45,8 @@ const readPages = (printed: string): ReadonlyMap<string, string> =>
     ]),
   );
 
-async function launch(program: string, folder: string, port: string, env: Env): Promise<Started> {
-  const running = startProcess(program, { cwd: folder, env: { ...env, PORT: port } });
+async function launch(program: string, folder: string, port: number, env: Env): Promise<Started> {
+  const running = startProcess(program, { cwd: folder, env: { ...env, PORT: String(port) } });
   const waited = new AbortController();
 
   const late = sleep(startMs, undefined, { signal: waited.signal }).then(() => {
@@ -92,7 +93,11 @@ export async function startApp(
 
   parts.defer(() => rm(folder, { recursive: true, force: true }));
 
-  let { running, pages } = await launch(program, folder, "0", env);
+  const { port, free } = await reservePort(appPorts);
+
+  parts.defer(free);
+
+  let { running, pages } = await launch(program, folder, port, env);
   const [url = ""] = pages.values();
 
   const kill = async () => {
@@ -147,7 +152,7 @@ export async function startApp(
         throw new Error("The app still runs. Kill it first.");
       }
 
-      ({ running, pages } = await launch(program, folder, new URL(url).port, env));
+      ({ running, pages } = await launch(program, folder, port, env));
     },
     [Symbol.asyncDispose]: () => open.disposeAsync(),
   };

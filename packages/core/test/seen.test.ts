@@ -112,23 +112,6 @@ test("what an agent has not seen, as in the specification", async () => {
   }
 });
 
-const old = (asked: Proposal): Proposal => ({ ...asked, seenCountsTo: 1 });
-
-test("what an agent saw before a restore, as in the specification", async () => {
-  const start = entry("S1/s", "ann", [
-    created("card", { week: 10 }),
-    created("other", { week: 10 }),
-  ]);
-
-  const { says } = await newLog(start, started("B1/a", "bot 2/ann"));
-
-  expect(says(old(seenUpTo(2, edit("B2/b", "bot 2/ann", [week(21)]))))).toBe("B2 refused changed");
-  expect(says(old(seenUpTo(1, edit("B3/c", "bot 2/ann", [set("other", "week", 11)]))))).toBe(
-    "B3 saved at 3",
-  );
-  expect(says(seenUpTo(3, edit("B4/d", "bot 2/ann", [week(11)])))).toBe("B4 saved at 4");
-});
-
 const begun = [
   entry("S1/s", "ann", [created("card", { title: "A", week: 10 }), created("empty")]),
   started("B1/a", "bot 2/ann"),

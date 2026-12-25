@@ -1,0 +1,16 @@
+Break: The end of a drag goes out while the edit of its drop is still being stored
+Promise: many-readers-cost-little
+Rule: W9
+Test: packages/room/test/readers.test.ts > while the drop is being stored, nobody hears that the drag is over
+
+--- a/packages/room/src/drags.ts
++++ b/packages/room/src/drags.ts
+@@ -43,7 +43,7 @@
+ 
+ const nameOf = (client: string, number: number): string => `${client}/${number}`;
+ 
+-const isDue = ({ isOver, drop }: Dragged): boolean => isOver && drop === undefined;
++const isDue = ({ isOver, drop }: Dragged): boolean => isOver && drop !== 0;
+ 
+ const hasNews = ({ objects }: Mine): boolean =>
+   objects.values().some((dragged) => dragged.place !== undefined || isDue(dragged));

@@ -118,3 +118,7 @@ export const isList = (part: Part): part is ReadonlyArray<Part> => Array.isArray
 
 export const isRecord = (part: Part): part is object =>
   Object(part) === part && !isList(part) && !isBytes(part);
+
+/** As a host names the objects that somebody holds. */
+export const sortedIds = (ids: Iterable<string>): ReadonlyArray<string> =>
+  [...new Set(ids)].toSorted(byBytes);

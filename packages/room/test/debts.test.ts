@@ -238,13 +238,13 @@ test(
     await client.add({ kind: "changes", changes: [...large, ...second] });
     await becomes(() => bytesOf(here, isAnn) > 0, true);
     await client.add({ kind: "changes", changes: [create("small")] });
-    expect(client.picture().isSlowed).toBe(false);
+    expect(client.picture().whyLate).toBeNull();
     await passes(here, 5100);
-    expect(client.picture()).toMatchObject({ isSlowed: true, connection: "live" });
+    expect(client.picture()).toMatchObject({ whyLate: "too_fast", connection: "live" });
     await passes(here, 13_000);
     expect(client.picture().list.map(({ state }) => state)).toContain("waiting");
     await passes(here, 12_000);
-    expect(client.picture()).toMatchObject({ isSlowed: false, connection: "live" });
+    expect(client.picture()).toMatchObject({ whyLate: null, connection: "live" });
     expect(client.picture().list.map(({ state }) => state)).toEqual(["saved", "saved"]);
     expect(dials(), "connections").toBe(1);
     expect(readEntries(here.batches.flatMap(({ entries }) => entries))).toHaveLength(2);
