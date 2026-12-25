@@ -504,6 +504,29 @@ const batch = (fence: number) => ({
   entries: [new Uint8Array([1])],
 });
 
+function startsRun(now: Court) {
+  const start = { kind: "start", name: "edit 3", plannedObjects: 0 } as const;
+  const undo = { kind: "undo", target: 1 } as const;
+  const kept = { format: 3, savedAt: 2 };
+  const agent = { ...Bo, agent: { personId: Ann.id, run: 1 } };
+
+  now.agents[1] = 1;
+  now.judge.asks(2, 3, taskOf(start));
+  now.stores(
+    must(
+      encodeEntry({
+        ...{ ...kept, writers: [agent] },
+        kind: {
+          case: "runStarted",
+          value: { ...requestOf(3, start), clientId: "other", name: "edit 3", plannedObjects: 0 },
+        },
+      }),
+    ),
+  );
+
+  return { undo, kept, asked: taskOf(undo, "history") };
+}
+
 const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> = {
   "stored twice": (now) => {
     savesOne(now);
@@ -714,29 +737,13 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.greets({}, 1);
   },
   "an undo went first": (now) => {
-    const start = { kind: "start", name: "edit 3", plannedObjects: 0 } as const;
-    const undo = { kind: "undo", target: 1 } as const;
-    const kept = { format: 3, savedAt: 2 };
-    const agent = { ...Bo, agent: { personId: Ann.id, run: 1 } };
+    const { undo, asked, kept } = startsRun(now);
 
-    now.agents[1] = 1;
-    now.judge.asks(2, 3, taskOf(start));
-    now.stores(
-      must(
-        encodeEntry({
-          ...{ ...kept, writers: [agent] },
-          kind: {
-            case: "runStarted",
-            value: { ...requestOf(3, start), clientId: "other", name: "edit 3", plannedObjects: 0 },
-          },
-        }),
-      ),
-    );
     now.asks(1, "create");
-    now.judge.asks(1, 2, taskOf(undo, "history"));
+    now.judge.asks(1, 2, asked);
     now.keeps([
       ...now.recordOf({}).edits,
-      { edit: { ...taskOf(undo, "history"), ...requestOf(2, undo) }, state: "open" },
+      { edit: { ...asked, ...requestOf(2, undo) }, state: "open" },
     ]);
     now.draws({
       list: [
@@ -1011,6 +1018,27 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
       now.sends(1);
       now.stores(entryOf(1, "create"));
       now.gives(0, true);
+      now.keeps([]);
+    },
+  },
+  "an undo leaves the device when only the log has it": {
+    found: "the device lost an edit",
+    play: (now) => {
+      const { undo, kept, asked } = startsRun(now);
+
+      now.gives();
+      now.judge.asks(1, 2, asked);
+      now.keeps([{ edit: { ...asked, ...requestOf(2, undo) }, state: "sent" }]);
+      now.draws({ list: [{ key: "id/2", work: undo, state: "waiting", step: "sent" }] });
+      now.stores(
+        must(
+          encodeEntry({
+            ...{ ...kept, writers: [Ann] },
+            kind: { case: "undo", value: { ...requestOf(2, undo), run: 1, objects: [] } },
+          }),
+        ),
+      );
+      now.gives(1, true);
       now.keeps([]);
     },
   },
