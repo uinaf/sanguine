@@ -1,13 +1,7 @@
 import { join } from "node:path";
 
 import type { LocalServerOptions } from "@sanguine.build/server";
-import {
-  complain,
-  describe,
-  openLocalServer,
-  type Options,
-  say,
-} from "@sanguine.build/server/inside";
+import { describe, openLocalServer, type Options, say } from "@sanguine.build/server/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { Cause, Context, Effect, Exit, Layer, Option, Predicate } from "effect";
 
@@ -28,10 +22,12 @@ type ServicesOf<Agents extends ReadonlyArray<AnyAgent>> = Effect.Services<
   ReturnType<Agents[number]["run"]>
 >;
 
-const withDefaults = ({ agents = [], ...options }: ServerOptions) => ({
-  ...{ port: 4000, file: join(".sanguine", "canvas.db"), agents },
-  ...options,
-});
+const withDefaults = ({
+  agents = [],
+  port = 4000,
+  file = join(".sanguine", "canvas.db"),
+  ...others
+}: ServerOptions) => ({ ...others, agents, port, file });
 
 const start = (options: Options): Effect.Effect<AsyncDisposable & { url: string }, ServerProblem> =>
   Effect.tryPromise({ try: () => openLocalServer(options), catch: (cause) => cause }).pipe(
@@ -138,12 +134,14 @@ export function runMain<Value, E>(program: Effect.Effect<Value, E>): void {
     } else if (Exit.isFailure(exit)) {
       const problem = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
 
-      complain(
+      const text =
         Predicate.isTagged(problem, "ServerProblem") && Error.isError(problem)
           ? problem.message
-          : Cause.pretty(exit.cause),
-      );
-      process.exit(1);
+          : Cause.pretty(exit.cause);
+
+      process.stderr.write(`${text}\n`, () => {
+        process.exit(1);
+      });
     }
   });
 }
