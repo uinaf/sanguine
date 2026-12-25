@@ -75,8 +75,7 @@ const answers: Cases<string> = {
   ...{ "answer late: fenced": "rare", "answer lost: fenced": "rare" },
   "answer: fenced": { never: "it needs a second server that lives (#38)" },
   "answer: conflict": { never: "it needs a second server that lives (#38)" },
-  "question: held": "often",
-  "question: lost": { never: "it needs a second server that lives (#38)" },
+  ...allOften(["question: held", "question: lost"]),
 };
 
 const others: Cases<string> = allOften([
