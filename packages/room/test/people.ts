@@ -1,0 +1,56 @@
+import { onTestFinished } from "vite-plus/test";
+
+import { type Client, type Kept, openClient } from "../../client/src/client.ts";
+import { newDevice, type TestDevice } from "../../client/test/harness.ts";
+import { newCore } from "../../core/test/words.ts";
+import { becomes, settle, type World } from "./harness.ts";
+
+export type Person = { client: Client; device: TestDevice; dials: () => number };
+
+export async function arrives(here: World, author: string, kept?: Kept): Promise<Person> {
+  const device = newDevice(kept);
+  let dials = 0;
+
+  const client = await openClient(
+    {
+      ...{ openCore: newCore, device, clock: here.clock },
+      connect: ({ opened, received, closed }) => {
+        const seat = here.rooms.join("canvas", {
+          sender: { id: author },
+          send: (bytes) => {
+            queueMicrotask(() => {
+              received(bytes);
+            });
+          },
+          close: () => {
+            queueMicrotask(closed);
+          },
+        });
+
+        dials += 1;
+        queueMicrotask(opened);
+
+        return { send: seat.receive, close: seat.leave };
+      },
+      digest: async (content) =>
+        new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))),
+      random: () => 0.5,
+      report: () => {},
+    },
+    () => {},
+  );
+
+  onTestFinished(() => client.close());
+  await becomes(() => client.picture().connection, "live");
+
+  return { client, device, dials: () => dials };
+}
+
+const never = async () => false;
+
+export async function passes(here: World, ms: number, isOver = never): Promise<void> {
+  for (let passed = 0; passed < ms && !(await isOver()); passed += 100) {
+    here.clock.pass(100);
+    await settle();
+  }
+}

@@ -67,6 +67,7 @@ const item = client.picture().list.find((each) => each.key === key);
 - **`isFromBefore`** says that the canvas was restored after the click. It is `false` when the page did not know the history at the click.
 - **`picture().tooOld` is `page`** when the server has a newer protocol. The page stops trying and never reloads by itself, so ask the person to reload it. Its open work stays on the device and goes out after that. Do not offer the reload while an item is at the step `keeping` or `refused` as `not kept`, because only the page has it. With `openOn` this is `saveState().why`, which is `page_too_old`.
 - **It is `server`** when the server has the older protocol. The page goes on trying.
+- **`picture().isSlowed`** says that the server has edits of this page and saves them later. One person can save 32 KiB a second, after 256 KiB at once. All their agents together get the same again: that is about six busy agents that save 5 KiB a second each. So a large paste takes its time: 1 MiB needs about 24 seconds. Nothing is lost, and the page need not do anything. With `openOn` this is `saveState().why`, which is `too_fast`.
 
 ### Stop and undo a run
 
