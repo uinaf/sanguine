@@ -516,9 +516,11 @@ export interface PongJson {
   readonly unknown?: string;
 }
 
-/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+/** The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again. */
 export interface LaterJson {
   readonly editNumber: number;
+  /** 0 unspecified, 1 tooFast, 2 quiet, 3 readOnly. */
+  readonly reason: number;
   readonly unknown?: string;
 }
 
@@ -1437,10 +1439,11 @@ const readPong = (r: JsonReader, json: Json): v1.Pong => {
 const readLater = (r: JsonReader, json: Json): v1.Later => {
   const from = r.fields(json);
 
-  r.only(from, "editNumber", "unknown");
+  r.only(from, "editNumber", "reason", "unknown");
 
   return {
     editNumber: r.inside(from, "editNumber", (r, json) => r.whole(json, 1, 9007199254740991)),
+    reason: r.inside(from, "reason", (r, json) => r.whole(json, 0, 2147483647)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1991,6 +1994,7 @@ const writePong = (value: v1.Pong): PongJson => ({
 
 const writeLater = (value: v1.Later): LaterJson => ({
   editNumber: value.editNumber,
+  reason: value.reason,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 

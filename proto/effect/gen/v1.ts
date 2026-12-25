@@ -642,12 +642,13 @@ export type Pong = v1.Pong;
 /** The answer to Ping. It says nothing about any edit. */
 export const Pong: Schema.Codec<v1.Pong, PongJson> = message("Pong", {});
 
-/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+/** The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again. */
 export type Later = v1.Later;
 
-/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+/** The server has the edits of this client up to this number, and they wait. It says so again while they wait. So the client neither hangs up nor sends them again. */
 export const Later: Schema.Codec<v1.Later, LaterJson> = message("Later", {
   editNumber: whole(1, 9007199254740991),
+  reason: whole(0, 2147483647),
 });
 
 /** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here. */

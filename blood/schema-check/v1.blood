@@ -1154,6 +1154,10 @@ priv fn describe_later(m: schema.v1.Later, mut out: std.bytes.Bytes) {
     out.push_str("n")
     out.push_u64(m.edit_number)
     out.push_str(";")
+    out.push_str("reason=")
+    out.push_str("n")
+    out.push_u64(m.reason.to_number().to_u64())
+    out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
     out.push_str("}")
@@ -2427,8 +2431,9 @@ priv fn take_pong(data: [u8], mut at: u64) -> schema.v1.Pong {
 
 priv fn take_later(data: [u8], mut at: u64) -> schema.v1.Later {
     let edit_number_ = schemacheck.take_u64(data, mut at)
+    let reason_ = schema.v1.LaterReason.from_number(schemacheck.take_u32(data, mut at))
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Later { edit_number: move edit_number_, unknown: move unknown_ }
+    schema.v1.Later { edit_number: move edit_number_, reason: move reason_, unknown: move unknown_ }
 }
 
 priv fn take_compressed(data: [u8], mut at: u64) -> schema.v1.Compressed {

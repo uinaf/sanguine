@@ -217,6 +217,40 @@ pub fn ReconnectReason.from_number(number: u32) -> ReconnectReason {
     }
 }
 
+@derive(Copy, Eq, Show)
+pub enum LaterReason {
+    /// From a server that does not know the other reasons. It means too fast.
+    Unspecified
+    /// Their author saves more than the canvas can send to everybody.
+    TooFast
+    /// The server does not know if the canvas is still its own (O3).
+    Quiet
+    /// The canvas can be read, and nobody can change it (R4).
+    ReadOnly
+    /// A number that a newer peer sent.
+    Other(u32)
+}
+
+pub fn LaterReason.to_number(value: LaterReason) -> u32 {
+    match value {
+        .Unspecified => 0,
+        .TooFast => 1,
+        .Quiet => 2,
+        .ReadOnly => 3,
+        .Other(number) => number,
+    }
+}
+
+pub fn LaterReason.from_number(number: u32) -> LaterReason {
+    match number {
+        0 => .Unspecified,
+        1 => .TooFast,
+        2 => .Quiet,
+        3 => .ReadOnly,
+        other => .Other(other),
+    }
+}
+
 /// A field that someone set to nothing. A field that nobody wrote is not listed at all.
 @derive(Eq, Show)
 pub struct Nothing {
@@ -865,12 +899,12 @@ pub struct Pong {
     pub unknown: Vec<u8> = []
 }
 
-/// The server has the edits of this client up to this number, and they wait, because their author saves
-/// more than the canvas can send to everybody. It says so again while they wait. So the client neither
-/// hangs up nor sends them again.
+/// The server has the edits of this client up to this number, and they wait. It says so again while
+/// they wait. So the client neither hangs up nor sends them again.
 @derive(Eq, Show)
 pub struct Later {
     pub edit_number: u64
+    pub reason: LaterReason
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -3589,6 +3623,7 @@ priv fn write_pong(m: Pong, mut w: schema.wire.Writer) fails { schema.wire.Write
 
 priv fn read_later(data: [u8], mut r: schema.wire.Reader, end: u64) -> Later fails { schema.wire.ReadRefused } {
     let edit_number_: u64 = 0
+    let reason_: LaterReason = LaterReason.from_number(0)
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -3601,17 +3636,27 @@ priv fn read_later(data: [u8], mut r: schema.wire.Reader, end: u64) -> Later fai
                 let value = r.unsigned(data, end, 1, 9007199254740991)?
                 edit_number_ = move value
             }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let number = r.unsigned(data, end, 0, 2147483647)?.to_u32()
+                let value = LaterReason.from_number(number)
+                reason_ = move value
+            }
             _ => {
-                newer = newer + r.skip(data, key, 2, start, end)?
+                newer = newer + r.skip(data, key, 6, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    Later { edit_number: move edit_number_, unknown: r.unknown(data, from, end, 2, newer) }
+    Later { edit_number: move edit_number_, reason: move reason_, unknown: r.unknown(data, from, end, 6, newer) }
 }
 
 priv fn write_later(m: Later, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 2, "Later.unknown")?
+    w.unknown(m.unknown, 6, "Later.unknown")?
+    if LaterReason.to_number(m.reason) != 0 {
+        let number_reason = LaterReason.to_number(m.reason).to_u64()
+        w.unsigned(16, number_reason, 0, 2147483647, "Later.reason")?
+    }
     w.unsigned(8, m.edit_number, 1, 9007199254740991, "Later.edit_number")?
 }
 
@@ -4529,6 +4574,13 @@ pub fn Pong.has_unknown(m: Pong) -> bool {
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn Later.has_unknown(m: Later) -> bool {
     if m.unknown.len() > 0 { return true }
+    if m.reason is .Other(_) { return true }
+    false
+}
+
+/// Whether a oneof or an enum in here has a value that this schema does not have.
+pub fn Later.has_unknown_kind(m: Later) -> bool {
+    if m.reason is .Other(_) { return true }
     false
 }
 
@@ -4569,7 +4621,7 @@ pub fn ServerMessage.has_unknown_kind(m: ServerMessage) -> bool {
         .Drag(value) => value.has_unknown_kind(),
         .Compressed(_) => false,
         .Pong(_) => false,
-        .Later(_) => false,
+        .Later(value) => value.has_unknown_kind(),
         .Part(_) => false,
         .DragsOver(_) => false,
         .Mark(_) => false,
