@@ -416,15 +416,10 @@ export class Writer {
       this.stop(budget.reason, budget.field);
     }
 
-    this.makeRoom(size);
-  }
-
-  makeRoom(size: number): void {
     if (size <= this.at) {
       return;
     }
 
-    const { used, budget } = this;
     const grown = new Uint8Array(Math.max(Math.min(this.data.length * 2, budget.end), used + size));
     grown.set(this.data.subarray(this.at), grown.length - used);
     this.data = grown;
@@ -506,13 +501,6 @@ export class Writer {
     }
   }
 
-  /** Writes into the free room at the front of the data, and gives the size. */
-  encodeAtFront(text: string): number {
-    this.makeRoom(text.length * MOST_BYTES_FOR_ONE_UNIT);
-
-    return toUtf8.encodeInto(text, this.data).written;
-  }
-
   text(key: number, value: string, min: number, max: number, field: string): void {
     if (value.length > max) {
       this.stop("too_long", field);
@@ -522,10 +510,19 @@ export class Writer {
       this.stop("bad_text", field);
     }
 
+    const most = value.length * MOST_BYTES_FOR_ONE_UNIT;
+
+    if (this.used + most > this.budget.end) {
+      this.bytes(key, toUtf8.encode(value), min, max, field);
+
+      return;
+    }
+
+    this.reserve(most);
+
     const isShort = value.length <= SHORT_TEXT && isAscii(value);
-    const size = isShort ? value.length : this.encodeAtFront(value);
+    const size = isShort ? value.length : toUtf8.encodeInto(value, this.data).written;
     this.sized(size, min, max, field);
-    this.reserve(size);
     this.at -= size;
 
     if (isShort) {
