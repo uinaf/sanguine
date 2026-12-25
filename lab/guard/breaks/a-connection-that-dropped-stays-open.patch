@@ -7,15 +7,12 @@ Got: open
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -414,11 +414,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-         await answerNext();
-       }
- 
--      for (const connection of connections) {
--        if (connection.hasDropped && !traps.blocked.has(connection.client)) {
--          drop(connection);
--        }
--      }
-     } catch (error) {
-       report(new Broken(`the room "${canvas}" stopped`, { cause: error }));
-       stepDown();
+@@ -493,7 +493,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       } else if (outcome === undefined && traps.blocked.has(clientId)) {
+         connection.hasDropped = true;
+       } else if (outcome === undefined && connection.hasDropped) {
+-        drop(connection);
++        void 0;
+       } else if (!connection.isFull) {
+         const size = outcome === undefined ? bytes : 0;
+         const free = shares.take(clientId, size + backlog.eachBytes);

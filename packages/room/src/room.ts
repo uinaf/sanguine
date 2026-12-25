@@ -72,6 +72,7 @@ type Connection = {
   state: "hello" | "joining" | "live" | "offline";
   client: string;
   hasDropped: boolean;
+  isFull: boolean;
 };
 
 type Submission = Waiting & { from: Connection; readonly name: string; readonly free: () => void };
@@ -413,12 +414,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       while (waiting.length > 0 || refusals.size > 0) {
         await answerNext();
       }
-
-      for (const connection of connections) {
-        if (connection.hasDropped && !traps.blocked.has(connection.client)) {
-          drop(connection);
-        }
-      }
     } catch (error) {
       report(new Broken(`the room "${canvas}" stopped`, { cause: error }));
       stepDown();
@@ -494,14 +489,16 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         same.from = connection;
       } else if (refusal !== undefined) {
         refusal.to = connection;
-      } else if (outcome === undefined && (traps.blocked.has(clientId) || connection.hasDropped)) {
+      } else if (outcome === undefined && traps.blocked.has(clientId)) {
         connection.hasDropped = true;
-      } else {
+      } else if (outcome === undefined && connection.hasDropped) {
+        drop(connection);
+      } else if (!connection.isFull) {
         const size = outcome === undefined ? bytes : 0;
         const free = shares.take(clientId, size + backlog.eachBytes);
 
         if (free === undefined) {
-          connection.hasDropped = true;
+          connection.isFull = true;
         } else if (outcome === undefined) {
           const isAlone = traps.alone.has(name);
 
@@ -533,7 +530,13 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     ended,
     stepDown,
     join: (peer) => {
-      const connection: Connection = { peer, state: "hello", client: "", hasDropped: false };
+      const connection: Connection = {
+        peer,
+        state: "hello",
+        client: "",
+        hasDropped: false,
+        isFull: false,
+      };
 
       if (state === "stepped down") {
         drop(connection);

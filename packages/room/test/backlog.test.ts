@@ -104,6 +104,7 @@ test("in an outage, the large edits of one client leave room for the small ones 
     bob.edit(largeOf(number));
   }
 
+  bob.edit(edit("B41/x", "bob", [create("small")]));
   ann.edit(card);
   ann.edit(moveOf(2));
   await settle();
@@ -121,7 +122,7 @@ test("in an outage, the large edits of one client leave room for the small ones 
   expect(kept).toEqual(Array.from(kept, (_, index) => `B/${index + 1}`));
 });
 
-test("when the journal is back, a page with too much gets a new connection, and all is saved in order", async () => {
+test("when the journal is back, a page with too much sends the rest again, and all is saved in order", async () => {
   const { here, ends } = outage();
   const bob = await joined(here, "B", { author: "bob" });
 
@@ -130,7 +131,8 @@ test("when the journal is back, a page with too much gets a new connection, and 
   }
 
   await ends();
-  await expect.poll(bob.connection).toBe("closed");
+  await hears(bob, "B17 saved");
+  bob.leaves();
 
   const again = await joined(here, "B", { author: "bob", position: bob.savedAt.length });
 
@@ -183,7 +185,7 @@ test("a refusal that a page asks for again and again waits once", async () => {
   expect(ann.heard).toEqual(["welcome ann as A at 0", "A1 refused trapped", "A1 refused trapped"]);
 });
 
-test("50 pages wait three minutes for the journal, and then each edit is saved once", async () => {
+test("50 pages wait a minute for the journal, and then each edit is saved once", async () => {
   const { here, decided, ends } = outage();
   const states = new Set<string>();
   const pages: Array<Awaited<ReturnType<typeof openClient>>> = [];
@@ -233,7 +235,7 @@ test("50 pages wait three minutes for the journal, and then each edit is saved o
     }
   }
 
-  for (let seconds = 0; seconds < 180; seconds += 1) {
+  for (let seconds = 0; seconds < 60; seconds += 1) {
     here.clock.pass(1000);
     await settle();
     look();

@@ -7,10 +7,10 @@ Got: "3 refused", "2 refused",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -495,7 +495,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -491,7 +491,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        } else if (refusal !== undefined) {
          refusal.to = connection;
-       } else if (outcome === undefined && (traps.blocked.has(clientId) || connection.hasDropped)) {
+       } else if (outcome === undefined && traps.blocked.has(clientId)) {
 -        connection.hasDropped = true;
 +        const refused = { case: "refused", value: { reason: 10 } } as const;
 +
@@ -18,6 +18,6 @@ Got: "3 refused", "2 refused",
 +          case: "answer",
 +          value: { clientId, editNumber: number, outcome: refused },
 +        });
-       } else {
-         const size = outcome === undefined ? bytes : 0;
-         const free = shares.take(clientId, size + backlog.eachBytes);
+       } else if (outcome === undefined && connection.hasDropped) {
+         drop(connection);
+       } else if (!connection.isFull) {

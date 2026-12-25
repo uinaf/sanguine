@@ -7,7 +7,7 @@ Got: y
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -518,7 +518,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -516,7 +516,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
          } else {
            const value = { clientId, editNumber: number, outcome };
  

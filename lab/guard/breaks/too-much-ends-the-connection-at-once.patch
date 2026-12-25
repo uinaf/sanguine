@@ -7,11 +7,11 @@ Got: y
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -501,7 +501,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -499,7 +499,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
          const free = shares.take(clientId, size + backlog.eachBytes);
  
          if (free === undefined) {
--          connection.hasDropped = true;
+-          connection.isFull = true;
 +          drop(connection);
          } else if (outcome === undefined) {
            const isAlone = traps.alone.has(name);

@@ -298,6 +298,9 @@ test("many large edits at once reach the core in groups of at most 8 MiB", async
 
   first.resolve(undefined);
   await hears(ann, "A16 refused objectMissing");
-  expect(Math.max(...groups) / 1024 ** 2, "MiB in the largest group").toBeLessThanOrEqual(8);
+
+  const largest = Math.max(...groups) / 1024 ** 2;
+
+  expect(largest <= 8 ? "at most 8 MiB" : `${Math.round(largest)} MiB`).toBe("at most 8 MiB");
   expect(here.problems).toEqual([]);
 });

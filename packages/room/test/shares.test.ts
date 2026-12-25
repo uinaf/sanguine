@@ -28,7 +28,7 @@ test("while others flood the canvas, 512 clients still get 32 KiB each", () => {
 
   const places = Array.from({ length: 513 }, (_, index) => fill(shares, `ann ${index}`, KiB) / KiB);
 
-  expect(places.filter((size) => size === 32)).toHaveLength(512);
+  expect(places.filter((size) => size === 32).length, "clients with 32 KiB").toBe(512);
   expect(places.at(-1), "KiB for one client more").toBe(0);
 });
 
