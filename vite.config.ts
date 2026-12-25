@@ -77,6 +77,6 @@ export default defineConfig({
     env,
     ignorePatterns: [...ignorePatterns, ...ignoredByGit, ...generated],
     options: { ...options, typeCheck: true },
-    overrides: [{ files: ["lab/**", "tools/**"], rules: { "no-console": "off" } }],
+    overrides: [{ files: ["examples/**", "lab/**", "tools/**"], rules: { "no-console": "off" } }],
   },
 });
