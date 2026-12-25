@@ -1,6 +1,6 @@
 import type { Answer, ServerMessageKind } from "@sanguine.build/proto/v1";
 
-import { leastMessageBytes, markEach, openEdits, silenceMs, windowBytes } from "./budget.ts";
+import { dragBytes, leastMessageBytes, markEach, openEdits, silenceMs, windowBytes } from "./budget.ts";
 import { type Clock, later } from "./clock.ts";
 import { encode, type Pieces, type Place } from "./sending.ts";
 
@@ -17,8 +17,11 @@ export type Reader = {
   /** Goes out when the reader was sent every entry up to this position. */
   readonly answerAfter: (position: number, value: Answer) => void;
   readonly pong: () => void;
-  /** Drops the drag when the reader has no space for it, and later says that all drags are over. */
-  readonly drag: (message: Uint8Array) => void;
+  /**
+   * Asks if the reader takes a round of drags, so if it has every entry and space for all of it. When
+   * something of a round passed it by, it first hears that all drags are over.
+   */
+  readonly openRound: () => (message: Uint8Array) => void;
   /** False while too many answers are not confirmed. */
   readonly takesEdit: () => boolean;
   /** An edit was taken, and its answer will come. */
@@ -38,6 +41,9 @@ type Way = {
 
 const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
 
+/** The drags of one client, the marks between them, and the word that older drags are over. */
+const roundBytes = dragBytes + 4 * leastMessageBytes;
+
 const isSame = (one: Uint8Array, other: Uint8Array): boolean =>
   one.length === other.length && one.every((byte, index) => byte === other[index]);
 
@@ -52,7 +58,7 @@ export function openReader(after: number, { pieces, clock, write, isSilent }: Wa
   let [edits, answers, answersAtMark, confirmedAnswers] = [0, 0, 0, 0];
   let stopWaiting: (() => void) | undefined;
 
-  const has = (bytes: number, most = windowBytes): boolean => sent - confirmed + bytes <= most;
+  const has = (bytes: number): boolean => sent - confirmed + bytes <= windowBytes;
 
   function waitAgain(): void {
     stopWaiting?.();
@@ -94,16 +100,7 @@ export function openReader(after: number, { pieces, clock, write, isSilent }: Wa
     post(encode({ case: "answer", value }));
   }
 
-  function postIfFits(kind: ServerMessageKind, most?: number): boolean {
-    const message = encode(kind);
-    const fits = has(costOf(message), most);
-
-    if (fits) {
-      post(message);
-    }
-
-    return fits;
-  }
+  const takesRound = (): boolean => isOpen && has(roundBytes) && pieces.at(place) === undefined;
 
   function more(): void {
     while (isOpen) {
@@ -112,7 +109,10 @@ export function openReader(after: number, { pieces, clock, write, isSilent }: Wa
         refused.shift();
       }
 
-      hasPing = hasPing && !postIfFits({ case: "pong", value: {} });
+      if (hasPing && has(leastMessageBytes)) {
+        hasPing = false;
+        post(encode({ case: "pong", value: {} }));
+      }
 
       const piece = pieces.at(place);
 
@@ -124,8 +124,9 @@ export function openReader(after: number, { pieces, clock, write, isSilent }: Wa
       post(piece.bytes);
     }
 
-    if (isOpen && hasMissedDrags && pieces.at(place) === undefined) {
-      hasMissedDrags = !postIfFits({ case: "dragsOver", value: {} }, windowBytes / 2);
+    if (hasMissedDrags && takesRound()) {
+      hasMissedDrags = false;
+      post(encode({ case: "dragsOver", value: {} }));
     }
   }
 
@@ -143,16 +144,16 @@ export function openReader(after: number, { pieces, clock, write, isSilent }: Wa
       hasPing = true;
       more();
     },
-    drag: (message) => {
-      if (
-        hasMissedDrags ||
-        pieces.at(place) !== undefined ||
-        !has(costOf(message), windowBytes / 2)
-      ) {
-        hasMissedDrags = true;
-      } else {
-        post(message);
-      }
+    openRound: () => {
+      const takesAll = !hasMissedDrags && takesRound();
+
+      return (message) => {
+        if (takesAll) {
+          post(message);
+        } else {
+          hasMissedDrags = true;
+        }
+      };
     },
     takesEdit: () => isOpen && edits < openEdits,
     expectAnswer: () => {

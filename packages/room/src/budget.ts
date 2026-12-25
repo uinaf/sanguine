@@ -34,25 +34,17 @@ export const maxTraps = 1000;
 export const dragsMs = 60;
 
 /**
- * What one client may send to each reader in one round, on a link 2.2 Mbit/s. A drag of two fields
- * takes about 150 bytes, so this is 100 objects.
+ * What one client may send to each reader in one round. A drag counts as `leastMessageBytes` or more, so
+ * this is 64 objects. Together with what is on its way before the first mark it fits into the window.
  */
 export const dragBytes = 16 * 1024;
 
 /**
- * The same for all readers together, and with more than 32 readers it is the smaller one. An honest
- * page drags one object, which is 40 KiB for 270 readers. This is 13 times that, or 3,500 messages and
- * about 20 ms of work. A larger group still moves, but not in each round. #89 decides how it should.
- * One end goes out in each round also when it is larger than the share of a reader, or a drag could stay
- * on their screens for ever. The largest end has 283 bytes, so that needs more than 1,800 readers.
+ * The same for all readers together, and with more than 56 readers it is the smaller one. An honest
+ * page drags one object. For 270 readers this is 13 objects, or 3,500 messages and about 20 ms of work.
+ * A larger group still moves, but not in each round. #89 decides how it should.
  */
-export const dragRoomBytes = 512 * 1024;
-
-/**
- * What a drag or its end counts at least. A smaller one takes the room as much time, and without this
- * one client could send 13,000 of them in a round.
- */
-export const dragLeastBytes = 150;
+export const dragRoomBytes = 896 * 1024;
 
 /** How many objects of one client can move at the same time. The others jump when they are dropped. */
 export const dragObjects = 100;
@@ -64,8 +56,8 @@ export const dragObjects = 100;
 export const windowBytes = 32 * 1024;
 
 /**
- * A small message costs the host more than its bytes. Without this a reader could make it hold thousands
- * of them. It is a guess and not measured.
+ * What a message counts at least. While it waits in the socket, `ws` holds about 400 bytes more than the
+ * message has. So the smallest ones that fit into a window take 58 KB.
  */
 export const leastMessageBytes = 256;
 

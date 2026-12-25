@@ -1,7 +1,7 @@
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, set } from "../../core/test/words.ts";
-import { dragBytes, dragLeastBytes, dragObjects, dragRoomBytes, dragsMs } from "../src/budget.ts";
+import { dragBytes, dragObjects, dragRoomBytes, dragsMs, leastMessageBytes } from "../src/budget.ts";
 import {
   becomes,
   eventually,
@@ -312,7 +312,7 @@ test("small drags and their ends share one limit, and no end is lost", async () 
     await joined(here, `B${index}`, { author: "bot" });
   }
 
-  const fit = Math.floor(dragRoomBytes / 64 / dragLeastBytes);
+  const fit = Math.floor(dragRoomBytes / 64 / leastMessageBytes);
   const names = Array.from({ length: fit + 9 }, (_, index) => `card${index}`);
 
   for (const name of names) {

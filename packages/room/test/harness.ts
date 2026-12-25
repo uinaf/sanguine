@@ -12,6 +12,7 @@ import {
   type ClientMessageKind,
   decodeServerMessage,
   encodeClientMessage,
+  type ReconnectReason,
   RefusalReason,
   type ServerMessage,
 } from "@sanguine.build/proto/v1";
@@ -226,6 +227,8 @@ export type Tab = {
   marks: Array<Uint8Array>;
   /** Its socket takes everything, but the page reads nothing and confirms nothing. */
   isDeaf: (is: boolean) => void;
+  /** Why the server ended the connection, when it said so. */
+  reason: () => ReconnectReason | undefined;
   /** How many bytes it got. */
   bytes: () => number;
   say: (kind: ClientMessageKind, oldestOpenEdit?: number) => void;
@@ -310,6 +313,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
   const blocks: Array<number> = [];
   const marks: Array<Uint8Array> = [];
   let isDeaf = false;
+  let reason: ReconnectReason | undefined;
   let received = 0;
   let connection: "open" | "closed" = "open";
 
@@ -332,6 +336,10 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
       blocks.push(numberOf(bytes));
       received += bytes.length;
       heard.push(...wordsOf(message.value));
+
+      if (kind.case === "reconnect") {
+        ({ reason } = kind.value);
+      }
 
       if (kind.case === "mark") {
         marks.push(kind.value.bytes);
@@ -369,6 +377,7 @@ export function newTab({ rooms }: World, author = "ann", canvas = "canvas"): Tab
     savedAt,
     blocks,
     marks,
+    reason: () => reason,
     isDeaf: (is) => {
       isDeaf = is;
     },
