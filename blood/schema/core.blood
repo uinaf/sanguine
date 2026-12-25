@@ -124,8 +124,8 @@ pub struct Proposal {
     pub sender: Sender
     pub oldest_open_edit: u64
     pub edit: Edit
-    /// The highest seen_up_to of the edit that counts, because of a restore. A higher one counts as 0.
-    /// 0 means that none counts, so a host that forgets it refuses an agent and never lets it through.
+    /// The highest position that counts, because of a restore. Every seen_up_to of the edit above it counts
+    /// as 0. If this is 0, all of them count as 0, and an agent can write only what needs no seen position.
     pub seen_counts_to: u64
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []

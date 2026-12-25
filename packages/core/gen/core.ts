@@ -85,7 +85,7 @@ export interface Proposal {
   readonly sender: v1.Sender;
   readonly oldestOpenEdit: number;
   readonly edit: v1.Edit;
-  /** The highest seen_up_to of the edit that counts, because of a restore. A higher one counts as 0. 0 means that none counts, so a host that forgets it refuses an agent and never lets it through. */
+  /** The highest position that counts, because of a restore. Every seen_up_to of the edit above it counts as 0. If this is 0, all of them count as 0, and an agent can write only what needs no seen position. */
   readonly seenCountsTo: number;
   readonly unknown?: Uint8Array | undefined;
 }

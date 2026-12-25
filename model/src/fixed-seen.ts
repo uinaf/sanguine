@@ -93,6 +93,39 @@ const newObjectAndNumbers = told((say) => [
   ),
 ]);
 
+const deletesWithoutFields = told((say) => [
+  runsOf(bot(1)),
+  each(
+    say(ann, make("empty")),
+    say(ann, make("card", ["week"])),
+    say(bot(1), ...at(0, remove("card"))),
+    say(bot(1), ...at(0, remove("empty"))),
+  ),
+]);
+
+const addsAField = told((say, { undo }) => [
+  runsOf(bot(1), cat(2)),
+  each(
+    say(ann, make("card", ["week"])),
+    say(ann, week(20)),
+    say(bot(1), ...at(0, title(1))),
+    say(cat(2), ...at(0, set("card", "color"))),
+    undo(ann, 1),
+    say(cat(2), ...at(0, set("card", "size"))),
+  ),
+]);
+
+const twoRunsOfOneAgent = told((say) => [
+  runsOf(bot(1), bot(2)),
+  each(
+    say(ann, make("card", ["week"])),
+    say(bot(2), ...at(3, week(11))),
+    say(bot(1), ...at(3, week(12))),
+    say(bot(1), ...at(3, remove("card"))),
+    say(bot(1), ...at(4, week(12))),
+  ),
+]);
+
 const sameValue = told((say) => [
   runsOf(bot(1)),
   each(
@@ -183,6 +216,9 @@ export const seenCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "seen: what an agent has not seen": example,
   "seen: what an agent saw before a restore": restored,
   "seen: its own new object, and two numbers in one edit": newObjectAndNumbers,
+  "seen: it deletes an object without fields": deletesWithoutFields,
+  "seen: it adds a field to an object": addsAField,
+  "seen: two runs of the same agent": twoRunsOfOneAgent,
   "seen: the same value again": sameValue,
   "seen: all of it in one group": inOneGroup,
   "seen: a write that was dropped": forgotten,
