@@ -288,14 +288,20 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     return { released: releasedFrom(dropped), isOwner: false };
   }
 
+  async function confirmClaim(): Promise<void> {
+    if (!(await stillOwns(journal, owner, clock, stopped.signal))) {
+      stepDown();
+    }
+  }
+
   async function answerNext(): Promise<void> {
     const repeated = refusals.splice(0);
     const group = takeGroup(waiting);
     const { released, isOwner } = group.length > 0 ? await decide(group) : nothing;
     const isRefusal = repeated.length > 0 || released?.answers.every(isSaved) === false;
 
-    if (isRefusal && !isOwner && !(await stillOwns(journal, owner, clock, stopped.signal))) {
-      stepDown();
+    if (isRefusal && !isOwner) {
+      await confirmClaim();
     }
 
     if (stopped.signal.aborted) {

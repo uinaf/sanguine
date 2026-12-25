@@ -3,16 +3,19 @@ Promise: every-edit-ends
 Rule: J5, rules 1
 Test: packages/room/test/room.test.ts > an edit is never refused while the journal does not answer at all
 Expected: assertion 2, a new planned wake
-Got: only heard: welcome ann as A at 0, A1 refused unavailable
+Got: only heard: welcome ann as A at 0, A1 refused tooLarge
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -17,7 +17,7 @@ async function ask(journal: Journal, batch: Batch, clock: Clock): Promise<Answer
-   const late = async (): Promise<Answer> => {
-     await clock.sleep(patience.answerMs, answered.signal);
+@@ -47,7 +47,10 @@ export async function store(
+   onState("waiting");
  
--    return { tag: "unknown" };
-+    return { tag: "failed", reason: "unavailable" };
-   };
+   for (let attempt = 1; !stopped.aborted; attempt += 1) {
+-    const answer = (await answerTo(() => journal.commit(batch), clock)) ?? { tag: "unknown" };
++    const answer = (await answerTo(() => journal.commit(batch), clock)) ?? {
++        tag: "failed",
++        reason: "too_large",
++      };
  
-   try {
+     switch (answer.tag) {
+       case "stored":

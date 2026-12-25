@@ -1,0 +1,18 @@
+Break: A refusal leaves before the journal has confirmed the claim
+Promise: every-edit-ends
+Rule: J8
+Test: packages/room/test/refusals.test.ts > refused objectMissing leaves only after the journal has said that the claim holds
+Expected: assertion 2, 1
+Got: 0
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -300,7 +300,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     const { released, isOwner } = group.length > 0 ? await decide(group) : nothing;
+     const isRefusal = repeated.length > 0 || released?.answers.every(isSaved) === false;
+ 
+-    if (isRefusal && !isOwner) {
++    if (isRefusal && isOwner) {
+       await confirmClaim();
+     }
+ 

@@ -1,0 +1,22 @@
+Break: The refusal of an edit that trapped is repeated before the journal has confirmed the claim
+Promise: every-edit-ends
+Rule: J8
+Test: packages/room/test/refusals.test.ts > refused trapped leaves only after the journal has said that the claim holds
+Expected: assertion 3, 1
+Got: 0
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -396,11 +396,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+ 
+       const outcome = answerFromLog(traps, kind.value, log);
+ 
+-      if (outcome?.case === "saved") {
++      if (outcome !== undefined) {
+         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+-      } else if (outcome !== undefined) {
+-        refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
+-        void answerAll();
+       } else if (!traps.blocked.has(clientId)) {
+         const isAlone = traps.alone.has(nameOf(kind.value));
+ 

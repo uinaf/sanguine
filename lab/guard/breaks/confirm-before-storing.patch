@@ -7,20 +7,23 @@ Got: entry 1 is A1,A1 saved,entry 1 is A1
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -247,6 +247,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -252,6 +252,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      const { expectedHead, entries } = output.value;
      const head = expectedHead + entries.length;
  
-+    releaseFrom(ask(core, { case: "stored", value: { head } }), group);
++    release(releasedFrom(ask(core, { case: "stored", value: { head } })), group);
 +
      const outcome = await store(
        journal,
-       {
-@@ -266,7 +268,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       { ...owner, expectedHead, batchId: newId(), entries },
+@@ -271,9 +273,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     state = "serving";
  
-     switch (outcome.tag) {
-       case "stored":
--        releaseFrom(ask(core, { case: "stored", value: { head: outcome.head } }), group);
-         state = "serving";
-         break;
-       case "stepped down":
+     if (outcome.tag === "stored") {
+-      const output = ask(core, { case: "stored", value: { head: outcome.head } });
+-
+-      return { released: releasedFrom(output), isOwner: true };
++      return nothing;
+     }
+ 
+     if (group.length > 1) {
