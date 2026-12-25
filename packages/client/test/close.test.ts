@@ -107,7 +107,7 @@ test("a page that closes while it takes a closed tab over frees nothing before t
     before: async (name, step) => {
       events.push(`${step} ${name}`);
 
-      if (name === "closed") {
+      if (name === "closed" && step === "load") {
         await loading.promise;
       }
     },

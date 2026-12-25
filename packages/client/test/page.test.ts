@@ -198,6 +198,46 @@ describe("two people at one computer", () => {
     );
     expect(recordsIn(store)).toEqual({ ...{ ann: "A/1 sent", own: "N/1 sent" }, "own again": "" });
   });
+
+  test("a record that arrives after somebody else has signed in stays where it is", async () => {
+    const store = storeOf({
+      ann: recordOf("A", { edits: [{ edit: move("A", 1, 1), state: "open" }] }),
+    });
+
+    const [asked, given] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+
+    store.before = async (_name, step) => {
+      if (step === "take") {
+        asked.resolve();
+        await given.promise;
+      }
+    };
+
+    const page = await newPage(store);
+    const server = await page.line(0);
+
+    greet(server, "N");
+    await asked.promise;
+    await sees(() => page.client.picture().connection, "live");
+
+    const before = page.lines.length;
+
+    server.cut();
+    page.clock.pass(patience.longestPauseMs);
+    (await lineOf(page, "N", before)).tell(welcome(1, "N", "history", "bob"));
+    (await lineOf(page, "", before)).tell(welcome(1, "M", "history", "bob"));
+    await sees(() => page.client.picture().connection, "live");
+    given.resolve();
+
+    for (let looks = 0; looks < 3; looks += 1) {
+      await settle();
+      page.clock.pass(lookMs);
+    }
+
+    await settle();
+    expect(listOf(page)).toEqual([]);
+    expect(recordsIn(store)).toMatchObject({ ann: "A/1 open", "own again": "" });
+  });
 });
 
 test("a move that a closed tab sent goes on with its number, and its refusal stays", async () => {

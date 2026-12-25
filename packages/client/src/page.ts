@@ -205,6 +205,10 @@ export async function openPage(
       weigh({ kind: "changes", changes }),
     );
 
+    if (sizes.length > 0 && kept.person !== person) {
+      return true;
+    }
+
     if (sizes.length > 0 && !hasRoomFor(sizesIn(listAll()), sizes)) {
       return false;
     }

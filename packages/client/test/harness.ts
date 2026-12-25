@@ -66,7 +66,7 @@ export type Store = {
   /** Hears when a page gives its records back. */
   frees?: () => void;
   /** Each step of a device begins only when this ends. */
-  before?: (name: string, step: "load" | "keep") => Promise<void>;
+  before?: (name: string, step: "load" | "keep" | "take") => Promise<void>;
 };
 
 export function newDevice(
@@ -148,7 +148,9 @@ export function closedTabsOf(store: Store): ClosedTabs {
         return undefined;
       }
 
+      store.locks.add(name);
       taken.push(name);
+      await store.before?.(name, "take");
 
       return { name, device: newDevice(undefined, store, name) };
     },
