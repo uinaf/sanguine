@@ -14,13 +14,14 @@ let root = "";
 
 const standIn = `
 import { readFileSync } from "node:fs";
-export const chromium = {
+const type = {
   launch: async () => {
     const state = readFileSync(new URL("./state", import.meta.url), "utf8");
     if (state.startsWith("error")) throw new Error(state);
     return { version: () => state, close: async () => {} };
   },
 };
+export const [chromium, firefox, webkit] = [type, type, type];
 `;
 
 const cli = `
@@ -44,7 +45,7 @@ async function setBrowser(state: string): Promise<void> {
 function start(script: string, env: Record<string, string> = {}) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [join(root, "tools", script)], {
     encoding: "utf8",
-    env: { ...process.env, ...env },
+    env: { ...process.env, SANGUINE_BROWSER: "chromium", ...env },
   });
 
   return { code: status, output: stdout + stderr };
@@ -79,6 +80,7 @@ beforeEach(async () => {
       browsers: [
         { name: "chromium", browserVersion: "1.0" },
         { name: "chromium-headless-shell", browserVersion: pinned },
+        { name: "firefox", browserVersion: pinned },
       ],
     }),
   );
@@ -125,6 +127,27 @@ test.each([
   expect(start("doctor.ts").code).toBe(0);
 });
 
+test("another browser is installed only when somebody asks for it", async () => {
+  const env = { SANGUINE_BROWSER: "firefox" };
+
+  await setBrowser("148.0");
+  expect(start("doctor.ts", env)).toMatchObject({
+    code: 1,
+    output: expect.stringContaining(`WRONG  firefox: it is version 148.0, need ${pinned}`),
+  });
+  expect(start("setup.ts", env).code).toBe(0);
+  expect(await installs()).toBe("install --force firefox\n");
+});
+
+test("a browser that no test knows is refused by name", async () => {
+  expect(start("doctor.ts", { SANGUINE_BROWSER: "netscape" })).toMatchObject({
+    code: 2,
+    output: expect.stringContaining(
+      'SANGUINE_BROWSER is "netscape". It can be chromium, firefox, webkit',
+    ),
+  });
+});
+
 test("a missing system package has its own advice and starts no download", async () => {
   await setBrowser("error: x: error while loading shared libraries: libnspr4.so: cannot open");
 
@@ -151,5 +174,5 @@ test("setup shows why the browser could not be installed", async () => {
 
   expect(code).toBe(2);
   expect(output).toContain("no space left on the disk");
-  expect(output).toContain("could not install Chromium");
+  expect(output).toContain("could not install chromium");
 });

@@ -2,8 +2,9 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join } from "node:path";
 
-import { chromium } from "playwright";
 import { number, object, parse } from "valibot";
+
+import { launchBrowser } from "../../launch.ts";
 
 const types = new Map([
   [".html", "text/html"],
@@ -50,7 +51,7 @@ export async function serveFolder(folder: string): Promise<Site> {
 
 /** Opens the page in Chromium, and gives its title once it is no longer empty, without the port. */
 export async function readTitle(url: string): Promise<string> {
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
 
   try {
     const page = await browser.newPage();
