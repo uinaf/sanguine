@@ -2,8 +2,8 @@ Break: Only the first entry of a group gets the time of the group
 Promise: same-canvas
 Rule: SPEC 3
 Test: packages/core/test/writers.test.ts > every entry of a group has its time, and no answer depends on it
-Expected: todo only-the-first-entry-of-a-group-has-its-time
-Got: todo
+Expected: assertion 1, [1]: 500, 9007199254740991, 9007199254740991, 1, 1, 400, 400,
+Got: 1, 9007199254740991, 1, 1, 1, 400, 1,
 
 --- a/blood/core/core.blood
 +++ b/blood/core/core.blood

@@ -2,8 +2,8 @@ Break: A set with the value that is already there does not change the writer
 Promise: same-canvas
 Rule: SPEC 5
 Test: packages/core/test/writers.test.ts > a set to the value that is already there changes the writer
-Expected: todo the-same-value-keeps-the-old-writer
-Got: todo
+Expected: assertion 1, [0].fields[0]: "value": { "kind": { "case": "whole", "value": 1, }, }, "writer": "bob", }, ], "id": "card", "type": "card",
+Got: "unknown": undefined, "value": { "kind": { "case": "whole", "value": 1, }, "unknown": undefined, }, "writer": "ann", }, ], "id": "card", "type": "card", "unknown": undefined,
 
 diff --git a/blood/core/document.blood b/blood/core/document.blood
 --- a/blood/core/document.blood

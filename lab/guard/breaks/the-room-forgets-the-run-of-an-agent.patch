@@ -2,8 +2,8 @@ Break: The room stores an agent without its run and person
 Promise: same-canvas
 Rule: E13
 Test: packages/room/test/times.test.ts > the room says who wrote an edit, with the run and the person of an agent
-Expected: todo the-room-forgets-the-run-of-an-agent
-Got: todo
+Expected: assertion 4, [1][0]: "bot 7/ann",
+Got: "bot",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
