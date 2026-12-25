@@ -445,7 +445,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 
 An entry with an older time than the one before it still fits.
 
-**To apply an entry:** make its changes with the first writer as the writer, set the positions of section 2, and set the head to its position. `load` never asks steps 8 and 9 of section 4, and an entry stores neither the holds nor the two numbers of step 9. A start makes the run, an end ends it, an undo does what its lines say and marks the run as undone. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The oldest open number of the entry becomes the floor, and every settled number below it is forgotten.
+**To apply an entry:** make its changes with the first writer as the writer, set the positions of section 2, and set the head to its position. `load` never asks steps 8 and 9 of section 4, and an entry stores neither the holds nor what the agent had seen. A start makes the run, an end ends it, an undo does what its lines say and marks the run as undone. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The oldest open number of the entry becomes the floor, and every settled number below it is forgotten.
 
 At least one change, and the author as the writer of all changes, are rules for a saved edit. Each later kind has rules of its own.
 
@@ -662,8 +662,9 @@ These follow from the sections above. A test can check them without the model.
 - After any input without a fault that is not a `preview`, a `read` or a `changes`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`.
 - Read the entries alone, from position 1 to the confirmed head, and note who wrote each field. An undo gives back the writers that it names. These are the writers in the view of the confirmed copy. Go on with the entries of the open group, and they are those of the decided copy. The shown copy is a guess, so nothing is promised for it.
 - Give each `decide` another time: all answers and views stay the same, and the entries differ only in the time.
-- Take a saved change of an agent, except a create, and the copy before its edit. Every field that it wrote had the agent itself as its author, or a position that is not above the number that counts. If it wrote a field that was not there, or deleted the object, the gone position was not above that number either.
-- An edit of a person is never refused with `changed`.
+- Take a saved change of an agent, except a create, and the copy before its edit. Every field that it wrote had the agent itself as its author, or a position that is not above the `seen_up_to` of the change. If it wrote a field that was not there, or deleted the object, the gone position was not above that number either.
+- Take a saved change of an agent, and the copy before its edit. If its object was there, nobody held it.
+- An edit of a person is never refused with `held` or `changed`.
 - An agent that is refused with `changed` reads all objects of the edit again. If no entry came in between, a new edit with the same changes and the new positions is not refused with `changed`.
 - A core from the entries has the same positions as the confirmed copy. No view shows them, so only later answers can.
 - `snapshot`, `stop_snapshot` and `compare_part` change nothing else. Add such steps anywhere, but not between two pages of a reading: every other output stays the same.
@@ -674,9 +675,9 @@ These follow from the sections above. A test can check them without the model.
 - An edit is saved at most once.
 - An object id is created at most once.
 - An edit that only deletes one existing object is never refused for its size.
-- Directly after an undo that a core decided, no field of the canvas has that run as its writer. A loaded undo can leave one, because the core does not check that its lines are complete (section 6). The undo of another run can bring its work back later, because U4 does not skip undone runs.
+- Directly after an undo that a core decided, only a field that this undo kept with `held` has that run as its writer. A loaded undo can leave one, because the core does not check that its lines are complete (section 6). The undo of another run can bring its work back later, because U4 does not skip undone runs.
 - An undo changes only fields whose writer was that run. All other fields, their values and writers stay.
-- If no other entry changed an object between the start and the undo of a run, and a core decided that undo, the objects have the same values and writers as before the start. Their positions are later. In a loaded undo, the core takes the earlier values as they are stored (section 6).
+- If no other entry changed an object between the start and the undo of a run, a core decided that undo, and nobody held the object at that moment, the objects have the same values and writers as before the start. Their positions are later. In a loaded undo, the core takes the earlier values as they are stored (section 6).
 - In the log, a run has one start before its first edit, at most one end, and at most one undo. No edit of a run comes after its end or its undo.
 - Load all entries into a new core. It gives the same answers about every run as the confirmed copy.
 
@@ -861,4 +862,4 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 - **Runs and undo.** Not here: an end after a quiet time, limits on runs, a budget that keeps a run small enough for its undo (#44, #46). Holds of parents and children (H7, #30). An undo of created, deleted and moved objects, and of place and point (#46). The first position that a start may search from, and the random bytes of each edit (#39). A check that the log still has every entry since the start of the run (U8, #41 and #46).
 - **What a restart forgets:** refusals and the answer `undone`. It decides such an edit again, unless its number is below the floor.
 - **Who may end or undo a run.** Today every sender may do it with any run, also an agent with the run of another one. #47 decides this before a server listens to anybody but its own computer.
-- **Later issues.** Parents and order (#30), field types, defaults, limits and permissions (#31), snapshots, forgetting old clients and old deleted ids (E10, P9, #35), removal (S1 to S7), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.
+- **Later issues.** Parents and order (#30), field types, defaults, limits and permissions (#31), forgetting old clients and old deleted ids (E10, P9, #35), removal (S1 to S7), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.
