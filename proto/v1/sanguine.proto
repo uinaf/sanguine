@@ -430,6 +430,13 @@ message Reconnect {
 // The answer to Ping. It says nothing about any edit.
 message Pong {}
 
+// The server has the edits of this client up to this number, and they wait, because their author saves
+// more than the canvas can send to everybody. It says so again while they wait. So the client neither
+// hangs up nor sends them again.
+message Later {
+  uint64 edit_number = 1 [(sanguine.limits.field) = {min: 1}];
+}
+
 // Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a
 // broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the
 // stream in small parts: Chromium unpacks a whole part before anyone can stop it.
@@ -453,5 +460,6 @@ message ServerMessage {
     PeerDrag drag = 5;
     Compressed compressed = 6;
     Pong pong = 7;
+    Later later = 8;
   }
 }

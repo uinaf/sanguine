@@ -2,9 +2,9 @@ import {
   type BoardTab,
   countWeeks,
   lookFor,
-  movesIn,
+  movesOf,
   type Story,
-  weeksInFile,
+  weeksOf,
   type Weeks,
   writersOf,
 } from "./board.ts";
@@ -23,11 +23,11 @@ async function onScreen(what: string, tab: BoardTab, wanted: string): Promise<Fa
   return { what, wanted, got: await lookFor(async () => countWeeks(await tab.weeks()), wanted) };
 }
 
-async function inFile({ lab }: Scene, wanted: string): Promise<Fact> {
+async function inStorage({ saved }: Scene, wanted: string): Promise<Fact> {
   return {
-    what: "the weeks in the file",
+    what: "the saved weeks",
     wanted,
-    got: await lookFor(() => countWeeks(weeksInFile(lab)), wanted),
+    got: await lookFor(async () => countWeeks(weeksOf(await saved())), wanted),
   };
 }
 
@@ -49,7 +49,7 @@ const steps: ReadonlyArray<Step<Scene>> = [
       await scene.ann.clicks("Add 40 cards");
       yield await onScreen("the weeks that Ann sees", scene.ann, "40 on week 10");
       yield await hasStatus(scene.ann, "Saved");
-      yield await inFile(scene, "40 on week 10");
+      yield await inStorage(scene, "40 on week 10");
     },
   },
   {
@@ -57,11 +57,11 @@ const steps: ReadonlyArray<Step<Scene>> = [
     async *play(scene) {
       await scene.ann.clicks("Ask the planner");
       yield await onScreen("the weeks that Ann sees", scene.ann, "40 on week 11");
-      yield await inFile(scene, "40 on week 11");
+      yield await inStorage(scene, "40 on week 11");
 
-      const moves = movesIn(scene.lab);
+      const moves = movesOf(await scene.saved());
 
-      yield { what: "the changes in the file", wanted: "40", got: String(moves.length) };
+      yield { what: "the saved changes", wanted: "40", got: String(moves.length) };
       yield {
         what: "writer of the 40 changes",
         wanted: "the planner in one run for ann",
@@ -78,7 +78,7 @@ const steps: ReadonlyArray<Step<Scene>> = [
 
       yield await onScreen("the weeks in her second tab", scene.other, movedLater);
       yield await hasStatus(scene.ann, "Saved");
-      yield await inFile(scene, movedLater);
+      yield await inStorage(scene, movedLater);
     },
   },
   {
@@ -98,7 +98,7 @@ const steps: ReadonlyArray<Step<Scene>> = [
     name: "one click",
     async *play(scene) {
       yield { what: "the undo button", wanted: "on", got: await scene.ann.button("undo") };
-      yield missing("the file", "35 on week 10, 5 on week 20, in one new entry");
+      yield missing("the saved weeks", "35 on week 10, 5 on week 20, in one new entry");
     },
   },
   {
@@ -116,13 +116,13 @@ const steps: ReadonlyArray<Step<Scene>> = [
   {
     name: "a late change of the run arrives",
     async *play() {
-      yield missing("the late change", "a refusal and the same file");
+      yield missing("the late change", "a refusal and the same saved weeks");
     },
   },
   {
     name: "the model reads the log alone",
-    async *play({ lab, ann, other }) {
-      const wanted = inWords(weeksInFile(lab));
+    async *play({ saved, ann, other }) {
+      const wanted = inWords(weeksOf(await saved()));
 
       yield { what: "the canvas that Ann sees", wanted, got: inWords(await ann.weeks()) };
       yield { what: "the canvas in her second tab", wanted, got: inWords(await other.weeks()) };

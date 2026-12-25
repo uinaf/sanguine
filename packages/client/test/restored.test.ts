@@ -1,7 +1,7 @@
 import type { Edit, Entry } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { bytesOf, entryOf } from "../../core/test/words.ts";
+import { bytesOf, ended, entryOf, started } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
 import { openOn, startRun } from "../src/inside.ts";
 import {
@@ -93,6 +93,21 @@ test.each([
 
   void canvas.edit(Task.create({ title: "by hand" }));
   await sees(() => editsIn(again).map((edit) => edit.run), [0]);
+});
+
+test("the end of another run with the same number after a restore is not a stop of this one", async () => {
+  const { canvas, run, restore } = await working();
+  const again = await restore();
+
+  again.tell(
+    entries(
+      1,
+      bytesOf(started("B1/s", "other 2/ann", "Another run")),
+      bytesOf(ended("B2/e", "other 2/ann", 2, "finished")),
+    ),
+  );
+  await sees(() => canvas.runs().map(({ number, state }) => [number, state.case]), [[2, "ended"]]);
+  expect(run.stopped.aborted).toBe(false);
 });
 
 test("nobody can send the work of an older run again after a restore", async () => {
