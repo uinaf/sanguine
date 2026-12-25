@@ -42,7 +42,7 @@ const anEdit: Edit = {
   digest,
   changes: [{ kind: { case: "delete", value: { objectId: "o1" } }, seenUpTo: 0 }],
   run: 0,
-  seenIn: "",
+  countsIn: "",
 };
 
 test("every root has a codec in this test", () => {
@@ -110,7 +110,7 @@ test("the five kinds of value stay different", () => {
       seenUpTo: 0,
     };
 
-    const data = encoded(encodeEditContent({ changes: [change], run: 0, seenIn: "" }));
+    const data = encoded(encodeEditContent({ changes: [change], run: 0, countsIn: "" }));
     const back = decodeEditContent(data);
     assert.ok(back.ok);
     const [first] = back.value.changes;

@@ -129,7 +129,7 @@ describe("a node that is written and read again", () => {
       Task.remove(task),
     );
 
-    const encoded = encodeEditContent({ run: 0, seenIn: "", changes });
+    const encoded = encodeEditContent({ run: 0, countsIn: "", changes });
 
     expect(encoded.ok && decodeEditContent(encoded.bytes)).toMatchObject({
       ok: true,

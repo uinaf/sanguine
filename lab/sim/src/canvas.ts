@@ -16,7 +16,7 @@ import {
 import { idIn, sayText } from "./texts.ts";
 
 /** What somebody asks for: changes, or one request about a run. */
-export type Task = Pick<EditContent, "changes" | "run" | "request" | "seenIn">;
+export type Task = Pick<EditContent, "changes" | "run" | "request" | "countsIn">;
 
 /** An entry as the journal has it. Its first writer made it. */
 export type Stored = SavedEdit & {
@@ -193,13 +193,13 @@ export function taskOf(work: Work, history = ""): Task {
     case "changes":
       return {
         ...{ changes: work.changes, run: work.run ?? 0 },
-        seenIn: work.seenIn ?? (work.run === undefined ? "" : history),
+        countsIn: work.countsIn ?? (work.run === undefined ? "" : history),
       };
     case "start": {
       const { name, plannedObjects } = work;
 
       return {
-        ...{ changes: [], run: 0, seenIn: "" },
+        ...{ changes: [], run: 0, countsIn: "" },
         request: { kind: { case: "startRun", value: { name, plannedObjects } } },
       };
     }
@@ -208,14 +208,14 @@ export function taskOf(work: Work, history = ""): Task {
       const { target, reason } = work;
 
       return {
-        ...{ changes: [], run: work.run ?? 0, seenIn: history },
+        ...{ changes: [], run: work.run ?? 0, countsIn: history },
         request: { kind: { case: "endRun", value: { run: target, reason: RunEnd[reason] } } },
       };
     }
 
     case "undo":
       return {
-        ...{ changes: [], run: work.run ?? 0, seenIn: history },
+        ...{ changes: [], run: work.run ?? 0, countsIn: history },
         request: { kind: { case: "undoRun", value: { run: work.target } } },
       };
   }
@@ -285,14 +285,14 @@ function decideRequest(
     : no("runEnded");
 }
 
-const isUnseen = ({ cards, head }: Canvas, { changes, seenIn }: Task, author: string): boolean =>
+const isUnseen = ({ cards, head }: Canvas, { changes, countsIn }: Task, author: string): boolean =>
   changes.some(({ kind, seenUpTo }) => {
     const card =
       kind.case === "setField" || kind.case === "delete"
         ? cards.get(kind.value.objectId)
         : undefined;
 
-    const seen = seenIn === "" ? 0 : seenUpTo;
+    const seen = countsIn === "" ? 0 : seenUpTo;
 
     return (
       card !== undefined &&

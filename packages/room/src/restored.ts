@@ -7,10 +7,13 @@ const noRun = Number.MAX_SAFE_INTEGER;
  * Up to which position the canvas still has what it had in this history. After a restore, a higher one
  * can mean something else. Nothing counts from a history that nobody knows (E11, E15).
  */
-export function countsTo({ history, earlier }: Pick<Claim, "history" | "earlier">, seenIn: string) {
-  const from = earlier.findIndex((restore) => restore.history === seenIn);
+export function countsTo(
+  { history, earlier }: Pick<Claim, "history" | "earlier">,
+  countsIn: string,
+) {
+  const from = earlier.findIndex((restore) => restore.history === countsIn);
 
-  if (seenIn === history) {
+  if (countsIn === history) {
     return Number.MAX_SAFE_INTEGER;
   }
 
@@ -26,7 +29,7 @@ export function forgetOldRuns(claim: Pick<Claim, "history" | "earlier">): (edit:
   const begin = claim.earlier.at(-1)?.backTo ?? 0;
 
   const isOver = (run: number, edit: Edit): boolean =>
-    run <= begin || edit.seenIn !== claim.history;
+    run <= begin || edit.countsIn !== claim.history;
 
   return (edit) => {
     const { run, request } = edit;
@@ -38,7 +41,7 @@ export function forgetOldRuns(claim: Pick<Claim, "history" | "earlier">): (edit:
 
     const isLost =
       (run > 0 && isOver(run, edit)) ||
-      target > countsTo(claim, edit.seenIn) ||
+      target > countsTo(claim, edit.countsIn) ||
       (request?.kind.case === "endRun" && target <= begin);
 
     if (!isLost) {

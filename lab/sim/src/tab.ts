@@ -213,7 +213,7 @@ export function newTab(number: number, room: Room): Tab {
     const { historyId, position } = read;
 
     return {
-      ...{ kind: "changes", ...acting(), ...(historyId !== "" && { seenIn: historyId }) },
+      ...{ kind: "changes", ...acting(), ...(historyId !== "" && { countsIn: historyId }) },
       changes: asked.map((each) => ({ ...each, seenUpTo: position })),
     };
   }

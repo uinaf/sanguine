@@ -100,11 +100,11 @@ export type Tab = {
 /**
  * What a person or an agent asks for. Only an agent acts in a `run`, and it names the run in each work
  * but a start. The position at which a start is saved is the number of its run. An end and an undo are
- * about the run `target`. `seenIn` is the history in which the agent read, for every `seenUpTo` of its
+ * about the run `target`. `countsIn` is the history in which the agent read, for every `seenUpTo` of its
  * changes (E15).
  */
 export type Work =
-  | { kind: "changes"; changes: ReadonlyArray<Change>; run?: number; seenIn?: string }
+  | { kind: "changes"; changes: ReadonlyArray<Change>; run?: number; countsIn?: string }
   | { kind: "start"; name: string; plannedObjects: number }
   | {
       kind: "end";
@@ -245,17 +245,17 @@ const isNot =
   ({ edit }: { edit: Edit }): boolean =>
     keyOf(edit) !== key;
 
-type Content = Pick<Edit, "changes" | "run" | "request" | "seenIn">;
+type Content = Pick<Edit, "changes" | "run" | "request" | "countsIn">;
 
 function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
   switch (work.kind) {
     case "changes":
-      return { changes: work.changes, run: work.run ?? 0, seenIn: work.seenIn ?? runOf };
+      return { changes: work.changes, run: work.run ?? 0, countsIn: work.countsIn ?? runOf };
     case "start": {
       const { name, plannedObjects } = work;
 
       return {
-        ...{ changes: [], run: 0, seenIn: "" },
+        ...{ changes: [], run: 0, countsIn: "" },
         request: { kind: { case: "startRun", value: { name, plannedObjects } } },
       };
     }
@@ -264,7 +264,7 @@ function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
       const { target, reason, run = 0 } = work;
 
       return {
-        ...{ changes: [], run, seenIn: run === 0 ? clickedIn : runOf },
+        ...{ changes: [], run, countsIn: run === 0 ? clickedIn : runOf },
         request: { kind: { case: "endRun", value: { run: target, reason: RunEnd[reason] } } },
       };
     }
@@ -272,7 +272,7 @@ function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
     case "undo":
       return {
         ...{ changes: [], run: work.run ?? 0 },
-        seenIn: work.run === undefined ? clickedIn : runOf,
+        countsIn: work.run === undefined ? clickedIn : runOf,
         request: { kind: { case: "undoRun", value: { run: work.target } } },
       };
   }
@@ -281,7 +281,7 @@ function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
 const reasonOf = (reason: RunEnd): Extract<Work, { kind: "end" }>["reason"] =>
   reason === RunEnd.finished ? "finished" : reason === RunEnd.failed ? "failed" : "stopped";
 
-function workOf({ changes, run, request, seenIn }: Edit): Work {
+function workOf({ changes, run, request, countsIn }: Edit): Work {
   const acting = run === 0 ? {} : { run };
 
   if (request?.kind.case === "startRun") {
@@ -303,7 +303,7 @@ function workOf({ changes, run, request, seenIn }: Edit): Work {
     return { kind: "undo", target: request.kind.value.run, ...acting };
   }
 
-  return { kind: "changes", changes, ...acting, ...(seenIn !== "" && { seenIn }) };
+  return { kind: "changes", changes, ...acting, ...(countsIn !== "" && { countsIn }) };
 }
 
 const isRequest = (work: Work): work is Request => work.kind === "end" || work.kind === "undo";
@@ -518,7 +518,7 @@ export async function openClient(
 
     const proposals = inOrder.map((edit) => ({
       ...{ sender: by, oldestOpenEdit: 1, edit },
-      seenCountsTo: edit.seenIn === shown.historyId ? Number.MAX_SAFE_INTEGER : 0,
+      seenCountsTo: edit.countsIn === shown.historyId ? Number.MAX_SAFE_INTEGER : 0,
     }));
 
     const output = ask(core, { case: "preview", value: { proposals } });

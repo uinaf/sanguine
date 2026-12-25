@@ -165,7 +165,7 @@ export interface EditJson {
   /** Absent in an edit with changes. */
   readonly request?: RunRequestJson;
   /** The history of every position in the edit: each seen_up_to, the run in which it acts, and the run that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one for an unknown history. */
-  readonly seenIn: string;
+  readonly countsIn: string;
   readonly unknown?: string;
 }
 
@@ -177,7 +177,7 @@ export interface EditContentJson {
   /** Absent in an edit with changes. */
   readonly request?: RunRequestJson;
   /** As in Edit. It is not the history in which the edit was made. */
-  readonly seenIn: string;
+  readonly countsIn: string;
   readonly unknown?: string;
 }
 
@@ -592,7 +592,7 @@ export const Edit: Schema.Codec<v1.Edit, EditJson> = message("Edit", {
   changes: list(Change, 4060),
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
-  seenIn: text(0, 64),
+  countsIn: text(0, 64),
 }).check(fits(v1.encodeEdit));
 
 /** What the client hashes for the digest of an edit. It is never sent. */
@@ -603,7 +603,7 @@ export const EditContent: Schema.Codec<v1.EditContent, EditContentJson> = messag
   changes: list(Change, 4060),
   run: whole(0, 9007199254740991),
   request: maybe(RunRequest),
-  seenIn: text(0, 64),
+  countsIn: text(0, 64),
 }).check(fits(v1.encodeEditContent));
 
 export type FieldSet = v1.FieldSet;

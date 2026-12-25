@@ -350,7 +350,7 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
         ? { kind: "changes", changes: written.changes }
         : {
             ...{ kind: "changes", changes: agent.seen.sign(written.changes) },
-            ...{ run: agent.run, seenIn: agent.runOf },
+            ...{ run: agent.run, countsIn: agent.runOf },
           };
 
     if (!hasRoomFor(held(), [weigh(work)])) {

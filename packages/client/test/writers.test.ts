@@ -125,7 +125,7 @@ test("an agent acts in the run that it started, and ends it", async () => {
     kind: "changes",
     changes: [{ ...set("card", "x", 1), seenUpTo: 2 }],
     run: 2,
-    seenIn: "history",
+    countsIn: "history",
   } as const;
 
   await tab.client.add(moved);
@@ -135,7 +135,7 @@ test("an agent acts in the run that it started, and ends it", async () => {
 
   await tab.client.add(ending, undefined, "history");
   expect(sentIn(server, 3)).toMatchObject({
-    ...{ run: 2, seenIn: "history" },
+    ...{ run: 2, countsIn: "history" },
     request: { kind: { case: "endRun", value: { run: 2, reason: RunEnd.finished } } },
   });
   expect(tab.client.picture().list.map((item) => item.work)).toEqual([start, moved, ending]);
@@ -222,7 +222,7 @@ async function liveFor(you: Sender) {
   return {
     tab,
     named: () =>
-      server.said.flatMap(({ kind }) => (kind.case === "edit" ? [kind.value.seenIn] : [])),
+      server.said.flatMap(({ kind }) => (kind.case === "edit" ? [kind.value.countsIn] : [])),
   };
 }
 

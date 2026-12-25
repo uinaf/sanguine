@@ -28,7 +28,7 @@ export const pad = (size: number): Uint8Array => {
 
 const digest = new Uint8Array(32);
 const author = { id: "a" };
-const edit = { clientId: "c", number: 1, digest, changes: [], run: 0, seenIn: "" };
+const edit = { clientId: "c", number: 1, digest, changes: [], run: 0, countsIn: "" };
 
 const noChanges = {
   number: 1,
@@ -98,7 +98,7 @@ export const limited: ReadonlyArray<Limited> = [
   alone("EditContent", 1_048_576, (unknown): EditContent => ({
     changes: [],
     run: 0,
-    seenIn: "",
+    countsIn: "",
     unknown,
   })),
   alone("Entry", 4_194_304, (unknown): Entry => ({ ...entry, unknown })),

@@ -328,9 +328,9 @@ priv fn describe_edit(m: schema.v1.Edit, mut out: std.bytes.Bytes) {
         describe_run_request(value, mut out)
     } else { out.push_str("-") }
     out.push_str(";")
-    out.push_str("seen_in=")
+    out.push_str("counts_in=")
     out.push_str("t")
-    schemacheck.put_hex(mut out, m.seen_in)
+    schemacheck.put_hex(mut out, m.counts_in)
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -356,9 +356,9 @@ priv fn describe_edit_content(m: schema.v1.EditContent, mut out: std.bytes.Bytes
         describe_run_request(value, mut out)
     } else { out.push_str("-") }
     out.push_str(";")
-    out.push_str("seen_in=")
+    out.push_str("counts_in=")
     out.push_str("t")
-    schemacheck.put_hex(mut out, m.seen_in)
+    schemacheck.put_hex(mut out, m.counts_in)
     out.push_str(";")
     out.push_str("unknown=b")
     schemacheck.put_hex(mut out, m.unknown)
@@ -1589,9 +1589,9 @@ priv fn take_edit(data: [u8], mut at: u64) -> schema.v1.Edit {
         let value = take_run_request(data, mut at)
         request_ = .Some(move value)
     }
-    let seen_in_ = schemacheck.take_text(data, mut at)
+    let counts_in_ = schemacheck.take_text(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, seen_in: move seen_in_, unknown: move unknown_ }
+    schema.v1.Edit { client_id: move client_id_, number: move number_, digest: move digest_, changes: move changes_, run: move run_, request: move request_, counts_in: move counts_in_, unknown: move unknown_ }
 }
 
 priv fn take_edit_content(data: [u8], mut at: u64) -> schema.v1.EditContent {
@@ -1607,9 +1607,9 @@ priv fn take_edit_content(data: [u8], mut at: u64) -> schema.v1.EditContent {
         let value = take_run_request(data, mut at)
         request_ = .Some(move value)
     }
-    let seen_in_ = schemacheck.take_text(data, mut at)
+    let counts_in_ = schemacheck.take_text(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.EditContent { changes: move changes_, run: move run_, request: move request_, seen_in: move seen_in_, unknown: move unknown_ }
+    schema.v1.EditContent { changes: move changes_, run: move run_, request: move request_, counts_in: move counts_in_, unknown: move unknown_ }
 }
 
 priv fn take_field_set(data: [u8], mut at: u64) -> schema.v1.FieldSet {

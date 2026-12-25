@@ -167,7 +167,7 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
         const ended = await save(
           `a change of ${id}`,
           {
-            ...{ kind: "changes", run, seenIn: historyId },
+            ...{ kind: "changes", run, countsIn: historyId },
             changes: [{ ...setWeek(id, card.week + 1), seenUpTo: position }],
           },
           runOf,

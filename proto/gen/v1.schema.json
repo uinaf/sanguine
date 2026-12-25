@@ -727,7 +727,7 @@
           "$ref": "#/$defs/RunRequest",
           "description": "Absent in an edit with changes."
         },
-        "seenIn": {
+        "countsIn": {
           "type": "string",
           "maxLength": 64,
           "description": "The history of every position in the edit: each seen_up_to, the run in which it acts, and the run that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one for an unknown history. At most 64 bytes in UTF-8."
@@ -745,7 +745,7 @@
         "digest",
         "changes",
         "run",
-        "seenIn"
+        "countsIn"
       ],
       "additionalProperties": false
     },
@@ -770,7 +770,7 @@
           "$ref": "#/$defs/RunRequest",
           "description": "Absent in an edit with changes."
         },
-        "seenIn": {
+        "countsIn": {
           "type": "string",
           "maxLength": 64,
           "description": "As in Edit. It is not the history in which the edit was made. At most 64 bytes in UTF-8."
@@ -785,7 +785,7 @@
       "required": [
         "changes",
         "run",
-        "seenIn"
+        "countsIn"
       ],
       "additionalProperties": false
     },

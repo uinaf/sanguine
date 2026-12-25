@@ -29,7 +29,7 @@ const move = (clientId: string, number: number, x: number): Edit => ({
   ...{ clientId, number, digest: new Uint8Array(32).fill(x) },
   changes: [set("card", "x", x)],
   run: 0,
-  seenIn: "",
+  countsIn: "",
 });
 
 const recordOf = (clientId: string, rest: Partial<Kept>): Kept => ({
