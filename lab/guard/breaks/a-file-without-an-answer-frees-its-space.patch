@@ -1,9 +1,9 @@
 Break: A file that got no answer gives its bytes back at once
 Promise: files-leave-room
 Rule: #80
-Test: packages/artifacts/test/quota.test.ts > bytes of a put without an answer stay reserved until the canvas opens again: it landed
-Expected: assertion 1, x
-Got: y
+Test: packages/artifacts/test/quota.test.ts > bytes of a put without an answer stay reserved until the canvas opens again: it did not land
+Expected: assertion 2, the disk is full
+Got: reserved
 
 --- a/packages/artifacts/src/quota.ts
 +++ b/packages/artifacts/src/quota.ts

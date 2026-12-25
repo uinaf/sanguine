@@ -2,8 +2,8 @@ Break: A file with a name that exists replaces the first one
 Promise: a-revision-never-changes
 Rule: #80
 Test: packages/artifacts/test/folder.test.ts > a name is used once, and the first file stays as it is
-Expected: assertion 1, x
-Got: y
+Expected: assertion 1, 1,2,3
+Got: 4
 
 --- a/packages/artifacts/src/folder.ts
 +++ b/packages/artifacts/src/folder.ts

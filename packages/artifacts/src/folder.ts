@@ -15,7 +15,7 @@ export type Handle = {
 /** The part of `node:fs/promises` that reaches the disk. */
 export type Disk = {
   readonly mkdir: (path: string) => Promise<void>;
-  readonly open: (path: string, flags: "r" | "wx") => Promise<Handle>;
+  readonly open: (path: string, flags: string) => Promise<Handle>;
   readonly readdir: (path: string) => Promise<Array<string>>;
   readonly readFile: (path: string) => Promise<Uint8Array>;
   readonly realpath: (path: string) => Promise<string>;

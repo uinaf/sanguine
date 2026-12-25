@@ -76,7 +76,11 @@ export function lostByPowerCut(seen: ReadonlyArray<Event>, file: string): Array<
     const flushed = last("flush", dirname(path));
 
     if (flushed === -1 || flushed < made) {
-      lost.push(path === file ? "its name" : `the folder ${path.length - file.length}`);
+      lost.push(
+        path === file
+          ? "its name"
+          : `the name of the folder ${file.slice(path.length).split("/").length - 1} above it`,
+      );
     }
   }
 

@@ -2,8 +2,8 @@ Break: A file that lands while another save measures the disk counts nowhere
 Promise: files-leave-room
 Rule: #80
 Test: packages/artifacts/test/quota.test.ts > a file that lands while another save measures the disk is still counted
-Expected: assertion 1, x
-Got: y
+Expected: assertion 1, the disk is full
+Got: reserved
 
 --- a/packages/artifacts/src/quota.ts
 +++ b/packages/artifacts/src/quota.ts
