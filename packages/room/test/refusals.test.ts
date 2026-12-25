@@ -251,6 +251,62 @@ test("a client that came back while the room asked hears refused only after a ne
   expect(refusalsIn(ann)).toEqual([]);
 });
 
+test.each<[string, (here: World, wait: Promise<undefined>) => Promise<void>]>([
+  [
+    "the question about the first one is open",
+    async (here, wait) => {
+      here.confirm(async (really) => {
+        await wait;
+
+        return really();
+      });
+    },
+  ],
+  [
+    "all of them wait behind the batch of somebody else",
+    async (here, wait) => {
+      const bo = await joined(here, "B", { author: "bo" });
+
+      here.answer(async (batch, really) => {
+        await wait;
+
+        return really(batch);
+      });
+      bo.edit(edit("B1/x", "bo", [create("another")]));
+      await becomes(() => here.batches.length, 1);
+    },
+  ],
+])("a page that comes again keeps the order of its edits while %s", async (_, holds) => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  const said = Promise.withResolvers<undefined>();
+
+  const sent = [
+    edit("A1/x", "ann", [remove("card")]),
+    edit("A2/x", "ann", [create("card")]),
+    edit("A3/x", "ann", [create("card")]),
+  ];
+
+  await holds(here, said.promise);
+
+  for (const each of sent) {
+    ann.edit(each);
+    await settle();
+  }
+
+  const again = await joined(here, "A");
+
+  for (const each of sent) {
+    again.edit(each);
+  }
+
+  await settle();
+  said.resolve(undefined);
+  await hears(again, "A2 saved");
+  await hears(again, "A1 refused objectMissing");
+  await hears(again, "A3 refused objectExists");
+});
+
 test("an edit behind 600 refused ones is saved after one question", async () => {
   const here = openWorld();
   const bot = await joined(here, "A", { author: "bot" });

@@ -10,10 +10,12 @@ import {
   type StoredChange,
   type Value,
 } from "@sanguine.build/proto/v1";
-import { chromium, type Page } from "playwright";
+import type { Page } from "playwright";
 import { object, parse, string } from "valibot";
 import { expect, vi } from "vite-plus/test";
 
+import { browserName } from "../../tools/browser.ts";
+import { launchBrowser } from "../../tools/launch.ts";
 import { wordsOf } from "../../packages/room/test/harness.ts";
 import { type Lab, later, newLab, storedIn } from "./lab.ts";
 
@@ -157,7 +159,9 @@ function holdDigests(): void {
   });
 }
 
-export function fillDevice(how: FullDevice): void {
+const hasLimit = browserName() === "chromium";
+
+export function fillDevice({ how, isLimited }: { how: FullDevice; isLimited: boolean }): void {
   const { put } = Object.getOwnPropertyDescriptors(IDBObjectStore.prototype);
 
   Object.defineProperty(IDBObjectStore.prototype, "put", {
@@ -172,6 +176,14 @@ export function fillDevice(how: FullDevice): void {
       }
 
       const request = put.value?.apply(this, record);
+
+      if (!isLimited) {
+        request?.addEventListener("success", () => {
+          this.transaction.abort();
+        });
+
+        return request;
+      }
 
       put.value?.call(this, new Uint8Array(4 * 1024 * 1024), "more than the disk has room for");
 
@@ -396,7 +408,7 @@ function describeStored(lab: Lab): Array<string> {
 /** Real tabs with a real server and a real file. A failure keeps what all three had. */
 export async function withPeople(name: string, play: (scene: Scene) => Promise<void>) {
   const lab = await newLab();
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
 
   later(() => browser.close());
 
@@ -806,7 +818,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
           await tell("one digest");
         }
       },
-      fillsDevice: (how = "fails later") => page.evaluate(fillDevice, how),
+      fillsDevice: (how = "fails later") => page.evaluate(fillDevice, { how, isLimited: hasLimit }),
       freesDevice: () => tell("the device is free"),
       endsAll: () =>
         vi.waitFor(
@@ -875,7 +887,10 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
     const page = await context.newPage();
 
     await follow(who, page);
-    await limitStorage(page);
+
+    if (hasLimit) {
+      await limitStorage(page);
+    }
 
     if (script !== undefined) {
       await page.addInitScript(script);

@@ -156,6 +156,11 @@ export function checkSnapshotNames(snapshots: Snapshots): Snapshots {
 
       return snapshots.removeSnapshot(owner, requireName(name), why);
     },
+    allowSnapshots: async (place, wrong) => {
+      requirePlace(place);
+
+      return snapshots.allowSnapshots(place, wrong.map(requireName));
+    },
     deleteLeftover: async (canvas) => snapshots.deleteLeftover(requireName(canvas)),
     listSnapshots: async (from) => {
       requirePlace(from);

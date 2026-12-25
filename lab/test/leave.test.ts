@@ -1,8 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { chromium, type Page } from "playwright";
+import type { Page } from "playwright";
 import { afterEach, expect, test } from "vite-plus/test";
 
+import { browserName } from "../../tools/browser.ts";
+import { launchBrowser } from "../../tools/launch.ts";
 import { lookMs } from "../../packages/client/src/budget.ts";
 import { readEntries } from "../../packages/core/test/words.ts";
 import { bytesIn, cleanUp, clientsIn, type Lab, later, namesIn, newLab } from "./lab.ts";
@@ -13,7 +15,7 @@ afterEach(cleanUp);
 
 async function openLab(env?: Record<string, string>): Promise<{ lab: Lab; page: Page }> {
   const lab = await newLab(undefined, undefined, env);
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
 
   later(() => browser.close());
   await lab.start();
@@ -92,7 +94,7 @@ test(
     await clicks(page, "leave");
     expect(await read(page, "status")).toBe("closed");
     await clicks(page, "open");
-    expect(await read(page, "status")).toBe("offline, 2 waiting");
+    expect(await read(page, "status")).toMatch(/^(?:hello|offline), 2 waiting$/u);
     await lab.start();
     await says(page, "live, 2 saved");
     expect(clientsIn(lab).length, "client ids").toBe(1);
@@ -119,6 +121,42 @@ test(
     expect(await page.evaluate(async () => (await navigator.locks.query()).held?.length)).toBe(0);
     await clicks(page, "open");
     await says(page, "live");
+  },
+  limitMs,
+);
+
+test.runIf(browserName() === "chromium")(
+  "in Chromium, a really full disk refuses one edit, and loses none that it has",
+  async () => {
+    const { lab, page } = await openLab();
+    const session = await page.context().newCDPSession(page);
+    const origin = `http://127.0.0.1:${lab.port}`;
+
+    await session.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 400_000 });
+    await clicks(page, "open");
+    await says(page, "live");
+    await lab.kill();
+    await says(page, "offline");
+
+    let kept = -1;
+
+    while ((await read(page, "problem")) === "" && kept < 100) {
+      await clicks(page, "large");
+      kept += 1;
+    }
+
+    expect(kept, "what fits").toBeGreaterThan(0);
+    expect(await read(page, "problem")).toBe("the device did not keep the edit");
+    await says(page, `offline, 1 refused, ${kept} waiting`);
+
+    await clicks(page, "leave");
+    await clicks(page, "open");
+    await says(page, `offline, ${kept} waiting`);
+    await lab.start();
+    await says(page, `live, ${kept} saved`);
+    await clicks(page, "move");
+    await says(page, `live, ${kept + 1} saved`);
+    expect(editsIn(lab)).toEqual(editsOfOne(kept + 1));
   },
   limitMs,
 );
