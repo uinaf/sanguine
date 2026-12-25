@@ -207,6 +207,10 @@ function readAny(item: Item): End | undefined {
     );
   }
 
+  if (item.reason === "not kept" && item.work.kind === "undo") {
+    return refused("other", "This undo did not start.", "Try it again in a moment.", true);
+  }
+
   return item.reason === "not kept"
     ? refused(
         "other",
