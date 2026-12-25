@@ -24,11 +24,13 @@ const arbitreVersion = "3.1.0";
 const zizmorVersion = "1.33.1";
 const newestPostgres = "19.0.0";
 const oldestPostgres = "15.20.0";
+const oldNodeVersion = "24.15.0";
 
 const bloodRelease = `https://github.com/anomalyco/blood/releases/download/v${bloodVersion}/blood-${bloodVersion}`;
 const wasiRelease = `https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${wasiVersion}/wasi-sdk-${wasiVersion}.0`;
 const arbitreRelease = `https://github.com/jdx/arbitre/releases/download/v${arbitreVersion}/arbitre_${arbitreVersion}`;
 const zizmorRelease = `https://github.com/zizmorcore/zizmor/releases/download/v${zizmorVersion}/zizmor`;
+const oldNodeRelease = `https://nodejs.org/dist/v${oldNodeVersion}/node-v${oldNodeVersion}`;
 
 const wasiPlatform: Record<Platform, string> = {
   "darwin-arm64": "arm64-macos",
@@ -197,6 +199,31 @@ export const tools = {
       { path: "bin/postgres", reports: "postgres (PostgreSQL) 15.20" },
       { path: "bin/initdb", reports: "initdb (PostgreSQL) 15.20" },
     ],
+  },
+  oldNode: {
+    name: "oldest-node",
+    version: oldNodeVersion,
+    license: "MIT",
+    archives: {
+      "darwin-arm64": {
+        url: `${oldNodeRelease}-darwin-arm64.tar.gz`,
+        sha256: "372331b969779ab5d15b949884fc6eaf88d5afe87bde8ba881d6400b9100ffc4",
+      },
+      "linux-x64": {
+        url: `${oldNodeRelease}-linux-x64.tar.gz`,
+        sha256: "44836872d9aec49f1e6b52a9a922872db9a2b02d235a616a5681b6a85fec8d89",
+      },
+      "linux-arm64": {
+        url: `${oldNodeRelease}-linux-arm64.tar.gz`,
+        sha256: "73afc234d558c24919875f51c2d1ea002a2ada4ea6f83601a383869fefa64eed",
+      },
+    },
+    strip: 1,
+    members: (platform) =>
+      ["bin/node", "lib/node_modules/npm"].map(
+        (path) => `node-v${oldNodeVersion}-${platform}/${path}`,
+      ),
+    programs: [{ path: "bin/node", reports: `v${oldNodeVersion}` }],
   },
 } as const satisfies Record<string, Tool>;
 
