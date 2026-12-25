@@ -19,7 +19,7 @@ const breakWith = (how: string): void => {
 };
 
 test("several threads count what one thread counts", async () => {
-  const { coverage, passed, found } = check(openModel, plan);
+  const { coverage, passed, found } = await check(openModel, plan);
   const parallel = await checkParallel(late, plan, 3);
 
   expect(found).toBeNull();
@@ -31,7 +31,7 @@ test("several threads count what one thread counts", async () => {
 test("several threads give the first failure of the plan, and the same short sequence", async () => {
   breakWith("stops at large inputs");
   const later = { ...plan, seed: 57 };
-  const { found, passed } = check(stopsAtLargeInputs, later);
+  const { found, passed } = await check(stopsAtLargeInputs, later);
   const parallel = await checkParallel(late, later, 3);
 
   expect(found?.source).toEqual({ tag: "seed", seed: 59 });
