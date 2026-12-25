@@ -29,6 +29,7 @@ export function serve(port: string | undefined, how?: string): void {
     runMain(
       LocalServer.launch({
         ...{ canvases: [Plan], agents: [maker, sleeper], port: Number(port) },
+        ...(how === "for two" && { people: [{ name: "Ada" }, { name: "Ben" }] }),
         ...(how === "with a page" && {
           page: async () => ({
             middlewares: (_, response) => {

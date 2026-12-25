@@ -133,6 +133,28 @@ test("Ctrl+C interrupts the agents, and ends the program with the code 0", async
   expect(app.texts.problems).toBe("");
 });
 
+test("each person has an address, and the program names them all", async () => {
+  const app = startApp(newFolder(), "0", "for two");
+
+  await app.ready;
+
+  const lines = app.texts.output.split("\n").slice(0, 2);
+  const ports = lines.map((line) => Number(/http:\/\/localhost:(?<port>\d+)$/u.exec(line)?.[1]));
+
+  expect(lines).toEqual([
+    `Canvas "plan" as Ada  http://localhost:${ports[0]}`,
+    `Canvas "plan" as Ben  http://localhost:${ports[1]}`,
+  ]);
+  expect(new Set(ports).size).toBe(2);
+
+  for (const port of ports) {
+    expect((await ask({ port })).status, "there is a server without a page").toBe(404);
+  }
+
+  app.kill("SIGINT");
+  expect(await app.ended).toEqual({ code: 0, signal: null });
+});
+
 test("a second signal ends a server whose page does not close", async () => {
   const port = await freePort();
   const app = startApp(newFolder(), String(port), "with a page");

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import type { LocalServerOptions } from "@sanguine.build/server";
+import type { LocalServer as Opened, LocalServerOptions } from "@sanguine.build/server";
 import { describe, openLocalServer, type Options, say } from "@sanguine.build/server/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
 import { Cause, Context, Effect, Exit, Layer, Option, Predicate } from "effect";
@@ -29,7 +29,7 @@ const withDefaults = ({
   ...others
 }: ServerOptions) => ({ ...others, agents, port, file });
 
-const start = (options: Options): Effect.Effect<AsyncDisposable & { url: string }, ServerProblem> =>
+const start = (options: Options): Effect.Effect<Opened, ServerProblem> =>
   Effect.tryPromise({ try: () => openLocalServer(options), catch: (cause) => cause }).pipe(
     Effect.catch((cause) =>
       Error.isError(cause) && cause.name === "Refusal"
@@ -38,8 +38,8 @@ const start = (options: Options): Effect.Effect<AsyncDisposable & { url: string 
     ),
   );
 
-/** Canvases on this computer, for one person and without a login. */
-export class LocalServer extends Context.Service<LocalServer, { readonly url: string }>()(
+/** Canvases on this computer, for one person or a few, and without a login. */
+export class LocalServer extends Context.Service<LocalServer, Pick<Opened, "url" | "people">>()(
   "@sanguine.build/effect/LocalServer",
 ) {
   /** Runs until its scope closes, and prints nothing itself. */
@@ -55,7 +55,7 @@ export class LocalServer extends Context.Service<LocalServer, { readonly url: st
       Effect.gen(function* () {
         const log = Effect.runForkWith(yield* Effect.context());
 
-        const { url } = yield* Effect.acquireRelease(
+        const { url, people } = yield* Effect.acquireRelease(
           start({
             ...others,
             agents: yield* Effect.forEach(agents, toPromiseAgent),
@@ -75,7 +75,7 @@ export class LocalServer extends Context.Service<LocalServer, { readonly url: st
           (server) => Effect.promise(async () => server[Symbol.asyncDispose]()),
         );
 
-        return { url };
+        return { url, people };
       }),
     );
   }
@@ -89,9 +89,9 @@ export class LocalServer extends Context.Service<LocalServer, { readonly url: st
     const { canvases, file, agents } = withDefaults(options);
 
     return Effect.gen(function* () {
-      const { url } = yield* LocalServer;
+      const { people } = yield* LocalServer;
 
-      say(describe({ canvases: canvases.map(({ name }) => name), url, file, agents }));
+      say(describe({ canvases: canvases.map(({ name }) => name), people, file, agents }));
 
       return yield* Effect.never;
     }).pipe(Effect.provide(LocalServer.layer(options)));
