@@ -1,0 +1,19 @@
+Break: An edit takes an object that a refused edit opened, and not the newer one of its group
+Promise: same-canvas
+Rule: SPEC 4
+Test: packages/core/test/packed.test.ts > an edit after a refused one sees what is there, and not what the refused one had
+Expected: assertion 1, [1][0]: 3, "bob",
+Got: 1, "ann",
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -191,8 +191,8 @@ pub fn Layer.keep_open(mut top: Layer, base: Document, refused: Draft) {
+ priv fn Draft.take(mut d: Draft, base: Document, top: Layer, id: str) -> Object fails { Refusal } {
+     if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
+     if d.layer.objects.remove(id) is .Some(object) { return move object }
+-    if top.objects.get_cloned(id) is .Some(object) { return move object }
+     if top.opened.get_cloned(id) is .Some(object) { return move object }
++    if top.objects.get_cloned(id) is .Some(object) { return move object }
+     if base.objects.get_view(id) is .Some(packed) {
+         d.opened.push(id.clone())
+         return packed.open(id)

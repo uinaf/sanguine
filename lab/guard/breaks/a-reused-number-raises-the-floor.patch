@@ -7,7 +7,7 @@ Got: "A1 forgotten",
 
 --- a/blood/core/decide.blood
 +++ b/blood/core/decide.blood
-@@ -83,7 +83,7 @@ pub fn decide(base: core.state.State, mut top: core.state.State, asked: schema.v
+@@ -94,7 +94,7 @@ pub fn decide(base: core.state.State, mut top: core.state.Layer, asked: schema.v
      let digest = core.state.digest_from(asked.edit.digest)
      let floor = if asked.oldest_open_edit < number { asked.oldest_open_edit } else { number }
      if known(base, top, asked.edit) is .Some(before) {
