@@ -7,7 +7,7 @@ Got: [ "welcome ann as A at 0", ]
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -87,7 +87,7 @@
+@@ -91,7 +91,7 @@
      }
  
      if (reading.tag !== "entries") {

@@ -8,7 +8,7 @@ Got: saved for another edit: Ann is told that number 1 is saved at 3, and that e
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -210,7 +210,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -189,7 +189,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
      sendEntries(connection, sent, log.length);
  
      for (const value of mine.filter(isSaved)) {

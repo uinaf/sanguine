@@ -7,7 +7,7 @@ Got: []
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -110,7 +110,7 @@
+@@ -114,7 +114,7 @@
    const log = known ?? [];
  
    for (const value of inPieces(0, log)) {

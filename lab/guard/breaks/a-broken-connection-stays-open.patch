@@ -8,7 +8,7 @@ Got: open
 diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -160,7 +160,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -139,7 +139,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        connection.peer.send(message.bytes);
      } catch (error) {
        report(new Broken("a connection did not take a message", { cause: error }));

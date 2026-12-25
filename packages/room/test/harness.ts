@@ -20,7 +20,7 @@ import { expect, onTestFinished } from "vite-plus/test";
 import "../../core/test/whole.ts";
 import { newCore, readEntries } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
-import { type Clock, type Host, openRooms, type Rooms } from "../src/rooms.ts";
+import { type Clock, type Host, openRooms, type Problem, type Rooms } from "../src/rooms.ts";
 
 export type TestClock = Clock & {
   pass: (ms: number) => void;
@@ -82,7 +82,7 @@ export type World = {
   database: DatabaseSync;
   /** Every batch that the room sent, in order. */
   batches: Array<Batch>;
-  problems: Array<Error>;
+  problems: Array<Problem>;
   /** What the journal does with the next batches. */
   answer: (commit: Commit) => void;
   /** What the journal says to the next reads. */
@@ -101,7 +101,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
   const database = new DatabaseSync(join(folder, "canvas.db"));
   const clock = newClock();
   const batches: Array<Batch> = [];
-  const problems: Array<Error> = [];
+  const problems: Array<Problem> = [];
   const clients = new Set<string>();
   let ids = 0;
   let commit = honest;

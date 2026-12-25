@@ -7,7 +7,7 @@ Got: failed
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -191,7 +191,7 @@
+@@ -124,7 +124,7 @@
      let done: Done | NotDone;
  
      try {

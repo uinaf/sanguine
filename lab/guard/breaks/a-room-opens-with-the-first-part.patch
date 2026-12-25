@@ -7,7 +7,7 @@ Got: []
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -94,7 +94,7 @@
+@@ -98,7 +98,7 @@
        log.push(entry);
      }
  

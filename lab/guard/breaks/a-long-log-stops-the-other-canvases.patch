@@ -7,7 +7,7 @@ Got: welcome bot as B at 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -98,7 +98,6 @@
+@@ -102,7 +102,6 @@
        return log;
      }
  

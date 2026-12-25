@@ -8,8 +8,10 @@ import {
   eventually,
   hears,
   joined,
+  newTab,
   openWorld,
   passUntil,
+  reacts,
   waits,
   type World,
 } from "./harness.ts";
@@ -160,6 +162,46 @@ test("ten seconds after an outage of 13 seconds, the edit is saved", async () =>
   await waits(here, ann, 10_000);
   await hears(ann, "A1 saved");
   expect(answersIn(ann.heard)).toEqual(["A1 saved"]);
+});
+
+test("after 25 unknown answers, the room still tries", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  here.answer(async (batch, really) =>
+    here.batches.length <= 25 ? { tag: "unknown" } : really(batch),
+  );
+  ann.edit(card);
+  await passUntil(here, ann, "A1 saved");
+  expect(answersIn(ann.heard)).toEqual(["A1 saved"]);
+  expect(here.batches).toHaveLength(26);
+});
+
+test("a room that ended does not wait for its next attempt", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  here.answer(async () => failed);
+  ann.edit(card);
+  await becomes(here.clock.sleeping, [patience.betweenMs]);
+  here.rooms.close();
+  await becomes(here.clock.sleeping, []);
+  expect(here.batches).toHaveLength(1);
+});
+
+test("a problem names its canvas, also when no room is open there", async () => {
+  const here = openWorld();
+  const bot = await joined(here, "B", { author: "bot", canvas: "one" });
+  const ann = await joined(here, "A", { canvas: "one" });
+
+  bot.breaks();
+  ann.edit(card);
+  await hears(ann, "A1 saved");
+  here.beforeClaim(async () => {
+    throw new Error("the database does not answer");
+  });
+  await reacts(newTab(here, "ann", "two"));
+  expect(here.problems.map(({ canvas }) => canvas)).toEqual(["one", "two"]);
 });
 
 test.each([75, 4000, patience.answerMs - 1])(

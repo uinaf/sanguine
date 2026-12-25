@@ -1,7 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Core } from "@sanguine.build/core";
-import { expect, test } from "vite-plus/test";
+import { instance, object, parse } from "valibot";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import {
   bytesOf,
@@ -14,6 +15,7 @@ import {
   set,
   view,
 } from "../../core/test/words.ts";
+import { loadedCoreBytes } from "../src/budget.ts";
 import {
   hears,
   joined,
@@ -169,6 +171,50 @@ test("a server that loses its claim while it opens a room steps down, and the ne
 
   await hears(again, "entry 2 is S2");
   expect(again.heard).toEqual(["welcome ann as A at 2", "entry 2 is S2"]);
+});
+
+const idOf = (index: number): string => `card ${index}`.padEnd(36, "-");
+
+const moving = (index: number) =>
+  ["x", "y"].map((name) => fieldSet(idOf(index), name, index, 0, "ann"));
+
+test("a core that loaded 10,000 objects and 10,000 entries stays in its budget", async () => {
+  const [edits, size, count] = [25, 400, 10_000];
+  const here = openWorld();
+
+  const card = {
+    ...{ x: 0, y: 0, width: 200, height: 100, color: "yellow" },
+    text: "What the person wrote on this card",
+  };
+
+  const creating = (edit: number) =>
+    Array.from({ length: size }, (_, at) => created(idOf(edit * size + at), card));
+
+  await store(
+    here,
+    Array.from({ length: count }, (_, index) =>
+      bytesOf(entry(`S${index + 1}/s`, "ann", index < edits ? creating(index) : moving(index))),
+    ),
+  );
+
+  const opening = vi.spyOn(WebAssembly, "instantiate");
+
+  onTestFinished(() => {
+    opening.mockRestore();
+  });
+
+  const ann = arrives(here, count);
+
+  await passUntil(here, ann, `welcome ann as A at ${count}`);
+  expect(opening).toHaveBeenCalledTimes(1);
+
+  const { exports } = parse(instance(WebAssembly.Instance), await opening.mock.results[0]?.value);
+  const { memory } = parse(object({ memory: instance(WebAssembly.Memory) }), { ...exports });
+  const { byteLength } = memory.buffer;
+
+  expect(byteLength > loadedCoreBytes ? "too large" : "in its budget", `${byteLength} bytes`).toBe(
+    "in its budget",
+  );
 });
 
 test("a log without its beginning does not open as an empty canvas", async () => {
