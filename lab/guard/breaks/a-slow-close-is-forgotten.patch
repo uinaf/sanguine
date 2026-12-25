@@ -2,8 +2,8 @@ Break: A page that waited too long for a close does not wait the next time
 Promise: every-edit-ends
 Rule: E1
 Test: packages/client/test/door.test.ts > a close that takes too long still holds back everybody who comes later
-Expected: assertion 1, x
-Got: y
+Expected: assertion 3, 1
+Got: 2
 
 diff --git a/packages/client/src/browser/door.ts b/packages/client/src/browser/door.ts
 --- a/packages/client/src/browser/door.ts
