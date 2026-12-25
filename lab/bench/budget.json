@@ -369,21 +369,21 @@
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a log goes out and loads in messages of at most 64 KiB, and a tab keeps and shows only the whole (#185)",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
-          "messages to the tabs": 2,
-          "bytes to the tabs": 1433558,
+          "messages to the tabs": 26,
+          "bytes to the tabs": 1433702,
           "writes to the devices": 2,
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 103841
+          "allocations in the tabs' cores": 92096
         }
       },
       "restart the server, and three people come back": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a log goes out and loads in messages of at most 64 KiB, and a tab keeps and shows only the whole (#185)",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 252,
@@ -392,8 +392,8 @@
           "writes to the devices": 3,
           "disk syncs": 5,
           "database rows written": 1,
-          "allocations in the server's core": 53731,
-          "allocations in the tabs' cores": 142317
+          "allocations in the server's core": 50167,
+          "allocations in the tabs' cores": 134614
         }
       },
       "refuse 10 edits on 10,000 objects": {
@@ -425,10 +425,10 @@
         }
       },
       "the whole workload": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "a log goes out and loads in messages of at most 64 KiB, and a tab keeps and shows only the whole (#185)",
         "counts": {
-          "peak KiB of the server's core": 17408,
-          "peak KiB of the largest tab's core": 17408
+          "peak KiB of the server's core": 13632,
+          "peak KiB of the largest tab's core": 17280
         }
       }
     }

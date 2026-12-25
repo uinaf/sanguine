@@ -438,14 +438,20 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     void catchUp(now);
     await keepIfPossible();
     show();
+
+    if (value.position <= (next ?? shown).position) {
+      now.loaded.resolve();
+    }
+
     await sendEdits(
       now,
       edits.filter(({ state }) => state !== "saved"),
     );
   }
 
-  async function loadEntries({ after, entries }: Entries): Promise<void> {
+  async function loadEntries(now: Connection, { after, entries }: Entries): Promise<void> {
     const copy = next ?? shown;
+    const before = { edits, unseen };
 
     if (after !== copy.position) {
       throw new Broken(`the next entries follow ${after}, and this tab has ${copy.position}`);
@@ -493,8 +499,17 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
     }
 
     copy.position += entries.length;
-    await keepIfPossible();
-    show();
+
+    const isLoaded = copy.position >= now.newest;
+
+    if (isLoaded || edits !== before.edits || unseen !== before.unseen) {
+      await keepIfPossible();
+      show();
+    }
+
+    if (isLoaded) {
+      now.loaded.resolve();
+    }
   }
 
   async function hear({ clientId: to, editNumber, outcome }: Answer): Promise<void> {
@@ -572,7 +587,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
         await welcome(now, kind.value);
         break;
       case "entries":
-        await loadEntries(kind.value);
+        await loadEntries(now, kind.value);
         break;
       case "answer":
         await hear(kind.value);
@@ -600,10 +615,6 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
       }
 
       await obey(now, message.value.kind);
-
-      if (now.state === "live" && (next ?? shown).position >= now.newest) {
-        now.loaded.resolve();
-      }
     } catch (error) {
       startOver(error);
     }
