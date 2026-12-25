@@ -15,4 +15,4 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 -        keeping = keeping.filter((other) => other !== item);
          notKept = [
            ...notKept.filter((other) => other.key !== failed),
-           { key: failed, work, historyId: clickedIn },
+           { key: failed, work, historyId: clickedIn, isLost: lost.has(item) },

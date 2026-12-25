@@ -7,17 +7,13 @@ Got: 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -296,12 +296,7 @@
-       return;
-     }
+@@ -748,7 +748,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+         } else {
+           const value = { clientId, editNumber: number, outcome };
  
--    if (outcome.case === "saved") {
--      send(connection, { case: "answer", value });
--    } else {
--      refusals.push({ to: connection, value });
--      void answerAll();
--    }
-+    send(connection, { case: "answer", value });
-   }
+-          refusals.set(name, { to: connection, value, free });
++          free();
++          send(connection, { case: "answer", value });
+         }
+       }
  
-   function closeCanvas(): void {

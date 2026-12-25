@@ -7,7 +7,7 @@ Got: welcome bot as B at 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -102,7 +102,6 @@
+@@ -160,7 +160,6 @@ async function readLog(
        return log;
      }
  

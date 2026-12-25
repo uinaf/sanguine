@@ -7,7 +7,7 @@ Got: undefined,
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -362,7 +362,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -396,7 +396,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
      const { tag } = await store(
        journal,

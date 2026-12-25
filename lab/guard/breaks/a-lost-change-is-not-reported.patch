@@ -7,12 +7,12 @@ Got: []
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -977,7 +977,7 @@ export async function openClient(
-       last?.socket?.close();
-       await turns;
+@@ -990,7 +990,7 @@
  
--      if (notKept.length > 0) {
-+      if (notKept.length < 0) {
-         report(
-           new Broken(`the canvas is closed, and the device did not keep ${notKept.length} changes`),
-         );
+       const { length } = notKept.filter(({ isLost }) => isLost);
+ 
+-      if (length > 0) {
++      if (length < 0) {
+         report(new Broken(`the canvas is closed, and the device did not keep ${length} changes`));
+       }
+     },

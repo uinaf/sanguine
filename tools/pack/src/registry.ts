@@ -64,9 +64,12 @@ async function takeInstalled(modules: string, name: string): Promise<Array<Entry
 
 /**
  * The part of a registry that npm and pnpm need to install, on this computer only. The first version
- * of a package is its latest.
+ * of a package is its latest. `more` are installed packages that no package of ours asks for.
  */
-export async function openRegistry(packed: ReadonlyArray<Packed>): Promise<Registry> {
+export async function openRegistry(
+  packed: ReadonlyArray<Packed>,
+  more: ReadonlyArray<{ readonly folder: string; readonly name: string }> = [],
+): Promise<Registry> {
   const own = new Set(packed.map(({ manifest }) => manifest.name));
 
   const others = new Map(
@@ -83,7 +86,12 @@ export async function openRegistry(packed: ReadonlyArray<Packed>): Promise<Regis
         packed.map(async ({ manifest, tarball }) => ({ manifest, body: await readFile(tarball) })),
       )),
       ...(
-        await Promise.all([...others].map(([name, modules]) => takeInstalled(modules, name)))
+        await Promise.all([
+          ...[...others].map(([name, modules]) => takeInstalled(modules, name)),
+          ...more.map(({ folder, name }) =>
+            takeInstalled(join(root, folder, "node_modules"), name),
+          ),
+        ])
       ).flat(),
     ],
     ({ manifest }: Entry) => manifest.name,
