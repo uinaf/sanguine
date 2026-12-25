@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import type { Files, Sized } from "../src/files.ts";
@@ -415,6 +415,62 @@ test("a canvas has one count at a time, also when another file fails during it",
   expect(lists).toBe(1);
   expect(await ask(space, 40 * mebibyte)).toBe("reserved");
   expect(lists).toBe(2);
+});
+
+test("an older count that ends first takes no names from the newer one", async () => {
+  const fake = newFake(0, "unknown");
+  const holds = [Promise.withResolvers<void>(), Promise.withResolvers<void>()] as const;
+  let lists = 0;
+
+  fake.stored.push(store("a", gibibyte - 40 * mebibyte));
+
+  const open = await quotaOf(fake.files);
+  const save = await reserved(await open("a"), 30 * mebibyte);
+
+  fake.listing = async () => {
+    lists += 1;
+    await holds[lists === 1 ? 0 : 1].promise;
+  };
+
+  const older = open("a");
+  const newer = open("a");
+
+  holds[0].resolve();
+  await expect(older).rejects.toThrow("this opening of the canvas is over");
+  await save.put("a/1", new Uint8Array(30 * mebibyte));
+  holds[1].resolve();
+  expect(await ask(await newer, 10 * mebibyte)).toBe("reserved");
+});
+
+test("no name of a file stays in memory, also after a count that failed", async () => {
+  const added = vi.spyOn(Set.prototype, "add");
+
+  onTestFinished(() => {
+    added.mockRestore();
+  });
+
+  const fake = newFake(0, "unknown");
+  const space = await (await quotaOf(fake.files))("a");
+
+  const putOne = async (name: string): Promise<void> => {
+    const save = await reserved(space, 1);
+
+    await save.put(name, new Uint8Array(1));
+  };
+
+  await putOne("a/1");
+  fake.next.push("fails");
+  await expect(putOne("a/2")).rejects.toThrow("no answer");
+  fake.isGone = true;
+  await expect(space.reserve([gibibyte])).rejects.toThrow("the disk is gone");
+  fake.isGone = false;
+  await putOne("a/3");
+
+  const { contexts, calls } = added.mock;
+  const withNames = contexts.filter((_, index) => String(calls[index]?.[0]).startsWith("a/"));
+
+  expect(withNames).toHaveLength(3);
+  expect(withNames).toEqual([new Set(), new Set(), new Set()]);
 });
 
 test("an opening ends when the canvas is closed or opened again", async () => {

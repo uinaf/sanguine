@@ -7,7 +7,8 @@ export interface Files {
   /**
    * Resolves only when the file survives a power cut. It fails when the name exists. After an error
    * the file can be there, whole or cut off. It can also arrive later, but only in a place whose
-   * space is `unknown`: on a disk, nothing is on its way any more when `put` ends.
+   * space is `unknown`: on a disk, nothing is on its way any more when `put` ends. Such a late file
+   * is counted when its canvas opens again, so until then the canvas can go over its limit.
    */
   readonly put: (name: string, content: Uint8Array) => Promise<void>;
   readonly get: (name: string) => Promise<Uint8Array | "missing">;

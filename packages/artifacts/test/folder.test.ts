@@ -130,37 +130,43 @@ const failWith = (code: string): never => {
   throw Object.assign(new Error(`the disk said ${code}`), { code });
 };
 
-test("a folder above that cannot be opened or flushed is skipped, and the host hears it once", async () => {
-  const root = await rootOfTest();
-  const told: Array<string> = [];
-  const [above, higher] = [dirname(root), dirname(dirname(root))];
+test.for([
+  ["EACCES", "EINVAL"],
+  ["EPERM", "ENOTSUP"],
+] as const)(
+  "a folder above that knows only %s is skipped, and the host hears it once",
+  async ([noOpen, noFlush]) => {
+    const root = await rootOfTest();
+    const told: Array<string> = [];
+    const [above, higher] = [dirname(root), dirname(dirname(root))];
 
-  const disk: Disk = {
-    ...node,
-    open: async (path, flags) => {
-      if (path === above) {
-        failWith("EACCES");
-      }
+    const disk: Disk = {
+      ...node,
+      open: async (path, flags) => {
+        if (path === above) {
+          failWith(noOpen);
+        }
 
-      const handle = await node.open(path, flags);
+        const handle = await node.open(path, flags);
 
-      return {
-        writeFile: (content) => handle.writeFile(content),
-        close: () => handle.close(),
-        sync: async () => (path === higher ? failWith("EINVAL") : handle.sync()),
-      };
-    },
-  };
+        return {
+          writeFile: (content) => handle.writeFile(content),
+          close: () => handle.close(),
+          sync: async () => (path === higher ? failWith(noFlush) : handle.sync()),
+        };
+      },
+    };
 
-  const files = await open(root, { tell: (problem) => told.push(problem), disk });
-  const name = await nameIn("a");
+    const files = await open(root, { tell: (problem) => told.push(problem), disk });
+    const name = await nameIn("a");
 
-  await files.put(name, bytes(1));
-  expect(await whatItHas(files, name)).toBe("1");
-  expect(told).toEqual([
-    `this server cannot flush ${above} and ${higher}. If a folder in there is new, a power cut can take it with all files of artifacts`,
-  ]);
-});
+    await files.put(name, bytes(1));
+    expect(await whatItHas(files, name)).toBe("1");
+    expect(told).toEqual([
+      `this server cannot flush ${above} and ${higher}. If a folder in there is new, a power cut can take it with all files of artifacts`,
+    ]);
+  },
+);
 
 test.for(["EACCES", "EINVAL"])("the place itself must be flushed: %s", async (code) => {
   const root = await rootOfTest();
