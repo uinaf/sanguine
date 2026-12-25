@@ -4,16 +4,31 @@ Keeps one open page in step with its server, and keeps each edit on the device u
 
 **Not on npm yet, and no name here is frozen.** Any of them can still change ([#49](https://github.com/uinaf/sanguine/issues/49)).
 
-| Entry     | What it has                                                                                                                                               |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.`       | `openClient`, the client of one page. The app brings the network, the clock and the storage                                                               |
-| `/page`   | `openPage`, the same with the work that closed pages left on this device                                                                                  |
-| `/canvas` | The type `OpenCanvas`: `get`, `list`, `leftOut` and `edit`, in the words of a definition from `@sanguine.build/core/define`                               |
-| `/agent`  | `defineAgent`, an agent with the canvas that it works on                                                                                                  |
-| `/inside` | `openOn`, the client of one canvas as an `OpenCanvas`, with `loaded`, `subscribe`, `saveState` and the list of unsaved work. For our own hooks and server |
+| Entry      | What it has                                                                                                                                               |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.`        | `openClient`, the client of one page. The app brings the network, the clock and the storage                                                               |
+| `/page`    | `openPage`, the same with the work that closed pages left on this device                                                                                  |
+| `/browser` | `openTab`, all that `openPage` needs of a browser. Only for pages, no other entry loads it                                                                |
+| `/canvas`  | The type `OpenCanvas`: `get`, `list`, `leftOut` and `edit`, in the words of a definition from `@sanguine.build/core/define`                               |
+| `/agent`   | `defineAgent`, an agent with the canvas that it works on                                                                                                  |
+| `/inside`  | `openOn`, the client of one canvas as an `OpenCanvas`, with `loaded`, `subscribe`, `saveState` and the list of unsaved work. For our own hooks and server |
 
 - **An empty list says nothing before `loaded`.** Wait for it before an agent starts, or the agent takes a full canvas for an empty one. When the network never comes, close the canvas: `loaded` then rejects.
 - **After that, look at `leftOut()` too.** It counts the saved nodes that do not fit the definition. `list` and `get` do not show them.
+
+## In a browser
+
+```ts
+import { openTab } from "@sanguine.build/client/browser";
+import { openPage } from "@sanguine.build/client/page";
+
+const tab = await openTab({ url: "/canvas", id: "main", report: reportError });
+const page = await openPage(tab, () => draw());
+```
+
+- **`id` keeps the unsent work of two canvases apart.** Give each canvas its own.
+- **`core.wasm` is found without a setting** in Vite 8 and on a page without a bundler. The dev server of Vite 7 does not find it. Then give its address: `import coreUrl from "@sanguine.build/core/core.wasm?url"`. The server must send it as `application/wasm`.
+- **An error with the name `DeviceUnavailable`** says that this browser keeps nothing for the page, for example in a private window.
 
 ## Saving a change
 

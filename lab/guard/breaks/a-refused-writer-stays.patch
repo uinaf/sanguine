@@ -1,0 +1,18 @@
+Break: A refused edit leaves its writer behind
+Promise: saved-stays-saved
+Rule: SPEC 4
+Test: packages/core/test/refused.test.ts > nothing stays of a refused edit that sets a field, when nobody changed the card before
+Expected: assertion 1, [1].kind.value.changes[1].kind.value: "replacedWriter": 2, }, }, }, { "kind": { "case": "fieldSet", "value": { "field": { "name": "g", "value": { "kind": { "case": "whole", "value": 4, }, }, }, "objectId": "card", "replaced": { "kind": { … sha256:7fa2058373838e44
+Got: "replacedWriter": 1, }, }, }, { "kind": { "case": "fieldSet", "value": { "field": { "name": "g", "value": { "kind": { "case": "whole", "value": 4, }, }, }, "objectId": "card", "replaced": { "kind": { … sha256:e703f18525f5132b
+
+--- a/blood/core/document.blood
++++ b/blood/core/document.blood
+@@ -286,7 +286,7 @@ priv fn Object.put_back(mut object: Object, name: str, move old: Value, writer:
+     object.size = object.size + old.size() - before
+     if writer is .None { object.size -= FIELD_BASE + name.len() }
+     object.fields[at].value = move old
+-    object.fields[at].writer = writer.unwrap_or(NOBODY)
++    if writer is .None { object.fields[at].writer = NOBODY }
+ }
+ 
+ /// Takes all fields without a writer out at once. One after the other, each would move all that follow it.

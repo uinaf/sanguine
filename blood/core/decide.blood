@@ -11,20 +11,17 @@ pub struct Decided {
 pub struct Saved { pub edit: schema.v1.SavedEdit, pub writers: core.writers.Listing }
 
 /// Makes one change in the draft and says what the log stores about it.
-priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, author: core.writers.Writer, asked: schema.v1.Change, mut writers: core.writers.Listing) -> schema.v1.StoredChangeKind fails { core.document.Refusal } {
+priv fn change(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, author: core.writers.Writer, asked: schema.v1.Change, mut writers: core.writers.Listing) -> schema.v1.StoredChangeKind fails { core.document.Refusal } {
     match asked.kind {
         .Create(create) => {
-            d.create(base.document, top.document, author, create)?
+            d.create(base.document, mut top.document, author, create)?
             .Created(create.clone())
         }
         .SetField(set) => {
             let value = core.document.value_from(set.field.value)
-            let replaced = d.set(base.document, top.document, author, set.object_id, set.field.name, move value)?
-            let old = replaced.value.to_schema()
-            let replaced_writer = match replaced.writer {
-                .Some(writer) => writers.place_of(writer)
-                .None => 0
-            }
+            let replaced_writer = d.set(base.document, mut top.document, author, set.object_id, set.field.name, move value, mut writers)?
+            let .Replaced(value, _, _) = d.last() else { fail core.document.Refusal { reason: .UnknownKind } }
+            let old = value.to_schema()
             .FieldSet(schema.v1.FieldSet {
                 object_id: set.object_id.clone()
                 field: set.field.clone()
@@ -33,7 +30,8 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
             })
         }
         .Delete(delete) => {
-            let object = d.delete(base.document, top.document, delete.object_id)?
+            d.delete(base.document, mut top.document, delete.object_id)?
+            let .Deleted(object) = d.last() else { fail core.document.Refusal { reason: .UnknownKind } }
             let whole = object.to_schema(mut writers)
             .Deleted(schema.v1.Deleted { object: move whole })
         }
@@ -42,12 +40,12 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
 }
 
 /// Makes all changes in the draft and says what the log stores about them.
-priv fn change_all(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, asked: schema.v1.Proposal, mut writers: core.writers.Listing) -> Vec<schema.v1.StoredChange> fails { core.document.Refusal } {
+priv fn change_all(mut d: core.document.Draft, base: core.state.State, mut top: core.state.Layer, asked: schema.v1.Proposal, mut writers: core.writers.Listing) -> Vec<schema.v1.StoredChange> fails { core.document.Refusal } {
     let author = core.writers.Writer.from_schema(asked.author)
     let _ = writers.place_of(author)
     let changes: Vec<schema.v1.StoredChange> = []
     for each in asked.edit.changes {
-        let kind = change(mut d, base, top, author, each, mut writers)?
+        let kind = change(mut d, base, mut top, author, each, mut writers)?
         if d.is_too_large() { changes.clear() } else { changes.push(schema.v1.StoredChange { kind: move kind }) }
     }
     if d.is_too_large() { fail core.document.Refusal { reason: .EditTooLarge } }
@@ -62,13 +60,12 @@ priv fn save(base: core.state.State, mut top: core.state.Layer, asked: schema.v1
     if top.head >= schema.wire.MAX_NUMBER { fail core.document.Refusal { reason: .CanvasFull } }
     let d = core.document.Draft.new()
     let writers = core.writers.Listing.new()
-    let changes = try { change_all(mut d, base, top, asked, mut writers)? } catch {
+    let changes = try { change_all(mut d, base, mut top, asked, mut writers)? } catch {
         core.document.Refusal { reason } => {
-            top.document.keep_open(base.document, d)
+            d.take_back(mut top.document, edit.changes)
             fail core.document.Refusal { reason }
         }
     }
-    top.document.absorb(move d.layer)
     top.head += 1
     let saved = schema.v1.SavedEdit {
         client_id: edit.client_id.clone()
