@@ -10,7 +10,7 @@ import {
   encodeCoreOutput,
 } from "../gen/core.ts";
 import { type Core, openCore } from "../src/core.ts";
-import { create, decide, dropped, edit, set, stored } from "./words.ts";
+import { create, decide, dropped, edit, read, remove, set, stored } from "./words.ts";
 
 const module = await WebAssembly.compile(await readBuilt("core"));
 const large = "large ".repeat(300);
@@ -108,7 +108,11 @@ const canvases = 200;
 
 const keptSize = 4096;
 
-async function memoryAfter(...inputs: ReadonlyArray<Uint8Array>): Promise<number> {
+async function playIn(
+  count: number,
+  inputs: ReadonlyArray<Uint8Array>,
+  see: (memory: number) => void,
+): Promise<void> {
   const { exports } = await WebAssembly.instantiate(module, {});
   const core = parse(Calls, { ...exports });
 
@@ -123,7 +127,7 @@ async function memoryAfter(...inputs: ReadonlyArray<Uint8Array>): Promise<number
 
   core.__wasm_call_ctors();
 
-  for (let index = 0; index < canvases; index += 1) {
+  for (let index = 0; index < count; index += 1) {
     const canvas = parse(bigint(), core.sanguine_open());
 
     for (const input of inputs) {
@@ -138,10 +142,29 @@ async function memoryAfter(...inputs: ReadonlyArray<Uint8Array>): Promise<number
 
         return size;
       });
+      see(core.memory.buffer.byteLength);
     }
   }
+}
 
-  return core.memory.buffer.byteLength;
+async function memoryAfter(...inputs: ReadonlyArray<Uint8Array>): Promise<number> {
+  let last = 0;
+
+  await playIn(canvases, inputs, (memory) => {
+    last = memory;
+  });
+
+  return last;
+}
+
+async function memoryAfterEach(...inputs: ReadonlyArray<Uint8Array>): Promise<Array<number>> {
+  const sizes: Array<number> = [];
+
+  await playIn(1, inputs, (memory) => {
+    sizes.push(memory);
+  });
+
+  return sizes;
 }
 
 test.for([
@@ -159,6 +182,52 @@ test.for([
   expect(kibPerCanvas > keptSize / 1024 ? "keeps more than 4 KiB" : "gives it back").toBe(
     "gives it back",
   );
+});
+
+test("a client with one settled number takes less than 400 bytes", async () => {
+  const [groups, size] = [40, 250];
+
+  const [first = 0, ...rest] = await memoryAfterEach(
+    bytesOf(decide()),
+    ...Array.from({ length: groups }, (_, group) =>
+      bytesOf(
+        decide(
+          ...Array.from({ length: size }, (_unused, at) => {
+            const { edit: asked, ...proposal } = edit("A1/x", "ann", []);
+            const clientId = `client-${group * size + at}`.padEnd(22, "-");
+
+            return { ...proposal, edit: { ...asked, clientId } };
+          }),
+        ),
+      ),
+    ),
+  );
+
+  const bytes = ((rest.at(-1) ?? 0) - first) / (groups * size);
+
+  expect(bytes < 400 ? "takes less" : "takes 400 bytes or more").toBe("takes less");
+});
+
+test("a reading takes room for one page of deleted ids, not for all of them", async () => {
+  const [groups, size] = [300, 1000];
+
+  const make = Array.from({ length: groups }, (_, group) => {
+    const number = group + 1;
+
+    const changes = Array.from({ length: size }, (_unused, index) => {
+      const id = `${number}-${index}`.padEnd(36, "-");
+
+      return [create(id), remove(id)];
+    }).flat();
+
+    return [bytesOf(decide(edit(`A${number}/x`, "ann", changes, number))), bytesOf(stored(number))];
+  }).flat();
+
+  const pages = Array.from({ length: 6 }, (_, page) => bytesOf(read("confirmed", page)));
+  const sizes = await memoryAfterEach(...make, ...pages);
+  const mib = ((sizes.at(-1) ?? 0) - (sizes[make.length - 1] ?? 0)) / 2 ** 20;
+
+  expect(mib < 16 ? "takes less" : "takes 16 MiB or more").toBe("takes less");
 });
 
 test("a core that trapped gives no answer any more, not even the last one", async () => {

@@ -7,12 +7,12 @@ Got: a log from position 2
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -124,7 +124,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
-     const head = batch.expectedHead + batch.entries.length;
+@@ -168,7 +168,7 @@
+       const head = batch.expectedHead + batch.entries.length;
  
-     for (const [index, entry] of batch.entries.entries()) {
--      insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
-+      insert.run(batch.canvas, batch.expectedHead + index + 2, entry);
-     }
+       for (const [index, entry] of batch.entries.entries()) {
+-        insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
++        insert.run(batch.canvas, batch.expectedHead + index + 2, entry);
+       }
  
-     move.run(head, batch.batchId, batch.canvas);
+       move.run(head, batch.batchId, batch.canvas);

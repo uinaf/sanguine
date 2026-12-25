@@ -3,12 +3,12 @@ Promise: same-canvas
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > two canvases in one store never touch each other
 Expected: assertion 3, 1: 1; 2: 2
-Got: Error: the log of "ours" has a gap after position 0
+Got: an error
 
 diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -95,7 +95,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
+@@ -114,7 +114,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
    const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
  
    const list = database.prepare(

@@ -2,7 +2,7 @@
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 84,
@@ -11,12 +11,12 @@
           "writes to the devices": 1,
           "disk syncs": 3,
           "database rows written": 1,
-          "allocations in the server's core": 1113,
+          "allocations in the server's core": 1109,
           "allocations in the tabs' cores": 1028
         }
       },
       "a new person opens 200 objects": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
@@ -26,7 +26,7 @@
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 2114
+          "allocations in the tabs' cores": 2098
         }
       },
       "the server stops at the end": {
@@ -53,7 +53,7 @@
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 11104,
@@ -62,12 +62,12 @@
           "writes to the devices": 200,
           "disk syncs": 50,
           "database rows written": 100,
-          "allocations in the server's core": 2608,
-          "allocations in the tabs' cores": 103992
+          "allocations in the server's core": 2355,
+          "allocations in the tabs' cores": 103497
         }
       },
       "move 100 objects, one by one": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 100,
           "bytes to the server": 13380,
@@ -76,12 +76,12 @@
           "writes to the devices": 400,
           "disk syncs": 100,
           "database rows written": 200,
-          "allocations in the server's core": 4600,
-          "allocations in the tabs' cores": 240621
+          "allocations in the server's core": 4100,
+          "allocations in the tabs' cores": 238522
         }
       },
       "write 50 texts, one by one": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 16801,
@@ -90,12 +90,12 @@
           "writes to the devices": 200,
           "disk syncs": 50,
           "database rows written": 100,
-          "allocations in the server's core": 2507,
-          "allocations in the tabs' cores": 117074
+          "allocations in the server's core": 2251,
+          "allocations in the tabs' cores": 115392
         }
       },
       "delete 20 objects, one by one": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 20,
           "bytes to the server": 1880,
@@ -104,12 +104,12 @@
           "writes to the devices": 80,
           "disk syncs": 20,
           "database rows written": 40,
-          "allocations in the server's core": 991,
-          "allocations in the tabs' cores": 44440
+          "allocations in the server's core": 892,
+          "allocations in the tabs' cores": 44456
         }
       },
       "change 40 objects in one edit": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 1171,
@@ -118,8 +118,8 @@
           "writes to the devices": 4,
           "disk syncs": 1,
           "database rows written": 2,
-          "allocations in the server's core": 162,
-          "allocations in the tabs' cores": 2659
+          "allocations in the server's core": 157,
+          "allocations in the tabs' cores": 2627
         }
       },
       "the server stops at the end": {
@@ -146,7 +146,7 @@
     },
     "batch": {
       "move 1 object, and 8 in the batch after it": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 1199,
@@ -155,12 +155,12 @@
           "writes to the devices": 26,
           "disk syncs": 2,
           "database rows written": 11,
-          "allocations in the server's core": 288,
-          "allocations in the tabs' cores": 35146
+          "allocations in the server's core": 244,
+          "allocations in the tabs' cores": 34557
         }
       },
       "move 1 object, and 64 in the batch after it": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 65,
           "bytes to the server": 8664,
@@ -169,12 +169,12 @@
           "writes to the devices": 138,
           "disk syncs": 2,
           "database rows written": 67,
-          "allocations in the server's core": 1475,
-          "allocations in the tabs' cores": 173928
+          "allocations in the server's core": 1419,
+          "allocations in the tabs' cores": 171328
         }
       },
       "refuse 10 edits on 400 objects": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1772,
@@ -183,12 +183,12 @@
           "writes to the devices": 40,
           "disk syncs": 0,
           "database rows written": 0,
-          "allocations in the server's core": 246,
-          "allocations in the tabs' cores": 41030
+          "allocations in the server's core": 196,
+          "allocations in the tabs' cores": 40950
         }
       },
       "move 1 object, and 2 in the batch after it": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 403,
@@ -197,12 +197,12 @@
           "writes to the devices": 14,
           "disk syncs": 2,
           "database rows written": 5,
-          "allocations in the server's core": 121,
-          "allocations in the tabs' cores": 23251
+          "allocations in the server's core": 107,
+          "allocations in the tabs' cores": 22859
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1334,
@@ -211,8 +211,8 @@
           "writes to the devices": 37,
           "disk syncs": 2,
           "database rows written": 9,
-          "allocations in the server's core": 247,
-          "allocations in the tabs' cores": 51377
+          "allocations in the server's core": 224,
+          "allocations in the tabs' cores": 50337
         }
       },
       "the server stops at the end": {
@@ -230,10 +230,10 @@
         }
       },
       "the whole workload": {
-        "why": "edits of several tabs that share a batch, and refusals on 400 and on 10,000 objects",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "peak KiB of the server's core": 1856,
-          "peak KiB of the largest tab's core": 2560
+          "peak KiB of the largest tab's core": 2624
         }
       }
     },
@@ -290,7 +290,7 @@
         }
       },
       "it starts again, and two people come back": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 168,
@@ -299,12 +299,12 @@
           "writes to the devices": 2,
           "disk syncs": 3,
           "database rows written": 1,
-          "allocations in the server's core": 1889,
-          "allocations in the tabs' cores": 992
+          "allocations in the server's core": 1847,
+          "allocations in the tabs' cores": 976
         }
       },
       "move one object": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 133,
@@ -313,8 +313,8 @@
           "writes to the devices": 4,
           "disk syncs": 1,
           "database rows written": 2,
-          "allocations in the server's core": 50,
-          "allocations in the tabs' cores": 1692
+          "allocations in the server's core": 42,
+          "allocations in the tabs' cores": 1648
         }
       },
       "the server stops at the end": {
@@ -341,7 +341,7 @@
     },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 25,
           "bytes to the server": 1431400,
@@ -350,12 +350,12 @@
           "writes to the devices": 100,
           "disk syncs": 25,
           "database rows written": 50,
-          "allocations in the server's core": 80570,
-          "allocations in the tabs' cores": 2136518
+          "allocations in the server's core": 80404,
+          "allocations in the tabs' cores": 2129084
         }
       },
       "move 10 objects, one by one": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1336,
@@ -364,12 +364,12 @@
           "writes to the devices": 40,
           "disk syncs": 10,
           "database rows written": 20,
-          "allocations in the server's core": 468,
-          "allocations in the tabs' cores": 1352010
+          "allocations in the server's core": 412,
+          "allocations in the tabs' cores": 1344403
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
@@ -379,11 +379,11 @@
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 103841
+          "allocations in the tabs' cores": 103984
         }
       },
       "restart the server, and three people come back": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 252,
@@ -392,12 +392,12 @@
           "writes to the devices": 3,
           "disk syncs": 5,
           "database rows written": 1,
-          "allocations in the server's core": 53731,
-          "allocations in the tabs' cores": 142317
+          "allocations in the server's core": 53874,
+          "allocations in the tabs' cores": 142024
         }
       },
       "refuse 10 edits on 10,000 objects": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "a client keeps its settled numbers in one sorted list in place of a map",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1779,
@@ -406,8 +406,8 @@
           "writes to the devices": 40,
           "disk syncs": 0,
           "database rows written": 0,
-          "allocations in the server's core": 246,
-          "allocations in the tabs' cores": 1002450
+          "allocations in the server's core": 195,
+          "allocations in the tabs' cores": 1002470
         }
       },
       "the server stops at the end": {

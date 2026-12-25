@@ -22,7 +22,7 @@ export const promises: Array<Promised> = [
     id: "saved-stays-saved",
     promise: "A saved edit is never lost",
     alsoIn: ["lab/page/page.ts", "lab/storage.ts"],
-    planned: [{ name: "no-disk-flush", what: "Turn off the disk flush", rule: "J6", issue: 36 }],
+    planned: [],
   },
   {
     id: "no-edit-twice",
