@@ -1,0 +1,17 @@
+Break: A group that was dropped with a reason does not raise the floor
+Promise: no-edit-twice
+Rule: E4, SPEC 4
+Script: model/src/guard.ts no-edit-twice 3469
+
+diff --git a/blood/core/decide.blood b/blood/core/decide.blood
+--- a/blood/core/decide.blood
++++ b/blood/core/decide.blood
+@@ -102,7 +102,7 @@ pub fn decide(base: core.state.State, mut top: core.state.Layer, asked: schema.v
+         if before.is_repeat { top.raise_floor(base, id, floor) }
+         return Decided { outcome: before.outcome, saved: .None }
+     }
+-    top.raise_floor(base, id, floor)
++    if always is .None { top.raise_floor(base, id, floor) }
+     let decided = if always is .Some(reason) {
+         Decided { outcome: .Refused(reason), saved: .None }
+     } else {

@@ -19,7 +19,7 @@ export const otherSecret = "another-secret-for-these-tests-002";
 export const start = 1_798_200_000_000;
 
 export const ada = {
-  ...{ sub: "ada", name: "Ada", canvas: "plan", history: "h1", scope: "view edit", version: 7 },
+  ...{ sub: "ada", name: "Ada", canvas: "plan", history: "h1", scope: "view edit", position: 7 },
   ...{ iat: start / 1000, exp: start / 1000 + 600 },
 };
 

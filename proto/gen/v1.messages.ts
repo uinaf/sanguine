@@ -99,13 +99,17 @@ export const ReconnectReason = {
   unspecified: 0,
   steppedDown: 1,
   tooSlow: 2,
+  /** The page speaks an older protocol than the server. Only a newer page gets in. */
+  pageTooOld: 3,
+  /** The server speaks an older protocol than the page. */
+  serverTooOld: 4,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type ReconnectReason = number;
 
 export const isKnownReconnectReason = (value: number): value is (typeof ReconnectReason)[keyof typeof ReconnectReason] =>
-  Number.isInteger(value) && value >= 0 && value < 3;
+  Number.isInteger(value) && value >= 0 && value < 5;
 
 /** A field that someone set to nothing. A field that nobody wrote is not listed at all. */
 export interface Nothing {

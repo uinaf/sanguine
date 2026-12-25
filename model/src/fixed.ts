@@ -38,7 +38,7 @@ export const stored: InputOp = { tag: "stored", headOff: 0 };
 
 const reloaded: Op = { tag: "restart", landed: false, chunk: 0 };
 
-export const wholeObject = (
+const wholeObject = (
   objectId: string,
   size: number,
   names: ReadonlyArray<string> = ["a", "b", "c", "名"],
