@@ -73,7 +73,7 @@ Not counted, because the numbers differ from run to run or from machine to machi
 
 ## Time two builds against each other
 
-Counts cannot see slow code or a leak in JavaScript. This runs the same workloads on two builds and compares time, processor work and memory. It takes about 12 minutes. [The daily run](../../.github/workflows/daily.yml) compares `main` with the day before.
+Counts cannot see slow code or a leak in JavaScript. This runs the same workloads on two builds and compares time, processor work and memory. It takes about 12 minutes on a quiet machine, and up to 30 on a machine of GitHub. [The daily run](../../.github/workflows/daily.yml) compares `main` with the day before.
 
 ```sh
 node lab/bench/time/main.ts main                                          # main against HEAD
@@ -87,10 +87,10 @@ Run it on a quiet Linux machine with 4 cores, with nothing else beside it. A sma
 
 ### How it measures
 
-1. It takes the bench from the commit that is checked out, and builds each revision in a new folder, with its own install and without a cache. Both use the same bench, so only the product differs.
+1. It builds each revision in a new folder, with its own install and without a cache. Each one runs its own bench, because the bench of today often needs a function that the product of yesterday does not have. A workload whose steps differ between the two is left out, and the report names it.
 2. Each round runs one workload in a new process. A round with a wrong canvas has no numbers, and a wrong canvas in the new build ends the run with 20. After each step it waits only 12 simulated seconds, not ten minutes as the counts do: a page looks for closed tabs every second, and ten minutes of that would hide a slow step. Work that starts later can run in a later step and count there, or miss the timed run.
 3. The builds take turns in 16 blocks: old, new, new, old, and then new, old, old, new. So a machine that gets slower and slower favours neither.
-4. It compares the workloads, steps, blocks and readings with [`budget.json`](budget.json) of the same commit. When something is missing, there is no answer.
+4. It takes the workloads and steps from [`budget.json`](budget.json) of both revisions. When one of them, a block or a reading is missing, there is no answer.
 
 ### How it answers
 
@@ -128,7 +128,7 @@ We once put known slowdowns into the real noise of five rented machines, 4,000 t
 - What stays of a page that left, because every tab stays open. [A test of the room](../../packages/room/test/memory.test.ts) counts its objects. A map that grows by a text or a number for each page stays unseen, here and there.
 - A leak below 1% of the kept memory, about 330 KiB in the server. Kept memory is what is left after a forced garbage collection.
 - The page, a real network and a slow disk. Simulated time does not count, so a longer pause is not a slowdown.
-- A change of the bench itself, because both builds use the same one. A revision from before the bench cannot run.
+- Whether the product or the bench changed. A workload that does more under the same step names looks like a slowdown, and one that does less can hide one. A revision from before the bench cannot run.
 
 ## Use the workloads for something else
 

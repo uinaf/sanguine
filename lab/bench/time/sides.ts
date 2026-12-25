@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { access, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 import { object, parse, string } from "valibot";
@@ -17,7 +17,6 @@ const bench = "lab/bench";
 const buildLimitMs = 300_000;
 const roundLimitMs = 120_000;
 const Built = object({ core: string() });
-const own = new Set(["package.json", "node_modules"]);
 
 /** A change of the new build only, to see that the bench finds it. */
 export type Plant = { name: string; content: string; digest: string };
@@ -44,7 +43,7 @@ async function must(command: string, args: Array<string>, cwd: string): Promise<
 export const findRevision = (name: string): Promise<string> =>
   must("git", ["rev-parse", "--verify", "--end-of-options", `${name}^{commit}`], root);
 
-/** The bench and the judge must come from one commit, or a report cannot say what measured it. */
+/** The judge must come from a commit, or a report cannot say what judged it. */
 export async function requireReady(): Promise<void> {
   await access(join(cacheFolder(root), "toolchain")).catch((cause: unknown) => {
     throw new CouldNotRun("the pinned tools are missing. Run: pnpm run setup", { cause });
@@ -80,54 +79,22 @@ export async function readPlant(path: string): Promise<Plant> {
   };
 }
 
-async function unpack(revision: string, paths: Array<string>, folder: string): Promise<void> {
+async function unpack(revision: string, folder: string): Promise<void> {
   const archive = `${folder}.tar`;
 
   await mkdir(folder);
-  await must("git", ["archive", "--output", archive, revision, "--", ...paths], root);
+  await must("git", ["archive", "--output", archive, revision], root);
   await must("tar", ["-xf", archive, "-C", folder], root);
-}
-
-async function putBench(from: string, folder: string): Promise<void> {
-  const theirs = join(folder, bench);
-
-  await access(join(theirs, "package.json")).catch((cause: unknown) => {
-    throw new CouldNotRun("this revision is older than the bench, so nothing can run it", {
-      cause,
-    });
-  });
-
-  for (const name of await readdir(theirs)) {
-    if (!own.has(name)) {
-      await rm(join(theirs, name), { recursive: true });
-    }
-  }
-
-  for (const name of await readdir(from)) {
-    if (!own.has(name)) {
-      await cp(join(from, name), join(theirs, name), { recursive: true });
-    }
-  }
-}
-
-/** Unpacks the bench of one revision, for both sides. */
-export async function takeBench(revision: string, parent: string): Promise<string> {
-  const folder = join(parent, "bench");
-
-  await unpack(revision, [bench], folder);
-
-  return join(folder, bench);
 }
 
 /** Builds one revision in its own folder, with its own install and without any cache. */
 export async function makeSide(
   { name, revision, plant }: Pick<Side, "name" | "revision" | "plant">,
-  { parent, benchFolder }: { parent: string; benchFolder: string },
+  parent: string,
 ): Promise<Side> {
   const folder = join(parent, name);
 
-  await unpack(revision, ["."], folder);
-  await putBench(benchFolder, folder);
+  await unpack(revision, folder);
 
   if (plant !== undefined) {
     const patch = join(parent, "plant.patch");
