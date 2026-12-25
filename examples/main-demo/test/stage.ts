@@ -51,10 +51,10 @@ export type Stage = {
   /** The file with the canvas of this SDK. */
   readonly plan: string;
   /**
-   * An agent can send a change while an undo is being stored. With SQLite it hears of the undo first,
-   * because all of it is one thread.
+   * An insert can be so slow that the agent surely sends a change while a stop or an undo is being
+   * stored. SQLite stores in the thread of the agent, so there it only sometimes comes so late.
    */
-  readonly canBeLate: boolean;
+  readonly isSurelyLate: boolean;
   /** What the server has printed since its last start. */
   readonly printed: () => string;
   readonly ann: Tab;
@@ -238,7 +238,7 @@ export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
       return readLog(app.folder);
     },
     ...{ cutOff: sdk.cutOff, plan: sdk.plan },
-    canBeLate: canLandLate,
+    isSurelyLate: canLandLate,
     printed: app.output,
     open,
     ann: await open(),
