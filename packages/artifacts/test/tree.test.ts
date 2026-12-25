@@ -144,6 +144,7 @@ test("a tree at a limit is accepted, and one above it is not", () => {
   expect(checkTree(treeOf(paths(500)))).toBeUndefined();
   expect(checkTree(treeOf(paths(501)))).toEqual({ tag: "too_many_files", files: 501, most: 500 });
 
+  expect(checkTree(treeOf(["a"], 0))).toBeUndefined();
   expect(checkTree(treeOf(["a"], 10 * mebibyte))).toBeUndefined();
   expect(checkTree(treeOf(["a"], 10 * mebibyte + 1))).toEqual({
     ...{ tag: "file_too_large", path: "a" },
