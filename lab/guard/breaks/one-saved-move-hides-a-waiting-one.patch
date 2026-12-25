@@ -9,7 +9,7 @@ diff --git a/lab/page/page.ts b/lab/page/page.ts
 index f31e5a2..04e06f4 100644
 --- a/lab/page/page.ts
 +++ b/lab/page/page.ts
-@@ -119,6 +119,10 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
+@@ -127,6 +127,10 @@ function describe(picture: PagePicture, isAsked: boolean, isDragged: boolean): s
      return "This page cannot show the canvas any more";
    }
  

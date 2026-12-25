@@ -30,6 +30,10 @@ const findings = {
     "an edit that a closed tab never sent waits for the person",
   ],
   "sent out of order": ["every-edit-ends", "a page sends its open edits in their own order"],
+  "sent too soon after a trap": [
+    "every-edit-ends",
+    "a client whose edit trapped sends nothing for a minute (R3)",
+  ],
   "names an open edit as done": [
     "every-edit-ends",
     "a page names no number as done that its device may still send",
