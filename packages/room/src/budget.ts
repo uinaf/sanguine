@@ -135,6 +135,12 @@ export const leastWindowBytes = markEach.bytes + roundBytes + leastMessageBytes;
 /** A page that sends no mark back for this long is gone. The client waits as long for a message. */
 export const silenceMs = 10_000;
 
+/**
+ * What a page may send while its room still opens. It is one message, its hello, and that has less than
+ * 200 bytes. The rest is for the fields of a newer page.
+ */
+export const helloBytes = 1024;
+
 /** How many edits of one connection the room decides before their answers are confirmed. */
 export const openEdits = 64;
 

@@ -3,10 +3,9 @@ Promise: a-problem-names-its-canvas
 Rule: #37
 Test: packages/room/test/trouble.test.ts > a problem names its canvas, also when no room is open there
 
-diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -87,7 +87,7 @@ export function openRooms(host: Host): Rooms {
+@@ -156,7 +156,7 @@
  
        enter().catch((error: unknown) => {
          host.report({
@@ -14,4 +13,4 @@ diff --git a/packages/room/src/rooms.ts b/packages/room/src/rooms.ts
 +          canvas: opening.keys().next().value ?? canvas,
            error: new Error(`the room "${canvas}" does not open`, { cause: error }),
          });
-         peer.close();
+         turnAway();

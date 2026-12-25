@@ -1,3 +1,4 @@
+import { helloBytes } from "./budget.ts";
 import { withOwnSignals } from "./clock.ts";
 import {
   type Door,
@@ -27,7 +28,7 @@ export type {
 export type { Windows } from "./budget.ts";
 
 export interface Rooms {
-  /** Messages that arrive while the room opens wait for it. */
+  /** One message may arrive while the room opens, and it waits for it. A second one ends the seat. */
   readonly join: (canvas: string, peer: Peer) => Seat;
   /** For saves of artifacts. It opens the room, and it fails when the room does not open. */
   readonly door: (canvas: string) => Promise<Door>;
@@ -117,12 +118,26 @@ export function openRooms(host: Host): Rooms {
       }
     },
     join: (canvas, peer) => {
-      const early: Array<Uint8Array> = [];
+      let hello: Uint8Array | undefined;
       let seat: Seat | "left" | undefined;
+
+      const leave = () => {
+        if (seat !== undefined && seat !== "left") {
+          seat.leave();
+        }
+
+        seat = "left";
+        hello = undefined;
+      };
+
+      const turnAway = () => {
+        leave();
+        peer.close();
+      };
 
       const enter = async () => {
         if (isShut(canvas)) {
-          peer.close();
+          turnAway();
 
           return;
         }
@@ -132,8 +147,9 @@ export function openRooms(host: Host): Rooms {
         if (seat !== "left") {
           seat = room.join(peer);
 
-          for (const message of early.splice(0)) {
-            seat.receive(message);
+          if (hello !== undefined) {
+            seat.receive(hello);
+            hello = undefined;
           }
         }
       };
@@ -143,24 +159,20 @@ export function openRooms(host: Host): Rooms {
           canvas,
           error: new Error(`the room "${canvas}" does not open`, { cause: error }),
         });
-        peer.close();
+        turnAway();
       });
 
       return {
         receive: (message) => {
-          if (seat === undefined) {
-            early.push(message);
+          if (seat === undefined && (hello !== undefined || message.length > helloBytes)) {
+            turnAway();
+          } else if (seat === undefined) {
+            hello = message.slice();
           } else if (seat !== "left") {
             seat.receive(message);
           }
         },
-        leave: () => {
-          if (seat !== undefined && seat !== "left") {
-            seat.leave();
-          }
-
-          seat = "left";
-        },
+        leave,
       };
     },
   };

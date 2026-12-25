@@ -3,7 +3,7 @@ import type { Answer } from "@sanguine.build/journal";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { bytesOf, create, created, edit, entry, remove, set } from "../../core/test/words.ts";
-import { patience } from "../src/budget.ts";
+import { helloBytes, patience } from "../src/budget.ts";
 import type { Host } from "../src/rooms.ts";
 import {
   becomes,
@@ -18,6 +18,7 @@ import {
   trappingCore,
   until,
   type World,
+  settle,
 } from "./harness.ts";
 
 const worlds: Array<World> = [];
@@ -860,6 +861,28 @@ test("a room that opens after the server closed welcomes nobody", async () => {
   await reacts(late);
   expect(late.connection()).toBe("closed");
   expect(claims).toBe(1);
+});
+
+test("while a room opens, a connection can leave one small message there and no more", async () => {
+  const here = world();
+  const opened = Promise.withResolvers<void>();
+  const hello = { protocol: 4, clientId: "", historyId: "", position: 0 };
+
+  here.beforeClaim(() => opened.promise);
+
+  const [ann, large, second] = [newTab(here), newTab(here), newTab(here)];
+
+  for (const tab of [ann, second]) {
+    tab.say({ case: "hello", value: hello });
+  }
+
+  large.sayBytes(new Uint8Array(helloBytes + 1));
+  second.say({ case: "hello", value: hello });
+  expect([ann, large, second].map((tab) => tab.connection())).toEqual(["open", "closed", "closed"]);
+  opened.resolve();
+  await becomes(() => ann.heard.length, 1);
+  await settle();
+  expect([ann, large, second].map(({ heard }) => heard.length)).toEqual([1, 0, 0]);
 });
 
 test("the newest connection of a client counts, and the older one is closed", async () => {
