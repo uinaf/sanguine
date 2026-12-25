@@ -102,7 +102,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
   let commit = honest;
   let claiming: (() => Promise<void>) | undefined;
 
-  database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL");
+  database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA fullfsync = ON");
 
   const journal = openSqliteJournal(database, () => "history");
 

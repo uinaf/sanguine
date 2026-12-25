@@ -91,6 +91,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no check",
     "the closed tab only opens more cores, and no promise is about that",
   ],
+  "an-answer-must-come-before-the-log": [
+    "not seen",
+    "no check",
+    "the page only connects again sooner, and no story has a log that takes 10 s to arrive",
+  ],
 
   ...all(
     ["an-own-saved-card-disappears"],
@@ -113,6 +118,10 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["a-move-is-kept-before-the-write-ends", "a-full-disk-is-not-noticed"],
     ["not seen", "no input", "the IndexedDB of a story never fails while a write ends"],
+  ),
+  ...all(
+    ["a-long-log-is-one-message"],
+    ["not seen", "no input", "no story has a log of more than 64 KiB"],
   ),
   ...all(
     ["a-silent-storage-is-waited-for"],
@@ -155,12 +164,24 @@ export const blind: Readonly<Record<string, Blind>> = {
     ],
   ),
   ...all(
+    ["a-late-number-goes-to-the-end"],
+    ["not seen", "no input", "a page sends its edits in the order of their numbers"],
+  ),
+  ...all(
     ["a-failed-end-counts-as-failed"],
     ["not seen", "no input", "no disk fails while SQLite ends a transaction"],
   ),
   ...all(
-    ["the-disk-may-be-late", "a-database-without-a-journal-is-used"],
+    ["the-disk-may-be-late", "a-database-without-a-journal-is-used", "no-disk-flush"],
     ["not seen", "no input", "the lab always opens SQLite with the right setting"],
+  ),
+  ...all(
+    ["an-entry-replaces-the-one-at-its-position", "an-entry-is-skipped-at-a-taken-position"],
+    ["not seen", "no input", "the log of a story is never damaged, so the next position is free"],
+  ),
+  ...all(
+    ["the-lock-comes-too-late", "the-head-moves-in-a-second-transaction"],
+    ["not seen", "no input", "a story lets each commit end before anything else happens"],
   ),
   ...all(
     [
@@ -192,6 +213,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["an-edit-is-not-counted-as-an-item", "a-long-name-makes-a-group-too-large"],
       ...["the-room-does-not-count-bytes", "only-the-first-part-of-a-log-is-loaded"],
       ...["each-part-of-a-log-starts-at-0", "a-large-message-is-read"],
+      "a-page-repeats-the-last-deleted-id",
     ],
     ["not seen", "no input", "no story comes near a limit, and every copy fits on one page"],
   ),
@@ -325,6 +347,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no effect",
     "SQLite reads a table by its key, so the entries come in order anyway",
   ],
+  ...all(
+    ["an-unclaimed-canvas-reads-as-empty", "a-read-beyond-the-head-is-an-error"],
+    ["not seen", "no effect", "a room claims before it reads (O1), and reads from the beginning"],
+  ),
   "a-new-owner-does-not-know-the-last-batch": [
     "not seen",
     "no effect",
