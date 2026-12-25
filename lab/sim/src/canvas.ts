@@ -7,6 +7,8 @@ import type {
   Value,
 } from "@sanguine.build/proto/v1";
 
+import { idIn, sayText } from "./texts.ts";
+
 type Field = { readonly value: string; readonly writer: string };
 
 type Card = { readonly type: string; readonly fields: ReadonlyMap<string, Field> };
@@ -33,7 +35,9 @@ export type Difference = {
 export const empty: Canvas = { cards: new Map(), deleted: new Set() };
 
 const plain = (value: Value | undefined): string =>
-  value?.kind.case === "text" ? value.kind.value : `a value of the kind ${value?.kind.case}`;
+  value?.kind.case === "text"
+    ? sayText(value.kind.value)
+    : `a value of the kind ${value?.kind.case}`;
 
 const sayField = (name: string, { value, writer }: Field): string =>
   `${name}: ${value} by ${writer}`;
@@ -258,5 +262,3 @@ export const marksOf = ({ changes }: Entry): Set<number> =>
       })
       .map(idIn),
   );
-
-export const idIn = (text: string): number => Number(/^edit (\d+)$/u.exec(text)?.[1] ?? Number.NaN);
