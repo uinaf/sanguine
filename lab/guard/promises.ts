@@ -335,6 +335,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "an-empty-list-is-true",
+    promise:
+      "A canvas says when it has loaded, also to an app that never waits for it, and counts what it leaves out",
+    planned: [],
+  },
+  {
     id: "effect-is-optional",
     promise: "Nobody gets Effect without asking for it",
     isPlanned: true,
@@ -437,6 +443,12 @@ export const promises: Array<Promised> = [
     id: "builds-are-new",
     promise: "A build holds the code as it is now, and nothing from before an edit",
     alsoIn: ["tools/blood.ts", "tools/blood-lint/search/compile.ts"],
+    planned: [],
+  },
+  {
+    id: "downloads-are-the-pinned-ones",
+    promise: "A tool has the files that this repository names, and a download always ends",
+    alsoIn: ["tools/install.ts", "tools/git-tree.ts"],
     planned: [],
   },
   {

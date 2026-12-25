@@ -6,7 +6,7 @@ import { programs } from "../../blood/vite.config.ts";
 import { CouldNotRun } from "../../tools/exit.ts";
 import type { Break } from "./break.ts";
 import { type Check, type Copy, type Outcome, runCheck } from "./check.ts";
-import { type Base, compilerSource, fingerprint, withCopy } from "./copy.ts";
+import { type Base, fingerprint, withCopy } from "./copy.ts";
 import { onePath } from "./one-path.ts";
 import { notPlain, placeAll, readPatch } from "./place.ts";
 import { findPrograms } from "./programs.ts";
@@ -124,7 +124,6 @@ export async function buildGood(base: Base): Promise<void> {
       );
     }
   });
-  await remove(base.tree, [compilerSource]);
 }
 
 async function apply(
