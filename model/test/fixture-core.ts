@@ -747,7 +747,14 @@ class FixtureCore implements Core {
     return isStart && (isByHand || isInRun) ? RefusalReason.unknownKind : null;
   }
 
-  #authorOf({ id, agent }: Proposal["sender"], { run, request }: Edit, head: number): Author {
+  #authorOf(sender: Proposal["sender"], { run: named, request }: Edit, sheet: Sheet): Author {
+    const { id, agent } = sender;
+    const { head, book } = sheet;
+
+    const next =
+      this.#wrong === "late_edit_saved" && named !== 0 && agent ? book.newestOpen(id) : undefined;
+
+    const run = next ?? named;
     const isStart = request?.kind.case === "startRun";
     const isTaken = !isStart && run === 0 && this.#wrong === "agent_becomes_a_person";
     const personId = agent?.personId ?? (isStart ? id : undefined);
@@ -764,7 +771,7 @@ class FixtureCore implements Core {
       return null;
     }
 
-    const author = this.#authorOf(sender, edit, sheet.head);
+    const author = this.#authorOf(sender, edit, sheet);
     const isInRun = !author.agent && run !== 0;
     const isTaken = this.#wrong === "by_hand_in_a_run" || !!sender.agent;
     const problem = isInRun && !isTaken ? "hand" : sheet.book.problem(author);
@@ -946,7 +953,7 @@ class FixtureCore implements Core {
       return refused(mayNot);
     }
 
-    const author = this.#authorOf(sender, edit, sheet.head);
+    const author = this.#authorOf(sender, edit, sheet);
 
     if (request && edit.changes.length === 0) {
       return this.#request(sheet, author, edit, written);

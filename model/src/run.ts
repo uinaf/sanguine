@@ -501,7 +501,7 @@ export class Run<C extends Core> {
         encodeInput({ case: "dropped", value: { head, reason: DropReason.forget } }).slice(0, -1),
       empty: () => new Uint8Array(),
       kind: () => strangeField,
-      drop_reason: () => encodeInput({ case: "dropped", value: { head, reason: 99 } }),
+      drop_reason: () => encodeInput({ case: "dropped", value: { head, reason: 3 } }),
       copy: () => encodeInput({ case: "read", value: { copy: 99, page: 0 } }),
       unknown_in_input: () => Buffer.concat([encodeInput(groupOf({ proposals: [] })), unknown]),
       unknown_in_load: () =>

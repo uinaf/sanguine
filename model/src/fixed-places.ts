@@ -1,10 +1,23 @@
 import { damages, frameDamages, lateDamages, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
 import { lastNumber, valueLimit } from "./messages.ts";
-import type { Change, Field, Proposal } from "./messages.ts";
+import type { Change, Field, Proposal, Value } from "./messages.ts";
 import { isBadInput } from "./raw.ts";
 import { badTurns, strangeInputs } from "./run.ts";
 import type { InputOp, Op, StrangeInput, Target } from "./run.ts";
+import {
+  ann,
+  ben,
+  bot,
+  each,
+  make,
+  reloaded,
+  runsOf,
+  set as put,
+  Story,
+  together,
+  whole,
+} from "./story.ts";
 import { nothing, valueOf } from "./values.ts";
 
 const text = " Ae\u0301z ";
@@ -88,6 +101,11 @@ const textInUndo: ReadonlyArray<Op> = [
   ask,
 ];
 
+const end = byText(11, [], {
+  run: 1,
+  request: { kind: { case: "endRun", value: { run: 1, reason: 1 } } },
+});
+
 const texts: ReadonlyArray<Op> = [
   decide([start]),
   ...kept,
@@ -107,6 +125,8 @@ const texts: ReadonlyArray<Op> = [
   ...kept,
   preview([byText(4, [remove(text)])]),
   decide([byText(4, [remove(text)])]),
+  ...kept,
+  decide([end]),
   ...kept,
 ];
 
@@ -270,6 +290,76 @@ const longValues: ReadonlyArray<Op> = [
   ...kept,
 ];
 
+const nameOf = (at: number): string => `f${at}`;
+
+const valuesInUndo: ReadonlyArray<Op> = (() => {
+  const { edit, undo } = new Story();
+
+  const values: ReadonlyArray<Value> = [
+    valueOf({ case: "data", value: new Uint8Array([1, 2, 3]) }),
+    valueOf({ case: "flag", value: true }),
+    whole(-(2 ** 40) - 3),
+    valueOf({ case: "flag", value: false }),
+    whole(2 ** 32 + 300),
+    textField("", "v").value,
+  ];
+
+  return [
+    ...runsOf(bot(1)),
+    ...each(
+      edit(ann, make("o")),
+      ...values.map((value, at) => edit({ id: `w${at}` }, put("o", nameOf(at), value))),
+      edit(bot(1), ...values.map((_, at) => put("o", nameOf(at), values.at(at - 1)))),
+      undo(ben, 1),
+    ),
+    reloaded,
+  ];
+})();
+
+const farRuns: ReadonlyArray<Op> = (() => {
+  const { edit, end: endOf, undo } = new Story();
+
+  return [
+    ...runsOf(bot(1)),
+    ...each(edit(ann, make("o", ["x"])), edit(bot(1), put("o", "x"))),
+    ...[2 ** 8 + 1, 2 ** 32 + 1].flatMap((run) => {
+      const late = edit(bot(run), put("o", "x", whole(2)));
+
+      return [preview([late]), decide([late]), decide([endOf(ann, run)]), decide([undo(ann, run)])];
+    }),
+  ];
+})();
+
+const lateRun: ReadonlyArray<Op> = (() => {
+  const { edit, start: startOf, end: endOf, undo } = new Story();
+  const second = undo(ann, 257);
+  const inLateRun = edit(bot(257), put("o", "x", whole(2)));
+
+  return [
+    ...together(
+      edit(ann, make("o", ["x"])),
+      ...Array.from({ length: 255 }, () => edit(ann, put("o", "x"))),
+    ),
+    ...each(startOf(bot(257))),
+    preview([inLateRun]),
+    ...each(inLateRun),
+    ask,
+    { ...ask, after: "zero" },
+    reloaded,
+    ...each(endOf(bot(257), 257), undo(ben, 257)),
+    decide([second]),
+    reloaded,
+    decide([second]),
+    preview([second]),
+  ];
+})();
+
+const farNumber: ReadonlyArray<Op> = (() => {
+  const { end: endOf } = new Story("A", 2 ** 32 + 300);
+
+  return [...runsOf(bot(1)), ...each(endOf(ann, 1)), reloaded];
+})();
+
 const isOfFrame = (kind: Damage): boolean => frameDamages.some((name) => name === kind);
 
 export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
@@ -283,6 +373,10 @@ export const placeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
       .map((damage, at) => load({ proposals: toDamage(at + 1), damage })),
     load({}),
   ],
+  "each kind of value in an undo": valuesInUndo,
+  "a run that is only wrong above 8 or 32 bits": farRuns,
+  "a run that starts above position 255": lateRun,
+  "the end of a run with a number above 32 bits": farNumber,
   "a deleted id that is created again": comesBack,
   "changes of fields after the first 64": lateFields,
   "text and bytes as long as a value can be": longValues,

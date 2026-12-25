@@ -66,6 +66,7 @@ const rows: Readonly<Record<keyof typeof wrongRuns, Row>> = {
   delete_forgotten: stores(made, 31),
   refused_create_counts: refuses(made, 52),
   undo_leaves_the_run_open: stores(open, 9),
+  late_edit_saved: stores(open, 14),
   ended_run_goes_on: stores(ends, 21),
   end_twice: stores(ends, 19),
   ended_run_not_undone: refuses(ends, 25),

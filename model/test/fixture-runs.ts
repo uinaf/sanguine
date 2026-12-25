@@ -29,6 +29,7 @@ export const wrongRuns = {
   delete_forgotten: "undoes the fields of a run that deleted an object",
   refused_create_counts: "does not undo a run whose create was refused",
   undo_leaves_the_run_open: "lets a run go on after its undo",
+  late_edit_saved: "saves a late edit of a run in the next run of its agent",
   ended_run_goes_on: "saves an edit in a run that has ended",
   end_twice: "saves a second end of a run",
   ended_run_not_undone: "refuses the undo of a run that has ended",
@@ -143,6 +144,12 @@ export class RunBook {
     held: OwnField | undefined,
   ): void {
     this.#last = { run, objectId, name, value, held, before: this.#last };
+  }
+
+  newestOpen(id: string): number | undefined {
+    return [...this.runs].findLast(
+      ([, { author, state }]) => author.id === id && state === "open",
+    )?.[0];
   }
 
   /** What stops this author from acting, or null. */
@@ -441,7 +448,8 @@ export class RunBook {
         mark("undo_deleted_with_two", keptParts.length > 1);
         mark("undo_line_empty", keptParts.length === 0);
         mark("undo_deleted_with_name", only !== undefined && only.field !== "");
-        mark("undo_deleted_reason", only?.reason !== KeptReason.deleted);
+        mark("undo_deleted_reason", only?.reason === KeptReason.changed);
+        mark("undo_deleted_reason_unknown", !isIn(KeptReason, only?.reason ?? 0));
         mark("undo_deleted_writer", only !== undefined && only.writer !== 0);
         continue;
       }

@@ -607,7 +607,7 @@ class World {
       { kind: { case: "unknown" }, unknown },
       { kind: { case: "undoRun", value: { run } }, unknown },
       { kind: { case: "undoRun", value: { run, unknown } } },
-      { kind: { case: "endRun", value: { run, reason: 99 } } },
+      { kind: { case: "endRun", value: { run, reason: 3 } } },
       { kind: { case: "endRun", value: { run, reason: RunEnd.stopped, unknown } } },
       { kind: { case: "startRun", value: { ...start, unknown } } },
     ]);

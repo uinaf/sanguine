@@ -1,5 +1,5 @@
 import { objectSize } from "./document.ts";
-import { encodeEntry, KeptReason, lastNumber, maxSize, valueLimit } from "./messages.ts";
+import { encodeEntry, KeptReason, maxSize, valueLimit } from "./messages.ts";
 import type {
   Author,
   Entry,
@@ -87,6 +87,7 @@ export const runDamages = [
   "undo_deleted_with_two",
   "undo_deleted_with_name",
   "undo_deleted_reason",
+  "undo_deleted_reason_unknown",
   "undo_deleted_writer",
   "undo_back_swapped",
   "undo_back_twice",
@@ -422,7 +423,7 @@ const damageRun = (entry: Entry, before: ReadonlyArray<Entry>, kind: RunDamage):
 
   switch (kind) {
     case "acting_run_other":
-      return withAuthor(entry, {}, { run: lastNumber });
+      return withAuthor(entry, {}, { run: (author?.agent?.run ?? 0) + 2 ** 32 });
     case "acting_agent_other":
       return withAuthor(entry, { id: nobody.id }, {});
     case "acting_person_other":
@@ -438,12 +439,12 @@ const damageRun = (entry: Entry, before: ReadonlyArray<Entry>, kind: RunDamage):
         ? withAuthor(entry, {}, { run: (author?.agent?.run ?? 0) + 1 })
         : entry;
     case "target_run_missing":
-      return withTarget(entry, lastNumber);
+      return withTarget(entry, (runOf(entry) ?? 0) + 2 ** 32);
     case "target_run_of_before":
       return other === undefined ? entry : withTarget(entry, other);
     case "end_reason_unknown":
       return entry.kind.case === "runEnded"
-        ? { ...entry, kind: { case: "runEnded", value: { ...entry.kind.value, reason: 99 } } }
+        ? { ...entry, kind: { case: "runEnded", value: { ...entry.kind.value, reason: 3 } } }
         : entry;
     case "end_writer_more":
       return entry.kind.case === "runEnded" ? { ...entry, writers: [...writers, nobody] } : entry;
@@ -571,6 +572,8 @@ const damageUndo = (entry: Entry, before: ReadonlyArray<Entry>, kind: UndoDamage
       return deleted((one) => ({ keptParts: [{ ...one, field: "x" }] }));
     case "undo_deleted_reason":
       return deleted((one) => ({ keptParts: [{ ...one, reason: KeptReason.changed }] }));
+    case "undo_deleted_reason_unknown":
+      return deleted((one) => ({ keptParts: [{ ...one, reason: 3 }] }));
     case "undo_deleted_writer":
       return deleted((one) => ({ keptParts: [{ ...one, writer: 1 }] }));
     case "undo_back_swapped":
@@ -646,7 +649,7 @@ const damageUndo = (entry: Entry, before: ReadonlyArray<Entry>, kind: UndoDamage
     case "undo_kept_deleted":
       return kept(() => ({ reason: KeptReason.deleted }));
     case "undo_kept_reason_unknown":
-      return kept(() => ({ reason: 99 }));
+      return kept(() => ({ reason: 3 }));
     case "undo_kept_writer_other":
       return kept(() => ({ writer: stranger }));
     case "undo_kept_without_writer":
