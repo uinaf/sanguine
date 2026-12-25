@@ -1,5 +1,5 @@
-import { nameBytes } from "./budget.ts";
-import type { Journal } from "./journal.ts";
+import { mostOwners, nameBytes } from "./budget.ts";
+import type { ClaimingJournal, Snapshots } from "./journal.ts";
 
 const encoder = new TextEncoder();
 
@@ -10,7 +10,7 @@ export const isName = (name: string): boolean =>
   !name.includes("\0") &&
   encoder.encode(name).length <= nameBytes;
 
-function requireName(name: string): string {
+export function requireName(name: string): string {
   if (!isName(name)) {
     throw new Error(
       `the journal takes a name of at most ${nameBytes} bytes, without half of a surrogate pair and without U+0000, and not ${JSON.stringify(name.slice(0, 40))}`,
@@ -32,10 +32,12 @@ function requirePlace(place: { canvas: string; history: string; log?: string }):
  */
 export function withNames(
   newHistory: () => string,
-  open: (newHistory: () => string) => Journal,
-): Journal {
-  const journal = open(() => requireName(newHistory()));
+  open: (newHistory: () => string) => ClaimingJournal,
+): ClaimingJournal {
+  return checkNames(open(() => requireName(newHistory())));
+}
 
+export function checkNames(journal: ClaimingJournal): ClaimingJournal {
   return {
     claim: async (canvas) => journal.claim(requireName(canvas)),
     commit: async (batch) => {
@@ -58,6 +60,90 @@ export function withNames(
       requirePlace(owner);
 
       return journal.renew(owner);
+    },
+    claimFor: async (canvas, address, attempt, why) => {
+      requireName(canvas);
+      requireName(address);
+
+      if (requireName(attempt) === "") {
+        throw new Error("a claim needs the id of its attempt");
+      }
+
+      if (why?.tag === "again") {
+        requirePlace(why.owner);
+
+        if (why.owner.canvas !== canvas) {
+          throw new Error("a claim names its owner of another canvas");
+        }
+      }
+
+      return journal.claimFor(canvas, address, attempt, why);
+    },
+    extend: async (owners) => {
+      owners.forEach(requirePlace);
+
+      if (owners.length > mostOwners) {
+        throw new Error(`one question extends at most ${mostOwners} claims, not ${owners.length}`);
+      }
+
+      return owners.length === 0 ? [] : journal.extend(owners);
+    },
+    giveBack: async (owner) => {
+      requirePlace(owner);
+
+      return journal.giveBack(owner);
+    },
+  };
+}
+
+function requireNumber(number: number): void {
+  if (!Number.isSafeInteger(number) || number < 0) {
+    throw new Error(`the journal takes a whole number from 0 on, and not ${number}`);
+  }
+}
+
+export function checkSnapshotNames(snapshots: Snapshots): Snapshots {
+  return {
+    beginSnapshot: async (owner, name, position) => {
+      requirePlace(owner);
+      requireNumber(position);
+
+      return snapshots.beginSnapshot(owner, requireName(name), position);
+    },
+    writePart: async (part) => {
+      requireName(part.canvas);
+      requireName(part.name);
+      requireNumber(part.number);
+
+      return snapshots.writePart(part);
+    },
+    publishSnapshot: async (owner, name, parts) => {
+      requirePlace(owner);
+      requireNumber(parts);
+
+      return snapshots.publishSnapshot(owner, requireName(name), parts);
+    },
+    storeVerdict: async (owner, name, isGood) => {
+      requirePlace(owner);
+
+      return snapshots.storeVerdict(owner, requireName(name), isGood);
+    },
+    removeSnapshot: async (owner, name, why) => {
+      requirePlace(owner);
+
+      return snapshots.removeSnapshot(owner, requireName(name), why);
+    },
+    deleteLeftover: async (canvas) => snapshots.deleteLeftover(requireName(canvas)),
+    listSnapshots: async (from) => {
+      requirePlace(from);
+
+      return snapshots.listSnapshots(from);
+    },
+    readPart: async (from, name, number) => {
+      requirePlace(from);
+      requireNumber(number);
+
+      return snapshots.readPart(from, requireName(name), number);
     },
   };
 }

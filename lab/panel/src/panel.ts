@@ -1,14 +1,11 @@
-import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, request, type ServerResponse } from "node:http";
-import { text } from "node:stream/consumers";
 import { once } from "node:events";
 
 import { bundlePanel } from "./bundle.ts";
 import type { Command, Lab } from "./commands.ts";
 import { openWitness } from "./facts.ts";
-import { shoot } from "./film.ts";
 import { openLabServer } from "./server.ts";
-import type { Film, Sight } from "./schemas.ts";
+import type { Sight } from "./schemas.ts";
 import { openWire } from "./wire.ts";
 
 const host = "127.0.0.1";
@@ -37,7 +34,6 @@ export async function openPanel(options: PanelOptions): Promise<Panel> {
   const witness = openWitness(server.file);
   const lab: Lab = { server, wire: openWire(server.port, witness.listen) };
   const hosts = new Set([`${host}:${port}`, `localhost:${port}`]);
-  let film: { id: string; film: Film } | undefined;
   let last: Promise<unknown> = Promise.resolve();
 
   function inTurn<T>(act: () => Promise<T> | T): Promise<T> {
@@ -54,7 +50,6 @@ export async function openPanel(options: PanelOptions): Promise<Panel> {
     connections: lab.wire.connections(),
     weather: lab.wire.weather(),
     facts: witness.facts(),
-    film: film?.id ?? null,
   });
 
   const isOwn = ({ headers }: IncomingMessage): boolean =>
@@ -110,13 +105,6 @@ export async function openPanel(options: PanelOptions): Promise<Panel> {
         200,
         commands.map(({ name, label, says }) => ({ name, label, says })),
       );
-    } else if (url === "/panel/film") {
-      reply(film === undefined ? 404 : 200, film?.film ?? { problem: "no session was replayed" });
-    } else if (url === "/panel/replay" && method === "POST") {
-      const next = await shoot((await text(asked)).trim());
-
-      film = { id: randomUUID(), film: next };
-      reply(200, { verdict: next.verdict, frames: next.frames.length, digest: next.digest });
     } else if (url.startsWith("/panel")) {
       const command = commands.find(({ name }) => url === `/panel/do/${name}`);
 

@@ -183,6 +183,10 @@ pub enum ReconnectReason {
     Unspecified
     SteppedDown
     TooSlow
+    /// The page speaks an older protocol than the server. Only a newer page gets in.
+    PageTooOld
+    /// The server speaks an older protocol than the page.
+    ServerTooOld
     /// A number that a newer peer sent.
     Other(u32)
 }
@@ -192,6 +196,8 @@ pub fn ReconnectReason.to_number(value: ReconnectReason) -> u32 {
         .Unspecified => 0,
         .SteppedDown => 1,
         .TooSlow => 2,
+        .PageTooOld => 3,
+        .ServerTooOld => 4,
         .Other(number) => number,
     }
 }
@@ -201,6 +207,8 @@ pub fn ReconnectReason.from_number(number: u32) -> ReconnectReason {
         0 => .Unspecified,
         1 => .SteppedDown,
         2 => .TooSlow,
+        3 => .PageTooOld,
+        4 => .ServerTooOld,
         other => .Other(other),
     }
 }

@@ -1,21 +1,11 @@
-import { basename } from "node:path";
-
-import { CouldNotRun } from "../../exit.ts";
 import { homeOf, type Knowledge, learn } from "./knowledge.ts";
-import { bodyOf, givesSymbols } from "./manifest.ts";
 import type { Parser } from "./parser.ts";
 import type { Problem, Rule } from "./rule.ts";
-import { checkCoreManifest, corePure } from "./rules/core-pure.ts";
-import { coreOnly, everywhere } from "./rules/index.ts";
+import { rules } from "./rules/index.ts";
 import { emptyScope, walk } from "./scope.ts";
 import { kidsOf, type Node } from "./tree.ts";
 
-export type Source = {
-  path: string;
-  bytes: Uint8Array;
-  kind: "source" | "manifest";
-  core: boolean;
-};
+export type Source = { path: string; bytes: Uint8Array };
 
 export type Finding = { path: string; line: number; column: number; rule: string; message: string };
 
@@ -58,28 +48,14 @@ function checkSource(source: Source, root: Node, knowledge: Knowledge): Array<Fi
     found.set(`${finding.line}:${finding.column}:${rule.id}`, finding);
   };
 
-  if (source.kind === "manifest") {
-    if (source.core) {
-      for (const problem of checkCoreManifest(bodyOf(root))) {
-        report(corePure, problem);
-      }
-    } else if (basename(source.path) === "package.blood" && !givesSymbols(bodyOf(root))) {
-      throw new CouldNotRun(
-        `${source.path} gives no symbol to a host with \`ffi\`, so it is a part of the core and cannot be in the list of host packages`,
-      );
-    }
-  } else {
-    const rules = source.core ? [...everywhere, ...coreOnly] : everywhere;
-
-    for (const item of kidsOf(root, "item")) {
-      walk(item, { ...emptyScope(knowledge), home: homeOf(item) }, (node, scope) => {
-        for (const rule of rules) {
-          for (const problem of rule.check(node, scope, context)) {
-            report(rule, problem);
-          }
+  for (const item of kidsOf(root, "item")) {
+    walk(item, { ...emptyScope(knowledge), home: homeOf(item) }, (node, scope) => {
+      for (const rule of rules) {
+        for (const problem of rule.check(node, scope, context)) {
+          report(rule, problem);
         }
-      });
-    }
+      }
+    });
   }
 
   return [...found.values()].toSorted((a, b) => a.line - b.line || a.column - b.column);
@@ -90,7 +66,7 @@ export function lint(parser: Parser, std: Knowledge, sources: Array<Source>): Re
   const trees: Array<{ source: Source; root: Node }> = [];
 
   for (const source of sources) {
-    const parsed = parser[source.kind](source.bytes);
+    const parsed = parser.source(source.bytes);
 
     if (parsed.tag === "tree") {
       trees.push({ source, root: parsed.root });
@@ -104,11 +80,7 @@ export function lint(parser: Parser, std: Knowledge, sources: Array<Source>): Re
   }
 
   const knowledge = learn(
-    trees.flatMap(({ source: { path, bytes, kind, core }, root }) =>
-      kind === "source"
-        ? [{ path, root, host: !core, line: (offset: number) => position(bytes, offset).line }]
-        : [],
-    ),
+    trees.map(({ root }) => root),
     std,
   );
 

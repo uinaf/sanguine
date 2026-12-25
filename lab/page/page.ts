@@ -1,11 +1,13 @@
 import type { Item, WrittenObject } from "@sanguine.build/client";
 import { openTab } from "@sanguine.build/client/browser";
-import { openPage, type Page, type PagePicture } from "@sanguine.build/client/page";
+import type { PagePicture } from "@sanguine.build/client/page";
 import type { Change, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { pauseIn } from "./pause.ts";
 import { changesOf } from "../work.ts";
+import { openDrawn, type Opened } from "./silence.ts";
+import { canReload, sayProblem, versionIn } from "./versions.ts";
 
 const unit = 64;
 const start = { x: 80 * unit, y: 80 * unit };
@@ -155,7 +157,7 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): 
   }
 
   if (has("sent")) {
-    return pauseIn(picture) === "" ? "Saving" : "Not saved yet";
+    return pauseIn(picture) === "" && picture.tooOld === undefined ? "Saving" : "Not saved yet";
   }
 
   if (isDragged) {
@@ -173,7 +175,7 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): 
   return list.every(isCreation) ? "Nothing to save" : "Saved";
 }
 
-function withConnection(said: string, picture: PagePicture, wasLive: boolean): string {
+function withConnection(said: string, picture: PagePicture, isLoading: boolean): string {
   const { connection, isStuck } = picture;
   const text = isStuck ? said : `${said}${pauseIn(picture)}`;
 
@@ -181,14 +183,14 @@ function withConnection(said: string, picture: PagePicture, wasLive: boolean): s
     return text;
   }
 
-  if (connection === "hello" && !wasLive) {
+  if (connection === "hello" && isLoading) {
     return said === loading ? text : `${text}. ${loading}`;
   }
 
-  return `${text}. No connection`;
+  return `${text}${picture.tooOld === undefined ? ". No connection" : versionIn(picture)}`;
 }
 
-function run(client: Page): () => void {
+function run({ client, isSilent }: Opened): () => void {
   let drag: Place | undefined;
   let askedKey: string | undefined;
   let wasLive = false;
@@ -281,8 +283,8 @@ function run(client: Page): () => void {
     });
 
     answers.inert = !wasLive;
-    status.textContent = withConnection(text, picture, wasLive);
-    restart.hidden = !picture.isStuck;
+    status.textContent = withConnection(text, picture, !wasLive && !isSilent());
+    restart.hidden = !picture.isStuck && !canReload(picture);
     question.hidden = asked === undefined;
     questionText.textContent = asked === undefined ? "" : ask(asked, place);
 
@@ -364,18 +366,13 @@ try {
   const tab = await openTab({ url: "/canvas", id: "lab", report });
 
   draw = run(
-    await openPage(tab, () => {
-      requestAnimationFrame(() => {
-        draw();
-      });
+    await openDrawn(tab, () => {
+      draw();
     }),
   );
   draw();
 } catch (error) {
-  const problem =
-    Error.isError(error) && error.name === "DeviceUnavailable"
-      ? "The browser does not let this page keep your work"
-      : "This page cannot start";
+  const problem = sayProblem(Error.isError(error) ? error.name : "");
 
   console.error(error);
   status.textContent = problem;
