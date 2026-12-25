@@ -41,7 +41,7 @@ const scripts = [
 ];
 
 const longTexts = scripts.flatMap((script) =>
-  [258, 331, 700].map((length) => script.repeat(Math.ceil(length / script.length))),
+  [258, 346, 700].map((length) => script.repeat(length).slice(0, length)),
 );
 
 const valueTexts = [...strangeTexts, ...longTexts] as const;
