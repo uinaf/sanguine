@@ -826,4 +826,5 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["a-closed-tab-without-room-is-forgotten", "a-list-grows-without-end"],
     ["not seen", "no input", "no story has 500 edits that are not saved"],
   ),
+  "the-first-to-leave-closes-for-all": ["not seen", "no input", "a story has no page in React"],
 };
