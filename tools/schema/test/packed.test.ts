@@ -40,7 +40,7 @@ const packages = [
   {
     folder: "packages/core",
     exports: { ".": "./src/core.ts" },
-    files: ["LICENSE", "gen/core.ts", "package.json", "src/core.ts"],
+    files: ["LICENSE", "gen/core.ts", "package.json", "src/core.ts", "src/entries.ts"],
   },
 ];
 
@@ -126,5 +126,7 @@ test("the package of the core gives out no codec of its messages", async () => {
     "maxBytes",
     "maxItems",
     "openCore",
+    "savedEditIn",
+    "withWriters",
   ]);
 });

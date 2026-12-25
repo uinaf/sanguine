@@ -436,6 +436,12 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.sends(1);
     now.stores(entryOf(1, "create", { digest: new Uint8Array(32) }));
   },
+  "the time went back": (now) => {
+    savesOne(now);
+    now.asks(2, "move");
+    now.sends(2);
+    now.stores(entryOf(2, "move", { before: card("card 1", "edit 1"), savedAt: 1 }));
+  },
   "stored a wrong edit": (now) => {
     now.asks(1, "move");
     now.sends(1);
@@ -737,15 +743,6 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
       expect(whats(now)).toEqual([]);
       now.works(false);
       now.judge.look();
-    },
-  },
-  "an entry has an older time than the one before it": {
-    found: "stored something else",
-    play: (now) => {
-      savesOne(now);
-      now.asks(2, "move");
-      now.sends(2);
-      now.stores(entryOf(2, "move", { before: card("card 1", "edit 1"), savedAt: 1 }));
     },
   },
   "an edit that stops the core is stored": {

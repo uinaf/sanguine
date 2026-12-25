@@ -7,7 +7,7 @@ Got: "a = 0 by 1, b = 1 by 2, c = 2 by 3, d = 3 by 2, e = 4 by 4", ], "writers":
 
 --- a/blood/core/writers.blood
 +++ b/blood/core/writers.blood
-@@ -32,8 +32,7 @@ priv fn Writer.cmp(writer: Writer, other: Writer) -> Ordering {
+@@ -34,8 +34,7 @@ priv fn Writer.cmp(writer: Writer, other: Writer) -> Ordering {
      let by_id = writer.id.cmp(other.id)
      if by_id != .Equal { return by_id }
      let by_run = writer.run.cmp(other.run)
@@ -16,4 +16,4 @@ Got: "a = 0 by 1, b = 1 by 2, c = 2 by 3, d = 3 by 2, e = 4 by 4", ], "writers":
 +    by_run
  }
  
- pub fn Listing.new() -> Listing { Listing { writers: [], sorted: [] } }
+ pub fn Listing.new() -> Listing { Listing { writers: [], sorted: [], known: [] } }

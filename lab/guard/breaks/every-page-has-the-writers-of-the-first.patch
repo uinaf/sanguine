@@ -1,0 +1,31 @@
+Break: The client reads each page of a canvas with the writers of the first page
+Promise: same-canvas
+Rule: SPEC 1
+Test: packages/client/test/writers.test.ts > each page of a large canvas has its own numbers for the writers
+Expected: todo every-page-has-the-writers-of-the-first
+Got: todo
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -164,6 +164,7 @@ const itemOf = ({ edit, state }: OpenEdit): Item => ({
+ 
+ function readShown(core: Core): Array<WrittenObject> {
+   const found: Array<WrittenObject> = [];
++  const writers: Array<Author> = [];
+ 
+   for (let page = 0; ; page += 1) {
+     const output = ask(core, { case: "read", value: { copy: StateCopy.shown, page } });
+@@ -172,8 +173,12 @@ function readShown(core: Core): Array<WrittenObject> {
+       throw new Broken(`the core does not show its objects: ${output.case}`);
+     }
+ 
+-    found.push(...withWriters(output.value));
++    if (page === 0) {
++      writers.push(...output.value.writers);
++    }
+ 
++    found.push(...withWriters({ ...output.value, writers }));
++
+     if (!output.value.more) {
+       return found;
+     }

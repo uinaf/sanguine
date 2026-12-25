@@ -1,0 +1,18 @@
+Break: The room takes the client id of an edit as its author
+Promise: same-canvas
+Rule: SPEC 3
+Test: packages/room/test/times.test.ts > the room says who wrote an edit, with the run and the person of an agent
+Expected: todo the-client-says-who-the-author-is
+Got: todo
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -372,7 +372,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       kind.value.clientId === connection.client
+     ) {
+       const { clientId, number } = kind.value;
+-      const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
++      const proposal = { author: { ...connection.peer.author, id: clientId }, oldestOpenEdit, edit: kind.value };
+ 
+       const outcome = answerFromLog(traps, kind.value, log);
+ 

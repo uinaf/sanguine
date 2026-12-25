@@ -5,13 +5,11 @@ Test: packages/client/test/client.test.ts > an edit that traps the core is not t
 Expected: assertion 2, [ "the tab starts again from the first entry: planted", ]
 Got: []
 
-diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index 01eda7f..446a6b7 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -572,7 +572,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -585,7 +585,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
      try {
-       preview(shown.core, [...edits, newest]);
+       preview(shown.core, by, [...edits, newest]);
      } catch (error) {
 -      if (next === undefined && Error.isError(error) && error.name === "CoreTrapped") {
 +      if (next === undefined && Error.isError(error) && error.name === "Trapped") {

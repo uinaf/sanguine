@@ -5,16 +5,14 @@ Script: lab/sim/main.ts --promise every-edit-ends --replay sim1_fY3NDoJADITfZc57
 Expected: the answer names the position in the log
 Got: wrong position: edit 5 of Ann is entry 2, and the page says 1
 
-diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index 811c6ae..8c1d085 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -504,7 +504,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -512,7 +512,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      for (const [index, bytes] of entries.entries()) {
-       const entry = decodeEntry(bytes);
+       const entry = savedEditIn(bytes);
 -      const position = after + index + 1;
 +      const position = after + 1;
  
-       if (entry.ok) {
-         const { clientId: writer, editNumber: number, digest: stored } = entry.value;
+       if (entry !== undefined) {
+         const { clientId: writer, number, digest: stored } = entry;

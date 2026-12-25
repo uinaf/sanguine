@@ -228,7 +228,7 @@ export function openBooks(
 
         if (entry.savedAt < (entries.at(-1)?.entry.savedAt ?? 1)) {
           fail(
-            "stored something else",
+            "the time went back",
             `entry ${position} has an older time than the entry before it`,
           );
         }

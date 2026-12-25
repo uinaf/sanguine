@@ -5,11 +5,10 @@ Script: lab/sim/main.ts --promise same-canvas --replay sim1_bZBBbsIwEEXv8tezMGnF
 Expected: a page shows stored work with its own open edits on top
 Got: shows a wrong canvas: Bo sees that place of card 1 is changed, with edit 1. No entry from 0 on gives that
 
-diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -320,7 +320,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-         preview(shown.core, recorded.edits);
+@@ -328,7 +328,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+         preview(shown.core, author, recorded.edits);
        }
  
 -      objects = readShown(shown.core);

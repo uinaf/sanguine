@@ -5,12 +5,11 @@ Test: tools/schema/test/packed.test.ts > the package of the core gives out no co
 Expected: assertion 1, [2]: "StateCopy", "ask", "maxBytes", "maxItems", "openCore",
 Got: "Fault", "StateCopy", "ask", "decodeCoreInput", "decodeCoreOutput", "encodeCoreInput", "encodeCoreOutput", "hasUnknownBatch", "hasUnknownChanges", "hasUnknownClientRecord", "hasUnknownCoreInput", "has … sha256:2ae776ca3a7f2814
 
-diff --git a/packages/core/src/core.ts b/packages/core/src/core.ts
 --- a/packages/core/src/core.ts
 +++ b/packages/core/src/core.ts
-@@ -6,7 +6,7 @@
- } from "../gen/core.ts";
- import { bigint, function_ as callable, instance, object, parse } from "valibot";
+@@ -8,7 +8,7 @@ import { bigint, function_ as callable, instance, object, parse } from "valibot"
+ 
+ export { savedEditIn, type WrittenObject, withWriters } from "./entries.ts";
  
 -export { DropReason, maxBytes, maxItems, StateCopy } from "../gen/core.ts";
 +export * from "../gen/core.ts";

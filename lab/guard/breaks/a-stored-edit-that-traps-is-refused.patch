@@ -7,11 +7,11 @@ Got: "A1 refused trapped",
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -55,9 +55,7 @@ export function answerFromLog(
-       entry.value.clientId === edit.clientId &&
-       entry.value.editNumber === edit.number
-     ) {
--      return entry.value.digest.join() === digest
+@@ -47,9 +47,7 @@ export function answerFromLog(
+     const saved = savedEditIn(bytes);
+ 
+     if (saved?.clientId === edit.clientId && saved.number === edit.number) {
+-      return saved.digest.join() === digest
 -        ? { case: "saved", value: { position: index + 1 } }
 -        : reused;
 +      break;

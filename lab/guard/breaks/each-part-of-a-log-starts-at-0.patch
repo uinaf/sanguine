@@ -5,11 +5,10 @@ Test: packages/room/test/opening.test.ts > a log that needs two messages opens w
 Expected: assertion 41, [ "welcome ann as A at 10001", "entry 10001 is S10001", "entry 10002 is A1", "A1 saved", ]
 Got: []
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -88,7 +88,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
-   const log = reading.entries.map(({ entry }) => entry);
+@@ -98,7 +98,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
+   const core = await host.openCore();
  
    for (const value of inPieces(0, log)) {
 -    const output = ask(core, { case: "load", value });
