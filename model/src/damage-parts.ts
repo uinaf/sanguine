@@ -213,6 +213,80 @@ const comesBack = (tag: Tag) =>
       : null;
   });
 
+const beforeItsFirst = (tag: Inner) =>
+  inPieces((items) => {
+    const groups = groupsOf(items);
+    const at = groups.findIndex((group) => group[0]?.tag === tag && group.length > 1);
+    const group = groups[at];
+    const [head] = group ?? [];
+
+    return group && head
+      ? [
+          [...groups.slice(0, at).flat(), head],
+          [...group, ...groups.slice(at + 1).flat()],
+        ]
+      : null;
+  });
+
+/** A run without earlier values comes again. */
+const runAgain = (wanted: (run: Of<"run">) => boolean, more: (run: Of<"run">) => Items) =>
+  inPieces((items) => {
+    const groups = groupsOf(items);
+
+    const at = groups.findIndex(
+      ([run, ...inner]) => run?.tag === "run" && inner.length === 0 && wanted(run),
+    );
+
+    const run = groups[at]?.[0];
+
+    return run?.tag === "run"
+      ? [groups.slice(0, at + 1).flat(), [run, ...more(run), ...groups.slice(at + 1).flat()]]
+      : null;
+  });
+
+const mostPieces = 40;
+
+/** Other places where a core may cut a good snapshot. Section 8a. */
+const cuts = {
+  run_before_its_first_value: beforeItsFirst("run"),
+  run_between_two_values: goesOn("run", (head, last) => [head, last]),
+  client_between_two_numbers: goesOn("client", (head, last) => [head, last]),
+  at_every_place: inPieces((items) => {
+    const pieces: Array<Items> = [];
+    let head: ReadonlyArray<Item> = [];
+
+    for (const [at, item] of items.entries()) {
+      const isInner = item.tag === "saved" || item.tag === "earlier";
+      const last = pieces.at(-1) ?? [];
+      const mustStay = item.tag === "saved" && items[at - 1]?.tag === "client";
+      head = isInner ? head : [item];
+
+      if (mustStay || pieces.length === mostPieces) {
+        pieces[pieces.length - 1] = [...last, item];
+      } else {
+        pieces.push(isInner ? [...head, item] : [item]);
+      }
+    }
+
+    return pieces.length > 1 ? pieces : null;
+  }),
+} satisfies Readonly<Record<string, (parts: Parts) => Parts | null>>;
+
+export type Cut = keyof typeof cuts;
+
+export const cutNames = Object.keys(cuts).filter((name): name is Cut => name in cuts);
+
+/** The same parts when this snapshot has nothing to cut in this way. */
+export const recut = (parts: Parts, name: Cut): Parts => cuts[name](parts) ?? parts;
+
+const nothingBefore = ({ author }: Of<"run">): Item => ({
+  tag: "earlier",
+  run: author.agent?.run ?? 0,
+  objectId: "o",
+  name: "x",
+  before: null,
+});
+
 const above = 2 ** 40;
 
 const misfits = {
@@ -226,9 +300,11 @@ const misfits = {
   other_position: (parts) =>
     firstOf(parts, (part, at) => (at === 0 ? null : { ...part, position: part.position + 1 })),
   position_one_lower: (parts) =>
-    parts.flatMap(
-      (one) => encoded({ ...messageOf(one), position: messageOf(one).position - 1 }) ?? [],
-    ),
+    parts.some((one) => messageOf(one).position === 0)
+      ? null
+      : parts.flatMap(
+          (one) => encoded({ ...messageOf(one), position: messageOf(one).position - 1 }) ?? [],
+        ),
   more_at_the_end: (parts) =>
     parts.flatMap((one) => encoded({ ...messageOf(one), more: true }) ?? []),
   nothing_at_the_end: (parts) => {
@@ -252,6 +328,7 @@ const misfits = {
     head.tag === "client" ? { ...head, floor: head.floor + 1 } : head,
     last,
   ]),
+  client_cut_before_its_first_number: beforeItsFirst("client"),
   client_comes_back: comesBack("client"),
   run_goes_on_with_nothing: goesOn("run", (head) => [head]),
   run_goes_on_with_the_same: goesBack("run", 1),
@@ -262,6 +339,38 @@ const misfits = {
       : head,
     last,
   ]),
+  run_again_with_nothing: runAgain(
+    ({ stage, hasObjects }) => stage !== RunStage.undone && !hasObjects,
+    () => [],
+  ),
+  run_cut_before_its_first_and_nothing: inPieces((items) => {
+    const groups = groupsOf(items);
+    const at = groups.findIndex((group) => group[0]?.tag === "run" && group.length > 1);
+    const run = groups[at]?.[0];
+
+    return run
+      ? [
+          [...groups.slice(0, at).flat(), run],
+          [run, ...groups.slice(at + 1).flat()],
+        ]
+      : null;
+  }),
+  undone_run_again: runAgain(
+    ({ stage }) => stage === RunStage.undone,
+    () => [],
+  ),
+  undone_run_goes_on: runAgain(
+    ({ stage }) => stage === RunStage.undone,
+    (run) => [nothingBefore(run)],
+  ),
+  marked_run_again: runAgain(
+    ({ hasObjects }) => hasObjects,
+    () => [],
+  ),
+  marked_run_goes_on: runAgain(
+    ({ hasObjects }) => hasObjects,
+    (run) => [nothingBefore(run)],
+  ),
   run_comes_back: comesBack("run"),
   object_comes_back: comesBack("object"),
   deleted_comes_back: comesBack("deleted"),
@@ -452,15 +561,7 @@ const withEarlier = (items: Items, wanted: (run: Of<"run">) => boolean): Items |
   const at = items.findIndex((item) => item.tag === "run" && wanted(item));
   const run = items[at];
 
-  return run?.tag === "run"
-    ? items.toSpliced(at + 1, 0, {
-        tag: "earlier",
-        run: run.author.agent?.run ?? 0,
-        objectId: "o",
-        name: "x",
-        before: null,
-      })
-    : null;
+  return run?.tag === "run" ? items.toSpliced(at + 1, 0, nothingBefore(run)) : null;
 };
 
 type EarlierField = SnapshotPart["runs"][number]["earlier"][number];

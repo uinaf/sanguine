@@ -2,6 +2,7 @@ import {
   askAllParts,
   comparePart,
   encodeInput,
+  isRightSnapshot,
   quiet,
   readChanges,
   readShown,
@@ -224,9 +225,8 @@ const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
 
 const checkVerdict = (step: Step, { isWrong }: Comparison): Failure | null => {
   const compared = step.seen.output.compared ?? [];
-  const isEqual = compared.every((one) => one === true);
 
-  if (isWrong !== isEqual) {
+  if (isWrong !== isRightSnapshot(compared)) {
     return null;
   }
 
@@ -247,11 +247,7 @@ const checkUsable = (open: () => Core, step: Step, comparison: Comparison): Fail
 
   const parts = given.slice(read.findLastIndex(({ number }) => number === 0));
 
-  if (
-    read.length < given.length ||
-    read.at(-1)?.more !== false ||
-    compared.some((one) => one !== true)
-  ) {
+  if (!isRightSnapshot(compared)) {
     return null;
   }
 
@@ -285,7 +281,7 @@ const checkSnapshot = (
   const replayed = loadedWith(open, log);
   const compared = parts.map((part) => comparePart(replayed, part));
 
-  if (compared.some((one) => one !== true)) {
+  if (!isRightSnapshot(compared)) {
     return broken(step, invariants.sameSnapshot, "only equal parts", compared);
   }
 
@@ -304,7 +300,7 @@ const checkSnapshot = (
 
   const again = askAllParts(opened).map((part) => comparePart(replayed, part));
 
-  return again.every((one) => one === true)
+  return isRightSnapshot(again)
     ? null
     : broken(step, invariants.sameOpened, "only equal parts", again);
 };

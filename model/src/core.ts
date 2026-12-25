@@ -46,7 +46,7 @@ export interface Output {
   readonly toSend: Entries | null;
   readonly fault: Fault | null;
   /** What another core or this one said to each part of a snapshot. */
-  readonly compared: ReadonlyArray<boolean | Fault> | null;
+  readonly compared: ReadonlyArray<PartVerdict> | null;
 }
 
 /** Two correct cores can encode an entry in two ways, so its bytes are not part of the output. */
@@ -203,19 +203,32 @@ export const askAllParts = (core: Core): ReadonlyArray<Uint8Array> => {
   }
 };
 
-export const comparePart = (core: Core, part: Uint8Array): boolean | Fault => {
+/** What a core says about one part of a snapshot. With a fault it says nothing else. */
+export interface PartVerdict {
+  readonly equal: boolean;
+  readonly more: boolean;
+  readonly fault: Fault | null;
+}
+
+export const comparePart = (core: Core, part: Uint8Array): PartVerdict => {
   const output = ask(core, encodeInput({ case: "comparePart", value: { part } }));
 
   if (output.case === "fault") {
-    return output.value;
+    return { equal: false, more: false, fault: output.value };
   }
 
   if (output.case !== "compared") {
     throw new RuleBroken("compared: the kind for this input", "compared", output.case);
   }
 
-  return output.value.equal;
+  const { equal, more } = output.value;
+
+  return { equal, more, fault: null };
 };
+
+/** Each part is equal, and the last answer says that no other part follows. */
+export const isRightSnapshot = (verdicts: ReadonlyArray<PartVerdict>): boolean =>
+  verdicts.every(({ equal }) => equal) && verdicts.at(-1)?.more === false;
 
 const readEntries = (after: number, entries: ReadonlyArray<Uint8Array>): Entries => ({
   after,

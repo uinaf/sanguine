@@ -17,8 +17,8 @@ import {
 import type { Changed, Core, CopyName, CopyView, Output, Page } from "./core.ts";
 import { damage, strangeField } from "./damage.ts";
 import type { Damage } from "./damage.ts";
-import { misfit, oneThingOther } from "./damage-parts.ts";
-import type { Misfit } from "./damage-parts.ts";
+import { misfit, oneThingOther, recut } from "./damage-parts.ts";
+import type { Cut, Misfit } from "./damage-parts.ts";
 import { RuleBroken } from "./failure.ts";
 import { Host } from "./host.ts";
 import type { Question } from "./host.ts";
@@ -137,6 +137,8 @@ export type Op =
       readonly tag: "open";
       /** It gets a snapshot with this mistake first. */
       readonly misfit: Misfit | "none";
+      /** Where the right one is cut, when that is not where the core cuts. */
+      readonly cut?: Cut;
       readonly after: number;
       readonly landed: boolean;
     }
@@ -156,9 +158,10 @@ export const checkTurns = [
   "after_the_last",
 ] as const;
 
-/** What is wrong with the parts that a core compares, or with their order. */
+/** What is other in the parts that a core compares, or in their order. Another cut is not wrong. */
 export type Wrong =
   | { readonly tag: "nothing" }
+  | { readonly tag: "cut"; readonly cut: Cut }
   | { readonly tag: "misfit"; readonly misfit: Misfit }
   | { readonly tag: "other"; readonly at: number }
   | { readonly tag: "behind" }
@@ -407,14 +410,14 @@ export class Run<C extends Core> {
     return other;
   }
 
-  #opening({ misfit: wrong, after, landed }: Extract<Op, { readonly tag: "open" }>) {
+  #opening({ misfit: wrong, cut, after, landed }: Extract<Op, { readonly tag: "open" }>) {
     const last = this.open.length > 0 ? this.open : this.forgotten;
     const log = landed ? [...this.log, ...last] : this.log;
     const position = Math.max(0, log.length - after);
     const before = log.slice(0, position);
     const parts = askAllParts(this.#replayed(before));
     const bad = wrong === "none" ? null : misfit(parts, wrong);
-    const good = parts.map(loadPart);
+    const good = (cut ? recut(parts, cut) : parts).map(loadPart);
 
     return [
       ...(bad ? [...bad.map(loadPart), ...whileOpening()] : []),
@@ -434,13 +437,14 @@ export class Run<C extends Core> {
     switch (wrong.tag) {
       case "nothing":
         return right;
+      case "cut":
+        return { ...right, parts: recut(good, wrong.cut) };
       case "behind":
         return log.length === 0 ? right : { ...right, log: log.slice(0, -1), isWrong: true };
       case "misfit": {
         const parts = misfit(good, wrong.misfit);
-        const isFound = wrong.misfit !== "last_missing";
 
-        return parts ? { ...right, parts, isWrong: isFound } : right;
+        return parts ? { ...right, parts, isWrong: true } : right;
       }
 
       case "other": {

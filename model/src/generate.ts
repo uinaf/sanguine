@@ -7,7 +7,7 @@ import {
   unknownValue,
 } from "./damage.ts";
 import type { Damage } from "./damage.ts";
-import { misfitNames } from "./damage-parts.ts";
+import { cutNames, misfitNames } from "./damage-parts.ts";
 import { objectSize, valueSize, viewObjects } from "./document.ts";
 import type { Document } from "./document.ts";
 import { idLimit, lastNumber, maxBytes, maxSize, RunEnd, valueLimit } from "./messages.ts";
@@ -270,6 +270,7 @@ class World {
     const op: Op = {
       tag: "open",
       misfit: random.chance(50) ? "none" : (random.pickFrom(misfitNames) ?? "none"),
+      ...(random.chance(30) && { cut: random.pickFrom(cutNames) ?? "at_every_place" }),
       after: random.pick([0, 0, 1, 2, 5]),
       landed: random.chance(50),
     };
@@ -286,11 +287,20 @@ class World {
 
   #wrong(): Wrong {
     const random = this.#parts;
-    const next = random.weighted({ nothing: 25, other: 50, misfit: 10, turn: 10, behind: 5 });
+    const next = random.weighted({
+      nothing: 15,
+      cut: 10,
+      other: 50,
+      misfit: 10,
+      turn: 10,
+      behind: 5,
+    });
 
     switch (next) {
       case "other":
         return { tag: "other", at: random.between(0, 1_000_000) };
+      case "cut":
+        return { tag: "cut", cut: random.pickFrom(cutNames) ?? "at_every_place" };
       case "misfit":
         return { tag: "misfit", misfit: random.pickFrom(misfitNames) ?? "one_missing" };
       case "turn":
