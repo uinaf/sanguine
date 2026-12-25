@@ -9,3 +9,17 @@ export const patience = {
 };
 
 export const lookMs = 1000;
+
+/**
+ * Edits of one page that are not saved, also the refused ones. The device writes all of them again up
+ * to four times for each new edit. With a full list, one write blocked Chromium for 3 ms, and for
+ * 12 ms on a page slowed four times. With 2 MiB it was 13 and 59 ms, and a person who types feels that.
+ *
+ * One edit larger than `bytes` is taken when nothing else is there. So a page never holds more than
+ * the largest edit, 1 MiB. That fits into the half of `backlog` that the pages of a canvas share in
+ * the room, so a room can take back what a page held during an outage.
+ *
+ * Edits that never reached the device count too, but not when the work of a closed tab arrives. So the
+ * list can become about twice as long.
+ */
+export const unsaved = { edits: 500, bytes: 512 * 1024 };

@@ -1,0 +1,135 @@
+import { RefusalReason } from "@sanguine.build/proto/v1";
+
+import type { Code } from "./canvas.ts";
+import type { Item } from "./client.ts";
+
+/** How work ended without being saved, in words for a person. */
+export type End = (
+  | { readonly status: "refused"; readonly code: Code }
+  | { readonly status: "undecided"; readonly code: "unknown" | "never_sent" }
+) & {
+  readonly message: string;
+  readonly next: string;
+  readonly canSendAgain: boolean;
+};
+
+export type Refusal = Extract<End, { readonly status: "refused" }>;
+
+const refused = (code: Code, message: string, next: string, canSendAgain = false): Refusal => ({
+  ...{ status: "refused", code, message, next, canSendAgain },
+});
+
+const undecided = (code: "unknown" | "never_sent", message: string, next: string): End => ({
+  ...{ status: "undecided", code, message, next, canSendAgain: true },
+});
+
+export const invalid = (message: string): Refusal =>
+  refused("invalid", message, "Correct it, and save it as a new change.");
+
+export const tooMany = refused(
+  "too_many_unsaved",
+  "This page has too many changes that are not saved yet.",
+  "Wait until they are saved, or drop some of them. Then make this change again.",
+);
+
+export const notLoaded = refused(
+  "unavailable",
+  "The canvas has not loaded yet.",
+  "Wait until it has loaded. Then send this one again.",
+  true,
+);
+
+function readRefusal(reason: RefusalReason): End {
+  switch (reason) {
+    case RefusalReason.objectDeleted:
+    case RefusalReason.objectMissing:
+      return refused(
+        "missing",
+        "Something that this changes is not on the canvas any more.",
+        "Drop this change.",
+      );
+    case RefusalReason.objectTooLarge:
+      return refused(
+        "too_large",
+        "A node would become too large.",
+        "Save less in this node. Then drop this change.",
+      );
+    case RefusalReason.editTooLarge:
+    case RefusalReason.tooLarge:
+      return refused(
+        "too_large",
+        "These changes are too large to be saved together.",
+        "Save them in smaller steps. Then drop this change.",
+      );
+    case RefusalReason.canvasFull:
+      return refused(
+        "canvas_full",
+        "The canvas is full.",
+        "Remove something from it. Then send this one again.",
+        true,
+      );
+    case RefusalReason.unavailable:
+      return refused(
+        "unavailable",
+        "The server cannot save anything now.",
+        "Send it again later.",
+        true,
+      );
+    case RefusalReason.trapped:
+      return refused(
+        "crashed",
+        "The server stopped on this change.",
+        "Drop it, and tell the people who run the server.",
+      );
+    case RefusalReason.noChanges:
+    case RefusalReason.fieldTwice:
+      return invalid("The server cannot read these changes.");
+    default:
+      return refused(
+        "other",
+        "The server did not take this change.",
+        "Load the page again. Then send it again.",
+        true,
+      );
+  }
+}
+
+/** `undefined` for work that is saved or still waits. */
+export function readEnd(item: Item): End | undefined {
+  switch (item.state) {
+    case "waiting":
+    case "saved":
+      return undefined;
+    case "unknown":
+      return undecided(
+        "unknown",
+        "Nobody knows if this was saved.",
+        "Look at the canvas first. It may already be saved, and then sending it again saves it twice.",
+      );
+    case "left":
+      return undecided(
+        "never_sent",
+        "This was never sent, because its page was closed.",
+        "Send it now, or drop it. It can undo newer work.",
+      );
+    case "refused":
+      break;
+  }
+
+  if (item.reason === "not sent") {
+    return undecided(
+      "never_sent",
+      "This was never sent, because the canvas was restored from an older copy.",
+      "Send it now, or drop it. It can undo newer work.",
+    );
+  }
+
+  return item.reason === "not kept"
+    ? refused(
+        "other",
+        "This device could not keep the change.",
+        "Make room on this device, and send it again before you close the page.",
+        true,
+      )
+    : readRefusal(item.reason);
+}

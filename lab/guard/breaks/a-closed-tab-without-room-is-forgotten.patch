@@ -1,0 +1,18 @@
+Break: The page forgets the work of a closed tab when its list has no room
+Promise: every-edit-ends
+Rule: S2, #52
+Test: packages/client/test/edits.test.ts > a closed tab that does not fit keeps its work until there is room
+Expected: assertion 5, x
+Got: y
+
+--- a/packages/client/src/page.ts
++++ b/packages/client/src/page.ts
+@@ -152,7 +152,7 @@
+     }
+ 
+     for (const closed of [...untouched]) {
+-      if (await takeOver(closed)) {
++      if ((await takeOver(closed)) || untouched.length > 0) {
+         untouched.splice(untouched.indexOf(closed), 1);
+       }
+     }

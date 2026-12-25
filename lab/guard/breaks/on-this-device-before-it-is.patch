@@ -1,0 +1,18 @@
+Break: The page says that this device has an edit while the device still writes it
+Promise: every-edit-ends
+Rule: #53
+Test: packages/client/test/edits.test.ts > says that an edit is on this device only when the device has it
+Expected: assertion 4, x
+Got: y
+
+--- a/packages/client/src/inside.ts
++++ b/packages/client/src/inside.ts
+@@ -59,7 +59,7 @@
+   const stopped = connection === "live" ? (isPausing ? "paused" : null) : "offline";
+   const why = stopped ?? (isClosedTabTooLarge === true || isFull ? "too_many_unsaved" : null);
+   const isHeldBack = stopped !== null || (isClosedTabTooLarge === true && steps.length === 0);
+-  const isOnDevice = !steps.includes("keeping");
++  const isOnDevice = steps.length >= 0;
+ 
+   if (waiting === 0) {
+     return { state: "saved", waiting: 0, why };
