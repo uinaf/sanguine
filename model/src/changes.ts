@@ -41,10 +41,17 @@ export const answered = (watched: Watched, number: number): Watched => ({
   listed: none,
 });
 
-/** The object of each stored change, and each object of an undo with a field that went back. */
+/** The object of each stored change, and each object that an undo has changed. */
 export const idsOf = ({ kind }: Pick<Entry, "kind">): ReadonlyArray<string> => {
   if (kind.case === "undo") {
-    return kind.value.objects.flatMap(({ objectId, back }) => (back.length > 0 ? [objectId] : []));
+    const { objects, returned } = kind.value;
+
+    const changed = objects.filter(
+      ({ back, place, point, removed }) =>
+        removed || back.length > 0 || place !== undefined || point !== undefined,
+    );
+
+    return [...changed.map(({ objectId }) => objectId), ...returned.map(({ object }) => object.id)];
   }
 
   return kind.case === "edit" ? kind.value.changes.flatMap(idOf) : [];

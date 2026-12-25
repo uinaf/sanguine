@@ -3,7 +3,7 @@ import { boolean, custom, is, number, object, parse, string } from "valibot";
 import { strangeField, unknownValue } from "./damage.ts";
 import { encodeSnapshotPart, maxCount, maxLevels, RunStage } from "./messages.ts";
 import type { Author, SnapshotPart, Value } from "./messages.ts";
-import { readPart, repack } from "./snapshot.ts";
+import { readPart, repack, sizeOfItems } from "./snapshot.ts";
 import type { Item } from "./snapshot.ts";
 import { byBytes, isBytes, isList, isRecord, nothing, partsOf, same, valueOf } from "./values.ts";
 import type { Part } from "./values.ts";
@@ -292,14 +292,116 @@ export const recut = (parts: Parts, name: Cut): Parts => cuts[name](parts) ?? pa
 const nothingBefore = ({ author }: Of<"run">): Item => ({
   tag: "earlier",
   run: author.agent?.run ?? 0,
-  objectId: "o",
-  name: "x",
-  before: null,
+  objectId: "~",
+  what: { case: "field", name: "x", before: null },
 });
 
 const above = 2 ** 40;
 
 const lastId = (at: number): string => `\u{10ffff}${String(at).padStart(2, "0")}`;
+
+type Kind = SnapshotPart["runs"][number]["earlier"][number];
+
+const withWriters = (one: Kind, to: (writer: number) => number): Kind => {
+  const { kind } = one;
+
+  switch (kind.case) {
+    case "object": {
+      const fields = kind.value.fields.map((field) => ({ ...field, writer: to(field.writer) }));
+      const placeWriter = to(kind.value.placeWriter);
+      const pointWriter = to(kind.value.pointWriter);
+      const value = { ...kind.value, fields, placeWriter, pointWriter };
+
+      return { ...one, kind: { case: "object", value } };
+    }
+
+    case "move": {
+      const placeWriter = to(kind.value.placeWriter);
+      const pointWriter = to(kind.value.pointWriter);
+
+      return { ...one, kind: { case: "move", value: { ...kind.value, placeWriter, pointWriter } } };
+    }
+
+    case "order": {
+      const writer = to(kind.value.writer);
+
+      return { ...one, kind: { case: "order", value: { ...kind.value, writer } } };
+    }
+
+    case "point": {
+      const writer = to(kind.value.writer);
+
+      return { ...one, kind: { case: "point", value: { ...kind.value, writer } } };
+    }
+
+    case "field": {
+      const writer = to(kind.value.writer);
+
+      return { ...one, kind: { case: "field", value: { ...kind.value, writer } } };
+    }
+
+    case "made":
+    case "ancestors":
+    case "unknown":
+      return one;
+  }
+};
+
+const authorAt = (items: Items, at: number): Author =>
+  items.slice(0, at).findLast(isA("run"))?.author ?? nobody;
+
+type OtherEarlier = (one: Of<"earlier">, author: Author) => Item | null;
+
+const resized = (items: Items): Items =>
+  items.map((item, at) => {
+    if (item.tag !== "run" || item.stage === RunStage.undone || item.tooOld) {
+      return item;
+    }
+
+    const next = items.findIndex((one, index) => index > at && one.tag === "run");
+    const inner = items.slice(at + 1, next === -1 ? items.length : next).filter(isA("earlier"));
+    const size = sizeOfItems(item, inner);
+
+    return size ? { ...item, undoSize: size.bytes, undoItems: size.items } : item;
+  });
+
+const inOnePart =
+  (change: (items: Items) => Items | null) =>
+  (parts: Parts): Parts | null =>
+    parts.length === 1 ? inItems((items) => change(items))(parts) : null;
+
+const earlierAs = (other: OtherEarlier) =>
+  inOnePart((items) => {
+    for (const [at, item] of items.entries()) {
+      const next = item.tag === "earlier" ? other(item, authorAt(items, at)) : null;
+
+      if (next) {
+        return resized(items.with(at, next));
+      }
+    }
+
+    return null;
+  });
+
+const earlierWith = (other: OtherEarlier) =>
+  inOnePart((items) => {
+    for (const [at, item] of items.entries()) {
+      const next = item.tag === "earlier" ? other(item, authorAt(items, at)) : null;
+
+      if (next) {
+        return resized(items.toSpliced(at + 1, 0, next));
+      }
+    }
+
+    return null;
+  });
+
+const withoutEarlier = (wanted: Of<"earlier">["what"]["case"]) =>
+  inOnePart((items) => {
+    const at = items.findIndex((item) => item.tag === "earlier" && item.what.case === wanted);
+
+    return at === -1 ? null : resized(items.toSpliced(at, 1));
+  });
 
 const misfits = {
   one_missing: (parts) => (parts.length > 2 ? parts.toSpliced(1, 1) : null),
@@ -308,7 +410,7 @@ const misfits = {
   one_twice: ([first, second, ...rest]) =>
     first && second && rest.length > 0 ? [first, second, second, ...rest] : null,
   cut_short: (parts) => parts.with(-1, (parts.at(-1) ?? new Uint8Array()).slice(0, -1)),
-  other_format: (parts) => firstOf(parts, (part) => ({ ...part, format: 2 })),
+  other_format: (parts) => firstOf(parts, (part) => ({ ...part, format: 1 })),
   other_position: (parts) =>
     firstOf(parts, (part, at) => (at === 0 ? null : { ...part, position: part.position + 1 })),
   position_one_lower: (parts) =>
@@ -352,7 +454,7 @@ const misfits = {
     last,
   ]),
   run_again_with_nothing: runAgain(
-    ({ stage, beyondFields }) => stage !== RunStage.undone && !beyondFields,
+    ({ stage, tooOld }) => stage !== RunStage.undone && !tooOld,
     () => [],
   ),
   run_cut_before_its_first_and_nothing: inPieces((items) => {
@@ -375,14 +477,18 @@ const misfits = {
     ({ stage }) => stage === RunStage.undone,
     (run) => [nothingBefore(run)],
   ),
-  marked_run_again: runAgain(
-    ({ beyondFields }) => beyondFields,
-    () => [],
-  ),
-  marked_run_goes_on: runAgain(
-    ({ beyondFields }) => beyondFields,
-    (run) => [nothingBefore(run)],
-  ),
+  run_goes_on_at_another_end: goesOn("run", (head, last) => [
+    head.tag === "run" ? { ...head, closedAt: head.closedAt + 1 } : head,
+    last,
+  ]),
+  run_goes_on_with_another_size: goesOn("run", (head, last) => [
+    head.tag === "run" ? { ...head, undoItems: head.undoItems + 1 } : head,
+    last,
+  ]),
+  other_forgotten_run: (parts) =>
+    firstOf(parts, (part, at) =>
+      at === 0 ? null : { ...part, forgottenRun: part.forgottenRun + 1 },
+    ),
   run_comes_back: comesBack("run"),
   object_comes_back: comesBack("object"),
   deleted_comes_back: comesBack("deleted"),
@@ -436,7 +542,7 @@ const misfits = {
         runs: part.runs.map((run) => ({
           ...run,
           author: swap(run.author),
-          earlier: run.earlier.map((one) => ({ ...one, writer: swap(one.writer) })),
+          earlier: run.earlier.map((one) => withWriters(one, swap)),
         })),
       };
     }),
@@ -585,31 +691,140 @@ const misfits = {
         })
       : null;
   }),
-  open_with_an_undo: changed("run", (run) =>
-    run.stage === RunStage.undone ? null : { ...run, undoneAt: 2 },
+  open_with_an_end: changed("run", (run) =>
+    run.stage === RunStage.open ? { ...run, closedAt: above } : null,
   ),
-  undone_without_a_position: changed("run", (run) =>
-    run.stage === RunStage.undone ? { ...run, undoneAt: 0 } : null,
+  open_and_too_old: changed("run", (run) =>
+    run.stage === RunStage.open ? { ...run, tooOld: true, undoSize: 0, undoItems: 0 } : null,
   ),
-  undone_before_its_start: changed("run", (run) =>
-    run.stage === RunStage.undone ? { ...run, undoneAt: run.author.agent?.run ?? 1 } : null,
+  closed_without_a_position: changed("run", (run) =>
+    run.stage === RunStage.open ? null : { ...run, closedAt: 0 },
   ),
-  undone_after_the_snapshot: changed("run", (run) =>
-    run.stage === RunStage.undone ? { ...run, undoneAt: above } : null,
+  closed_before_its_start: changed("run", (run) =>
+    run.stage === RunStage.open ? null : { ...run, closedAt: run.author.agent?.run ?? 1 },
   ),
-  undone_with_objects: changed("run", (run) =>
-    run.stage === RunStage.undone ? { ...run, beyondFields: true } : null,
+  closed_after_the_snapshot: changed("run", (run) =>
+    run.stage === RunStage.open ? null : { ...run, closedAt: above },
   ),
-  undone_with_earlier: inItems((items) => withEarlier(items, (run) => run.undoneAt > 0)),
-  objects_with_earlier: inItems((items) => withEarlier(items, (run) => run.beyondFields)),
+  two_closed_at_once: inItems((items) => {
+    const [first, second] = items.filter(
+      (item) => item.tag === "run" && item.stage !== RunStage.open,
+    );
+
+    return first?.tag === "run" && second?.tag === "run"
+      ? items.with(items.indexOf(first), { ...first, closedAt: second.closedAt })
+      : null;
+  }),
+  undone_and_too_old: changed("run", (run) =>
+    run.stage === RunStage.undone ? { ...run, tooOld: true } : null,
+  ),
+  undone_with_a_size: changed("run", (run) =>
+    run.stage === RunStage.undone ? { ...run, undoSize: 1024, undoItems: 2 } : null,
+  ),
+  undone_with_earlier: inItems((items) =>
+    withEarlier(items, (run) => run.stage === RunStage.undone),
+  ),
+  too_old_with_earlier: inItems((items) => {
+    const at = items.findIndex(
+      (item, index) =>
+        item.tag === "run" && item.stage === RunStage.ended && items[index + 1]?.tag === "earlier",
+    );
+
+    const run = items[at];
+
+    return run?.tag === "run"
+      ? items.with(at, { ...run, tooOld: true, undoSize: 0, undoItems: 0 })
+      : null;
+  }),
+  size_other: changed("run", (run) =>
+    run.stage === RunStage.undone ? null : { ...run, undoSize: run.undoSize + 1 },
+  ),
+  items_other: changed("run", (run) =>
+    run.stage === RunStage.undone ? null : { ...run, undoItems: run.undoItems + 1 },
+  ),
   earlier_swapped: innerSwapped("earlier"),
   earlier_twice: innerTwice("earlier"),
   earlier_value_without_writer: (parts) =>
-    withFirstEarlier(parts, () => ({ value: nothing, writer: 0 })),
-  earlier_writer_without_value: (parts) =>
-    withFirstEarlier(parts, ({ writer, value, ...rest }) =>
-      writer === 0 || value === undefined ? null : { ...rest, writer },
+    withFirstEarlier(parts, ({ kind }) =>
+      kind.case === "field"
+        ? { kind: { case: "field", value: { name: kind.value.name, value: nothing, writer: 0 } } }
+        : null,
     ),
+  earlier_writer_without_value: (parts) =>
+    withFirstEarlier(parts, ({ kind }) =>
+      kind.case === "field" && kind.value.writer !== 0
+        ? { kind: { case: "field", value: { name: kind.value.name, writer: kind.value.writer } } }
+        : null,
+    ),
+  earlier_of_nothing: earlierAs((one) => ({ ...one, objectId: `${one.objectId}~` })),
+  earlier_field_of_the_run: earlierAs((one, author) =>
+    one.what.case === "field" && one.what.before
+      ? { ...one, what: { ...one.what, before: { ...one.what.before, writer: author } } }
+      : null,
+  ),
+  earlier_order_of_the_run: earlierAs((one, author) =>
+    one.what.case === "order" && one.what.writer
+      ? { ...one, what: { ...one.what, writer: author } }
+      : null,
+  ),
+  earlier_point_of_the_run: earlierAs((one, author) =>
+    one.what.case === "point" && one.what.writer
+      ? { ...one, what: { ...one.what, writer: author } }
+      : null,
+  ),
+  home_of_the_run: earlierAs((one, author) =>
+    one.what.case === "move"
+      ? { ...one, what: { ...one.what, placeWriter: author, pointWriter: author } }
+      : null,
+  ),
+  home_before_its_start: earlierAs((one) =>
+    one.what.case === "move" ? { ...one, what: { ...one.what, movedAt: one.run } } : null,
+  ),
+  home_after_the_snapshot: earlierAs((one) =>
+    one.what.case === "move" ? { ...one, what: { ...one.what, movedAt: above } } : null,
+  ),
+  home_and_an_order: earlierWith((one) =>
+    one.what.case === "move"
+      ? { ...one, what: { case: "order", order: new Uint8Array([1]), writer: nobody } }
+      : null,
+  ),
+  home_and_a_point: earlierWith((one) =>
+    one.what.case === "move"
+      ? { ...one, what: { case: "point", point: { x: 0, y: 0 }, writer: nobody } }
+      : null,
+  ),
+  only_written_twice: earlierAs((one) =>
+    one.what.case === "point" && one.what.writer
+      ? { ...one, what: { case: "point", point: null, writer: null } }
+      : null,
+  ),
+  deleted_without_ancestors: withoutEarlier("ancestors"),
+  deleted_without_the_object: withoutEarlier("object"),
+  deleted_another_object: earlierAs((one) =>
+    one.what.case === "object"
+      ? { ...one, what: { case: "object", object: { ...one.what.object, id: "~" } } }
+      : null,
+  ),
+  deleted_after_the_snapshot: earlierAs((one) =>
+    one.what.case === "ancestors" ? { ...one, what: { ...one.what, at: above } } : null,
+  ),
+  deleted_fields_swapped: earlierAs((one) => {
+    if (one.what.case !== "object") {
+      return null;
+    }
+
+    const [first, second, ...rest] = one.what.object.fields;
+
+    return first && second
+      ? {
+          ...one,
+          what: {
+            case: "object",
+            object: { ...one.what.object, fields: [second, first, ...rest] },
+          },
+        }
+      : null;
+  }),
 } satisfies Readonly<Record<string, (parts: Parts) => Parts | null>>;
 
 const itemsOf = (parts: Parts): Items => parts.flatMap((one) => readPart(one)?.items ?? []);
@@ -668,9 +883,7 @@ const withFirstEarlier = (
           return one;
         }
 
-        const { objectId, name } = one;
-
-        return { objectId, name, writer: 0, ...next };
+        return { ...one, ...next };
       }),
     }));
 
@@ -697,7 +910,7 @@ const withUsedWriters = (part: SnapshotPart): SnapshotPart => {
     return {
       ...run,
       author,
-      earlier: run.earlier.map((one) => ({ ...one, writer: again(one.writer) })),
+      earlier: run.earlier.map((one) => withWriters(one, again)),
     };
   });
 

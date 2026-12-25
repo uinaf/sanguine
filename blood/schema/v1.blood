@@ -52,7 +52,8 @@ pub enum KeptReason {
     Held
     /// The run made the object, and somebody changed it or put something in it.
     InUse
-    /// Its old place is gone or full, or moving it back would make a loop.
+    /// Its old place is gone or full, or moving it back would make a loop. Or somebody else has changed the
+    /// other half of the move, and a move goes back whole or not at all.
     Blocked
     /// The object has no room for the earlier value.
     ObjectFull
@@ -742,7 +743,8 @@ pub struct UndoneObject {
     pub object_id: str
     pub back: Vec<FieldBack>
     pub kept_fields: Vec<Kept>
-    /// The place that comes back. Or the reason why it stays. Neither when the run did not write it.
+    /// The place that comes back. Or the reason why it stays. Neither when the run did not write it. Both
+    /// when it comes back only as far as an earlier move of the run, because somebody else wrote the point.
     pub place: Option<Place>
     pub place_stays: KeptReason
     /// Who wrote the place that the object has after this undo. 0 as in Kept, and with neither of the two.
@@ -877,7 +879,8 @@ pub struct EarlierMove {
     pub unknown: Vec<u8> = []
 }
 
-/// The key that the object had in the parent where it lies.
+/// The key that the object had in the parent where it lies. Empty and 0 when only a move of the run has
+/// written the place, and that move can no longer go back.
 @derive(Eq, Show)
 pub struct EarlierOrder {
     pub order: Vec<u8>
@@ -886,9 +889,10 @@ pub struct EarlierOrder {
     pub unknown: Vec<u8> = []
 }
 
+/// The same for the point.
 @derive(Eq, Show)
 pub struct EarlierPoint {
-    pub point: Point
+    pub point: Option<Point>
     pub writer: u32
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
@@ -3975,12 +3979,12 @@ priv fn read_earlier_order(data: [u8], mut r: schema.wire.Reader, end: u64) -> E
         match key {
             10 => {
                 seen = schema.wire.once(seen, 2, 2, start)?
-                let value = r.bytes(data, end, 1, 64)?
+                let value = r.bytes(data, end, 0, 64)?
                 order_ = move value
             }
             16 => {
                 seen = schema.wire.once(seen, 4, 4, start)?
-                let value = r.unsigned(data, end, 1, 4294967295)?.to_u32()
+                let value = r.unsigned(data, end, 0, 4294967295)?.to_u32()
                 writer_ = move value
             }
             _ => {
@@ -3988,14 +3992,17 @@ priv fn read_earlier_order(data: [u8], mut r: schema.wire.Reader, end: u64) -> E
             }
         }
     }
-    schema.wire.all_seen(seen, 6, end)?
     EarlierOrder { order: move order_, writer: move writer_, unknown: r.unknown(data, from, end, 6, newer) }
 }
 
 priv fn write_earlier_order(m: EarlierOrder, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 6, "EarlierOrder.unknown")?
-    w.unsigned(16, m.writer.to_u64(), 1, 4294967295, "EarlierOrder.writer")?
-    w.bytes(10, m.order, 1, 64, "EarlierOrder.order")?
+    if m.writer != 0 {
+        w.unsigned(16, m.writer.to_u64(), 0, 4294967295, "EarlierOrder.writer")?
+    }
+    if m.order.len() > 0 {
+        w.bytes(10, m.order, 0, 64, "EarlierOrder.order")?
+    }
 }
 
 priv fn read_earlier_point(data: [u8], mut r: schema.wire.Reader, end: u64) -> EarlierPoint fails { schema.wire.ReadRefused } {
@@ -4016,7 +4023,7 @@ priv fn read_earlier_point(data: [u8], mut r: schema.wire.Reader, end: u64) -> E
             }
             16 => {
                 seen = schema.wire.once(seen, 4, 4, start)?
-                let value = r.unsigned(data, end, 1, 4294967295)?.to_u32()
+                let value = r.unsigned(data, end, 0, 4294967295)?.to_u32()
                 writer_ = move value
             }
             _ => {
@@ -4024,17 +4031,19 @@ priv fn read_earlier_point(data: [u8], mut r: schema.wire.Reader, end: u64) -> E
             }
         }
     }
-    schema.wire.all_seen(seen, 4, end)?
-    let .Some(point_) = move point_ else { fail schema.wire.missing(end) }
     EarlierPoint { point: move point_, writer: move writer_, unknown: r.unknown(data, from, end, 6, newer) }
 }
 
 priv fn write_earlier_point(m: EarlierPoint, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
     w.unknown(m.unknown, 6, "EarlierPoint.unknown")?
-    w.unsigned(16, m.writer.to_u64(), 1, 4294967295, "EarlierPoint.writer")?
-    let before_point = w.used()
-    write_point(m.point, mut w)?
-    w.message(10, before_point)?
+    if m.writer != 0 {
+        w.unsigned(16, m.writer.to_u64(), 0, 4294967295, "EarlierPoint.writer")?
+    }
+    if m.point is .Some(value) {
+        let before = w.used()
+        write_point(value, mut w)?
+        w.message(10, before)?
+    }
 }
 
 priv fn read_made(data: [u8], mut r: schema.wire.Reader, end: u64) -> Made fails { schema.wire.ReadRefused } {
@@ -6042,7 +6051,9 @@ pub fn EarlierOrder.has_unknown(m: EarlierOrder) -> bool {
 /// Whether anything in here is not in this schema: a field, a kind or a number of an enum.
 pub fn EarlierPoint.has_unknown(m: EarlierPoint) -> bool {
     if m.unknown.len() > 0 { return true }
-    if m.point.has_unknown() { return true }
+    if m.point is .Some(value) {
+        if value.has_unknown() { return true }
+    }
     false
 }
 

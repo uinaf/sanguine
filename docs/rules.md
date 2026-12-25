@@ -277,7 +277,7 @@ type Answer =
 - U1. An undo is one entry. It holds the changes and what was kept, with a reason, **and it ends the run.** The list that people see shows what the log had at the position of the undo, never the present value.
 - U2. It is decided on the newest state. If the log moved, it is decided again.
 - U3. There is one undo per run. Every later request gets the position of the first one, also with a new request id, **from another person and after a restart.** This check comes before U8. The core knows this answer for the newest 1,000 ended or undone runs. For an older one it says that the run is too old. **Only a stored undo counts. After a refusal, nothing is undone, the run goes on, and the person can try again.**
-- U4. Take each property that the run wrote: a field, a place or a point. If the run is still its writer, put back the latest value from anyone else, with its writer. If a field was not there before, it goes away again. If somebody else is its writer now, it stays, with the reason `changed`. The writer decides, never the value. **A move goes back whole or not at all:** only when the run is still the writer of the place and of the point. If nobody else ever wrote a property, the newest value of the run stays, and never an older one.
+- U4. Take each property that the run wrote: a field, a place or a point. If the run is still its writer, put back the latest value from anyone else, with its writer. If a field was not there before, it goes away again. If somebody else is its writer now, it stays, with the reason `changed`. The writer decides, never the value. **A move goes back whole or not at all:** only when the run is still the writer of the place and of the point. If nobody else ever wrote a property, the newest value of the run stays, and never an older one. **Everything that the run wrote goes back, or is on the list with a reason.**
 - U5. Then the tree. Do the first of these that is possible, and start again, until none is:
   1. Remove a new object that is free (U6) and that no waiting object wants as its parent.
   2. Move home the waiting object whose move is the newest and whose old place fits now.
@@ -296,7 +296,7 @@ type Answer =
 | `in_use` | The run made this object, and someone changed it or put something in it |
 | `deleted` | Someone else deleted the object |
 | `held` | Someone was holding it at the moment of the undo |
-| `blocked` | Its old place is gone or full, or moving it back would make a loop |
+| `blocked` | Its old place is gone or full, or moving it back would make a loop. Or somebody else changed the other half of the same move |
 | `object_full` | The object has no room for the earlier value, so the value of the run stays |
 
 A deleted object that comes back is no skip, but the list says two things about it: that it lies **elsewhere,** because its own parent is gone, held or full, and that its point was **cut** at the bound.

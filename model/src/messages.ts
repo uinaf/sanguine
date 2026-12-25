@@ -58,6 +58,7 @@ export type {
   Moved,
   Place,
   Point,
+  Returned,
   RunRequest,
   SavedEdit,
   Sender,
@@ -89,7 +90,7 @@ export const maxCount = {
 } as const;
 
 /** The format of every entry that this version writes and reads. */
-export const format = 5;
+export const format = 6;
 
 export const valueLimit = 65_536;
 

@@ -1791,7 +1791,7 @@
             {
               "const": 5,
               "title": "blocked",
-              "description": "Its old place is gone or full, or moving it back would make a loop."
+              "description": "Its old place is gone or full, or moving it back would make a loop. Or somebody else has changed the other half of the move, and a move goes back whole or not at all."
             },
             {
               "const": 6,
@@ -1852,7 +1852,7 @@
         },
         "place": {
           "$ref": "#/$defs/Place",
-          "description": "The place that comes back. Or the reason why it stays. Neither when the run did not write it."
+          "description": "The place that comes back. Or the reason why it stays. Neither when the run did not write it. Both when it comes back only as far as an earlier move of the run, because somebody else wrote the point."
         },
         "placeStays": {
           "anyOf": [
@@ -1883,7 +1883,7 @@
             {
               "const": 5,
               "title": "blocked",
-              "description": "Its old place is gone or full, or moving it back would make a loop."
+              "description": "Its old place is gone or full, or moving it back would make a loop. Or somebody else has changed the other half of the move, and a move goes back whole or not at all."
             },
             {
               "const": 6,
@@ -1937,7 +1937,7 @@
             {
               "const": 5,
               "title": "blocked",
-              "description": "Its old place is gone or full, or moving it back would make a loop."
+              "description": "Its old place is gone or full, or moving it back would make a loop. Or somebody else has changed the other half of the move, and a move goes back whole or not at all."
             },
             {
               "const": 6,
@@ -1986,7 +1986,7 @@
             {
               "const": 5,
               "title": "blocked",
-              "description": "Its old place is gone or full, or moving it back would make a loop."
+              "description": "Its old place is gone or full, or moving it back would make a loop. Or somebody else has changed the other half of the move, and a move goes back whole or not at all."
             },
             {
               "const": 6,
@@ -2436,13 +2436,12 @@
       "additionalProperties": false
     },
     "EarlierOrder": {
-      "description": "The key that the object had in the parent where it lies.",
+      "description": "The key that the object had in the parent where it lies. Empty and 0 when only a move of the run has written the place, and that move can no longer go back.",
       "type": "object",
       "properties": {
         "order": {
           "type": "string",
           "contentEncoding": "base64",
-          "minLength": 4,
           "maxLength": 88,
           "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
           "anyOf": [
@@ -2455,11 +2454,11 @@
               "pattern": "==$"
             }
           ],
-          "description": "1 to 64 bytes."
+          "description": "At most 64 bytes."
         },
         "writer": {
           "type": "integer",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 4294967295
         },
         "unknown": {
@@ -2476,6 +2475,7 @@
       "additionalProperties": false
     },
     "EarlierPoint": {
+      "description": "The same for the point.",
       "type": "object",
       "properties": {
         "point": {
@@ -2483,7 +2483,7 @@
         },
         "writer": {
           "type": "integer",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 4294967295
         },
         "unknown": {
@@ -2494,7 +2494,6 @@
         }
       },
       "required": [
-        "point",
         "writer"
       ],
       "additionalProperties": false

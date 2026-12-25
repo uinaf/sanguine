@@ -664,20 +664,22 @@ export const EarlierMove: Schema.Codec<v1.EarlierMove, EarlierMoveJson> = messag
   movedChange: whole(0, 4294967295),
 });
 
-/** The key that the object had in the parent where it lies. */
+/** The key that the object had in the parent where it lies. Empty and 0 when only a move of the run has written the place, and that move can no longer go back. */
 export type EarlierOrder = v1.EarlierOrder;
 
-/** The key that the object had in the parent where it lies. */
+/** The key that the object had in the parent where it lies. Empty and 0 when only a move of the run has written the place, and that move can no longer go back. */
 export const EarlierOrder: Schema.Codec<v1.EarlierOrder, EarlierOrderJson> = message("EarlierOrder", {
-  order: bytes(1, 64),
-  writer: whole(1, 4294967295),
+  order: bytes(0, 64),
+  writer: whole(0, 4294967295),
 });
 
+/** The same for the point. */
 export type EarlierPoint = v1.EarlierPoint;
 
+/** The same for the point. */
 export const EarlierPoint: Schema.Codec<v1.EarlierPoint, EarlierPointJson> = message("EarlierPoint", {
-  point: Point,
-  writer: whole(1, 4294967295),
+  point: maybe(Point),
+  writer: whole(0, 4294967295),
 });
 
 /** The run made the object. */

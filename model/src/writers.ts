@@ -29,6 +29,10 @@ export class Writers {
   readonly list: Array<Author> = [];
   readonly #numbers = new Map<string, number>();
 
+  has(author: Author): boolean {
+    return this.#numbers.has(keyOf(author));
+  }
+
   numberOf(author: Author): number {
     const key = keyOf(author);
     const known = this.#numbers.get(key);

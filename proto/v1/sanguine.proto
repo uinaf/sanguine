@@ -357,7 +357,8 @@ enum KeptReason {
   KEPT_REASON_HELD = 3;
   // The run made the object, and somebody changed it or put something in it.
   KEPT_REASON_IN_USE = 4;
-  // Its old place is gone or full, or moving it back would make a loop.
+  // Its old place is gone or full, or moving it back would make a loop. Or somebody else has changed the
+  // other half of the move, and a move goes back whole or not at all.
   KEPT_REASON_BLOCKED = 5;
   // The object has no room for the earlier value.
   KEPT_REASON_OBJECT_FULL = 6;
@@ -377,7 +378,8 @@ message UndoneObject {
   string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
   repeated FieldBack back = 2 [(sanguine.limits.field) = {max_count: 1014}];
   repeated Kept kept_fields = 3 [(sanguine.limits.field) = {max_count: 1014}];
-  // The place that comes back. Or the reason why it stays. Neither when the run did not write it.
+  // The place that comes back. Or the reason why it stays. Neither when the run did not write it. Both
+  // when it comes back only as far as an earlier move of the run, because somebody else wrote the point.
   Place place = 4;
   KeptReason place_stays = 5;
   // Who wrote the place that the object has after this undo. 0 as in Kept, and with neither of the two.
@@ -486,15 +488,17 @@ message EarlierMove {
   uint32 moved_change = 6;
 }
 
-// The key that the object had in the parent where it lies.
+// The key that the object had in the parent where it lies. Empty and 0 when only a move of the run has
+// written the place, and that move can no longer go back.
 message EarlierOrder {
-  bytes order = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
-  uint32 writer = 2 [(sanguine.limits.field) = {min: 1}];
+  bytes order = 1 [(sanguine.limits.field) = {max_bytes: 64}];
+  uint32 writer = 2;
 }
 
+// The same for the point.
 message EarlierPoint {
-  Point point = 1 [(sanguine.limits.field) = {required: true}];
-  uint32 writer = 2 [(sanguine.limits.field) = {min: 1}];
+  Point point = 1;
+  uint32 writer = 2;
 }
 
 // The run made the object.
@@ -575,6 +579,8 @@ message SnapshotPart {
   repeated SnapshotRun runs = 9 [(sanguine.limits.field) = {max_count: 1000000}];
   // The highest run whose record is gone, or 0. The same in all parts.
   uint64 forgotten_run = 10;
+  // 11 is kept for the last Stop of each pair of agent and person (#47): both ids and the position of
+  // its entry. Without it, an old pass could start the agent again.
 }
 
 // ---- Answers ----

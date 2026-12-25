@@ -459,7 +459,7 @@ class World {
 
     const undone = edits.flatMap(({ request }) =>
       request?.kind.case === "undoRun"
-        ? [...(runs.get(request.kind.value.run)?.wrote.keys() ?? [])]
+        ? [...(runs.get(request.kind.value.run)?.wrote?.keys() ?? [])]
         : [],
     );
 
@@ -594,8 +594,8 @@ class World {
   #undoToDamage(): Op | null {
     const random = this.#random;
     const { runs } = this.#run.core.state().decided;
-    const good = [...runs].filter(([, run]) => run.state.tag !== "undone" && !run.beyondFields);
-    const [run] = random.pickFrom(good.filter(([, { wrote }]) => wrote.size > 0)) ?? [];
+    const good = [...runs].filter(([, run]) => run.state.tag !== "undone");
+    const [run] = random.pickFrom(good.filter(([, { wrote }]) => (wrote?.size ?? 0) > 0)) ?? [];
 
     if (run === undefined) {
       return null;
@@ -1465,7 +1465,7 @@ class World {
 
 const limit = maxSize.canvasObject;
 
-const isQuiet = ({ run }: Actor): boolean => run % 3 !== 0;
+const isQuiet = ({ run }: Actor): boolean => run % 4 === 1;
 
 const withChanges = (
   { edit: { clientId, digest }, ...proposal }: Proposal,

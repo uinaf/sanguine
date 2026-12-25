@@ -54,6 +54,7 @@ export const invariants = {
   sameSnapshot: "a replay finds each part of a snapshot equal",
   sameOpened: "a core from a snapshot has the same canvas as one from the log",
   wrongSnapshot: "a comparison finds each thing that is wrong",
+  sameUndos: "a core from a snapshot undoes each run as one from the log",
   usableSnapshot: "a core opens from each snapshot that a comparison finds right",
   tree: "the objects of each copy are a tree of at most 64 levels",
   ...runRules,
@@ -286,6 +287,23 @@ const loadedWith = async (open: OpenCore, log: ReadonlyArray<Uint8Array>): Promi
   return core;
 };
 
+const undosOf = (core: Core, log: ReadonlyArray<Uint8Array>): ReadonlyArray<Part> =>
+  runsIn(log).map(({ run }, at) => {
+    const sender = { id: "ann" };
+    const edit = { ...emptyEdit, number: at + 1, request: undoOf(run) };
+    const proposals = [{ sender, oldestOpenEdit: 1, edit }];
+    const value = { proposals, savedAt: usualTime, heldIds: [] };
+    const { answers, toStore } = send(core, encodeInput({ case: "decide", value })).output;
+
+    if (toStore) {
+      const head = toStore.after + toStore.entries.length;
+      const drop = { head, reason: DropReason.forget };
+      send(core, encodeInput({ case: "dropped", value: drop }));
+    }
+
+    return { run, answers, entries: toStore?.entries ?? [] };
+  });
+
 const checkSnapshot = async (
   open: OpenCore,
   step: Step,
@@ -310,6 +328,12 @@ const checkSnapshot = async (
 
   if (!same(expected, got)) {
     return broken(step, invariants.sameOpened, expected, got);
+  }
+
+  const undos = [replayed, opened].map((core) => undosOf(core, log));
+
+  if (!same(undos[0], undos[1])) {
+    return broken(step, invariants.sameUndos, undos[0], undos[1]);
   }
 
   const again = askAllParts(opened).map((part) => comparePart(replayed, part));
@@ -608,10 +632,23 @@ const savedIn = ({ clients }: CopyView) =>
     }))
     .filter(({ floor, settled }) => floor !== 1 || settled.length > 0);
 
-const probesOf = (log: ReadonlyArray<Uint8Array>): ReadonlyArray<Proposal> => {
-  const runs = entriesOf(log).flatMap(({ kind, writers: [author] }, at) =>
+const runsIn = (log: ReadonlyArray<Uint8Array>) =>
+  entriesOf(log).flatMap(({ kind, writers: [author] }, at) =>
     kind.case === "runStarted" && author ? [{ run: at + 1, author }] : [],
   );
+
+const emptyEdit = {
+  clientId: "~probe",
+  digest: new Uint8Array(32),
+  changes: [],
+  run: 0,
+  countsIn: "",
+};
+
+const undoOf = (run: number) => ({ kind: { case: "undoRun", value: { run } } }) as const;
+
+const probesOf = (log: ReadonlyArray<Uint8Array>): ReadonlyArray<Proposal> => {
+  const runs = runsIn(log);
 
   const none = { run: log.length + 1, author: { id: "bot", agent: { run: 1, personId: "ann" } } };
   const asked = [...runs.slice(-mostProbed), none];
@@ -622,21 +659,12 @@ const probesOf = (log: ReadonlyArray<Uint8Array>): ReadonlyArray<Proposal> => {
 const mostProbed = 80;
 
 const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArray<Proposal> => {
-  const edit = {
-    clientId: "~probe",
-    digest: new Uint8Array(32),
-    changes: [],
-    run: 0,
-    countsIn: "",
-  };
-
   const nowhere = {
     kind: { case: "delete", value: { objectId: "~nowhere", from: { parentId: "" } } },
     seenUpTo: 0,
   } as const;
 
   const end = { kind: { case: "endRun", value: { run, reason: RunEnd.stopped } } } as const;
-  const undo = { kind: { case: "undoRun", value: { run } } } as const;
   const ann = { id: "ann" };
   const sender = agent ? { id, agent: { personId: agent.personId } } : { id };
 
@@ -644,17 +672,17 @@ const probe = (run: number, { id, agent }: Author, number: number): ReadonlyArra
     {
       sender,
       oldestOpenEdit: 1,
-      edit: { ...edit, number, changes: [nowhere], run },
+      edit: { ...emptyEdit, number, changes: [nowhere], run },
     },
     {
       sender: ann,
       oldestOpenEdit: 1,
-      edit: { ...edit, number: number + 1, request: end },
+      edit: { ...emptyEdit, number: number + 1, request: end },
     },
     {
       sender: ann,
       oldestOpenEdit: 1,
-      edit: { ...edit, number: number + 2, request: undo },
+      edit: { ...emptyEdit, number: number + 2, request: undoOf(run) },
     },
   ];
 };

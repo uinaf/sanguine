@@ -5,6 +5,7 @@ import { heldTreeCases } from "./fixed-held-tree.ts";
 import { holdCases } from "./fixed-holds.ts";
 import { partCases } from "./fixed-parts.ts";
 import { runCases } from "./fixed-runs.ts";
+import { undoCases } from "./fixed-undo.ts";
 import { seenCases } from "./fixed-seen.ts";
 import { treeCases } from "./fixed-tree.ts";
 import { eachInputDuring, placeCases } from "./fixed-places.ts";
@@ -535,6 +536,7 @@ const cases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...changesCases,
   ...frameCases,
   ...runCases,
+  ...undoCases,
   ...floorCases,
   ...partCases,
   ...seenCases,

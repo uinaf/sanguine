@@ -66,7 +66,7 @@ export const KeptReason = {
   held: 3,
   /** The run made the object, and somebody changed it or put something in it. */
   inUse: 4,
-  /** Its old place is gone or full, or moving it back would make a loop. */
+  /** Its old place is gone or full, or moving it back would make a loop. Or somebody else has changed the other half of the move, and a move goes back whole or not at all. */
   blocked: 5,
   /** The object has no room for the earlier value. */
   objectFull: 6,
@@ -516,7 +516,7 @@ export interface UndoneObject {
   readonly objectId: string;
   readonly back: readonly FieldBack[];
   readonly keptFields: readonly Kept[];
-  /** The place that comes back. Or the reason why it stays. Neither when the run did not write it. */
+  /** The place that comes back. Or the reason why it stays. Neither when the run did not write it. Both when it comes back only as far as an earlier move of the run, because somebody else wrote the point. */
   readonly place?: Place | undefined;
   readonly placeStays: KeptReason;
   /** Who wrote the place that the object has after this undo. 0 as in Kept, and with neither of the two. */
@@ -628,15 +628,16 @@ export interface EarlierMove {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** The key that the object had in the parent where it lies. */
+/** The key that the object had in the parent where it lies. Empty and 0 when only a move of the run has written the place, and that move can no longer go back. */
 export interface EarlierOrder {
   readonly order: Uint8Array;
   readonly writer: number;
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** The same for the point. */
 export interface EarlierPoint {
-  readonly point: Point;
+  readonly point?: Point | undefined;
   readonly writer: number;
   readonly unknown?: Uint8Array | undefined;
 }
@@ -3819,11 +3820,11 @@ export const readEarlierOrder = (reader: Reader, end: number): EarlierOrder => {
     switch (key) {
       case 10:
         seen = reader.once(seen, 2, 2, start);
-        order = reader.bytes(end, 1, 64);
+        order = reader.bytes(end, 0, 64);
         break;
       case 16:
         seen = reader.once(seen, 4, 4, start);
-        writer = reader.unsigned(end, 1, 4294967295);
+        writer = reader.unsigned(end, 0, 4294967295);
         break;
       default:
         reader.skip(key, 6, start, end);
@@ -3831,18 +3832,16 @@ export const readEarlierOrder = (reader: Reader, end: number): EarlierOrder => {
     }
   }
 
-  if ((seen & 6) !== 6) return reader.stop("missing", end);
-
   return { order, writer, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeEarlierOrder = (writer: Writer, value: EarlierOrder): void => {
   writer.unknown(value.unknown, 6, "EarlierOrder.unknown");
-  {
-    writer.unsigned(16, value.writer, 1, 4294967295, "EarlierOrder.writer");
+  if (value.writer !== 0) {
+    writer.unsigned(16, value.writer, 0, 4294967295, "EarlierOrder.writer");
   }
-  {
-    writer.bytes(10, value.order, 1, 64, "EarlierOrder.order");
+  if (value.order.length > 0) {
+    writer.bytes(10, value.order, 0, 64, "EarlierOrder.order");
   }
 };
 
@@ -3863,7 +3862,7 @@ export const readEarlierPoint = (reader: Reader, end: number): EarlierPoint => {
         break;
       case 16:
         seen = reader.once(seen, 4, 4, start);
-        writer = reader.unsigned(end, 1, 4294967295);
+        writer = reader.unsigned(end, 0, 4294967295);
         break;
       default:
         reader.skip(key, 6, start, end);
@@ -3871,18 +3870,15 @@ export const readEarlierPoint = (reader: Reader, end: number): EarlierPoint => {
     }
   }
 
-  if ((seen & 4) !== 4) return reader.stop("missing", end);
-  if (point === undefined) return reader.stop("missing", end);
-
   return { point, writer, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeEarlierPoint = (writer: Writer, value: EarlierPoint): void => {
   writer.unknown(value.unknown, 6, "EarlierPoint.unknown");
-  {
-    writer.unsigned(16, value.writer, 1, 4294967295, "EarlierPoint.writer");
+  if (value.writer !== 0) {
+    writer.unsigned(16, value.writer, 0, 4294967295, "EarlierPoint.writer");
   }
-  {
+  if (value.point !== undefined) {
     const before = writer.used;
     writePoint(writer, value.point);
     writer.message(10, before);
@@ -5636,7 +5632,7 @@ export const hasUnknownEarlierOrder = (value: EarlierOrder): boolean =>
 
 export const hasUnknownEarlierPoint = (value: EarlierPoint): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  hasUnknownPoint(value.point);
+  (value.point !== undefined && hasUnknownPoint(value.point));
 
 export const hasUnknownMade = (value: Made): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);

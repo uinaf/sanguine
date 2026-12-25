@@ -382,7 +382,7 @@ export interface UndoneObjectJson {
   readonly objectId: string;
   readonly back: readonly FieldBackJson[];
   readonly keptFields: readonly KeptJson[];
-  /** The place that comes back. Or the reason why it stays. Neither when the run did not write it. */
+  /** The place that comes back. Or the reason why it stays. Neither when the run did not write it. Both when it comes back only as far as an earlier move of the run, because somebody else wrote the point. */
   readonly place?: PlaceJson;
   /** 0 unspecified, 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
   readonly placeStays: number;
@@ -496,15 +496,16 @@ export interface EarlierMoveJson {
   readonly unknown?: string;
 }
 
-/** The key that the object had in the parent where it lies. */
+/** The key that the object had in the parent where it lies. Empty and 0 when only a move of the run has written the place, and that move can no longer go back. */
 export interface EarlierOrderJson {
   readonly order: string;
   readonly writer: number;
   readonly unknown?: string;
 }
 
+/** The same for the point. */
 export interface EarlierPointJson {
-  readonly point: PointJson;
+  readonly point?: PointJson;
   readonly writer: number;
   readonly unknown?: string;
 }
@@ -1574,8 +1575,8 @@ const readEarlierOrder = (r: JsonReader, json: Json): v1.EarlierOrder => {
   r.only(from, "order", "writer", "unknown");
 
   return {
-    order: r.inside(from, "order", (r, json) => r.bytes(json, 1, 64)),
-    writer: r.inside(from, "writer", (r, json) => r.whole(json, 1, 4294967295)),
+    order: r.inside(from, "order", (r, json) => r.bytes(json, 0, 64)),
+    writer: r.inside(from, "writer", (r, json) => r.whole(json, 0, 4294967295)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1586,8 +1587,8 @@ const readEarlierPoint = (r: JsonReader, json: Json): v1.EarlierPoint => {
   r.only(from, "point", "writer", "unknown");
 
   return {
-    point: r.inside(from, "point", readPoint),
-    writer: r.inside(from, "writer", (r, json) => r.whole(json, 1, 4294967295)),
+    point: r.maybe(from, "point", readPoint),
+    writer: r.inside(from, "writer", (r, json) => r.whole(json, 0, 4294967295)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -2527,7 +2528,7 @@ const writeEarlierOrder = (value: v1.EarlierOrder): EarlierOrderJson => ({
 });
 
 const writeEarlierPoint = (value: v1.EarlierPoint): EarlierPointJson => ({
-  point: writePoint(value.point),
+  ...(value.point === undefined ? null : { point: writePoint(value.point) }),
   writer: value.writer,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });

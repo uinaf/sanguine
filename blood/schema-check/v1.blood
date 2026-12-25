@@ -1161,7 +1161,9 @@ priv fn describe_earlier_order(m: schema.v1.EarlierOrder, mut out: std.bytes.Byt
 priv fn describe_earlier_point(m: schema.v1.EarlierPoint, mut out: std.bytes.Bytes) {
     out.push_str("{")
     out.push_str("point=")
-    describe_point(m.point, mut out)
+    if m.point is .Some(value) {
+        describe_point(value, mut out)
+    } else { out.push_str("-") }
     out.push_str(";")
     out.push_str("writer=")
     out.push_str("n")
@@ -2911,7 +2913,11 @@ priv fn take_earlier_order(data: [u8], mut at: u64) -> schema.v1.EarlierOrder {
 }
 
 priv fn take_earlier_point(data: [u8], mut at: u64) -> schema.v1.EarlierPoint {
-    let point_ = take_point(data, mut at)
+    let point_: Option<schema.v1.Point> = .None
+    if schemacheck.take_u32(data, mut at) == 1 {
+        let value = take_point(data, mut at)
+        point_ = .Some(move value)
+    }
     let writer_ = schemacheck.take_u32(data, mut at)
     let unknown_ = schemacheck.take_bytes(data, mut at)
     schema.v1.EarlierPoint { point: move point_, writer: move writer_, unknown: move unknown_ }

@@ -103,7 +103,7 @@ Children of one parent are sorted by order key, and equal keys by object id in b
 **For its undo, a run that is not undone also has its earlier values,** one set for each object that it wrote to:
 
 - whether it **made** the object
-- each field that it wrote, with the **earlier value:** the replaced value and the replaced writer of the newest write of this run **whose replaced writer is not this run**. Only the replaced writer counts, not which entry came before: after the undo of another run, a field can have this run as its writer again. When nobody had written the field, there is neither
+- each field that it wrote, with the **earlier value:** the replaced value and the replaced writer of the newest write of this run **whose replaced writer is not this run**. Only the replaced writer counts, not which entry came before: after the undo of another run, a field can have this run as its writer again. When nobody had written the field, there is neither. On an object that the run made, a field that only the run ever wrote has no earlier value at all: such an object goes or stays whole
 - either a **home,** or an **earlier key** and an **earlier point,** each with its writer. See below. An object that only this run ever wrote has none of them
 - if it **deleted** the object: the whole object at that moment, its ancestors with their points, and the position of the entry and the index of the change in it, from 0 on
 
@@ -111,18 +111,18 @@ How the core keeps this is free, but a snapshot has exactly this.
 
 **Home, earlier key and earlier point** change only when the run itself writes the place or the point. "Own" means that this run is the writer.
 
-| The run                                                                       | Then                                                                                                                                                                                                                                                                              |
-| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| sets the order, and the replaced writer is not this run                       | The earlier key is the replaced key with its writer. The home goes                                                                                                                                                                                                                |
-| sets the point, and the replaced writer is not this run                       | The earlier point is the replaced point with its writer. The home goes                                                                                                                                                                                                            |
-| sets one of the two, and the replaced writer is this run                      | Nothing changes                                                                                                                                                                                                                                                                   |
-| moves the object, and there is a home, and both replaced writers are this run | The home stays, and this move is now its **newest move**                                                                                                                                                                                                                          |
-| moves the object in every other case                                          | The new home is the replaced place and point with their writers. An own key gives way to the earlier key, if there is one, and an own point to the earlier point. Then these two go. If both are still own after that, there is no home. This move is the newest move of the home |
-| creates or deletes the object                                                 | Nothing changes                                                                                                                                                                                                                                                                   |
+| The run                                                                       | Then                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| sets the order, and the replaced writer is not this run                       | The earlier key is the replaced key with its writer. If there was a home, it goes, and the earlier point is **only written**                                                                                                                                                                                                                                       |
+| sets the point, and the replaced writer is not this run                       | The earlier point is the replaced point with its writer. If there was a home, it goes, and the earlier key is **only written**                                                                                                                                                                                                                                     |
+| sets one of the two, and the replaced writer is this run                      | Nothing changes                                                                                                                                                                                                                                                                                                                                                    |
+| moves the object, and there is a home, and both replaced writers are this run | The home stays, and this move is now its **newest move**                                                                                                                                                                                                                                                                                                           |
+| moves the object in every other case                                          | The new home is the replaced place and point with their writers. An own key gives way to the earlier key, and an own point to the earlier point, if there is one that is more than only written. Then these two go. If both are still own after that, there is no home, and this can only be an object that the run made. This move is the newest move of the home |
+| creates or deletes the object                                                 | Nothing changes                                                                                                                                                                                                                                                                                                                                                    |
 
 The newest move is the position of its entry and the index of the change in it, from 0 on.
 
-So a home always lies in the parent that the object had before a move of this run. An earlier key and an earlier point count in the parent where it lies.
+So a home always lies in the parent that the object had before a move of this run. An earlier key and an earlier point count in the parent where it lies. **Only written** means that the run has written this half in a move that cannot go back any more. It has no value and no writer, and is there for the mark.
 
 The core also remembers one **open group**, or none (J1). While a group is open, its answers are held back.
 
@@ -448,15 +448,21 @@ An object must never be above the object limit. So take first the fields whose n
 
 **Place and point.**
 
-| Writers now                                               | What goes back                                                                                                                           |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Both own, and there is a home                             | The object **waits** to go there. If the home is in the parent where it lies, and the object is there, its key and point go back at once |
-| The place is own, and there is an earlier key             | The key, with its writer                                                                                                                 |
-| The point is own, and there is an earlier point           | The point, with its writer                                                                                                               |
-| Another writer has the place, and this run has written it | The place stays, with `changed`                                                                                                          |
-| The same for the point                                    | The point stays, with `changed`                                                                                                          |
+| Writers now                                                             | What happens                                                                                                                               |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Both own, and there is a home                                           | The object **waits** to go there. If the home is in the parent where it lies, and the object is there, its place and point go back at once |
+| The place is own, and there is an earlier key                           | The key goes back, with its writer                                                                                                         |
+| The point is own, and there is an earlier point                         | The point goes back, with its writer                                                                                                       |
+| The place is own, and the run has written it, but none of these is true | The place stays, with `blocked`                                                                                                            |
+| The same for the point                                                  | The point stays, with `blocked`                                                                                                            |
+| Another writer has the place, and this run has written it               | The place stays, with `changed`                                                                                                            |
+| The same for the point                                                  | The point stays, with `changed`                                                                                                            |
 
-Nothing else of the place and the point changes. "This run has written it" means: there is a home, or an earlier key for the place, or an earlier point for the point. **A move goes back whole or not at all.** So when somebody else has written the point after a move, the place stays too, and only the point has a mark. A place or a point that only a move has written has none once the home has gone.
+"This run has written it" means: there is a home, or an earlier key for the place, or an earlier point for the point, also one that is only written. **A field that is not there any more has nothing to go back and no mark.** Only a log that no core wrote can lead to this.
+
+**When one writer of a home is the run,** its earlier move stays: the object goes there, and that place or point has the mark `blocked` as well. This happens when the run moved an object, somebody else changed the point, and the run moved it again.
+
+**A move goes back whole or not at all.** So when somebody else has written the point after a move, the place stays too: the point with `changed`, and the place with `blocked`.
 
 **An object that the run deleted always waits,** also without a home. Then its home is the place and the point that it had when it was deleted, with the row for the key and the point above done.
 
@@ -465,41 +471,42 @@ Nothing else of the place and the point changes. "This run has written it" means
 
 ### The tree
 
-A made object is **free** when it is there, all its properties are own after step 2, nothing covers it, and nothing lies inside it (U6). It is **wanted** when an object that waits has its home in it.
+A made object is **free** when it is there, all its properties are own after step 2, nothing covers it, and nothing lies inside it (U6). For an object that waits, the two writers of its home count, and not those of where it is now: a place that somebody else gave it is not work of the run. It is **wanted** when an object that waits has its home in it.
 
-A parent is **open** when it is the top, or an object that is there and that is neither held nor inside a held one. Nothing is put into another parent (H10). A held object itself is in `held_ids`; what is around it is only covered.
+A parent is **open** when it is the top, or an object that is there and that is neither held nor inside a held one. Nothing is put into another parent (H10). A held object itself is in `held_ids`; what is around it is only covered. **What is held or covered comes from the tree before the undo.** So an id that no object had then covers nothing, also when its object comes back.
 
 **Do the first of these that is possible, and start again from the first, until none is** (U5):
 
 1. Remove an object that is free and not wanted.
 2. Take the object that waits and whose newest move is the newest one of those that **fit:** the parent of the home is open, does not lie inside the object, and leaves nothing of what moves on a level above 64. Put it there.
 3. Take a deleted object that waits, and bring it back in the nearest ancestor that is open and has a level free. The ancestors are those of the delete, the parent first, and after them comes the top. Take first those objects whose home is not in another deleted object that waits, in the order of the key at the delete and then of the id. If there is none, take the one with the newest delete.
-   - If this ancestor is the parent that it had when it was deleted, it gets the place and the point that it had then, with their writers. The place has `blocked`, because it did not go home.
-   - Otherwise it is **elsewhere.** Its point is the one that it had then plus the points of all ancestors that were passed over, as they were then. Each axis is cut at the bound of a point, and then the object is **clamped.** Its key is the end key below. The author of the undo is the writer of both.
+   - If this ancestor is the parent that it had when it was deleted, it gets the place and the point that it had then, with their writers. If there was a home, the place and the point have `blocked`, because it did not go there.
+   - Otherwise it is **elsewhere.** Its point is the one that it had then plus the points of all ancestors that were passed over, as they were then. Each axis is cut at the bound of a point, and then the object is **clamped.** Its key is the end key below. The author of the undo is the writer of both, and neither has a mark.
 4. Remove an object that is free, although it is wanted.
 
-An object that was there and still waits at the end stays where it is. The place has `held` if the parent of its home is there and not open, and `blocked` otherwise. No mark says anything about its point.
+An object that was there and still waits at the end stays where it is. The place and the point both have `held` if the parent of its home is there and not open, and both have `blocked` otherwise.
 
 **The end key** has 4 bytes. Take the highest key of the children of the new parent, or 128, 0, 0, 0 without a child. Its first 4 bytes are a number, the first byte the highest, and a shorter key counts as filled up with zeros. Add 1, and 1 more if the last byte is then 0. With a child whose key begins with four times 255, it is exactly these 4 bytes, and the object lies among the last ones. **Chosen here.**
 
-**After every step the tree is whole.** An object in step 1 or 4 goes with everything that the run wrote in it, and its id is a deleted one. An object that comes back leaves the deleted ids. It has the gone position 0 if no field of it goes away in this undo.
+**After every step the tree is whole.** An object in step 1 or 4 goes with everything that the run wrote in it, and its id is a deleted one. An object that comes back leaves the deleted ids. Its gone position is that of this undo, because the entry does not say if a field of it went away. So an agent reads it again before it sets a new field.
 
 **Two waiting objects can stand in each other's way.** The one with the newer move goes first, also when another choice would bring both home. **Chosen here.**
 
 ### The marks
 
-| Mark          | On         | When                                                     | Writer                                  |
-| ------------- | ---------- | -------------------------------------------------------- | --------------------------------------- |
-| `deleted`     | The object | Somebody else has deleted it                             | 0                                       |
-| `held`        | The object | The run made it, and something covers it                 | The run                                 |
-| `in_use`      | The object | The run made it, and it is still there at the end        | The newest writer who is not the run    |
-| `held`        | A property | The object is covered, or the home lies in a held object | The run                                 |
-| `changed`     | A property | Somebody else has written it                             | That writer                             |
-| `blocked`     | A place    | The object did not get home                              | The writer of the place that it has now |
-| `object_full` | A field    | The earlier value has no room                            | The run                                 |
+| Mark          | On                 | When                                                                          | Writer                               |
+| ------------- | ------------------ | ----------------------------------------------------------------------------- | ------------------------------------ |
+| `deleted`     | The object         | Somebody else has deleted it                                                  | 0                                    |
+| `held`        | The object         | The run made it, and something covers it                                      | The run                              |
+| `in_use`      | The object         | The run made it, and it is still there at the end                             | The newest writer who is not the run |
+| `held`        | A property         | The object is covered, or the home lies in a held object                      | The run                              |
+| `changed`     | A property         | Somebody else has written it                                                  | That writer                          |
+| `blocked`     | A place or a point | The object did not get home, or the other half of the move has another writer | The run                              |
+| `object_full` | A field            | The earlier value has no room                                                 | The run                              |
 
+- **Every property that the run wrote goes back or has a mark,** or its object has one, goes away, or came back elsewhere.
 - An object that the run made has one mark for the whole object, and no property of it has one.
-- **The newest writer for `in_use`:** of all properties of the object before this undo, the one with the highest position whose writer is not the run. If all were own, it is the first other writer after the undo, in the order: place, point, fields by name. If there is none either, only something inside keeps the object, and the writer is the run.
+- **The newest writer for `in_use`:** of all properties of the object before this undo, the one with the highest position whose writer is not the run. If all were own, or if the object came back, it is the first other writer after the undo, in the order: place, point, fields by name. If there is none either, only something inside keeps the object, and the writer is the run.
 - **What stays, stays for good,** because the run is undone. A person can change it by hand.
 
 **A property that goes back gets its earlier writer,** never the one who asked for the undo. Only the place and the point of an object that comes back elsewhere have that one.
@@ -545,13 +552,13 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 
 **A line of an undo** has the object id and any of these, but at least one:
 
-| Part                 | Carries                                                                                                     |
-| -------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Field that went back | The name, the earlier value and its writer. When the field goes away, there is no value and the writer is 0 |
-| Field that stays     | The name, the mark and the writer                                                                           |
-| Place, point         | What went back, with its writer. Or the mark, with the writer. Never both                                   |
-| Object that stays    | The mark and the writer. Such a line has no other mark, but properties can have gone back                   |
-| Object that goes     | Nothing else, only that it goes                                                                             |
+| Part                 | Carries                                                                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Field that went back | The name, the earlier value and its writer. When the field goes away, there is no value and the writer is 0                                      |
+| Field that stays     | The name, the mark and the writer                                                                                                                |
+| Place, point         | What went back, with its writer. Or the mark, with the writer. Both only when the writer that it gets is the run, and then the mark is `blocked` |
+| Object that stays    | The mark and the writer. Such a line has no other mark, but properties can have gone back                                                        |
+| Object that goes     | Nothing else, only that it goes                                                                                                                  |
 
 **An object that came back** is the whole object as it is after this undo, and whether it lies elsewhere and whether its point was clamped. It also has a line if something of it stays.
 
@@ -565,7 +572,7 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
 - It is of a kind on this page, and no change or value in it is of an unknown kind, and no reason is unknown. A saved edit has at least one change.
 - Its list of writers is the right one: each number is on the list or a correct 0, each author is there once, all are used, and the order is that of the first use.
 - Its number is not settled in any way. Its oldest open number is not below the client's floor, and not above its own number. So its own number is not below the floor either.
-- The entry is not above the entry limit, or, for an undo, not above the limits of an undo.
+- The entry is not above the entry limit, or, for an undo, not above the limits of an undo. After an edit of a run, the size of this run is not above them either.
 - Each stored change, in order, would be allowed by section 5, with the parent that the copy holds at that moment as `from`. All limits count here too. A limit only changes in a way that keeps every valid log valid, so no correct log breaks one. After the protocol is frozen, any change of a limit comes with a new protocol version.
 - Each replaced value, place, order key and point with its writer, and each deleted object with its place, its point and their writers, is equal to what the copy holds at that moment. Writers are equal when the authors are, whatever their numbers.
 - The fields of a deleted object are in byte order of the name.
@@ -578,9 +585,9 @@ For a field that nobody wrote, the replaced value is nothing and the writer is 0
   - **Every line has something** (see above), and no part has a mark that its row in the table of section 5a does not allow.
   - **A line with `deleted`** has nothing else and the writer 0. Its object is among the deleted ids and did not come back.
   - **An object that goes** exists, its line has nothing else, and the run is the writer of all its properties.
-  - **An object that came back** was among the deleted ids.
+  - **An object that came back** was among the deleted ids, and the record of the run says that it deleted it.
   - **In every other line** the object exists or came back. Each property that went back has the run as its writer in the copy, and the writer that it gets is on the list. A field without an earlier value has the writer 0. No property of an object that came back went back in its line.
-  - **A field that stays** exists after the undo. The writer of a mark is the one that its property has after the undo. With `changed` this is not the run, and with `held` and `object_full` it is. The writer 0 stands only where another writer had no room, or with `deleted`.
+  - **A field that stays** exists after the undo. The writer of a mark is the one that its property has after the undo. With `changed` this is not the run, and with every other mark on a property it is. With `held` on an object it is the run, and with `in_use` it is the writer of any property of this object. The writer 0 stands only where another writer had no room, or with `deleted`.
   - **After all lines together** the objects are a tree as section 2 says, and no object is above the object limit. The order of the work is not in the entry, and nobody has to find it again.
 
 **The core does not check more about an undo.** It takes what comes back as it is stored, and does not compare it with the earlier values in its own record. It cannot know if somebody held an object.
@@ -643,7 +650,7 @@ A mark on the whole object, or that it goes, is inside the 64 of its line. An un
 **The size of a run** is the most that its undo can take, worked out from its earlier values alone. It counts:
 
 - the undo itself, two writers, for the one who asks and for the run, and each different writer in the earlier values who is not the run
-- **for each object that it wrote to and did not delete:** a line, and each field that it wrote, as a field that goes back. With a home, also a place that goes back there and a point. Without one, for an earlier key a place with this key and 64 for the parent id, and for an earlier point a point
+- **for each object that it wrote to and did not delete:** a line, and each field that it wrote, as a field that goes back. With a home, also a place that goes back there and a point, and a mark for each of the two whose writer is the run. Without one, for an earlier key a place with this key and 64 for the parent id, and for an earlier point a point, also when it is only written
 - **for each object that it deleted:** the object as it came to be deleted, with its writers. Each field counts with the longer of its present and its earlier value, and an earlier one that is not there any more counts too. Its parent id counts as the longest id among that of its home and those of all its ancestors, and its key as the longest of that at the delete, that of its home, the earlier key, and 4 bytes. If the run made it or wrote a property of it before the delete, also a line with 64 for its place and point, and each of these fields as one that stays
 
 **A run is full** when its size is above one of the two limits. So every run that was saved fits into its undo, whatever others do later. **No edit is too large for an empty run:** the undo of one edit counts at most 320 more than its entry, which is at most 1,048,576. So after `run_full` an agent ends the run, begins another one, and the same changes pass this check there.
@@ -765,6 +772,8 @@ It never holds a refusal or the answer `undone`, because no entry has them. So a
 
 **The time of the last saved edit of a client is not in it yet.** E10 forgets a client by it, and #39 adds it. The schema keeps the number 4 of a client for it, so that the format of a snapshot changes only here.
 
+**The last Stop of each pair of agent and person is not in it yet** either: the position of the entry that stopped the agent for this person. #47 adds it. Without it, a core from a snapshot would forget every Stop, and an old pass could start the agent again. The schema keeps the number 11 of a part for this list, which will come after the runs, for the same reason.
+
 **The host keeps beside it** what the core does not know: the history id, the digest and the time of the entry at this position, and the position of the last forgetting.
 
 ### Parts
@@ -800,7 +809,7 @@ The output is empty after each part.
 
 **While a core is opening, every other input has the fault `opening`,** and that changes nothing. After `bad_part` it is still opening, and only part 0 goes on: with it, everything from the parts before is gone. So a damaged snapshot never looks like an empty canvas (P8).
 
-**A part can be read** when its bytes are a part of the schema, its format is 2, nothing in it is unknown, and its list of writers is right: each number is on the list, each author is there once, all are used, and the order is that of the first use. Only the writer of an earlier field can be 0, and it is 0 exactly when there is no value. Each client in it has at least one saved number. It has something, if it says more or if its number is not 0.
+**A part can be read** when its bytes are a part of the schema, its format is 2, nothing in it is unknown, and its list of writers is right: each number is on the list, each author is there once, all are used, and the order is that of the first use. Only the writer of an earlier field, key or point can be 0, and it is 0 exactly when there is no value. An earlier key and an earlier point are never both without one. Each client in it has at least one saved number. It has something, if it says more or if its number is not 0.
 
 **A part fits** when it can be read and all of these are true:
 
@@ -863,7 +872,8 @@ These follow from the sections above. A test can check them without the model.
 - A saved set point, set order or delete found its object in the parent that the person saw.
 - A set point never changes a place, and a set order never changes a point.
 - An edit that only deletes one existing object without children is never refused for its size.
-- Directly after an undo that a core decided, a property has that run as its writer only if the undo gave it a mark or its object has one, or if its place or point stayed because of a mark on the other one. A loaded undo can leave others, because the core does not check that its lines are complete (section 6). The undo of another run can bring its work back later, because U4 does not skip undone runs.
+- Directly after an undo that a core decided, a property has that run as its writer only if it or its object has a mark, or if the run itself asked for the undo and the object came back elsewhere. A loaded undo can leave others, because the core does not check that its lines are complete (section 6). The undo of another run can bring its work back later, because U4 does not skip undone runs.
+- **Nothing that stays is hidden.** Take every property that the run has written in the log. After an undo that a core decided, it went back in a line, or it or its object has a mark, or its object goes, came back elsewhere, or is a deleted one that the run itself had made.
 - **An undo loses nobody's work.** Every property that somebody else wrote last has the same value and writer as before. The only exceptions are the place and the point of an object that came back elsewhere. An object that goes had only work of the run in it.
 - **If no other entry changed anything between the start and the undo of a run,** a core decided that undo, and nobody held anything at that moment, the objects are the same as before the start, with all values and writers. Their positions are later. In a loaded undo, the core takes what comes back as it is stored (section 6).
 - Each object that the run deleted is there after its undo, if a core decided it, except one that the run had also made.
@@ -1082,14 +1092,14 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | What happens                                                                    | The undo of run 2                                                                                                              |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | The run moves `p` to the top. Then it sets the point of `p`                     | `p` is in `q` again, with the place and the point by ann                                                                       |
-| The run moves `p` to the top. ben sets the point of `p`                         | `p` stays at the top. Its point stays, with `changed` by ben. The place has no mark                                            |
-| The run moves `p` to the top. ben holds `q`                                     | `p` stays at the top. Its place stays, with `held` by the run                                                                  |
+| The run moves `p` to the top. ben sets the point of `p`                         | `p` stays at the top. Its point stays, with `changed` by ben, and its place with `blocked` by the run                          |
+| The run moves `p` to the top. ben holds `q`                                     | `p` stays at the top. Its place and its point stay, with `held` by the run                                                     |
 | The run deletes `p`. ben deletes `q`                                            | `p` comes back at the top, elsewhere, by ben. Its point is that of `p` plus that of `q`. Its key is 90000001 in hex, after `r` |
 | The run creates `n` in `q`                                                      | `n` goes. Its line has only that                                                                                               |
 | The run creates `n` in `q`. ben sets a field of `n`                             | `n` stays, with `in_use` by ben                                                                                                |
 | The run creates `n` in `q`. ben moves `r` into `n`                              | `n` stays, with `in_use` by the run, because only `r` keeps it                                                                 |
 | The run creates `n` at the top and moves `p` into it. Nobody else does anything | First `p` is in `q` again. Then `n` goes                                                                                       |
-| The run moves `p` to the top. ben moves `q` into `p`                            | `p` stays at the top. Its place stays, with `blocked` by the run, because `q` lies in it now                                   |
+| The run moves `p` to the top. ben moves `q` into `p`                            | `p` stays at the top. Its place and its point stay, with `blocked` by the run, because `q` lies in it now                      |
 
 ## 11. Not part of this version
 

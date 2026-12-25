@@ -12,7 +12,6 @@ import type {
   Point,
   SavedEdit,
   StoredChange,
-  UndoneObject,
   Value,
 } from "./messages.ts";
 import { byBytes, nothing, textSize, valueOf } from "./values.ts";
@@ -513,9 +512,7 @@ export const objectSize = ({ id, type, fields }: Sized): number =>
 export const changesSize = (changes: ReadonlyArray<StoredChange>): number =>
   changes.reduce((size, change) => size + storedSize(change), 1024);
 
-export const undoSize = (objects: ReadonlyArray<UndoneObject>): number =>
-  objects.reduce((size, object) => size + undoneSize(object), 1024);
-
+/** An undo has limits of its own. */
 export const entrySize = ({ kind }: Pick<Entry, "kind">): number => {
   switch (kind.case) {
     case "edit":
@@ -523,25 +520,10 @@ export const entrySize = ({ kind }: Pick<Entry, "kind">): number => {
     case "runStarted":
       return 1024 + textSize(kind.value.name);
     case "undo":
-      return undoSize(kind.value.objects);
     case "runEnded":
     case "unknown":
       return 1024;
   }
-};
-
-const undoneSize = ({ objectId, back, keptParts }: UndoneObject): number => {
-  const named = keptParts.filter(({ field }) => field !== "");
-
-  const fields = [
-    ...back.map(
-      ({ name, value, replaced }) =>
-        textSize(name) + (value ? valueSize(value) : 0) + valueSize(replaced),
-    ),
-    ...named.map(({ field }) => textSize(field)),
-  ];
-
-  return fields.reduce((size, field) => size + 256 + field, 256 + textSize(objectId));
 };
 
 const storedSize = ({ kind }: StoredChange): number => {
