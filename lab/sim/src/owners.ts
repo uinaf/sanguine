@@ -88,7 +88,7 @@ const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
 
 export function watchOwners(
   { fail, object, saw, now: time }: Stage,
-  { entries, canvases, readNew, who, placeOf }: Books,
+  { entries, canvases, readNew, who, placeOf, floorOf }: Books,
   people: People,
   canvas: string,
 ): Owners {
@@ -108,7 +108,6 @@ export function watchOwners(
   const digestsOf = new Map<string, Set<string>>();
   const triesOf = new Map<string, Open>();
   const trapped = new Set<string>();
-  const floors = new Map<string, number>();
   const refusedBy = new Map<string, Map<string, { digest: string; hasTrapped: boolean }>>();
   let newest: Claim | undefined;
   let steps = 0;
@@ -484,7 +483,7 @@ export function watchOwners(
         } else if (outcome.case === "refused" && edit?.digest === digest && edit !== undefined) {
           refuse(mail, edit, outcome.value.reason);
         } else if (outcome.case === "forgotten" && edit?.digest === digest && edit !== undefined) {
-          const floor = floors.get(clientId) ?? 1;
+          const floor = floorOf(clientId, knows);
 
           saw("answer forgotten");
           edit.isForgotten = editNumber < floor;
@@ -713,17 +712,13 @@ export function watchOwners(
       const message = decodeClientMessage(bytes);
 
       if (message.ok && message.value.kind.case === "hello") {
-        const { clientId, historyId, position } = message.value.kind.value;
-
-        floors.set(clientId, Math.max(message.value.oldestOpenEdit, floors.get(clientId) ?? 1));
+        const { historyId, position } = message.value.kind.value;
 
         reachOf.set(line, historyId === newest?.history ? position : 0);
       }
 
       if (message.ok && message.value.kind.case === "edit") {
         const { clientId, number, digest } = message.value.kind.value;
-
-        floors.set(clientId, Math.max(message.value.oldestOpenEdit, floors.get(clientId) ?? 1));
 
         const key = `${server} ${keyOf(clientId, number)}`;
         const owner = owners.get(server);

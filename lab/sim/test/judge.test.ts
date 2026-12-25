@@ -1837,3 +1837,24 @@ test("a server may not send a new batch while the last one has to go again", () 
 
   expect(whats(now)).toEqual(["server sends other while nobody knows about new (J1)"]);
 });
+
+test.for([
+  ["an entry says so", true],
+  ["only a message says so", false],
+] as const)("an edit is forgotten when %s", ([, hasEntry]) => {
+  const now = court();
+
+  now.asks(1, "move");
+  now.asks(2, "create", 2);
+  now.sends(1);
+  now.greets({}, 2);
+
+  if (hasEntry) {
+    now.stores(entryOf(2, "create", { oldestOpenEdit: 2 }, 2));
+  }
+
+  now.answers(1, { case: "forgotten", value: {} });
+
+  expect(now.counts.has("answer forgotten")).toBe(true);
+  expect(whats(now).includes("gave up on an edit")).toBe(!hasEntry);
+});
