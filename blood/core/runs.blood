@@ -16,10 +16,10 @@ pub struct Run {
     pub author: core.writers.Writer
     pub stage: Stage
     /// It created or deleted an object, so nobody can undo it, and it keeps nothing for that.
-    priv is_final: bool
+    pub is_final: bool
     /// Each field that the run wrote, with what its undo gives back. A field that was not there has
     /// nobody as its writer.
-    priv before: std.BTreeMap<str, core.pack.Packed>
+    pub before: std.BTreeMap<str, core.pack.Packed>
 }
 
 /// A run with only what changed on top of the confirmed copy.
@@ -34,10 +34,10 @@ pub struct Changed {
 pub fn is_reason(reason: schema.v1.RunEnd) -> bool { reason == .Finished || reason == .Stopped || reason == .Failed }
 
 /// Nobody has an empty id in a message.
-priv fn nobody() -> core.writers.Writer { core.writers.Writer { id: "", run: 0, person: "" } }
+pub fn nobody() -> core.writers.Writer { core.writers.Writer { id: "", run: 0, person: "" } }
 
 /// Where the run is, or where it would have to be. The numbers are positions, so they only grow.
-priv fn place_of(runs: Vec<Run>, number: u64) -> (bool, u64) {
+pub fn place_of(runs: Vec<Run>, number: u64) -> (bool, u64) {
     let low: u64 = 0
     let high = runs.len()
     while low < high {
@@ -140,18 +140,30 @@ pub fn follow(base: core.state.State, mut top: core.state.Layer, kind: schema.v1
 }
 
 /// Makes the runs of a layer confirmed. An undone run needs nothing any more.
-pub fn absorb(mut below: Vec<Run>, move above: Vec<Changed>) {
+pub fn absorb(mut below: Vec<Run>, move above: Vec<Changed>, mut snapshot: core.snapshot.Snapshot) {
     above.reverse()
     while above.try_pop() is .Some(changed) {
         let Changed { author, stage, is_final, before } = move changed
         let (found, at) = place_of(below, author.run)
         if !found { below.push(Run { author: move author, stage, is_final, before: std.BTreeMap.new() }) }
+        let number = below[at].author.run
+        let is_wanted = snapshot.wants_run(number)
+        if is_wanted { snapshot.keep_run(below[at]) }
         below[at].stage = stage
         below[at].is_final = is_final
-        if is_final || stage is .Undone(_) { below[at].before = std.BTreeMap.new() }
+        if is_final || stage is .Undone(_) {
+            let dropped = std.mem.replace(mut below[at].before, std.BTreeMap<str, core.pack.Packed>.new())
+            while is_wanted && dropped.pop_first() is .Some(entry) {
+                let (id, packed) = move entry
+                snapshot.keep_before(number, move id, .Some(move packed))
+            }
+        }
         while before.pop_first() is .Some(entry) {
             let (id, object) = move entry
-            below[at].before.insert(move id, core.pack.pack(object))
+            if is_wanted {
+                let was = below[at].before.replace(id.clone(), core.pack.pack(object))
+                snapshot.keep_before(number, move id, move was)
+            } else { below[at].before.insert(move id, core.pack.pack(object)) }
         }
     }
 }

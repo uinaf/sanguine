@@ -1,4 +1,4 @@
-import { decodeEntry, encodeEntry } from "@sanguine.build/proto/v1";
+import { type Change, decodeEntry, encodeEntry } from "@sanguine.build/proto/v1";
 import { bigint, function_ as callable, instance, object, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 
@@ -291,4 +291,39 @@ test("a core that trapped gives no answer any more, not even the last one", asyn
   expect(() => core.sanguine_output(canvas, at, length + 1)).toThrow(WebAssembly.RuntimeError);
   expect(() => core.sanguine_output(canvas, at, length)).toThrow(WebAssembly.RuntimeError);
   expect(() => core.sanguine_step(canvas, at, 0)).toThrow(WebAssembly.RuntimeError);
+});
+
+const write = (at: number, changes: ReadonlyArray<Change>): Array<Uint8Array> => [
+  bytesOf(decide(edit(`A${at}/x`, "ann", changes, at))),
+  bytesOf(stored(at)),
+];
+
+test("a core gives a snapshot of 8 MB without holding it, also while edits go on", async () => {
+  const [groups, cards] = [200, 40];
+  const ids = Array.from({ length: groups * cards }, (_, at) => `card ${at}`);
+
+  const canvas = Array.from({ length: groups }, (_, group) =>
+    write(
+      group + 1,
+      ids
+        .slice(group * cards, (group + 1) * cards)
+        .map((id) => create(id, { x: 0, y: "y".repeat(1000) })),
+    ),
+  ).flat();
+
+  const reading = Array.from({ length: 34 }, (_, part) => [
+    bytesOf({ case: "snapshot", value: { part } }),
+    ...write(
+      groups + part + 1,
+      ids.filter((_id, at) => at % 100 === part).map((id) => set(id, "x", part)),
+    ),
+  ]).flat();
+
+  const sizes = await memoryAfterEach(...canvas, ...reading);
+  const before = sizes[canvas.length - 1] ?? 0;
+  const grownMiB = ((sizes.at(-1) ?? 0) - before) / 2 ** 20;
+
+  expect(grownMiB < 3 ? "less than 3 MiB more" : `${grownMiB} MiB more`).toBe(
+    "less than 3 MiB more",
+  );
 });
