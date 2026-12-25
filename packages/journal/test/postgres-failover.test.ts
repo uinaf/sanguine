@@ -10,7 +10,7 @@ import { openPostgresJournal } from "../src/postgres.ts";
 import { patience, poolTimes } from "./budget.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
 import { fail, unconfirmed } from "./postgres-store.ts";
-import { bytes, claimed, whatItReads } from "./suite.ts";
+import { bytes, claimed, whatItReads } from "../../testing/src/suite.ts";
 
 type Address = ReturnType<Cluster["at"]>;
 

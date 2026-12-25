@@ -19,8 +19,8 @@ import {
 } from "valibot";
 
 import type { Answer, Batch, Claim } from "../src/journal.ts";
-import type { Step } from "./steps.ts";
-import type { Writer } from "./suite.ts";
+import type { Step } from "../../testing/src/steps.ts";
+import type { Writer } from "../../testing/src/suite.ts";
 
 const Place = object({ position: number(), digest: instance(Uint8Array) });
 

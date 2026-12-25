@@ -12,7 +12,14 @@ import { openSqliteJournal } from "../src/sqlite.ts";
 import { sqliteFile } from "./sqlite-file.ts";
 import { digestOf } from "./digest.ts";
 import { testSnapshots } from "./snapshot-suite.ts";
-import { bytes, type Claimed, claimed, isTaken, testJournal, whatItReads } from "./suite.ts";
+import {
+  bytes,
+  type Claimed,
+  claimed,
+  isTaken,
+  testJournal,
+  whatItReads,
+} from "../../testing/src/suite.ts";
 
 const files: Array<{ folder: string; databases: Array<DatabaseSync> }> = [];
 
