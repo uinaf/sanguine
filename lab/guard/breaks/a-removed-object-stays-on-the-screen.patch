@@ -1,0 +1,22 @@
+Break: The client does not take away what an answer removes
+Promise: same-canvas
+Rule: #132
+Test: packages/client/test/objects.test.ts > the picture has what the core shows after each step, and names each difference once
+Expected: assertion 10, [ "pin went", ]
+Got: []
+
+diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
+index 471bf40d..58101623 100644
+--- a/packages/client/src/objects.ts
++++ b/packages/client/src/objects.ts
+@@ -141,10 +141,6 @@ export function newObjects(): Objects {
+         put(object);
+       }
+ 
+-      for (const id of news.removed) {
+-        remove(id);
+-      }
+-
+       ({ number } = news);
+     },
+     takeDifference: () => {

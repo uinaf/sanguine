@@ -1,4 +1,5 @@
 import type { CopyView } from "../src/core.ts";
+import { changesIn } from "../src/damage.ts";
 import { applyChanges, entrySize, objectSize } from "../src/document.ts";
 import type { Document } from "../src/document.ts";
 import type { Change, Entry, Proposal, StoredChange } from "../src/messages.ts";
@@ -103,7 +104,7 @@ export const lastMoment = (ops: ReadonlyArray<Op>): Moment => {
 
     const good = take(run, one).filter(({ seen }) => seen.output.fault === null);
 
-    for (const { kind } of loadedEntries({ inputs: good }).flatMap(({ changes }) => changes)) {
+    for (const { kind } of loadedEntries({ inputs: good }).flatMap(changesIn)) {
       if (kind.case === "deleted") {
         loadedDeletes.add(kind.value.object.id);
       }
@@ -135,14 +136,14 @@ export const reasonOf = ({ decided: { answer } }: EditMoment): number | null =>
   answer.outcome.case === "refused" ? answer.outcome.value.reason : null;
 
 export const storedOf = ({ decided }: EditMoment): ReadonlyArray<StoredChange> =>
-  decided.entry?.changes ?? [];
+  decided.entry?.edit.changes ?? [];
 
 export const changesOf = ({ proposal }: EditMoment): ReadonlyArray<Change> => proposal.edit.changes;
 
 /** What all changes would store if an entry had no limit. */
 export const unlimited = (edit: EditMoment): ReadonlyArray<StoredChange> | null => {
   const { document } = edit.before;
-  const result = applyChanges(document, changesOf(edit), edit.proposal.author.id);
+  const result = applyChanges(document, changesOf(edit), edit.proposal.author);
 
   return result.tag === "changed" ? result.stored : null;
 };
@@ -154,7 +155,7 @@ export const refusedIn = (
   let { document } = edit.before;
 
   for (const change of changesOf(edit)) {
-    const result = applyChanges(document, [change], edit.proposal.author.id);
+    const result = applyChanges(document, [change], edit.proposal.author);
 
     if (result.tag === "refused") {
       return { change, document };
@@ -168,7 +169,7 @@ export const refusedIn = (
 
 export const sizeOfGoodPart = (edit: EditMoment): number => {
   const { document } = edit.before;
-  const start = applyChanges(document, changesOf(edit).slice(0, -1), edit.proposal.author.id);
+  const start = applyChanges(document, changesOf(edit).slice(0, -1), edit.proposal.author);
 
   return start.tag === "changed" ? entrySize(start.stored) : 0;
 };

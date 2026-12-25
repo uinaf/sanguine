@@ -156,9 +156,16 @@ const eachProposal = (simpler: (proposal: Proposal) => ReadonlyArray<Proposal>):
 const proposalsOf = (ops: ReadonlyArray<Op>): ReadonlyArray<Proposal> =>
   ops.flatMap((op) => ("proposals" in op ? op.proposals : []));
 
+const withoutTime = (op: Extract<Op, { tag: "decide" | "load" }>): ReadonlyArray<Op> =>
+  op.savedAt === undefined ? [] : [{ ...op, savedAt: undefined }];
+
 const simplerOps = (op: Op): ReadonlyArray<Op> => {
   switch (op.tag) {
     case "decide":
+      return [
+        ...withoutTime(op),
+        ...without(op.proposals).map((proposals) => ({ ...op, proposals })),
+      ];
     case "preview":
       return without(op.proposals).map((proposals) => ({ ...op, proposals }));
     case "load": {
@@ -167,6 +174,7 @@ const simplerOps = (op: Op): ReadonlyArray<Op> => {
       return [
         ...(op.damage === "none" ? [] : [{ ...op, damage: "none" as const }]),
         ...(op.afterOff === 0 ? [] : [{ ...op, afterOff: 0 }]),
+        ...withoutTime(op),
         ...fewer,
       ];
     }
@@ -309,7 +317,7 @@ const renameClient: Rename = (proposal, from, clientId) =>
     : proposal;
 
 const renameAuthor: Rename = (proposal, from, id) =>
-  proposal.author.id === from ? { ...proposal, author: { id } } : proposal;
+  proposal.author.id === from ? { ...proposal, author: { ...proposal.author, id } } : proposal;
 
 const renameIn = (change: Change, from: string, objectId: string): Change => {
   const { kind } = change;
@@ -400,6 +408,9 @@ const allPasses: ReadonlyArray<Pass> = [
   renamed(({ author }) => [author.id], renameAuthor, ["ann", "bot"]),
   renamed(objectIdsOf, renameObject, ["card", "note", "box"]),
   renumbered,
+  eachProposal((proposal) =>
+    proposal.author.agent ? [{ ...proposal, author: { id: proposal.author.id } }] : [],
+  ),
   eachProposal((proposal) =>
     proposal.oldestOpenEdit === 1 ? [] : [{ ...proposal, oldestOpenEdit: 1 }],
   ),

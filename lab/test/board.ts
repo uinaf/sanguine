@@ -2,12 +2,13 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { CanvasObject, Entry } from "@sanguine.build/proto/v1";
+import type { Entry, Value } from "@sanguine.build/proto/v1";
 import { type BrowserContext, chromium, type Page } from "playwright";
 
 import { viewObjects } from "../../model/src/document.ts";
 import { newState, step } from "../../model/src/model.ts";
-import { bytesIn, type Lab, later, newLab, storedIn } from "./lab.ts";
+import { readEntries } from "../../packages/core/test/words.ts";
+import { bytesIn, type Lab, later, newLab } from "./lab.ts";
 import { evidence } from "./people.ts";
 
 const deadlineMs = 15_000;
@@ -81,7 +82,9 @@ export function countWeeks(weeks: Weeks): string {
     .join(", ");
 }
 
-const weekOf = ({ fields }: CanvasObject): number => {
+type Named = { readonly name: string; readonly value: Value };
+
+const weekOf = ({ fields }: { readonly fields: ReadonlyArray<Named> }): number => {
   const kind = fields.find(({ name }) => name === "week")?.value.kind;
 
   return kind?.case === "whole" ? kind.value : 0;
@@ -102,16 +105,19 @@ export function weeksInFile(lab: Lab): Weeks {
   );
 }
 
-/** The one place that knows how an entry names who made it. */
-export const writerOf = ({ author }: Entry): string =>
-  author.id === "planner" ? "the planner without a run" : author.id;
+const writerOf = ({ writers: [author] }: Entry): string =>
+  author?.agent === undefined
+    ? (author?.id ?? "nobody")
+    : `the ${author.id} in run ${author.agent.run} for ${author.agent.personId}`;
+
+const changesIn = ({ kind }: Entry) => (kind.case === "edit" ? kind.value.changes : []);
 
 export type Move = { writer: string; card: string; week: number };
 
 /** Each change of a week that the file holds, in order. */
 export const movesIn = (lab: Lab): Array<Move> =>
-  storedIn(lab).flatMap((entry) =>
-    entry.changes.flatMap(({ kind }): Array<Move> =>
+  readEntries(bytesIn(lab)).flatMap((entry) =>
+    changesIn(entry).flatMap(({ kind }): Array<Move> =>
       kind.case === "fieldSet" && kind.value.field.value.kind.case === "whole"
         ? [
             {
@@ -123,6 +129,15 @@ export const movesIn = (lab: Lab): Array<Move> =>
         : [],
     ),
   );
+
+/** Such as `ann and the planner in run 7 for ann`, or `the planner in one run for ann`. */
+export function writersOf(moves: ReadonlyArray<Move>): string {
+  const [first = "nobody", ...others] = new Set(moves.map(({ writer }) => writer));
+
+  return others.length === 0
+    ? first.replace(/ in run \d+ /u, " in one run ")
+    : [first, ...others].join(" and ");
+}
 
 const cardId = (card: number): string => `card-${String(card).padStart(2, "0")}`;
 

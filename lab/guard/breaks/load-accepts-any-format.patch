@@ -7,12 +7,12 @@ Got: nothing
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -36,7 +36,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
+@@ -35,7 +35,7 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
      let entry = try { schema.v1.Entry.decode(bytes)? } catch {
          schema.wire.ReadRefused { .. } => fail BadEntry {}
      }
--    fits(entry.format == 1 && entry.changes.len() > 0 && !entry.has_unknown_kind())?
-+    fits(entry.changes.len() > 0 && !entry.has_unknown_kind())?
-     fits(entry.edit_number >= core.state.floor_of(base, top, entry.client_id))?
-     fits(core.state.settled_of(base, top, entry.client_id, entry.edit_number) is .None)?
-     let d = core.document.Draft.new()
+-    fits(entry.format == core.FORMAT && !entry.has_unknown_kind() && entry.writers.len() > 0)?
++    fits(!entry.has_unknown_kind() && entry.writers.len() > 0)?
+     let .Edit(edit) = entry.kind else { fail BadEntry {} }
+     fits(edit.changes.len() > 0)?
+     fits(edit.number >= core.state.floor_of(base, top, edit.client_id))?

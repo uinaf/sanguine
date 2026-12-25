@@ -4,15 +4,17 @@ import { isDeepStrictEqual } from "node:util";
 import { type CoreInput, maxItems } from "../../../packages/core/gen/core.ts";
 import {
   type Change,
+  type Create,
   type Edit,
   type Encoded,
   encodeEdit,
   encodeEditContent,
   encodeEntry,
   type Entry,
+  type Field,
 } from "../../../proto/gen/v1.ts";
 import { type Answer, loadBlood, nameFields, packed } from "./blood.ts";
-import { deletion, fullEntries } from "./entries.ts";
+import { fullEntries, mostWriters } from "./entries.ts";
 import { emptySize, largeItems, limited, overLimit, pad } from "./limited.ts";
 import { below, pick, type Random, seeded } from "./random.ts";
 import { listsOf, wrapped } from "./lists.ts";
@@ -207,7 +209,7 @@ test("Blood refuses a length that lies before it allocates", async () => {
 
   assert.deepEqual(
     [...roots.keys()].filter((name) => reasons.has(`${name} too_long`)),
-    ["Edit", "Entry", "CoreInput", "CoreOutput", "ClientMessage"],
+    ["Edit", "CoreInput", "CoreOutput", "ClientMessage"],
   );
 
   assert.equal(fresh.memory(), before);
@@ -234,21 +236,31 @@ test("every list has the same limit in both codecs", SLOW, () => {
 });
 
 const remove: Change = { kind: { case: "delete", value: { objectId: "o" } } };
-const full = mostItems({ name: "n", value: { kind: { case: "nothing", value: {} } } });
 
-const stored = (changes: ReadonlyArray<Change>): Entry => ({
-  ...deletion([]),
-  changes: changes.flatMap(({ kind }) =>
-    kind.case === "create" ? [{ kind: { case: "created", value: kind.value } }] : [],
-  ),
-});
+const entryWith = (field: Field, writers: number): Entry => {
+  const most = mostWriters();
+  assert.ok(most.kind.case === "edit");
+  const { changes } = most.kind.value;
+  const created: Create = { objectId: "o", type: "t", fields: [field] };
 
-const createEmpty: Change = {
-  kind: { case: "create", value: { objectId: "o", type: "t", fields: [] } },
+  return {
+    ...most,
+    writers: most.writers.slice(0, writers),
+    kind: {
+      case: "edit",
+      value: {
+        ...most.kind.value,
+        changes: [...changes.slice(1), { kind: { case: "created", value: created } }],
+      },
+    },
+  };
 };
 
+const small: Field = { name: "n", value: { kind: { case: "nothing", value: {} } } };
+const full = mostItems(small);
+
 test("Blood stops reading at the item that is too many", () => {
-  const entry = encodeEntry(stored(full.changes));
+  const entry = encodeEntry(entryWith(small, 4060));
   assert.ok(entry.ok);
   const edit = encodeEdit(full);
   const content = encodeEditContent({ changes: full.changes });
@@ -258,13 +270,13 @@ test("Blood stops reading at the item that is too many", () => {
   const lists: ReadonlyArray<readonly [string, number, Uint8Array]> = [
     ["Edit", 0x22, edit.bytes],
     ["EditContent", 0x0a, content.bytes],
-    ["Entry", 0x32, entry.bytes],
+    ["Entry", 0x12, entry.bytes],
     ["EditContent", 0x0a, new Uint8Array(2 * 4060).map((_, at) => (at % 2 === 0 ? 0x0a : 0))],
   ];
 
   for (const [name, key, most] of lists) {
     assert.equal(compare(name, most).kind, "value");
-    assert.deepEqual(compare(name, Uint8Array.of(...most, key, 0)), {
+    assert.deepEqual(compare(name, Buffer.concat([most, Uint8Array.of(key, 0)])), {
       kind: "unreadable",
       reason: "too_many",
       at: most.length,
@@ -273,13 +285,13 @@ test("Blood stops reading at the item that is too many", () => {
 });
 
 test("Blood counts all items of an input together", () => {
-  const small = encodeEdit(editOf([remove]));
-  assert.ok(small.ok);
+  const tiny = encodeEdit(editOf([remove]));
+  assert.ok(tiny.ok);
 
   const proposal = Buffer.concat([
     wrapped(0x0a, Uint8Array.of(0x0a, 1, 97)),
     Buffer.of(0x10, 1),
-    wrapped(0x1a, small.bytes),
+    wrapped(0x1a, tiny.bytes),
   ]);
 
   const listed = wrapped(0x0a, proposal);
@@ -300,8 +312,8 @@ const oneMore = editOf([...full.changes, remove]);
 const groups: ReadonlyArray<
   readonly [string, string, CoreInput | Edit | Entry, string | undefined]
 > = [
-  ["an entry with the most items", "Entry", stored(full.changes), undefined],
-  ["an entry with one more", "Entry", stored([...full.changes, createEmpty]), "Entry"],
+  ["an entry with the most items", "Entry", entryWith(small, 4060), undefined],
+  ["an entry with one more", "Entry", entryWith(small, 4061), "Entry"],
   ["an edit with the most items", "Edit", full, undefined],
   ["an edit with one more", "Edit", oneMore, "Edit"],
   ["20 edits with the most items", "CoreInput", groupOf("decide", times(20, full)), undefined],

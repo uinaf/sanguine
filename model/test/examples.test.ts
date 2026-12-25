@@ -2,9 +2,10 @@ import { expect, test } from "vite-plus/test";
 
 import { encodeInput, readChanges, readPage, readShown, readView, send } from "../src/core.ts";
 import type { Changed, Core, Output } from "../src/core.ts";
-import { DropReason, encodeEntry, Fault, RefusalReason } from "../src/messages.ts";
+import { DropReason, encodeEntry, Fault, RefusalReason, usualTime } from "../src/messages.ts";
 import type {
   Answer,
+  Author,
   Change,
   CoreInputKind,
   Entry,
@@ -34,13 +35,19 @@ const set = (name: string, value: number, objectId = "card"): Change => ({
 
 const remove: Change = { kind: { case: "delete", value: { objectId: "card" } } };
 
+const authorOf = (name: string): Author => {
+  const [, id = name, run, personId = ""] = /^(\w+) (\d+)\/(\w+)$/u.exec(name) ?? [];
+
+  return run === undefined ? { id } : { id, agent: { run: Number(run), personId } };
+};
+
 const edit = (
   name: string,
   author: string,
   changes: ReadonlyArray<Change>,
   oldest = 1,
 ): Proposal => ({
-  author: { id: author },
+  author: authorOf(author),
   oldestOpenEdit: oldest,
   edit: {
     clientId: name.slice(0, 1),
@@ -62,13 +69,24 @@ const refused = (name: string, reason: RefusalReason): Answer => ({
   outcome: { case: "refused", value: { reason } },
 });
 
-const entry = (name: string, author: string, changes: ReadonlyArray<StoredChange>): Entry => ({
-  format: 1,
-  author: { id: author },
-  clientId: name.slice(0, 1),
-  editNumber: Number(name.slice(1, -2)),
-  digest: digest(name.slice(-1)),
-  changes,
+const entry = (
+  name: string,
+  writers: ReadonlyArray<string>,
+  changes: ReadonlyArray<StoredChange>,
+  savedAt = usualTime,
+): Entry => ({
+  format: 2,
+  writers: writers.map(authorOf),
+  savedAt,
+  kind: {
+    case: "edit",
+    value: {
+      clientId: name.slice(0, 1),
+      number: Number(name.slice(1, -2)),
+      digest: digest(name.slice(-1)),
+      changes,
+    },
+  },
 });
 
 const created = (
@@ -85,14 +103,14 @@ const created = (
   },
 });
 
-const wasSet = (name: string, value: number, old?: readonly [number, string]): StoredChange => ({
+const wasSet = (name: string, value: number, old?: readonly [number, number]): StoredChange => ({
   kind: {
     case: "fieldSet",
     value: {
       objectId: "card",
       field: { name, value: whole(value) },
       replaced: old ? whole(old[0]) : { kind: { case: "nothing", value: {} } },
-      ...(old && { replacedWriter: { id: old[1] } }),
+      replacedWriter: old?.[1] ?? 0,
     },
   },
 });
@@ -110,7 +128,7 @@ const bytesOf = (value: Entry): Uint8Array => {
 const step = (core: Core, kind: CoreInputKind) => send(core, encodeInput(kind));
 
 const decide = (core: Core, ...proposals: ReadonlyArray<Proposal>) =>
-  step(core, { case: "decide", value: { proposals } });
+  step(core, { case: "decide", value: { proposals, savedAt: usualTime } });
 
 const preview = (core: Core, ...proposals: ReadonlyArray<Proposal>) =>
   step(core, { case: "preview", value: { proposals } });
@@ -141,7 +159,7 @@ const changed = (part: Partial<Changed>): Changed => ({
 const card = (...fields: ReadonlyArray<readonly [string, number, string]>) => ({
   id: "card",
   type: "t",
-  fields: fields.map(([name, value, id]) => ({ name, value: whole(value), writer: { id } })),
+  fields: fields.map(([name, value, id]) => ({ name, value: whole(value), writer: authorOf(id) })),
 });
 
 test("a group with a refusal and a repeat", () => {
@@ -150,8 +168,8 @@ test("a group with a refusal and a repeat", () => {
   const third = edit("A2/z", "ann", [create("card")]);
 
   const entries = [
-    entry("A1/x", "ann", [created({ x: 64 })]),
-    entry("B1/y", "bot", [wasSet("x", 128, [64, "ann"]), wasSet("z", 1)]),
+    entry("A1/x", ["ann"], [created({ x: 64 })]),
+    entry("B1/y", ["bot", "ann"], [wasSet("x", 128, [64, 2]), wasSet("z", 1)]),
   ];
 
   const second = edit("B1/y", "bot", [set("x", 128), set("z", 1)]);
@@ -192,11 +210,14 @@ test.for([
 
   const group = [edit("A5/x", "ann", [remove]), edit("B7/y", "bot", [set("x", 2)])];
   const object = card(["x", 1, "ann"]);
+  const removed = { ...object, fields: object.fields.map((field) => ({ ...field, writer: 1 })) };
   expect(decide(core, ...group).output).toEqual(
     output({
       toStore: {
         after: 1,
-        entries: [entry("A5/x", "ann", [{ kind: { case: "deleted", value: { object } } }])],
+        entries: [
+          entry("A5/x", ["ann"], [{ kind: { case: "deleted", value: { object: removed } } }]),
+        ],
       },
     }),
   );
@@ -244,15 +265,15 @@ test("a guess that turns out wrong", () => {
   expect(readShown(core)).toEqual([]);
   expect(readView(core, "decided").clients).toEqual([]);
 
-  expect(load(core, 0, [bytesOf(entry("B1/y", "bot", [created()]))]).output).toEqual(output({}));
+  expect(load(core, 0, [bytesOf(entry("B1/y", ["bot"], [created()]))]).output).toEqual(output({}));
   expect(readShown(core)).toEqual([card()]);
 
   expect(preview(core, guess).output).toEqual(output({}));
   expect(readShown(core)).toEqual([card(["x", 64, "ann"])]);
 
   const later = [
-    entry("A1/x", "ann", [wasSet("x", 64)]),
-    entry("B2/z", "bot", [wasSet("x", 9, [64, "ann"])]),
+    entry("A1/x", ["ann"], [wasSet("x", 64)]),
+    entry("B2/z", ["bot", "ann"], [wasSet("x", 9, [64, 2])]),
   ];
 
   expect(load(core, 1, later.map(bytesOf)).output).toEqual(output({}));
@@ -263,13 +284,15 @@ test("reading only what changed", () => {
   const core = openModel();
 
   const entries = [
-    bytesOf(entry("C1/a", "bot", [created({ x: 1 })])),
-    bytesOf(entry("C2/b", "bot", [created({}, "note")])),
-    bytesOf(entry("A1/x", "ann", [wasSet("x", 5, [1, "bot"])])),
+    bytesOf(entry("C1/a", ["bot"], [created({ x: 1 })])),
+    bytesOf(entry("C2/b", ["bot"], [created({}, "note")])),
+    bytesOf(entry("A1/x", ["ann", "bot"], [wasSet("x", 5, [1, 2])])),
     bytesOf(
-      entry("B1/y", "bot", [
-        { kind: { case: "deleted", value: { object: { id: "note", type: "t", fields: [] } } } },
-      ]),
+      entry(
+        "B1/y",
+        ["bot"],
+        [{ kind: { case: "deleted", value: { object: { id: "note", type: "t", fields: [] } } } }],
+      ),
     ),
   ];
 
@@ -310,9 +333,62 @@ test("reading only what changed", () => {
   );
 });
 
+test("who wrote what", () => {
+  const core = openModel();
+  let head = 0;
+
+  const save = (savedAt: number, author: string, name: string, ...changes: Array<Change>) => {
+    const proposal = edit(name, author, changes);
+
+    const { output: got } = step(core, {
+      case: "decide",
+      value: { proposals: [proposal], savedAt },
+    });
+
+    head += 1;
+    stored(core, head);
+
+    return got.toStore?.entries;
+  };
+
+  expect(save(100, "ann", "A1/a", create("card", { x: 1, y: 1 }))).toEqual([
+    entry("A1/a", ["ann"], [created({ x: 1, y: 1 })], 100),
+  ]);
+  expect(save(100, "bot 7/ann", "B1/b", set("x", 2))).toEqual([
+    entry("B1/b", ["bot 7/ann", "ann"], [wasSet("x", 2, [1, 2])], 100),
+  ]);
+  expect(save(105, "bot 8/ann", "B2/c", set("x", 3), set("z", 1))).toEqual([
+    entry("B2/c", ["bot 8/ann", "bot 7/ann"], [wasSet("x", 3, [2, 2]), wasSet("z", 1)], 105),
+  ]);
+  expect(readShown(core)).toEqual([
+    card(["x", 3, "bot 8/ann"], ["y", 1, "ann"], ["z", 1, "bot 8/ann"]),
+  ]);
+
+  const fields = [
+    { name: "x", value: whole(5), writer: 1 },
+    { name: "y", value: whole(1), writer: 3 },
+    { name: "z", value: whole(1), writer: 2 },
+  ];
+
+  const object = { id: "card", type: "t", fields };
+
+  expect(save(105, "ben", "C1/d", set("x", 4), set("x", 5), remove)).toEqual([
+    entry(
+      "C1/d",
+      ["ben", "bot 8/ann", "ann"],
+      [
+        wasSet("x", 4, [3, 2]),
+        wasSet("x", 5, [4, 1]),
+        { kind: { case: "deleted", value: { object } } },
+      ],
+      105,
+    ),
+  ]);
+});
+
 test("reading and faults", () => {
   const core = openModel();
-  const first = bytesOf(entry("A1/a", "ann", [created()]));
+  const first = bytesOf(entry("A1/a", ["ann"], [created()]));
   load(core, 0, [first]);
   const cutShort = first.slice(0, -1);
   const shown = [card(["x", 5, "ann"])];
@@ -333,8 +409,8 @@ test("reading and faults", () => {
   expect(load(core, 0, []).output).toEqual(output({ fault: Fault.wrongPosition }));
   expect(load(core, 0, [cutShort]).output).toEqual(output({ fault: Fault.wrongPosition }));
   expect(load(core, 1, [cutShort]).output).toEqual(output({ fault: Fault.badEntry }));
-  const newer = { ...entry("A2/b", "ann", [wasSet("x", 1)]), format: 2 };
-  expect(load(core, 1, [bytesOf(newer)]).output).toEqual(output({ fault: Fault.badEntry }));
+  const older = { ...entry("A2/b", ["ann"], [wasSet("x", 1)]), format: 1 };
+  expect(load(core, 1, [bytesOf(older)]).output).toEqual(output({ fault: Fault.badEntry }));
   expect(readShown(core)).toEqual(shown);
 });
 

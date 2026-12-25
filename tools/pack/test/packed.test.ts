@@ -1,0 +1,326 @@
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+
+import { array, is, parse, record, string, unknown } from "valibot";
+import { afterAll, beforeAll, expect, test } from "vite-plus/test";
+
+import { root } from "../../built.ts";
+import { toolFolder, tools } from "../../toolchain.ts";
+import { packAll, type Packed } from "../src/pack.ts";
+import { openRegistry, type Registry } from "../src/registry.ts";
+import { type Ended, run } from "../src/run.ts";
+import { compareSizes, measure, readSizes } from "../src/sizes.ts";
+
+const why =
+  "Take out what no user needs. Change this list only for something that we promise to users";
+
+const oldNode = toolFolder(root, tools.oldNode);
+let folder = "";
+let packed: Array<Packed> = [];
+let registry: Registry = { url: "", close: () => {} };
+
+beforeAll(async () => {
+  folder = await mkdtemp(join(tmpdir(), "sanguine-packed-"));
+  packed = await packAll(join(folder, "tarballs"));
+  registry = await openRegistry(packed);
+});
+
+afterAll(async () => {
+  registry.close();
+  await rm(folder, { recursive: true, force: true });
+});
+
+const names = (): Array<string> => packed.map(({ manifest }) => manifest.name);
+
+async function newProject(name: string): Promise<string> {
+  const project = join(folder, name);
+
+  await mkdir(project);
+  await writeFile(join(project, "package.json"), '{ "private": true, "type": "module" }\n');
+  await writeFile(join(project, "empty.npmrc"), "");
+
+  return project;
+}
+
+const settings = (project: string): Record<string, string> => ({
+  HOME: project,
+  npm_config_registry: registry.url,
+  npm_config_userconfig: join(project, "empty.npmrc"),
+  npm_config_cache: join(project, ".npm"),
+  npm_config_update_notifier: "false",
+});
+
+function runNpm(project: string, ...args: Array<string>): Promise<Ended> {
+  const npm = join(oldNode, "lib/node_modules/npm/bin/npm-cli.js");
+
+  return run(join(oldNode, "bin/node"), [npm, ...args], project, settings(project));
+}
+
+const runPnpm = (project: string, ...args: Array<string>): Promise<Ended> =>
+  run(
+    "pnpm",
+    [...args, `--store-dir=${join(project, ".store")}`, `--registry=${registry.url}`],
+    project,
+    settings(project),
+  );
+
+const tarballOf = (name: string): string =>
+  packed.find(({ manifest }) => manifest.name === name)?.tarball ?? "";
+
+async function listFiles(name: string): Promise<Array<string>> {
+  const { output } = await run("tar", ["-tzf", tarballOf(name)], folder);
+
+  return output
+    .trim()
+    .split("\n")
+    .map((path) => path.replace("package/", ""))
+    .toSorted();
+}
+
+const entryFields = new Set("exports imports bin main module browser types typings".split(" "));
+
+const entriesIn = (manifest: string) =>
+  Object.fromEntries(
+    Object.entries(parse(record(string(), unknown()), JSON.parse(manifest))).filter(([field]) =>
+      entryFields.has(field),
+    ),
+  );
+
+const readWorkspaceEntries = async (path: string) =>
+  entriesIn(await readFile(join(root, path, "package.json"), "utf8"));
+
+async function readPackedEntries(name: string) {
+  const { output } = await run("tar", ["-xzOf", tarballOf(name), "package/package.json"], folder);
+
+  return entriesIn(output);
+}
+
+const sourceOf = (entry: string | { default: string }): string =>
+  is(string(), entry) ? entry : entry.default.replace(/\.js$/u, ".ts");
+
+const module = (path: string): Array<string> => [`${path}.d.ts`, `${path}.js`];
+
+const lists = [
+  {
+    name: "@sanguine.build/proto",
+    folder: "proto",
+    exports: {
+      "./v1": { types: "./gen/v1.d.ts", default: "./gen/v1.js" },
+      "./v1/open": { types: "./ts/open-v1.d.ts", default: "./ts/open-v1.js" },
+      "./v1/parts": { types: "./gen/v1.parts.d.ts", default: "./gen/v1.parts.js" },
+      "./v1/schema.json": "./gen/v1.schema.json",
+    },
+    files: [
+      "LICENSE",
+      "README.md",
+      ...module("gen/v1"),
+      ...module("gen/v1.messages"),
+      ...module("gen/v1.parts"),
+      "gen/v1.schema.json",
+      "limits.proto",
+      "package.json",
+      ...["budget", "inflate", "open-v1", "wire"].flatMap((name) => module(`ts/${name}`)),
+      "v1/sanguine.proto",
+    ],
+  },
+  {
+    name: "@sanguine.build/proto-effect",
+    folder: "proto/effect",
+    exports: { "./v1": { types: "./gen/v1.d.ts", default: "./gen/v1.js" } },
+    files: ["LICENSE", "README.md", ...module("gen/v1"), "package.json", ...module("ts/schema")],
+  },
+  {
+    name: "@sanguine.build/core",
+    folder: "packages/core",
+    exports: {
+      ".": { types: "./src/core.d.ts", default: "./src/core.js" },
+      "./core.wasm": "./core.wasm",
+    },
+    files: [
+      "LICENSE",
+      "README.md",
+      "core.wasm",
+      ...module("gen/core"),
+      "package.json",
+      ...module("src/core"),
+      ...module("src/entries"),
+    ],
+  },
+];
+
+for (const { name, folder: path, exports, files } of lists) {
+  test(`a user of the packed ${name} gets only what is on this list`, async () => {
+    expect(await readPackedEntries(name), why).toEqual({ exports });
+    expect(await listFiles(name), why).toEqual(files.toSorted());
+    expect(await readWorkspaceEntries(path), why).toEqual({
+      exports: Object.fromEntries(
+        Object.entries(exports).map(([entry, target]) => [entry, sourceOf(target)]),
+      ),
+    });
+  });
+}
+
+test("no package holds a source, a test or a setting of ours", async () => {
+  const strange = await Promise.all(
+    names().map(async (name) =>
+      (await listFiles(name))
+        .filter((path) => /(?<!\.d)\.ts$|^test\/|tsconfig/u.test(path))
+        .map((path) => `${name}/${path}`),
+    ),
+  );
+
+  expect(strange.flat()).toEqual([]);
+});
+
+test("the package of the core gives out no codec of its messages", async () => {
+  const core = await import("../../../packages/core/src/core.ts");
+
+  expect(Object.keys(core).toSorted()).toEqual([
+    "CoreTrapped",
+    "DropReason",
+    "StateCopy",
+    "ask",
+    "maxBytes",
+    "maxItems",
+    "openCore",
+    "savedEditIn",
+    "withWriters",
+  ]);
+});
+
+test("npm installs all packages in an empty folder, and an edit is still there after a new start", async () => {
+  const project = await newProject("oldest");
+  const node = join(oldNode, "bin/node");
+
+  const installed = await runNpm(project, "install", "--no-audit", "--no-fund", ...names());
+
+  expect(installed).toMatchObject({ code: 0, problems: "" });
+  await copyFile(join(import.meta.dirname, "app.ts"), join(project, "app.ts"));
+
+  const first = await run(node, ["--no-warnings", "app.ts"], project);
+  const second = await run(node, ["--no-warnings", "app.ts"], project);
+
+  expect(first).toEqual({ code: 0, output: '{"before":[],"states":["saved"]}\n', problems: "" });
+  expect(second).toEqual({
+    code: 0,
+    output: '{"before":["card-1"],"states":["saved"]}\n',
+    problems: "",
+  });
+});
+
+const load = `
+const problems = [];
+for (const entry of process.argv.slice(1)) {
+  try {
+    if (entry.endsWith(".wasm")) {
+      const { readFile } = await import("node:fs/promises");
+      await WebAssembly.compile(await readFile(new URL(import.meta.resolve(entry))));
+    } else if (entry.endsWith(".json")) {
+      await import(entry, { with: { type: "json" } });
+    } else {
+      await import(entry);
+    }
+  } catch (error) {
+    problems.push(entry + ": " + error.message.split("\\n")[0].replace(/ imported from .*/, ""));
+  }
+}
+console.log(JSON.stringify(problems));
+`;
+
+const entriesOf = ({ manifest: { name, exports } }: Packed): Array<string> =>
+  Object.keys(exports).map((entry) => `${name}${entry.slice(1)}`);
+
+async function installStrictly(project: string, wanted: Array<string>): Promise<void> {
+  const installed = await runPnpm(project, "add", "--config.hoist=false", ...wanted);
+
+  if (installed.code !== 0) {
+    throw new Error(`pnpm did not install: ${installed.output}${installed.problems}`);
+  }
+}
+
+async function loadAlone(each: Packed): Promise<Array<string>> {
+  const { name } = each.manifest;
+  const project = await newProject(`alone-${basename(name)}`);
+
+  await installStrictly(project, [name]);
+
+  const { output, problems } = await run(
+    process.execPath,
+    ["--no-warnings", "--input-type=module", "--eval", load, ...entriesOf(each)],
+    project,
+  );
+
+  return problems === "" ? parse(array(string()), JSON.parse(output)) : [problems];
+}
+
+test("every entry of a package loads when the project has no other package of ours", async () => {
+  const problems = await Promise.all(packed.map(loadAlone));
+
+  expect(problems.flat()).toEqual([]);
+});
+
+test("the types of every entry fit a strict project, and a wrong use is found", async () => {
+  const project = await newProject("types");
+
+  await installStrictly(project, names());
+  await writeFile(
+    join(project, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        ...{ module: "nodenext", target: "es2025", strict: true, noEmit: true },
+        ...{ skipLibCheck: false, resolveJsonModule: true, types: ["node"] },
+        typeRoots: [join(root, "node_modules/@types")],
+      },
+      include: ["*.ts"],
+    }),
+  );
+  await writeFile(
+    join(project, "every.ts"),
+    packed
+      .flatMap(entriesOf)
+      .filter((entry) => !/\.(?:json|wasm)$/u.test(entry))
+      .map((entry, at) => `export * as entry${at} from "${entry}";\n`)
+      .join(""),
+  );
+
+  const compile = () => run(join(root, "node_modules/.bin/tsc"), ["-p", "."], project);
+
+  expect(await compile()).toEqual({ code: 0, output: "", problems: "" });
+  await writeFile(
+    join(project, "wrong.ts"),
+    'import { maxBytes } from "@sanguine.build/proto/v1";\nexport const wrong: string = maxBytes.entry;\n',
+  );
+  expect((await compile()).output).toContain(
+    "wrong.ts(2,14): error TS2322: Type 'number' is not assignable to type 'string'.",
+  );
+});
+
+test("an older Node hears which version the packages need", async () => {
+  const project = await newProject("older");
+
+  const refused = await runPnpm(
+    project,
+    ...["add", "--engine-strict", "--config.node-version=24.14.1", "@sanguine.build/journal"],
+  );
+
+  expect(refused.code).not.toBe(0);
+  expect(refused.output + refused.problems).toContain("^24.15.0 || >=25.8.0");
+});
+
+test("no package is far from its known size", async () => {
+  expect(
+    compareSizes(await readSizes(), await measure(packed)),
+    "If that is right, run: node tools/pack/src/main.ts --accept-sizes",
+  ).toEqual([]);
+});
+
+test("a package that is new, gone or much larger is named", () => {
+  expect(
+    compareSizes({ same: 100, larger: 100, gone: 5 }, { same: 125, larger: 126, added: 7 }),
+  ).toEqual([
+    "larger had 100 bytes and has 126",
+    "gone had 5 bytes and has 0",
+    "added had 0 bytes and has 7",
+  ]);
+});

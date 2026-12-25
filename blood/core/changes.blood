@@ -48,7 +48,8 @@ pub fn Answer.start(after: u64, listed: Listed, base: core.document.Document, to
 /// The next page. The last one makes the answer complete.
 pub fn Answer.next(mut a: Answer, mut listed: Listed, base: core.state.State, top: core.state.Layer) -> schema.v1.Changes {
     let left = core.view.PAGE_SIZE
-    let objects = core.view.take_objects(a.objects, mut a.next_object, base, top, mut left)
+    let writers = core.writers.Listing.new()
+    let objects = core.view.take_objects(a.objects, mut a.next_object, base, top, mut left, mut writers)
     let removed_ids: Vec<str> = []
     while a.next_object == a.objects.len() && a.next_removed < a.removed.len() && left >= core.view.ID_SIZE {
         removed_ids.push(a.removed[a.next_removed].clone())
@@ -59,5 +60,5 @@ pub fn Answer.next(mut a: Answer, mut listed: Listed, base: core.state.State, to
     let number = number_behind(a.after)
     let more = a.next_object < a.objects.len() || a.next_removed < a.removed.len()
     if !more { listed = Listed { number, ids: std.BTreeSet.new() } }
-    schema.v1.Changes { number, whole: a.whole, objects: move objects, removed_ids: move removed_ids, more }
+    schema.v1.Changes { number, whole: a.whole, objects: move objects, removed_ids: move removed_ids, more, writers: writers.to_schema() }
 }

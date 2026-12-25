@@ -10,16 +10,18 @@ import { instance, object, parse } from "valibot";
 import { expect, test } from "vite-plus/test";
 import { WebSocket } from "ws";
 
+import { withEdit } from "../../../packages/core/test/words.ts";
 import { known } from "../../sim/src/fixed.ts";
 import { inWords, toToken } from "../../sim/src/story.ts";
 import { thisCheckout } from "../../../tools/checkout.ts";
 import { commands } from "../src/commands.ts";
 import { openPanel } from "../src/panel.ts";
 import { Film, Sight } from "../src/schemas.ts";
-import { eventually, type Scene, withPanel } from "./scene.ts";
+import { eventually, playsToTheEnd, type Scene, withPanel } from "./scene.ts";
 import { busy, refused } from "./stories.ts";
 
 const limitMs = 120_000;
+const replayMs = 600_000;
 
 const lockForAMoment = `
   const { DatabaseSync } = require("node:sqlite");
@@ -79,7 +81,12 @@ test("a saved edit that the file lost or changed raises the alarm", { timeout: l
     );
 
     const entry = decodeEntry(stored);
-    const other = entry.ok ? encodeEntry({ ...entry.value, digest: new Uint8Array(32) }) : entry;
+
+    if (!entry.ok) {
+      throw new Error("nobody can read the entry of the file");
+    }
+
+    const other = encodeEntry(withEdit(entry.value, { digest: new Uint8Array(32) }));
 
     if (!other.ok) {
       throw new Error("nobody can damage the entry of the file");
@@ -127,7 +134,7 @@ const replayed = [
   ...known.map((each) => ({ ...each, title: expect.stringMatching(/^Broken promise: /u) })),
 ];
 
-test.concurrent.each(replayed)("replays: $name", { timeout: limitMs }, ({ story, seen, title }) =>
+test.concurrent.each(replayed)("replays: $name", { timeout: replayMs }, ({ story, seen, title }) =>
   withPanel(async (scene) => {
     const { page } = scene;
 
@@ -152,9 +159,18 @@ test.concurrent.each(replayed)("replays: $name", { timeout: limitMs }, ({ story,
     expect(await clock.textContent()).toBe(first);
     await page.getByLabel("Speed").selectOption("100");
     await page.getByRole("button", { name: "Play", exact: true }).click();
-    await eventually(async () => {
-      expect(await clock.textContent()).toMatch(/moment (?<last>\d+) of \k<last>\./u);
-    });
+    await playsToTheEnd(page);
+  }),
+);
+
+test("a replay that stands still is not waited for", { timeout: limitMs }, () =>
+  withPanel(async ({ page, types }) => {
+    await types("replay", toToken(busy));
+    await page.locator("#film").waitFor({ timeout: 60_000 });
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 60_000);
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await expect(playsToTheEnd(page, 1000)).rejects.toThrow("the replay stands still");
   }),
 );
 

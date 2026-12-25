@@ -4,6 +4,7 @@ import { CoreStopped, RuleBroken } from "./failure.ts";
 import { decodeCoreOutput, decodeEntry, encodeCoreInput, StateCopy } from "./messages.ts";
 import type {
   Answer,
+  Author,
   CanvasObject,
   Changes,
   ClientRecord,
@@ -13,7 +14,10 @@ import type {
   Fault,
   SettledNumber,
 } from "./messages.ts";
+import { findDifference } from "./values.ts";
 import type { Part } from "./values.ts";
+import { packObject, Writers } from "./writers.ts";
+import type { NamedObject } from "./writers.ts";
 
 /** Takes one encoded CoreInput and gives one encoded CoreOutput. */
 export interface Core {
@@ -32,7 +36,12 @@ export interface Entries {
 }
 
 /** All pages of one answer to `changes`. */
-export type Changed = Pick<Changes, "number" | "whole" | "objects" | "removedIds">;
+export type Changed = Pick<Changes, "number" | "whole" | "removedIds"> & {
+  readonly objects: ReadonlyArray<NamedObject>;
+};
+
+/** One page of an answer to `changes`. */
+export type ChangesPage = Changed & Pick<Changes, "more">;
 
 export interface Output {
   readonly toStore: Entries | null;
@@ -174,7 +183,7 @@ export type CopyName = "confirmed" | "decided" | "shown";
 
 export interface Page {
   readonly head: number | null;
-  readonly objects: ReadonlyArray<CanvasObject>;
+  readonly objects: ReadonlyArray<NamedObject>;
   readonly deletedIds: ReadonlyArray<string>;
   readonly clients: ReadonlyArray<ClientRecord>;
   readonly more: boolean;
@@ -184,7 +193,46 @@ export type PageReply<P = Page> =
   | { readonly tag: "page"; readonly page: P }
   | { readonly tag: "fault"; readonly fault: Fault };
 
-export const readChangesPage = (core: Core, after: number, page: number): PageReply<Changes> => {
+const nameWriters = (
+  where: string,
+  objects: ReadonlyArray<CanvasObject>,
+  writers: ReadonlyArray<Author>,
+): ReadonlyArray<NamedObject> => {
+  const named = objects.map((object) => ({
+    ...object,
+    fields: object.fields.map((field) => {
+      const writer = writers[field.writer - 1];
+
+      if (!writer) {
+        const rule = `pages.${where}: each writer is on the list of its page`;
+        throw new RuleBroken(rule, writers.length, field.writer);
+      }
+
+      return { ...field, writer };
+    }),
+  }));
+
+  const right = new Writers();
+
+  for (const object of named) {
+    packObject(object, right);
+  }
+
+  const found = findDifference(right.list, writers);
+
+  if (found) {
+    const rule = `pages.${where}: the right list of writers: ${found.path}`;
+    throw new RuleBroken(rule, found.model, found.core);
+  }
+
+  return named;
+};
+
+export const readChangesPage = (
+  core: Core,
+  after: number,
+  page: number,
+): PageReply<ChangesPage> => {
   const output = ask(core, encodeInput({ case: "changes", value: { after, page } }));
 
   if (output.case === "fault") {
@@ -192,7 +240,9 @@ export const readChangesPage = (core: Core, after: number, page: number): PageRe
   }
 
   if (output.case === "changes") {
-    return { tag: "page", page: output.value };
+    const { objects, writers, ...rest } = output.value;
+
+    return { tag: "page", page: { ...rest, objects: nameWriters("changes", objects, writers) } };
   }
 
   throw new RuleBroken("pages.changes: the kind for this input", "a page", output.case);
@@ -200,12 +250,12 @@ export const readChangesPage = (core: Core, after: number, page: number): PageRe
 
 /** Joins the pages of one answer, and holds them to section 3 of SPEC.md. */
 export class ChangesReader {
-  readonly #objects: Array<CanvasObject> = [];
+  readonly #objects: Array<NamedObject> = [];
   readonly #removedIds: Array<string> = [];
   readonly #seen = new Set<string>();
-  #first: Changes | null = null;
+  #first: ChangesPage | null = null;
 
-  add(page: Changes): void {
+  add(page: ChangesPage): void {
     const first = (this.#first ??= page);
     const { number, whole, objects, removedIds, more } = page;
 
@@ -278,11 +328,16 @@ export const readPage = (core: Core, copy: CopyName, page: number): PageReply =>
   }
 
   if (output.case === "shown" && copy === "shown") {
-    return { tag: "page", page: { ...output.value, head: null, deletedIds: [], clients: [] } };
+    const { objects, writers, more } = output.value;
+    const named = nameWriters(copy, objects, writers);
+
+    return { tag: "page", page: { objects: named, more, head: null, deletedIds: [], clients: [] } };
   }
 
   if (output.case === "view" && copy !== "shown") {
-    return { tag: "page", page: output.value };
+    const { objects, writers, ...rest } = output.value;
+
+    return { tag: "page", page: { ...rest, objects: nameWriters(copy, objects, writers) } };
   }
 
   throw new RuleBroken(`pages.${copy}: the kind for this copy`, "a page", output.case);
@@ -296,7 +351,7 @@ export interface ReadWatcher {
 /** Joins pages that follow each other, and holds them to what the schema says about View. */
 export class CopyReader {
   readonly #copy: CopyName;
-  readonly #objects: Array<CanvasObject> = [];
+  readonly #objects: Array<NamedObject> = [];
   readonly #deletedIds: Array<string> = [];
   readonly #clients: Array<ClientRecord> = [];
   readonly #seen = new Set<string>();
@@ -396,7 +451,7 @@ export class CopyReader {
 
 type Item =
   | { readonly head: number | null }
-  | { readonly object: CanvasObject }
+  | { readonly object: NamedObject }
   | { readonly deletedId: string }
   | { readonly clientId: string; readonly floor: number }
   | { readonly clientId: string; readonly settled: SettledNumber };
@@ -437,7 +492,7 @@ const readCopy = (core: Core, copy: CopyName, watcher?: ReadWatcher): Omit<Page,
 
 export interface CopyView {
   readonly head: number;
-  readonly objects: ReadonlyArray<CanvasObject>;
+  readonly objects: ReadonlyArray<NamedObject>;
   readonly deletedIds: ReadonlyArray<string>;
   readonly clients: ReadonlyArray<ClientRecord>;
 }
@@ -452,5 +507,5 @@ export const readView = (
   return { head: head ?? 0, ...rest };
 };
 
-export const readShown = (core: Core): ReadonlyArray<CanvasObject> =>
+export const readShown = (core: Core): ReadonlyArray<NamedObject> =>
   readCopy(core, "shown").objects;

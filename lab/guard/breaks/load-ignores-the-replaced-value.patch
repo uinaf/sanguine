@@ -12,6 +12,6 @@ Got: nothing
              let value = core.document.value_from(set.field.value)
              let replaced = d.set(base.document, top.document, author, set.object_id, set.field.name, move value)?
 -            fits(replaced.value == core.document.value_from(set.replaced))?
-             match set.replaced_writer {
-                 .Some(writer) => {
-                     let .Some(before) = replaced.writer else { fail BadEntry {} }
+             let place = match replaced.writer {
+                 .Some(writer) => writers.place_of(writer)
+                 .None => 0

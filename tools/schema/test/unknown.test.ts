@@ -64,7 +64,7 @@ const read = (input: CoreInput): CoreInput => {
 const decide = (edit: Edit, more: Partial<Proposal> = {}): CoreInput => ({
   kind: {
     case: "decide",
-    value: { proposals: [{ author, oldestOpenEdit: 1, edit, ...more }] },
+    value: { proposals: [{ author, oldestOpenEdit: 1, edit, ...more }], savedAt: 1 },
   },
 });
 
@@ -139,7 +139,7 @@ const storedChange = (value: Value, unknown?: Uint8Array): StoredChange => ({
       objectId: "o",
       field: { name: "n", value },
       replaced: { kind: { case: "nothing", value: {} } },
-      replacedWriter: undefined,
+      replacedWriter: 0,
     },
   },
   unknown,
@@ -147,12 +147,10 @@ const storedChange = (value: Value, unknown?: Uint8Array): StoredChange => ({
 
 const throughLoad = (stored: StoredChange): Entry => {
   const written = encodeEntry({
-    format: 1,
-    author,
-    clientId: "c",
-    editNumber: 1,
-    digest,
-    changes: [stored],
+    format: 2,
+    writers: [author],
+    savedAt: 1,
+    kind: { case: "edit", value: { clientId: "c", number: 1, digest, changes: [stored] } },
   });
 
   assert.ok(written.ok);
