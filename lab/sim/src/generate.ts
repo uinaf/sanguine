@@ -299,6 +299,11 @@ export function newStory(seed: number, servers: number): Story {
     steps.push(newDecision(random, between(500, lengthMs + 3000), between(1, tabs)));
   }
 
+  const spoil = (edit: Extract<Step, { do: "edit" }>): Step =>
+    edit.act === "move" && luckOf(seed, `spoil ${edit.id}`) < 0.1
+      ? { ...edit, act: "spoil good changes" }
+      : edit;
+
   const lasts = Math.max(lengthMs, ...steps.map(({ at }) => at)) + between(1, 3000);
 
   const closing = new Set(
@@ -352,8 +357,10 @@ export function newStory(seed: number, servers: number): Story {
     ...(homes && { homes }),
     ...(authors && { authors }),
     lasts,
-    steps: [...edits, ...decided, ...newQuestionFaults(seed, lengthMs, servers)].toSorted(
-      (one, other) => one.at - other.at,
-    ),
+    steps: [
+      ...edits.map(spoil),
+      ...decided,
+      ...newQuestionFaults(seed, lengthMs, servers),
+    ].toSorted((one, other) => one.at - other.at),
   };
 }

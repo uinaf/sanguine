@@ -7,12 +7,12 @@ Got: "5 refused", "3 saved", "4 saved",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -533,8 +533,6 @@
+@@ -724,8 +724,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
          return;
-       } else if (traps.blocked.has(clientId)) {
+       } else if (outcome === undefined && traps.blocked.has(clientId)) {
          connection.hasDropped = true;
--      } else if (connection.hasDropped) {
+-      } else if (outcome === undefined && connection.hasDropped) {
 -        drop(connection);
-       } else {
-         const name = nameOf(kind.value);
-         const isAlone = traps.alone.has(name) || traps.held.has(name);
+       } else if (!connection.isFull) {
+         const size = outcome === undefined ? bytes : 0;
+         const free = shares.take(clientId, size + backlog.eachBytes);

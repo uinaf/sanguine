@@ -7,7 +7,7 @@ Got: welcome ann as A at 10001, entry 10001 is S10001, reconnect
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -119,6 +119,8 @@
+@@ -177,6 +177,8 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
      if (output.case !== "done") {
        throw new Broken(`the core does not take the log of "${canvas}" after ${value.after}`);
      }

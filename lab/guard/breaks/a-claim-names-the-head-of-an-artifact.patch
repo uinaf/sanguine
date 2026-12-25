@@ -7,10 +7,10 @@ Got: 3
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -155,7 +155,7 @@
+@@ -198,7 +198,7 @@
      INSERT INTO canvas (id, history, fence) VALUES (?, ?, 1)
      ON CONFLICT (id) DO UPDATE SET fence = fence + 1
-     RETURNING history, fence,
+     RETURNING history, fence, earlier,
 -      coalesce((SELECT head FROM log WHERE log.canvas = canvas.id AND log.log = ''), 0) AS head
 +      coalesce((SELECT max(head) FROM log WHERE log.canvas = canvas.id), 0) AS head
    `);

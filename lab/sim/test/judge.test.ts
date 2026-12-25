@@ -34,7 +34,7 @@ type State = Item extends infer Each
 type Act = Parameters<typeof changesOf>[0];
 
 const [Ann, Bo] = [authorOf({}, 1), authorOf({}, 2)];
-const claim = { history: "history", fence: 1, head: 0 };
+const claim = { history: "history", fence: 1, head: 0, earlier: [] };
 
 const text = (value: string) => ({ kind: { case: "text", value } }) as const;
 
@@ -942,6 +942,35 @@ test("a refusal is right when the network brings the edit before it later", () =
   now.sends(2);
   arrives();
   now.answers(2, refusedFor(RefusalReason.objectMissing));
+  expect(whats(now)).toEqual([]);
+});
+
+test("a refusal is right when somebody else makes the card after it, and an earlier edit still waits", () => {
+  const now = court();
+
+  now.asks(1, "create", 2);
+  now.sends(1);
+  now.asks(2, "move", 1);
+  now.sends(2);
+  now.getsFromBo(3, "create");
+  now.answers(2, refusedFor(RefusalReason.objectMissing));
+  expect(whats(now)).toEqual([]);
+});
+
+test("an edit that comes again keeps its place before one that had its answer when it came first", () => {
+  const now = court();
+
+  now.asks(1, "delete");
+  now.sends(1);
+  now.answers(1, refusedFor(RefusalReason.objectMissing));
+  now.getsFromBo(3, "create");
+  now.asks(2, "create");
+  now.sends(2);
+  now.goesTo("server");
+  now.gives();
+  now.leaves(1);
+  now.leaves(2);
+  now.answers(2, refusedFor(RefusalReason.objectExists));
   expect(whats(now)).toEqual([]);
 });
 

@@ -14,16 +14,18 @@ export interface Journal {
    * Asks which of these edits this log has. The answers have the order of the question, one for each
    * id, also when it stands there twice. `undefined` means that the log does not have the edit.
    *
-   * - `start` is the position where the log begins, from the same moment as the answers. It is the
-   *   head and one more when no entry is there. An edit that the log does not have may still have been
-   *   saved, if it can be from before that start: exactly when `madeAt < start - 1`.
+   * - `head` is the head of the log. When it is lower than one that the caller knows, the answer came
+   *   from an older copy of the database, and the caller asks again.
+   * - `start` is the position where the log begins. It is the head and one more when no entry is there.
+   *   An edit that the log does not have may still have been saved, if it can be from before that
+   *   start: exactly when `madeAt < start - 1`.
    * - It stores nothing. It should not wait for a commit or hold one up. In SQLite that needs WAL.
-   * - It answers from what `commit` stored, also when the entry has left the hot log.
+   * - It finds every edit from the start of the log on. It may also find an older one.
    * - In the log of an artifact, it never forgets an edit while that log exists.
    * - The history id is checked first. If it is not the present one, the answer is `restored`, also
    *   for a question without an edit. The fence of an owner is checked second, as in `read`.
-   * - The history id, the fence and all answers come from one moment, so nothing is answered partly
-   *   from before a commit or a restore.
+   * - The history id, the fence, `head`, `start` and all answers come from one moment, so nothing is
+   *   answered partly from before a commit or a restore.
    * - It throws an error when nobody has claimed the canvas, and when the store does not answer.
    *   Neither ever looks like "the log does not have it". The journal can be used after it.
    */
@@ -36,7 +38,19 @@ export interface Journal {
   readonly renew: (owner: Owner) => Promise<"held" | "lost">;
 }
 
-export type Claim = { history: string; fence: number; head: number };
+/**
+ * A history id that the canvas had before. `backTo` is the head of the canvas right after the
+ * restore that replaced this history.
+ */
+export type Restore = { history: string; backTo: number };
+
+/** `earlier` has one for each history id that the canvas had before this one, oldest first. */
+export type Claim = {
+  history: string;
+  fence: number;
+  head: number;
+  earlier: ReadonlyArray<Restore>;
+};
 
 /**
  * What an edit gets when a person makes it, and keeps on every try: the position in the log that
@@ -50,7 +64,7 @@ export type EditId = { madeAt: number; random: Uint8Array };
 export type Known = { position: number; digest: Uint8Array };
 
 export type Finding =
-  | { tag: "found"; start: number; edits: ReadonlyArray<Known | undefined> }
+  | { tag: "found"; head: number; start: number; edits: ReadonlyArray<Known | undefined> }
   | Elsewhere;
 
 export type Owner = { canvas: string; history: string; fence: number };
@@ -82,18 +96,27 @@ export type Batch = Owner & {
    * - They are stored in the same transaction as the entries: all of both, or nothing. An edit that
    *   is alone in its batch counts too, and an entry without an edit needs none.
    * - No edit is stored twice in a log. If the log already has one of them, or one stands twice in
-   *   this batch, nothing of the batch is stored, and the answer is not `stored`. The caller asks
-   *   `find` first, because sending such a batch again never helps.
+   *   this batch, nothing of the batch is stored, and the answer is `known`. It is never `failed`,
+   *   because a caller sends a failed batch again, and that never helps here.
    * - The same batch again still answers `stored`, and stores nothing.
    */
   edits?: ReadonlyArray<EditId & Known>;
 };
 
-/** An adapter says `too_large` only when a smaller batch could be stored. */
+/**
+ * The first line that is true gives the answer: `fenced`, `stored` for the last stored batch,
+ * `conflict`, `known`. So `known` says that the claim held and that the head was right.
+ *
+ * `known` has one place for each edit of the batch, in its order. An edit that only stands twice in
+ * the batch, and not in the log, has `undefined` there.
+ *
+ * An adapter says `too_large` only when a smaller batch could be stored.
+ */
 export type Answer =
   | { tag: "stored"; head: number }
   | { tag: "fenced"; fence: number }
   | { tag: "conflict"; head: number }
+  | { tag: "known"; edits: ReadonlyArray<Known | undefined> }
   | { tag: "failed"; reason: "unavailable" | "too_large" }
   | { tag: "unknown" };
 

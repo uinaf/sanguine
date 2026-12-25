@@ -227,6 +227,23 @@ function moveTogether(
   return world.together([{ tab: ann, changes: move(random, 0) }, ...others]);
 }
 
+function setTogether(
+  world: World,
+  { random, ann, tabs }: Crowd,
+  edits: number,
+  changes: (random: Random) => Array<Change>,
+  refused?: RefusalReason,
+): Promise<void> {
+  const others = count(Math.ceil(edits / tabs.length)).flatMap(() => tabs);
+
+  return world.together([
+    { tab: ann, changes: [set(0, "f000", whole(1))] },
+    ...others
+      .slice(0, edits)
+      .map((tab) => ({ tab, changes: changes(random), ...(refused && { refused }) })),
+  ]);
+}
+
 const batch = define({
   name: "batch",
   start: { objects: 400, tabs: 4 },
@@ -255,6 +272,69 @@ const batch = define({
     {
       name: "move 1 object, and 6 around 3 refusals in the batch after it",
       run: (world, crowd) => moveTogether(world, crowd, 9, (index) => index % 3 === 1),
+    },
+  ],
+});
+
+const crowded = define({
+  name: "crowded",
+  start: { objects: 40, tabs: 2 },
+  prepare: async (world): Promise<Crowd> => {
+    const names = count(1000).map((index) => `f${String(index).padStart(3, "0")}`);
+    const fields = names.map((name) => ({ name, value: whole(0) }));
+
+    await world.write([
+      ...count(40).map((index) => ({
+        author: "visitor",
+        changes: [
+          {
+            kind: {
+              case: "create" as const,
+              value: { objectId: idOf(index), type: "card", fields },
+            },
+          },
+        ],
+      })),
+      ...names.slice(1).map((name) => ({
+        author: `the person of ${name}`,
+        changes: count(40).map((index) => set(index, name, whole(1))),
+      })),
+    ]);
+    await world.startServer();
+
+    const ann = await world.openTab();
+
+    return { random: newRandom(), ann, tabs: [ann, await world.openTab()] };
+  },
+  steps: [
+    {
+      name: "change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers",
+      run: (world, crowd) =>
+        setTogether(world, crowd, 8, (random) =>
+          count(3800).map(() => set(0, "f000", whole(random(20_000 * unit)))),
+        ),
+    },
+    {
+      name: "refuse 32 edits that each add 900 fields to a new card",
+      run: (world, crowd) =>
+        setTogether(
+          world,
+          crowd,
+          32,
+          () => [
+            { kind: { case: "create", value: { objectId: idOf(40), type: "card", fields: [] } } },
+            ...count(900).map((index) => set(40, `f${String(999 - index)}`, whole(1))),
+            ...move(crowd.random, missing),
+          ],
+          RefusalReason.objectMissing,
+        ),
+    },
+    {
+      name: "change 40 cards of 1,000 writers in each of 32 edits",
+      run: (world, crowd) =>
+        setTogether(world, crowd, 32, (random) =>
+          count(40).map((index) => set(index, "f001", whole(random(20_000 * unit)))),
+        ),
     },
   ],
 });
@@ -399,6 +479,7 @@ export const workloads = [
   pack(open),
   pack(edit),
   pack(batch),
+  pack(crowded),
   pack(idle),
   pack(restart),
   pack(small),

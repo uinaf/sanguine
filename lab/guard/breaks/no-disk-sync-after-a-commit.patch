@@ -7,11 +7,11 @@ Got: edit, create 50 objects, one by one: disk syncs 0
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -115,6 +115,7 @@
- 
+@@ -190,6 +190,7 @@
  function openFile(database: DatabaseSync, newHistory: () => string, platform: string): Journal {
    requireDurable(database, platform);
+   requireTables(database);
 +  database.exec("PRAGMA synchronous = NORMAL");
-   requireColumns(database);
-   database.exec(`
-     CREATE TABLE IF NOT EXISTS canvas (
+ 
+   const find = database.prepare("SELECT history, fence, earlier FROM canvas WHERE id = ?");
+   const findLog = database.prepare("SELECT head, batch FROM log WHERE canvas = ? AND log = ?");

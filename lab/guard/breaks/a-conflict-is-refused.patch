@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge
 
 --- a/packages/room/src/commit.ts
 +++ b/packages/room/src/commit.ts
-@@ -52,8 +52,9 @@ export async function store(
+@@ -52,8 +52,9 @@
      switch (answer.tag) {
        case "stored":
          return answer;
@@ -15,6 +15,6 @@ Got: welcome ann as A at 0, A1 refused tooLarge
        case "conflict":
 +        return { tag: "too large" };
 +      case "fenced":
+       case "known":
          return { tag: "stepped down" };
        case "unknown":
-         isUnsure = true;

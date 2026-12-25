@@ -7,12 +7,12 @@ Got: "answers": [ "A2 refused objectTooLarge", ],
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -209,7 +209,7 @@ priv fn Draft.has(d: Draft, base: Document, top: Layer, id: str) -> bool {
- }
+@@ -204,7 +204,7 @@ priv fn Draft.take(mut d: Draft, base: Document, mut top: Layer, id: str) -> Obj
  
- priv fn within(size: u64) fails { Refusal } {
--    if size > schema.v1.MAX_CANVAS_OBJECT_SIZE { fail refusal(.ObjectTooLarge) }
-+    if size >= schema.v1.MAX_CANVAS_OBJECT_SIZE { fail refusal(.ObjectTooLarge) }
- }
+ priv fn is_deleted(base: Document, top: Layer, id: str) -> bool { top.deleted.contains(id) || base.deleted.contains(id) }
  
- /// A refusal leaves the draft half done. The caller throws it away.
+-priv fn is_within(size: u64) -> bool { size <= schema.v1.MAX_CANVAS_OBJECT_SIZE }
++priv fn is_within(size: u64) -> bool { size < schema.v1.MAX_CANVAS_OBJECT_SIZE }
+ 
+ /// A refusal of a change leaves the layer as it was before this change.
+ pub fn Draft.create(mut d: Draft, base: Document, mut top: Layer, author: core.writers.Writer, change: schema.v1.Create) fails { Refusal } {

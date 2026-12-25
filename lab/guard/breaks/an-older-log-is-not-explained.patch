@@ -7,7 +7,7 @@ Got: Error { "message": "a core for a log that it cannot read",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -104,7 +104,7 @@ async function readLog(
+@@ -152,7 +152,7 @@ async function readLog(
  
      const problem = explainFormat(log);
  

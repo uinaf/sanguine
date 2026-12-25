@@ -9,7 +9,6 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | Command             | What it does                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------------- |
 | `pnpm verify`       | Installs what is missing and runs every check. CI runs the same, split over three jobs          |
-| `pnpm run review N` | Checks the signatures, the timed run and the removed breaks of pull request N. CI runs it too   |
 | `pnpm guard`        | Plants every deliberate break, and its check has to catch it. About 15 minutes. CI runs it, too |
 | `pnpm lab`          | Builds Blood and starts the lab. It stops with the process that started it                      |
 | `pnpm panel`        | Starts the lab with [a panel](lab/panel/README.md) that breaks it and replays a saved session   |
@@ -39,12 +38,12 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 | ------------------------------------------------ | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | Messages: `proto/`, `tools/schema/`              | Random, damaged and oversized messages through the codec                          | `pnpm exec vp test tools/schema`                                                        |
 | The lab, setup, doctor, licenses: `tools/`       | The real commands in temporary checkouts                                          | `pnpm exec vp test tools/test`                                                          |
-| The check of a pull request: `tools/review.ts`   | A real Git repository and a stand-in for GitHub                                   | `pnpm exec vp test tools/test`                                                          |
 | A check, or code that a deliberate break names   | [The guard](lab/guard/README.md) plants each break                                | `pnpm guard`                                                                            |
 | The rules of the Blood lint: `tools/blood-lint/` | Small Blood files with each forbidden form                                        | `pnpm exec vp test tools/blood-lint`                                                    |
 | The core: `blood/`                               | Examples from [`SPEC.md`](model/SPEC.md) and [a model](model/README.md) beside it | `pnpm exec vp test packages/core`, then `pnpm exec vp run @sanguine.build/model#verify` |
 | The room: `packages/room/`                       | The shipped room with the real core, a SQLite file and a clock of the test        | `pnpm exec vp test packages/room`                                                       |
 | The client: `packages/client/`                   | The shipped client with the real core and a clock of the test                     | `pnpm exec vp test packages/client`                                                     |
+| The Effect SDK: `packages/effect/`               | The shipped client, on the oldest and on the newest Effect that we take           | `pnpm exec vp test packages/effect`                                                     |
 | A journal: `packages/journal/`                   | [One suite](packages/journal/README.md) for every journal, on SQLite and Postgres | `pnpm exec vp test packages/journal`                                                    |
 | Artifacts: `packages/artifacts/`                 | A pinned entry, odd trees, a process that is killed, and what a power cut takes   | `pnpm exec vp test packages/artifacts`                                                  |
 | The local server: `packages/server/`             | Real processes, a real port, a real file, and a page that is not ours             | `pnpm exec vp test packages/server`                                                     |
@@ -58,19 +57,6 @@ You need two things: Node, in the version of [`.node-version`](.node-version), a
 
 `pnpm guard --list` shows every promise, the deliberate break for it, and what is not built. Add a break with the check that you add. A test refuses a break when no command here names the file of its check, or a folder or package around it. It does not see that a wider row hides a missing one, or that a package has no `verify`.
 
-### Which change needs a timed run
-
-When a change touches one of these, time it against `main` before it merges. [The bench](lab/bench/README.md#time-two-builds-against-each-other) says how to run it and what each answer means.
-
-- The `.blood` files in `blood/core`, `blood/schema` or `blood/wasm`, and the recipe that builds them: `built.ts`, `build.ts` and `blood.ts` in `tools/`.
-- `packages/` without its tests, the generated codec in `proto/gen`, the runtime code in `proto/ts`, and `proto/package.json`.
-- The version or an archive of Blood or of its WASI toolchain, the version of `ws`, or of what a package in `packages/` depends on.
-- Any number in [`budget.json`](lab/bench/budget.json) that gets larger.
-
-Post the report as a comment, and put a line `Timed: LINK` into the text of the pull request. If the change needs no run, write `Not timed, because REASON` instead. `pnpm run review` asks for one of the two, with [the same list](tools/timed-policy.ts). The old build of the report must have the code of the place where your branch left `main`. A later change of such a file makes the report old. A clean merge of `main` keeps it, also when `main` changed such a file, so nobody has timed the two together. The check shows the answer in the summary of the job and does not judge it: whoever merges reads the report or the reason.
-
-Docs, tests, the lab page and the rest of `tools/` need none. Compare with the commit where your branch left `main`. When it does not run with the present bench, the run says so instead of giving an answer, and then you merge today's `main` first. A new Node cannot be timed, because both builds run on the same one: read what changes in the counts of `verify`, and do not compare times from before and after.
-
 ### What the lab covers
 
 | Exercised                                                                                                                                                                                                                                                       | Replaced                                                                                                         | Not tested                                                                                              |
@@ -80,11 +66,11 @@ Docs, tests, the lab page and the rest of `tools/` need none. Compare with the c
 ## Deliver
 
 - One issue, one branch, one pull request. Short [Conventional Commits](https://www.conventionalcommits.org), signed. Squash merge.
-- GitHub merges a pull request only when it accepts the signature of every commit. `verify` fails early and names the others. Then put the same content into a signed commit on a new branch from `main`, and open a new pull request.
-- Open the pull request when `pnpm verify` is green. Do a timed run before that, too, and post its report right after you open it. One edit of the text then adds the link, because every edit starts CI again.
+- GitHub merges a pull request only when it accepts the signature of every commit. If it refuses one, put the same content into a signed commit on a new branch from `main`, and open a new pull request.
+- Open the pull request when `pnpm verify` is green.
 - Merge `main` into your branch only to solve a conflict or to get something that you need.
 - Before a pull request merges, try it together with today's `main` in another worktree: `pnpm exec vp check` and the tests of what both sides changed. Two changes can break each other without a conflict, and CI does not show it when it ran before the other one landed. If they do, merge `main` into your branch and repair it there.
-- Merge your own pull request. When every review finding is fixed or answered and the run after your last edit has started, turn on auto-merge with `gh pr merge --auto --squash`. GitHub merges when `verify` is green, and that includes the deliberate breaks. For about a minute after an edit of the text, GitHub still shows the old result, so wait for the new run.
+- Merge your own pull request. When every review finding is fixed or answered, turn on auto-merge with `gh pr merge --auto --squash`. GitHub merges when `verify` is green, and that includes the deliberate breaks.
 - The last line of the text is the signature of the author's agent with its model, or "Written by a person".
 - Never force-push, skip a check or weaken one to make it pass.
 - The repository is public. Keep host names, private paths, costs and credentials out of it.
