@@ -41,6 +41,11 @@ export default defineConfig({
         cache: false,
         dependsOn: builds,
       },
+      "test-packed": {
+        command: "vp test run --dir tools --exclude 'blood-lint/**' --exclude 'test/**'",
+        cache: replay,
+        dependsOn: builds,
+      },
       "test-tools": {
         command: [
           "vp test run --dir tools/blood-lint",
@@ -51,8 +56,7 @@ export default defineConfig({
         dependsOn: builds,
       },
       "test-rest": {
-        command:
-          "vp test run --exclude 'lab/**' --exclude 'model/**' --exclude 'tools/blood-lint/**' --exclude 'tools/test/**'",
+        command: "vp test run --exclude 'lab/**' --exclude 'model/**' --exclude 'tools/**'",
         cache: replay,
         dependsOn: builds,
       },
