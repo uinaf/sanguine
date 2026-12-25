@@ -7,12 +7,12 @@ Got: fault badEntry
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -244,7 +244,7 @@ pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: str, id: str,
-     let by = object.place_of(author)
-     let replaced = if found {
-         let old = std.mem.replace(mut object.fields[at].value, move value)
--        let writer = std.mem.replace(mut object.fields[at].writer, by)
-+        let writer = object.fields[at].writer.clone()
-         Replaced { value: move old, writer: .Some(object.writers[writer].clone()) }
+@@ -251,7 +251,7 @@ pub fn Draft.set(mut d: Draft, base: Document, mut top: Layer, author: core.writ
+     let place: u32 = 0
+     if found {
+         old = std.mem.replace(mut object.fields[at].value, move value)
+-        let known = std.mem.replace(mut object.fields[at].writer, by)
++        let known = object.fields[at].writer.clone()
+         writer = .Some(known)
+         place = writers.place_of(object.writers[known])
      } else {
-         let field = WrittenField { name: name.clone(), value: move value, writer: by }
