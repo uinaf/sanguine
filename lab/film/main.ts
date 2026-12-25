@@ -246,8 +246,13 @@ await mkdir(dirname(target), { recursive: true });
 
 await run("ffmpeg", [
   ...["-y", "-loglevel", "error", "-f", "concat", "-safe", "0"],
-  ...["-i", join(folder, "list.txt"), "-vf", "fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2"],
-  ...["-c:v", "libx264", "-crf", "20", "-preset", "slow", "-pix_fmt", "yuv420p"],
+  ...[
+    "-i",
+    join(folder, "list.txt"),
+    "-vf",
+    "fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2:out_range=tv,format=yuv420p",
+  ],
+  ...["-c:v", "libx264", "-crf", "20", "-preset", "slow", "-color_range", "tv"],
   ...["-movflags", "+faststart", target],
 ]);
 
