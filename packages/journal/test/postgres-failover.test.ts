@@ -5,7 +5,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { tools } from "../../../tools/toolchain.ts";
-import type { Answer, ClaimingJournal, Finding, Reading } from "../src/journal.ts";
+import type { Answer, ClaimingJournal, Done, Finding, Reading, Snapshots } from "../src/journal.ts";
 import { openPostgresJournal } from "../src/postgres.ts";
 import { patience, poolTimes } from "./budget.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
@@ -20,7 +20,7 @@ async function openAt(
   address: Address,
   name: string,
   { max = 10, report = fail }: Opening = {},
-): Promise<ClaimingJournal> {
+): Promise<ClaimingJournal & Snapshots> {
   const pool = new pg.Pool({ ...address, ...poolTimes, application_name: name, max });
 
   onTestFinished(() => pool.end());
@@ -148,6 +148,44 @@ test("a follower gets no entry and no history that a failover loses", async () =
   );
   expect(await alone(follows), "another history").toBe("no answer");
   expect(await next.read(place, 2).then(whatItIs), "from the new primary").toBe("0 entries");
+});
+
+test("no step of a snapshot counts without a standby, also when it is sent again", async () => {
+  const { client, old, batch, address, failOver } = await startThree(2);
+  const follower = await openAt(address, "a follower");
+  const place = { canvas: "canvas", history: batch.history };
+  const part = { canvas: "canvas", name: "a", number: 0, bytes: bytes(1) };
+
+  const steps: Array<[string, () => Promise<Done>]> = [
+    ["begin", () => old.beginSnapshot(batch, "a", 2)],
+    ["write", () => old.writePart(part)],
+    ["publish", () => old.publishSnapshot(batch, "a", 1)],
+    ["judge", () => old.storeVerdict(batch, "a", true)],
+    ["remove", () => old.removeSnapshot(batch, "a", "damaged")],
+  ];
+
+  expect(await old.commit(batch)).toEqual({ tag: "stored", head: 2 });
+
+  const next = await failOver();
+  const states: Array<string> = [];
+
+  for (const [name, step] of steps) {
+    for (const time of ["first", "second"]) {
+      const { tag } = await unconfirmed(client, "the old server", step);
+
+      expect(tag, `${name}, the ${time} time`).toBe("unknown");
+    }
+
+    const list = await old.listSnapshots(batch);
+
+    states.push(list.tag === "snapshots" ? list.snapshots.map(({ state }) => state).join() : "");
+  }
+
+  expect(states, "what the old primary has").toEqual(["", "", "stored", "checked", ""]);
+  expect(
+    await unconfirmed(client, "a follower", async () => (await follower.listSnapshots(place)).tag),
+  ).toBe("no answer");
+  expect(await next.listSnapshots(place), "in the new primary").toMatchObject({ snapshots: [] });
 });
 
 test("an owner reads while its writes wait for a standby", async () => {
