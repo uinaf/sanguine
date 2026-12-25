@@ -1805,12 +1805,14 @@
       "additionalProperties": false
     },
     "Kept": {
+      "description": "A field that stays as it is.",
       "type": "object",
       "properties": {
         "field": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 64,
-          "description": "Only for a field, and empty for everything else. At most 64 bytes in UTF-8."
+          "description": "1 to 64 bytes in UTF-8."
         },
         "reason": {
           "anyOf": [
@@ -1841,22 +1843,12 @@
             },
             {
               "const": 6,
-              "title": "elsewhere",
-              "description": "The object did come back, but in another parent."
-            },
-            {
-              "const": 7,
-              "title": "clamped",
-              "description": "The object did come back, but its point was cut at the bound."
-            },
-            {
-              "const": 8,
               "title": "objectFull",
               "description": "The object has no room for the earlier value."
             },
             {
               "type": "integer",
-              "minimum": 9,
+              "minimum": 7,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }
@@ -1866,33 +1858,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "Who wrote what stays. 0 for a deleted object, and when the list of writers is full."
-        },
-        "part": {
-          "anyOf": [
-            {
-              "const": 1,
-              "title": "object"
-            },
-            {
-              "const": 2,
-              "title": "place"
-            },
-            {
-              "const": 3,
-              "title": "point"
-            },
-            {
-              "const": 4,
-              "title": "field"
-            },
-            {
-              "type": "integer",
-              "minimum": 5,
-              "maximum": 2147483647,
-              "description": "A number that only a newer peer knows."
-            }
-          ]
+          "description": "Who wrote what stays. 0 when the undo has no room for another writer."
         },
         "unknown": {
           "type": "string",
@@ -1904,12 +1870,75 @@
       "required": [
         "field",
         "reason",
-        "writer",
-        "part"
+        "writer"
+      ],
+      "additionalProperties": false
+    },
+    "Stays": {
+      "description": "A place, a point or a whole object that stays as it is.",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "const": 1,
+              "title": "changed",
+              "description": "Somebody else wrote it after the run."
+            },
+            {
+              "const": 2,
+              "title": "deleted",
+              "description": "Somebody else deleted the object."
+            },
+            {
+              "const": 3,
+              "title": "held",
+              "description": "Somebody held the object at that moment. What was kept stays for good."
+            },
+            {
+              "const": 4,
+              "title": "inUse",
+              "description": "The run made the object, and somebody changed it or put something in it."
+            },
+            {
+              "const": 5,
+              "title": "blocked",
+              "description": "Its old place is gone or full, or moving it back would make a loop."
+            },
+            {
+              "const": 6,
+              "title": "objectFull",
+              "description": "The object has no room for the earlier value."
+            },
+            {
+              "type": "integer",
+              "minimum": 7,
+              "maximum": 2147483647,
+              "description": "A number that only a newer peer knows."
+            }
+          ]
+        },
+        "writer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "As in Kept, and 0 for a deleted object too."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "reason",
+        "writer"
       ],
       "additionalProperties": false
     },
     "UndoneObject": {
+      "description": "Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects.",
       "type": "object",
       "properties": {
         "objectId": {
@@ -1925,12 +1954,12 @@
           },
           "maxItems": 1014
         },
-        "keptParts": {
+        "keptFields": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/Kept"
           },
-          "maxItems": 1016
+          "maxItems": 1014
         },
         "place": {
           "$ref": "#/$defs/PlaceBack"
@@ -1938,9 +1967,15 @@
         "point": {
           "$ref": "#/$defs/PointBack"
         },
-        "returned": {
-          "$ref": "#/$defs/CanvasObject",
-          "description": "The run had deleted it. This is the whole object as it is now."
+        "placeStays": {
+          "$ref": "#/$defs/Stays"
+        },
+        "pointStays": {
+          "$ref": "#/$defs/Stays"
+        },
+        "objectStays": {
+          "$ref": "#/$defs/Stays",
+          "description": "The whole object, so the line has nothing else."
         },
         "removed": {
           "type": "boolean",
@@ -1956,8 +1991,37 @@
       "required": [
         "objectId",
         "back",
-        "keptParts",
+        "keptFields",
         "removed"
+      ],
+      "additionalProperties": false
+    },
+    "Returned": {
+      "description": "An object that the run had deleted, as it is now.",
+      "type": "object",
+      "properties": {
+        "object": {
+          "$ref": "#/$defs/CanvasObject"
+        },
+        "elsewhere": {
+          "type": "boolean",
+          "description": "It lies in another parent than before, because its own is gone, held or full."
+        },
+        "clamped": {
+          "type": "boolean",
+          "description": "Its point was cut at the bound."
+        },
+        "unknown": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "pattern": "^(?:[A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/][A-Za-z0-9+/])*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/][A-Za-z0-9+/][AEIMQUYcgkosw048]=)?$",
+          "description": "Fields that only a newer peer knows, in their binary form."
+        }
+      },
+      "required": [
+        "object",
+        "elsewhere",
+        "clamped"
       ],
       "additionalProperties": false
     },
@@ -1998,7 +2062,15 @@
             "$ref": "#/$defs/UndoneObject"
           },
           "maxItems": 20399,
-          "description": "Every object that the run touched, sorted by the bytes of the ids."
+          "description": "Every object that the run touched and that did not come back, sorted by the bytes of the ids."
+        },
+        "returned": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Returned"
+          },
+          "maxItems": 20399,
+          "description": "Sorted in the same way."
         },
         "unknown": {
           "type": "string",
@@ -2013,7 +2085,8 @@
         "digest",
         "run",
         "oldestOpenEdit",
-        "objects"
+        "objects",
+        "returned"
       ],
       "additionalProperties": false
     },

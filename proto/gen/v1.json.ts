@@ -379,28 +379,48 @@ export interface PointBackJson {
   readonly unknown?: string;
 }
 
+/** A field that stays as it is. */
 export interface KeptJson {
-  /** Only for a field, and empty for everything else. */
   readonly field: string;
-  /** 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 elsewhere, 7 clamped, 8 objectFull. */
+  /** 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
   readonly reason: number;
-  /** Who wrote what stays. 0 for a deleted object, and when the list of writers is full. */
+  /** Who wrote what stays. 0 when the undo has no room for another writer. */
   readonly writer: number;
-  /** 1 object, 2 place, 3 point, 4 field. */
-  readonly part: number;
   readonly unknown?: string;
 }
 
+/** A place, a point or a whole object that stays as it is. */
+export interface StaysJson {
+  /** 1 changed, 2 deleted, 3 held, 4 inUse, 5 blocked, 6 objectFull. */
+  readonly reason: number;
+  /** As in Kept, and 0 for a deleted object too. */
+  readonly writer: number;
+  readonly unknown?: string;
+}
+
+/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. */
 export interface UndoneObjectJson {
   readonly objectId: string;
   readonly back: readonly FieldBackJson[];
-  readonly keptParts: readonly KeptJson[];
+  readonly keptFields: readonly KeptJson[];
   readonly place?: PlaceBackJson;
   readonly point?: PointBackJson;
-  /** The run had deleted it. This is the whole object as it is now. */
-  readonly returned?: CanvasObjectJson;
+  readonly placeStays?: StaysJson;
+  readonly pointStays?: StaysJson;
+  /** The whole object, so the line has nothing else. */
+  readonly objectStays?: StaysJson;
   /** The run had made it, and it goes. The line has nothing else. */
   readonly removed: boolean;
+  readonly unknown?: string;
+}
+
+/** An object that the run had deleted, as it is now. */
+export interface ReturnedJson {
+  readonly object: CanvasObjectJson;
+  /** It lies in another parent than before, because its own is gone, held or full. */
+  readonly elsewhere: boolean;
+  /** Its point was cut at the bound. */
+  readonly clamped: boolean;
   readonly unknown?: string;
 }
 
@@ -411,8 +431,10 @@ export interface UndoJson {
   readonly digest: string;
   readonly run: number;
   readonly oldestOpenEdit: number;
-  /** Every object that the run touched, sorted by the bytes of the ids. */
+  /** Every object that the run touched and that did not come back, sorted by the bytes of the ids. */
   readonly objects: readonly UndoneObjectJson[];
+  /** Sorted in the same way. */
+  readonly returned: readonly ReturnedJson[];
   readonly unknown?: string;
 }
 
@@ -1407,13 +1429,24 @@ const readPointBack = (r: JsonReader, json: Json): v1.PointBack => {
 const readKept = (r: JsonReader, json: Json): v1.Kept => {
   const from = r.fields(json);
 
-  r.only(from, "field", "reason", "writer", "part", "unknown");
+  r.only(from, "field", "reason", "writer", "unknown");
 
   return {
-    field: r.inside(from, "field", (r, json) => r.text(json, 0, 64)),
+    field: r.inside(from, "field", (r, json) => r.text(json, 1, 64)),
     reason: r.inside(from, "reason", (r, json) => r.whole(json, 1, 2147483647)),
     writer: r.inside(from, "writer", (r, json) => r.whole(json, 0, 4294967295)),
-    part: r.inside(from, "part", (r, json) => r.whole(json, 1, 2147483647)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readStays = (r: JsonReader, json: Json): v1.Stays => {
+  const from = r.fields(json);
+
+  r.only(from, "reason", "writer", "unknown");
+
+  return {
+    reason: r.inside(from, "reason", (r, json) => r.whole(json, 1, 2147483647)),
+    writer: r.inside(from, "writer", (r, json) => r.whole(json, 0, 4294967295)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1421,16 +1454,31 @@ const readKept = (r: JsonReader, json: Json): v1.Kept => {
 const readUndoneObject = (r: JsonReader, json: Json): v1.UndoneObject => {
   const from = r.fields(json);
 
-  r.only(from, "objectId", "back", "keptParts", "place", "point", "returned", "removed", "unknown");
+  r.only(from, "objectId", "back", "keptFields", "place", "point", "placeStays", "pointStays", "objectStays", "removed", "unknown");
 
   return {
     objectId: r.inside(from, "objectId", (r, json) => r.text(json, 1, 64)),
     back: r.inside(from, "back", (r, json) => r.list(json, 1014, readFieldBack)),
-    keptParts: r.inside(from, "keptParts", (r, json) => r.list(json, 1016, readKept)),
+    keptFields: r.inside(from, "keptFields", (r, json) => r.list(json, 1014, readKept)),
     place: r.maybe(from, "place", readPlaceBack),
     point: r.maybe(from, "point", readPointBack),
-    returned: r.maybe(from, "returned", readCanvasObject),
+    placeStays: r.maybe(from, "placeStays", readStays),
+    pointStays: r.maybe(from, "pointStays", readStays),
+    objectStays: r.maybe(from, "objectStays", readStays),
     removed: r.inside(from, "removed", (r, json) => r.flag(json)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readReturned = (r: JsonReader, json: Json): v1.Returned => {
+  const from = r.fields(json);
+
+  r.only(from, "object", "elsewhere", "clamped", "unknown");
+
+  return {
+    object: r.inside(from, "object", readCanvasObject),
+    elsewhere: r.inside(from, "elsewhere", (r, json) => r.flag(json)),
+    clamped: r.inside(from, "clamped", (r, json) => r.flag(json)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1438,7 +1486,7 @@ const readUndoneObject = (r: JsonReader, json: Json): v1.UndoneObject => {
 const readUndo = (r: JsonReader, json: Json): v1.Undo => {
   const from = r.fields(json);
 
-  r.only(from, "clientId", "number", "digest", "run", "oldestOpenEdit", "objects", "unknown");
+  r.only(from, "clientId", "number", "digest", "run", "oldestOpenEdit", "objects", "returned", "unknown");
 
   return {
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 1, 64)),
@@ -1447,6 +1495,7 @@ const readUndo = (r: JsonReader, json: Json): v1.Undo => {
     run: r.inside(from, "run", (r, json) => r.whole(json, 1, 9007199254740991)),
     oldestOpenEdit: r.inside(from, "oldestOpenEdit", (r, json) => r.whole(json, 1, 9007199254740991)),
     objects: r.inside(from, "objects", (r, json) => r.list(json, 20399, readUndoneObject)),
+    returned: r.inside(from, "returned", (r, json) => r.list(json, 20399, readReturned)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -2402,18 +2451,32 @@ const writeKept = (value: v1.Kept): KeptJson => ({
   field: value.field,
   reason: value.reason,
   writer: value.writer,
-  part: value.part,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeStays = (value: v1.Stays): StaysJson => ({
+  reason: value.reason,
+  writer: value.writer,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
 const writeUndoneObject = (value: v1.UndoneObject): UndoneObjectJson => ({
   objectId: value.objectId,
   back: value.back.map(writeFieldBack),
-  keptParts: value.keptParts.map(writeKept),
+  keptFields: value.keptFields.map(writeKept),
   ...(value.place === undefined ? null : { place: writePlaceBack(value.place) }),
   ...(value.point === undefined ? null : { point: writePointBack(value.point) }),
-  ...(value.returned === undefined ? null : { returned: writeCanvasObject(value.returned) }),
+  ...(value.placeStays === undefined ? null : { placeStays: writeStays(value.placeStays) }),
+  ...(value.pointStays === undefined ? null : { pointStays: writeStays(value.pointStays) }),
+  ...(value.objectStays === undefined ? null : { objectStays: writeStays(value.objectStays) }),
   removed: value.removed,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeReturned = (value: v1.Returned): ReturnedJson => ({
+  object: writeCanvasObject(value.object),
+  elsewhere: value.elsewhere,
+  clamped: value.clamped,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2424,6 +2487,7 @@ const writeUndo = (value: v1.Undo): UndoJson => ({
   run: value.run,
   oldestOpenEdit: value.oldestOpenEdit,
   objects: value.objects.map(writeUndoneObject),
+  returned: value.returned.map(writeReturned),
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 

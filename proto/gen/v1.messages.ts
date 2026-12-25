@@ -68,33 +68,15 @@ export const KeptReason = {
   inUse: 4,
   /** Its old place is gone or full, or moving it back would make a loop. */
   blocked: 5,
-  /** The object did come back, but in another parent. */
-  elsewhere: 6,
-  /** The object did come back, but its point was cut at the bound. */
-  clamped: 7,
   /** The object has no room for the earlier value. */
-  objectFull: 8,
+  objectFull: 6,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */
 export type KeptReason = number;
 
 export const isKnownKeptReason = (value: number): value is (typeof KeptReason)[keyof typeof KeptReason] =>
-  Number.isInteger(value) && value >= 0 && value < 9;
-
-export const KeptPart = {
-  unspecified: 0,
-  object: 1,
-  place: 2,
-  point: 3,
-  field: 4,
-} as const;
-
-/** Also holds numbers that a newer peer sends. */
-export type KeptPart = number;
-
-export const isKnownKeptPart = (value: number): value is (typeof KeptPart)[keyof typeof KeptPart] =>
-  Number.isInteger(value) && value >= 0 && value < 5;
+  Number.isInteger(value) && value >= 0 && value < 7;
 
 export const RunStage = {
   unspecified: 0,
@@ -532,26 +514,46 @@ export interface PointBack {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** A field that stays as it is. */
 export interface Kept {
-  /** Only for a field, and empty for everything else. */
   readonly field: string;
   readonly reason: KeptReason;
-  /** Who wrote what stays. 0 for a deleted object, and when the list of writers is full. */
+  /** Who wrote what stays. 0 when the undo has no room for another writer. */
   readonly writer: number;
-  readonly part: KeptPart;
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** A place, a point or a whole object that stays as it is. */
+export interface Stays {
+  readonly reason: KeptReason;
+  /** As in Kept, and 0 for a deleted object too. */
+  readonly writer: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. */
 export interface UndoneObject {
   readonly objectId: string;
   readonly back: readonly FieldBack[];
-  readonly keptParts: readonly Kept[];
+  readonly keptFields: readonly Kept[];
   readonly place?: PlaceBack | undefined;
   readonly point?: PointBack | undefined;
-  /** The run had deleted it. This is the whole object as it is now. */
-  readonly returned?: CanvasObject | undefined;
+  readonly placeStays?: Stays | undefined;
+  readonly pointStays?: Stays | undefined;
+  /** The whole object, so the line has nothing else. */
+  readonly objectStays?: Stays | undefined;
   /** The run had made it, and it goes. The line has nothing else. */
   readonly removed: boolean;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** An object that the run had deleted, as it is now. */
+export interface Returned {
+  readonly object: CanvasObject;
+  /** It lies in another parent than before, because its own is gone, held or full. */
+  readonly elsewhere: boolean;
+  /** Its point was cut at the bound. */
+  readonly clamped: boolean;
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -562,8 +564,10 @@ export interface Undo {
   readonly digest: Uint8Array;
   readonly run: number;
   readonly oldestOpenEdit: number;
-  /** Every object that the run touched, sorted by the bytes of the ids. */
+  /** Every object that the run touched and that did not come back, sorted by the bytes of the ids. */
   readonly objects: readonly UndoneObject[];
+  /** Sorted in the same way. */
+  readonly returned: readonly Returned[];
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -3103,7 +3107,6 @@ export const readKept = (reader: Reader, end: number): Kept => {
   let field: string = "";
   let reason: KeptReason = 0;
   let writer: number = 0;
-  let part: KeptPart = 0;
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -3114,7 +3117,7 @@ export const readKept = (reader: Reader, end: number): Kept => {
     switch (key) {
       case 10:
         seen = reader.once(seen, 2, 2, start);
-        field = reader.text(end, 0, 64);
+        field = reader.text(end, 1, 64);
         break;
       case 16:
         seen = reader.once(seen, 4, 4, start);
@@ -3124,44 +3127,79 @@ export const readKept = (reader: Reader, end: number): Kept => {
         seen = reader.once(seen, 8, 8, start);
         writer = reader.unsigned(end, 0, 4294967295);
         break;
-      case 32:
-        seen = reader.once(seen, 16, 16, start);
-        part = reader.unsigned(end, 1, 2147483647);
-        break;
       default:
-        reader.skip(key, 30, start, end);
+        reader.skip(key, 14, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
-  if ((seen & 20) !== 20) return reader.stop("missing", end);
+  if ((seen & 6) !== 6) return reader.stop("missing", end);
 
-  return { field, reason, writer, part, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { field, reason, writer, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeKept = (writer: Writer, value: Kept): void => {
-  writer.unknown(value.unknown, 30, "Kept.unknown");
-  {
-    writer.unsigned(32, value.part, 1, 2147483647, "Kept.part");
-  }
+  writer.unknown(value.unknown, 14, "Kept.unknown");
   if (value.writer !== 0) {
     writer.unsigned(24, value.writer, 0, 4294967295, "Kept.writer");
   }
   {
     writer.unsigned(16, value.reason, 1, 2147483647, "Kept.reason");
   }
-  if (value.field.length > 0) {
-    writer.text(10, value.field, 0, 64, "Kept.field");
+  {
+    writer.text(10, value.field, 1, 64, "Kept.field");
+  }
+};
+
+export const readStays = (reader: Reader, end: number): Stays => {
+  let reason: KeptReason = 0;
+  let writer: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        reason = reader.unsigned(end, 1, 2147483647);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        writer = reader.unsigned(end, 0, 4294967295);
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { reason, writer, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeStays = (writer: Writer, value: Stays): void => {
+  writer.unknown(value.unknown, 6, "Stays.unknown");
+  if (value.writer !== 0) {
+    writer.unsigned(16, value.writer, 0, 4294967295, "Stays.writer");
+  }
+  {
+    writer.unsigned(8, value.reason, 1, 2147483647, "Stays.reason");
   }
 };
 
 export const readUndoneObject = (reader: Reader, end: number): UndoneObject => {
   let objectId: string = "";
   const back: FieldBack[] = [];
-  const keptParts: Kept[] = [];
+  const keptFields: Kept[] = [];
   let place: PlaceBack | undefined = undefined;
   let point: PointBack | undefined = undefined;
-  let returned: CanvasObject | undefined = undefined;
+  let placeStays: Stays | undefined = undefined;
+  let pointStays: Stays | undefined = undefined;
+  let objectStays: Stays | undefined = undefined;
   let removed: boolean = false;
   let seen = 0;
   let ranges: Ranges | undefined;
@@ -3180,8 +3218,8 @@ export const readUndoneObject = (reader: Reader, end: number): UndoneObject => {
         back.push(readFieldBack(reader, reader.message(end, 9007199254740991)));
         break;
       case 26:
-        reader.room(keptParts.length, 1016, start);
-        keptParts.push(readKept(reader, reader.message(end, 9007199254740991)));
+        reader.room(keptFields.length, 1014, start);
+        keptFields.push(readKept(reader, reader.message(end, 9007199254740991)));
         break;
       case 34:
         seen = reader.once(seen, 16, 16, start);
@@ -3193,31 +3231,49 @@ export const readUndoneObject = (reader: Reader, end: number): UndoneObject => {
         break;
       case 50:
         seen = reader.once(seen, 64, 64, start);
-        returned = readCanvasObject(reader, reader.message(end, 9007199254740991));
+        placeStays = readStays(reader, reader.message(end, 9007199254740991));
         break;
-      case 56:
+      case 58:
         seen = reader.once(seen, 128, 128, start);
+        pointStays = readStays(reader, reader.message(end, 9007199254740991));
+        break;
+      case 66:
+        seen = reader.once(seen, 256, 256, start);
+        objectStays = readStays(reader, reader.message(end, 9007199254740991));
+        break;
+      case 72:
+        seen = reader.once(seen, 512, 512, start);
         removed = reader.unsigned(end, 0, 1) === 1;
         break;
       default:
-        reader.skip(key, 254, start, end);
+        reader.skip(key, 1022, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   if ((seen & 2) !== 2) return reader.stop("missing", end);
 
-  return { objectId, back, keptParts, place, point, returned, removed, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { objectId, back, keptFields, place, point, placeStays, pointStays, objectStays, removed, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeUndoneObject = (writer: Writer, value: UndoneObject): void => {
-  writer.unknown(value.unknown, 254, "UndoneObject.unknown");
+  writer.unknown(value.unknown, 1022, "UndoneObject.unknown");
   if (value.removed) {
-    writer.flag(56, value.removed);
+    writer.flag(72, value.removed);
   }
-  if (value.returned !== undefined) {
+  if (value.objectStays !== undefined) {
     const before = writer.used;
-    writeCanvasObject(writer, value.returned);
+    writeStays(writer, value.objectStays);
+    writer.message(66, before);
+  }
+  if (value.pointStays !== undefined) {
+    const before = writer.used;
+    writeStays(writer, value.pointStays);
+    writer.message(58, before);
+  }
+  if (value.placeStays !== undefined) {
+    const before = writer.used;
+    writeStays(writer, value.placeStays);
     writer.message(50, before);
   }
   if (value.point !== undefined) {
@@ -3230,10 +3286,10 @@ export const writeUndoneObject = (writer: Writer, value: UndoneObject): void => 
     writePlaceBack(writer, value.place);
     writer.message(34, before);
   }
-  writer.count(value.keptParts.length, 1016, "UndoneObject.keptParts");
+  writer.count(value.keptFields.length, 1014, "UndoneObject.keptFields");
 
-  for (let index = value.keptParts.length - 1; index >= 0; index -= 1) {
-    const item = value.keptParts[index];
+  for (let index = value.keptFields.length - 1; index >= 0; index -= 1) {
+    const item = value.keptFields[index];
 
     if (item !== undefined) {
       const before = writer.used;
@@ -3257,6 +3313,56 @@ export const writeUndoneObject = (writer: Writer, value: UndoneObject): void => 
   }
 };
 
+export const readReturned = (reader: Reader, end: number): Returned => {
+  let object: CanvasObject | undefined = undefined;
+  let elsewhere: boolean = false;
+  let clamped: boolean = false;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        seen = reader.once(seen, 2, 2, start);
+        object = readCanvasObject(reader, reader.message(end, 9007199254740991));
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        elsewhere = reader.unsigned(end, 0, 1) === 1;
+        break;
+      case 24:
+        seen = reader.once(seen, 8, 8, start);
+        clamped = reader.unsigned(end, 0, 1) === 1;
+        break;
+      default:
+        reader.skip(key, 14, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if (object === undefined) return reader.stop("missing", end);
+
+  return { object, elsewhere, clamped, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeReturned = (writer: Writer, value: Returned): void => {
+  writer.unknown(value.unknown, 14, "Returned.unknown");
+  if (value.clamped) {
+    writer.flag(24, value.clamped);
+  }
+  if (value.elsewhere) {
+    writer.flag(16, value.elsewhere);
+  }
+  {
+    const before = writer.used;
+    writeCanvasObject(writer, value.object);
+    writer.message(10, before);
+  }
+};
+
 export const readUndo = (reader: Reader, end: number): Undo => {
   let clientId: string = "";
   let number: number = 0;
@@ -3264,6 +3370,7 @@ export const readUndo = (reader: Reader, end: number): Undo => {
   let run: number = 0;
   let oldestOpenEdit: number = 0;
   const objects: UndoneObject[] = [];
+  const returned: Returned[] = [];
   let seen = 0;
   let ranges: Ranges | undefined;
 
@@ -3296,19 +3403,34 @@ export const readUndo = (reader: Reader, end: number): Undo => {
         reader.room(objects.length, 20399, start);
         objects.push(readUndoneObject(reader, reader.message(end, 9007199254740991)));
         break;
+      case 66:
+        reader.room(returned.length, 20399, start);
+        returned.push(readReturned(reader, reader.message(end, 9007199254740991)));
+        break;
       default:
-        reader.skip(key, 190, start, end);
+        reader.skip(key, 446, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
 
   if ((seen & 62) !== 62) return reader.stop("missing", end);
 
-  return { clientId, number, digest, run, oldestOpenEdit, objects, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+  return { clientId, number, digest, run, oldestOpenEdit, objects, returned, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
 };
 
 export const writeUndo = (writer: Writer, value: Undo): void => {
-  writer.unknown(value.unknown, 190, "Undo.unknown");
+  writer.unknown(value.unknown, 446, "Undo.unknown");
+  writer.count(value.returned.length, 20399, "Undo.returned");
+
+  for (let index = value.returned.length - 1; index >= 0; index -= 1) {
+    const item = value.returned[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      writeReturned(writer, item);
+      writer.message(66, before);
+    }
+  }
   writer.count(value.objects.length, 20399, "Undo.objects");
 
   for (let index = value.objects.length - 1; index >= 0; index -= 1) {
@@ -5481,32 +5603,50 @@ export const hasUnknownPointBack = (value: PointBack): boolean =>
 
 export const hasUnknownKept = (value: Kept): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  !isKnownKeptReason(value.reason) ||
-  !isKnownKeptPart(value.part);
+  !isKnownKeptReason(value.reason);
 
 export const hasUnknownKindKept = (value: Kept): boolean =>
-  !isKnownKeptReason(value.reason) ||
-  !isKnownKeptPart(value.part);
+  !isKnownKeptReason(value.reason);
+
+export const hasUnknownStays = (value: Stays): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  !isKnownKeptReason(value.reason);
+
+export const hasUnknownKindStays = (value: Stays): boolean =>
+  !isKnownKeptReason(value.reason);
 
 export const hasUnknownUndoneObject = (value: UndoneObject): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
   value.back.some(hasUnknownFieldBack) ||
-  value.keptParts.some(hasUnknownKept) ||
+  value.keptFields.some(hasUnknownKept) ||
   (value.place !== undefined && hasUnknownPlaceBack(value.place)) ||
   (value.point !== undefined && hasUnknownPointBack(value.point)) ||
-  (value.returned !== undefined && hasUnknownCanvasObject(value.returned));
+  (value.placeStays !== undefined && hasUnknownStays(value.placeStays)) ||
+  (value.pointStays !== undefined && hasUnknownStays(value.pointStays)) ||
+  (value.objectStays !== undefined && hasUnknownStays(value.objectStays));
 
 export const hasUnknownKindUndoneObject = (value: UndoneObject): boolean =>
   value.back.some(hasUnknownKindFieldBack) ||
-  value.keptParts.some(hasUnknownKindKept) ||
-  (value.returned !== undefined && hasUnknownKindCanvasObject(value.returned));
+  value.keptFields.some(hasUnknownKindKept) ||
+  (value.placeStays !== undefined && hasUnknownKindStays(value.placeStays)) ||
+  (value.pointStays !== undefined && hasUnknownKindStays(value.pointStays)) ||
+  (value.objectStays !== undefined && hasUnknownKindStays(value.objectStays));
+
+export const hasUnknownReturned = (value: Returned): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  hasUnknownCanvasObject(value.object);
+
+export const hasUnknownKindReturned = (value: Returned): boolean =>
+  hasUnknownKindCanvasObject(value.object);
 
 export const hasUnknownUndo = (value: Undo): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
-  value.objects.some(hasUnknownUndoneObject);
+  value.objects.some(hasUnknownUndoneObject) ||
+  value.returned.some(hasUnknownReturned);
 
 export const hasUnknownKindUndo = (value: Undo): boolean =>
-  value.objects.some(hasUnknownKindUndoneObject);
+  value.objects.some(hasUnknownKindUndoneObject) ||
+  value.returned.some(hasUnknownKindReturned);
 
 export const hasUnknownEntries = (value: Entries): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0);
@@ -5752,11 +5892,14 @@ export const itemsInSavedEdit = (value: SavedEdit): number =>
 
 export const itemsInUndoneObject = (value: UndoneObject): number =>
   value.back.length +
-  value.keptParts.length +
-  (value.returned === undefined ? 0 : itemsInCanvasObject(value.returned));
+  value.keptFields.length;
+
+export const itemsInReturned = (value: Returned): number =>
+  itemsInCanvasObject(value.object);
 
 export const itemsInUndo = (value: Undo): number =>
-  total(value.objects, itemsInUndoneObject);
+  total(value.objects, itemsInUndoneObject) +
+  total(value.returned, itemsInReturned);
 
 export const itemsInEntries = (value: Entries): number =>
   value.entries.length;

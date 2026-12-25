@@ -6,8 +6,11 @@ import {
   maxItems,
   maxSize,
   type Place,
+  type Returned,
+  type Stays,
   type StoredChange,
   type StoredField,
+  type Undo,
   type UndoneObject,
   type Value,
 } from "../../../proto/gen/v1.ts";
@@ -65,25 +68,29 @@ const changeSize = ({ kind }: StoredChange): number => {
   }
 };
 
-const undoneSize = ({ objectId, back, keptParts, place, point, returned }: UndoneObject): number =>
+const undoneSize = ({ objectId, back, keptFields, ...line }: UndoneObject): number =>
   64 +
   length(objectId) +
   back.reduce(
     (size, { name, value }) => size + 32 + length(name) + (value ? valueSize(value) : 0),
     0,
   ) +
-  keptParts.reduce((size, { field }) => size + 32 + length(field), 0) +
-  (place ? 48 + placeSize(place.place) : 0) +
-  (point ? 32 : 0) +
-  (returned
-    ? 160 +
-      length(returned.type) +
-      placeSize(returned.place) +
-      returned.fields.reduce(
-        (size, { name, value }) => size + 32 + length(name) + valueSize(value),
-        0,
-      )
-    : 0);
+  keptFields.reduce((size, { field }) => size + 32 + length(field), 0) +
+  (line.place ? 48 + placeSize(line.place.place) : 0) +
+  (line.point ? 32 : 0) +
+  (line.placeStays ? 32 : 0) +
+  (line.pointStays ? 32 : 0);
+
+const returnedSize = ({ object: { id, type, place, fields } }: Returned): number =>
+  160 +
+  length(id) +
+  length(type) +
+  placeSize(place) +
+  fields.reduce((size, { name, value }) => size + 32 + length(name) + valueSize(value), 0);
+
+const undoSize = ({ objects, returned }: Undo): number =>
+  objects.reduce((size, object) => size + undoneSize(object), 0) +
+  returned.reduce((size, object) => size + returnedSize(object), 0);
 
 const placeSize = ({ parentId, order }: Place): number => length(parentId) + order.length;
 
@@ -92,10 +99,7 @@ export const changesOf = ({ kind }: Entry): ReadonlyArray<StoredChange> =>
 
 export const entrySize = (entry: Entry): number =>
   entry.kind.case === "undo"
-    ? entry.kind.value.objects.reduce(
-        (size, object) => size + undoneSize(object),
-        1024 + 160 * entry.writers.length,
-      )
+    ? 1024 + 160 * entry.writers.length + undoSize(entry.kind.value)
     : changesOf(entry).reduce((size, change) => size + changeSize(change), 1024);
 
 /** As long as an author can be, and another one for each number. */
@@ -151,56 +155,63 @@ export const mostWriters = (): Entry => {
   );
 };
 
-type Line = Omit<UndoneObject, "objectId">;
-
-const line: Line = { back: [], keptParts: [], removed: false };
+type Lines = Partial<Pick<Undo, "objects" | "returned">>;
 
 const longId = (at: number): string => at.toString(36).padStart(64, "o");
+
+const line = (objectId: string, rest: Partial<UndoneObject>): Lines => ({
+  objects: [{ objectId, back: [], keptFields: [], removed: false, ...rest }],
+});
+
+const stays = (writer: number): Stays => ({ reason: KeptReason.changed, writer });
+
+const longName = "x".repeat(64);
+
+type MakeLine = readonly [writers: number, make: (first: number, id: string) => Lines];
 
 const undoLines = {
   "a field that goes back": [
     1,
-    (first) => ({ ...line, back: [{ name: "x".repeat(64), value: longWhole, writer: first }] }),
+    (first, id) => line(id, { back: [{ name: longName, value: longWhole, writer: first }] }),
   ],
   "a field that is kept": [
     1,
-    (first) => ({
-      ...line,
-      keptParts: [{ field: "x".repeat(64), reason: KeptReason.objectFull, writer: first, part: 4 }],
-    }),
+    (first, id) => line(id, { keptFields: [{ field: longName, ...stays(first) }] }),
   ],
   "a point that goes back": [
     1,
-    (first) => ({ ...line, point: { point: longPoint, writer: first } }),
+    (first, id) => line(id, { point: { point: longPoint, writer: first } }),
   ],
   "a move that goes back": [
     2,
-    (first) => ({
-      ...line,
-      place: { place: longPlace, writer: first },
-      point: { point: longPoint, writer: first + 1 },
-    }),
+    (first, id) =>
+      line(id, {
+        place: { place: longPlace, writer: first },
+        point: { point: longPoint, writer: first + 1 },
+      }),
+  ],
+  "a move that stays": [
+    2,
+    (first, id) => line(id, { placeStays: stays(first), pointStays: stays(first + 1) }),
   ],
   "an object that comes back": [
     3,
     (first, id) => ({
-      ...line,
-      returned: {
-        ...{ id, type: "t".repeat(64), place: longPlace, point: longPoint },
-        fields: [{ name: "x".repeat(64), value: longWhole, writer: first }],
-        ...{ placeWriter: first + 1, pointWriter: first + 2 },
-      },
+      returned: [
+        {
+          object: {
+            ...{ id, type: "t".repeat(64), place: longPlace, point: longPoint },
+            fields: [{ name: longName, value: longWhole, writer: first }],
+            ...{ placeWriter: first + 1, pointWriter: first + 2 },
+          },
+          ...{ elsewhere: true, clamped: true },
+        },
+      ],
     }),
   ],
-  "an object that goes": [0, () => ({ ...line, removed: true })],
-  "an object that is gone": [
-    0,
-    () => ({
-      ...line,
-      keptParts: [{ field: "", reason: KeptReason.deleted, writer: 0, part: 1 }],
-    }),
-  ],
-} satisfies Record<string, readonly [number, (first: number, id: string) => Line]>;
+  "an object that goes": [0, (_, id) => line(id, { removed: true })],
+  "an object that stays": [1, (first, id) => line(id, { objectStays: stays(first) })],
+} as const satisfies Record<string, MakeLine>;
 
 type UndoLine = keyof typeof undoLines;
 
@@ -209,38 +220,32 @@ export const undoKinds = [
   "a field that is kept",
   "a point that goes back",
   "a move that goes back",
+  "a move that stays",
   "an object that comes back",
   "an object that goes",
-  "an object that is gone",
+  "an object that stays",
 ] as const satisfies ReadonlyArray<UndoLine>;
 
-const undoWith = (objects: ReadonlyArray<UndoneObject>, writers: number): Entry => ({
-  ...entryOf(writers, []),
-  kind: {
-    case: "undo",
-    value: {
-      clientId: "x".repeat(64),
-      number: Number.MAX_SAFE_INTEGER,
-      digest: new Uint8Array(32),
-      oldestOpenEdit: Number.MAX_SAFE_INTEGER,
-      run: Number.MAX_SAFE_INTEGER,
-      objects,
-    },
-  },
-});
-
-/** An undo with this many lines of one kind, all with the longest ids. */
+/** An undo with this many objects of one kind, all with the longest ids. */
 export const undoOf = (kind: UndoLine, count: number): Entry => {
-  const [each, make] = undoLines[kind];
+  const [each, make]: MakeLine = undoLines[kind];
+  const lines = Array.from({ length: count }, (_, at) => make(2 + at * each, longId(at)));
 
-  return undoWith(
-    Array.from({ length: count }, (_, at) => {
-      const objectId = longId(at);
-
-      return { objectId, ...make(2 + at * each, objectId) };
-    }),
-    1 + count * each,
-  );
+  return {
+    ...entryOf(1 + count * each, []),
+    kind: {
+      case: "undo",
+      value: {
+        clientId: "x".repeat(64),
+        number: Number.MAX_SAFE_INTEGER,
+        digest: new Uint8Array(32),
+        oldestOpenEdit: Number.MAX_SAFE_INTEGER,
+        run: Number.MAX_SAFE_INTEGER,
+        objects: lines.flatMap(({ objects }) => objects ?? []),
+        returned: lines.flatMap(({ returned }) => returned ?? []),
+      },
+    },
+  };
 };
 
 /** All items that an entry can have, of the kind that takes the most memory for its size. */

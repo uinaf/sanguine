@@ -117,8 +117,9 @@ test("the limits on writers allow all that the entry limit allows for an edit", 
 
 test("the limits on an undo allow every kind of line up to the most items", () => {
   assert.equal(maxCount("UndoneObject", "back"), mostFields);
-  assert.equal(maxCount("UndoneObject", "kept_parts"), mostFields + 2);
+  assert.equal(maxCount("UndoneObject", "kept_fields"), mostFields);
   assert.equal(maxCount("Undo", "objects"), maxItems.entry - 1);
+  assert.equal(maxCount("Undo", "returned"), maxItems.entry - 1);
 
   const mostLines = Math.floor((maxItems.entry - 1) / 3);
   assert.equal(maxCount("Entry", "writers"), 1 + 2 * mostLines);

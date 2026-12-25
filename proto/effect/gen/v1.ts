@@ -56,7 +56,9 @@ import type {
   PlaceBackJson,
   PointBackJson,
   KeptJson,
+  StaysJson,
   UndoneObjectJson,
+  ReturnedJson,
   UndoJson,
   EntriesJson,
   SnapshotFieldJson,
@@ -140,7 +142,9 @@ export type {
   PlaceBackJson,
   PointBackJson,
   KeptJson,
+  StaysJson,
   UndoneObjectJson,
+  ReturnedJson,
   UndoJson,
   EntriesJson,
   SnapshotFieldJson,
@@ -522,13 +526,14 @@ export const FieldBack: Schema.Codec<v1.FieldBack, FieldBackJson> = message("Fie
   writer: whole(0, 4294967295),
 });
 
+/** A field that stays as it is. */
 export type Kept = v1.Kept;
 
+/** A field that stays as it is. */
 export const Kept: Schema.Codec<v1.Kept, KeptJson> = message("Kept", {
-  field: text(0, 64),
+  field: text(1, 64),
   reason: whole(1, 2147483647),
   writer: whole(0, 4294967295),
-  part: whole(1, 2147483647),
 });
 
 export type PlaceBack = v1.PlaceBack;
@@ -545,16 +550,39 @@ export const PointBack: Schema.Codec<v1.PointBack, PointBackJson> = message("Poi
   writer: whole(1, 4294967295),
 });
 
+/** A place, a point or a whole object that stays as it is. */
+export type Stays = v1.Stays;
+
+/** A place, a point or a whole object that stays as it is. */
+export const Stays: Schema.Codec<v1.Stays, StaysJson> = message("Stays", {
+  reason: whole(1, 2147483647),
+  writer: whole(0, 4294967295),
+});
+
+/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. */
 export type UndoneObject = v1.UndoneObject;
 
+/** Only the fields are lists. Everything else in a line costs no item, so a run can move 10,000 objects. */
 export const UndoneObject: Schema.Codec<v1.UndoneObject, UndoneObjectJson> = message("UndoneObject", {
   objectId: text(1, 64),
   back: list(FieldBack, 1014),
-  keptParts: list(Kept, 1016),
+  keptFields: list(Kept, 1014),
   place: maybe(PlaceBack),
   point: maybe(PointBack),
-  returned: maybe(CanvasObject),
+  placeStays: maybe(Stays),
+  pointStays: maybe(Stays),
+  objectStays: maybe(Stays),
   removed: flag,
+});
+
+/** An object that the run had deleted, as it is now. */
+export type Returned = v1.Returned;
+
+/** An object that the run had deleted, as it is now. */
+export const Returned: Schema.Codec<v1.Returned, ReturnedJson> = message("Returned", {
+  object: CanvasObject,
+  elsewhere: flag,
+  clamped: flag,
 });
 
 /** It puts back what one run did and ends the run. A reader applies all lines at once, and checks the tree after the last one. */
@@ -568,6 +596,7 @@ export const Undo: Schema.Codec<v1.Undo, UndoJson> = message("Undo", {
   run: whole(1, 9007199254740991),
   oldestOpenEdit: whole(1, 9007199254740991),
   objects: list(UndoneObject, 20399),
+  returned: list(Returned, 20399),
 });
 
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 44 MiB. Only an undo comes near max_bytes and max_items. model/SPEC.md says how the server keeps each run small enough for them. */

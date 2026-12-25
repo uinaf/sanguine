@@ -335,9 +335,15 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     kinds: [],
     fields: new Map([
       [1, {"name":"field","wire":2}],
-      [2, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6,7,8]}],
+      [2, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6]}],
       [3, {"name":"writer","wire":0}],
-      [4, {"name":"part","wire":0,"values":[0,1,2,3,4]}],
+    ]),
+  }],
+  ["Stays", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"reason","wire":0,"values":[0,1,2,3,4,5,6]}],
+      [2, {"name":"writer","wire":0}],
     ]),
   }],
   ["UndoneObject", {
@@ -345,11 +351,21 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     fields: new Map([
       [1, {"name":"objectId","wire":2}],
       [2, {"name":"back","wire":2,"many":true,"message":"FieldBack"}],
-      [3, {"name":"keptParts","wire":2,"many":true,"message":"Kept"}],
+      [3, {"name":"keptFields","wire":2,"many":true,"message":"Kept"}],
       [4, {"name":"place","wire":2,"message":"PlaceBack"}],
       [5, {"name":"point","wire":2,"message":"PointBack"}],
-      [6, {"name":"returned","wire":2,"message":"CanvasObject"}],
-      [7, {"name":"removed","wire":0}],
+      [6, {"name":"placeStays","wire":2,"message":"Stays"}],
+      [7, {"name":"pointStays","wire":2,"message":"Stays"}],
+      [8, {"name":"objectStays","wire":2,"message":"Stays"}],
+      [9, {"name":"removed","wire":0}],
+    ]),
+  }],
+  ["Returned", {
+    kinds: [],
+    fields: new Map([
+      [1, {"name":"object","wire":2,"message":"CanvasObject"}],
+      [2, {"name":"elsewhere","wire":0}],
+      [3, {"name":"clamped","wire":0}],
     ]),
   }],
   ["Undo", {
@@ -361,6 +377,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
       [4, {"name":"run","wire":0}],
       [5, {"name":"oldestOpenEdit","wire":0}],
       [7, {"name":"objects","wire":2,"many":true,"message":"UndoneObject"}],
+      [8, {"name":"returned","wire":2,"many":true,"message":"Returned"}],
     ]),
   }],
   ["Entries", {
