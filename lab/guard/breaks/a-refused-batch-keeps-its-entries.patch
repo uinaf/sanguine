@@ -2,8 +2,8 @@ Break: A batch with the same edit twice is refused, and its entries stay
 Promise: saved-stays-saved
 Rule: #36
 Test: packages/journal/test/sqlite.test.ts > an edit that the log has is never stored again
-Expected: assertion 6, X
-Got: Y
+Expected: assertion 6, 1: 1; 2: 2; 3: 1; 4: 2
+Got: an error
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

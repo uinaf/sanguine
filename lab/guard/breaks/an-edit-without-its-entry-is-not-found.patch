@@ -2,8 +2,8 @@ Break: An edit is not found any more when its entry has left the hot log
 Promise: every-edit-ends
 Rule: #36
 Test: packages/journal/test/sqlite.test.ts > an edit is found, also when its entry is gone
-Expected: assertion 1, X
-Got: Y
+Expected: assertion 1, 1, 2
+Got: none, 2
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
