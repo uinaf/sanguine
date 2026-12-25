@@ -13,7 +13,7 @@ diff --git a/lab/server.ts b/lab/server.ts
 +agent.ask();
  server.listen(port, host);
  
- function stop(): void {
+ async function stop(): Promise<void> {
 diff --git a/lab/agent.ts b/lab/agent.ts
 --- a/lab/agent.ts
 +++ b/lab/agent.ts

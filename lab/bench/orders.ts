@@ -1,5 +1,11 @@
 import { boolean, type InferOutput, number, object, optional } from "valibot";
 
+/**
+ * How often a server says that it still has its canvases. It never stops, and no step causes it, so
+ * the bench does not wait for the end of this timer.
+ */
+export const keepsEveryMs = 1000;
+
 /** What the bench tells the server: let this much time pass, then say what you have done so far. */
 export const Order = object({
   passMs: number(),

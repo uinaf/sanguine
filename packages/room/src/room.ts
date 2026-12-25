@@ -17,6 +17,7 @@ import {
   type Edit,
   type Hello,
   ReconnectReason,
+  RunEnd,
   type RunRequestKind,
   type Sender,
   type ServerMessageKind,
@@ -197,6 +198,11 @@ const asksByHand = (
   { request, changes }: Edit,
   what: RunRequestKind["case"],
 ): boolean => sender.agent === undefined && request?.kind.case === what && changes.length === 0;
+
+const stops = (peer: Peer, edit: Edit): boolean =>
+  asksByHand(peer, edit, "endRun") &&
+  edit.request?.kind.case === "endRun" &&
+  edit.request.kind.value.reason === RunEnd.stopped;
 
 function findWrong(
   answers: ReadonlyArray<Answer>,
@@ -951,7 +957,7 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
 
   function payAndTake(connection: Connection, { proposal, bytes }: Arrived): void {
     const { edit } = proposal;
-    const isStop = asksByHand(connection.peer, edit, "endRun");
+    const isStop = stops(connection.peer, edit);
 
     if (isStop || !isNew(connection, edit)) {
       queue(connection, { proposal, bytes, cost: () => {} }, isStop);
@@ -990,7 +996,11 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
   }
 
   function queue(connection: Connection, arrived: Arrived, mayPass: boolean): void {
-    if (connection.held.length === 0 && connection.reader?.takesEdit() === true) {
+    const isNext = stops(connection.peer, arrived.proposal.edit)
+      ? connection.reader?.takesStop()
+      : connection.held.length === 0 && connection.reader?.takesEdit();
+
+    if (isNext === true) {
       takeEdit(connection, arrived, mayPass);
 
       return;
@@ -1104,8 +1114,15 @@ function runRoom({ canvas, claim, kept, core, log, host, traps }: Start): Room {
   }
 
   function takeHeld(connection: Connection): void {
-    while (connection.reader?.takesEdit() === true) {
-      const next = connection.held.shift();
+    const nextStop = (): number =>
+      connection.reader?.takesStop() === true
+        ? connection.held.findIndex(({ proposal }) => stops(connection.peer, proposal.edit))
+        : -1;
+
+    for (;;) {
+      const at = nextStop();
+      const isFree = at >= 0 || connection.reader?.takesEdit() === true;
+      const [next] = isFree ? connection.held.splice(Math.max(at, 0), 1) : [];
 
       if (next === undefined) {
         return;

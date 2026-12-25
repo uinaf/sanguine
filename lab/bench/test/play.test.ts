@@ -2,8 +2,9 @@ import { type Change, RefusalReason } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
 import { lookMs, patience as clientPatience } from "../../../packages/client/src/budget.ts";
-import { patience as roomPatience } from "../../../packages/room/src/budget.ts";
+import { claims, patience as roomPatience } from "../../../packages/room/src/budget.ts";
 import { countAll } from "../counts.ts";
+import { keepsEveryMs } from "../orders.ts";
 import { restMs } from "../play.ts";
 import type { Tab } from "../tabs.ts";
 import { define, pack } from "../workloads.ts";
@@ -255,4 +256,8 @@ test("a timed step waits 2 seconds longer than the longest wait of the client an
   ];
 
   expect(restMs.timed).toBe(Math.max(...waits) + 2000);
+});
+
+test("the timer that the bench does not wait for is the one of the claims", () => {
+  expect(keepsEveryMs).toBe(claims.everyMs);
 });

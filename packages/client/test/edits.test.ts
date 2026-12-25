@@ -560,7 +560,7 @@ test("what one closed tab sent waits until the edits of another one have room", 
   const helper = await plan.line(1);
 
   greet(helper, "O");
-  await arrives(helper, 300);
+  await arrives(helper, 64);
 
   for (const { edit } of one.edits) {
     helper.tell({
