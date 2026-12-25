@@ -346,7 +346,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
-  const drags = relayDrags(clock, stopped.signal, (client) => {
+  const drags = relayDrags(clock, stopped.signal, report, (client) => {
     const readers = [...connections].filter(
       (each) => each.state === "live" && each.client !== client,
     );

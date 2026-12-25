@@ -1,7 +1,8 @@
 import { type Edit, encodeServerMessage, type PeerDrag } from "@sanguine.build/proto/v1";
 
-import { dragBytes, dragObjects, dragRoomBytes, dragsMs } from "./budget.ts";
+import { dragBytes, dragLeastBytes, dragObjects, dragRoomBytes, dragsMs } from "./budget.ts";
 import type { Clock } from "./clock.ts";
+import { Broken } from "./sending.ts";
 
 type Dragged = { waits: PeerDrag | undefined; isShown: boolean; isDropped: boolean };
 
@@ -23,51 +24,62 @@ export type Drags = {
 
 const isEnd = ({ drag }: PeerDrag): boolean => drag.fields.length === 0;
 
+const costOf = ({ length }: Uint8Array): number => Math.max(length, dragLeastBytes);
+
 /**
  * Sends the first drag at once, and then the newest one of each object in every round. A drag is
  * never stored, so a place that does not fit waits for the next round or for a newer one. The end of
- * a drag that others saw always goes out, but not at once: the entry of its drop may still be on its
- * way to the disk.
+ * a drag that others saw always goes out, and before any place. It waits for one round, because the
+ * entry of its drop may still be on its way to the disk.
  */
 export function relayDrags(
   clock: Clock,
   stopped: AbortSignal,
+  report: (error: Error) => void,
   readersBut: (client: string) => Readers,
 ): Drags {
   const clients = new Map<string, Mine>();
   let isRunning = false;
 
-  function sendEnds({ objects }: Mine, { send }: Readers): void {
+  function sendEnds({ objects }: Mine, most: number, send: Readers["send"]): number {
+    let left = most;
+
     for (const [objectId, { waits }] of objects) {
-      if (waits !== undefined && isEnd(waits)) {
+      if (waits !== undefined && isEnd(waits) && (left === most || left >= dragLeastBytes)) {
         const message = encodeServerMessage({ kind: { case: "drag", value: waits } });
 
         objects.delete(objectId);
 
         if (message.ok) {
+          left -= costOf(message.bytes);
           send(message.bytes);
         }
       }
     }
+
+    return left;
   }
 
-  function sendPlaces({ objects }: Mine, { count, send }: Readers): void {
-    const most = Math.min(dragBytes, dragRoomBytes / count);
-    let left = most;
+  function sendPlaces(
+    { objects }: Mine,
+    { most, unused }: { most: number; unused: number },
+    send: Readers["send"],
+  ): void {
+    let left = unused;
 
     for (const [objectId, dragged] of [...objects]) {
-      if (dragged.waits === undefined) {
+      if (dragged.waits === undefined || isEnd(dragged.waits)) {
         continue;
       }
 
       const message = encodeServerMessage({ kind: { case: "drag", value: dragged.waits } });
 
-      if (!message.ok || message.bytes.length > most) {
+      if (!message.ok || costOf(message.bytes) > most) {
         forget(objects, objectId, dragged);
         continue;
       }
 
-      left -= message.bytes.length;
+      left -= costOf(message.bytes);
 
       if (left < 0) {
         return;
@@ -89,10 +101,15 @@ export function relayDrags(
 
   function sendRound(): void {
     for (const [client, mine] of clients) {
-      const readers = readersBut(client);
+      const { count, send } = readersBut(client);
 
-      sendEnds(mine, readers);
-      sendPlaces(mine, readers);
+      if (count === 0) {
+        mine.objects.clear();
+      }
+
+      const most = Math.min(dragBytes, dragRoomBytes / count);
+
+      sendPlaces(mine, { most, unused: sendEnds(mine, most, send) }, send);
 
       if (mine.objects.size === 0) {
         clients.delete(client);
@@ -112,16 +129,20 @@ export function relayDrags(
 
     isRunning = true;
 
-    if (first === "after a round") {
-      await clock.sleep(dragsMs, stopped);
-    }
+    try {
+      if (first === "after a round") {
+        await clock.sleep(dragsMs, stopped);
+      }
 
-    while (isWaiting() && !stopped.aborted) {
-      sendRound();
-      await clock.sleep(dragsMs, stopped);
+      while (isWaiting() && !stopped.aborted) {
+        sendRound();
+        await clock.sleep(dragsMs, stopped);
+      }
+    } catch (error) {
+      report(new Broken("a round of drags failed", { cause: error }));
+    } finally {
+      isRunning = false;
     }
-
-    isRunning = false;
   }
 
   function end(client: string, { author, objects }: Mine, objectId: string): void {

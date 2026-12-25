@@ -46,5 +46,11 @@ export const dragBytes = 16 * 1024;
  */
 export const dragRoomBytes = 512 * 1024;
 
+/**
+ * What a drag or its end counts at least. A smaller one takes the room as much time, and without this
+ * one client could send 13,000 of them in a round.
+ */
+export const dragLeastBytes = 150;
+
 /** How many objects of one client can move at the same time. The others jump when they are dropped. */
 export const dragObjects = 100;

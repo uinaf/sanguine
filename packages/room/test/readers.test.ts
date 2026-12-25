@@ -1,8 +1,17 @@
 import { expect, test } from "vite-plus/test";
 
 import { create, edit, set } from "../../core/test/words.ts";
-import { dragBytes, dragObjects, dragRoomBytes, dragsMs } from "../src/budget.ts";
-import { becomes, eventually, hears, joined, openWorld, type Tab, type World } from "./harness.ts";
+import { dragBytes, dragLeastBytes, dragObjects, dragRoomBytes, dragsMs } from "../src/budget.ts";
+import {
+  becomes,
+  eventually,
+  hears,
+  joined,
+  openWorld,
+  type Tab,
+  type World,
+  newClock,
+} from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 
@@ -219,6 +228,72 @@ test("who saw a drag hears its end, also when the round is full", async () => {
   ends(ann, "card");
   await round(here);
   expect(objectsIn(bot.heard)).toEqual(["ends its", "drags a", "drags b", "drags c"]);
+});
+
+test("small drags and their ends share one limit, and no end is lost", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B0", { author: "bot" })];
+
+  for (let index = 1; index < 64; index += 1) {
+    await joined(here, `B${index}`, { author: "bot" });
+  }
+
+  const fit = Math.floor(dragRoomBytes / 64 / dragLeastBytes);
+  const names = Array.from({ length: fit + 9 }, (_, index) => `card${index}`);
+
+  for (const name of names) {
+    drag(ann, name, 1);
+  }
+
+  expect(objectsIn(bot.heard).slice(1), "the first one at once").toEqual(["drags card0"]);
+  await round(here);
+  expect(objectsIn(bot.heard).length, "places in a full round").toBe(fit);
+  await round(here);
+  expect(objectsIn(bot.heard).length, "the other places").toBe(8);
+  ann.leaves();
+  await round(here);
+  expect(objectsIn(bot.heard).length, "ends in a full round").toBe(fit);
+  await round(here);
+  expect(objectsIn(bot.heard).length, "the other ends").toBe(9);
+});
+
+test("a drag that nobody saw has no end", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+
+  drag(ann, "card", 1);
+
+  const bot = await joined(here, "B", { author: "bot" });
+
+  ann.leaves();
+  await round(here);
+  expect(bot.heard).toEqual(["welcome bot as B at 0"]);
+});
+
+test("after a round that failed, the next drag moves again", async () => {
+  const clock = newClock();
+  let isBroken = false;
+
+  const here = openWorld({
+    clock: {
+      sleep: async (ms, stopped) => {
+        if (isBroken) {
+          isBroken = false;
+          throw new Error("planted");
+        }
+
+        await clock.sleep(ms, stopped);
+      },
+    },
+  });
+
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+
+  isBroken = true;
+  drag(ann, "card", 1);
+  await becomes(() => here.problems.map(({ error }) => error.message), ["a round of drags failed"]);
+  drag(ann, "card", 2);
+  expect(bot.heard.slice(1)).toEqual(["A drags card to 1", "A drags card to 2"]);
 });
 
 test("the drags of a page that leaves end", async () => {
