@@ -7,12 +7,16 @@ Got: a log
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -178,7 +178,7 @@
-     const canvas = canvasOf(id);
+@@ -236,7 +236,11 @@
+     });
  
-     if (canvas === undefined) {
--      throw new Error(`nobody has claimed the canvas "${id}"`);
+   function read(id: string, history: string, after: number): Reading {
+-    const canvas = claimedCanvas(id);
++    const canvas = canvasOf(id);
++
++    if (canvas === undefined) {
 +      return { tag: "entries", entries: [] };
-     }
++    }
  
      if (canvas.history !== history) {
+       return { tag: "restored", history: canvas.history };

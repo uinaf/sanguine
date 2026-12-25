@@ -370,10 +370,11 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
 
     const nobodys = await store.open("nobody's");
 
-    expect(
-      await whereItFinds(nobodys, { ...batch, canvas: "nobody's" }, [id]),
-      "a canvas that nobody claimed",
-    ).not.toBe("none");
+    const places = await whereItFinds(nobodys, { ...batch, canvas: "nobody's" }, [id]);
+
+    expect(places === "none" ? "a no" : "no answer", "a canvas that nobody claimed").toBe(
+      "no answer",
+    );
   });
 
   test("thousands of edits are found with one question", async () => {

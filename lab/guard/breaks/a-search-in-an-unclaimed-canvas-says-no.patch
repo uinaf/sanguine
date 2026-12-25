@@ -1,0 +1,22 @@
+Break: Nobody owns the canvas, and the journal says that it does not have the edit
+Promise: every-edit-ends
+Rule: O1, #36
+Test: packages/journal/test/sqlite.test.ts > a question with another history finds nothing, and names the present one
+Expected: assertion 3, no answer
+Got: a no
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -221,7 +221,11 @@
+ 
+   const findEdits = (id: string, history: string, ids: ReadonlyArray<EditId>): Finding =>
+     inOneSnapshot(() => {
+-      const canvas = claimedCanvas(id);
++      const canvas = canvasOf(id);
++
++      if (canvas === undefined) {
++        return { tag: "found", edits: ids.map(() => undefined) };
++      }
+ 
+       if (canvas.history !== history) {
+         return { tag: "restored", history: canvas.history };
