@@ -49,13 +49,16 @@ export const changeCard = (state: State, change: Partial<Card>): State => {
   const { isUndo } = card;
   const held = isUndo ? "an undo overwrites a held card" : "an agent overwrites a held card";
 
-  const isGranted = serverNames.some((name) => {
+  const isHeld = serverNames.some((name) => {
     const server = servers[name];
 
     return server?.isOwner === true && server.hold > 0;
   });
 
-  const granted = isGranted ? "a card changes after its owner granted a hold" : card.broken;
+  const isOnItsWay = (ann.grant?.left ?? 0) > 0;
+
+  const granted =
+    isHeld || isOnItsWay ? "a card changes after a hold on it was granted" : card.broken;
 
   return withCard(state, {
     ...change,

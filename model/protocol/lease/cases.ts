@@ -54,6 +54,7 @@ const breaks = (
     name,
     model: leaseModel(configOf(input, without), watched),
     guarded: leaseModel(configOf(right, [])),
+    watchedWhole: leaseModel(configOf(input, without)),
     expected: storyOf(leaseStories, name),
     without,
   });
@@ -130,13 +131,20 @@ const notNeeded: ReadonlyArray<Case> = [
 const slow: Input = { missedTicks: 1 };
 
 const beforeAnnHears: ReadonlyArray<LeasePromise> = [
-  "a card changes after its owner granted a hold",
+  "a card changes after a hold on it was granted",
 ];
 
 const withoutGuards: ReadonlyArray<Case> = [
   breaks(
     "a hold that Ann has not heard of, while an agent's edit is open",
     ["no new hold while an agent's edit is open"],
+    {},
+    {},
+    beforeAnnHears,
+  ),
+  breaks(
+    "a hold that Ann has not heard of, and a takeover",
+    ["agents wait after a takeover"],
     {},
     {},
     beforeAnnHears,

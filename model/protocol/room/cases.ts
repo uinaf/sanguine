@@ -66,6 +66,7 @@ const breaks = (
     name,
     model: roomModel({ ...whole, without: new Set(without) }, watched),
     guarded: roomModel({ ...whole, checks: common.checks }, watched),
+    watchedWhole: roomModel({ ...whole, without: new Set(without) }),
     expected: storyOf(roomStories, name),
     without,
     ...options,
@@ -141,7 +142,7 @@ const allGuards: ReadonlyArray<Case> = [
   holds(
     "three edits and a refusal",
     { edits: { Ann: 2, Bo: 1 }, budget: { ...oneOfEach, refusal: 1 } },
-    [2_397_483, 9_559_708],
+    [2_415_451, 9_637_652],
     wide,
   ),
   holds("three crashes", { budget: { ...oneOfEach, crash: 3 } }, [3_324_587, 14_612_639], wide),
