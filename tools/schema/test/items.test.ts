@@ -45,7 +45,8 @@ const fieldsOf = (count: number): ReadonlyArray<Field> =>
     .slice(0, count)
     .map((name) => ({ name, value: { kind: { case: "nothing", value: {} } } }));
 
-const objectWith = (fields: number): number => objectSize("o", "t", fieldsOf(fields));
+const objectSizes = shortNames.map((_, fields) => objectSize("o", "t", fieldsOf(fields)));
+const objectWith = (fields: number): number => objectSizes[fields] ?? Number.POSITIVE_INFINITY;
 
 const largest = (fits: (count: number) => boolean): number => {
   let count = 0;
@@ -81,14 +82,26 @@ test("the limits on counts allow all that the entry limit allows, and nothing mo
     assert.equal(maxCount(message, "fields"), mostFields, message);
   }
 
-  for (const message of ["Edit", "EditContent", "Entry"]) {
+  for (const message of ["Edit", "EditContent", "SavedEdit"]) {
     assert.equal(maxCount(message, "changes"), mostChanges, message);
   }
 
-  assert.deepEqual(
-    [maxItems.edit, maxItems.editContent, maxItems.entry],
-    [mostTogether, mostTogether, mostTogether],
-  );
+  assert.deepEqual([maxItems.edit, maxItems.editContent], [mostTogether, mostTogether]);
+});
+
+test("the limits on writers allow all that the entry limit allows, and nothing more", () => {
+  assert.equal(maxCount("Entry", "writers"), 1 + mostChanges);
+  assert.equal(maxItems.entry, mostChanges + 1 + mostChanges);
+
+  for (let objects = 1; objects <= 128; objects += 1) {
+    const fields = largest(
+      (count) =>
+        count <= objects * mostFields && entryWith(objects + count, objects) <= maxSize.entry,
+    );
+
+    assert.ok(1 + fields <= 1 + mostChanges, `${fields} writers in ${objects} objects`);
+    assert.ok(objects + fields + 1 + fields <= maxItems.entry, `${objects} objects`);
+  }
 });
 
 const smallest = (type: FieldType): number => {
@@ -117,20 +130,29 @@ const settled = {
 const viewOf = (part: Partial<View>): CoreOutput => ({
   kind: {
     case: "view",
-    value: { head: 0, objects: [], deletedIds: [], clients: [], more: false, ...part },
+    value: { head: 0, objects: [], deletedIds: [], clients: [], more: false, writers: [], ...part },
   },
 });
 
 const shownOf = (count: number): CoreOutput => ({
-  kind: { case: "shown", value: { objects: times(count, object), more: false } },
+  kind: { case: "shown", value: { objects: times(count, object), more: false, writers: [] } },
 });
 
 const changesOf = (count: number): CoreOutput => ({
   kind: {
     case: "changes",
-    value: { number: 1, whole: true, objects: times(count, object), removedIds: [], more: false },
+    value: {
+      number: 1,
+      whole: true,
+      objects: times(count, object),
+      removedIds: [],
+      more: false,
+      writers: [],
+    },
   },
 });
+
+const author = { id: "a" };
 
 const pages: ReadonlyArray<readonly [string, string, string, (count: number) => CoreOutput]> = [
   ["View", "View", "objects", (count) => viewOf({ objects: times(count, object) })],
@@ -144,6 +166,7 @@ const pages: ReadonlyArray<readonly [string, string, string, (count: number) => 
   ],
   ["Shown", "Shown", "objects", shownOf],
   ["Changes", "Changes", "objects", changesOf],
+  ["View", "View", "writers", (count) => viewOf({ writers: times(count, author) })],
 ];
 
 const sizeOf = (output: CoreOutput): number => {
@@ -190,21 +213,28 @@ const densest = [
 ];
 
 const entryOf = (changes: ReadonlyArray<Change>): Entry => ({
-  format: 1,
-  author: { id: "a" },
-  clientId: "c",
-  editNumber: 1,
-  digest: new Uint8Array(32),
-  changes: changes.flatMap(({ kind }) =>
-    kind.case === "create" ? [{ kind: { case: "created", value: kind.value } }] : [],
-  ),
+  format: 2,
+  writers: [{ id: "a" }],
+  savedAt: 1,
+  kind: {
+    case: "edit",
+    value: {
+      clientId: "c",
+      number: 1,
+      digest: new Uint8Array(32),
+      changes: changes.flatMap(({ kind }) =>
+        kind.case === "create" ? [{ kind: { case: "created", value: kind.value } }] : [],
+      ),
+    },
+  },
 });
 
 test("an edit with the most items can be saved, and goes through every message", () => {
   const entry = entryOf(densest);
   const edit = editOf(densest);
   assert.equal(itemsInEdit(edit), maxItems.edit);
-  assert.equal(itemsInEntry(entry), maxItems.entry);
+  assert.equal(itemsInEntry(entry), 1 + maxItems.edit);
+  assert.ok(itemsInEntry(entry) <= maxItems.entry);
   assert.ok(entrySize(entry) <= maxSize.entry);
   assert.ok(entrySize(entry) + 257 > maxSize.entry, "one more field would fit");
 
@@ -223,7 +253,7 @@ const proposalOf = (changes: ReadonlyArray<Change>): Proposal => ({
 });
 
 const decide = (proposals: ReadonlyArray<Proposal>): CoreInput => ({
-  kind: { case: "decide", value: { proposals } },
+  kind: { case: "decide", value: { proposals, savedAt: 1 } },
 });
 
 test("the largest edit fits alone in an input, and many of them fit together", () => {

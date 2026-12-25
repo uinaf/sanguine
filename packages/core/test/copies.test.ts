@@ -41,7 +41,7 @@ async function withCard(): Promise<Core> {
 
 test.for<[string, Entry]>([
   ["no change", entry("B1/y", "bot", [])],
-  ["another format", entry("B1/y", "bot", [deleted(cardNow)], 2)],
+  ["another format", entry("B1/y", "bot", [deleted(cardNow)], 1)],
   ["a number that is saved", entry("A1/x", "ann", [fieldSet("card", "c", 1, null)])],
   ["an object that exists", entry("B1/y", "bot", [created("card")])],
   ["a replaced value that is wrong", entry("B1/y", "bot", [fieldSet("card", "b", 2, 9, "ann")])],
@@ -49,9 +49,18 @@ test.for<[string, Entry]>([
     "a replaced value of another kind",
     entry("B1/y", "bot", [fieldSet("card", "a", 2, false, "ann")]),
   ],
-  ["a writer that is wrong", entry("B1/y", "bot", [fieldSet("card", "b", 2, 1, "bot")])],
-  ["a writer that is absent", entry("B1/y", "bot", [fieldSet("card", "a", 2, null)])],
-  ["a writer that nobody was", entry("B1/y", "bot", [fieldSet("card", "c", 2, null, "ann")])],
+  [
+    "a writer that is wrong",
+    entry("B1/y", "bot", [
+      fieldSet("card", "a", 2, null, "ann"),
+      fieldSet("card", "b", 2, 1, "bot"),
+    ]),
+  ],
+  [
+    "a writer that is absent",
+    entry("B1/y", "bot", [fieldSet("card", "a", 2, null), fieldSet("card", "b", 2, 1, "ann")]),
+  ],
+  ["a writer that nobody was", entry("B1/y", "bot", [fieldSet("card", "c", 2, null, "bot")])],
   [
     "a deleted object without a field",
     entry("B1/y", "bot", [deleted(object("card", { b: [1, "ann"] }))]),
@@ -75,7 +84,7 @@ test.for<[string, Entry]>([
   [
     "a change of an unknown kind",
     entry("B1/y", "bot", [
-      { kind: { case: "unknown" }, unknown: new Uint8Array([0xf8, 0x07, 0x01]) },
+      () => ({ kind: { case: "unknown" }, unknown: new Uint8Array([0xf8, 0x07, 0x01]) }),
     ]),
   ],
 ])("an entry with %s does not fit, and nothing before it stays", async ([, wrong]) => {
@@ -115,12 +124,12 @@ test("an unknown field in a stored entry is ignored and not stored again", async
 
   const newer: Entry = {
     ...entry("A1/x", "ann", [
-      {
+      () => ({
         kind: {
           case: "created",
           value: { objectId: "card", type: "card", fields: [], unknown: strange },
         },
-      },
+      }),
     ]),
     unknown: strange,
   };
@@ -486,7 +495,10 @@ test("an empty copy has one empty page", async () => {
 
   expect(ask(core, read("confirmed"))).toEqual({
     case: "view",
-    value: { head: 0, objects: [], deletedIds: [], clients: [], more: false },
+    value: { head: 0, objects: [], deletedIds: [], clients: [], more: false, writers: [] },
   });
-  expect(ask(core, read("shown"))).toEqual({ case: "shown", value: { objects: [], more: false } });
+  expect(ask(core, read("shown"))).toEqual({
+    case: "shown",
+    value: { objects: [], more: false, writers: [] },
+  });
 });

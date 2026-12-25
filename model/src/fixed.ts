@@ -1,4 +1,5 @@
 import { changesCases, guess, longId } from "./fixed-changes.ts";
+import { frameCases } from "./fixed-frame.ts";
 import { eachInputDuring, placeCases } from "./fixed-places.ts";
 import { repeatedWrites } from "./generate.ts";
 import { objectSize } from "./document.ts";
@@ -485,6 +486,7 @@ const deletedOverPages: ReadonlyArray<Op> = [
 export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...placeCases,
   ...changesCases,
+  ...frameCases,
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),
     stored,

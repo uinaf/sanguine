@@ -55,14 +55,7 @@ export const promises: Array<Promised> = [
     promise:
       "A saved change names who made it: the person, or the agent with its run and its person",
     alsoIn: ["lab/server.ts"],
-    planned: [
-      {
-        name: "an-entry-loses-its-run",
-        what: "Leave the run out of an entry",
-        rule: "E13",
-        issue: 180,
-      },
-    ],
+    planned: [],
   },
   {
     id: "an-agent-waits-to-be-asked",

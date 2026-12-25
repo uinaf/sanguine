@@ -159,6 +159,11 @@ test(
         expect(await look(ann.note, (note) => note.endsWith("You can ask again."))).toBe(unknown);
         expect(await ann.button("ask")).toBe("on");
         unlock();
+
+        const origin = `http://127.0.0.1:${lab.port}`;
+        const next = await fetch(`${origin}/board/agent`, { method: "POST", headers: { origin } });
+
+        expect(next.status === 409 ? "busy" : "free", "after it gave up").toBe("free");
       },
       { SANGUINE_AGENT_WAIT_MS: "1000" },
     ),
@@ -197,7 +202,6 @@ test(
       expect(one, "the number of cards that it moved").toBe("200 39");
       expect(await ask(), "while the cards have its week").toBe("200 0");
       expect(movesIn(lab).filter(({ writer }) => writer !== "ann")).toHaveLength(39);
-      expect(await lab.ends(5000), "nothing of the planner holds up the end").toBe("ended");
     }),
 );
 
@@ -227,10 +231,10 @@ test(
       expect(await lookFor(ann.note, busy)).toBe(busy);
       await ann.page.reload();
       await lookFor(button, "on");
-      await lab.kill();
+      expect(await lab.ends(5000), "the planner does not hold up the end").toBe("ended");
       unlock();
       await lab.start();
-      expect(await lookFor(button, "on"), "after a kill and a reload").toBe("on");
+      expect(await lookFor(button, "on"), "after an end and a reload").toBe("on");
       expect(await ann.note(), "nobody asked on this page").toBe("");
 
       const lockedAgain = lockFile(lab);

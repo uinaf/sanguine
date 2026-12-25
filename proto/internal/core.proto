@@ -17,6 +17,8 @@ message Proposal {
 
 message Decide {
   repeated Proposal proposals = 1 [(sanguine.limits.field) = {max_count: 256}];
+  // For every entry of this group. The core copies it and never looks at it.
+  uint64 saved_at = 2 [(sanguine.limits.field) = {min: 1}];
 }
 
 message Stored {
@@ -81,10 +83,10 @@ message ReadChanges {
 // load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
 // this.
 //
-// Reading an input takes at most three times its bytes and 1 KiB for each item, so any input
-// takes less than 196 MiB. That does not count what the core reads from the entries of a load.
+// Reading an input takes at most three times its bytes and 1.25 KiB for each item, so any input
+// takes less than 221 MiB. That does not count what the core reads from the entries of a load.
 //
-// A whole load takes less than 130 MiB, but only if the core frees each entry before it reads the
+// A whole load takes less than 131 MiB, but only if the core frees each entry before it reads the
 // next one. All entries at once can need more than 4 GiB.
 message CoreInput {
   option (sanguine.limits.message) = {root: true, max_bytes: 33555456, max_depth: 10, max_items: 100000};
@@ -122,7 +124,7 @@ message Done {}
 message Batch {
   uint64 expected_head = 1;
   // Each item is an encoded Entry.
-  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 8388608, max_count: 256, counts_from: "expected_head", encodes: "sanguine.v1.Entry"}];
+  repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 4194304, max_count: 256, counts_from: "expected_head", encodes: "sanguine.v1.Entry"}];
 }
 
 // Always has at least one answer.
@@ -164,6 +166,8 @@ message View {
   repeated string deleted_ids = 3 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 2000000}];
   repeated ClientRecord clients = 4 [(sanguine.limits.field) = {max_count: 1000000}];
   bool more = 5;
+  // The writers of the objects on this page, each once, in the order of the first use.
+  repeated sanguine.v1.Author writers = 6 [(sanguine.limits.field) = {max_count: 1000000}];
 }
 
 // One page of the shown copy. An object of the largest size always fits.
@@ -171,6 +175,8 @@ message Shown {
   option (sanguine.limits.message) = {max_bytes: 4194304};
   repeated sanguine.v1.CanvasObject objects = 1 [(sanguine.limits.field) = {max_count: 1000000}];
   bool more = 2;
+  // As in View.
+  repeated sanguine.v1.Author writers = 3 [(sanguine.limits.field) = {max_count: 1000000}];
 }
 
 // One page of what changed in the shown copy: the objects, then the ids of objects that are not there
@@ -188,6 +194,8 @@ message Changes {
   // whole.
   repeated string removed_ids = 4 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 65536, core_counts: true}];
   bool more = 5;
+  // As in View.
+  repeated sanguine.v1.Author writers = 6 [(sanguine.limits.field) = {max_count: 1000000}];
 }
 
 message CoreOutput {

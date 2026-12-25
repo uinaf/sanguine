@@ -1,5 +1,4 @@
 import {
-  type CanvasObject,
   type Change as SavedChange,
   encodeEditContent,
   type Field,
@@ -11,6 +10,12 @@ import type { AnyCanvas, AnyNodeOf, ChangeFor, NodesIn } from "./canvas.ts";
 import type { At, Change } from "./change.ts";
 import { type FieldSchema, findProblem, type StoredValue } from "./field.ts";
 import { type AnyNode, type NodeOf, partsOfAPixel, placeNames } from "./node.ts";
+
+type SavedObject = {
+  readonly id: string;
+  readonly type: string;
+  readonly fields: ReadonlyArray<Pick<Field, "name" | "value">>;
+};
 
 const Stored = union([null_(), boolean(), pipe(number(), safeInteger()), string()]);
 
@@ -72,7 +77,7 @@ const isNode = <N extends AnyNode>(
  */
 export function readNode<C extends AnyCanvas>(
   canvas: C,
-  object: CanvasObject,
+  object: SavedObject,
 ): AnyNodeOf<C> | undefined {
   const type = typeIn(canvas, object.type);
 

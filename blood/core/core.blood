@@ -1,6 +1,9 @@
 /// The seven inputs of `model/SPEC.md`, section 3.
 namespace core
 
+/// The meaning of an entry. No older one is read.
+pub const FORMAT: u32 = 2
+
 /// Edits that wait for `stored` or `dropped`.
 struct Group {
     proposals: Vec<schema.v1.Proposal>
@@ -42,7 +45,9 @@ struct Failed { fault: schema.v1.Fault }
 
 priv fn done() -> schema.v1.CoreOutputKind { .Done(schema.v1.Done {}) }
 
-priv fn encoded(entry: schema.v1.Entry, mut space: schema.wire.Space) -> Vec<u8> {
+priv fn encoded(move saved: core.decide.Saved, saved_at: u64, mut space: schema.wire.Space) -> Vec<u8> {
+    let writers = saved.writers.to_schema()
+    let entry = schema.v1.Entry { format: FORMAT, writers: move writers, saved_at, kind: .Edit(move saved.edit) }
     try { schema.v1.Entry.encode_into(entry, mut space)? } catch {
         schema.wire.WriteRefused { .. } => assert false
     }
@@ -106,7 +111,8 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
     for proposal in asked.proposals {
         let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
         answers.push(answer_to(proposal, decided.outcome))
-        if decided.entry is .Some(entry) { entries.push(encoded(entry, mut c.space)) }
+        let core.decide.Decided { saved, .. } = move decided
+        if move saved is .Some(new) { entries.push(encoded(move new, asked.saved_at, mut c.space)) }
     }
     c.listed.add(c.layer.document)
     c.listed.keep_limit()
@@ -207,8 +213,8 @@ priv fn Core.read(mut c: Core, move before: Going, asked: schema.v1.Read) -> sch
     let more = page.more
     if more { c.going = .View(move reading) }
     if asked.copy != .Shown { return .View(move page) }
-    let schema.v1.View { objects, .. } = move page
-    .Shown(schema.v1.Shown { objects: move objects, more })
+    let schema.v1.View { objects, writers, .. } = move page
+    .Shown(schema.v1.Shown { objects: move objects, more, writers: move writers })
 }
 
 priv fn Core.answer(mut c: Core, data: [u8]) -> schema.v1.CoreOutputKind fails { Failed } {

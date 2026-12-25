@@ -11,8 +11,8 @@ import {
   encodeClientMessage,
   encodeEntry,
   encodeServerMessage,
-  type Entry,
   RefusalReason,
+  type SavedEdit,
   type Value,
 } from "@sanguine.build/proto/v1";
 import { instance, number, object, parse, tuple } from "valibot";
@@ -41,23 +41,29 @@ const setX = (value: number): Change => ({
   },
 });
 
-const entryOf = (x: number, replaced: number, more: Partial<Entry> = {}): Uint8Array =>
+const entryOf = (x: number, replaced: number, more: Partial<SavedEdit> = {}): Uint8Array =>
   bytesOf(
     encodeEntry({
-      ...{ format: 1, author: { id: "a" }, clientId, editNumber: 1, digest },
-      changes: [
-        {
-          kind: {
-            case: "fieldSet",
-            value: {
-              objectId: "card",
-              field: { name: "x", value: whole(x) },
-              replaced: whole(replaced),
+      ...{ format: 2, writers: [{ id: "a" }], savedAt: 1 },
+      kind: {
+        case: "edit",
+        value: {
+          ...{ clientId, number: 1, digest },
+          changes: [
+            {
+              kind: {
+                case: "fieldSet",
+                value: {
+                  objectId: "card",
+                  field: { name: "x", value: whole(x) },
+                  ...{ replaced: whole(replaced), replacedWriter: 1 },
+                },
+              },
             },
-          },
+          ],
+          ...more,
         },
-      ],
-      ...more,
+      },
     }),
   );
 

@@ -7,9 +7,12 @@ Got: 10000,
 
 --- a/packages/room/src/budget.ts
 +++ b/packages/room/src/budget.ts
-@@ -21,4 +21,4 @@ export const loadedCoreBytes = 16 * 1024 * 1024;
+@@ -21,7 +21,7 @@ export const loadedCoreBytes = 16 * 1024 * 1024;
  export const proposalBytes = 256;
  
  /** How long the room answers no new edit of a client whose edit stopped a core (R3). */
 -export const blockedMs = 60_000;
 +export const blockedMs = 10_000;
+ 
+ /**
+  * How many edits that trapped, clients that wait and edits to decide alone a canvas remembers. All

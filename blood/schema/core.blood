@@ -125,6 +125,8 @@ pub struct Proposal {
 @derive(Eq, Show)
 pub struct Decide {
     pub proposals: Vec<Proposal>
+    /// For every entry of this group. The core copies it and never looks at it.
+    pub saved_at: u64
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -203,10 +205,10 @@ pub enum CoreInputKind {
 /// load. Any edit fits alone. The host splits a group with more items and never refuses an edit for
 /// this.
 /// 
-/// Reading an input takes at most three times its bytes and 1 KiB for each item, so any input
-/// takes less than 196 MiB. That does not count what the core reads from the entries of a load.
+/// Reading an input takes at most three times its bytes and 1.25 KiB for each item, so any input
+/// takes less than 221 MiB. That does not count what the core reads from the entries of a load.
 /// 
-/// A whole load takes less than 130 MiB, but only if the core frees each entry before it reads the
+/// A whole load takes less than 131 MiB, but only if the core frees each entry before it reads the
 /// next one. All entries at once can need more than 4 GiB.
 @derive(Eq, Show)
 pub struct CoreInput {
@@ -287,6 +289,8 @@ pub struct View {
     pub deleted_ids: Vec<str>
     pub clients: Vec<ClientRecord>
     pub more: bool
+    /// The writers of the objects on this page, each once, in the order of the first use.
+    pub writers: Vec<Author>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -296,6 +300,8 @@ pub struct View {
 pub struct Shown {
     pub objects: Vec<CanvasObject>
     pub more: bool
+    /// As in View.
+    pub writers: Vec<Author>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -315,6 +321,8 @@ pub struct Changes {
     /// whole.
     pub removed_ids: Vec<str>
     pub more: bool
+    /// As in View.
+    pub writers: Vec<Author>
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -393,6 +401,8 @@ priv fn write_proposal(m: Proposal, mut w: schema.wire.Writer) fails { schema.wi
 
 priv fn read_decide(data: [u8], mut r: schema.wire.Reader, end: u64) -> Decide fails { schema.wire.ReadRefused } {
     let proposals_: Vec<Proposal> = []
+    let saved_at_: u64 = 0
+    let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
     while r.at < end {
@@ -405,16 +415,23 @@ priv fn read_decide(data: [u8], mut r: schema.wire.Reader, end: u64) -> Decide f
                 let value = read_proposal(data, mut r, stop)?
                 proposals_.push(move value)
             }
+            16 => {
+                seen = schema.wire.once(seen, 4, 4, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                saved_at_ = move value
+            }
             _ => {
-                newer = newer + r.skip(data, key, 2, start, end)?
+                newer = newer + r.skip(data, key, 6, start, end)?
             }
         }
     }
-    Decide { proposals: move proposals_, unknown: r.unknown(data, from, end, 2, newer) }
+    schema.wire.all_seen(seen, 4, end)?
+    Decide { proposals: move proposals_, saved_at: move saved_at_, unknown: r.unknown(data, from, end, 6, newer) }
 }
 
 priv fn write_decide(m: Decide, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 2, "Decide.unknown")?
+    w.unknown(m.unknown, 6, "Decide.unknown")?
+    w.unsigned(16, m.saved_at, 1, 9007199254740991, "Decide.saved_at")?
     let count_proposals = m.proposals.len()
     w.count(count_proposals, 256, "Decide.proposals")?
     for index in 0..count_proposals {
@@ -742,7 +759,7 @@ priv fn read_batch(data: [u8], mut r: schema.wire.Reader, end: u64) -> Batch fai
             }
             18 => {
                 r.room(entries_.len(), 256, start)?
-                let value = r.bytes(data, end, 1, 8388608)?
+                let value = r.bytes(data, end, 1, 4194304)?
                 entries_.push(move value)
             }
             _ => {
@@ -760,7 +777,7 @@ priv fn write_batch(m: Batch, mut w: schema.wire.Writer) fails { schema.wire.Wri
     let count_entries = m.entries.len()
     w.count(count_entries, 256, "Batch.entries")?
     for index in 0..count_entries {
-        w.bytes(18, m.entries[count_entries - 1 - index], 1, 8388608, "Batch.entries")?
+        w.bytes(18, m.entries[count_entries - 1 - index], 1, 4194304, "Batch.entries")?
     }
     if m.expected_head != 0 {
         w.unsigned(8, m.expected_head, 0, 9007199254740991, "Batch.expected_head")?
@@ -962,6 +979,7 @@ priv fn read_view(data: [u8], mut r: schema.wire.Reader, end: u64) -> View fails
     let deleted_ids_: Vec<str> = []
     let clients_: Vec<ClientRecord> = []
     let more_: bool = false
+    let writers_: Vec<Author> = []
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -996,16 +1014,29 @@ priv fn read_view(data: [u8], mut r: schema.wire.Reader, end: u64) -> View fails
                 let value = r.unsigned(data, end, 0, 1)? == 1
                 more_ = move value
             }
+            50 => {
+                r.room(writers_.len(), 1000000, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_author(data, mut r, stop)?
+                writers_.push(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 62, start, end)?
+                newer = newer + r.skip(data, key, 126, start, end)?
             }
         }
     }
-    View { head: move head_, objects: move objects_, deleted_ids: move deleted_ids_, clients: move clients_, more: move more_, unknown: r.unknown(data, from, end, 62, newer) }
+    View { head: move head_, objects: move objects_, deleted_ids: move deleted_ids_, clients: move clients_, more: move more_, writers: move writers_, unknown: r.unknown(data, from, end, 126, newer) }
 }
 
 priv fn write_view(m: View, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 62, "View.unknown")?
+    w.unknown(m.unknown, 126, "View.unknown")?
+    let count_writers = m.writers.len()
+    w.count(count_writers, 1000000, "View.writers")?
+    for index in 0..count_writers {
+        let before = w.used()
+        write_author(m.writers[count_writers - 1 - index], mut w)?
+        w.message(50, before)?
+    }
     if m.more {
         w.flag(40, m.more)?
     }
@@ -1036,6 +1067,7 @@ priv fn write_view(m: View, mut w: schema.wire.Writer) fails { schema.wire.Write
 priv fn read_shown(data: [u8], mut r: schema.wire.Reader, end: u64) -> Shown fails { schema.wire.ReadRefused } {
     let objects_: Vec<CanvasObject> = []
     let more_: bool = false
+    let writers_: Vec<Author> = []
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -1054,16 +1086,29 @@ priv fn read_shown(data: [u8], mut r: schema.wire.Reader, end: u64) -> Shown fai
                 let value = r.unsigned(data, end, 0, 1)? == 1
                 more_ = move value
             }
+            26 => {
+                r.room(writers_.len(), 1000000, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_author(data, mut r, stop)?
+                writers_.push(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 6, start, end)?
+                newer = newer + r.skip(data, key, 14, start, end)?
             }
         }
     }
-    Shown { objects: move objects_, more: move more_, unknown: r.unknown(data, from, end, 6, newer) }
+    Shown { objects: move objects_, more: move more_, writers: move writers_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
 priv fn write_shown(m: Shown, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 6, "Shown.unknown")?
+    w.unknown(m.unknown, 14, "Shown.unknown")?
+    let count_writers = m.writers.len()
+    w.count(count_writers, 1000000, "Shown.writers")?
+    for index in 0..count_writers {
+        let before = w.used()
+        write_author(m.writers[count_writers - 1 - index], mut w)?
+        w.message(26, before)?
+    }
     if m.more {
         w.flag(16, m.more)?
     }
@@ -1082,6 +1127,7 @@ priv fn read_changes(data: [u8], mut r: schema.wire.Reader, end: u64) -> Changes
     let objects_: Vec<CanvasObject> = []
     let removed_ids_: Vec<str> = []
     let more_: bool = false
+    let writers_: Vec<Author> = []
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -1115,17 +1161,30 @@ priv fn read_changes(data: [u8], mut r: schema.wire.Reader, end: u64) -> Changes
                 let value = r.unsigned(data, end, 0, 1)? == 1
                 more_ = move value
             }
+            50 => {
+                r.room(writers_.len(), 1000000, start)?
+                let stop = r.message(data, end, 9007199254740991)?
+                let value = read_author(data, mut r, stop)?
+                writers_.push(move value)
+            }
             _ => {
-                newer = newer + r.skip(data, key, 62, start, end)?
+                newer = newer + r.skip(data, key, 126, start, end)?
             }
         }
     }
     schema.wire.all_seen(seen, 2, end)?
-    Changes { number: move number_, whole: move whole_, objects: move objects_, removed_ids: move removed_ids_, more: move more_, unknown: r.unknown(data, from, end, 62, newer) }
+    Changes { number: move number_, whole: move whole_, objects: move objects_, removed_ids: move removed_ids_, more: move more_, writers: move writers_, unknown: r.unknown(data, from, end, 126, newer) }
 }
 
 priv fn write_changes(m: Changes, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 62, "Changes.unknown")?
+    w.unknown(m.unknown, 126, "Changes.unknown")?
+    let count_writers = m.writers.len()
+    w.count(count_writers, 1000000, "Changes.writers")?
+    for index in 0..count_writers {
+        let before = w.used()
+        write_author(m.writers[count_writers - 1 - index], mut w)?
+        w.message(50, before)?
+    }
     if m.more {
         w.flag(40, m.more)?
     }
@@ -1463,6 +1522,9 @@ pub fn View.has_unknown(m: View) -> bool {
     for item in m.clients {
         if item.has_unknown() { return true }
     }
+    for item in m.writers {
+        if item.has_unknown() { return true }
+    }
     false
 }
 
@@ -1483,6 +1545,9 @@ pub fn Shown.has_unknown(m: Shown) -> bool {
     for item in m.objects {
         if item.has_unknown() { return true }
     }
+    for item in m.writers {
+        if item.has_unknown() { return true }
+    }
     false
 }
 
@@ -1498,6 +1563,9 @@ pub fn Shown.has_unknown_kind(m: Shown) -> bool {
 pub fn Changes.has_unknown(m: Changes) -> bool {
     if m.unknown.len() > 0 { return true }
     for item in m.objects {
+        if item.has_unknown() { return true }
+    }
+    for item in m.writers {
         if item.has_unknown() { return true }
     }
     false

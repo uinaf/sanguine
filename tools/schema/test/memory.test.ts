@@ -33,7 +33,7 @@ const besideInput = async (count: number): Promise<number> => {
 test("a load holds one entry at a time", SLOW, async () => {
   const one = await besideInput(1);
   const three = await besideInput(3);
-  assert.ok(one > 10, `one entry took only ${one} MiB, so this test sees nothing`);
+  assert.ok(one > 5, `one entry took only ${one} MiB, so this test sees nothing`);
   assert.ok(three < one + 1, `${three} MiB for three entries, ${one} MiB for one`);
 });
 

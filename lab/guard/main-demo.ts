@@ -9,8 +9,8 @@ export type Mark = { reached: number; next: string };
  * the next step moves both lines.
  */
 export const mark: Mark = {
-  reached: 1,
-  next: "step 2, writer of the 40 changes: wanted the planner in one run for ann, got the planner without a run",
+  reached: 3,
+  next: "step 4, the button for the undo: wanted the name of the run, got a test that does not look yet",
 };
 
 export const demoTest = {

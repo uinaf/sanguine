@@ -146,6 +146,7 @@ const lists = [
       ...module("gen/core"),
       "package.json",
       ...module("src/core"),
+      ...module("src/entries"),
       ...["canvas", "change", "define", "field", "node", "translate"].flatMap((name) =>
         module(`src/define/${name}`),
       ),
@@ -188,6 +189,8 @@ test("the package of the core gives out no codec of its messages", async () => {
     "maxBytes",
     "maxItems",
     "openCore",
+    "savedEditIn",
+    "withWriters",
   ]);
 });
 

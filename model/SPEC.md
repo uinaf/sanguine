@@ -10,32 +10,35 @@ Change this page first, then the core and the model.
 
 ## 1. Words
 
-| Word       | Meaning                                                                                                                                                          |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Text       | Valid UTF-8. Two texts are equal only when their bytes are equal. Nothing is normalized, trimmed or changed to lower case                                        |
-| Id         | A text of at least one byte that the host passes in. The core never makes one                                                                                    |
-| Byte order | Compare two texts byte by byte as UTF-8. A text that is the start of a longer one comes first. JavaScript's default sort gives another order for some characters |
-| Value      | One of: nothing, yes or no, a whole number, text, bytes                                                                                                          |
-| Author     | The id of the person or agent that an edit comes from. The host sets it                                                                                          |
-| Edit       | A request with a client id, a number, a digest, an oldest open number, an author and a list of changes                                                           |
-| Entry      | The stored result of one saved edit                                                                                                                              |
-| Position   | The place of an entry in the log. The first entry has position 1                                                                                                 |
-| Head       | The position of the last entry in a copy. An empty canvas has head 0                                                                                             |
+| Word       | Meaning                                                                                                                                                                                      |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Text       | Valid UTF-8. Two texts are equal only when their bytes are equal. Nothing is normalized, trimmed or changed to lower case                                                                    |
+| Id         | A text of at least one byte that the host passes in. The core never makes one                                                                                                                |
+| Byte order | Compare two texts byte by byte as UTF-8. A text that is the start of a longer one comes first. JavaScript's default sort gives another order for some characters                             |
+| Value      | One of: nothing, yes or no, a whole number, text, bytes                                                                                                                                      |
+| Author     | Who acted: the id of a person who works by hand, or an agent's own id with its **run** and the id of the **person responsible** for it. Two authors are the same only if all parts are equal |
+| Run        | One piece of work by one agent. A number from 1 on. The host never uses one twice on a canvas, also not for another agent or person. The core does not check this (section 11)               |
+| Writer     | The author of the entry that last wrote a property                                                                                                                                           |
+| Time       | Milliseconds since 1970 in UTC, from 1 to 2^53 - 1                                                                                                                                           |
+| Edit       | A request with a client id, a number, a digest, an oldest open number, an author and a list of changes                                                                                       |
+| Entry      | The stored result of one saved edit                                                                                                                                                          |
+| Position   | The place of an entry in the log. The first entry has position 1                                                                                                                             |
+| Head       | The position of the last entry in a copy. An empty canvas has head 0                                                                                                                         |
 
 Two values are equal only when they have the same kind and the same content. Nothing, no, 0, empty text and empty bytes are five different values.
 
 [The schema](../proto/v1/sanguine.proto) and [the file of the core messages](../proto/internal/core.proto) set the limits on lengths, counts and number ranges, and say how each message travels. This page repeats none of it. The core gives a correct answer for every message inside these limits and never traps on one.
 
-A missing writer is a missing part of the message, never an empty id.
+**Writers travel as numbers.** A message that names writers has one list of them. A writer is a place in that list, and the first place is 1. The list has each author once, in the order of the first use, and nobody who is not used. In an entry, the first writer always counts as used. 0 means that nobody wrote the property. Only a replaced writer can be 0.
 
 **Unknown parts.** A message can have a field, a kind of change or a kind of value that this core does not know. It sees that the part is there, but not what it means.
 
-| Where                                           | What the core does                                                                    |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Anywhere in an edit as the client sent it       | Refuses the edit with `unknown_kind` (section 4)                                      |
-| A field inside a stored entry                   | Ignores it, and never copies it into a new entry                                      |
-| A kind of change or value inside a stored entry | Gives the fault `bad_entry` (section 6)                                               |
-| Anywhere else in an input                       | Gives the fault `unreadable`, because the host and the core are always built together |
+| Where                                                  | What the core does                                                                    |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Anywhere in an edit as the client sent it              | Refuses the edit with `unknown_kind` (section 4)                                      |
+| A field inside a stored entry                          | Ignores it, and never copies it into a new entry                                      |
+| A kind of entry, change or value inside a stored entry | Gives the fault `bad_entry` (section 6)                                               |
+| Anywhere else in an input                              | Gives the fault `unreadable`, because the host and the core are always built together |
 
 An object type or a field name is ordinary text. It is never unknown and always kept.
 
@@ -52,7 +55,7 @@ The core keeps two copies of the same shape, **decided** and **confirmed** (R1).
 
 **An object** has an id, a type and fields. The type never changes. Each field has a name, a value and a writer.
 
-- The writer is the author of the entry that last wrote the field.
+- The writer is the author of the entry that last wrote the field, with the run and the person. The core keeps who it is, never a number of a list.
 - A field that nobody wrote is not stored. It counts as nothing, with no writer.
 - A field that someone set to nothing is stored: it has the value nothing and a writer. The two cases are different, because undo needs the writer (E13, U4). **Chosen here.**
 
@@ -82,7 +85,7 @@ There are seven inputs. Each one gives one output. A core that trapped or stoppe
 | Input     | Carries                                                                                                |
 | --------- | ------------------------------------------------------------------------------------------------------ |
 | `load`    | The position before the first entry, and entries in order. Their positions follow from it without gaps |
-| `decide`  | A group of edits in order                                                                              |
+| `decide`  | A group of edits in order, and one time                                                                |
 | `stored`  | The head that the group reaches                                                                        |
 | `dropped` | The head that the group reaches, and what to tell the clients: `forget`, `unavailable` or `too_large`  |
 | `preview` | A client's open edits in order                                                                         |
@@ -123,13 +126,27 @@ A `load` without a fault always ends the preview, also with no entries: the show
 - The client id of each edit was given out by the server, and the message comes from the newest connection of that client (E1, E7, E12).
 - No permission was checked, because that comes after the look at settled numbers (section 4).
 - An edit has the same digest each time it is sent. The digest does not cover the oldest open number, because that can change between two sends.
+- The server sets the author with its run and person. It takes them from the signed-in connection, never from a message of the client.
+- The server that owns the canvas sets the time: its clock, or the time of the last entry if that is later. So the host never gives an older time than before. It keeps the last time also over a snapshot and a cut of the log.
+- There is one time for a group. When the host sends the same batch to the journal again, it keeps the same bytes, so also the time.
 
 1. If a group is open, the fault is `batch_open` (J1).
 2. Decide the edits in order, each on the decided copy that the edit before it left behind (section 4). Each edit gives exactly one answer.
-3. If there is at least one entry, the group is now open. The output has the entries under **to store** and nothing else. All answers are held back, also refusals and repeated answers, because they can depend on an entry that is not stored yet (R2). **Chosen here.**
+3. If there is at least one entry, the group is now open. The output has the entries under **to store** and nothing else. Each of them has the time of this `decide`. All answers are held back, also refusals and repeated answers, because they can depend on an entry that is not stored yet (R2). **Chosen here.**
 4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one. The output has all answers. No group is open.
 
 An empty group is allowed. Its output is empty, and it opens nothing.
+
+**The core copies the time and does nothing else with it.** It never compares two times, and no answer depends on one. Only the position says which one came first.
+
+**What the core does with a bad author or time:**
+
+| Part                                                                                  | In `decide`                       | In a stored entry                                                                                                  |
+| ------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| No author, an agent without a run or a person, or a 0 or an empty id for one of these | `unreadable`                      | `bad_entry`                                                                                                        |
+| No time, 0, or a time above 2^53 - 1                                                  | `unreadable`                      | `bad_entry`                                                                                                        |
+| Another author or run than the right one                                              | Takes it. Only the host can know  | Takes it as the author of the edit. As a replaced writer, or as the writer of a deleted field, it is a `bad_entry` |
+| A time older than the last one                                                        | Takes it. The host never sends it | Takes it                                                                                                           |
 
 ### `stored`
 
@@ -159,7 +176,7 @@ An empty group is allowed. Its output is empty, and it opens nothing.
 
 A client uses this to show its open edits before the server has answered. **Chosen here.**
 
-**Before it is sent:** these are all open edits, in the order of their numbers. The schema limits how large they can be together, and the client refuses a new local edit that would not fit. The core belongs to a client, which never sends `decide`, `stored` or `dropped`. The core cannot check that, so this page says what `preview` does in every core.
+**Before it is sent:** these are all open edits, in the order of their numbers. The schema limits how large they can be together, and the client refuses a new local edit that would not fit. The core belongs to a client, which never sends `decide`, `stored` or `dropped`. The core cannot check that, so this page says what `preview` does in every core. The author is the one that the server gave in its welcome. The client uses it for its own guess and sends it to nobody.
 
 1. If a group is open, the fault is `batch_open`.
 2. The shown copy becomes equal to the confirmed one. The preview before this one is gone.
@@ -237,7 +254,7 @@ What the core remembers:
 
 More about step 2:
 
-- The core compares only the digest. It does not compare the author, the changes or the oldest open number.
+- The core compares only the digest. It does not compare the author with its run and person, the time, the changes or the oldest open number.
 - Numbers may arrive in any order and may have gaps. Only the exact number counts, never the highest one (E4).
 - Two clients can use the same number and the same digest. They have nothing to do with each other (E1).
 
@@ -267,9 +284,12 @@ The core does not check yet whether a type, a field name or a kind of value make
 
 An entry stores results, never commands. It has:
 
-- the author, the client id, the number and the digest
-- the format, which is 1 for everything on this page
-- one stored change for each change of the edit, in the same order. Two changes to the same field stay two stored changes
+- the format, which is 2 for everything on this page
+- the list of writers
+- the time
+- one kind. This page knows one: a saved **edit**, with the client id, the number, the digest, and one stored change for each change of the edit, in the same order. Two changes to the same field stay two stored changes
+
+**The first writer of an edit is its author,** also when no change names it. After it come the replaced writers and the writers in deleted objects, in the order of the changes, and in one object in the order of its fields.
 
 It does not store the oldest open number. Its position is not inside it either: it follows from the position before the first entry.
 
@@ -279,18 +299,23 @@ It does not store the oldest open number. Its position is not inside it either: 
 | Set           | Object id, field name, new value, replaced value, and the writer of the replaced value (E13)            |
 | Deleted       | The whole object: id, type, and all fields with name, value and writer, in byte order of the name (E13) |
 
-For a field that nobody wrote, the replaced value is nothing and the writer is absent. If the same edit wrote the field before, the writer is the author of this edit.
+For a field that nobody wrote, the replaced value is nothing and the writer is 0. For a field that somebody set to nothing, the value is nothing too, but the writer is not 0. If the same edit wrote the field before, the writer is 1.
 
 **An entry fits** a copy when all of these are true:
 
-- Its bytes are an entry of the schema, and its format is 1. A new meaning gets a new format.
-- It has at least one change, and no change or value of an unknown kind.
+- Its bytes are an entry of the schema, and its format is 2. A new meaning gets a new format. The core never reads an older one.
+- It is of a kind on this page, and no change or value in it is of an unknown kind. A saved edit has at least one change.
+- Its list of writers is the right one: each number is on the list or a correct 0, each author is there once, all are used, and the order is that of the first use.
 - Its number is not below the client's floor, and it is not settled, neither as saved nor as refused.
 - Each stored change, in order, would be allowed by section 5, and the entry is not above the entry limit. All limits count here too. A limit only changes in a way that keeps every valid log valid, so no correct log breaks one. After the protocol is frozen, any change of a limit comes with a new protocol version.
-- Each replaced value and its writer, and each deleted object, is equal to what the copy holds at that moment.
+- Each replaced value and its writer, and each deleted object, is equal to what the copy holds at that moment. Writers are equal when the authors are, whatever their numbers.
 - The fields of a deleted object are in byte order of the name.
 
-**To apply an entry:** make its changes with the entry's author as the writer, and set the head to its position. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The floor does not move.
+An entry with an older time than the one before it still fits.
+
+**To apply an entry:** make its changes with the first writer as the writer, and set the head to its position. Create the client's record if it does not exist. Settle the number as saved at this position with the entry's digest. The floor does not move.
+
+At least one change, and the author as the writer of all changes, are rules for a saved edit. Each later kind has rules of its own (#44, #46).
 
 ### Sizes
 
@@ -305,7 +330,7 @@ Sizes are counted from the content, so nobody has to look at an encoding. The si
 | Stored change: set                | 256, plus the object id, the name, the new value and the replaced value              |
 | Entry                             | 1024, plus all its stored changes                                                    |
 
-The fixed amounts cover writers, the author, the client id, the digest and the encoding. So the size does not depend on who writes.
+The fixed amounts cover writers, the author, the client id, the digest and the encoding. So the size does not depend on who writes. The list of writers therefore counts nothing. An id in it has at most 64 bytes, so each fixed amount has room for the longest writers.
 
 There are two limits: the object limit and the entry limit. A size equal to the limit is allowed. The schema owns both numbers. These must hold:
 
@@ -385,6 +410,10 @@ The objects come first, in byte order of the id, and then the removed ids in byt
 
 This page always means the whole view. The schema says how a large view travels in pages. Section 3 has the fault that belongs to that.
 
+Each page has a list of writers of its own, from 1 on, in the order of the objects and their fields on this page. This holds for `read` and for `changes`. A page without fields has an empty list.
+
+**The joined pages have the author of each field in place of its number.** Two views, or two answers to `changes`, are equal when their joined pages are equal.
+
 ## 9. What must always be true
 
 These follow from the sections above. A test can check them without the model.
@@ -397,15 +426,17 @@ These follow from the sections above. A test can check them without the model.
 - `read` changes nothing. Add `read` steps anywhere, but not between two pages of a reading: the answers, the entries, all three views and the answers to `changes` stay the same.
 - **The old view with the changes is the new view.** Take the objects that a host has, if it keeps the rules of section 3. Replace or add the objects of the next answer, and take away its removed ids. The result is exactly the view of the shown copy. For a whole answer, start with no objects.
 - `changes` changes nothing else. Add `changes` steps anywhere, but not between two pages of a reading: every output of the other inputs stays the same.
-- Where the core cuts a reading into pages is free. Fixed are the joined pages and the rules for pages in section 3. For `changes`, the joined pages are the number, whole, the objects and the removed ids.
+- Where the core cuts a reading into pages is free. Fixed are the joined pages and the rules for pages in section 3. For `changes`, the joined pages are the number, whole, the objects with the author of each field, and the removed ids.
 - After any input without a fault that is not a `preview`, a `read` or a `changes`, the shown copy is equal to the confirmed one. After a `preview`, it depends only on the confirmed copy and on that `preview`.
+- Read the entries alone, from position 1 to the confirmed head, and note who wrote each field. These are the writers in the view of the confirmed copy. Go on with the entries of the open group, and they are those of the decided copy. The shown copy is a guess, so nothing is promised for it.
+- Give each `decide` another time: all answers and views stay the same, and the entries differ only in the time.
 - An edit is saved at most once.
 - An object id is created at most once.
 - An edit that only deletes one existing object is never refused for its size.
 
 ## 10. Examples
 
-`A` and `B` are clients, `ann` and `bot` are authors. `A1/x` is edit 1 of client A with digest x. The oldest open number is 1 unless it is shown.
+`A` and `B` are clients, `ann` and `bot` are authors, both by hand unless a run is shown. `A1/x` is edit 1 of client A with digest x. The oldest open number is 1 unless it is shown.
 
 **A group with a refusal and a repeat**
 
@@ -424,6 +455,17 @@ These follow from the sections above. A test can check them without the model.
 | 1    | `decide`: A5/x deletes `card`. B7/y sets `card.x` | To store: one entry, with the whole object                                                                   |
 | 2a   | `dropped` with `forget`                           | Nothing. `card` is there again. A5 and B7 are not settled                                                    |
 | 2b   | or `dropped` with `unavailable`                   | Answers: A5 refused `unavailable`, B7 refused `unavailable`. `card` is there again. Both numbers are settled |
+
+**Who wrote what.** `bot 7/ann` is the agent `bot` in run 7, and ann is responsible for it. Every group is stored at once. The time of each entry is that of its input.
+
+| Step | Input                                                   | Writers of the entry | Its changes                                                                         |
+| ---- | ------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------- |
+| 1    | At 100, ann creates `card` with `x` = 1 and `y` = 1     | ann                  | Created                                                                             |
+| 2    | At 100, bot 7/ann sets `x` to 2                         | bot 7/ann, ann       | Replaced 1 by 2. Here number 2 is ann                                               |
+| 3    | At 105, bot 8/ann sets `x` to 3 and `z` to 1            | bot 8/ann, bot 7/ann | Replaced 2 by 2, and nothing by 0                                                   |
+| 4    | At 105, ben sets `x` to 4, `x` to 5, and deletes `card` | ben, bot 8/ann, ann  | Replaced 3 by 2. Replaced 4 by 1. Deleted: `x` = 5 by 1, `y` = 1 by 3, `z` = 1 by 2 |
+
+After step 3, the view has `x` = 3 and `z` = 1 by bot 8/ann, and `y` = 1 by ann.
 
 **A late copy**
 
@@ -476,12 +518,12 @@ With `decide` in place of `preview`, step 1 would settle A1 as refused with `obj
 | 7    | `load` after position 0, with no entries                 | Fault `wrong_position`                                |
 | 8    | `load` after position 0, with an entry that is cut short | Fault `wrong_position`, and not `bad_entry`           |
 | 9    | `load` after position 1, with an entry that is cut short | Fault `bad_entry`, and not `unreadable`               |
-| 10   | `load` after position 1, with an entry of format 2       | Fault `bad_entry`                                     |
+| 10   | `load` after position 1, with an entry of format 1       | Fault `bad_entry`                                     |
 | 11   | `read` the shown copy                                    | `card` with `x` = 5. No fault has ended the preview   |
 
 ## 11. Not part of this version
 
 - **The host's work.** The core does not know the canvas id, the history id, the fence or the batch id. The rules say what the host does with them.
 - **The floor after a reconnect.** The first message after a reconnect names the oldest open edit (E6), and the floor must then rise (E4). There is no input for this yet. #39 adds it. Until then the core forgets later than it should, which gives no wrong answer.
-- **Runs.** The writer is only an author for now. Undo needs the run as well, and #43 adds it.
+- **Runs.** An author names its run. #44 adds that a run begins, ends and stops, and then the core checks the number. Until then only the host makes sure that no number is used twice. The core takes every number from 1 on.
 - **Later issues.** Parents and order (#30), field types, defaults, limits and permissions (#31), snapshots, forgetting old clients and old deleted ids (E10, P9, #35), stop, holds and undo (S1 to S8, H1 to H8, U1 to U9), shared text (T1 to T9). Each adds its reasons and its order of checks to this page before anyone builds it.

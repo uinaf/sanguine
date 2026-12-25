@@ -114,6 +114,15 @@ test(
       const ann = await opensTab("ann");
 
       await ann.sees({ card: "80 80", status: "Nothing to save" });
+      await hasCard(lab);
+
+      const unlock = lockFile(lab);
+
+      await ann.drags(0, 0);
+      await ann.staysOpen();
+      await ann.sees({ card: "80 80", status: "Saving" });
+      unlock();
+      await ann.sees({ card: "80 80", status: "Saved" });
 
       const allow = refuseEdits(lab);
 
@@ -127,7 +136,7 @@ test(
       await ann.sees({ card: "80 80", status: "Nothing to save", question: "" });
       await ann.drags(0, 0);
       await ann.sees({ card: "80 80", status: "Saved" });
-      expect(placesIn(lab), "the places in the file").toEqual(["80 80", "80 80"]);
+      expect(placesIn(lab), "the places in the file").toEqual(["80 80", "80 80", "80 80"]);
     }),
 );
 
@@ -683,14 +692,14 @@ test("a copied tab never uses a number again", { timeout: limitMs }, ({ task }) 
     await cat.drags(20, 20);
     await cat.sees({ card: "310 200", status: "Saved" });
 
-    const names = storedIn(lab).map(({ clientId, editNumber }) => ({ clientId, editNumber }));
+    const names = storedIn(lab).map(({ clientId, number }) => ({ clientId, number }));
     const [anns = "", bobs = "", cats = ""] = new Set(names.map(({ clientId }) => clientId));
 
     expect(names, "who saved what").toEqual([
-      { clientId: anns, editNumber: 1 },
-      { clientId: anns, editNumber: 2 },
-      { clientId: bobs, editNumber: 1 },
-      { clientId: cats, editNumber: 1 },
+      { clientId: anns, number: 1 },
+      { clientId: anns, number: 2 },
+      { clientId: bobs, number: 1 },
+      { clientId: cats, number: 1 },
     ]);
   }),
 );

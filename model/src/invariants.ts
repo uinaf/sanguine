@@ -1,13 +1,15 @@
-import { quiet, readChanges, readShown, readView, send } from "./core.ts";
-import type { Core, CopyView, OpenCore } from "./core.ts";
+import { encodeInput, quiet, readChanges, readShown, readView, send } from "./core.ts";
+import type { Core, CopyView, Entries, OpenCore, Output } from "./core.ts";
 import { failureOf } from "./failure.ts";
 import type { Failure } from "./failure.ts";
-import { Fault, maxCount, RefusalReason } from "./messages.ts";
-import type { CanvasObject, SettledNumber } from "./messages.ts";
+import { Fault, lastNumber, maxCount, RefusalReason, usualTime } from "./messages.ts";
+import type { SettledNumber } from "./messages.ts";
 import { chunks, entriesOf, Run } from "./run.ts";
 import type { Op, Seen, Sent } from "./run.ts";
 import { findDifference, same } from "./values.ts";
 import type { Part } from "./values.ts";
+import { SecondReader, writersIn } from "./second-reader.ts";
+import type { NamedObject } from "./writers.ts";
 
 /** Section 9 of SPEC.md. */
 export const invariants = {
@@ -25,6 +27,8 @@ export const invariants = {
   createdOnce: "an object id is created at most once",
   pageOrder: "a page out of turn is refused",
   deletable: "deleting one object is never refused for its size",
+  writers: "the entries alone say who wrote each field",
+  lightTime: "a time changes nothing except the time of the entries",
 } as const;
 
 export type Invariant = (typeof invariants)[keyof typeof invariants];
@@ -38,6 +42,7 @@ interface Step {
 
 interface Played {
   readonly failure: Failure | null;
+  readonly wrongWriters?: Failure | null;
   readonly steps: readonly [Step, ...Array<Step>];
   readonly log: ReadonlyArray<Uint8Array>;
 }
@@ -55,6 +60,7 @@ export const checkInvariants = (openCore: OpenCore, ops: ReadonlyArray<Op>): Fai
       checkSteps(record.steps) ??
       checkLog(record) ??
       checkReload(open, record) ??
+      record.wrongWriters ??
       checkAgain(open, record.steps)
     );
   } catch (error) {
@@ -83,6 +89,8 @@ const broken = (step: Step, name: Invariant, expected: Part, got: Part): Failure
 const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
   const run = new Run<Core>(open);
   const steps: [Step, ...Array<Step>] = [{ op: 0, sent: null, seen: run.look(quiet) }];
+  const reader = new SecondReader();
+  let wrongWriters: Failure | null = null;
 
   for (const [op, wanted] of ops.entries()) {
     if (wanted.tag === "changes") {
@@ -137,14 +145,30 @@ const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
 
     if (work.fresh) {
       steps.push({ op, sent: null, seen: run.restart() });
+      reader.startAgain();
     }
 
     for (const sent of work.inputs) {
-      steps.push({ op, sent, seen: run.send(sent) });
+      const step: Step = { op, sent, seen: run.send(sent) };
+      steps.push(step);
+      reader.follow(run.log);
+      wrongWriters ??= checkWriters(reader, run.open, step);
     }
   }
 
-  return { steps, log: run.log, failure: null };
+  return { steps, log: run.log, failure: null, wrongWriters };
+};
+
+const checkWriters = (
+  reader: SecondReader,
+  open: ReadonlyArray<Uint8Array>,
+  step: Step,
+): Failure | null => {
+  const { confirmed, decided } = step.seen;
+  const expected = { confirmed: reader.writers(), decided: reader.writers(open) };
+  const got = { confirmed: writersIn(confirmed), decided: writersIn(decided) };
+
+  return same(expected, got) ? null : broken(step, invariants.writers, expected, got);
 };
 
 const isQuestion = ({ after }: Step): boolean => after !== undefined;
@@ -153,7 +177,7 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
   let isOpen = false;
   let confirmed: CopyView | null = null;
   let decided: CopyView | null = null;
-  let shown: ReadonlyArray<CanvasObject> = [];
+  let shown: ReadonlyArray<NamedObject> = [];
 
   for (const step of steps) {
     if (isQuestion(step)) {
@@ -246,8 +270,13 @@ const checkLog = ({ steps, log }: Played): Failure | null => {
   const places = new Map<string, number>();
   const created = new Set<string>();
 
-  for (const [at, { clientId, editNumber, changes }] of entriesOf(log).entries()) {
-    const key = JSON.stringify([clientId, editNumber]);
+  for (const [at, { kind: entry }] of entriesOf(log).entries()) {
+    if (entry.case !== "edit") {
+      return broken(last, invariants.reload, "edit", entry.case);
+    }
+
+    const { clientId, number, changes } = entry.value;
+    const key = JSON.stringify([clientId, number]);
     const place = places.get(key);
 
     if (place !== undefined) {
@@ -333,12 +362,43 @@ const checkReload = (open: () => Core, { steps, log }: Played): Failure | null =
 const isShownPreview = (step: Step | undefined): boolean =>
   step?.sent?.kind?.case === "preview" && step.seen.output.fault === null;
 
+interface Change {
+  readonly inputOf: (sent: Sent) => Uint8Array;
+  readonly partOf: (output: Output) => Output;
+}
+
+const asItWas: Change = { inputOf: ({ bytes }) => bytes, partOf: (output) => output };
+
+const otherTime = (savedAt: number): number => (savedAt === lastNumber ? 1 : lastNumber);
+
+const withoutTimes = (entries: Entries | null): Entries | null =>
+  entries && {
+    ...entries,
+    entries: entries.entries.map((entry) => ({ ...entry, savedAt: usualTime })),
+  };
+
+const atAnotherTime: Change = {
+  inputOf: ({ kind, bytes }) =>
+    kind?.case === "decide"
+      ? encodeInput({
+          case: "decide",
+          value: { ...kind.value, savedAt: otherTime(kind.value.savedAt) },
+        })
+      : bytes,
+  partOf: (output) => ({
+    ...output,
+    toStore: withoutTimes(output.toStore),
+    toSend: withoutTimes(output.toSend),
+  }),
+};
+
 const checkAgain = (open: () => Core, steps: Played["steps"]): Failure | null => {
   const replay = (
     where: Invariant,
     isLeftOut: (step: Step, next: Step | undefined) => boolean,
     look: "everything" | "lasting" | "previews",
     played: ReadonlyArray<Step> = steps,
+    { inputOf, partOf }: Change = asItWas,
   ): Failure | null => {
     let core = open();
 
@@ -362,7 +422,7 @@ const checkAgain = (open: () => Core, steps: Played["steps"]): Failure | null =>
         continue;
       }
 
-      const { output } = send(core, step.sent.bytes);
+      const { output } = send(core, inputOf(step.sent));
       const isLast = at === played.length - 1;
       const isPreview = step.sent.kind?.case === "preview";
       const isFirstLook = look === "previews" && (isPreview || isLast);
@@ -378,8 +438,10 @@ const checkAgain = (open: () => Core, steps: Played["steps"]): Failure | null =>
         ...(look === "everything" && { shown: readShown(core) }),
       };
 
-      if (!same(step.seen, again)) {
-        return broken(step, where, step.seen, again);
+      const seen = { ...step.seen, output: partOf(step.seen.output) };
+
+      if (!same(seen, { ...again, output: partOf(output) })) {
+        return broken(step, where, seen, { ...again, output: partOf(output) });
       }
     }
 
@@ -403,6 +465,7 @@ const checkAgain = (open: () => Core, steps: Played["steps"]): Failure | null =>
       (step, next) => isShownPreview(step) && isShownPreview(next),
       "everything",
       inputs,
-    )
+    ) ??
+    replay(invariants.lightTime, () => false, "previews", inputs, atAnotherTime)
   );
 };

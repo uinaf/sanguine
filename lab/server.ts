@@ -20,7 +20,7 @@ const host = "127.0.0.1";
 const board = "board";
 
 const places = new Map([
-  ["/canvas", { canvas: "lab", author: "visitor" }],
+  ["/canvas", { canvas: "lab", author: { id: "visitor" } }],
   ["/board/canvas", { canvas: board, author: person }],
 ]);
 
@@ -44,6 +44,7 @@ const files = (await bundlePages()).set("/core.wasm", { type: "application/wasm"
 const origins = new Set([`http://${host}:${port}`, `http://localhost:${port}`]);
 
 const clock: Clock = {
+  now: Date.now,
   sleep: (ms, stopped) => sleep(ms, undefined, { signal: stopped }).catch(() => {}),
 };
 

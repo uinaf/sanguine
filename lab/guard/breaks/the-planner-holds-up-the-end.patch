@@ -1,8 +1,8 @@
 Break: The server does not end while a timer of the planner still runs
 Promise: an-agent-waits-to-be-asked
 Rule: #57
-Test: lab/test/board.test.ts > only one planner works at a time, and none on top of its own work
-Expected: assertion 7, ended
+Test: lab/test/board.test.ts > the button that asks the planner comes back after a reload and after a kill
+Expected: assertion 5, ended
 Got: still runs
 
 diff --git a/lab/agent.ts b/lab/agent.ts

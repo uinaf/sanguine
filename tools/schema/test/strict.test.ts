@@ -147,7 +147,7 @@ test("the paths reach every message, and every root and list of bytes is here", 
   assert.deepEqual(bytes, [
     "Value.data: not a message",
     "Edit.digest: not a message",
-    "Entry.digest: not a message",
+    "SavedEdit.digest: not a message",
     "Entries.entries: Entry",
     "Compressed.deflate: ServerMessage",
     "Batch.entries: Entry",
@@ -167,12 +167,18 @@ const store = (bytes: Uint8Array): Uint8Array => {
 
 test("a field that a core adds to a new entry is seen, though decodeEntry drops it", () => {
   const entry = encodeEntry({
-    format: 1,
-    author: { id: "a" },
-    clientId: "c",
-    editNumber: 1,
-    digest: new Uint8Array(32),
-    changes: [{ kind: { case: "created", value: { objectId: "o", type: "t", fields: [] } } }],
+    format: 2,
+    writers: [{ id: "a" }],
+    savedAt: 1,
+    kind: {
+      case: "edit",
+      value: {
+        clientId: "c",
+        number: 1,
+        digest: new Uint8Array(32),
+        changes: [{ kind: { case: "created", value: { objectId: "o", type: "t", fields: [] } } }],
+      },
+    },
   });
 
   assert.ok(entry.ok);

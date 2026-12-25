@@ -2,7 +2,7 @@ Break: The button stays off when the server died before the planner moved a card
 Promise: an-agent-waits-to-be-asked
 Rule: #57
 Test: lab/test/board.test.ts > the button that asks the planner comes back after a reload and after a kill
-Expected: assertion 8, on
+Expected: assertion 9, on
 Got: off
 
 diff --git a/lab/page/board.ts b/lab/page/board.ts

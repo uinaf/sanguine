@@ -5,6 +5,7 @@ import { instance, parse } from "valibot";
 import { type Card, cardsIn, firstWeek, lastWeek, newCards, setWeek, weeksIn } from "../cards.ts";
 import { openCanvas } from "./connect.ts";
 import { openDevice } from "./device.ts";
+import { pauseIn } from "./pause.ts";
 
 const find = (id: string): HTMLElement =>
   parse(instance(HTMLElement), document.querySelector(`#${id}`));
@@ -42,10 +43,6 @@ function sayQuestion(item: Item, cards: ReadonlyArray<Card>): string {
     default:
       return `Not saved: ${what}`;
   }
-}
-
-function pauseIn({ isPaused, isClosedTabPaused }: PagePicture): string {
-  return isPaused || isClosedTabPaused ? ". Some changes wait for a minute" : "";
 }
 
 function describe(picture: PagePicture, wasLive: boolean): string {
