@@ -82,6 +82,12 @@ test.each<[what: string, story: Partial<Story>, gone: number, left: ReadonlyArra
     1,
     [{ id: "Ann", agent: { personId: "Bo" } }],
   ],
+  [
+    "the first page, when the agent is the author of the second",
+    { tabs: 2, authors: [2, 1], agents: [2, 0] },
+    1,
+    [{ id: "Ann", agent: { personId: "Bo" } }],
+  ],
   ["the agent", { tabs: 2, agents: [0, 1] }, 2, [{ id: "Ann" }]],
   [
     "somebody else",
