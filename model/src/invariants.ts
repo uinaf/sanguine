@@ -1,4 +1,4 @@
-import { quiet, readShown, readView, send } from "./core.ts";
+import { quiet, readChanges, readShown, readView, send } from "./core.ts";
 import type { Core, CopyView, OpenCore } from "./core.ts";
 import { failureOf } from "./failure.ts";
 import type { Failure } from "./failure.ts";
@@ -17,6 +17,7 @@ export const invariants = {
   reload: "a new core reads the same canvas from the log",
   lightPreview: "previews change nothing that lasts",
   lightRead: "reads change nothing",
+  lightChanges: "reading what changed changes nothing",
   shownResets: "the shown copy is the confirmed one unless a preview is in use",
   lastPreview: "an older preview leaves no trace",
   savedOnce: "an edit is saved at most once",
@@ -31,6 +32,7 @@ interface Step {
   readonly op: number;
   readonly sent: Sent | null;
   readonly seen: Seen;
+  readonly after?: number;
 }
 
 interface Played {
@@ -82,8 +84,29 @@ const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
   const steps: [Step, ...Array<Step>] = [{ op: 0, sent: null, seen: run.look(quiet) }];
 
   for (const [op, wanted] of ops.entries()) {
+    if (wanted.tag === "changes") {
+      const before = lastOf(steps).seen;
+      const seen = run.ask(wanted);
+      const step: Step = { op, sent: null, seen, after: run.host.asked };
+      run.host.check(seen.shown);
+
+      if (!same({ ...before, output: quiet }, { ...seen, output: quiet })) {
+        const expected = { ...before, output: seen.output };
+
+        return {
+          steps,
+          log: run.log,
+          failure: broken(step, invariants.lightChanges, expected, seen),
+        };
+      }
+
+      steps.push(step);
+
+      continue;
+    }
+
     if (wanted.tag === "read") {
-      const { fault, seen } = run.readOutOfTurn(wanted.copy, wanted.turn);
+      const { fault, seen } = run.readOutOfTurn(wanted.copy, wanted.turn, wanted.isLong);
       const step: Step = { op, sent: null, seen };
 
       if (fault !== Fault.readInterrupted) {
@@ -115,6 +138,8 @@ const play = (open: () => Core, ops: ReadonlyArray<Op>): Played => {
   return { steps, log: run.log, failure: null };
 };
 
+const isQuestion = ({ after }: Step): boolean => after !== undefined;
+
 const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
   let isOpen = false;
   let confirmed: CopyView | null = null;
@@ -122,6 +147,10 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
   let shown: ReadonlyArray<CanvasObject> = [];
 
   for (const step of steps) {
+    if (isQuestion(step)) {
+      continue;
+    }
+
     const { sent, seen } = step;
     const isFault = seen.output.fault !== null;
 
@@ -300,21 +329,32 @@ const checkAgain = (open: () => Core, steps: Played["steps"]): Failure | null =>
     where: Invariant,
     isLeftOut: (step: Step, next: Step | undefined) => boolean,
     look: "everything" | "lasting" | "previews",
+    played: ReadonlyArray<Step> = steps,
   ): Failure | null => {
     let core = open();
 
-    for (const [at, step] of steps.entries()) {
+    for (const [at, step] of played.entries()) {
+      if (step.after !== undefined) {
+        const changes = readChanges(core, step.after);
+
+        if (!same(step.seen.output.changes, changes)) {
+          return broken(step, where, step.seen.output, { ...step.seen.output, changes });
+        }
+
+        continue;
+      }
+
       if (!step.sent) {
         core = open();
         continue;
       }
 
-      if (isLeftOut(step, steps[at + 1])) {
+      if (isLeftOut(step, played[at + 1])) {
         continue;
       }
 
       const { output } = send(core, step.sent.bytes);
-      const isLast = at === steps.length - 1;
+      const isLast = at === played.length - 1;
       const isPreview = step.sent.kind?.case === "preview";
       const isFirstLook = look === "previews" && (isPreview || isLast);
 
@@ -337,14 +377,23 @@ const checkAgain = (open: () => Core, steps: Played["steps"]): Failure | null =>
     return null;
   };
 
+  const inputs = steps.filter((step) => !isQuestion(step));
+
   return (
     replay(invariants.repeatable, () => false, "everything") ??
     replay(invariants.lightRead, () => false, "previews") ??
-    replay(invariants.lightPreview, ({ sent }) => sent?.kind?.case === "preview", "lasting") ??
+    replay(invariants.lightChanges, () => false, "everything", inputs) ??
+    replay(
+      invariants.lightPreview,
+      ({ sent }) => sent?.kind?.case === "preview",
+      "lasting",
+      inputs,
+    ) ??
     replay(
       invariants.lastPreview,
       (step, next) => isShownPreview(step) && isShownPreview(next),
       "everything",
+      inputs,
     )
   );
 };

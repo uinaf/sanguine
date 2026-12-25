@@ -1,6 +1,6 @@
 # The model
 
-A small, slow core in TypeScript, written from [SPEC.md](./SPEC.md). It never ships. `compare` sends the same inputs to it and to another core, and compares every output and all three copies after every input.
+A small, slow core in TypeScript, written from [SPEC.md](./SPEC.md). It never ships. `compare` sends the same inputs to it and to another core, and compares every output and all three copies after every input. It also asks both what changed, joins the pages of the answer, and keeps a view of its own from these answers alone, as a host does. That view must always be the shown copy.
 
 ```sh
 pnpm run prelab                                                # builds the Blood core
@@ -8,7 +8,7 @@ node model/src/main.ts --core model/src/blood.ts               # 300 sequences a
 node model/src/main.ts --core model/src/blood.ts --seed 5000001 --sequences 3000
 ```
 
-`pnpm verify` runs every fixed case and [34 sequences](./src/verify-range.ts) against [the Blood core](./src/blood.ts). It fails when a listed case does not occur in them. [`every-field.ts`](./test/every-field.ts) proves with the Blood core that they notice each part of each field that a core can overlook. After a change of the generator, choose a new range and new [seeds for the planted breaks](./test/seeds.ts).
+`pnpm verify` runs every fixed case and [30 sequences](./src/verify-range.ts) against [the Blood core](./src/blood.ts). It fails when a listed case does not occur in them. [`every-field.ts`](./test/every-field.ts) proves with the Blood core that they notice each part of each field that a core can overlook. After a change of the generator, choose a new range and new [seeds for the planted breaks](./test/seeds.ts).
 
 The wide run takes 4,000 new sequences each day and gives the tests their full search. It also compares [the cases that take minutes](./src/fixed-wide.ts), in which a core that counts too little gives an answer above 4 MiB. `--wide` adds them to any run. They are only compared: they are not made shorter when they fail, and the core is not checked against itself in them ([`invariants.ts`](./src/invariants.ts)). [A workflow](../.github/workflows/daily.yml) runs its two parts once a day. After every change of the core, run `pnpm exec vp run @sanguine.build/model#verify`. For a risky one, start the wide run by hand too. It takes about 27 minutes on 4 cores:
 
@@ -22,14 +22,14 @@ The last lines say how many sequences and fixed cases passed. Name the commit of
 
 A core that never opens or never ends an input also never ends the run. Give the run a time limit from outside.
 
-The tests of this folder use another core, the fixture in [`test/fixture-core.ts`](./test/fixture-core.ts). It can give wrong answers on purpose, and each one must be caught.
+The tests of this folder use another core, the fixture in [`test/fixture-core.ts`](./test/fixture-core.ts). It can give wrong answers on purpose, and each one must be caught. The mistakes about `changes` and `known` are in [`fixture-changes.ts`](./test/fixture-changes.ts). [Their test](./test/planted-changes.ts) names the fixed case, the step and the value that shows each one.
 
 ## When it finds a difference
 
 [SPEC.md](./SPEC.md) decides who is right. Find the sentence first. If no sentence decides it, `SPEC.md` has a gap: change it first, then the core and the model.
 
 - `differs`: both answered, and one of them is wrong.
-- `breaks a rule`: the output is wrong without any model, such as an unknown field, a client twice on a page, or a broken promise of section 9.
+- `breaks a rule`: the output is wrong without any model, such as an unknown field, a client twice on a page, an empty page of `changes` that says more, or a broken promise of section 9.
 - `stops`: the core gave no output. A planted break never counts as caught by this.
 
 ## What both sides share
@@ -45,7 +45,7 @@ A mistake in one of these can hide, because it is the same on both sides.
 | `SPEC.md`                                                                                                                               | A rule that is wrong or missing in it                                                     | Section 10 of it has worked examples from [the rules](../docs/rules.md). `examples.test.ts` holds the model to them, value by value                                                                                                                                                   |
 | The generator, which looks at the model to choose inputs                                                                                | A state that it never makes                                                               | A run fails when a listed case never occurred. [`every-field.ts`](./test/every-field.ts) has a list of cores that overlook a part of one field, made from the schema, and each must be caught. The fixed cases do not depend on the generator. A case that nobody listed stays hidden |
 | The log and the damaged entries, made by the runner from the model                                                                      | A wrong log that both load                                                                | Entries that a core stores are also loaded into a new one of the same core (`reload` in [`invariants.ts`](./src/invariants.ts))                                                                                                                                                       |
-| The comparison: `findDifference`, the page reader and the runner                                                                        | A difference that it does not see                                                         | `judge.test.ts`, and the planted breaks in [`expected.ts`](./test/expected.ts), each with the one mismatch that it must give                                                                                                                                                          |
+| The comparison: `findDifference`, the page readers, the host and the runner                                                             | A difference that it does not see                                                         | `judge.test.ts`, and the planted breaks in [`expected.ts`](./test/expected.ts), each with the one mismatch that it must give                                                                                                                                                          |
 | Digests that the generator makes up                                                                                                     | A client that computes a digest wrongly. No core computes one, so neither side can notice | Nothing here. It belongs to the tests of the client                                                                                                                                                                                                                                   |
 
 With the fixture, both sides also run on Node: the same byte order, the same UTF-8 and the same numbers. The fixture has its own size formula, but not its own `Buffer`. The Blood core has its own code for all of this, so only the run against Blood proves these.

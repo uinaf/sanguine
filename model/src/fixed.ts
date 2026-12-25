@@ -1,11 +1,12 @@
+import { changesCases, guess, longId } from "./fixed-changes.ts";
 import { eachInputDuring, placeCases } from "./fixed-places.ts";
 import { repeatedWrites } from "./generate.ts";
 import { objectSize } from "./document.ts";
 import { idLimit, maxCount, maxItems, maxSize } from "./messages.ts";
 import type { Change, Field, Proposal, Value } from "./messages.ts";
 import { aboveCounts } from "./raw.ts";
-import { badTurns } from "./run.ts";
-import type { InputOp, Op } from "./run.ts";
+import { badTurns, changesTurns } from "./run.ts";
+import type { BadTurn, InputOp, Op, Target } from "./run.ts";
 import type { CopyName } from "./core.ts";
 import { nothing, valueOf } from "./values.ts";
 
@@ -370,21 +371,48 @@ const previewOf = (...proposals: ReadonlyArray<Proposal>): InputOp => ({
 
 const largeIds = [1, 2, 3, 4, 5].map((at) => [1, 2, 3, 4].map((part) => `${at}${part}`));
 
+const longGuess: InputOp = previewOf(
+  ...largeIds.map((ids, at) =>
+    proposal(
+      20 + at,
+      ids.map((one) => largeObject(`p${one}`)),
+    ),
+  ),
+);
+
 const readingsInterrupted: ReadonlyArray<Op> = [
   ...eachInputDuring("confirmed", 6),
   ...eachInputDuring("shown", 10),
   ...eachInputDuring("decided", 14),
-  previewOf(
-    ...largeIds.map((ids, at) =>
-      proposal(
-        20 + at,
-        ids.map((one) => largeObject(`p${one}`)),
-      ),
-    ),
-  ),
+  longGuess,
   { tag: "read", copy: "shown", turn: "after_a_wrong_page" },
   { tag: "read", copy: "shown", turn: "page_again" },
   interrupt("shown", previewOf(...largeIds.map((ids, at) => proposal(20 + at, ids.map(remove))))),
+];
+
+const ask: Op = { tag: "changes", after: "own", isLost: false };
+
+const turnOf = (copy: Target, turn: BadTurn): Op => ({ tag: "read", copy, turn, isLong: true });
+
+const readsMore: ReadonlyArray<BadTurn> = ["past_the_end", "page_again", "last_page_again"];
+
+const longAnswers: ReadonlyArray<Op> = [
+  ask,
+  longGuess,
+  ...changesTurns
+    .filter((turn) => !readsMore.includes(turn))
+    .map((turn) => turnOf("changes", turn)),
+  turnOf("shown", "changes_started"),
+  turnOf("shown", "changes_skipped"),
+  ask,
+  turnOf("changes", "other_number_started"),
+  ask,
+  ...readsMore.flatMap((turn) => [longGuess, turnOf("changes", turn), ask]),
+  previewOf(...guess(0, 40_000)),
+  previewOf(...guess(40_000, 80_000)),
+  longGuess,
+  turnOf("changes", "skipped"),
+  ask,
 ];
 
 const newField = "a name that counts";
@@ -444,6 +472,7 @@ const deletedOverPages: ReadonlyArray<Op> = [
 /** Sequences that the generator could miss. They are large, so they run last. */
 export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ...placeCases,
+  ...changesCases,
   "objects and entries at their limits and 1 above": [
     decide(1, [wholeObject("full", canvasObject)]),
     stored,
@@ -489,6 +518,14 @@ export const fixedCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
     ...manyPages,
     ...badTurns.map((turn): Op => ({ tag: "read", copy: "confirmed", turn })),
     ...readingsInterrupted,
+  ],
+  "changes: each page of a long answer out of turn": longAnswers,
+  "changes: each input between two pages of a long answer": [
+    ask,
+    previewOf(...guess(0, 32_000, longId)),
+    previewOf(...guess(32_000, 64_000, longId)),
+    ...eachInputDuring("changes", 1),
+    ask,
   ],
   "deleted ids on two pages": deletedOverPages,
   "more than 1,000 clients": groupsOf(numbers(1, 1280).map((at) => refusedOf(longText(`c${at}`)))),

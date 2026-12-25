@@ -5,14 +5,17 @@ import type { Failure } from "./failure.ts";
 import { openModel } from "./model.ts";
 import type { State } from "./model.ts";
 import { Run } from "./run.ts";
-import type { BadTurn, Op, PageWatcher, Seen, Sent } from "./run.ts";
+import type { Held, Question } from "./host.ts";
+import type { BadTurn, Op, PageWatcher, Seen, Sent, Target } from "./run.ts";
 import { findDifference } from "./values.ts";
 
 /** Told what the model did, and for a reading out of turn whether the core had more pages. */
 export interface Watcher extends PageWatcher {
   readonly restarted: (op: Op, before: Run<ReturnType<typeof openModel>>) => void;
-  readonly stepped: (op: Op, sent: Sent, before: State, seen: Seen) => void;
-  readonly readOutOfTurn: (turn: BadTurn, more: boolean) => void;
+  readonly stepped: (op: Op, sent: Sent, before: State, seen: Seen, after: State) => void;
+  readonly readOutOfTurn: (copy: Target, turn: BadTurn, more: boolean) => void;
+  /** `held` is what the host had before the answer. */
+  readonly asked: (question: Question, held: Held, before: State, seen: Seen) => void;
 }
 
 export const compare = (
@@ -49,12 +52,28 @@ export const compare = (
       }
     };
 
+    if (op.tag === "changes") {
+      const before = model.core.state();
+      const { held } = model.host;
+      const expected = model.ask(op);
+      model.host.check(expected.shown);
+      watcher?.asked(op, held, before, expected);
+
+      const failure = check(expected, () => core().ask(op));
+
+      if (failure) {
+        return failure;
+      }
+
+      continue;
+    }
+
     if (op.tag === "read") {
-      const { fault, seen } = model.readOutOfTurn(op.copy, op.turn);
+      const { fault, seen } = model.readOutOfTurn(op.copy, op.turn, op.isLong);
 
       const failure = check({ ...seen, output: { ...quiet, fault } }, () => {
-        const got = core().readOutOfTurn(op.copy, op.turn);
-        watcher?.readOutOfTurn(op.turn, got.more);
+        const got = core().readOutOfTurn(op.copy, op.turn, op.isLong);
+        watcher?.readOutOfTurn(op.copy, op.turn, got.more);
 
         return { ...got.seen, output: { ...quiet, fault: got.fault } };
       });
@@ -80,7 +99,7 @@ export const compare = (
     for (const sent of work.inputs) {
       const before = model.core.state();
       const expected = model.send(sent);
-      watcher?.stepped(op, sent, before, expected);
+      watcher?.stepped(op, sent, before, expected, model.core.state());
       const failure = check(expected, () => core().send(sent));
 
       if (failure) {

@@ -1,3 +1,5 @@
+import { answerAfter, answered, idsIn, listIds, newWatched } from "./changes.ts";
+import type { Answered, Watched } from "./changes.ts";
 import {
   applyChanges,
   emptyDocument,
@@ -26,6 +28,7 @@ import type {
   Entry,
   Proposal,
   Read,
+  ReadChanges,
   SettledNumber,
   View,
 } from "./messages.ts";
@@ -54,17 +57,24 @@ interface Group {
   readonly entries: ReadonlyArray<Uint8Array>;
 }
 
-export interface State {
+interface Copies {
   readonly decided: Copy;
   readonly confirmed: Copy;
   readonly shown: Copy;
   readonly open: Group | null;
-  /** The page that may be read next, and all pages of that reading. */
-  readonly nextPage: {
-    readonly copy: StateCopy;
-    readonly page: number;
-    readonly pages: ReadonlyArray<ReadonlyArray<Part>>;
-  } | null;
+}
+
+type Reading = {
+  readonly page: number;
+  readonly pages: ReadonlyArray<ReadonlyArray<Part>>;
+} & (
+  | { readonly of: "copy"; readonly copy: StateCopy }
+  | ({ readonly of: "changes"; readonly after: number } & Omit<Answered, "parts">)
+);
+
+export interface State extends Copies {
+  readonly watched: Watched;
+  readonly nextPage: Reading | null;
 }
 
 export interface Step {
@@ -72,37 +82,68 @@ export interface Step {
   readonly output: CoreOutputKind;
 }
 
-const settledOn = (copy: Copy): State => ({
+const settledOn = (copy: Copy): Copies => ({
   decided: copy,
   confirmed: copy,
   shown: copy,
   open: null,
-  nextPage: null,
 });
 
-export const newState: State = settledOn({ head: 0, document: emptyDocument, clients: new Map() });
+export const newState: State = {
+  ...settledOn({ head: 0, document: emptyDocument, clients: new Map() }),
+  watched: newWatched,
+  nextPage: null,
+};
 
 const done: CoreOutputKind = { case: "done", value: {} };
 
 const release = (answers: ReadonlyArray<Answer>): CoreOutputKind =>
   answers.length === 0 ? done : { case: "released", value: { answers } };
 
+const faultIn = (state: State, value: Fault): Step => ({
+  state: { ...state, nextPage: null },
+  output: { case: "fault", value },
+});
+
 export const step = (state: State, input: CoreInput | null): Step => {
-  if (input?.kind.case === "read" && !hasUnknownOutsideEdits(input)) {
+  if (!input || hasUnknownOutsideEdits(input)) {
+    return faultIn(state, Fault.unreadable);
+  }
+
+  if (input.kind.case === "read") {
     return readPage(state, input.kind.value);
   }
 
-  const next =
-    input && !hasUnknownOutsideEdits(input)
-      ? change(state, input)
-      : { state, output: { case: "fault", value: Fault.unreadable } as const };
+  if (input.kind.case === "changes") {
+    return changesPage(state, input.kind.value);
+  }
 
-  return { state: { ...next.state, nextPage: null }, output: next.output };
+  const next = change(state, input);
+
+  if (next.tag === "fault") {
+    return faultIn(state, next.fault);
+  }
+
+  const { copies, output, ids = [], previewed } = next;
+  const watched = listIds(state.watched, ids, previewed);
+
+  return { state: { ...copies, watched, nextPage: null }, output };
 };
 
-const change = (state: State, { kind: input }: CoreInput): Step => {
+type Next =
+  | { readonly tag: "fault"; readonly fault: Fault }
+  | {
+      readonly tag: "changed";
+      readonly copies: Copies;
+      readonly output: CoreOutputKind;
+      readonly ids?: ReadonlyArray<string>;
+      readonly previewed?: ReadonlySet<string>;
+    };
+
+const fault = (value: Fault): Next => ({ tag: "fault", fault: value });
+
+const change = (state: Copies, { kind: input }: CoreInput): Next => {
   const { open, confirmed, decided } = state;
-  const fault = (value: Fault): Step => ({ state, output: { case: "fault", value } });
 
   switch (input.case) {
     case "load": {
@@ -116,7 +157,13 @@ const change = (state: State, { kind: input }: CoreInput): Step => {
 
       const { copy, left } = applyFitting(confirmed, input.value.entries);
 
-      return left.length === 0 ? { state: settledOn(copy), output: done } : fault(Fault.badEntry);
+      if (left.length > 0) {
+        return fault(Fault.badEntry);
+      }
+
+      const ids = idsIn(input.value.entries);
+
+      return { tag: "changed", copies: settledOn(copy), output: done, ids };
     }
 
     case "decide": {
@@ -128,16 +175,16 @@ const change = (state: State, { kind: input }: CoreInput): Step => {
       const { copy, answers, entries } = decideAll(decided, proposals);
 
       if (entries.length === 0) {
-        return { state: settledOn(copy), output: release(answers) };
+        return { tag: "changed", copies: settledOn(copy), output: release(answers) };
       }
 
       return {
-        state: {
+        tag: "changed",
+        copies: {
           decided: copy,
           confirmed,
           shown: confirmed,
           open: { proposals, answers, entries },
-          nextPage: null,
         },
         output: { case: "toStore", value: { expectedHead: confirmed.head, entries } },
       };
@@ -155,8 +202,10 @@ const change = (state: State, { kind: input }: CoreInput): Step => {
       const toSend = { after: confirmed.head, entries: open.entries };
 
       return {
-        state: settledOn(decided),
+        tag: "changed",
+        copies: settledOn(decided),
         output: { case: "released", value: { answers: open.answers, toSend } },
+        ids: idsIn(open.entries),
       };
     }
 
@@ -176,12 +225,12 @@ const change = (state: State, { kind: input }: CoreInput): Step => {
       }
 
       if (refusal === null) {
-        return { state: settledOn(confirmed), output: done };
+        return { tag: "changed", copies: settledOn(confirmed), output: done };
       }
 
       const { copy, answers } = decideAll(confirmed, open.proposals, refusal);
 
-      return { state: settledOn(copy), output: release(answers) };
+      return { tag: "changed", copies: settledOn(copy), output: release(answers) };
     }
 
     case "preview": {
@@ -189,12 +238,20 @@ const change = (state: State, { kind: input }: CoreInput): Step => {
         return fault(Fault.batchOpen);
       }
 
-      const shown = decideAll(confirmed, input.value.proposals).copy;
+      const { proposals } = input.value;
+      const { copy: shown, entries } = decideAll(confirmed, proposals);
+      const answers = proposals.flatMap((proposal) => knownAnswer(confirmed, proposal));
 
-      return { state: { ...state, shown }, output: done };
+      return {
+        tag: "changed",
+        copies: { ...state, shown },
+        output: answers.length === 0 ? done : { case: "known", value: { answers } },
+        previewed: new Set(idsIn(entries)),
+      };
     }
 
     case "read":
+    case "changes":
     case "unknown":
       return fault(Fault.unreadable);
   }
@@ -228,6 +285,13 @@ const decideAll = (before: Copy, proposals: ReadonlyArray<Proposal>, refuseNew?:
   }
 
   return { copy, answers, entries };
+};
+
+const knownAnswer = (confirmed: Copy, proposal: Proposal): ReadonlyArray<Answer> => {
+  const { clientId, number } = proposal.edit;
+  const { floor, settled } = clientOf(confirmed, clientId);
+
+  return number < floor || settled.has(number) ? [decideEdit(confirmed, proposal).answer] : [];
 };
 
 export interface Decided {
@@ -405,12 +469,32 @@ const pagesOf = (copy: Copy, isShown: boolean): ReadonlyArray<ReadonlyArray<Part
   return cutPages(partsOf(isShown ? { ...view, deletedIds: [], clients: [] } : view), pageSize);
 };
 
-const readPage = (state: State, { copy, page }: Read): Step => {
-  const fault = (value: Fault): Step => ({
-    state: { ...state, nextPage: null },
-    output: { case: "fault", value },
-  });
+const changesPage = (state: State, { after, page }: ReadChanges): Step => {
+  const reading = page === 0 ? startChanges(state, after) : state.nextPage;
 
+  if (reading?.of !== "changes" || reading.after !== after || reading.page !== page) {
+    return faultIn(state, Fault.readInterrupted);
+  }
+
+  const { number, whole, pages } = reading;
+  const more = page + 1 < pages.length;
+  const { objects, deletedIds: removedIds } = viewOfPart(pages[page] ?? []);
+
+  return {
+    state: more
+      ? { ...state, nextPage: { ...reading, page: page + 1 } }
+      : { ...state, watched: answered(state.watched, number), nextPage: null },
+    output: { case: "changes", value: { number, whole, objects, removedIds, more } },
+  };
+};
+
+const startChanges = ({ watched, shown }: State, after: number): Reading => {
+  const { parts, ...answer } = answerAfter(after, watched, shown.document);
+
+  return { of: "changes", after, page: 0, pages: cutPages(parts, pageSize), ...answer };
+};
+
+const readPage = (state: State, { copy, page }: Read): Step => {
   const wanted = {
     [StateCopy.confirmed]: state.confirmed,
     [StateCopy.decided]: state.decided,
@@ -418,14 +502,14 @@ const readPage = (state: State, { copy, page }: Read): Step => {
   }[copy];
 
   if (!wanted) {
-    return fault(Fault.unreadable);
+    return faultIn(state, Fault.unreadable);
   }
 
   const { nextPage } = state;
-  const isNext = nextPage?.copy === copy && nextPage.page === page;
+  const isNext = nextPage?.of === "copy" && nextPage.copy === copy && nextPage.page === page;
 
   if (page !== 0 && !isNext) {
-    return fault(Fault.readInterrupted);
+    return faultIn(state, Fault.readInterrupted);
   }
 
   const isShown = copy === StateCopy.shown;
@@ -434,7 +518,7 @@ const readPage = (state: State, { copy, page }: Read): Step => {
   const { objects, deletedIds, clients } = viewOfPart(pages[page] ?? []);
 
   return {
-    state: { ...state, nextPage: more ? { copy, page: page + 1, pages } : null },
+    state: { ...state, nextPage: more ? { of: "copy", copy, page: page + 1, pages } : null },
     output: isShown
       ? { case: "shown", value: { objects, more } }
       : { case: "view", value: { head: wanted.head, objects, deletedIds, clients, more } },

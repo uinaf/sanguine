@@ -1,7 +1,7 @@
 import { expect, test } from "vite-plus/test";
 
-import { encodeInput, readPage, readShown, readView, send } from "../src/core.ts";
-import type { Core, Output } from "../src/core.ts";
+import { encodeInput, readChanges, readPage, readShown, readView, send } from "../src/core.ts";
+import type { Changed, Core, Output } from "../src/core.ts";
 import { DropReason, encodeEntry, Fault, RefusalReason } from "../src/messages.ts";
 import type {
   Answer,
@@ -28,8 +28,8 @@ const create = (objectId: string, fields: Readonly<Record<string, number>> = {})
   },
 });
 
-const set = (name: string, value: number): Change => ({
-  kind: { case: "setField", value: { objectId: "card", field: { name, value: whole(value) } } },
+const set = (name: string, value: number, objectId = "card"): Change => ({
+  kind: { case: "setField", value: { objectId, field: { name, value: whole(value) } } },
 });
 
 const remove: Change = { kind: { case: "delete", value: { objectId: "card" } } };
@@ -71,11 +71,14 @@ const entry = (name: string, author: string, changes: ReadonlyArray<StoredChange
   changes,
 });
 
-const created = (fields: Readonly<Record<string, number>> = {}): StoredChange => ({
+const created = (
+  fields: Readonly<Record<string, number>> = {},
+  objectId = "card",
+): StoredChange => ({
   kind: {
     case: "created",
     value: {
-      objectId: "card",
+      objectId,
       type: "t",
       fields: Object.entries(fields).map(([name, value]) => ({ name, value: whole(value) })),
     },
@@ -121,7 +124,17 @@ const output = (part: Partial<Output>): Output => ({
   toStore: null,
   answers: [],
   toSend: null,
+  known: [],
+  changes: null,
   fault: null,
+  ...part,
+});
+
+const changed = (part: Partial<Changed>): Changed => ({
+  number: 1,
+  whole: false,
+  objects: [],
+  removedIds: [],
   ...part,
 });
 
@@ -244,6 +257,57 @@ test("a guess that turns out wrong", () => {
 
   expect(load(core, 1, later.map(bytesOf)).output).toEqual(output({}));
   expect(readShown(core)).toEqual([card(["x", 9, "bot"])]);
+});
+
+test("reading only what changed", () => {
+  const core = openModel();
+
+  const entries = [
+    bytesOf(entry("C1/a", "bot", [created({ x: 1 })])),
+    bytesOf(entry("C2/b", "bot", [created({}, "note")])),
+    bytesOf(entry("A1/x", "ann", [wasSet("x", 5, [1, "bot"])])),
+    bytesOf(
+      entry("B1/y", "bot", [
+        { kind: { case: "deleted", value: { object: { id: "note", type: "t", fields: [] } } } },
+      ]),
+    ),
+  ];
+
+  const first = edit("A1/x", "ann", [set("x", 5)]);
+  const second = edit("A2/y", "ann", [create("pin")]);
+  const third = edit("A3/z", "ann", [set("x", 1, "note"), set("x", 1, "gone")]);
+  const note = { id: "note", type: "t", fields: [] };
+  const pin = { id: "pin", type: "t", fields: [] };
+
+  load(core, 0, entries.slice(0, 2));
+
+  expect(readChanges(core, 0)).toEqual(
+    changed({ number: 1, whole: true, objects: [card(["x", 1, "bot"]), note] }),
+  );
+  expect(readChanges(core, 1)).toEqual(changed({ number: 2 }));
+  expect(preview(core, first, second, third).output).toEqual(output({}));
+  expect(readChanges(core, 2)).toEqual(
+    changed({ number: 3, objects: [card(["x", 5, "ann"]), pin] }),
+  );
+  expect(load(core, 2, entries.slice(2)).output).toEqual(output({}));
+  expect(preview(core, first, second).output).toEqual(output({ known: [saved("A1", 3)] }));
+  expect(readChanges(core, 3)).toEqual(
+    changed({ number: 4, objects: [card(["x", 5, "ann"]), pin], removedIds: ["note"] }),
+  );
+  expect(load(core, 0, []).output).toEqual(output({ fault: Fault.wrongPosition }));
+  expect(readChanges(core, 4)).toEqual(changed({ number: 5 }));
+  expect(readChanges(core, 4)).toEqual(
+    changed({ number: 5, whole: true, objects: [card(["x", 5, "ann"]), pin] }),
+  );
+  expect(preview(core).output).toEqual(output({}));
+  expect(readChanges(core, 5)).toEqual(changed({ number: 6, removedIds: ["pin"] }));
+
+  const another = openModel();
+  load(another, 0, entries);
+
+  expect(readChanges(another, 6)).toEqual(
+    changed({ number: 7, whole: true, objects: [card(["x", 5, "ann"])] }),
+  );
 });
 
 test("reading and faults", () => {

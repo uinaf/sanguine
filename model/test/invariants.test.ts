@@ -4,16 +4,18 @@ import { generate } from "../src/generate.ts";
 import { checkInvariants, invariants } from "../src/invariants.ts";
 import { chunks } from "../src/run.ts";
 import { openCore } from "./fixture-core.ts";
+import type { WrongChange } from "./fixture-changes.ts";
 import type { WrongAnswer } from "./fixture-core.ts";
 import { isWide, range } from "./seeds.ts";
 
-const breaks: Readonly<Record<keyof typeof invariants, WrongAnswer>> = {
+const breaks: Readonly<Record<keyof typeof invariants, WrongAnswer | WrongChange>> = {
   equalCopies: "forget_keeps_decided",
   stillConfirmed: "confirmed_too_early",
   repeatable: "shared_between_cores",
   reload: "half_an_edit",
   lightPreview: "preview_settles",
   lightRead: "read_ends_preview",
+  lightChanges: "changes_ends_preview",
   shownResets: "empty_load_keeps_preview",
   lastPreview: "preview_stacks",
   savedOnce: "resend_saved_twice",
@@ -23,18 +25,19 @@ const breaks: Readonly<Record<keyof typeof invariants, WrongAnswer>> = {
 };
 
 const seeds: Readonly<Record<keyof typeof invariants, number>> = {
-  equalCopies: 3,
-  stillConfirmed: 9,
+  equalCopies: 2,
+  stillConfirmed: 20,
   repeatable: 1,
-  reload: 3,
-  lightPreview: 1,
+  reload: 23,
+  lightPreview: 2,
   lightRead: 1,
-  shownResets: 58,
-  lastPreview: 39,
-  savedOnce: 23,
-  createdOnce: 10,
-  pageOrder: 8,
-  deletable: 60,
+  lightChanges: 1,
+  shownResets: 1,
+  lastPreview: 14,
+  savedOnce: 4,
+  createdOnce: 4,
+  pageOrder: 5,
+  deletable: 40,
 };
 
 const names = Object.keys(invariants).filter((name): name is keyof typeof invariants =>
