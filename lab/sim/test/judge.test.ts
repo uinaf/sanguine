@@ -126,10 +126,12 @@ const welcomeTo = (position: number): ServerMessageKind => ({
 const mapOf = (objects: ReadonlyArray<CanvasObject>): PagePicture["objects"] =>
   new Map(objects.map((object) => [object.id, object]));
 
-function court() {
+function court(authors?: Array<number>) {
+  const counts = new Map<string, number>();
+
   const run = newRun(
-    { seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 1, steps: [] },
-    new Map(),
+    { seed: 1, calm: true, tabs: 2, authors, servers: 1, last: 1, lasts: 1, steps: [] },
+    counts,
     { keepLines: false, isLenient: false },
   );
 
@@ -250,7 +252,7 @@ function court() {
 
   const now = {
     drawn: (id: string) => told.get(id),
-    ...{ judge, log, keeps, draws, slips, hears, greets, welcomes, run, listed, recordOf },
+    ...{ judge, log, keeps, draws, slips, hears, greets, welcomes, run, listed, recordOf, counts },
     asks: (number: number, act: Act, on = 1) => {
       const changes = changesOf(act, on, number);
       const edit = { clientId: "id", number, digest: digestOf(changes), changes };
@@ -273,12 +275,13 @@ function court() {
         ],
       });
     },
-    sends: (number: number) => {
+    sends: (number: number, isSlow = false): (() => void) => {
       keeps(edits.map((each) => (each.edit.number === number ? { ...each, state: "sent" } : each)));
       draws({ list: listed(number, { state: "waiting", step: "sent" }) });
-      now.leaves(number);
+
+      return now.leaves(number, isSlow);
     },
-    leaves: (number: number) => {
+    leaves: (number: number, isSlow = false): (() => void) => {
       const { edit } = edits.find((each) => each.edit.number === number) ?? {};
 
       if (edit === undefined) {
@@ -292,8 +295,17 @@ function court() {
         }),
       );
 
+      const arrives = () => {
+        judge.arrives({ tab: 1, client: 1, line, server, bytes });
+      };
+
       judge.leavesPage({ tab: 1, client: 1, line, bytes });
-      judge.arrives({ tab: 1, client: 1, line, server, bytes });
+
+      if (!isSlow) {
+        arrives();
+      }
+
+      return arrives;
     },
     stores: (entry: Uint8Array) => {
       log.push(entry);
@@ -427,7 +439,7 @@ function goesBackToARefusal(now: Court): void {
 }
 
 const batch = (fence: number) => ({
-  ...{ canvas: "canvas", history: "history", fence, expectedHead: 0, batchId: "batch" },
+  ...{ canvas: "canvas", log: "", history: "history", fence, expectedHead: 0, batchId: "batch" },
   entries: [new Uint8Array([1])],
 });
 
@@ -764,6 +776,18 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
       now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
     },
   },
+  "an edit is refused before an earlier one that then comes again": {
+    found: "refused a good edit",
+    play: (now) => {
+      now.asks(1, "create", 2);
+      now.sends(1);
+      now.asks(2, "move", 2);
+      now.sends(2);
+      now.answers(2, refusedFor(RefusalReason.objectMissing));
+      now.leaves(1);
+      now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
+    },
+  },
   "an edit is refused although an earlier one of its group is stored": {
     found: "refused a good edit",
     play: (now) => {
@@ -848,12 +872,31 @@ test("a refusal is right when nobody heard that the edit before it was refused t
   now.sends(1);
   now.asks(2, "move", 2);
   now.sends(2);
+  fails(now, "server", batchOf(1, "failed", entryOf(1, "create", {}, 2)));
+
+  const outcome = refusedFor(RefusalReason.unavailable);
+
+  now.hears({ case: "answer", value: { clientId: "id", editNumber: 1, outcome } }, true);
   now.answers(2, refusedFor(RefusalReason.objectMissing));
   expect(whats(now)).toEqual([]);
   now.greets();
   now.welcomes(0);
   now.leaves(1);
   now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
+  expect(whats(now)).toEqual([]);
+});
+
+test("a refusal is right when the network brings the edit before it later", () => {
+  const now = court();
+
+  now.asks(1, "create", 2);
+
+  const arrives = now.sends(1, true);
+
+  now.asks(2, "move", 2);
+  now.sends(2);
+  arrives();
+  now.answers(2, refusedFor(RefusalReason.objectMissing));
   expect(whats(now)).toEqual([]);
 });
 
@@ -1073,6 +1116,22 @@ test("a drop that worked counts, also when sending the same edit again failed", 
   expect(whats(now)).toEqual([]);
 });
 
+test.each([
+  { who: "somebody else", authors: [1, 2], times: 1 },
+  { who: "the author's other device", authors: [2, 2], times: undefined },
+])("a drop after $who changed the card is counted: $times", ({ authors, times }) => {
+  const now = court(authors);
+
+  now.asks(1, "create");
+  now.judge.asks(2, 2, changesOf("create", 1, 2));
+  now.stores(entryOf(2, "create", { author: Bo, clientId: "other" }));
+  now.ends(1, { state: "left" });
+  now.judge.drops(1, "id/1");
+
+  expect(now.counts.get("person dropped: left")).toBe(1);
+  expect(now.counts.get("person dropped after someone else changed the card")).toBe(times);
+});
+
 test("an edit that nobody could drop stays on the device", () => {
   const now = court();
 
@@ -1140,7 +1199,7 @@ const failed = { tag: "failed", reason: "unavailable" } as const;
 const unknown = { tag: "unknown" } as const;
 
 const batchOf = (fence: number, id: string, bytes: Uint8Array, expectedHead = 0) => ({
-  ...{ canvas: "canvas", history: "history", expectedHead },
+  ...{ canvas: "canvas", log: "", history: "history", expectedHead },
   ...{ fence, batchId: id, entries: [bytes] },
 });
 
@@ -1312,21 +1371,61 @@ test.each([
   expect(whats(now)).toEqual([]);
 });
 
-test("the minute after a trap begins with the first answer, also when a second one comes at once", () => {
+test.each([
+  { name: "59,990 ms after the first answer is too soon", waits: 59_985, isTooSoon: true },
+  { name: "59,996 ms after the second answer is right", waits: 59_996, isTooSoon: false },
+])("when a page hears of one trap twice, 5 ms apart, a send $name", ({ waits, isTooSoon }) => {
   const now = court();
 
   now.asks(1, "trap");
   now.sends(1);
   now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
   now.answers(1, refusedFor(RefusalReason.trapped));
-  now.passes(1000);
+  now.passes(5);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.ends(1, refused(RefusalReason.trapped));
+  now.asks(2, "create");
+  now.passes(waits);
+  now.sends(2);
+
+  expect(whats(now)).toEqual(isTooSoon ? ["sent too soon after a trap"] : []);
+});
+
+test("a minute counts from the answer that the client takes, on its next connection", () => {
+  const now = court();
+
+  now.asks(1, "trap");
+  now.sends(1);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.passes(2000);
+  now.goesTo("server");
+  now.leaves(1);
   now.answers(1, refusedFor(RefusalReason.trapped));
   now.ends(1, refused(RefusalReason.trapped));
   now.asks(2, "create");
   now.passes(59_000);
   now.sends(2);
 
-  expect(whats(now)).toEqual([]);
+  expect(whats(now)).toEqual(["sent too soon after a trap"]);
+});
+
+test("a number that trapped counts also when a new client id has the same number open", () => {
+  const now = court();
+  const changes = changesOf("create", 2, 2);
+  const edit = { clientId: "new", number: 1, digest: digestOf(changes), changes };
+
+  trapsOne(now);
+  now.judge.keeps(
+    1,
+    new Map([["own", now.recordOf({ clientId: "new", edits: [{ edit, state: "sent" }] })]]),
+  );
+  now.judge.leavesPage({
+    ...{ tab: 1, client: 1, line: "line" },
+    bytes: must(encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value: edit } })),
+  });
+
+  expect(whats(now)).toContain("sent too soon after a trap");
 });
 
 test("a second refusal needs its own reason when it comes from the next server", () => {

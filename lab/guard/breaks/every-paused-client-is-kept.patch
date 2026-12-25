@@ -1,0 +1,17 @@
+Break: A canvas remembers every client that waits
+Promise: what-is-gone-is-forgotten
+Rule: #37
+Test: packages/room/test/traps.test.ts > a canvas remembers only the newest 1,000 clients whose edit trapped
+Expected: assertion 1, [1]: 1000,
+Got: 1500,
+
+--- a/packages/room/src/traps.ts
++++ b/packages/room/src/traps.ts
+@@ -41,7 +41,6 @@ async function block({ blocked, minute }: Traps, clientId: string): Promise<void
+   const pause = Symbol("pause");
+ 
+   blocked.set(clientId, pause);
+-  forgetOldest(blocked);
+   await minute();
+ 
+   if (blocked.get(clientId) === pause) {

@@ -83,7 +83,7 @@ test("another process that holds the database makes a commit fail, not vanish", 
   const { history, fence } = await journal.claim("canvas");
 
   const batch = {
-    ...{ canvas: "canvas", history, fence, expectedHead: 0 },
+    ...{ canvas: "canvas", log: "", history, fence, expectedHead: 0 },
     ...{ batchId: "one", entries: [bytes(1)] },
   };
 
@@ -102,9 +102,7 @@ test("a store that does not answer neither keeps a claim nor ends it, and finds 
   expect(await journal.renew(batch).catch(() => "no answer")).toBe("no answer");
 
   const search = () =>
-    journal
-      .find("canvas", batch.history, [{ madeAt: 0, random: new Uint8Array(16) }])
-      .catch(() => "no answer");
+    journal.find(batch, [{ madeAt: 0, random: new Uint8Array(16) }]).catch(() => "no answer");
 
   expect(await search()).toBe("no answer");
   theirs.exec("ROLLBACK");
@@ -119,9 +117,7 @@ test("a question about edits does not wait for a writer", async () => {
 
   theirs.exec("BEGIN IMMEDIATE");
   expect(
-    await journal
-      .find("canvas", batch.history, [{ madeAt: 0, random: new Uint8Array(16) }])
-      .catch(() => "no answer"),
+    await journal.find(batch, [{ madeAt: 0, random: new Uint8Array(16) }]).catch(() => "no answer"),
   ).toEqual({ tag: "found", edits: [undefined] });
   theirs.exec("ROLLBACK");
 });
@@ -136,22 +132,19 @@ test("an entry above the limit of SQLite is too large", async () => {
   });
 });
 
-test("a log with a hole is refused, also when it has as many rows as the head says", async () => {
+test("an entry beyond the head is refused", async () => {
   const { journal, batch, database } = await opened();
 
   await journal.commit({ ...batch, entries: [bytes(1), bytes(2), bytes(3)] });
-  database.exec("DELETE FROM entry WHERE position = 2; UPDATE canvas SET head = 2");
+  database.exec("UPDATE log SET head = 2");
   expect(await whatItReads(journal, batch)).toBe("an error");
-  await expect(journal.read("canvas", batch.history, 0)).rejects.toThrow(
-    'the log of "canvas" has a gap after position 0',
-  );
 });
 
 test("a log is read in order, also when SQLite finds it with another index", async () => {
   const { journal, batch, database } = await opened();
 
   await journal.commit(batch);
-  database.exec("CREATE INDEX other ON entry (canvas, position DESC, entry)");
+  database.exec("CREATE INDEX other ON entry (canvas, log, position DESC, entry)");
   expect(await whatItReads(journal, batch)).toBe("1: 1; 2: 2");
 });
 
@@ -170,13 +163,12 @@ test("a question about edits is answered from one moment, also when the canvas i
     });
 
     const finding = await journal.find(
-      "canvas",
-      "history",
+      batch,
       names.map((random, index) => ({
         random,
         get madeAt() {
           if (index === restoredAt) {
-            theirs.exec("DELETE FROM edit; UPDATE canvas SET history = 'restored', head = 0");
+            theirs.exec("DELETE FROM edit; UPDATE canvas SET history = 'restored'");
           }
 
           return 0;
@@ -188,11 +180,83 @@ test("a question about edits is answered from one moment, also when the canvas i
       finding.tag === "found" ? finding.edits.map((edit) => edit?.position) : finding,
       `restored just before edit ${restoredAt + 1}`,
     ).toEqual([1, 2]);
-    expect(await journal.find("canvas", "history", [])).toEqual({
+    expect(await journal.find(batch, [])).toEqual({
       tag: "restored",
       history: "restored",
     });
   }
+});
+
+test("a read is answered from one moment, also when the canvas is restored", async () => {
+  const open = newFile();
+  const [ours, theirs] = [open(), open()];
+  const { journal, batch } = await claimed(openSqliteJournal(ours, () => "history"));
+
+  await journal.commit(batch);
+
+  const { canvas, history, fence } = batch;
+
+  const reading = await journal.read(
+    {
+      ...{ canvas, history, fence },
+      get log() {
+        theirs.exec(`
+          BEGIN; DELETE FROM entry; DELETE FROM log;
+          UPDATE canvas SET history = 'restored', fence = 1; COMMIT
+        `);
+
+        return "";
+      },
+    },
+    0,
+  );
+
+  expect(reading.tag === "entries" ? [reading.head, reading.entries.length] : reading).toEqual([
+    2, 2,
+  ]);
+  expect(await whatItReads(journal, batch)).toBe("restored to restored");
+});
+
+test("a part of a log ends at 1 MiB", async () => {
+  const { journal, batch } = await opened();
+  const small = Array.from({ length: 10 }, () => new Uint8Array(256 * 1024));
+
+  await journal.commit({ ...batch, entries: [...small, new Uint8Array(1024 * 1024), bytes(12)] });
+
+  const lengthAfter = async (after: number) => {
+    const reading = await journal.read(batch, after);
+
+    return reading.tag === "entries" ? [reading.head, reading.entries.length] : reading;
+  };
+
+  expect(await lengthAfter(0)).toEqual([12, 4]);
+  expect(await lengthAfter(10), "the first entry fills the part").toEqual([12, 1]);
+});
+
+test("a file with one log for each canvas is refused, and stays as it was", async () => {
+  const database = newFile()();
+
+  database.exec(`
+    CREATE TABLE canvas (
+      id TEXT PRIMARY KEY, history TEXT NOT NULL, fence INTEGER NOT NULL, head INTEGER NOT NULL,
+      batch TEXT
+    ) STRICT;
+    CREATE TABLE entry (
+      canvas TEXT NOT NULL REFERENCES canvas (id), position INTEGER NOT NULL, entry BLOB NOT NULL,
+      PRIMARY KEY (canvas, position)
+    ) STRICT;
+    CREATE TABLE edit (
+      canvas TEXT NOT NULL REFERENCES canvas (id), made_at INTEGER NOT NULL, random BLOB NOT NULL,
+      position INTEGER NOT NULL, digest BLOB NOT NULL,
+      PRIMARY KEY (canvas, made_at, random)
+    ) STRICT, WITHOUT ROWID;
+  `);
+
+  const tables = () => database.prepare("SELECT name, sql FROM sqlite_master ORDER BY name").all();
+  const before = tables();
+
+  expect(startWith(database)).toContain("this file is from an older version");
+  expect(tables()).toEqual(before);
 });
 
 function startWith(database: DatabaseSync, platform?: string): string {
@@ -242,7 +306,7 @@ test("a journal starts only when the largest entry fits in a row", async () => {
 
   expect(
     await journal.commit({
-      ...{ canvas: "canvas", history, fence, expectedHead: head, batchId: "one" },
+      ...{ canvas: "canvas", log: "", history, fence, expectedHead: head, batchId: "one" },
       entries: [new Uint8Array(maxBytes.entry)],
     }),
   ).toEqual({ tag: "stored", head: 1 });

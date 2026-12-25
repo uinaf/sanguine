@@ -1,6 +1,7 @@
 import type { Change } from "@sanguine.build/proto/v1";
 
 import { openBooks } from "./books.ts";
+import { type Devices, watchDevices } from "./devices.ts";
 import { sayError } from "./errors.ts";
 import type { Caller, Mail } from "./network.ts";
 import { type Owners, watchOwners } from "./owners.ts";
@@ -11,8 +12,9 @@ import { type Talks, watchTalks } from "./talks.ts";
 /** One for each canvas. Knows what was asked for, stored, sent and shown, from its own copies. */
 export type Judge = Omit<
   People,
-  ("look" | "mustBeLive" | "finish" | "editAt" | "listedAs") | ("own" | "recordsOf" | "isWelcome")
+  ("look" | "mustBeLive" | "finish" | "editAt" | "listedAs") | ("recordsOf" | "isWelcome")
 > &
+  Pick<Devices, "keeps" | "goesBack"> &
   Pick<Talks, "hears"> &
   Omit<Owners, "arrived"> & {
     /** `replaces` is the key of the item that the person sends again. */
@@ -50,15 +52,17 @@ export type Court = {
 export function newJudge({ stage, read, canvas, tabs, isPlanted }: Court): Judge {
   const { object, saw } = stage;
   const books = openBooks(stage, read);
-  const people = watchPeople(stage, books);
+  const devices = watchDevices(stage, books);
+  const people = watchPeople(stage, books, devices);
   const owners = watchOwners(stage, books, people, canvas);
-  const talks = watchTalks(stage, books, people);
+  const talks = watchTalks(stage, books, devices, people);
 
   const early = new Set<number>();
 
   return {
     ...people,
     ...owners,
+    ...{ keeps: devices.keeps, goesBack: devices.goesBack },
     hears: talks.hears,
     opens: (tab) => {
       people.opens(tab);

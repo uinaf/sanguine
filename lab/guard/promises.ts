@@ -130,6 +130,12 @@ export const promises: Array<Promised> = [
     planned: [],
   },
   {
+    id: "files-leave-room",
+    promise:
+      "The files of artifacts stay within the limit of their canvas, and leave the space that edits need",
+    planned: [],
+  },
+  {
     id: "a-guess-stays-a-guess",
     promise: "What a screen shows before the answer never becomes a saved fact",
     planned: [],
@@ -277,7 +283,13 @@ export const promises: Array<Promised> = [
   {
     id: "what-is-gone-is-forgotten",
     promise:
-      "A page that left and a room that ended stay in no memory, except for edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room",
+      "A page that left and a room that ended stay in no memory, except for the newest edits that trapped. A sleep that is over leaves no listener on the signal of its page, connection or room",
+    planned: [],
+  },
+  {
+    id: "a-trap-holds-back-its-sender",
+    promise:
+      "After an edit stopped the core, the other edits of its sender wait for a minute. Everybody else goes on, and no edit is lost",
     planned: [],
   },
   {

@@ -4,13 +4,22 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import "../../core/test/whole.ts";
-import type { Journal } from "../src/journal.ts";
+import type { Elsewhere, Journal, Place } from "../src/journal.ts";
 import { openSqliteJournal } from "../src/sqlite.ts";
 import { settings } from "./sqlite-file.ts";
 import { type Adapter, type LeftOut, type Store, testJournal } from "./suite.ts";
 
 const outside = (fence: number): number => fence * 10 + 7;
 const inside = (fence: number): number => (fence - 7) / 10;
+const entriesInAPart = 1000;
+
+const placeInside = ({ fence, ...place }: Place): Place =>
+  fence === undefined ? place : { ...place, fence: inside(fence) };
+
+const fromOutside = (elsewhere: Elsewhere): Elsewhere =>
+  elsewhere.tag === "other_fence"
+    ? { tag: "other_fence", fence: outside(elsewhere.fence) }
+    : elsewhere;
 
 function openStrange(database: DatabaseSync): Journal {
   const { claim, commit, find, read, renew } = openSqliteJournal(database, () =>
@@ -28,8 +37,8 @@ function openStrange(database: DatabaseSync): Journal {
 
       return answer.tag === "fenced" ? { tag: "fenced", fence: outside(answer.fence) } : answer;
     },
-    find: async (canvas, history, ids) => {
-      const finding = await find(canvas, history, ids);
+    find: async (from, ids) => {
+      const finding = await find(placeInside(from), ids);
 
       return finding.tag === "found"
         ? {
@@ -38,23 +47,27 @@ function openStrange(database: DatabaseSync): Journal {
               (edit) => edit && { ...edit, digest: Buffer.from(edit.digest) },
             ),
           }
-        : finding;
+        : fromOutside(finding);
     },
     renew: (owner) => renew({ ...owner, fence: inside(owner.fence) }),
-    read: async (canvas, history, after) => {
-      const reading = await read(canvas, history, after).catch(() => {
+    read: async (from, after) => {
+      const reading = await read(placeInside(from), after).catch(() => {
         throw new Error("another text");
       });
 
-      return reading.tag === "entries"
-        ? {
-            tag: "entries",
-            entries: reading.entries.map(({ position, entry }) => ({
-              position,
-              entry: Buffer.from(entry),
-            })),
-          }
-        : reading;
+      switch (reading.tag) {
+        case "entries":
+          return {
+            ...reading,
+            entries: reading.entries
+              .slice(0, entriesInAPart)
+              .map(({ position, entry }) => ({ position, entry: Buffer.from(entry) })),
+          };
+        case "starts_at":
+          return reading;
+        default:
+          return fromOutside(reading);
+      }
     },
   };
 }

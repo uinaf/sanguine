@@ -19,6 +19,8 @@ const question = find("question");
 const questionText = find("question-text");
 const answers = find("answers");
 const restart = find("restart");
+const textField = parse(instance(HTMLTextAreaElement), document.querySelector("#text"));
+const withoutText = "Move me";
 
 type Place = { x: number; y: number };
 
@@ -32,6 +34,23 @@ function numberIn(fields: ReadonlyArray<Field>, name: string): number | undefine
   return kind?.case === "whole" ? kind.value : undefined;
 }
 
+function textIn(fields: ReadonlyArray<Field>): string | undefined {
+  const kind = fields.find(({ name }) => name === "text")?.value.kind;
+
+  return kind?.case === "text" ? kind.value : undefined;
+}
+
+const setFields = (changes: ReadonlyArray<Change>): ReadonlyArray<Field> =>
+  changes.flatMap(({ kind }) => (kind.case === "setField" ? [kind.value.field] : []));
+
+const textOf = ({ list, objects }: PagePicture): string =>
+  list
+    .filter((item) => item.state === "waiting" && item.step === "keeping")
+    .map(({ changes }) => textIn(setFields(changes)))
+    .findLast((written) => written !== undefined) ??
+  textIn(objects.get("card")?.fields ?? []) ??
+  "";
+
 const placeOf = (objects: ReadonlyMap<string, CanvasObject>): Place | undefined => {
   const found = objects.get("card");
 
@@ -39,9 +58,7 @@ const placeOf = (objects: ReadonlyMap<string, CanvasObject>): Place | undefined 
 };
 
 function placeIn(changes: ReadonlyArray<Change>): Place | undefined {
-  const fields = changes.flatMap(({ kind }) =>
-    kind.case === "setField" ? [kind.value.field] : [],
-  );
+  const fields = setFields(changes);
 
   const [x, y] = [numberIn(fields, "x"), numberIn(fields, "y")];
 
@@ -52,6 +69,13 @@ const set = (name: keyof Place, value: number): Change => ({
   kind: {
     case: "setField",
     value: { objectId: "card", field: { name, value: { kind: { case: "whole", value } } } },
+  },
+});
+
+const write = (value: string): Change => ({
+  kind: {
+    case: "setField",
+    value: { objectId: "card", field: { name: "text", value: { kind: { case: "text", value } } } },
   },
 });
 
@@ -267,6 +291,24 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     ];
   }
 
+  function forgetSaved(): void {
+    for (const { key } of client.picture().list.filter(({ state }) => state === "saved")) {
+      client.seen(key).catch(report);
+    }
+  }
+
+  function drawText(written: string): void {
+    const shown = written === "" ? withoutText : written;
+
+    if (card.textContent !== shown) {
+      card.textContent = shown;
+    }
+
+    if (document.activeElement !== textField) {
+      textField.value = written;
+    }
+  }
+
   function draw(): void {
     settleCard(client.picture());
 
@@ -274,6 +316,8 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
     const place = shownPlace(picture);
 
     card.hidden = place === undefined;
+    textField.disabled = place === undefined;
+    drawText(textOf(picture));
 
     if (place !== undefined) {
       card.style.translate = `${place.x / unit}px ${place.y / unit}px`;
@@ -313,9 +357,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
       return;
     }
 
-    for (const { key } of picture.list.filter(({ state }) => state === "saved")) {
-      client.seen(key).catch(report);
-    }
+    forgetSaved();
 
     const move = ({ clientX, clientY }: PointerEvent) => {
       drag = {
@@ -353,6 +395,12 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
       },
       { signal },
     );
+  });
+
+  textField.addEventListener("change", () => {
+    forgetSaved();
+    client.change([write(textField.value)]).catch(report);
+    draw();
   });
 
   return draw;

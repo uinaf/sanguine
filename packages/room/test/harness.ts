@@ -5,9 +5,9 @@ import { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 
-import type { Answer as Stored, Batch, Journal } from "@sanguine.build/journal";
+import type { Answer as Stored, Batch, Journal, Place, Reading } from "@sanguine.build/journal";
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
-import type { Proposal } from "@sanguine.build/core";
+import { type Core, type CoreInputKind, CoreTrapped, type Proposal } from "@sanguine.build/core";
 import {
   type ClientMessageKind,
   decodeServerMessage,
@@ -17,6 +17,7 @@ import {
 } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished } from "vite-plus/test";
 
+import { decodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { newCore, readEntries } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
@@ -70,7 +71,26 @@ export function newClock(): TestClock {
   };
 }
 
+/** A real core that stops at some inputs. */
+export async function trappingCore(isPoison: (input: CoreInputKind) => boolean): Promise<Core> {
+  const core = await newCore();
+
+  return {
+    step: (bytes) => {
+      const input = decodeCoreInput(bytes);
+
+      if (input.ok && isPoison(input.value.kind)) {
+        throw new CoreTrapped("planted");
+      }
+
+      return core.step(bytes);
+    },
+  };
+}
+
 type Commit = (batch: Batch, really: (batch: Batch) => Promise<Stored>) => Promise<Stored>;
+
+type Read = (from: Place, after: number, really: Journal["read"]) => Promise<Reading>;
 
 export type World = {
   rooms: Rooms;
@@ -83,6 +103,8 @@ export type World = {
   problems: Array<Problem>;
   /** What the journal does with the next batches. */
   answer: (commit: Commit) => void;
+  /** What the journal says to the next reads. */
+  reads: (read: Read) => void;
   clients: Set<string>;
   /** What happens just before the journal takes the next claims. */
   beforeClaim: (step: () => Promise<void>) => void;
@@ -90,6 +112,7 @@ export type World = {
 };
 
 const honest: Commit = (batch, really) => really(batch);
+const honestRead: Read = (from, after, really) => really(from, after);
 
 export function newWorld(changed: Partial<Host> = {}): World {
   const folder = mkdtempSync(join(tmpdir(), "sanguine-room-"));
@@ -100,6 +123,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
   const clients = new Set<string>();
   let ids = 0;
   let commit = honest;
+  let read = honestRead;
   let claiming: (() => Promise<void>) | undefined;
 
   database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA fullfsync = ON");
@@ -119,6 +143,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
 
         return commit(batch, journal.commit);
       },
+      read: (from, after) => read(from, after, journal.read),
     },
     clients: {
       knows: async (_, client) => clients.has(client),
@@ -139,6 +164,9 @@ export function newWorld(changed: Partial<Host> = {}): World {
     ...{ rooms, clock, journal, database, batches, problems, clients },
     answer: (next) => {
       commit = next;
+    },
+    reads: (next) => {
+      read = next;
     },
     beforeClaim: (next) => {
       claiming = next;

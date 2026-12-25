@@ -4,9 +4,10 @@ import { type Core, CoreTrapped, openCore } from "@sanguine.build/core";
 import type { Change } from "@sanguine.build/proto/v1";
 
 import { decodeCoreInput, decodeCoreOutput } from "../../../packages/core/gen/core.ts";
-import type { Browser, Opened, Records } from "./browser.ts";
+import type { Opened, Records } from "./browser.ts";
 import type { Judge } from "./judge.ts";
 import type { Address, Network } from "./network.ts";
+import { type Drawer, type Profile, recordsAfter } from "./profile.ts";
 import { Planted } from "./server.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
 import { authorOf, type effects, nameOf, poison, type Step } from "./story.ts";
@@ -17,7 +18,7 @@ type Choice = Extract<Step, { do: "decide" }>;
 
 type Effect = (typeof effects)[number];
 
-type Owner = () => Pick<Opened, "name" | "device">;
+type Owner = () => Drawer;
 
 type Moment = Extract<Step, { do: "moment" }>;
 
@@ -30,10 +31,6 @@ export type Tab = {
   /** The person sends or drops an edit that ended without them. */
   readonly decide: (how: Choice["how"], item: number, id: number) => void;
   readonly edit: (act: Act, card: number, id: number) => void;
-  readonly fill: (times: number, stays: boolean) => void;
-  /** The device has room again. */
-  readonly makeRoom: () => void;
-  readonly slowDown: (ms: number, until: number) => void;
   readonly stopCore: () => void;
   /** Something happens in the next moment of a kind. */
   readonly arm: (moment: Moment) => void;
@@ -50,7 +47,7 @@ export type Room = {
   readonly stage: Stage;
   readonly network: Network;
   readonly judge: Judge;
-  readonly browser: Browser;
+  readonly profile: Profile;
   readonly module: WebAssembly.Module;
   readonly digest: (content: Uint8Array) => Uint8Array;
   readonly addressFor: (tab: number) => Address | undefined;
@@ -158,29 +155,16 @@ const isProblem = ({ state }: Item): boolean =>
 const isSaved = (item: Item): boolean => item.state === "saved" && item.position !== undefined;
 
 export function newTab(number: number, room: Room): Tab {
-  const { stage, network, judge, browser, module, digest, addressFor } = room;
+  const { stage, network, judge, profile, module, digest, addressFor } = room;
   const name = nameOf(number);
   let opened: Opened | undefined;
-  let records: Records = new Map();
-  const taken = new Map<string, Pick<Opened, "name" | "device">>();
+  const taken = new Map<string, Drawer>();
   let busy = 0;
   let isCalm = false;
   let struck: ReadonlySet<string> = new Set();
   let process: Process = { name, isAlive: false };
   let page: Page | undefined;
   let life = 0;
-  let isFull = 0;
-  let slow = { ms: 0, until: 0 };
-
-  function deviceMs(): number {
-    if (slow.until <= stage.now()) {
-      return stage.delay("device");
-    }
-
-    stage.saw("device slow");
-
-    return slow.ms;
-  }
 
   async function during<T>(work: Promise<T>): Promise<T> {
     const me = process;
@@ -271,7 +255,7 @@ export function newTab(number: number, room: Room): Tab {
         mustStop = true;
         break;
       case "device full":
-        isFull += 1;
+        profile.fillOnce();
         break;
       case "no core":
         throw new Planted("the core does not open");
@@ -298,30 +282,10 @@ export function newTab(number: number, room: Room): Tab {
     return found.moment;
   }
 
-  async function read({ name: owner, device }: Pick<Opened, "name" | "device">): Promise<void> {
-    const next = new Map(records);
-    const kept = await device.load();
-
-    if (kept === undefined) {
-      next.delete(owner);
-    } else {
-      next.set(owner, kept);
-    }
-
-    records = next;
-  }
-
   function keep(me: Process, owner: Owner, next: Kept, closed?: ClosedRecord): Promise<void> {
-    const after = new Map(records).set(owner().name, next);
-
-    if (closed?.kept !== undefined) {
-      after.set(closed.name, closed.kept);
-    } else if (closed !== undefined) {
-      after.delete(closed.name);
-    }
-
-    const ms = deviceMs();
-    const effect = effectOf(records, after);
+    const before = profile.records();
+    const ms = profile.writeMs();
+    const effect = effectOf(before, recordsAfter(before, owner().name, next, closed));
 
     const midway = momentAt(
       isStartingOver ? "during a write while it starts over" : "during a write",
@@ -335,24 +299,14 @@ export function newTab(number: number, room: Room): Tab {
     }
 
     return answerLater(stage, me, ms, "keeps", async () => {
-      if (isFull > 0) {
-        isFull -= 1;
-        stage.saw(isFull === Infinity ? "device stays full" : "device full");
-        judge.tries(number, owner().name, false);
+      const own = owner();
+      const isKept = await profile.keep(own, next, closed, closed && taken.get(closed.name));
+
+      judge.tries(number, own.name, isKept);
+
+      if (!isKept) {
         throw new Planted("the device is full");
       }
-
-      await owner().device.keep(next, closed);
-      judge.tries(number, owner().name, true);
-      await read(owner());
-
-      const other = closed && taken.get(closed.name);
-
-      if (other !== undefined) {
-        await read(other);
-      }
-
-      judge.keeps(number, structuredClone(records));
 
       const later = momentAt(
         isStartingOver ? "after a write while it starts over" : "after a write",
@@ -481,11 +435,10 @@ export function newTab(number: number, room: Room): Tab {
           };
         },
         device: deviceFor(me, own, async () => {
-          opened = await browser.open();
-          await read(opened);
-          judge.finds(number, opened.name, structuredClone(records));
+          opened = await profile.open();
+          judge.finds(number, opened.name, structuredClone(profile.records()));
 
-          return structuredClone(records.get(opened.name));
+          return structuredClone(profile.records().get(opened.name));
         }),
         clock: clockOf(stage, me),
         digest: async (content) => digest(content),
@@ -518,7 +471,7 @@ export function newTab(number: number, room: Room): Tab {
     stage.saw(crashes ? "page crashed" : "page closed");
 
     if (forGood) {
-      const { edits = [] } = records.get(opened?.name ?? "") ?? {};
+      const { edits = [] } = profile.records().get(opened?.name ?? "") ?? {};
 
       stage.saw(edits.length > 0 ? "tab closed for good with open edits" : "tab closed for good");
     }
@@ -530,21 +483,8 @@ export function newTab(number: number, room: Room): Tab {
     process.isAlive = false;
     page = undefined;
     network.loseTab(number, crashes && stage.luck("page vanishes") < 0.5);
-    browser.close(forGood);
+    profile.close(forGood);
     judge.closes(number);
-  }
-
-  async function goBack(copy: Records): Promise<void> {
-    const isOlder = [...copy.values()].some(({ clientId, nextNumber }) =>
-      [...records.values()].some(
-        (each) => each.clientId === clientId && each.nextNumber > nextNumber,
-      ),
-    );
-
-    await browser.goBack(copy);
-    records = copy;
-    judge.goesBack(number, structuredClone(copy));
-    stage.saw(isOlder ? "device went back to older numbers" : "device went back");
   }
 
   function change(changes: ReadonlyArray<Change>, id: number, now: Page, replaces?: string): void {
@@ -578,12 +518,12 @@ export function newTab(number: number, room: Room): Tab {
       }
     },
     goBackLater: (ms) => {
-      const copy = structuredClone(records);
+      const copy = structuredClone(profile.records());
 
       stage.after(ms, `the device of ${name} goes back`, () => {
         if (!isCalm) {
           close(true, false);
-          stage.wait(goBack(copy));
+          stage.wait(profile.goBack(copy));
           stage.after(1, `${name} opens the page again`, open);
         }
       });
@@ -623,15 +563,6 @@ export function newTab(number: number, room: Room): Tab {
         },
       );
     },
-    fill: (times, stays) => {
-      isFull = stays ? Infinity : times;
-    },
-    makeRoom: () => {
-      isFull = 0;
-    },
-    slowDown: (ms, until) => {
-      slow = { ms, until };
-    },
     stopCore: () => {
       mustStop = page !== undefined;
     },
@@ -640,8 +571,6 @@ export function newTab(number: number, room: Room): Tab {
     },
     calmDown: () => {
       isCalm = true;
-      isFull = isFull === Infinity ? isFull : 0;
-      slow = { ms: 0, until: 0 };
       armed = [];
       mustStop = false;
     },

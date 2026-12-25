@@ -7,21 +7,25 @@ Got: "fence": 2, "tag": "fenced",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -120,6 +120,8 @@
-     ON CONFLICT (id) DO UPDATE SET fence = fence + 1
-     RETURNING history, fence, head, batch
-   `);
+@@ -181,6 +181,8 @@
+   const findFirst = database.prepare(
+     "SELECT min(position) AS position FROM entry WHERE canvas = ? AND log = ?",
+   );
 +
 +  const others = database.prepare("UPDATE canvas SET fence = fence + 1 WHERE id <> ?");
  
-   const insert = database.prepare("INSERT INTO entry (canvas, position, entry) VALUES (?, ?, ?)");
+   const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
  
-@@ -262,6 +264,8 @@
+@@ -319,7 +321,11 @@
+     });
  
    return {
-     claim: async (canvas): Promise<Claim> => {
+-    claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
++    claim: async (canvas): Promise<Claim> => {
 +      others.run(canvas);
 +
-       const { history, fence, head } = parse(Canvas, claim.get(canvas, newHistory()));
- 
-       return { history, fence, head };
++      return parse(Claimed, claim.get(canvas, newHistory()));
++    },
+     commit: async (batch) => commit(batch),
+     read: async (from, after) => read(from, after),
+     find: async (from, ids) => findEdits(from, ids),

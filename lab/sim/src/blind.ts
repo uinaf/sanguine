@@ -136,6 +136,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["a-long-log-is-one-message", "a-log-loads-in-large-pieces"],
     ["not seen", "no input", "no story has a log of more than 64 KiB"],
   ),
+  "a-long-text-loses-its-end": [
+    "not seen",
+    "no input",
+    "every text of a story is short and in ASCII (#227)",
+  ],
   ...all(
     ["a-silent-storage-is-waited-for"],
     ["not seen", "no input", "the IndexedDB of a story always answers"],
@@ -183,10 +188,6 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...(["not seen", "no input"] as const),
       "no device goes back behind the floor of its client in the group that shows it",
     ],
-  ),
-  ...all(
-    ["a-late-number-goes-to-the-end"],
-    ["not seen", "no input", "a page sends its edits in the order of their numbers"],
   ),
   ...all(
     ["a-failed-end-counts-as-failed"],
@@ -324,10 +325,6 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "it needs two closed tabs, and only one of them still waits"],
   ),
   ...all(
-    ["a-closed-tab-still-writes", "a-late-write-brings-a-record-back"],
-    ["not seen", "no check", "the page takes over a little earlier, and no late write follows"],
-  ),
-  ...all(
     ["a-tab-stays-with-an-ended-room"],
     ["not seen", "no check", "the server ends the connection itself after it asks for a new one"],
   ),
@@ -362,6 +359,40 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["the-room-tries-only-twice"],
     ["not seen", "no check", "two failed answers already prove that nothing is stored"],
+  ),
+  ...all(
+    [
+      ...["a-trap-holds-back-nobody", "a-new-room-forgets-the-minute"],
+      "the-minute-after-a-trap-has-10-seconds",
+    ],
+    ["not seen", "no check", "the room answers sooner than it may, and each answer is true"],
+  ),
+  ...all(
+    ["a-trap-holds-back-everybody", "a-trapped-edit-hears-nothing"],
+    ["not seen", "no check", "the page connects again, and hears its answer after the minute"],
+  ),
+  ...all(
+    [
+      ...["every-number-that-trapped-is-kept", "every-paused-client-is-kept"],
+      ...["every-suspect-is-kept", "an-old-minute-ends-a-new-one"],
+    ],
+    ["not seen", "no input", "no story has 1,000 edits that trap"],
+  ),
+  ...all(
+    ["a-connection-that-dropped-stays-open"],
+    [
+      "not seen",
+      "no check",
+      "the page hangs up by itself after 10 s, and then its edits are saved",
+    ],
+  ),
+  ...all(
+    ["a-second-trap-does-not-count"],
+    ["not seen", "no input", "in that minute, the room decides no other edit of the client"],
+  ),
+  ...all(
+    ["the-minute-after-a-trap-outlives-the-server"],
+    ["not seen", "no check", "a server that closed only keeps a timer, and answers nobody"],
   ),
   ...all(
     ["edits-that-trapped-together-meet-again", "the-last-edit-of-a-trapped-group-is-no-suspect"],
@@ -399,6 +430,8 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-conflict-leaves-its-edits", "a-search-without-an-answer-says-no"],
       ...["a-search-checks-the-history-too-early", "a-failed-search-keeps-its-transaction"],
       ...["a-lonely-edit-is-not-found", "an-edit-is-stored-twice-in-one-batch"],
+      ...["a-search-finds-edits-of-other-logs", "an-old-save-is-forgotten"],
+      "an-edit-made-at-0-has-no-name",
       ...["a-refused-batch-keeps-its-entries", "an-edit-without-its-entry-is-not-found"],
       ...["an-edit-asked-twice-is-answered-once", "a-search-waits-for-a-writer"],
     ],
@@ -408,6 +441,49 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["an-unclaimed-canvas-reads-as-empty", "a-read-beyond-the-head-is-an-error"],
     ["not seen", "no effect", "a room claims before it reads (O1), and reads from the beginning"],
   ),
+  ...all(
+    [
+      ...["all-logs-of-a-canvas-share-a-head", "all-logs-of-a-canvas-share-a-last-batch"],
+      ...["a-claim-names-the-head-of-an-artifact", "an-old-owner-writes-to-an-artifact"],
+      ...[
+        "an-artifact-takes-a-batch-from-before-a-restore",
+        "a-missing-log-is-empty-in-every-history",
+      ],
+    ],
+    ["not seen", "no effect", "a room has only the log of its canvas yet (#80)"],
+  ),
+  ...all(
+    [
+      ...["a-room-opens-with-the-first-part", "a-part-of-a-log-names-its-own-end"],
+      "a-long-log-stops-the-other-canvases",
+      "a-full-part-takes-one-more-entry",
+    ],
+    ["not seen", "no input", "no story has a log that is longer than one part"],
+  ),
+  ...all(
+    [
+      ...["a-room-reads-without-its-fence", "a-claim-lost-while-opening-is-a-fault"],
+      "a-later-part-is-read-without-the-fence",
+      ...["an-old-owner-reads-on", "a-read-sees-two-moments"],
+    ],
+    ["not seen", "no input", "no story has a claim between the claim and the read of another room"],
+  ),
+  ...all(
+    ["an-older-copy-answers-its-owner", "the-fence-counts-before-the-history"],
+    ["not seen", "no input", "no story goes back to an older copy, or restores a canvas"],
+  ),
+  ...all(
+    [
+      ...["a-hole-looks-like-a-later-beginning", "an-entry-beyond-the-head-is-read"],
+      ...["an-entry-beyond-the-head-begins-a-log", "a-log-with-only-its-last-entry-is-broken"],
+    ],
+    ["not seen", "no input", "no story damages the file"],
+  ),
+  "a-file-from-an-older-version-is-changed": [
+    "not seen",
+    "no input",
+    "each story starts with a new file",
+  ],
   "a-new-owner-does-not-know-the-last-batch": [
     "not seen",
     "no effect",
@@ -467,7 +543,12 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-revision-is-named-by-its-beginning", "another-file-is-the-same-save"],
       ...["the-order-of-files-makes-another-save", "two-paths-differ-only-in-case"],
       ...["a-path-climbs-out", "a-path-counts-characters", "a-file-is-also-a-folder"],
-      "an-entry-loses-what-nobody-knows",
+      ...["an-entry-loses-what-nobody-knows", "a-stored-file-is-overwritten"],
+      ...["a-stored-file-is-not-flushed", "a-found-folder-is-not-flushed"],
+      "a-failed-flush-above-is-skipped",
+      ...["a-folder-is-trusted-before-its-flush", "two-canvases-get-the-same-space"],
+      ...["a-file-without-an-answer-frees-its-space", "a-file-that-just-landed-does-not-count"],
+      ...["a-server-sends-files-without-a-limit", "many-servers-keep-no-more-space"],
     ],
     ["not seen", "no effect", "no room loads the package of artifacts yet (#80)"],
   ),
@@ -521,6 +602,11 @@ export const blind: Readonly<Record<string, Blind>> = {
     "not seen",
     "no effect",
     "no page reads yet what a preview already knows",
+  ],
+  "a-page-announces-by-itself": [
+    "not seen",
+    "no input",
+    "no entry of a story comes in the moment in which a look at the closed tabs ends",
   ],
   "a-page-refuses-an-edit-that-the-core-knows": [
     "stopped",

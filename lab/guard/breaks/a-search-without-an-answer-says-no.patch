@@ -7,14 +7,14 @@ Got: { "edits": [ undefined, ], "tag": "found", }
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -268,7 +268,13 @@
-     },
+@@ -322,7 +322,13 @@
+     claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),
      commit: async (batch) => commit(batch),
-     read: async (canvas, history, after) => read(canvas, history, after),
--    find: async (canvas, history, ids) => findEdits(canvas, history, ids),
-+    find: async (canvas, history, ids) => {
+     read: async (from, after) => read(from, after),
+-    find: async (from, ids) => findEdits(from, ids),
++    find: async (from, ids) => {
 +      try {
-+        return findEdits(canvas, history, ids);
++        return findEdits(from, ids);
 +      } catch {
 +        return { tag: "found", edits: ids.map(() => undefined) };
 +      }

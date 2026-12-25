@@ -357,4 +357,16 @@ export const logsStories: SavedStories = {
       "the follower reads an older copy and hears of a restore",
     ],
   },
+  "a backup comes back twice and forgets a history": {
+    promise: "somebody waits for ever",
+    story: [
+      "the save of Ann reaches A",
+      "A decides the save of Ann",
+      'the journal gets page 1.1.0 (save of Ann). Ann hears "saved"',
+      "a copy of the database stays behind",
+      "somebody restores the older copy",
+      "the follower reads and hears of a restore",
+      "somebody restores the older copy",
+    ],
+  },
 };
