@@ -859,6 +859,13 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
             drop(connection);
           }
         },
+        (bytes) => {
+          const message = decodeClientMessage(bytes);
+
+          if (!message.ok || message.value.kind.case !== "edit") {
+            drop(connection);
+          }
+        },
       );
 
       connection.line = line;

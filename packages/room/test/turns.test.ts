@@ -124,6 +124,23 @@ test(
 );
 
 test(
+  "a drag that does not fit any more ends the connection, because nobody waits for its answer",
+  { timeout: 30_000 },
+  async () => {
+    const { here } = heldTurns();
+    const ann = await joined(here, "A");
+    const value = { kind: { case: "text" as const, value: "t".repeat(65_536) } };
+    const fields = many.slice(0, 15).map((each) => ({ name: `f${each}`, value }));
+
+    for (const _ of many.slice(0, 20)) {
+      ann.say({ case: "drag", value: { objectId: "card", fields } });
+    }
+
+    expect(ann.connection()).toBe("closed");
+  },
+);
+
+test(
   "what does not fit any more gets no answer, and nothing after it is saved",
   { timeout: 30_000 },
   async () => {

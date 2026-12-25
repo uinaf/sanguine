@@ -10,7 +10,11 @@ export type Line = {
 };
 
 export type Turns = {
-  readonly open: (client: () => string, read: (message: Uint8Array) => void) => Line;
+  readonly open: (
+    client: () => string,
+    read: (message: Uint8Array) => void,
+    lose: (message: Uint8Array) => void,
+  ) => Line;
 };
 
 type Waiting = { readonly message: Uint8Array; readonly free: () => void };
@@ -64,7 +68,7 @@ export function newTurns(
   };
 
   return {
-    open: (client, read) => {
+    open: (client, read, lose) => {
       const waiting: Array<Waiting> = [];
       let used = 0;
       let usedIn = 0;
@@ -119,6 +123,7 @@ export function newTurns(
 
           if (free === undefined) {
             isFull = true;
+            lose(message);
 
             return;
           }
