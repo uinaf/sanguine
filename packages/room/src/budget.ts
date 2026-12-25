@@ -51,6 +51,13 @@ export const backlog = {
   eachBytes: 1536,
 };
 
+/**
+ * What the room reads of one connection before all others have their turn. In the trial for #42, one
+ * client with 1,000 edits on their way then made less than 1% of the edits of the others late, and 86%
+ * without turns. Nobody has tried another number.
+ */
+export const turnBytes = 16 * 1024;
+
 /** How often the newest place of each dragged object goes out. In the trial for #40 it was the same. */
 export const dragsMs = 60;
 

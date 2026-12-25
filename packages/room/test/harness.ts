@@ -303,6 +303,7 @@ export function newWorld(changed: Partial<Host> = {}): World {
     },
     openCore: newCore,
     newId: () => `id-${(ids += 1)}`,
+    nextTurn: setImmediate,
     clock,
     report: (problem) => {
       problems.push(problem);
