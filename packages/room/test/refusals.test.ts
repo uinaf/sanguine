@@ -22,6 +22,8 @@ const tooLarge: Answer = { tag: "failed", reason: "too_large" };
 
 const wrongOf = (number: number) => edit(`A${number}/x`, "ann", [remove("none")]);
 
+const wrongOfBot = (number: number) => edit(`A${number}/x`, "bot", [remove("none")]);
+
 const refusalsIn = ({ heard }: Tab): Array<string> => heard.filter((line) => /refused/u.test(line));
 
 type Refusal = { reason: string; start: () => Promise<{ here: World; ann: Tab }> };
@@ -236,8 +238,6 @@ test("an edit behind 600 refused ones is saved after one question", async () => 
 
     return really();
   });
-
-  const wrongOfBot = (number: number) => edit(`A${number}/x`, "bot", [remove("none")]);
 
   bot.edit(wrongOfBot(1));
   await becomes(here.questions, 1);
