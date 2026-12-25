@@ -623,18 +623,20 @@ enum RefusalReason {
   // Somebody holds an object of the edit. The client waits, reads all objects of the edit again and
   // makes a new edit with a new number. Only an agent gets it.
   REFUSAL_REASON_HELD = 18;
+  // #39 takes 19 and 20, and #47 takes 21 and 22.
+  reserved 19 to 22;
   // The object does not lie where the edit says that the person saw it.
-  REFUSAL_REASON_MOVED = 19;
-  REFUSAL_REASON_PARENT_DELETED = 20;
-  REFUSAL_REASON_PARENT_MISSING = 21;
-  REFUSAL_REASON_WOULD_LOOP = 22;
-  REFUSAL_REASON_TOO_DEEP = 23;
-  REFUSAL_REASON_HAS_CHILDREN = 24;
+  REFUSAL_REASON_MOVED = 23;
+  REFUSAL_REASON_PARENT_DELETED = 24;
+  REFUSAL_REASON_PARENT_MISSING = 25;
+  REFUSAL_REASON_WOULD_LOOP = 26;
+  REFUSAL_REASON_TOO_DEEP = 27;
+  REFUSAL_REASON_HAS_CHILDREN = 28;
   // The undo of the run would become too large. Nothing of the edit is stored. The agent ends this run,
   // begins another one and makes the edit there.
-  REFUSAL_REASON_RUN_FULL = 25;
+  REFUSAL_REASON_RUN_FULL = 29;
   // The server does not have what the undo needs any more.
-  REFUSAL_REASON_RUN_TOO_OLD = 26;
+  REFUSAL_REASON_RUN_TOO_OLD = 30;
 }
 
 message Refused {

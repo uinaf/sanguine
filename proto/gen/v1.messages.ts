@@ -121,16 +121,16 @@ export const RefusalReason = {
   /** Somebody holds an object of the edit. The client waits, reads all objects of the edit again and makes a new edit with a new number. Only an agent gets it. */
   held: 18,
   /** The object does not lie where the edit says that the person saw it. */
-  moved: 19,
-  parentDeleted: 20,
-  parentMissing: 21,
-  wouldLoop: 22,
-  tooDeep: 23,
-  hasChildren: 24,
+  moved: 23,
+  parentDeleted: 24,
+  parentMissing: 25,
+  wouldLoop: 26,
+  tooDeep: 27,
+  hasChildren: 28,
   /** The undo of the run would become too large. Nothing of the edit is stored. The agent ends this run, begins another one and makes the edit there. */
-  runFull: 25,
+  runFull: 29,
   /** The server does not have what the undo needs any more. */
-  runTooOld: 26,
+  runTooOld: 30,
 } as const;
 
 /** Also holds numbers that a newer peer sends. */

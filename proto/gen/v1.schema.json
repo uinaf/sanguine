@@ -2993,43 +2993,43 @@
               "description": "Somebody holds an object of the edit. The client waits, reads all objects of the edit again and makes a new edit with a new number. Only an agent gets it."
             },
             {
-              "const": 19,
+              "const": 23,
               "title": "moved",
               "description": "The object does not lie where the edit says that the person saw it."
             },
             {
-              "const": 20,
+              "const": 24,
               "title": "parentDeleted"
             },
             {
-              "const": 21,
+              "const": 25,
               "title": "parentMissing"
             },
             {
-              "const": 22,
+              "const": 26,
               "title": "wouldLoop"
             },
             {
-              "const": 23,
+              "const": 27,
               "title": "tooDeep"
             },
             {
-              "const": 24,
+              "const": 28,
               "title": "hasChildren"
             },
             {
-              "const": 25,
+              "const": 29,
               "title": "runFull",
               "description": "The undo of the run would become too large. Nothing of the edit is stored. The agent ends this run, begins another one and makes the edit there."
             },
             {
-              "const": 26,
+              "const": 30,
               "title": "runTooOld",
               "description": "The server does not have what the undo needs any more."
             },
             {
               "type": "integer",
-              "minimum": 27,
+              "minimum": 19,
               "maximum": 2147483647,
               "description": "A number that only a newer peer knows."
             }

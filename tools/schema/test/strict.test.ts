@@ -77,15 +77,16 @@ const casesOf = (message: Message, path: string): ReadonlyArray<Case> => {
         return [];
       }
 
-      const size = schema.enums.find(({ name }) => name === type.name)?.values.length ?? 0;
+      const values = schema.enums.find(({ name }) => name === type.name)?.values ?? [];
+      const last = values.at(-1)?.number ?? 0;
       const here = `${path}.${camel(field.name)}`;
       const rest = knownBytes(schema, message, [field]);
 
       return [
-        { bytes: joined(rest, Uint8Array.of(keyOf(field), size - 1)), found: [] },
+        { bytes: joined(rest, Uint8Array.of(keyOf(field), last)), found: [] },
         {
-          bytes: joined(rest, Uint8Array.of(keyOf(field), size)),
-          found: [{ path: here, what: "value", number: size } as const],
+          bytes: joined(rest, Uint8Array.of(keyOf(field), last + 1)),
+          found: [{ path: here, what: "value", number: last + 1 } as const],
         },
         {
           bytes: joined(rest, Uint8Array.of(keyOf(field), 255, 255, 255, 255, 7)),
