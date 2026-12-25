@@ -90,6 +90,12 @@ export const unsaved: Record<Code | Others, Row> = {
       "Somebody else has changed this since the agent read it. Read it again, and make a new change.",
     proof: { gap: "Only an agent gets this answer. No room gives it to a page." },
   }),
+  held: refused({
+    server: refuses(RefusalReason.held),
+    words:
+      "Somebody is moving or changing this right now. Wait until they let go, or go on with something else. Then read it again, and make a new change.",
+    proof: { gap: "Only an agent gets this answer. No room gives it to a page." },
+  }),
   crashed: refused({
     server: refuses(RefusalReason.trapped),
     rest: ["Some changes wait for a minute"],
