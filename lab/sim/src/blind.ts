@@ -393,4 +393,8 @@ export const blind: Readonly<Record<string, Blind>> = {
     "no effect",
     "no page reads yet what a preview already knows",
   ],
+  "a-page-refuses-an-edit-that-the-core-knows": [
+    "stopped",
+    "the page refuses an edit that it should take, and the story ends there",
+  ],
 };
