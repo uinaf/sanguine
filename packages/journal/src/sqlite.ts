@@ -161,7 +161,7 @@ function versionIn(database: DatabaseSync): number | "none" | undefined {
     array(object({ name: string() })),
     database
       .prepare(
-        "SELECT name FROM sqlite_schema WHERE name IN ('journal', 'canvas', 'log', 'entry', 'edit')",
+        "SELECT name FROM sqlite_schema WHERE name IN ('journal', 'canvas', 'log', 'entry', 'edit', 'client')",
       )
       .all(),
   );

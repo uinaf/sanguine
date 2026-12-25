@@ -11,7 +11,7 @@ Got: the tables of the journal in this database have the version none, and this 
      SELECT j.version INTO present FROM sanguine.journal j;
    ELSIF NOT EXISTS (
      SELECT FROM pg_class c WHERE c.relnamespace = to_regnamespace('sanguine')
--      AND c.relname IN ('canvas', 'log', 'entry', 'edit')
+-      AND c.relname IN ('canvas', 'log', 'entry', 'edit', 'client')
    ) THEN
      CREATE SCHEMA IF NOT EXISTS sanguine;
      CREATE TABLE sanguine.journal (version integer NOT NULL);
