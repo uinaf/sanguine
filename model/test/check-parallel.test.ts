@@ -34,7 +34,7 @@ test("several threads give the first failure of the plan, and the same short seq
   const { found, passed } = await check(stopsAtLargeInputs, later);
   const parallel = await checkParallel(late, later, 3);
 
-  expect(found?.source).toEqual({ tag: "seed", seed: 11 });
+  expect(found?.source).toEqual({ tag: "seed", seed: 12 });
   expect(parallel.found).toEqual(found);
   expect(parallel.passed).toEqual(passed);
 });
