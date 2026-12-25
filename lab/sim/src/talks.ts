@@ -6,6 +6,7 @@ import {
   decodeServerMessage,
   type Edit as Asked,
   type Entries,
+  type EntryPart,
   type Hello,
   RefusalReason,
 } from "@sanguine.build/proto/v1";
@@ -33,6 +34,7 @@ type Speaker = {
   sent: ReadonlyArray<number>;
   readonly trapped: Map<string, Trapped>;
   isLost: boolean;
+  unfinished: { position: number; size: number; bytes: ReadonlyArray<number> } | undefined;
   complaint: string | undefined;
 };
 
@@ -56,7 +58,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     const speaker = speakers.get(key) ?? {
       ...{ reached: new Set([0]), clientId: "", history: "", position: 0, sent: [] },
-      ...{ isLost: false, complaint: undefined, trapped: new Map() },
+      ...{ isLost: false, unfinished: undefined, complaint: undefined, trapped: new Map() },
     };
 
     speakers.set(key, speaker);
@@ -119,7 +121,10 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
       );
     }
 
-    Object.assign(speaker, { clientId, position, sent: [], isLost: false, complaint: undefined });
+    Object.assign(speaker, {
+      ...{ clientId, position, sent: [] },
+      ...{ isLost: false, unfinished: undefined, complaint: undefined },
+    });
   }
 
   function sendsEdit({ tab, client }: From, line: string, sent: Asked): void {
@@ -209,6 +214,34 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
     }
   }
 
+  function hearsPart(
+    from: From,
+    speaker: Speaker,
+    { position, offset, size, bytes }: EntryPart,
+  ): void {
+    const known = speaker.unfinished;
+
+    const follows =
+      known === undefined
+        ? offset === 0
+        : known.position === position && known.size === size && known.bytes.length === offset;
+
+    if (!follows) {
+      speaker.isLost = true;
+      speaker.complaint = `a part of entry ${position} does not follow the one before it`;
+
+      return;
+    }
+
+    const all = [...(known?.bytes ?? []), ...bytes];
+
+    speaker.unfinished = all.length < size ? { position, size, bytes: all } : undefined;
+
+    if (all.length === size) {
+      hearsEntries(from, speaker, { after: position - 1, entries: [new Uint8Array(all)] });
+    }
+  }
+
   function hearsAnswer(from: From, line: string, { clientId, editNumber, outcome }: Answer): void {
     const { trapped } = speakerOf(from);
     const key = `${clientId} ${editNumber}`;
@@ -273,6 +306,8 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
         }
       } else if (kind.case === "entries") {
         hearsEntries({ tab, client }, speaker, kind.value);
+      } else if (kind.case === "part") {
+        hearsPart({ tab, client }, speaker, kind.value);
       } else if (kind.case === "answer") {
         hearsAnswer({ tab, client }, line, kind.value);
       }
