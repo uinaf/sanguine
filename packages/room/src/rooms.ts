@@ -150,10 +150,13 @@ export function openRooms(host: Host): Rooms {
       };
 
       enter().catch((error: unknown) => {
-        host.report({
-          canvas,
-          error: new Error(`the room "${canvas}" does not open`, { cause: error }),
-        });
+        if (!closed.signal.aborted) {
+          host.report({
+            canvas,
+            error: new Error(`the room "${canvas}" does not open`, { cause: error }),
+          });
+        }
+
         peer.close();
       });
 

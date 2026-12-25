@@ -3,6 +3,7 @@ import type { Answer, Batch, Claim, ClaimingJournal } from "@sanguine.build/jour
 import { type Clients, keepWithTimer, openRooms, type Rooms } from "@sanguine.build/room";
 
 import { decodeCoreInput } from "../../../packages/core/gen/core.ts";
+import { sayError } from "./errors.ts";
 import type { Judge } from "./judge.ts";
 import type { Address } from "./network.ts";
 import { answerLater, clockOf, type Process, type Stage } from "./stage.ts";
@@ -346,7 +347,9 @@ export function newServer(number: number, setting: Setting): Server {
         return act();
       });
 
+    const address = `server ${number}`;
     const claimed = new Map<string, Claim>();
+    const isElsewhere = new Set<string>();
 
     const guarded: ClaimingJournal = {
       claim: (wanted, ...question) => {
@@ -356,6 +359,11 @@ export function newServer(number: number, setting: Setting): Server {
           const answer = await journal.claim(wanted, ...question);
 
           stage.saw(`claim: ${answer.tag}`);
+          isElsewhere.delete(wanted);
+
+          if (answer.tag === "held" && !["", address].includes(answer.address)) {
+            isElsewhere.add(wanted);
+          }
 
           if (answer.tag === "claimed" && claimed.get(wanted)?.fence !== answer.fence) {
             claimed.set(wanted, answer);
@@ -443,8 +451,6 @@ export function newServer(number: number, setting: Setting): Server {
 
     const clock = clockOf(stage, me);
 
-    const address = `server ${number}`;
-
     const claims = keepWithTimer({
       ...{ journal: guarded, address, newId, steady: stage.now },
       clock: { ...clock, now: () => clockAt + stage.now() },
@@ -464,7 +470,9 @@ export function newServer(number: number, setting: Setting): Server {
         );
       },
       report: ({ canvas, error }) => {
-        if (me.isAlive) {
+        if (isElsewhere.has(canvas) && sayError(error).includes("another server has the canvas")) {
+          stage.saw("canvas not opened, another server has it");
+        } else if (me.isAlive) {
           judgeOf(canvas).reported(me.name, error);
         }
       },

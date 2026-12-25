@@ -681,6 +681,14 @@ export async function becomes<Value>(
   }
 }
 
+/** Lets time pass in small steps until it is so, also when nothing is planned on the clock of the room. */
+export const passesUntil = ({ clock }: World, isDone: () => boolean): Promise<void> =>
+  eventually("the end of a wait", () => {
+    clock.pass(isDone() ? 0 : 100);
+
+    return isDone();
+  });
+
 const wordsHeard = ({ heard }: Tab): string => `only heard: ${heard.join(", ")}`;
 
 /** Waits for any line, or for the end of the connection. The test must check which one it was. */

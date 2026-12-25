@@ -14,6 +14,7 @@ import {
   joined,
   newTab,
   openWorld,
+  passesUntil,
   reacts,
   settle,
   trappingCore,
@@ -272,7 +273,10 @@ test.each<[string, Step]>([
       here.beforeClaim(async () => {
         throw new Error("the database does not answer");
       });
-      await reacts(newTab(here, "ann", `canvas ${time}`));
+
+      const tab = newTab(here, "ann", `canvas ${time}`);
+
+      await passesUntil(here, () => tab.connection() === "closed");
     },
   ],
 ])("a server keeps nothing of a canvas whose room %s", async (_, visit) => {

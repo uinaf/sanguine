@@ -11,7 +11,7 @@ import {
   newTab,
   openWorld,
   passUntil,
-  reacts,
+  passesUntil,
   waits,
   type World,
   settle,
@@ -243,7 +243,10 @@ test("a problem names its canvas, also when no room is open there", async () => 
   here.beforeClaim(async () => {
     throw new Error("the database does not answer");
   });
-  await reacts(newTab(here, "ann", "two"));
+
+  const late = newTab(here, "ann", "two");
+
+  await passesUntil(here, () => late.connection() === "closed");
   expect(here.problems.map(({ canvas }) => canvas)).toEqual(["one", "two"]);
 });
 

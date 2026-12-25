@@ -7,7 +7,7 @@ const requirePrimary = `
   END IF;
 `;
 
-const version = 6;
+const version = 7;
 
 /**
  * One transaction, so a database that is refused stays as it was. Several openings at once take
