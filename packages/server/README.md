@@ -20,7 +20,7 @@ await startLocalServer({
 - **The canvas `plan` is at `/sanguine/canvas/plan`,** as a WebSocket. The name is written with `encodeURIComponent`.
 - **`port` is 4000, and `file` is `.sanguine/canvas.db`,** when you name no other. Put `.sanguine/` in your `.gitignore`.
 - **Ctrl+C stops it.** Pages keep what is not saved yet and send it to the next server. A second Ctrl+C ends it at once, and what is saved stays too.
-- **`/inside` is for our own packages.** It has `openLocalServer`, which prints nothing and handles no signals, `Refusal` for what the person can put right, and the words that the command prints.
+- **`/inside` is for our own packages.** It has `openLocalServer`, which prints nothing, handles no signals and can save in Postgres instead of a file, `Refusal` for what the person can put right, and the words that the command prints.
 
 ## Agents
 

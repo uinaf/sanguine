@@ -12,5 +12,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["*.ts", "page", "test"]
+  "include": ["*.ts", "effect", "page", "test"]
 }

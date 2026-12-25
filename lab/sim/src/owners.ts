@@ -1,4 +1,4 @@
-import { savedEditIn } from "@sanguine.build/core";
+import { settledIn } from "@sanguine.build/core";
 import type { Answer, Batch, Claim } from "@sanguine.build/journal";
 import { decodeClientMessage, decodeServerMessage, RefusalReason } from "@sanguine.build/proto/v1";
 
@@ -75,10 +75,11 @@ const passedOver = "an edit that came to this server earlier was not tried first
 
 const canvasReasons: ReadonlySet<string> = new Set<Reason>([
   ...(["noChanges", "objectDeleted", "objectExists", "objectMissing", "fieldTwice"] as const),
+  ...(["runEnded", "changed"] as const),
 ]);
 
 const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
-  const decision = decide(now, edit.author, edit.changes);
+  const decision = decide(now, edit);
 
   return (
     !decision.ok &&
@@ -144,7 +145,7 @@ export function watchOwners(
 
   const holds = ({ batch }: Open, edit: Edit): boolean =>
     batch.entries.some((bytes) => {
-      const saved = savedEditIn(bytes);
+      const saved = settledIn(bytes);
 
       return saved !== undefined && hex(saved.digest) === edit.digest;
     });
@@ -224,7 +225,7 @@ export function watchOwners(
 
       const isTrue = on.some((each) => {
         const now = waited.reduce((canvasNow, next) => {
-          const decision = decide(canvasNow, next.author, next.changes);
+          const decision = decide(canvasNow, next);
 
           return decision.ok ? decision.canvas : canvasNow;
         }, each);
@@ -302,7 +303,7 @@ export function watchOwners(
         since(older) < since(edit) &&
         placeOf(older) === undefined
       ) {
-        const decision = decide(now, older.author, older.changes);
+        const decision = decide(now, older);
 
         now = decision.ok ? decision.canvas : now;
       }
@@ -606,7 +607,7 @@ export function watchOwners(
       const now = owner.open;
 
       for (const bytes of batch.entries) {
-        const saved = savedEditIn(bytes);
+        const saved = settledIn(bytes);
 
         if (saved !== undefined) {
           const { clientId, number, digest } = saved;
