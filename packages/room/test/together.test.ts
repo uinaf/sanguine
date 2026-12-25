@@ -58,10 +58,8 @@ async function passes(here: World, ms: number, isOver = never): Promise<void> {
   }
 }
 
-async function savedBy(here: World, name: string): Promise<Array<number>> {
-  const reading = await here.journal.read("canvas", "history", 0);
-
-  return readEntries(reading.tag === "entries" ? reading.entries.map(({ entry }) => entry) : [])
+function savedBy(here: World, name: string): Array<number> {
+  return readEntries(here.batches.flatMap(({ entries }) => entries))
     .filter(({ author }) => author.id === name)
     .map(({ editNumber }) => editNumber);
 }
@@ -88,7 +86,7 @@ async function afterTrap(): Promise<{ here: World; ann: Person; bob: Person }> {
   return { here, ann, bob };
 }
 
-test("a page waits a minute after its trap, and then its next edit is saved without a new connection", async () => {
+test("a page waits a minute after its trap, and then its next edit is saved after one new connection", async () => {
   const { here, ann, bob } = await afterTrap();
   const dials = ann.dials();
 
@@ -97,12 +95,13 @@ test("a page waits a minute after its trap, and then its next edit is saved with
   await bob.client.change([set("card", "x", 3)]);
   await becomes(() => savedBy(here, "bob"), [1]);
   await passes(here, 54_900);
-  expect(await savedBy(here, "ann"), "just before the minute is over").toEqual([1]);
-  await passes(here, 5000, async () => (await savedBy(here, "ann")).length > 1);
+  expect(savedBy(here, "ann"), "just before the minute is over").toEqual([1]);
+  await passes(here, 5000, async () => savedBy(here, "ann").length > 1);
   await passes(here, 1000);
-  expect(await savedBy(here, "ann"), "after the minute").toEqual([1, 3]);
+  expect(savedBy(here, "ann"), "after the minute").toEqual([1, 3]);
   expect(endsOf(ann.client), "each edit has its end").toEqual(["2 refused", "1 saved", "3 saved"]);
-  expect(ann.dials(), "connections").toBe(dials);
+  await passes(here, 60_000);
+  expect(ann.dials() - dials, "new connections").toBe(1);
   expect(here.problems, "the times that the room stopped").toHaveLength(1);
 });
 
@@ -116,11 +115,11 @@ test("a page that forgot the minute in a reload does not get its edit saved soon
   expect(again.client.picture().isPaused, "the page does not wait by itself").toBe(false);
   expect(endsOf(again.client), "after the reload").toEqual(["2 refused", "3 waiting"]);
   await passes(here, 54_900);
-  expect(await savedBy(here, "ann"), "just before the minute is over").toEqual([1]);
+  expect(savedBy(here, "ann"), "just before the minute is over").toEqual([1]);
   expect(again.dials(), "it asked more than once").toBeGreaterThan(1);
-  await passes(here, 20_000, async () => (await savedBy(here, "ann")).length > 1);
+  await passes(here, 20_000, async () => savedBy(here, "ann").length > 1);
   await passes(here, 1000);
-  expect(await savedBy(here, "ann"), "after the minute").toEqual([1, 3]);
+  expect(savedBy(here, "ann"), "after the minute").toEqual([1, 3]);
   expect(endsOf(again.client), "each edit has its end").toEqual(["2 refused", "3 saved"]);
   expect(here.problems, "the times that the room stopped").toHaveLength(1);
 });
@@ -143,5 +142,5 @@ test("an edit after the minute is not decided before an older one that the room 
   expect(again.dials(), "connections while the minute ended").toBe(dials);
   await passes(here, 20_000);
   expect(endsOf(again.client)).toEqual(["2 refused", "3 saved", "4 saved", "5 saved"]);
-  expect(await savedBy(here, "ann")).toEqual([1, 3, 4, 5]);
+  expect(savedBy(here, "ann")).toEqual([1, 3, 4, 5]);
 });

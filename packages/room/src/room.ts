@@ -69,7 +69,7 @@ type Connection = {
   peer: Peer;
   state: "hello" | "joining" | "live" | "offline";
   client: string;
-  dropped: number;
+  hasDropped: boolean;
 };
 
 type Submission = Waiting & { from: Connection };
@@ -80,17 +80,43 @@ class Broken extends Error {
 
 const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
 
+async function readLog(
+  { journal, clock }: Host,
+  canvas: string,
+  { history, fence }: Claim,
+): Promise<Array<Uint8Array> | undefined> {
+  const log: Array<Uint8Array> = [];
+  const { signal } = new AbortController();
+
+  for (;;) {
+    const reading = await journal.read({ canvas, log: "", history, fence }, log.length);
+
+    if (reading.tag === "other_fence") {
+      return undefined;
+    }
+
+    if (reading.tag !== "entries") {
+      throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
+    }
+
+    for (const { entry } of reading.entries) {
+      log.push(entry);
+    }
+
+    if (log.length >= reading.head) {
+      return log;
+    }
+
+    await clock.sleep(0, signal);
+  }
+}
+
 /** Claims first and reads second (O1). */
 export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {
   const claim = await host.journal.claim(canvas);
-  const reading = await host.journal.read(canvas, claim.history, 0);
-
-  if (reading.tag !== "entries") {
-    throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
-  }
-
+  const known = await readLog(host, canvas, claim);
   const core = await host.openCore();
-  const log = reading.entries.map(({ entry }) => entry);
+  const log = known ?? [];
 
   for (const value of inPieces(0, log)) {
     const output = ask(core, { case: "load", value });
@@ -100,7 +126,13 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
     }
   }
 
-  return runRoom({ canvas, claim, core, log, host, traps });
+  const room = runRoom({ canvas, claim, core, log, host, traps });
+
+  if (known === undefined) {
+    room.stepDown();
+  }
+
+  return room;
 }
 
 type Start = {
@@ -255,7 +287,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const outcome = await store(
       journal,
       {
-        ...{ canvas, history: claim.history, fence: claim.fence },
+        ...{ canvas, log: "", history: claim.history, fence: claim.fence },
         ...{ expectedHead, batchId: newId(), entries },
       },
       clock,
@@ -372,12 +404,13 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
       if (outcome !== undefined) {
         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
-      } else if (traps.blocked.has(clientId) || number > connection.dropped) {
-        connection.dropped = Math.min(connection.dropped, number);
+      } else if (traps.blocked.has(clientId)) {
+        connection.hasDropped = true;
+      } else if (connection.hasDropped) {
+        drop(connection);
       } else {
         const isAlone = traps.alone.has(nameOf(kind.value));
 
-        connection.dropped = Infinity;
         waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });
         void decideAll();
       }
@@ -391,7 +424,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     ended,
     stepDown,
     join: (peer) => {
-      const connection: Connection = { peer, state: "hello", client: "", dropped: Infinity };
+      const connection: Connection = { peer, state: "hello", client: "", hasDropped: false };
 
       if (state === "stepped down") {
         drop(connection);

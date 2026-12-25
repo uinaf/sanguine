@@ -240,12 +240,13 @@ function court(authors?: Array<number>) {
         ],
       });
     },
-    sends: (number: number) => {
+    sends: (number: number, isSlow = false): (() => void) => {
       keeps(edits.map((each) => (each.edit.number === number ? { ...each, state: "sent" } : each)));
       draws({ list: listed(number, { state: "waiting", step: "sent" }) });
-      now.leaves(number);
+
+      return now.leaves(number, isSlow);
     },
-    leaves: (number: number) => {
+    leaves: (number: number, isSlow = false): (() => void) => {
       const { edit } = edits.find((each) => each.edit.number === number) ?? {};
 
       if (edit === undefined) {
@@ -259,8 +260,17 @@ function court(authors?: Array<number>) {
         }),
       );
 
+      const arrives = () => {
+        judge.arrives({ tab: 1, client: 1, line, server, bytes });
+      };
+
       judge.leavesPage({ tab: 1, client: 1, line, bytes });
-      judge.arrives({ tab: 1, client: 1, line, server, bytes });
+
+      if (!isSlow) {
+        arrives();
+      }
+
+      return arrives;
     },
     stores: (entry: Uint8Array) => {
       log.push(entry);
@@ -394,7 +404,7 @@ function goesBackToARefusal(now: Court): void {
 }
 
 const batch = (fence: number) => ({
-  ...{ canvas: "canvas", history: "history", fence, expectedHead: 0, batchId: "batch" },
+  ...{ canvas: "canvas", log: "", history: "history", fence, expectedHead: 0, batchId: "batch" },
   entries: [new Uint8Array([1])],
 });
 
@@ -821,6 +831,20 @@ test("a refusal is right when nobody heard that the edit before it was refused t
   expect(whats(now)).toEqual([]);
 });
 
+test("a refusal is right when the network brings the edit before it later", () => {
+  const now = court();
+
+  now.asks(1, "create", 2);
+
+  const arrives = now.sends(1, true);
+
+  now.asks(2, "move", 2);
+  now.sends(2);
+  arrives();
+  now.answers(2, refusedFor(RefusalReason.objectMissing));
+  expect(whats(now)).toEqual([]);
+});
+
 test.each(Object.entries(closer))("the judge finds: %s", (_, { found, play }) => {
   const now = court();
 
@@ -1111,7 +1135,7 @@ const failed = { tag: "failed", reason: "unavailable" } as const;
 const unknown = { tag: "unknown" } as const;
 
 const batchOf = (fence: number, id: string, bytes: Uint8Array, expectedHead = 0) => ({
-  ...{ canvas: "canvas", history: "history", expectedHead },
+  ...{ canvas: "canvas", log: "", history: "history", expectedHead },
   ...{ fence, batchId: id, entries: [bytes] },
 });
 

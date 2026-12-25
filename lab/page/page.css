@@ -18,7 +18,11 @@ body {
 #card {
   position: absolute;
   inset: 0 auto auto 0;
+  max-width: 240px;
+  max-height: 96px;
   padding: 24px 32px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   border: 1px solid;
   border-radius: 8px;
   background: Canvas;
@@ -45,4 +49,14 @@ footer {
 
 #status {
   margin: 0;
+}
+
+label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+#text {
+  font: inherit;
 }

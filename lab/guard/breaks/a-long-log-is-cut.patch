@@ -5,15 +5,14 @@ Test: packages/journal/test/sqlite.test.ts > a long log is read whole, from any 
 Expected: assertion 41, 10001 entries, wrong: none
 Got: 1 entries, wrong: an error
 
-diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -134,7 +134,7 @@ export function openSqliteJournal(database: DatabaseSync, newHistory: () => stri
-   const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
+@@ -175,7 +175,7 @@
+   `);
  
    const list = database.prepare(
--    "SELECT position, entry FROM entry WHERE canvas = ? AND position > ? ORDER BY position",
-+    "SELECT position, entry FROM entry WHERE canvas = ? AND position > ? ORDER BY position LIMIT 1000",
+-    "SELECT position, entry FROM entry WHERE canvas = ? AND log = ? AND position > ? ORDER BY position",
++    "SELECT position, entry FROM entry WHERE canvas = ? AND log = ? AND position > ? AND position <= 1000 ORDER BY position",
    );
  
-   const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
+   const findFirst = database.prepare(

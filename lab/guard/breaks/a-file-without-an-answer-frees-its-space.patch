@@ -1,0 +1,18 @@
+Break: A file that got no answer gives its bytes back to its canvas at once
+Promise: files-leave-room
+Rule: #80
+Test: packages/artifacts/test/quota.test.ts > a full canvas counts again after a failed file: it landed
+Expected: assertion 4, the canvas is full
+Got: reserved
+
+--- a/packages/artifacts/src/quota.ts
++++ b/packages/artifacts/src/quota.ts
+@@ -244,7 +244,7 @@ export async function openQuota(
+             try {
+               await files.put(name, content);
+             } catch (error) {
+-              canvas.failedSinceCount += weight;
++              canvas.used -= weight;
+ 
+               throw error;
+             } finally {

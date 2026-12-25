@@ -5,15 +5,14 @@ Test: packages/journal/test/sqlite.test.ts > a journal in mode OFF with synchron
 Expected: assertion 1, journal_mode is "off"
 Got: the journal starts
 
-diff --git a/packages/journal/src/sqlite.ts b/packages/journal/src/sqlite.ts
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -19,7 +19,7 @@ import type { Answer, Batch, Claim, Journal, Reading } from "./journal.ts";
+@@ -31,7 +31,7 @@
  
  const full = 2;
  const tooBig = 18;
 -const journalModes = new Set(["wal", "delete", "truncate", "persist"]);
 +const journalModes = new Set(["wal", "delete", "truncate", "persist", "off"]);
  
- const Canvas = object({
-   history: string(),
+ const Canvas = object({ history: string(), fence: number() });
+ 

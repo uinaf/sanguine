@@ -14,5 +14,5 @@ Got: welcome ann as A at 0
 -      if (outcome !== undefined) {
 +      if (outcome !== undefined && !traps.blocked.has(clientId)) {
          send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
-       } else if (traps.blocked.has(clientId) || number > connection.dropped) {
-         connection.dropped = Math.min(connection.dropped, number);
+       } else if (traps.blocked.has(clientId)) {
+         connection.hasDropped = true;

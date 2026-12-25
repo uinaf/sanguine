@@ -7,12 +7,26 @@ Got: "no answer"
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -221,6 +221,8 @@
+@@ -272,12 +272,16 @@
+   }
  
-   const findEdits = (id: string, history: string, ids: ReadonlyArray<EditId>): Finding =>
-     inOneSnapshot(() => {
+   const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
+-    inPlace(from, () => ({
+-      tag: "found",
+-      edits: ids.map(({ madeAt, random }) =>
+-        parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
+-      ),
+-    }));
++    inPlace(from, () => {
 +      database.exec("ROLLBACK; BEGIN IMMEDIATE");
 +
-       const canvas = claimedCanvas(id);
++      return {
++        tag: "found",
++        edits: ids.map(({ madeAt, random }) =>
++          parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
++        ),
++      };
++    });
  
-       if (canvas.history !== history) {
+   const read = (from: Place, after: number): Reading =>
+     inPlace(from, (): Reading => {
