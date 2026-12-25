@@ -13,6 +13,7 @@
     ".": "./src/core.ts",
     "./core.wasm": "./core.wasm",
     "./define": "./src/define/define.ts",
+    "./inside": "./src/inside.ts",
     "./url": "./src/url.ts"
   },
   "dependencies": {
