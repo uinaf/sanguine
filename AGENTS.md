@@ -80,7 +80,10 @@ Docs, tests, the lab page and the rest of `tools/` need none. Merge today's `mai
 
 - One issue, one branch, one pull request. Short [Conventional Commits](https://www.conventionalcommits.org), signed. Squash merge.
 - GitHub merges a pull request only when it accepts the signature of every commit. `verify` fails early and names the others. Then put the same content into a signed commit on a new branch from `main`, and open a new pull request.
-- Merge your own pull request when `verify` is green, the deliberate breaks still fail and every review finding is fixed or answered.
+- Get the reviews before you open the pull request, so that a finding does not cost another run of CI. When `pnpm verify` is green, commit and start them on that commit at the same time: `greptile review --agent`, and for a guarded file also the reviewer from another model family. Fix all findings together, then review again. After the third round, open the pull request and name what is left. When Greptile is not installed or not signed in, say so there and go on without it.
+- When you open the pull request, the reviewer posts its comment at once and you add the link, because every edit of the text starts CI again.
+- Merge `main` into your branch only to solve a conflict or to get something that you need.
+- When every finding on your own pull request is fixed or answered, and the run after your last edit has started, turn on auto-merge with `gh pr merge --auto --squash`. GitHub merges when `verify` is green, and that includes the deliberate breaks.
 - A change to a guarded file needs a reviewer from another model family. Start one yourself. Which files are guarded stands below.
 - After that review says ready, merge the pull request yourself when all its guarded files are in `.github/`, in `tools/` or at the root of the repository. This guide and the review check (`tools/review.ts`, `tools/review-policy.ts` and their tests) are not among these.
 - The lead merges every other pull request with a guarded file. The lead is the agent that plans and coordinates the work. When nobody leads, the author merges it after the review. The lead also gets the missing review for open pull requests from others, and merges them.
