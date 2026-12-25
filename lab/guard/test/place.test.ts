@@ -41,7 +41,7 @@ async function makePatch(from: string, to: string, ...options: Array<string>): P
   git("add", "code.ts");
   await save(to);
 
-  return `Break: It turns right\nGot: "right"\n\n${git("diff", ...options, "--", "code.ts")}`;
+  return `Break: It turns right\n\n${git("diff", ...options, "--", "code.ts")}`;
 }
 
 function plant(patch: string, source: string): string {

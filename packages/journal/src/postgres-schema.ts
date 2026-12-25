@@ -1,4 +1,4 @@
-import { lateWrites } from "./budget.ts";
+import { claimTimes, lateWrites } from "./budget.ts";
 
 const requirePrimary = `
   IF pg_is_in_recovery() THEN
@@ -6,7 +6,7 @@ const requirePrimary = `
   END IF;
 `;
 
-const version = 1;
+const version = 2;
 
 /**
  * One transaction, so a database that is refused stays as it was. Several openings at once take
@@ -45,6 +45,10 @@ CREATE TABLE IF NOT EXISTS sanguine.canvas (
   fence bigint NOT NULL,
   earlier text[] NOT NULL DEFAULT '{}',
   back_to bigint[] NOT NULL DEFAULT '{}',
+  address text NOT NULL DEFAULT '',
+  attempt text NOT NULL DEFAULT '',
+  for_stop boolean NOT NULL DEFAULT false,
+  extended timestamptz,
   CHECK (cardinality(earlier) = cardinality(back_to))
 );
 
@@ -136,12 +140,119 @@ CREATE OR REPLACE FUNCTION sanguine.claim(
 BEGIN
   PERFORM sanguine.require_safe();
 
-  INSERT INTO sanguine.canvas AS c (id, history, fence) VALUES (in_canvas, in_history, 1)
-  ON CONFLICT (id) DO UPDATE SET fence = c.fence + 1
+  INSERT INTO sanguine.canvas AS c (id, history, fence, extended)
+  VALUES (in_canvas, in_history, 1, clock_timestamp())
+  ON CONFLICT (id) DO UPDATE SET fence = c.fence + 1, address = '', attempt = '',
+    for_stop = false, extended = clock_timestamp()
   RETURNING c.history, c.fence, c.earlier, c.back_to
   INTO claim.history, claim.fence, claim.earlier, claim.back_to;
 
   claim.head := sanguine.head_of(in_canvas, '');
+END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.claim_for(
+  in_canvas text, in_history text, in_address text, in_attempt text,
+  in_why text, in_own_history text, in_own_fence bigint,
+  OUT tag text, OUT history text, OUT fence bigint, OUT head bigint, OUT earlier text[],
+  OUT back_to bigint[], OUT address text, OUT attempt text, OUT left_ms bigint
+) LANGUAGE plpgsql AS $$
+DECLARE
+  holder sanguine.canvas;
+  is_own boolean;
+  is_same boolean;
+BEGIN
+  PERFORM sanguine.require_safe();
+
+  INSERT INTO sanguine.canvas (id, history, fence) VALUES (in_canvas, in_history, 0)
+  ON CONFLICT (id) DO NOTHING;
+
+  SELECT * INTO holder FROM sanguine.canvas c WHERE c.id = in_canvas FOR NO KEY UPDATE;
+
+  is_same := holder.attempt = in_attempt;
+
+  IF is_same AND holder.extended IS NULL THEN
+    tag := 'held';
+    address := '';
+    attempt := '';
+    left_ms := 0;
+    RETURN;
+  END IF;
+
+  is_own := coalesce(
+    in_why = 'again' AND holder.history = in_own_history AND holder.fence = in_own_fence, false
+  );
+
+  left_ms := coalesce(
+    ${claimTimes.lastsMs} - extract(epoch FROM clock_timestamp() - holder.extended) * 1000, 0
+  );
+
+  IF NOT is_same AND NOT is_own AND left_ms > 0 AND left_ms <= 2 * ${claimTimes.lastsMs} AND (
+    holder.for_stop
+    OR in_why IS NULL
+    OR in_why = 'again'
+    OR in_why = 'no_owner_there' AND left_ms > ${claimTimes.lastsMs - claimTimes.goneMs}
+  ) THEN
+    tag := 'held';
+    address := holder.address;
+    attempt := holder.attempt;
+    RETURN;
+  END IF;
+
+  IF is_same THEN
+    UPDATE sanguine.canvas c SET extended = clock_timestamp() WHERE c.id = in_canvas;
+  ELSE
+    UPDATE sanguine.canvas c SET fence = c.fence + 1, address = in_address, attempt = in_attempt,
+      for_stop = coalesce(in_why = 'stop', false) OR is_own AND c.for_stop,
+      extended = clock_timestamp()
+    WHERE c.id = in_canvas;
+  END IF;
+
+  SELECT 'claimed', c.history, c.fence, c.earlier, c.back_to
+  INTO tag, claim_for.history, claim_for.fence, claim_for.earlier, claim_for.back_to
+  FROM sanguine.canvas c WHERE c.id = in_canvas;
+
+  claim_for.head := sanguine.head_of(in_canvas, '');
+END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.extend(
+  in_canvas text[], in_history text[], in_fence bigint[]
+) RETURNS text[] LANGUAGE plpgsql AS $$
+DECLARE
+  free text[];
+BEGIN
+  PERFORM sanguine.require_safe();
+
+  SELECT coalesce(array_agg(mine.id), '{}') INTO free FROM (
+    SELECT c.id FROM sanguine.canvas c
+    WHERE c.id = ANY (in_canvas) AND EXISTS (
+      SELECT FROM unnest(in_canvas, in_history, in_fence) AS asked (canvas, history, fence)
+      WHERE asked.canvas = c.id AND asked.history = c.history AND asked.fence = c.fence
+    )
+    ORDER BY c.id FOR NO KEY UPDATE OF c SKIP LOCKED
+  ) mine;
+
+  UPDATE sanguine.canvas c SET extended = clock_timestamp() WHERE c.id = ANY (free);
+
+  RETURN (
+    SELECT array_agg(CASE
+      WHEN c.history IS DISTINCT FROM asked.history OR c.fence IS DISTINCT FROM asked.fence
+        THEN 'lost'
+      WHEN c.id = ANY (free) THEN 'held'
+      ELSE 'busy'
+    END ORDER BY asked.place)
+    FROM unnest(in_canvas, in_history, in_fence)
+      WITH ORDINALITY AS asked (canvas, history, fence, place)
+    LEFT JOIN sanguine.canvas c ON c.id = asked.canvas
+  );
+END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.give_back(in_canvas text, in_history text, in_fence bigint)
+RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM sanguine.require_safe();
+
+  UPDATE sanguine.canvas c SET fence = c.fence + 1, for_stop = false, extended = NULL
+  WHERE c.id = in_canvas AND c.history = in_history AND c.fence = in_fence;
 END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.commit(
@@ -167,6 +278,7 @@ BEGIN
   value := coalesce(present.head, 0);
 
   IF present.batch = in_batch THEN
+    UPDATE sanguine.canvas c SET extended = clock_timestamp() WHERE c.id = in_canvas;
     tag := 'stored';
     RETURN;
   END IF;
@@ -201,6 +313,9 @@ BEGIN
 
   INSERT INTO sanguine.log (canvas, log, head, batch) VALUES (in_canvas, in_log, value, in_batch)
   ON CONFLICT (canvas, log) DO UPDATE SET head = excluded.head, batch = excluded.batch;
+
+  UPDATE sanguine.canvas c SET extended = clock_timestamp(), for_stop = false
+  WHERE c.id = in_canvas;
 END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.renew(in_canvas text, in_history text, in_fence bigint)

@@ -2,8 +2,6 @@ Break: A copied tab goes on with the client id of an open one
 Promise: no-edit-twice
 Rule: E1
 Test: lab/test/browser.test.ts > a copied tab never uses a number again
-Expected: assertion 3, 2
-Got: 1
 
 --- a/packages/client/src/browser/device.ts
 +++ b/packages/client/src/browser/device.ts

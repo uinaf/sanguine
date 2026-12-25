@@ -2,8 +2,6 @@ Break: A log opens although an entry in the middle is missing
 Promise: bad-log-is-refused
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > a log with a hole is never read as if it were whole
-Expected: assertion 2, an error
-Got: 1: 1; 3: 3; 4: 4
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts

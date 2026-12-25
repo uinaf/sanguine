@@ -2,8 +2,6 @@ Break: A tab sends the unsent work of whoever used it before
 Promise: a-change-names-who-made-it
 Rule: E1
 Test: packages/client/test/page.test.ts > two people at one computer > a tab with the work of somebody else sends nothing of it, and starts a new record
-Expected: assertion 1, [1]: (nothing)
-Got: "edit 1", "edit 2",
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 --- a/packages/client/src/client.ts
