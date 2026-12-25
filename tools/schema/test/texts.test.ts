@@ -35,8 +35,7 @@ const isSame = (texts: ReadonlyArray<string>): boolean => {
   return written.ok && inOther(texts).equals(written.bytes);
 };
 
-/** One character of each length in UTF-8, at both ends of the range that has this length. */
-const characters = ["\u0000", "x", "\u007f", "\u0080", "é", "\u07ff", "\u0800", "漢", "\uffff"];
+const endsOfEachSize = ["\u0000", "x", "\u007f", "\u0080", "é", "\u07ff", "\u0800", "漢", "\uffff"];
 const pairs = ["\u{10000}", "🩸", "\u{10ffff}"];
 const lengths = [0, 1, 31, 32, 33, 340, 341, 342, 5000];
 
@@ -48,7 +47,7 @@ const joined = (text: string): string =>
 
 const cut = (text: string): string => `<<${text}>>`.slice(2, -2);
 
-for (const character of [...characters, ...pairs]) {
+for (const character of [...endsOfEachSize, ...pairs]) {
   const name = `U+${(character.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`;
 
   test(`texts with ${name} have the bytes that another library writes`, () => {
