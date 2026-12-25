@@ -1,0 +1,18 @@
+Break: A canvas that everybody left while it opened stays in memory
+Promise: what-is-gone-is-forgotten
+Rule: #37
+Test: packages/room/test/unused.test.ts > a canvas that everybody left while it opened does not stay
+Expected: assertion 3, closed
+Got: serving
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -444,8 +444,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     }
+   }
+ 
+-  void watchUse();
+-
+   return {
+     state: () => state,
+     ended,

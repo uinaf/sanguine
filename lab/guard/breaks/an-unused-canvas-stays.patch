@@ -1,0 +1,19 @@
+Break: A canvas that nobody uses stays in memory for ever
+Promise: what-is-gone-is-forgotten
+Rule: #37
+Test: packages/room/test/unused.test.ts > a canvas that nobody uses for a minute leaves the memory, and opens again whole
+Expected: assertion 5, closed
+Got: serving
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -147,9 +147,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+ 
+       await clock.sleep(unusedMs, signal);
+ 
+-      if (!signal.aborted) {
+-        stepDown();
+-      }
+     }
+   }
+ 

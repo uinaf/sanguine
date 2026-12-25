@@ -1,0 +1,17 @@
+Break: A canvas ends a minute after somebody left for the first time
+Promise: what-is-gone-is-forgotten
+Rule: #37
+Test: packages/room/test/unused.test.ts > the minute begins again when somebody was there
+Expected: assertion 3, serving
+Got: closed
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -140,7 +140,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+ 
+   async function watchUse(): Promise<void> {
+     if (connections.size > 0 || isDeciding || stopped.signal.aborted) {
+-      unused?.abort();
+       unused = undefined;
+     } else if (unused === undefined) {
+       const { signal } = (unused = new AbortController());

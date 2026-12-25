@@ -1,0 +1,17 @@
+Break: The minute of an unused canvas goes on when the server closes
+Promise: what-is-gone-is-forgotten
+Rule: #37
+Test: packages/room/test/unused.test.ts > a server that closes does not wait for the end of an unused canvas
+Expected: assertion 3, []
+Got: [ 60000, ]
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -182,7 +182,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+ 
+     state = "stepped down";
+     stopped.abort();
+-    unused?.abort();
+     waiting.length = 0;
+     refusals.length = 0;
+ 
