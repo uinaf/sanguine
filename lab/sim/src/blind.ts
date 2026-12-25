@@ -461,6 +461,7 @@ export const blind: Readonly<Record<string, Blind>> = {
       ...["a-read-on-postgres-sees-two-moments", "a-restored-postgres-hides-its-past"],
       ...["a-search-on-postgres-hides-the-start", "an-ended-connection-is-a-failure"],
       ...["postgres-may-answer-from-old-rows", "postgres-may-be-late"],
+      "a-renewal-on-postgres-only-reads",
     ],
     ["not seen", "no input", "every story keeps its canvas in SQLite"],
   ),

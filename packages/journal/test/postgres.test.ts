@@ -220,6 +220,39 @@ for (const [end, call] of [
   });
 }
 
+test("a claim holds only after the copies of the database confirmed it", async () => {
+  const { store, client } = await opened();
+  const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "renews", max: 1 });
+  const { journal, batch } = await claimed(await openPostgresJournal(pool, () => "history", fail));
+
+  onTestFinished(() => pool.end());
+  await waitForCopies(client, pool, "nobody");
+
+  try {
+    let said: string | undefined;
+
+    const answer = journal
+      .renew(batch)
+      .catch(() => "no answer")
+      .then((word) => (said = word));
+
+    await expect
+      .poll(async () => {
+        const { rowCount } = await client.query(
+          "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'renews' AND wait_event = 'SyncRep'",
+        );
+
+        return said !== undefined || rowCount === 1;
+      })
+      .toBe(true);
+    expect(await answer).toBe("no answer");
+  } finally {
+    await waitForCopies(client, pool, "");
+  }
+
+  expect(await journal.renew(batch), "when nobody has to confirm").toBe("held");
+});
+
 test("a connection that the server ends during a commit leaves the answer unknown", async () => {
   const { store, client } = await opened();
   const pool = new pg.Pool({ ...cluster.at(store.database), application_name: "is ended" });
