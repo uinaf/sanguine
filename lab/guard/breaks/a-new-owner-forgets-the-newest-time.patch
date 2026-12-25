@@ -2,8 +2,8 @@ Break: A new owner starts with its own clock, also when the last entry has a lat
 Promise: saved-stays-saved
 Rule: SPEC 3
 Test: packages/room/test/times.test.ts > a new owner with a slower clock goes on after the time of the last entry
-Expected: todo a-new-owner-forgets-the-newest-time
-Got: todo
+Expected: assertion 2, [0]: 7001,
+Got: 3000,
 
 --- a/packages/room/src/times.ts
 +++ b/packages/room/src/times.ts

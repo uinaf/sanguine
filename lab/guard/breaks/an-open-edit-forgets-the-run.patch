@@ -2,8 +2,8 @@ Break: A page shows the open edit of an agent without its run and person
 Promise: same-canvas
 Rule: E13
 Test: packages/client/test/writers.test.ts > an agent sees its own open edit with its run and the person
-Expected: todo an-open-edit-forgets-the-run
-Got: todo
+Expected: assertion 1, "card": "x by ann, y by bot 7/ann",
+Got: "card": "x by ann, y by bot",
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts

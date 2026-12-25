@@ -14,7 +14,7 @@ Got: shows a wrong canvas: Bo sees that place of card 1 is changed, with edit 1.
 -      objects = readShown(shown.core);
 +      objects = readShown(shown.core).map((object) => ({
 +        ...object,
-+        fields: object.fields.map((field) => ({ ...field, writer: { id: author } })),
++        fields: object.fields.map((field) => ({ ...field, writer: author ?? field.writer })),
 +      }));
      } catch (error) {
        showStates();
