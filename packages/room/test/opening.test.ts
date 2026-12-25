@@ -28,20 +28,19 @@ import {
   type World,
 } from "./harness.ts";
 
-async function store(here: World, entries: Array<Uint8Array>): Promise<void> {
-  const { history, fence } = await here.journal.claim("canvas");
+const store = (here: World, entries: Array<Uint8Array>): Promise<void> =>
+  here.another(async (owner) => {
+    for (let head = 0; head < entries.length; head += 256) {
+      const some = entries.slice(head, head + 256);
 
-  for (let head = 0; head < entries.length; head += 256) {
-    const some = entries.slice(head, head + 256);
-
-    expect(
-      await here.journal.commit({
-        ...{ canvas: "canvas", log: "", history, fence, expectedHead: head },
-        ...{ batchId: `after ${head}`, entries: some },
-      }),
-    ).toEqual({ tag: "stored", head: head + some.length });
-  }
-}
+      expect(
+        await here.journal.commit({
+          ...{ ...owner, log: "", expectedHead: head },
+          ...{ batchId: `after ${head}`, entries: some },
+        }),
+      ).toEqual({ tag: "stored", head: head + some.length });
+    }
+  });
 
 const realClock: Clock = {
   now: Date.now,
@@ -173,7 +172,7 @@ test("a server that loses its claim while it opens a room steps down, and the ne
   here.reads(async (from, after, really) => {
     if (isFirst) {
       isFirst = false;
-      await here.journal.claim("canvas");
+      await here.another();
     }
 
     return really(from, after);
@@ -201,7 +200,7 @@ test("a server that loses its claim between two parts of a log steps down", asyn
     asked.push(after);
 
     if (after === 2) {
-      await here.journal.claim("canvas");
+      await here.another();
     }
 
     const reading = await really(from, after);
@@ -428,7 +427,7 @@ test("closing the server ends the room of every canvas", async () => {
   const one = await joined(here, "A", { canvas: "one" });
   const two = await joined(here, "B", { canvas: "two" });
 
-  here.rooms.close();
+  await here.stops();
   expect([one.heard.at(-1), two.heard.at(-1)]).toEqual(["reconnect", "reconnect"]);
   expect([one.connection(), two.connection()]).toEqual(["closed", "closed"]);
 });

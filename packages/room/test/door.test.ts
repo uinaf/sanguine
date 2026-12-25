@@ -126,7 +126,7 @@ test.each<[string, (door: Door) => Promise<string | void>]>([
   const ann = await joined(here, "A");
   const door = await here.rooms.door("canvas");
 
-  await here.journal.claim("canvas");
+  await here.another();
   expect(stateOf(door), "before it knows").toBe(isWorking);
   await act(door);
 
@@ -146,7 +146,7 @@ test("a server that stops gives no answer to a save that waits, and takes no oth
   const sent = door.send(saveOf(1));
 
   await pauses(here, ann);
-  here.rooms.close();
+  await here.stops();
 
   expect(await sent).toBe("stepped down");
   expect(stateOf(door)).toBe(isOver);
@@ -164,13 +164,11 @@ test("a server that stops gives no answer to a save that waits, and takes no oth
 });
 
 test.each<[string, string, (here: World) => Promise<void> | void]>([
-  ["the server closes", "Error: the server is closed", ({ rooms }) => rooms.close()],
+  ["the server closes", "Error: the server is closed", ({ rooms }) => void rooms.stop()],
   [
     "another server takes the canvas",
     'Error: the room "canvas" ended while it opened',
-    async ({ journal }) => {
-      await journal.claim("canvas");
-    },
+    ({ another }) => another(),
   ],
 ])("no door opens when %s while the room opens", async (_, expected, happens) => {
   const here = openWorld();
