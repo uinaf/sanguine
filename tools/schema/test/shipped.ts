@@ -170,10 +170,10 @@ const importsOf = (path: string, source: string): Imports => {
 
 const packageIn = (specifier: string): string => /^(?:@[^/]+\/)?[^/]+/u.exec(specifier)?.[0] ?? "";
 
-const linkedFrom = (path: string): string | undefined =>
-  lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true
-    ? resolve(dirname(path), readlinkSync(path))
-    : undefined;
+const isLinkToNothing = (path: string, to: string): boolean =>
+  lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true &&
+  resolve(dirname(path), readlinkSync(path)) === to &&
+  lstatSync(to, { throwIfNoEntry: false }) === undefined;
 
 const isFile = (path: string): boolean =>
   statSync(path, { throwIfNoEntry: false })?.isFile() === true;
@@ -226,7 +226,9 @@ export const followShipped = (folder: string): Shipped => {
     const steps = [...trail, relative(root, path)];
     const refuse = (why: string): void => void problems.push(`${steps.join(" > ")}: ${why}`);
 
-    if (linkedFrom(path) === join(root, CORE.file) && from?.folder === CORE.folder) {
+    const isOfCore = from?.folder === CORE.folder;
+
+    if (isOfCore && isLinkToNothing(path, join(root, CORE.file))) {
       reached.add(CORE.file);
 
       return;
@@ -243,6 +245,12 @@ export const followShipped = (folder: string): Shipped => {
 
     if (NEVER_SHIPS.test(at) || at.startsWith("..")) {
       refuse("never ships");
+
+      return;
+    }
+
+    if (isOfCore && at === CORE.file) {
+      reached.add(at);
 
       return;
     }
