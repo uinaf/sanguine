@@ -131,9 +131,12 @@ test("an agent acts in the run that it started, and ends it", async () => {
   await tab.client.add(moved);
   expect(writersOf(tab)).toEqual({ card: "x by bot 2/ann" });
 
-  const ending = { kind: "end", target: 2, reason: "finished", run: 2 } as const;
+  const ending = {
+    ...({ kind: "end", target: 2, reason: "finished", run: 2 } as const),
+    countsIn: "history",
+  };
 
-  await tab.client.add(ending, undefined, "history");
+  await tab.client.add(ending);
   expect(sentIn(server, 3)).toMatchObject({
     ...{ run: 2, countsIn: "history" },
     request: { kind: { case: "endRun", value: { run: 2, reason: RunEnd.finished } } },

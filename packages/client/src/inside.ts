@@ -131,14 +131,15 @@ export async function startRun<C extends AnyCanvas>(
 
   const { edits, history, shows } = inside;
   const seen = newSeen();
-  const before = history();
-  const number = await edits.request({ kind: "start", name, plannedObjects });
+
+  const { position: number, history: runOf } = await edits.request({
+    ...{ kind: "start", name, plannedObjects },
+  });
 
   if (number === undefined) {
     throw new Error("the start of a run is saved, but has no position");
   }
 
-  const runOf = before === "" ? history() : before;
   const [stopped, edit] = [new AbortController(), edits.editIn({ run: number, runOf, seen })];
 
   const look = () => {
@@ -196,7 +197,10 @@ export async function startRun<C extends AnyCanvas>(
     },
     end: async (reason) => {
       unsubscribe();
-      await edits.request({ kind: "end", target: number, reason, run: number }, runOf);
+      await edits.request(
+        { kind: "end", target: number, reason, run: number, countsIn: runOf },
+        runOf,
+      );
     },
   };
 }

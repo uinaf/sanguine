@@ -100,8 +100,8 @@ export type Tab = {
 /**
  * What a person or an agent asks for. Only an agent acts in a `run`, and it names the run in each work
  * but a start. The position at which a start is saved is the number of its run. An end and an undo are
- * about the run `target`. `countsIn` is the history in which the agent read, for every `seenUpTo` of its
- * changes (E15).
+ * about the run `target`. `countsIn` is the history of the run in which an agent acts, and of every
+ * `seenUpTo` of its changes (E11, E15).
  */
 export type Work =
   | { kind: "changes"; changes: ReadonlyArray<Change>; run?: number; countsIn?: string }
@@ -111,8 +111,9 @@ export type Work =
       target: number;
       reason: Exclude<keyof typeof RunEnd, "unspecified">;
       run?: number;
+      countsIn?: string;
     }
-  | { kind: "undo"; target: number; run?: number };
+  | { kind: "undo"; target: number; run?: number; countsIn?: string };
 
 /**
  * One piece of work that is not settled, or whose end the person has not seen yet. `waiting` work is
@@ -264,7 +265,7 @@ function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
       const { target, reason, run = 0 } = work;
 
       return {
-        ...{ changes: [], run, countsIn: run === 0 ? clickedIn : runOf },
+        ...{ changes: [], run, countsIn: run === 0 ? clickedIn : (work.countsIn ?? runOf) },
         request: { kind: { case: "endRun", value: { run: target, reason: RunEnd[reason] } } },
       };
     }
@@ -272,7 +273,7 @@ function contentOf(work: Work, clickedIn: string, runOf = ""): Content {
     case "undo":
       return {
         ...{ changes: [], run: work.run ?? 0 },
-        countsIn: work.run === undefined ? clickedIn : runOf,
+        countsIn: (work.run ?? 0) === 0 ? clickedIn : (work.countsIn ?? runOf),
         request: { kind: { case: "undoRun", value: { run: work.target } } },
       };
   }
@@ -282,7 +283,7 @@ const reasonOf = (reason: RunEnd): Extract<Work, { kind: "end" }>["reason"] =>
   reason === RunEnd.finished ? "finished" : reason === RunEnd.failed ? "failed" : "stopped";
 
 function workOf({ changes, run, request, countsIn }: Edit): Work {
-  const acting = run === 0 ? {} : { run };
+  const acting = run === 0 ? {} : { run, ...(countsIn !== "" && { countsIn }) };
 
   if (request?.kind.case === "startRun") {
     const { name, plannedObjects } = request.kind.value;
@@ -303,7 +304,7 @@ function workOf({ changes, run, request, countsIn }: Edit): Work {
     return { kind: "undo", target: request.kind.value.run, ...acting };
   }
 
-  return { kind: "changes", changes, ...acting, ...(countsIn !== "" && { countsIn }) };
+  return { kind: "changes", changes, ...(countsIn !== "" && { countsIn }), ...acting };
 }
 
 const isRequest = (work: Work): work is Request => work.kind === "end" || work.kind === "undo";

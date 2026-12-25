@@ -133,8 +133,12 @@ test("a run that began at the restore point itself is over", async () => {
 
   bot.edit(edit("C1/x", "bot 2/ann", [create("new")]));
   await hears(bot, "C1 refused runEnded");
+  bot.edit(from("back to 2", edit("C2/x", "bot 2/ann", [create("new")])));
+  await hears(bot, "C2 refused runEnded");
   ann.edit(asks("A1/x", "ann", endRun(2, "stopped")));
   await hears(ann, "A1 refused runEnded");
+  ann.edit(from("back to 2", asks("A2/x", "ann", endRun(2, "stopped"))));
+  await hears(ann, "A2 refused runEnded");
 });
 
 test("a run that began after the newest restore goes on, also below an older restore point", async () => {

@@ -100,6 +100,8 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
       over.abort();
     };
 
+    let savedIn = "";
+
     async function save(
       what: string,
       asked: Work,
@@ -130,6 +132,7 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
         throw new Error(`the agent stops, because ${what} ended as ${item?.state ?? "nothing"}`);
       }
 
+      savedIn = client.confirmed().historyId;
       await client.seen(key);
 
       return item.position;
@@ -154,7 +157,7 @@ export function openAgent({ join, openCore, clock, pauseMs, waitMs, report }: Pl
         return;
       }
 
-      const runOf = client.history();
+      const runOf = savedIn;
 
       const move = async (id: string): Promise<void> => {
         const card = cardsIn(client.picture()).find((each) => each.id === id);
