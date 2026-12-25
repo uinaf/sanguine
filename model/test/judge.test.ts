@@ -141,9 +141,9 @@ const headTooHigh: OpenCore = withOutput((bytes) => {
     return bytes;
   }
 
-  const { expectedHead, entries } = kind.value;
+  const { expectedHead, ...rest } = kind.value;
 
-  return write({ kind: { case: "toStore", value: { expectedHead: expectedHead + 1, entries } } });
+  return write({ kind: { case: "toStore", value: { ...rest, expectedHead: expectedHead + 1 } } });
 });
 
 const cannotOpen: OpenCore = () => {
@@ -205,10 +205,10 @@ test("a text is cut between characters, and the failure stays", async () => {
       return bytes;
     }
 
-    const { expectedHead, entries } = output.kind.value;
+    const { expectedHead, ...rest } = output.kind.value;
 
     return write({
-      kind: { case: "toStore", value: { expectedHead: expectedHead + 1, entries } },
+      kind: { case: "toStore", value: { ...rest, expectedHead: expectedHead + 1 } },
     });
   });
 
@@ -232,10 +232,10 @@ test("shrinking does not change one failure into another", async () => {
     const output = read(bytes);
 
     if (output.kind.case === "toStore" && output.kind.value.expectedHead > 2) {
-      const { expectedHead, entries } = output.kind.value;
+      const { expectedHead, ...rest } = output.kind.value;
 
       return write({
-        kind: { case: "toStore", value: { expectedHead: expectedHead + 1, entries } },
+        kind: { case: "toStore", value: { ...rest, expectedHead: expectedHead + 1 } },
       });
     }
 

@@ -44,6 +44,7 @@ export const invariants = {
   shownResets: "the shown copy is the confirmed one unless a preview is in use",
   lastPreview: "an older preview leaves no trace",
   savedOnce: "an edit is saved at most once",
+  named: "a group names each of its edits in order, with the entry that it made",
   createdOnce: "an object id is created at most once",
   pageOrder: "a page out of turn is refused",
   deletable: "deleting one object is never refused for its size",
@@ -402,6 +403,12 @@ const checkSteps = (steps: ReadonlyArray<Step>): Failure | null => {
       return wrongTree;
     }
 
+    const unnamed = checkNames(step);
+
+    if (unnamed) {
+      return unnamed;
+    }
+
     const undeletable = checkDelete(decided, step);
 
     if (undeletable) {
@@ -439,6 +446,33 @@ const checkTree = (step: Step): Failure | null => {
   }
 
   return null;
+};
+
+const checkNames = (step: Step): Failure | null => {
+  const { sent, seen } = step;
+  const { toStore } = seen.output;
+
+  if (sent?.kind?.case !== "decide" || !toStore) {
+    return null;
+  }
+
+  const makers = toStore.entries.map(({ kind }) =>
+    kind.case === "unknown" ? "" : JSON.stringify([kind.value.clientId, kind.value.number]),
+  );
+
+  const isNamed = new Set<string>();
+
+  const expected = sent.kind.value.proposals.map(({ edit: { clientId, number } }) => {
+    const key = JSON.stringify([clientId, number]);
+    const at = isNamed.has(key) ? -1 : makers.indexOf(key);
+    isNamed.add(key);
+
+    return { clientId, editNumber: number, position: at === -1 ? 0 : toStore.after + at + 1 };
+  });
+
+  return same(expected, toStore.decided)
+    ? null
+    : broken(step, invariants.named, expected, toStore.decided);
 };
 
 const checkDelete = (before: CopyView | null, { op, sent, seen }: Step): Failure | null => {
@@ -679,11 +713,8 @@ const asItWas: Change = { inputOf: ({ bytes }) => bytes, partOf: (output) => out
 
 const otherTime = (savedAt: number): number => (savedAt === lastNumber ? 1 : lastNumber);
 
-const withoutTimes = (entries: Entries | null): Entries | null =>
-  entries && {
-    ...entries,
-    entries: entries.entries.map((entry) => ({ ...entry, savedAt: usualTime })),
-  };
+const withoutTimes = ({ entries }: Entries): Entries["entries"] =>
+  entries.map((entry) => ({ ...entry, savedAt: usualTime }));
 
 const atAnotherTime: Change = {
   inputOf: ({ kind, bytes }) =>
@@ -695,8 +726,8 @@ const atAnotherTime: Change = {
       : bytes,
   partOf: (output) => ({
     ...output,
-    toStore: withoutTimes(output.toStore),
-    toSend: withoutTimes(output.toSend),
+    toStore: output.toStore && { ...output.toStore, entries: withoutTimes(output.toStore) },
+    toSend: output.toSend && { ...output.toSend, entries: withoutTimes(output.toSend) },
   }),
 };
 

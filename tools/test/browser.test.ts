@@ -1,5 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  chmod,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -42,8 +52,10 @@ async function setBrowser(state: string): Promise<void> {
   await writeFile(join(root, "node_modules/playwright/state"), state);
 }
 
-function start(script: string, env: Record<string, string> = {}) {
-  const { status, stdout, stderr } = spawnSync(process.execPath, [join(root, "tools", script)], {
+function start(script: string, env: Record<string, string> = {}, ...args: Array<string>) {
+  const program = join(root, "tools", script);
+
+  const { status, stdout, stderr } = spawnSync(process.execPath, [program, ...args], {
     encoding: "utf8",
     env: { ...process.env, SANGUINE_BROWSER: "chromium", ...env },
   });
@@ -125,6 +137,31 @@ test.each([
   expect(start("setup.ts").code).toBe(0);
   expect(await installs()).toBe("install --force --only-shell chromium\n");
   expect(start("doctor.ts").code).toBe(0);
+});
+
+test("a test whose browser is missing says the same as the doctor", async () => {
+  await setBrowser("error: Executable doesn't exist at /x. Run: npx playwright install");
+  await writeFile(
+    join(root, "tools/one-test.ts"),
+    'import { launchBrowser } from "./launch.ts"; await launchBrowser().catch((error) => console.log(error.message));',
+  );
+  expect(start("one-test.ts").output).toBe("chromium: it does not start. Run: pnpm run setup\n");
+});
+
+test("what builds the core installs no browser and none of the tools for tests", async () => {
+  await setBrowser("error: Executable doesn't exist at /x");
+  await rm(toolFolder(root, tools.postgres), { recursive: true });
+
+  const old = `${toolFolder(root, tools.blood)}-old`;
+
+  await mkdir(old);
+  expect(start("setup.ts", {}, "--build")).toEqual({ code: 0, output: "" });
+  await expect(access(old), "the old Blood").rejects.toThrow("ENOENT");
+  expect(await installs()).toBe("");
+  expect(start("setup.ts", {}, "--bild")).toMatchObject({
+    code: 2,
+    output: expect.stringContaining("--bild is unknown"),
+  });
 });
 
 test("another browser is installed only when somebody asks for it", async () => {

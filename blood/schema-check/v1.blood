@@ -1759,6 +1759,25 @@ priv fn describe_done(m: schema.v1.Done, mut out: std.bytes.Bytes) {
     out.push_str("}")
 }
 
+priv fn describe_decided(m: schema.v1.Decided, mut out: std.bytes.Bytes) {
+    out.push_str("{")
+    out.push_str("client_id=")
+    out.push_str("t")
+    schemacheck.put_hex(mut out, m.client_id)
+    out.push_str(";")
+    out.push_str("edit_number=")
+    out.push_str("n")
+    out.push_u64(m.edit_number)
+    out.push_str(";")
+    out.push_str("position=")
+    out.push_str("n")
+    out.push_u64(m.position)
+    out.push_str(";")
+    out.push_str("unknown=b")
+    schemacheck.put_hex(mut out, m.unknown)
+    out.push_str("}")
+}
+
 priv fn describe_batch(m: schema.v1.Batch, mut out: std.bytes.Bytes) {
     out.push_str("{")
     out.push_str("expected_head=")
@@ -1770,6 +1789,14 @@ priv fn describe_batch(m: schema.v1.Batch, mut out: std.bytes.Bytes) {
     for item in m.entries {
         out.push_str("b")
         schemacheck.put_hex(mut out, item)
+        out.push_str(",")
+    }
+    out.push_str("]")
+    out.push_str(";")
+    out.push_str("decided=")
+    out.push_str("[")
+    for item in m.decided {
+        describe_decided(item, mut out)
         out.push_str(",")
     }
     out.push_str("]")
@@ -3077,6 +3104,14 @@ priv fn take_done(data: [u8], mut at: u64) -> schema.v1.Done {
     schema.v1.Done { unknown: move unknown_ }
 }
 
+priv fn take_decided(data: [u8], mut at: u64) -> schema.v1.Decided {
+    let client_id_ = schemacheck.take_text(data, mut at)
+    let edit_number_ = schemacheck.take_u64(data, mut at)
+    let position_ = schemacheck.take_u64(data, mut at)
+    let unknown_ = schemacheck.take_bytes(data, mut at)
+    schema.v1.Decided { client_id: move client_id_, edit_number: move edit_number_, position: move position_, unknown: move unknown_ }
+}
+
 priv fn take_batch(data: [u8], mut at: u64) -> schema.v1.Batch {
     let expected_head_ = schemacheck.take_u64(data, mut at)
     let count_entries = schemacheck.take_u32(data, mut at)
@@ -3085,8 +3120,14 @@ priv fn take_batch(data: [u8], mut at: u64) -> schema.v1.Batch {
         let value = schemacheck.take_bytes(data, mut at)
         entries_.push(move value)
     }
+    let count_decided = schemacheck.take_u32(data, mut at)
+    let decided_: Vec<schema.v1.Decided> = []
+    for _ in 0..count_decided {
+        let value = take_decided(data, mut at)
+        decided_.push(move value)
+    }
     let unknown_ = schemacheck.take_bytes(data, mut at)
-    schema.v1.Batch { expected_head: move expected_head_, entries: move entries_, unknown: move unknown_ }
+    schema.v1.Batch { expected_head: move expected_head_, entries: move entries_, decided: move decided_, unknown: move unknown_ }
 }
 
 priv fn take_released(data: [u8], mut at: u64) -> schema.v1.Released {
@@ -3515,17 +3556,18 @@ pub fn size_of(message: u32) -> u64 {
         79 => std.mem.size_of<schema.v1.ComparePart>(),
         80 => std.mem.size_of<schema.v1.CoreInput>(),
         81 => std.mem.size_of<schema.v1.Done>(),
-        82 => std.mem.size_of<schema.v1.Batch>(),
-        83 => std.mem.size_of<schema.v1.Released>(),
-        84 => std.mem.size_of<schema.v1.Known>(),
-        85 => std.mem.size_of<schema.v1.SettledNumber>(),
-        86 => std.mem.size_of<schema.v1.ClientRecord>(),
-        87 => std.mem.size_of<schema.v1.View>(),
-        88 => std.mem.size_of<schema.v1.Shown>(),
-        89 => std.mem.size_of<schema.v1.Changes>(),
-        90 => std.mem.size_of<schema.v1.Part>(),
-        91 => std.mem.size_of<schema.v1.Compared>(),
-        92 => std.mem.size_of<schema.v1.CoreOutput>(),
+        82 => std.mem.size_of<schema.v1.Decided>(),
+        83 => std.mem.size_of<schema.v1.Batch>(),
+        84 => std.mem.size_of<schema.v1.Released>(),
+        85 => std.mem.size_of<schema.v1.Known>(),
+        86 => std.mem.size_of<schema.v1.SettledNumber>(),
+        87 => std.mem.size_of<schema.v1.ClientRecord>(),
+        88 => std.mem.size_of<schema.v1.View>(),
+        89 => std.mem.size_of<schema.v1.Shown>(),
+        90 => std.mem.size_of<schema.v1.Changes>(),
+        91 => std.mem.size_of<schema.v1.Part>(),
+        92 => std.mem.size_of<schema.v1.Compared>(),
+        93 => std.mem.size_of<schema.v1.CoreOutput>(),
         _ => 0,
     }
 }

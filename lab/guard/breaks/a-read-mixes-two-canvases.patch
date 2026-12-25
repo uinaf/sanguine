@@ -3,8 +3,8 @@ Promise: same-canvas
 Rule: J4
 Test: packages/journal/test/sqlite.test.ts > two canvases in one store never touch each other
 
---- a/packages/journal/src/sqlite.ts
-+++ b/packages/journal/src/sqlite.ts
+--- a/packages/journal/src/sqlite-statements.ts
++++ b/packages/journal/src/sqlite-statements.ts
 @@ -176,7 +176,7 @@
    `);
  

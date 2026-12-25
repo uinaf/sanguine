@@ -1,0 +1,64 @@
+import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+
+import { type Cluster, startCluster } from "../../../packages/journal/test/cluster.ts";
+import { tools } from "../../../tools/toolchain.ts";
+import { allMoments, countCommits, type Kill, moments, playWithKill, type Story } from "./crash.ts";
+import { type Name, names, setUp } from "./setups.ts";
+
+const story: Story = {
+  cards: 4,
+  changes: [
+    { card: 0, week: 20, after: 1 },
+    { card: 3, week: 21, after: 1 },
+  ],
+};
+
+const byAnn = new Set([1, 4, 5, 10]);
+const mostMisses = 3;
+const limitMs = 120_000;
+let cluster: Cluster | undefined;
+
+beforeAll(async () => {
+  cluster = await startCluster(tools.postgres);
+}, limitMs);
+
+afterAll(() => cluster?.stop());
+
+async function check(name: Name, kill: Kill): Promise<void> {
+  let isHit = false;
+
+  for (let miss = 0; !isHit && miss < mostMisses; miss += 1) {
+    const verdict = await playWithKill(
+      await setUp(name, cluster ?? expect.fail("Postgres does not run")),
+      ...([story, kill] as const),
+    );
+
+    expect(verdict.broken).toEqual([]);
+    isHit = verdict.isHit;
+  }
+
+  expect(isHit, "the kill came at its moment").toBe(true);
+}
+
+const at = (position: number, some: typeof moments | typeof allMoments = moments) =>
+  some.map((moment) => ({ position, moment, isByAnn: byAnn.has(position) }));
+
+const everyCommit = Array.from({ length: countCommits(story) }, (_, index) => at(index + 1)).flat();
+
+describe.concurrent("Promise on SQLite, a kill at each commit", () => {
+  test.for(everyCommit)("$moment commit $position", { timeout: limitMs }, (kill) =>
+    check("Promise on SQLite", kill),
+  );
+});
+
+const others = names
+  .filter((name) => name !== "Promise on SQLite")
+  .flatMap((name) =>
+    at(10, name.endsWith("Postgres") ? allMoments : moments).map((kill) => ({ name, ...kill })),
+  );
+
+describe.concurrent("the other pairs", () => {
+  test.for(others)("$name, $moment the undo", { timeout: limitMs }, ({ name, ...kill }) =>
+    check(name, kill),
+  );
+});

@@ -139,17 +139,17 @@ There are eleven inputs. Each one gives one output. A core that trapped or stopp
 | `load_part`     | One part of a snapshot                                                                                 |
 | `compare_part`  | One part of a snapshot                                                                                 |
 
-| Output part | Meaning                                                                                          |
-| ----------- | ------------------------------------------------------------------------------------------------ |
-| To store    | The confirmed head, and the entries for the journal that follow it. Nobody else may see them yet |
-| Answers     | Answers that may leave the server now                                                            |
-| To send     | The head before the group, and its entries. Everyone may see them now                            |
-| View        | What the copy that was read contains (section 8)                                                 |
-| Known       | What the confirmed copy already knows about the open edits of a `preview`                        |
-| Changes     | What changed in the shown copy since an earlier answer, or all of it (section 8)                 |
-| Part        | One part of a snapshot, and whether another one follows                                          |
-| Compared    | Whether the part is equal to the confirmed copy, and whether another one follows                 |
-| Fault       | The host broke the order of calls, or the input, the log or a snapshot is damaged                |
+| Output part | Meaning                                                                                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| To store    | The confirmed head, the entries for the journal that follow it, and which edit made which of them. Nobody else may see them yet |
+| Answers     | Answers that may leave the server now                                                                                           |
+| To send     | The head before the group, and its entries. Everyone may see them now                                                           |
+| View        | What the copy that was read contains (section 8)                                                                                |
+| Known       | What the confirmed copy already knows about the open edits of a `preview`                                                       |
+| Changes     | What changed in the shown copy since an earlier answer, or all of it (section 8)                                                |
+| Part        | One part of a snapshot, and whether another one follows                                                                         |
+| Compared    | Whether the part is equal to the confirmed copy, and whether another one follows                                                |
+| Fault       | The host broke the order of calls, or the input, the log or a snapshot is damaged                                               |
 
 A part that this page does not mention for an input is empty. When all parts are empty, the output is always the same: the schema calls it `Done`.
 
@@ -183,7 +183,7 @@ A `load` without a fault always ends the preview, also with no entries: the show
 
 1. If a group is open, the fault is `batch_open` (J1).
 2. Decide the edits in order, each on the decided copy that the edit before it left behind (section 4). Each edit gives exactly one answer.
-3. If there is at least one entry, the group is now open. The output has the entries under **to store** and nothing else. Each of them has the time of this `decide`. All answers are held back, also refusals and repeated answers, because they can depend on an entry that is not stored yet (R2). **Chosen here.**
+3. If there is at least one entry, the group is now open. The output has only the part **to store**. Each entry has the time of this `decide`. Beside the entries, every edit of the group is named in its order, with its client id, its number and the position of the entry that it made. The position is 0 when it made none: it was refused, or it was decided before, also earlier in the same group. So the host sees before it stores anything that no edit is missing. This is no answer. All answers are held back, also refusals and repeated answers, because they can depend on an entry that is not stored yet (R2). **Chosen here.**
 4. If there is no entry, nothing needs storing. The confirmed copy becomes equal to the decided one. The output has all answers. No group is open.
 
 An empty group is allowed. Its output is empty, and it opens nothing.
@@ -758,19 +758,19 @@ These follow from the sections above. A test can check them without the model.
 
 **A group with a refusal and a repeat**
 
-| Step | Input                                                                                                                                        | Output                                                                                                                       |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 1    | `decide`: A1/x by ann creates `card` with `x` = 64. B1/y by bot sets `card.x` = 128 and `card.z` = 1. A2/z by ann creates `card`. A1/x again | To store: entry 1, created `card`. Entry 2, set `x` to 128, replaced 64 by ann, and set `z` to 1, replaced nothing by nobody |
-| 2    | `decide`: anything. Then `stored` with head 1                                                                                                | Fault `batch_open`. Then fault `wrong_head`                                                                                  |
-| 3    | `stored` with head 2                                                                                                                         | Answers: A1 saved at 1, B1 saved at 2, A2 refused `object_exists`, A1 saved at 1. To send: entries 1 and 2                   |
-| 4    | `decide`: A2/z again, A2/q                                                                                                                   | Answers: A2 refused `object_exists`, A2 refused `number_reused`                                                              |
-| 5    | `stored` with head 2                                                                                                                         | Fault `no_batch`                                                                                                             |
+| Step | Input                                                                                                                                        | Output                                                                                                                                                           |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `decide`: A1/x by ann creates `card` with `x` = 64. B1/y by bot sets `card.x` = 128 and `card.z` = 1. A2/z by ann creates `card`. A1/x again | To store: entry 1, created `card`. Entry 2, set `x` to 128, replaced 64 by ann, and set `z` to 1, replaced nothing by nobody. A1 at 1, B1 at 2, A2 at 0, A1 at 0 |
+| 2    | `decide`: anything. Then `stored` with head 1                                                                                                | Fault `batch_open`. Then fault `wrong_head`                                                                                                                      |
+| 3    | `stored` with head 2                                                                                                                         | Answers: A1 saved at 1, B1 saved at 2, A2 refused `object_exists`, A1 saved at 1. To send: entries 1 and 2                                                       |
+| 4    | `decide`: A2/z again, A2/q                                                                                                                   | Answers: A2 refused `object_exists`, A2 refused `number_reused`                                                                                                  |
+| 5    | `stored` with head 2                                                                                                                         | Fault `no_batch`                                                                                                                                                 |
 
 **A refusal that depended on a dropped entry.** `card` exists and is saved.
 
 | Step | Input                                             | Output                                                                                                   |
 | ---- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| 1    | `decide`: A5/x deletes `card`. B7/y sets `card.x` | To store: one entry, with the whole object                                                               |
+| 1    | `decide`: A5/x deletes `card`. B7/y sets `card.x` | To store: one entry, with the whole object. A5 at its position, B7 at 0                                  |
 | 2a   | `dropped` with `forget`                           | Nothing. `card` is there again. A5 and B7 are not settled                                                |
 | 2b   | or `dropped` with `too_large`                     | Answers: A5 refused `too_large`, B7 refused `too_large`. `card` is there again. Both numbers are settled |
 
