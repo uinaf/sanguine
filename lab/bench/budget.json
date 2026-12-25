@@ -256,32 +256,32 @@
           "allocations in the tabs' cores": 1140
         }
       },
-      "refuse 32 edits that each add 900 fields to a new card": {
-        "why": "One author saves 32 KiB a second and 256 KiB at once (#253). More than 2 of these edits wait for time that does not pass in this step.",
+      "refuse 8 edits that each add 900 fields to a new card": {
+        "why": "A refused edit costs its author the bytes of its message (#253). More than 8 of these edits wait for time that does not pass in this step.",
         "counts": {
-          "messages to the server": 33,
-          "bytes to the server": 811507,
-          "messages to the tabs": 35,
-          "bytes to the tabs": 1801,
-          "writes to the devices": 132,
+          "messages to the server": 9,
+          "bytes to the server": 202956,
+          "messages to the tabs": 11,
+          "bytes to the tabs": 697,
+          "writes to the devices": 36,
           "disk syncs": 1,
           "database rows written": 3,
-          "allocations in the server's core": 2080,
-          "allocations in the tabs' cores": 73288
+          "allocations in the server's core": 562,
+          "allocations in the tabs' cores": 5453
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "One author saves 32 KiB a second and 256 KiB at once (#253). More than 2 of these edits wait for time that does not pass in this step.",
+        "why": "A refused edit costs its author the bytes of its message (#253). More than 8 of these edits wait for time that does not pass in this step.",
         "counts": {
           "messages to the server": 33,
           "bytes to the server": 41268,
           "messages to the tabs": 45,
-          "bytes to the tabs": 106383,
+          "bytes to the tabs": 106379,
           "writes to the devices": 78,
           "disk syncs": 6,
           "database rows written": 45,
-          "allocations in the server's core": 2324,
-          "allocations in the tabs' cores": 49144
+          "allocations in the server's core": 2361,
+          "allocations in the tabs' cores": 49280
         }
       },
       "the server stops at the end": {
@@ -558,6 +558,7 @@
     "open, the first person comes back to 200 objects": "A start alone costs nothing that we count, because the room loads when the first person joins. The return ran in the rest after the start",
     "restart, start it again": "A start alone costs nothing that we count, because the room loads when the first person joins. The return ran in the rest after the start",
     "restart, two people come back": "A start alone costs nothing that we count, because the room loads when the first person joins. The return ran in the rest after the start",
-    "crowded, change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers": "One author saves 32 KiB a second and 256 KiB at once (#253). More than 2 of these edits wait for time that does not pass in this step."
+    "crowded, change one card in 8 edits of 3,800 changes, as the first of its 1,000 writers": "One author saves 32 KiB a second and 256 KiB at once (#253). More than 2 of these edits wait for time that does not pass in this step.",
+    "crowded, refuse 32 edits that each add 900 fields to a new card": "A refused edit costs its author the bytes of its message (#253). More than 8 of these edits wait for time that does not pass in this step."
   }
 }

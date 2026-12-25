@@ -383,7 +383,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       const position = outcome?.case === "saved" ? outcome.value.position : 0;
 
       free();
-      cost(position > before ? (log[position - 1]?.length ?? 0) : 0);
+
+      if (outcome?.case !== "refused") {
+        cost(position > before ? (log[position - 1]?.length ?? 0) : 0);
+      }
+
       letGo(traps, proposal.edit);
     }
   }

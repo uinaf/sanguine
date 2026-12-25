@@ -4,7 +4,11 @@ import { backlog, rate } from "./budget.ts";
 import type { Clock } from "./clock.ts";
 import type { Shares } from "./shares.ts";
 
-/** What an edit costs its author. It ends once, with the bytes that every reader got: 0 if refused. */
+/**
+ * Corrects once what an edit costs its author, to the bytes that every reader got. Without it the
+ * edit costs the bytes of its message. That is right for a refused one: nobody else gets it, but one
+ * client with 1,000 of them on their way took a whole processor.
+ */
 export type Cost = (bytes: number) => void;
 
 export type Held = {

@@ -152,20 +152,37 @@ test("a person stops and undoes an agent at once, also while more of their own e
   expect(answersIn(ann)).toEqual(["A1 saved", "A2 saved", "A7 saved", "A8 saved"]);
 });
 
-test("a refused edit costs nothing", async () => {
+test("a refused edit costs the bytes of its message", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
+  const { edit: large, ...rest } = largeOf("A", 1);
+  const wrong = { ...large, changes: [...large.changes, set("nothing", "x", 1)] };
+  const seconds = (15 * text.length - savedUp) / bytesInASecond;
 
-  for (const number of [1, 2, 3]) {
-    const { edit: large, ...rest } = largeOf("A", number);
-    const wrong = set("nothing", "x", 1);
+  ann.edit({ ...rest, edit: wrong });
+  ann.edit(edit("A2/x", "ann", [create("small")]));
+  await hears(ann, "A1 refused objectMissing");
+  await passes(here, Math.floor(seconds) * 1000);
+  expect(answersIn(ann), "before its bytes are paid").toEqual(["A1 refused objectMissing"]);
+  await passes(here, 1000);
+  expect(answersIn(ann)).toEqual(["A1 refused objectMissing", "A2 saved"]);
+});
 
-    ann.edit({ ...rest, edit: { ...large, changes: [...large.changes, wrong] } });
+test("an edit that is sent again costs nothing", async () => {
+  const here = openWorld();
+  const first = await joined(here, "A");
+
+  first.edit(largeOf("A", 1, "ann", 3));
+  await hears(first, "A1 saved");
+
+  const again = await joined(here, "A");
+
+  for (let time = 0; time < 5; time += 1) {
+    again.edit(largeOf("A", 1, "ann", 3));
   }
 
-  ann.edit(edit("A4/x", "ann", [create("small")]));
-  await becomes(() => answersIn(ann).at(-1), "A4 saved");
-  expect(answersIn(ann)).toHaveLength(4);
+  again.edit(edit("A2/x", "ann", [create("small")]));
+  await hears(again, "A2 saved");
 });
 
 test(

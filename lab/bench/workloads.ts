@@ -302,12 +302,12 @@ const crowded = define({
         ),
     },
     {
-      name: "refuse 32 edits that each add 900 fields to a new card",
+      name: "refuse 8 edits that each add 900 fields to a new card",
       run: (world, crowd) =>
         setTogether(
           world,
           crowd,
-          32,
+          8,
           () => [
             { kind: { case: "create", value: { objectId: idOf(40), type: "card", fields: [] } } },
             ...count(900).map((index) => set(40, `f${String(999 - index)}`, whole(1))),
