@@ -191,6 +191,7 @@ const lists = [
       ".": { types: "./src/core.d.ts", default: "./src/core.js" },
       "./core.wasm": "./core.wasm",
       "./define": { types: "./src/define/define.d.ts", default: "./src/define/define.js" },
+      "./inside": { types: "./src/inside.d.ts", default: "./src/inside.js" },
       "./url": { types: "./src/url.d.ts", default: "./src/url.js" },
     },
     files: [
@@ -203,7 +204,7 @@ const lists = [
       ...["canvas", "change", "define", "field", "node", "translate"].flatMap((name) =>
         module(`src/define/${name}`),
       ),
-      ...module("src/entries"),
+      ...["entries", "format", "inside", "messages"].flatMap((name) => module(`src/${name}`)),
       ...module("src/url"),
       ...module("src/version"),
     ],
