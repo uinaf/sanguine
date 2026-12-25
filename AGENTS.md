@@ -23,6 +23,7 @@ Run the row that fits while you work, and `pnpm verify` once before you open the
 | ------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `blood/`                              | Examples, and [a model](model/README.md) beside the core | `pnpm exec vp test packages/core`, `pnpm exec vp run @sanguine.build/model#verify` |
 | `packages/`                           | The shipped code with the real core                      | `pnpm exec vp test packages`                                                       |
+| `examples/starter/`                   | A copy in an empty folder, in a real browser             | `pnpm exec vp test tools/pack`                                                     |
 | `proto/`, `tools/`                    | Damaged messages, and the real commands                  | `pnpm exec vp test tools`                                                          |
 | What a person sees                    | A real browser, server and file                          | `pnpm exec vp test lab/test`, `pnpm exec vp test lab/panel`                        |
 | Reconnects, crashes, late answers     | [Generated stories](lab/sim/README.md)                   | `node lab/sim/main.ts`, `pnpm exec vp test lab/sim`                                |

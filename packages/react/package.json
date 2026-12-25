@@ -12,9 +12,11 @@
   },
   "dependencies": {
     "@sanguine.build/client": "workspace:*",
-    "@sanguine.build/core": "workspace:*"
+    "@sanguine.build/core": "workspace:*",
+    "valibot": "catalog:"
   },
   "devDependencies": {
+    "@sanguine.build/proto": "workspace:*",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "happy-dom": "catalog:",
