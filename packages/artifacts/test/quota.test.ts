@@ -463,6 +463,25 @@ test("a file that lands while a canvas opens counts once", async () => {
   expect(await ask(again, 10 * mebibyte)).toBe("reserved");
 });
 
+test("a file whose put starts and ends while a canvas opens counts once", async () => {
+  const fake = newFake(0, "unknown");
+
+  fake.stored.push(store("a", gibibyte - 40 * mebibyte));
+
+  const open = await quotaOf(fake.files);
+  const save = await reserved(await open("a"), 30 * mebibyte);
+
+  fake.listing = async () => {
+    fake.listing = async () => {};
+    await save.put("a/1", new Uint8Array(30 * mebibyte));
+  };
+
+  const again = await open("a");
+
+  expect(await ask(again, 10 * mebibyte + 1)).toBe("the canvas is full");
+  expect(await ask(again, 10 * mebibyte)).toBe("reserved");
+});
+
 test("an opening that ends late takes nothing from the newer one", async () => {
   const fake = newFake(0, "unknown");
   const { promise: held, resolve: goOn } = Promise.withResolvers<void>();

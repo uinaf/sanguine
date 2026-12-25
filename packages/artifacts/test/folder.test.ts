@@ -205,6 +205,9 @@ test("only the folder of a canvas can be listed", async () => {
   await expect(files.list("..")[Symbol.asyncIterator]().next()).rejects.toThrow(
     '".." is not the folder of a canvas',
   );
+  await expect(files.list("a".repeat(63))[Symbol.asyncIterator]().next()).rejects.toThrow(
+    "is not the folder of a canvas",
+  );
 });
 
 function countingDisk() {
