@@ -100,7 +100,6 @@ type Connection = {
   state: "hello" | "joining" | "live" | "offline";
   client: string;
   hasDropped: boolean;
-  /** An edit did not fit, so the later ones wait too. The page sends them all again. */
   isFull: boolean;
 };
 

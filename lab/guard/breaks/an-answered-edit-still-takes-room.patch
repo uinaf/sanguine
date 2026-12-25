@@ -7,7 +7,7 @@ Got: welcome bob as B at 0, entry 1 is B1, B1 saved, entry 2 is B2, B2 saved, en
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -303,10 +303,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -302,10 +302,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
      log.push(...(toSend?.entries ?? []));
  
