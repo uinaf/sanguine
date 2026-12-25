@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Claim, ClaimingJournal, Owner, Why } from "@sanguine.build/journal";
 
-const patienceMs = 6000;
+import { againMs, takeMs } from "./budget.ts";
 
 const owners = new Map<string, Owner>();
 let attempts = 0;
@@ -12,7 +12,7 @@ let attempts = 0;
  * Stop. When a Stop of another process is not stored yet, it waits (O10).
  */
 export async function takes(journal: ClaimingJournal, canvas: string): Promise<Claim> {
-  const deadline = performance.now() + patienceMs;
+  const deadline = performance.now() + takeMs;
   let why: Why | undefined;
 
   for (;;) {
@@ -32,7 +32,7 @@ export async function takes(journal: ClaimingJournal, canvas: string): Promise<C
     }
 
     if (why !== undefined) {
-      await sleep(5);
+      await sleep(againMs);
     }
 
     const owner = owners.get(asked.attempt);

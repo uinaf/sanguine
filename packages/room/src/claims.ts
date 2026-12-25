@@ -29,6 +29,11 @@ export interface Claims {
     canvas: string,
     stopped: AbortSignal,
   ) => Promise<{ readonly claim: Claim; readonly kept: Kept }>;
+  /**
+   * The end of a planned stop, after the rooms. It gives back what no room gave back: a canvas whose
+   * room ended just before, or one that is still opening.
+   */
+  readonly stop: () => Promise<void>;
 }
 
 export type TimerHost = {
@@ -69,9 +74,7 @@ export function keepWithTimer(host: TimerHost): Claims {
   async function extend(each: ReadonlyArray<Keeping>): Promise<void> {
     const asked = now();
 
-    flying += 1;
-
-    try {
+    const ask = async (): Promise<void> => {
       const answers = await journal.extend(each.map(({ owner }) => owner));
 
       for (const [index, keeping] of each.entries()) {
@@ -83,11 +86,11 @@ export function keepWithTimer(host: TimerHost): Claims {
           keeping.lose();
         }
       }
-    } catch {
-      return;
-    } finally {
-      flying -= 1;
-    }
+    };
+
+    flying += 1;
+    await answerTo(ask, clock, forever);
+    flying -= 1;
   }
 
   async function tick(): Promise<void> {
@@ -205,6 +208,7 @@ export function keepWithTimer(host: TimerHost): Claims {
     let attempt = newId();
     let why: Why | undefined = before && { tag: "again", owner: before };
     let problem: unknown;
+    let heard = Promise.withResolvers<Held>();
 
     const ask = async (): Promise<Held | "claimed" | undefined> => {
       const asked = now();
@@ -215,6 +219,8 @@ export function keepWithTimer(host: TimerHost): Claims {
         const answer = await journal.claim(canvas, address, attempt, why);
 
         if (answer.tag === "held") {
+          heard.resolve(answer);
+
           return answer;
         }
 
@@ -242,7 +248,10 @@ export function keepWithTimer(host: TimerHost): Claims {
           throw new Error("the server is closed");
         }
 
-        const answer = await answerTo(ask, clock, stopped);
+        const { promise: late } = heard;
+        const answer = await answerTo(() => Promise.race([ask(), late]), clock, stopped);
+
+        heard = Promise.withResolvers();
 
         if (state !== "searching" || answer === "claimed") {
           return;
@@ -275,19 +284,30 @@ export function keepWithTimer(host: TimerHost): Claims {
       }
     };
 
-    left.delete(canvas);
-
     const { claim, asked } = await Promise.race([
       found.promise,
       search().then(() => found.promise),
     ]);
+
+    left.delete(canvas);
 
     const owner = { canvas, history: claim.history, fence: claim.fence };
 
     return { claim, kept: keep(owner, asked) };
   }
 
-  return { open };
+  async function stop(): Promise<void> {
+    const owners = [...left.values(), ...kept].map(({ owner }) => owner);
+
+    left.clear();
+    kept.clear();
+    pause.abort();
+    await Promise.all(
+      owners.map((owner) => answerTo(() => journal.giveBack(owner), clock, forever)),
+    );
+  }
+
+  return { open, stop };
 }
 
 const gone: Why = { tag: "no_owner_there" };

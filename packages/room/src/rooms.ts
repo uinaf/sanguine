@@ -164,6 +164,7 @@ export function openRooms(host: Host): Rooms {
           await room?.stop();
         }),
       );
+      await host.claims.stop();
     },
     join: (canvas, peer) => {
       let hello: Uint8Array | undefined;

@@ -112,8 +112,6 @@ export function newServer(number: number, setting: Setting): Server {
     rooms = undefined;
     void stopped.then(() => {
       if (closing.isAlive) {
-        stage.saw("server gave its canvases back");
-
         for (const judge of judges.values()) {
           judge.stops(closing.name);
         }
@@ -386,6 +384,7 @@ export function newServer(number: number, setting: Setting): Server {
       giveBack: (owner) =>
         answerLater(stage, me, stage.delay("give back"), "give back", async () => {
           await journal.giveBack(owner);
+          stage.saw("a canvas was given back");
           judgeOf(owner.canvas).givesBack(owner.fence);
         }),
       read: (from, after) => {

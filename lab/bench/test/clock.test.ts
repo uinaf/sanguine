@@ -70,6 +70,25 @@ test("a timer that repeats runs until the limit", async () => {
   expect([ticks, clock.now()]).toEqual([10, 10_500]);
 });
 
+test("a timer that nobody names still has its last moment, and what it starts is waited for", async () => {
+  const clock = newFakeClock();
+  const seen: Array<number> = [];
+
+  const repeat = () => {
+    clock.add(1000, repeat);
+  };
+
+  clock.add(1000, repeat);
+  clock.add(1000, () => {
+    clock.add(300, () => {
+      seen.push(clock.now());
+    });
+  });
+  await runOut(600_000, [{ ...sideOf(clock), next: async () => clock.next(1000) }], 1000);
+
+  expect([seen, clock.now()]).toEqual([[1300], 2300]);
+});
+
 test("a sleep leaves nothing on the signal and ends early with it", async () => {
   const clock = newFakeClock();
   const over = new AbortController();

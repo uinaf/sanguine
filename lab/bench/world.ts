@@ -409,7 +409,7 @@ export async function openWorld(takesSnapshots: boolean): Promise<Watched> {
           await server.pass(ms);
         },
       },
-    ]);
+    ], endlessMs);
   }
 
   return {

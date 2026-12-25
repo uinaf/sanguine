@@ -101,7 +101,7 @@ const others: Cases<string> = allOften([
   ...["undo has to wait: saving first", "undo has to wait: no connection"],
   "refused again on one connection",
   ...["message of a silent server", "page left with a silent server"],
-  "server gave its canvases back",
+  "a canvas was given back",
   ...["server died after it closed", "tab closed for good", "tab closed for good with open edits"],
   ...["device went back", "device went back to older numbers"],
   ...["closed tab taken over", "core of a closed tab stopped", "closed tab starts over"],

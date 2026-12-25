@@ -1,7 +1,8 @@
 /**
  * O2 and O9. `lastsMs` is the time of the journal, counted from the question. `everyMs`: the timer of a
  * server extends all its claims so often. While another server has the canvas, a room asks again after
- * `askMs`, and gives up after `openMs`, because an owner that is gone has lost its claim by then.
+ * `askMs`, and gives up after `openMs`, because an owner that is gone has lost its claim by then. A question on its
+ * way at that time still gets its 5 seconds.
  * `flying`: when so many extensions have no answer, the timer waits with the next one.
  */
 export const claims = {

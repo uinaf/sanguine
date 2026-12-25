@@ -15,7 +15,7 @@ const create = (objectId: string): Change => ({
   kind: { case: "create", value: { objectId, type: "card", fields: [] } },
 });
 
-const seconds = 10;
+const seconds = 11;
 
 const openTwo = async (world: World) => {
   await world.startServer();

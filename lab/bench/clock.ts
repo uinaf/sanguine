@@ -81,9 +81,16 @@ export type Side = {
 /**
  * Moves all sides from one timer to the next until none waits, or until the limit. No side may go
  * further than the next timer of any of them, because that timer can start or stop work in another.
+ * When none waits, `lastMs` more pass once, for a timer that `next` does not name.
  * They move one after the other, so what one starts in another can start up to one step early.
  */
-export async function runOut(limitMs: number, sides: ReadonlyArray<Side>): Promise<void> {
+export async function runOut(
+  limitMs: number,
+  sides: ReadonlyArray<Side>,
+  lastMs = 0,
+): Promise<void> {
+  let last = lastMs;
+
   for (let left = limitMs; left > 0;) {
     const waits: Array<number> = [];
 
@@ -95,11 +102,13 @@ export async function runOut(limitMs: number, sides: ReadonlyArray<Side>): Promi
       }
     }
 
-    if (waits.length === 0) {
+    if (waits.length === 0 && last === 0) {
       return;
     }
 
-    const ms = Math.min(left, ...waits);
+    const ms = Math.min(left, ...(waits.length === 0 ? [last] : waits));
+
+    last = waits.length === 0 ? 0 : lastMs;
 
     for (const side of sides) {
       await side.pass(ms);

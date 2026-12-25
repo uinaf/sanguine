@@ -57,7 +57,7 @@ function newServer(claim: (question: Question, count: number) => Promise<Asked>)
   });
 
   const stopped = new AbortController();
-  const claims = { open: (canvas: string) => kept.open(canvas, stopped.signal) };
+  const claims = { ...kept, open: (canvas: string) => kept.open(canvas, stopped.signal) };
 
   return {
     ...{ claims, stopped, clock, questions, givenBack, steady, pass },
@@ -242,6 +242,57 @@ test("a late answer counts, and a second one gives nothing back", async () => {
   expect((await opening).claim.fence).toBe(7);
   await passes(server, 1000);
   expect(server.givenBack).toEqual([]);
+});
+
+test("a late answer that the canvas is held counts, also while the next question has none", async () => {
+  const late = Promise.withResolvers<Asked>();
+
+  const server = newServer(async ({ attempt }, count) =>
+    attempt === "1" ? (count === 1 ? late.promise : never()) : claimed,
+  );
+
+  const opening = server.claims.open("canvas");
+
+  await passes(server, 5400);
+  late.resolve(heldBy("other"));
+  await passes(server, 200);
+  await opening;
+  expect(server.questions.map(({ attempt }) => attempt)).toEqual(["1", "1", "2"]);
+});
+
+test("a database that answered no extension for a while still extends the claims after it", async () => {
+  const server = newServer(async () => claimed);
+  const { kept } = await server.claims.open("canvas");
+
+  server.extends(never);
+  await passes(server, 6000);
+  expect(kept.mayShow()).not.toBe(true);
+  server.extends(held);
+  await passes(server, 6000);
+  expect(kept.mayShow()).toBe(true);
+});
+
+test("the end of a planned stop gives back what no room gave back", async () => {
+  const server = newServer(async (_, count) => (count < 4 ? claimed : never()));
+  const one = await server.claims.open("one");
+  const two = await server.claims.open("two");
+
+  await server.claims.open("still opening");
+  await one.kept.end("reopen");
+  await two.kept.end("leave");
+
+  const again = server.claims.open("one").catch(String);
+
+  await setImmediate();
+  server.stopped.abort();
+  await again;
+  await server.claims.stop();
+  expect(server.givenBack.map(({ canvas }) => canvas)).toEqual(["one", "still opening"]);
+
+  const before = server.extensions();
+
+  await passes(server, 3000);
+  expect(server.extensions()).toBe(before);
 });
 
 test("a claim that comes after the room gave up is given back", async () => {

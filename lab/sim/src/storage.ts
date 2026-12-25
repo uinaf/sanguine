@@ -18,12 +18,11 @@ import type { Sender } from "@sanguine.build/proto/v1";
 import type { Clients } from "@sanguine.build/room";
 import { array, instance, object, parse } from "valibot";
 
+import { claimTimes } from "../../../packages/journal/src/budget.ts";
 import { openStorage } from "../../storage.ts";
 
 const history = "history";
 
-const lastsMs = 5000;
-const goneMs = 2000;
 
 export type Disk = {
   /** One for each server process. */
@@ -167,13 +166,13 @@ export function openMemory(names: ReadonlyArray<string>, now: () => number): Dis
       }
 
       const leftMs =
-        known?.extendedAt === undefined ? 0 : lastsMs - Math.floor(now() - known.extendedAt);
+        known?.extendedAt === undefined ? 0 : claimTimes.lastsMs - Math.floor(now() - known.extendedAt);
 
       const isOwn = why?.tag === "again" && ownedBy(why.owner) !== undefined;
 
       const mayTake =
         known?.isForStop !== true &&
-        (why?.tag === "stop" || (why?.tag === "no_owner_there" && leftMs <= lastsMs - goneMs));
+        (why?.tag === "stop" || (why?.tag === "no_owner_there" && leftMs <= claimTimes.lastsMs - claimTimes.goneMs));
 
       if (known !== undefined && leftMs > 0 && !isOwn && !mayTake) {
         return { tag: "held", address: known.address, attempt: known.attempt, leftMs };

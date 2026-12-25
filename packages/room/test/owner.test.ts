@@ -98,6 +98,26 @@ test("a planned stop saves what is on its way, says so, and the next server need
   expect(await whoAsks(here)).toBe("claimed at once");
 });
 
+test("a planned stop gives back a canvas whose last save another batch had overtaken", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  const { promise: answered, resolve: answer } = Promise.withResolvers<undefined>();
+
+  here.answer(async () => {
+    await answered;
+
+    return { tag: "conflict", head: 1 };
+  });
+  ann.edit(card);
+  await becomes(() => here.batches.length, 1);
+
+  const stopped = here.rooms.stop();
+
+  answer(undefined);
+  await stopped;
+  expect(await whoAsks(here)).toBe("claimed at once");
+});
+
 test("a planned stop without an answer to its last save gives nothing back", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
