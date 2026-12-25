@@ -240,12 +240,13 @@ function court(authors?: Array<number>) {
         ],
       });
     },
-    sends: (number: number) => {
+    sends: (number: number, isSlow = false): (() => void) => {
       keeps(edits.map((each) => (each.edit.number === number ? { ...each, state: "sent" } : each)));
       draws({ list: listed(number, { state: "waiting", step: "sent" }) });
-      now.leaves(number);
+
+      return now.leaves(number, isSlow);
     },
-    leaves: (number: number) => {
+    leaves: (number: number, isSlow = false): (() => void) => {
       const { edit } = edits.find((each) => each.edit.number === number) ?? {};
 
       if (edit === undefined) {
@@ -259,8 +260,17 @@ function court(authors?: Array<number>) {
         }),
       );
 
+      const arrives = () => {
+        judge.arrives({ tab: 1, client: 1, line, server, bytes });
+      };
+
       judge.leavesPage({ tab: 1, client: 1, line, bytes });
-      judge.arrives({ tab: 1, client: 1, line, server, bytes });
+
+      if (!isSlow) {
+        arrives();
+      }
+
+      return arrives;
     },
     stores: (entry: Uint8Array) => {
       log.push(entry);
@@ -711,6 +721,18 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
       now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
     },
   },
+  "an edit is refused before an earlier one that then comes again": {
+    found: "refused a good edit",
+    play: (now) => {
+      now.asks(1, "create", 2);
+      now.sends(1);
+      now.asks(2, "move", 2);
+      now.sends(2);
+      now.answers(2, refusedFor(RefusalReason.objectMissing));
+      now.leaves(1);
+      now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
+    },
+  },
   "an edit is refused although an earlier one of its group is stored": {
     found: "refused a good edit",
     play: (now) => {
@@ -795,12 +817,31 @@ test("a refusal is right when nobody heard that the edit before it was refused t
   now.sends(1);
   now.asks(2, "move", 2);
   now.sends(2);
+  fails(now, "server", batchOf(1, "failed", entryOf(1, "create", {}, 2)));
+
+  const outcome = refusedFor(RefusalReason.unavailable);
+
+  now.hears({ case: "answer", value: { clientId: "id", editNumber: 1, outcome } }, true);
   now.answers(2, refusedFor(RefusalReason.objectMissing));
   expect(whats(now)).toEqual([]);
   now.greets();
   now.welcomes(0);
   now.leaves(1);
   now.judge.sends("server", batchOf(1, "batch", entryOf(1, "create", {}, 2)));
+  expect(whats(now)).toEqual([]);
+});
+
+test("a refusal is right when the network brings the edit before it later", () => {
+  const now = court();
+
+  now.asks(1, "create", 2);
+
+  const arrives = now.sends(1, true);
+
+  now.asks(2, "move", 2);
+  now.sends(2);
+  arrives();
+  now.answers(2, refusedFor(RefusalReason.objectMissing));
   expect(whats(now)).toEqual([]);
 });
 
@@ -1264,6 +1305,152 @@ test.each([
   now.sends(2);
 
   expect(whats(now)).toEqual([]);
+});
+
+test.each([
+  { name: "59,990 ms after the first answer is too soon", waits: 59_985, isTooSoon: true },
+  { name: "59,996 ms after the second answer is right", waits: 59_996, isTooSoon: false },
+])("when a page hears of one trap twice, 5 ms apart, a send $name", ({ waits, isTooSoon }) => {
+  const now = court();
+
+  now.asks(1, "trap");
+  now.sends(1);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.passes(5);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.ends(1, refused(RefusalReason.trapped));
+  now.asks(2, "create");
+  now.passes(waits);
+  now.sends(2);
+
+  expect(whats(now)).toEqual(isTooSoon ? ["sent too soon after a trap"] : []);
+});
+
+test("a minute counts from the answer that the client takes, on its next connection", () => {
+  const now = court();
+
+  now.asks(1, "trap");
+  now.sends(1);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.passes(2000);
+  now.goesTo("server");
+  now.leaves(1);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.ends(1, refused(RefusalReason.trapped));
+  now.asks(2, "create");
+  now.passes(59_000);
+  now.sends(2);
+
+  expect(whats(now)).toEqual(["sent too soon after a trap"]);
+});
+
+test.each([
+  {
+    name: "may send soon when it never took the answer and sent that edit again on a new connection",
+    act: "create" as const,
+    found: [],
+    does: (now: Court) => {
+      now.goesTo("server");
+      now.leaves(1);
+      now.stores(entryOf(1, "create"));
+      now.gives();
+      now.answers(1, savedAt(1));
+      now.ends(1, saved(1), card("card 1", "edit 1"));
+    },
+  },
+  {
+    name: "may not send soon when it sent that edit again on the same connection",
+    act: "trap" as const,
+    found: ["sent too soon after a trap"],
+    does: (now: Court) => {
+      now.leaves(1);
+      now.ends(1, refused(RefusalReason.trapped));
+    },
+  },
+  {
+    name: "may not send another edit soon on a new connection",
+    act: "trap" as const,
+    found: ["sent too soon after a trap"],
+    does: (now: Court) => {
+      now.ends(1, refused(RefusalReason.trapped));
+      now.goesTo("server");
+    },
+  },
+])("a page that was told of a trap $name", ({ act, does, found }) => {
+  const now = court();
+
+  now.asks(1, act);
+  now.sends(1);
+  now.judge.coreStops("server", [digestOf(changesOf(act, 1, 1))]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  does(now);
+  now.asks(2, "create", 2);
+  now.sends(2);
+
+  expect(whats(now)).toEqual(found);
+});
+
+test("a page that took the answer to a trap may not send that edit again on a new connection", () => {
+  const now = court();
+
+  const changes = changesOf("trap", 1, 1);
+  const edit = { clientId: "id", number: 1, digest: digestOf(changes), changes };
+
+  now.asks(1, "trap");
+  now.sends(1);
+  now.judge.coreStops("server", [edit.digest]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.ends(1, refused(RefusalReason.trapped));
+  now.goesTo("server");
+  now.judge.leavesPage({
+    ...{ tab: 1, client: 1, line: "line to server" },
+    bytes: must(
+      encodeClientMessage({
+        oldestOpenEdit: 9,
+        kind: { case: "edit", value: edit },
+      }),
+    ),
+  });
+
+  expect(whats(now)).toEqual(["sent before the device had it", "sent too soon after a trap"]);
+});
+
+test("a page that sends one trapped edit again still waits for another one", () => {
+  const now = court();
+
+  now.asks(1, "trap");
+  now.asks(2, "trap", 2);
+  now.sends(1);
+  now.sends(2);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 2, 2))]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.answers(2, refusedFor(RefusalReason.trapped));
+  now.ends(1, refused(RefusalReason.trapped));
+  now.goesTo("server");
+  now.leaves(2);
+
+  expect(whats(now)).toEqual(["sent too soon after a trap"]);
+});
+
+test("a number that trapped counts also when a new client id has the same number open", () => {
+  const now = court();
+  const changes = changesOf("create", 2, 2);
+  const edit = { clientId: "new", number: 1, digest: digestOf(changes), changes };
+
+  trapsOne(now);
+  now.judge.keeps(
+    1,
+    new Map([["own", now.recordOf({ clientId: "new", edits: [{ edit, state: "sent" }] })]]),
+  );
+  now.judge.leavesPage({
+    ...{ tab: 1, client: 1, line: "line" },
+    bytes: must(encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value: edit } })),
+  });
+
+  expect(whats(now)).toContain("sent too soon after a trap");
 });
 
 test("a second refusal needs its own reason when it comes from the next server", () => {

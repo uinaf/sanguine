@@ -1,0 +1,17 @@
+Break: The minute after a trap ends with the room that stopped
+Promise: a-trap-holds-back-its-sender
+Rule: R3
+Test: packages/room/test/together.test.ts > a page that forgot the minute in a reload does not get its edit saved sooner, and does not lose it
+Expected: assertion 2, [1]: "3 waiting",
+Got: (nothing)
+
+--- a/packages/room/src/rooms.ts
++++ b/packages/room/src/rooms.ts
+@@ -33,6 +33,7 @@ export function openRooms(host: Host): Rooms {
+     const forget = () => {
+       opening.delete(canvas);
+       open.delete(canvas);
++      remembered.blocked.clear();
+ 
+       if (remembered.alone.size + remembered.taken.size > 0) {
+         traps.set(canvas, remembered);

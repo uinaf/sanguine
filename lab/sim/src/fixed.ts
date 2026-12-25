@@ -292,6 +292,19 @@ export const fixed: ReadonlyArray<Fixed> = [
     ]),
   },
   {
+    name: "after the minute, a room decides no edit before an older one that it dropped",
+    rule: "E6, R3",
+    story: {
+      ...calm(1, 1, [
+        edit(1000, "Ann", 1, "trap", 1),
+        { do: "close", at: 5000, tab: 1, lasts: 100, crashes: false, forGood: false },
+        edit(57_000, "Ann", 2, "create", 2),
+        edit(63_000, "Ann", 3, "move", 2),
+      ]),
+      lasts: 64_000,
+    },
+  },
+  {
     name: "a device that goes back twice does not call a stored edit refused",
     rule: "E4",
     story: calm(1, 1, [
@@ -444,6 +457,29 @@ export const fixed: ReadonlyArray<Fixed> = [
           lasts: 937,
         },
       ],
+    },
+  },
+  {
+    name: "a page that lost its connection before it took an answer need not wait for a minute",
+    rule: "R3",
+    story: {
+      ...calm(1, 1, [
+        { do: "trap", at: 500, server: 1, how: "any" },
+        edit(1000, "Ann", 1, "create", 1),
+        edit(1120, "Ann", 2, "create", 2),
+        { do: "device", at: 1120, tab: 1, ms: 700, lasts: 1000 },
+        {
+          do: "kill",
+          at: 1500,
+          server: 1,
+          when: "now",
+          down: 2500,
+          vanishes: false,
+          gently: false,
+        },
+        edit(9000, "Ann", 3, "create", 3),
+      ]),
+      ...{ seed: 75, tabs: 1 },
     },
   },
   {
