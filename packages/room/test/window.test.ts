@@ -233,7 +233,7 @@ test("a reader that is behind does not keep the server busy", async () => {
 
   bot.leaves();
   await joined(here, "C", { position: 2 });
-  here.clients.add("D");
+  here.clients.set("D", "ann");
   late.isDeaf(true);
   late.say({ case: "hello", value: { protocol: 4, clientId: "D", historyId: "", position: 0 } });
   await hears(late, "entry 1 is A1");

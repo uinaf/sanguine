@@ -106,7 +106,7 @@ test.each<[string, Step]>([
     async (here, time) => {
       const tab = newTab(here);
 
-      here.clients.add(`P${time}`);
+      here.clients.set(`P${time}`, "ann");
       tab.isDeaf(true);
       tab.say({
         case: "hello",
@@ -203,7 +203,7 @@ test("while the journal says nothing, an open room forgets the connection of eac
       seat.receive(message.ok ? message.bytes : new Uint8Array());
     };
 
-    here.clients.add(client);
+    here.clients.set(client, "ann");
     say({
       case: "hello",
       value: { protocol: 4, clientId: client, historyId: "history", position: 0 },

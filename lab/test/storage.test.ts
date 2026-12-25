@@ -48,7 +48,7 @@ test("the storage waits for another program that holds the file", async () => {
 
 async function writeAgain({ clients }: Storage): Promise<{ error: string; ms: number }> {
   const start = performance.now();
-  const error = await clients.remember("canvas", "ann").then(() => "none", String);
+  const error = await clients.remember("canvas", "a tab", { id: "ann" }).then(() => "none", String);
 
   return { error, ms: performance.now() - start };
 }
