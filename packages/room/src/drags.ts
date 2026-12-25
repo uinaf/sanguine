@@ -1,8 +1,8 @@
-import { type Edit, encodeServerMessage, type PeerDrag } from "@sanguine.build/proto/v1";
+import type { Edit, PeerDrag } from "@sanguine.build/proto/v1";
 
 import { dragBytes, dragLeastBytes, dragObjects, dragRoomBytes, dragsMs } from "./budget.ts";
 import type { Clock } from "./clock.ts";
-import { Broken } from "./sending.ts";
+import { Broken, encode } from "./sending.ts";
 
 type Dragged = { waits: PeerDrag | undefined; isShown: boolean; isDropped: boolean };
 
@@ -27,7 +27,8 @@ const isEnd = ({ drag }: PeerDrag): boolean => drag.fields.length === 0;
 const costOf = ({ length }: Uint8Array): number => Math.max(length, dragLeastBytes);
 
 /**
- * Sends the first drag at once, and then the newest one of each object in every round. A drag is
+ * Sends the first drag after a quiet round at once, and then the newest one of each object in every
+ * round. So the room wakes up once more after the last one, and not again. A drag is
  * never stored, so a place that does not fit waits for the next round or for a newer one. The end of
  * a drag that others saw always goes out, and before any place. It waits for one round, because the
  * entry of its drop may still be on its way to the disk.
@@ -46,14 +47,12 @@ export function relayDrags(
 
     for (const [objectId, { waits }] of objects) {
       if (waits !== undefined && isEnd(waits) && (left === most || left >= dragLeastBytes)) {
-        const message = encodeServerMessage({ kind: { case: "drag", value: waits } });
-
         objects.delete(objectId);
 
-        if (message.ok) {
-          left -= costOf(message.bytes);
-          send(message.bytes);
-        }
+        const message = encode({ case: "drag", value: waits });
+
+        left -= costOf(message);
+        send(message);
       }
     }
 
@@ -72,20 +71,21 @@ export function relayDrags(
         continue;
       }
 
-      const message = encodeServerMessage({ kind: { case: "drag", value: dragged.waits } });
+      const message = encode({ case: "drag", value: dragged.waits });
+      const cost = costOf(message);
 
-      if (!message.ok || costOf(message.bytes) > most) {
+      if (cost > most) {
         forget(objects, objectId, dragged);
         continue;
       }
 
-      left -= costOf(message.bytes);
+      left -= cost;
 
       if (left < 0) {
         return;
       }
 
-      send(message.bytes);
+      send(message);
       objects.delete(objectId);
       objects.set(objectId, { waits: undefined, isShown: true, isDropped: false });
     }

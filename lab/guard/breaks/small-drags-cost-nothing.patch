@@ -16,4 +16,4 @@ diff --git a/packages/room/src/drags.ts b/packages/room/src/drags.ts
 +const costOf = ({ length }: Uint8Array): number => Math.max(length, 1);
  
  /**
-  * Sends the first drag at once, and then the newest one of each object in every round. A drag is
+  * Sends the first drag after a quiet round at once, and then the newest one of each object in every

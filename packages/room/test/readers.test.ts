@@ -44,6 +44,7 @@ test("others see where a drag begins at once, and then only its newest place", a
   await round(here);
   expect(bot.heard.slice(2)).toEqual(["A drags card to 3", "A drags other to 8"]);
   await round(here);
+  expect(bot.heard.slice(4), "nothing is new in this round").toEqual([]);
   expect(here.clock.sleeping(), "a room without a drag does not wake up").toEqual([]);
   drag(ann, "card", 4);
   expect(bot.heard.slice(4)).toEqual(["A drags card to 4"]);
@@ -199,7 +200,7 @@ test("who saw a drag hears its end, also when the drop comes in the same round",
   ]);
 });
 
-test("the end of a drag does not overtake the entry of its drop", async () => {
+test("the end of a drag waits for a round, so that the entry of its drop comes first", async () => {
   const here = openWorld();
   const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
 
@@ -228,6 +229,66 @@ test("who saw a drag hears its end, also when the round is full", async () => {
   ends(ann, "card");
   await round(here);
   expect(objectsIn(bot.heard)).toEqual(["ends its", "drags a", "drags b", "drags c"]);
+});
+
+test("who saw a drag hears its end, also when the page lets go after a drop", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+
+  drag(ann, "card", 1, 2);
+  ann.edit(card);
+  await hears(ann, "A1 saved");
+  await round(here);
+  ends(ann, "card");
+  await round(here);
+  expect(bot.heard.slice(1)).toEqual([
+    "A drags card to 1",
+    "entry 1 is A1",
+    "A ends its drag of card",
+  ]);
+});
+
+test("the drags of a page that leaves end, also when nothing moved for a while", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+
+  drag(ann, "card", 1);
+  await round(here);
+  expect(here.clock.sleeping(), "no round is planned").toEqual([]);
+  ann.leaves();
+  await round(here);
+  expect(bot.heard.slice(1)).toEqual(["A drags card to 1", "A ends its drag of card"]);
+});
+
+test("an edit takes out the places of all its objects", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B", { author: "bot" })];
+
+  drag(ann, "first", 1);
+  drag(ann, "one", 1);
+  drag(ann, "two", 1);
+  ann.edit(edit("A1/x", "ann", [create("one", { x: 2 }), create("two", { x: 2 })]));
+  await hears(ann, "A1 saved");
+  await round(here);
+  expect(bot.heard.slice(1)).toEqual(["A drags first to 1", "entry 1 is A1"]);
+});
+
+test("a drag that is too large for the room changes nothing", async () => {
+  const here = openWorld();
+  const [ann, bot] = [await joined(here, "A"), await joined(here, "B0", { author: "bot" })];
+
+  for (let index = 1; index < 64; index += 1) {
+    await joined(here, `B${index}`, { author: "bot" });
+  }
+
+  drag(ann, "card", 1, 2);
+  showLarge(ann, "card", dragBytes);
+  showLarge(ann, "other", dragRoomBytes / 64);
+  await round(here);
+  expect(bot.heard.slice(1)).toEqual(["A drags card to 1", "A drags card to 2"]);
+  expect(here.clock.sleeping().length, "one more round").toBe(1);
+  await round(here);
+  expect(here.clock.sleeping(), "nothing waits for ever").toEqual([]);
 });
 
 test("small drags and their ends share one limit, and no end is lost", async () => {
