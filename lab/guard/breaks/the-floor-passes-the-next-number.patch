@@ -7,7 +7,7 @@ Got: 3
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -282,7 +282,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -285,7 +285,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    }
  
    const oldestOpenEdit = (): number =>

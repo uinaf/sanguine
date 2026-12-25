@@ -7,7 +7,7 @@ Got: live with card
 
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -498,7 +498,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -520,7 +520,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
  
      const output = ask(copy.core, { case: "load", value: { after, entries } });
  

@@ -6,15 +6,15 @@ Expected: a page says that it gets no core after five failures in a row, and nev
 Got: wrong about its core: Ann's page says that it gets no core, and a new one failed 0 times in a row
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index 01eda7f..970d496 100644
+index e050a15..42b1ad7 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -837,7 +837,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -864,7 +864,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
    return {
      picture: () => ({
        connection: connectionState(),
 -      isStuck: failedCores >= patience.coreTries,
 +      isStuck: true,
+       isPaused: pause !== undefined,
        objects,
        list: listAll(),
-     }),
