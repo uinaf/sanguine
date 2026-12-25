@@ -423,6 +423,8 @@ export function newEdits({ canvas, client, find, report, announce }: Parts) {
 
       return old?.code === each.code &&
         old.message === each.message &&
+        old.next === each.next &&
+        old.canSendAgain === each.canSendAgain &&
         isSameWork(old.work, each.work)
         ? old
         : each;

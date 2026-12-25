@@ -217,6 +217,9 @@ test.for([
   expect(plan.canvas.unsaved()).toMatchObject([
     { work: { kind: "undo", run: 2 }, canSendAgain: false },
   ]);
+  expect(await plan.canvas.sendAgain("A/1")).toMatchObject({ status: "refused", code });
+  await settle();
+  expect(asked(plan.server)).toHaveLength(1);
 });
 
 test("a run that the page does not know is refused, and nothing is sent", async () => {
@@ -242,6 +245,24 @@ test("after a restore, nobody can send an old stop again, because its number can
   greet(await plan.line(1), "B", "another history");
   expect(await answered).toMatchObject({ status: "undecided", id: "A/1" });
   expect(plan.canvas.unsaved()).toMatchObject([{ id: "A/1", canSendAgain: false }]);
+  expect(await plan.canvas.sendAgain("A/1")).toMatchObject({ status: "undecided" });
+  await settle();
+  expect(asked(await plan.line(1))).toEqual([]);
+});
+
+test("a refused stop on the list says after a restore that nobody can send it again", async () => {
+  const plan = await planWithRun();
+  const answered = plan.canvas.stop(2);
+
+  await asks(plan.server, 1);
+  plan.server.tell(refused(1, "canvasFull"));
+  await answered;
+  expect(plan.canvas.unsaved()).toMatchObject([{ canSendAgain: true }]);
+  plan.server.cut();
+  plan.clock.pass(10_000);
+  greet(await plan.line(1), "B", "another history");
+  await sees(() => plan.canvas.unsaved()[0]?.canSendAgain, false);
+  expect(plan.canvas.unsaved()[0]?.next).toContain("The canvas was restored since then.");
 });
 
 test("an undo waits for what a closed tab sent, and a stop does not", async () => {
