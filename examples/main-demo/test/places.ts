@@ -5,7 +5,7 @@ import pg from "pg";
 import { array, instance, object, parse } from "valibot";
 import { onTestFinished } from "vite-plus/test";
 
-import { startCluster } from "../../../packages/journal/test/cluster.ts";
+import { type Cluster, startCluster } from "../../../packages/journal/test/cluster.ts";
 import { tools } from "../../../tools/toolchain.ts";
 import type { Log } from "./log.ts";
 
@@ -62,11 +62,8 @@ export const onSqlite = async (): Promise<Place> => ({
     ),
 });
 
-export async function onPostgres(): Promise<Place> {
-  const cluster = await startCluster(tools.postgres);
-
-  onTestFinished(() => cluster.stop());
-
+/** An empty database on this cluster. */
+export async function onCluster(cluster: Cluster): Promise<Place> {
   const { host, user, database } = cluster.at(await cluster.newDatabase());
 
   async function ask(text: string) {
@@ -109,4 +106,12 @@ export async function onPostgres(): Promise<Place> {
       return rowCount === 1;
     },
   };
+}
+
+export async function onPostgres(): Promise<Place> {
+  const cluster = await startCluster(tools.postgres);
+
+  onTestFinished(() => cluster.stop());
+
+  return onCluster(cluster);
 }

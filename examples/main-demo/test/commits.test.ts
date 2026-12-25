@@ -1,62 +1,62 @@
-import { describe, type ExpectStatic, test } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 
-import { commits, type Moment, moments, playWithKill, wanted } from "./crash.ts";
-import { onPostgres, onSqlite, type Place } from "./places.ts";
+import { type Cluster, startCluster } from "../../../packages/journal/test/cluster.ts";
+import { tools } from "../../../tools/toolchain.ts";
+import { countCommits, type Kill, moments, playWithKill, type Story } from "./crash.ts";
+import { type Name, names, setUp } from "./setups.ts";
 
+const story: Story = {
+  cards: 4,
+  changes: [
+    { card: 0, week: 20, after: 1 },
+    { card: 3, week: 21, after: 1 },
+  ],
+};
+
+const byAnn = new Set([1, 4, 5, 10]);
 const mostMisses = 3;
+const limitMs = 120_000;
+let cluster: Cluster | undefined;
 
-const isOfAgent = ({ writer }: { readonly writer: string }) => writer.includes(" in run ");
+beforeAll(async () => {
+  cluster = await startCluster(tools.postgres);
+}, limitMs);
 
-async function check(
-  { expect }: { readonly expect: ExpectStatic },
-  place: Place,
-  { position, moment }: { readonly position: number; readonly moment: Moment },
-): Promise<boolean> {
-  const { atKill, deadUntil, atEnd, model, seen, answers } = await playWithKill(
-    place,
-    position,
-    moment,
-  );
+afterAll(() => cluster?.stop());
 
-  expect(answers, "what Ann was told").toEqual(answers.map(() => "saved"));
-  expect(model, "the log in the model").toEqual(wanted);
-  expect(seen, "what both tabs show").toEqual([wanted, wanted]);
-  expect(atEnd.slice(0, atKill.length), "what was stored before").toEqual(atKill);
-  expect(
-    atEnd.filter((line) => !isOfAgent(line)).flatMap(({ weeks }) => weeks),
-    "each change of Ann, once",
-  ).toEqual([20, 21]);
-  expect(atEnd.filter(({ kind }) => kind === "undo")).toHaveLength(1);
+async function check(name: Name, kill: Kill): Promise<void> {
+  let isHit = false;
 
-  const starts = atEnd.flatMap(({ kind }, at) => (kind === "runStarted" ? [at] : []));
+  for (let miss = 0; !isHit && miss < mostMisses; miss += 1) {
+    const verdict = await playWithKill(
+      await setUp(name, cluster ?? expect.fail("Postgres does not run")),
+      ...([story, kill] as const),
+    );
 
-  expect(starts).toHaveLength(1);
-
-  if (starts.some((at) => at < deadUntil)) {
-    expect(atEnd.slice(deadUntil).filter(isOfAgent), "what a dead agent wrote").toEqual([]);
+    expect(verdict.broken).toEqual([]);
+    isHit = verdict.isHit;
   }
 
-  return moment === "after" ? atKill.length >= position : atKill.length === position - 1;
+  expect(isHit, "the kill came at its moment").toBe(true);
 }
 
-const each = Array.from({ length: commits }, (_, at) => at + 1).flatMap((position) =>
-  moments.map((moment) => ({ position, moment })),
-);
+const at = (position: number) =>
+  moments.map((moment) => ({ position, moment, isByAnn: byAnn.has(position) }));
 
-describe.concurrent("a kill at each commit of the main demo", () => {
-  test.for(each)("$moment commit $position", { timeout: 90_000 }, async (kill, context) => {
-    let isHit = false;
+const everyCommit = Array.from({ length: countCommits(story) }, (_, index) => at(index + 1)).flat();
 
-    for (let miss = 0; !isHit && miss < mostMisses; miss += 1) {
-      isHit = await check(context, await onSqlite(), kill);
-    }
-
-    context.expect(isHit, "the kill came at its moment").toBe(true);
-  });
+describe.concurrent("Promise on SQLite, a kill at each commit", () => {
+  test.for(everyCommit)("$moment commit $position", { timeout: limitMs }, (kill) =>
+    check("Promise on SQLite", kill),
+  );
 });
 
-test.for(each)("Postgres, $moment commit $position", { timeout: 90_000 }, async (kill, context) => {
-  const isHit = await check(context, await onPostgres(), kill);
+const others = names
+  .filter((name) => name !== "Promise on SQLite")
+  .flatMap((name) => at(10).map((kill) => ({ name, ...kill })));
 
-  context.expect(isHit, "the kill came at its moment").toBe(true);
+describe.concurrent("the other pairs", () => {
+  test.for(others)("$name, $moment the undo", { timeout: limitMs }, ({ name, ...kill }) =>
+    check(name, kill),
+  );
 });

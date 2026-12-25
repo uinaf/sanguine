@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 
 import { type LiveCanvas, openOn } from "@sanguine.build/client/inside";
 import { decodeClientMessage } from "@sanguine.build/proto/v1";
@@ -14,25 +15,47 @@ export const moments = ["before", "during", "after"] as const;
 
 export type Moment = (typeof moments)[number];
 
-/** Of the short story without a kill: 4 cards, a start, 4 moves with 2 changes of Ann, an end, an undo. */
-export const commits = 10;
-
-const byAnn = new Set([1, 4, 5, 10]);
-const deadlineMs = 20_000;
-const titles = ["Rent chairs", "Choose the date", "Ask the band", "Find a stage"];
-
-/** What Ann asked for. An undo leaves her two changes, and puts back everything else. */
-export const wanted: Weeks = {
-  ...{ "Rent chairs": 20, "Choose the date": 10, "Ask the band": 10, "Find a stage": 21 },
+/** `isByAnn`: this commit is hers, so "before" waits for what she sends and loses it. */
+export type Kill = {
+  readonly position: number;
+  readonly moment: Moment;
+  readonly isByAnn: boolean;
 };
 
-export type Told = {
-  /** What the log had when the server was dead. */
+/** Ann adds cards, the planner moves each one, she changes some, and she undoes the run in two tabs. */
+export type Story = {
+  readonly cards: number;
+  /** One after the other, each as soon as the log has so many entries after the start of the run. */
+  readonly changes: ReadonlyArray<{
+    readonly card: number;
+    readonly week: number;
+    readonly after: number;
+  }>;
+};
+
+const firstWeek = 10;
+const deadlineMs = 20_000;
+
+/** The cards, the start, each move, each change of Ann, the end and the undo. */
+export const countCommits = ({ cards, changes }: Story): number => cards + changes.length + 4;
+
+const titleOf = (card: number): string => `Task ${card}`;
+
+const wantedIn = ({ cards, changes }: Story): Weeks =>
+  Object.fromEntries(
+    Array.from({ length: cards }, (_, card) => [
+      titleOf(card),
+      changes.findLast((change) => change.card === card)?.week ?? firstWeek,
+    ]),
+  );
+
+/** The demo, written with one SDK and started on one kind of storage. */
+export type Setup = { readonly place: Place; readonly program: string };
+
+type Told = {
   readonly atKill: ReadonlyArray<Line>;
-  /** Up to here, an entry can be from the server that was killed. */
   readonly deadUntil: number;
   readonly atEnd: ReadonlyArray<Line>;
-  /** What the model makes of the log. */
   readonly model: Weeks;
   readonly seen: ReadonlyArray<Weeks>;
   readonly answers: ReadonlyArray<string>;
@@ -107,10 +130,12 @@ async function openTab(url: string): Promise<{ canvas: LiveCanvas<typeof Plan>; 
         send: (bytes) => {
           const message = decodeClientMessage(bytes);
 
-          wire.asked += message.ok && message.value.kind.case === "edit" ? 1 : 0;
+          const isAsking = message.ok && message.value.kind.case === "edit";
+
+          wire.asked += isAsking ? 1 : 0;
 
           if (wire.head >= wire.sendsUntil) {
-            wire.lost += 1;
+            wire.lost += isAsking ? 1 : 0;
           } else {
             socket.send(bytes);
           }
@@ -127,9 +152,12 @@ async function openTab(url: string): Promise<{ canvas: LiveCanvas<typeof Plan>; 
 const weeksOf = (canvas: LiveCanvas<typeof Plan>): Weeks =>
   Object.fromEntries(canvas.list(Task).map(({ title, week }) => [title, week]));
 
-/** The short story of the main demo, with a real `kill -9` at one moment of one commit. */
-export async function playWithKill(place: Place, position: number, moment: Moment): Promise<Told> {
-  await using app = await startApp(new URL(`../${place.program}`, import.meta.url), {
+async function play(
+  { place, program }: Setup,
+  { cards, changes }: Story,
+  { position, moment, isByAnn }: Kill,
+): Promise<Told> {
+  await using app = await startApp(new URL(`../${program}`, import.meta.url), {
     env: place.settings,
   });
 
@@ -166,8 +194,11 @@ export async function playWithKill(place: Place, position: number, moment: Momen
 
     await until(`entry ${position - 1}`, () => watcher.wire.head >= position - 1);
 
-    if (moment === "before" && byAnn.has(position)) {
-      await until("something that Ann sends", () => ann.wire.lost > 0);
+    if (moment === "before" && isByAnn) {
+      await until(
+        "something that Ann sends",
+        () => ann.wire.lost > 0 || watcher.wire.head >= position,
+      );
     } else if (moment === "during") {
       while (!(await place.isInside(app.url))) {
         await sleep(5);
@@ -192,6 +223,8 @@ export async function playWithKill(place: Place, position: number, moment: Momen
     isBack = true;
   }
 
+  const isRunOver = () => ann.canvas.runs().some(({ state }) => state.case !== "open");
+
   async function askPlanner(): Promise<number> {
     for (;;) {
       const wasBack = isBack;
@@ -215,33 +248,33 @@ export async function playWithKill(place: Place, position: number, moment: Momen
   }
 
   async function live(): Promise<ReadonlyArray<string>> {
-    const cards = await ann.canvas.edit(
-      titles.map((title, at) => Task.create({ title, week: 10 }, { x: 0, y: at * 100 })),
-    );
+    const answers = [
+      await ann.canvas.edit(
+        Array.from({ length: cards }, (_, card) =>
+          Task.create({ title: titleOf(card), week: firstWeek }, { x: 0, y: card * 100 }),
+        ),
+      ),
+    ].map(({ status }): string => status);
 
     const run = await askPlanner();
     const isAgentDead = () => run <= deadUntil;
 
-    const [first, , , last] = ann.canvas
-      .list(Task)
-      .toSorted((one, two) => titles.indexOf(one.title) - titles.indexOf(two.title));
+    for (const { card, week, after } of changes) {
+      await until(
+        `entry ${run + after}`,
+        () => ann.wire.head >= run + after || isAgentDead() || isRunOver(),
+      );
 
-    if (first === undefined || last === undefined) {
-      throw new Error("Ann does not see her cards");
+      const task = ann.canvas.list(Task).find(({ title }) => title === titleOf(card));
+
+      if (task === undefined) {
+        throw new Error("Ann does not see her card");
+      }
+
+      answers.push((await ann.canvas.edit(Task.update(task, { week }))).status);
     }
 
-    await until(
-      "the first move",
-      () => ann.canvas.get(Task, first.id)?.week === 11 || isAgentDead(),
-    );
-
-    const one = await ann.canvas.edit(Task.update(first, { week: 20 }));
-    const two = await ann.canvas.edit(Task.update(last, { week: 21 }));
-
-    await until(
-      "the end of the run",
-      () => ann.canvas.runs()[0]?.state.case !== "open" || isAgentDead(),
-    );
+    await until("the end of the run", () => isRunOver() || isAgentDead());
     await until("the run in the other tab", () => other.canvas.runs().length > 0);
 
     await until(
@@ -265,7 +298,7 @@ export async function playWithKill(place: Place, position: number, moment: Momen
 
     const clicks = await clicking;
 
-    return [cards, one, two, ...clicks, await ann.canvas.undo(run)].map(({ status }) => status);
+    return [...answers, ...[...clicks, await ann.canvas.undo(run)].map(({ status }) => status)];
   }
 
   const [, answers] = await Promise.all([strike(), live()]);
@@ -289,5 +322,51 @@ export async function playWithKill(place: Place, position: number, moment: Momen
     model: weeksIn(log),
     seen,
     answers,
+  };
+}
+
+const isOfAgent = ({ writer }: Line): boolean => writer.includes(" in run ");
+
+export type Verdict = {
+  /** False when the server died a commit too late. The promises count all the same. */
+  readonly isHit: boolean;
+  readonly broken: ReadonlyArray<string>;
+};
+
+/** Plays the story with a real `kill -9` at one moment of one commit, and says which promises broke. */
+export async function playWithKill(setup: Setup, story: Story, kill: Kill): Promise<Verdict> {
+  const { atKill, deadUntil, atEnd, model, seen, answers } = await play(setup, story, kill);
+  const starts = atEnd.flatMap(({ kind }, at) => (kind === "runStarted" ? [at] : []));
+  const isRunOfTheDead = starts.some((at) => at < deadUntil);
+
+  const facts: ReadonlyArray<readonly [what: string, got: unknown, wanted: unknown]> = [
+    ["what Ann was told", answers, answers.map(() => "saved")],
+    ["the log in the model", model, wantedIn(story)],
+    ["what both tabs show", seen, [model, model]],
+    ["what was stored before the kill", atEnd.slice(0, atKill.length), atKill],
+    [
+      "each change of Ann, once",
+      atEnd.filter((line) => !isOfAgent(line)).flatMap(({ weeks }) => weeks),
+      story.changes.map(({ week }) => week),
+    ],
+    ["the undos", atEnd.filter(({ kind }) => kind === "undo").length, 1],
+    ["the runs", starts.length, 1],
+    [
+      "what the dead agent wrote",
+      isRunOfTheDead ? atEnd.slice(deadUntil).filter(isOfAgent) : [],
+      [],
+    ],
+  ];
+
+  return {
+    isHit:
+      kill.moment === "after"
+        ? atKill.length >= kill.position
+        : atKill.length === kill.position - 1,
+    broken: facts.flatMap(([what, got, wanted]) =>
+      isDeepStrictEqual(got, wanted)
+        ? []
+        : [`${what}: ${JSON.stringify(got)}, and it should be ${JSON.stringify(wanted)}`],
+    ),
   };
 }
