@@ -350,7 +350,7 @@ type Answer =
 
 ## 10. Not proven yet
 
-- W9. [#40](https://github.com/uinaf/sanguine/issues/40) builds it. The models of section 11 are not in this repository yet. They leave out the time in W6, the limits of W4, more than one reader (W8) and the encoded pieces (W1).
+- The page does not send or show drags yet (W9), only the server relays them. The models of section 11 are not in this repository yet. They leave out the time in W6, the limits of W4, more than one reader (W8) and the encoded pieces (W1).
 - The numbers of section 11 on a real network. They come from a trial on one machine, where a program between the sockets lost packets. Cloudflare needs smaller ones, and nobody has tried a room there that sleeps while a mark is out.
 - All rules together on Sanguine code. The first models and test cores passed. The real core now runs beside [the model](../model/README.md), and the real server and client loops run in [the simulator](../lab/sim/README.md), but only with the rules that are built.
 - Power loss. The tests killed processes. No disk lost power.
@@ -394,7 +394,7 @@ type Answer =
 - W8. **A room takes at most 512 connections.** They are counted when a client is welcomed, after the room has ended the older connection of the same client id. So a person whose connection broke takes their own place again. A connection that has not said hello after 10 seconds ends, and no more than 512 of them wait for that. While the room still opens, no more than 512 connections wait for it, and the server keeps only the hello of each connection, and at most 1 KiB of it. A second message, or a larger one, ends the connection. The server turns away one more with a reason, and the page says that the canvas is full. All windows together are 32 MiB, half of them for pages that open, and what is encoded and kept is at most 8 MiB.
 - W9. **A drag is shown and never stored.**
   - The first place goes out at once, then only the newest place of each object in each round. What does not fit waits for the next round or for a newer place.
-  - **All drags of one round have one limit together,** and each client that drags gets an equal share.
+  - **All drags of one round have one limit together:** 8 KiB for each reader, and 896 KiB for all readers. The next message is always from the client that has sent the least in this round, and clients that found no space go first in the next one.
   - **An edit takes out what waits for its objects.** Its entry ends the drag of that client on that object. Each drag names the number that the next edit of its page gets. An entry with a lower number does not end it.
-  - **The server says the end of each drag that it has shown:** when the page lets go, when the page leaves, and when the drop is refused. While an edit of that client is open, the end waits for its answer. Otherwise the object jumps back for a moment.
-  - **Only a reader who has every entry and half a window free gets drags.** One who missed a round first hears that all drags are over, and then sees each one that goes on with its next place. A page also begins every connection without drags.
+  - **The server says every other end of a drag that it has shown:** when the page lets go without a drop, when the page leaves, and when the drop is refused. While the drop has no answer, the end waits for it. When the page has left, it waits only for a drop that the room had begun to decide, because nobody knows if the others come again. Otherwise the object jumps back for a moment. The end names the next edit of its page too, so the server knows of a drop that has not arrived yet.
+  - **Only a reader who has every entry gets drags, and only while a piece of an entry still fits into its window behind the whole round.** So no edit waits for a drag. One who missed a round first hears that all drags are over, and then sees each one that goes on with its next place. A page also begins every connection without drags.

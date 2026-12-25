@@ -777,6 +777,9 @@ pub struct DragPreview {
     pub object_id: str
     /// Empty when the drag is over.
     pub fields: Vec<Field>
+    /// The number that the next edit of this page gets. The entry of an edit of this page with this number
+    /// or a higher one ends the drag of each object that it changes. An older entry does not.
+    pub next_edit: u64
     /// Fields that this schema does not have, as they arrived.
     pub unknown: Vec<u8> = []
 }
@@ -3249,6 +3252,7 @@ priv fn write_hello(m: Hello, mut w: schema.wire.Writer) fails { schema.wire.Wri
 priv fn read_drag_preview(data: [u8], mut r: schema.wire.Reader, end: u64) -> DragPreview fails { schema.wire.ReadRefused } {
     let object_id_: str = ""
     let fields_: Vec<Field> = []
+    let next_edit_: u64 = 0
     let seen: u32 = 0
     let from = r.at
     let newer: u64 = 0
@@ -3267,17 +3271,23 @@ priv fn read_drag_preview(data: [u8], mut r: schema.wire.Reader, end: u64) -> Dr
                 let value = read_field(data, mut r, stop)?
                 fields_.push(move value)
             }
+            24 => {
+                seen = schema.wire.once(seen, 8, 8, start)?
+                let value = r.unsigned(data, end, 1, 9007199254740991)?
+                next_edit_ = move value
+            }
             _ => {
-                newer = newer + r.skip(data, key, 6, start, end)?
+                newer = newer + r.skip(data, key, 14, start, end)?
             }
         }
     }
-    schema.wire.all_seen(seen, 2, end)?
-    DragPreview { object_id: move object_id_, fields: move fields_, unknown: r.unknown(data, from, end, 6, newer) }
+    schema.wire.all_seen(seen, 10, end)?
+    DragPreview { object_id: move object_id_, fields: move fields_, next_edit: move next_edit_, unknown: r.unknown(data, from, end, 14, newer) }
 }
 
 priv fn write_drag_preview(m: DragPreview, mut w: schema.wire.Writer) fails { schema.wire.WriteRefused } {
-    w.unknown(m.unknown, 6, "DragPreview.unknown")?
+    w.unknown(m.unknown, 14, "DragPreview.unknown")?
+    w.unsigned(24, m.next_edit, 1, 9007199254740991, "DragPreview.next_edit")?
     let count_fields = m.fields.len()
     w.count(count_fields, 1015, "DragPreview.fields")?
     for index in 0..count_fields {

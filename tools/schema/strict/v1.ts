@@ -370,6 +370,7 @@ export const messages: ReadonlyMap<string, Known> = new Map<string, Known>([
     fields: new Map([
       [1, {"name":"objectId","wire":2}],
       [2, {"name":"fields","wire":2,"many":true,"message":"Field"}],
+      [3, {"name":"nextEdit","wire":0}],
     ]),
   }],
   ["Mark", {

@@ -492,6 +492,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       }
 
       letGo(traps, proposal.edit);
+      drags.answered(proposal.edit, outcome?.case === "saved");
     }
   }
 
@@ -503,6 +504,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const value = { clientId, editNumber: number, outcome };
 
     letGo(traps, proposal.edit);
+    drags.answered(proposal.edit, outcome.case === "saved");
     cost(0);
 
     if (outcome.case !== "saved") {
@@ -808,22 +810,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
-  const drags = relayDrags(clock, stopped.signal, report, (client) => {
-    const readers = [...connections].flatMap((each) =>
-      each.state === "live" && each.client !== client && each.reader !== undefined
-        ? [each.reader.openRound()]
-        : [],
-    );
-
-    return {
-      count: readers.length,
-      send: (message) => {
-        for (const send of readers) {
-          send(message);
-        }
-      },
-    };
-  });
+  const drags = relayDrags(clock, stopped.signal, report, () =>
+    [...connections].flatMap(({ state: isAt, client, reader }) =>
+      isAt === "live" && reader !== undefined ? [{ client, send: reader.openRound() }] : [],
+    ),
+  );
 
   function borrow(): (() => void) | undefined {
     if (borrowed >= windows.openingPlaces) {
@@ -982,6 +973,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       letPass();
       connection.reader?.expectAnswer();
       connection.reader?.answer({ clientId, editNumber: number, outcome });
+      drags.answered(edit, true);
     } else if (same !== undefined) {
       letPass();
 
@@ -1030,6 +1022,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     connection.reader?.expectAnswer();
 
     if (outcome !== undefined) {
+      drags.answered(edit, false);
       cost(0);
       refusals.set(name, {
         ...{ to: connection, free },
@@ -1048,6 +1041,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     waiting.push(next);
     waitingByName.set(name, next);
+    drags.willAnswer(edit);
   }
 
   function takeHeld(connection: Connection): void {
@@ -1069,8 +1063,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
-  function forget({ from, free }: Submission): void {
+  function forget({ from, free, proposal }: Submission): void {
     free();
+    drags.answered(proposal.edit, false);
     from.reader?.expectNoAnswer();
   }
 

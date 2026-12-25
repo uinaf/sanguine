@@ -4,12 +4,25 @@ import { dragBytes, dragObjects, dragRoomBytes, dragsMs, leastMessageBytes } fro
 import type { Clock } from "./clock.ts";
 import { Broken, encode } from "./sending.ts";
 
-type Dragged = { waits: PeerDrag | undefined; isShown: boolean; isDropped: boolean };
+type Dragged = {
+  place: PeerDrag | undefined;
+  nextEdit: number;
+  isShown: boolean;
+  isOver: boolean;
+  drop: number | undefined;
+};
 
-type Mine = { sender: PeerDrag["sender"]; objects: Map<string, Dragged> };
+type Mine = {
+  readonly client: string;
+  readonly sender: PeerDrag["sender"];
+  readonly objects: Map<string, Dragged>;
+  newestAnswer: number;
+};
 
-export type Readers = {
-  readonly count: number;
+type Next = { readonly message: Uint8Array; readonly sent: () => void };
+
+export type RoundReader = {
+  readonly client: string;
   readonly send: (message: Uint8Array) => void;
 };
 
@@ -18,117 +31,142 @@ export type Drags = {
   readonly take: (drag: PeerDrag, bytes: number) => void;
   /** An edit is newer than each place that still waits, so the ones of its objects never go out. */
   readonly passedBy: (edit: Edit) => void;
+  /** The room will answer this edit, also when its page leaves. */
+  readonly willAnswer: (edit: Edit) => void;
+  /** Call it after the entry of a saved edit is in the log. */
+  readonly answered: (edit: Edit, isSaved: boolean) => void;
   /** Ends every drag of a client that is gone. */
   readonly leaves: (client: string) => void;
 };
 
-const isEnd = ({ drag }: PeerDrag): boolean => drag.fields.length === 0;
-
 const costOf = ({ length }: Uint8Array): number => Math.max(length, leastMessageBytes);
 
+const nameOf = (client: string, number: number): string => `${client}/${number}`;
+
+const isDue = ({ isOver, drop }: Dragged): boolean => isOver && drop === undefined;
+
+const hasNews = ({ objects }: Mine): boolean =>
+  objects.values().some((dragged) => dragged.place !== undefined || isDue(dragged));
+
+const touches = ({ changes }: Edit, objectId: string): boolean =>
+  changes.some(({ kind }) => kind.case !== "unknown" && kind.value.objectId === objectId);
+
+function nextOf({ client, sender, objects }: Mine, most: number): Next | undefined {
+  for (const [objectId, dragged] of objects) {
+    if (isDue(dragged)) {
+      const drag = { objectId, fields: [], nextEdit: dragged.nextEdit };
+
+      return {
+        message: encode({ case: "drag", value: { sender, clientId: client, drag } }),
+        sent: () => {
+          objects.delete(objectId);
+        },
+      };
+    }
+  }
+
+  for (const [objectId, dragged] of [...objects]) {
+    if (dragged.place === undefined) {
+      continue;
+    }
+
+    const message = encode({ case: "drag", value: dragged.place });
+
+    if (costOf(message) <= most) {
+      return {
+        message,
+        sent: () => {
+          objects.delete(objectId);
+          objects.set(objectId, { ...dragged, place: undefined, isShown: true });
+        },
+      };
+    }
+
+    forgetPlace(objects, objectId, dragged);
+  }
+
+  return undefined;
+}
+
+function forgetPlace(objects: Mine["objects"], objectId: string, dragged: Dragged): void {
+  dragged.place = undefined;
+
+  if (!dragged.isShown) {
+    objects.delete(objectId);
+  }
+}
+
 /**
- * Sends the first drag after a quiet round at once, and then the newest one of each object in every
- * round. So the room wakes up once more after the last one, and not again. A drag is
- * never stored, so a place that does not fit waits for the next round or for a newer one. The end of
- * a drag that others saw always goes out, and before any place. It waits for one round, because the
- * entry of its drop may still be on its way to the disk.
+ * Sends the first drag after a quiet time at once, and then the newest place of each object in every
+ * round. So the room wakes up once more after the last one, and not again. A drag is never stored, so
+ * a place that does not fit waits for the next round or for a newer one. The end of a drag that others
+ * saw always goes out. When the page has dropped the object, the entry of the drop ends the drag, and
+ * the room says the end only if that edit is not saved.
  */
 export function relayDrags(
   clock: Clock,
   stopped: AbortSignal,
   report: (error: Error) => void,
-  readersBut: (client: string) => Readers,
+  openRound: () => ReadonlyArray<RoundReader>,
 ): Drags {
   const clients = new Map<string, Mine>();
+  const undecided = new Set<string>();
   let isRunning = false;
 
-  function sendEnds({ objects }: Mine, most: number, send: Readers["send"]): number {
+  function sendRound(): void {
+    const readers = openRound();
+    const most = Math.min(dragBytes, dragRoomBytes / Math.max(readers.length, 1));
+
+    const turns = [...clients.values()].flatMap((mine) =>
+      hasNews(mine) ? [{ mine, used: 0 }] : [],
+    );
+
+    const inOrder = [...turns];
     let left = most;
 
-    for (const [objectId, { waits }] of [...objects]) {
-      if (waits === undefined || !isEnd(waits)) {
-        continue;
-      }
+    for (let turn = turns[0]; turn !== undefined; turn = turns[0]) {
+      const { mine } = turn;
+      const others = readers.filter(({ client }) => client !== mine.client);
 
-      const message = encode({ case: "drag", value: waits });
-      const cost = costOf(message);
-
-      if (cost > left && left < most) {
-        return 0;
-      }
-
-      left -= cost;
-      objects.delete(objectId);
-      send(message);
-    }
-
-    return left;
-  }
-
-  function sendPlaces(
-    { objects }: Mine,
-    { most, unused }: { most: number; unused: number },
-    send: Readers["send"],
-  ): void {
-    let left = unused;
-
-    for (const [objectId, dragged] of [...objects]) {
-      if (dragged.waits === undefined || isEnd(dragged.waits)) {
-        continue;
-      }
-
-      const message = encode({ case: "drag", value: dragged.waits });
-      const cost = costOf(message);
-
-      if (cost > most) {
-        forget(objects, objectId, dragged);
-        continue;
-      }
-
-      left -= cost;
-
-      if (left < 0) {
-        return;
-      }
-
-      send(message);
-      objects.delete(objectId);
-      objects.set(objectId, { waits: undefined, isShown: true, isDropped: false });
-    }
-  }
-
-  function forget(objects: Mine["objects"], objectId: string, dragged: Dragged): void {
-    if (dragged.isShown) {
-      dragged.waits = undefined;
-    } else {
-      objects.delete(objectId);
-    }
-  }
-
-  function sendRound(): void {
-    for (const [client, mine] of clients) {
-      const { count, send } = readersBut(client);
-
-      if (count === 0) {
+      if (others.length === 0) {
         mine.objects.clear();
       }
 
-      const most = Math.min(dragBytes, dragRoomBytes / count);
+      const next = nextOf(mine, most);
 
-      sendPlaces(mine, { most, unused: sendEnds(mine, most, send) }, send);
+      turns.shift();
 
-      if (mine.objects.size === 0) {
-        clients.delete(client);
+      if (next === undefined || (costOf(next.message) > left && left < most)) {
+        continue;
+      }
+
+      next.sent();
+
+      for (const { send } of others) {
+        send(next.message);
+      }
+
+      turn.used += costOf(next.message);
+      left -= costOf(next.message);
+
+      const { used } = turn;
+      const behind = turns.findIndex((other) => other.used > used);
+
+      turns.splice(behind < 0 ? turns.length : behind, 0, turn);
+    }
+
+    for (const { mine, used } of inOrder) {
+      if (used > 0 || mine.objects.size === 0) {
+        clients.delete(mine.client);
+      }
+
+      if (used > 0 && mine.objects.size > 0) {
+        clients.set(mine.client, mine);
       }
     }
   }
 
-  const isWaiting = (): boolean =>
-    clients
-      .values()
-      .some(({ objects }) => objects.values().some(({ waits }) => waits !== undefined));
-
-  async function run(first: "at once" | "after a round"): Promise<void> {
+  async function run(): Promise<void> {
     if (isRunning) {
       return;
     }
@@ -136,11 +174,7 @@ export function relayDrags(
     isRunning = true;
 
     try {
-      if (first === "after a round") {
-        await clock.sleep(dragsMs, stopped);
-      }
-
-      while (isWaiting() && !stopped.aborted) {
+      while (clients.values().some(hasNews) && !stopped.aborted) {
         sendRound();
         await clock.sleep(dragsMs, stopped);
       }
@@ -151,71 +185,95 @@ export function relayDrags(
     }
   }
 
-  function end(client: string, { sender, objects }: Mine, objectId: string): void {
-    const dragged = objects.get(objectId);
-
-    if (dragged?.isShown === true) {
-      dragged.waits = { sender, clientId: client, drag: { objectId, fields: [] } };
+  function goOn(mine: Mine): void {
+    if (mine.objects.size === 0) {
+      clients.delete(mine.client);
     } else {
-      objects.delete(objectId);
+      clients.set(mine.client, mine);
+      void run();
     }
   }
 
-  function endDropped(client: string, mine: Mine): void {
-    for (const [objectId, { isDropped }] of mine.objects) {
-      if (isDropped) {
-        end(client, mine, objectId);
-      }
-    }
-  }
-
-  function show(mine: Mine, drag: PeerDrag): void {
-    const { objectId } = drag.drag;
-    const known = mine.objects.get(objectId);
+  function show({ objects }: Mine, place: PeerDrag): void {
+    const { objectId, nextEdit } = place.drag;
+    const known = objects.get(objectId);
 
     if (known !== undefined) {
-      known.waits = drag;
-      known.isDropped = false;
-    } else if (mine.objects.size < dragObjects) {
-      mine.objects.set(objectId, { waits: drag, isShown: false, isDropped: false });
-    } else {
-      endDropped(drag.clientId, mine);
+      Object.assign(known, { place, nextEdit, isOver: false, drop: undefined });
+    } else if (objects.size < dragObjects) {
+      objects.set(objectId, {
+        ...{ place, nextEdit, isShown: false, isOver: false, drop: undefined },
+      });
     }
+  }
+
+  function end({ objects, newestAnswer }: Mine, { objectId, nextEdit }: PeerDrag["drag"]): void {
+    const dragged = objects.get(objectId);
+
+    if (dragged === undefined) {
+      return;
+    }
+
+    const newest = nextEdit - 1;
+
+    if (newest >= dragged.nextEdit && newest > newestAnswer) {
+      dragged.drop ??= newest;
+    }
+
+    dragged.isOver = true;
+    forgetPlace(objects, objectId, dragged);
   }
 
   return {
-    take: (drag, bytes) => {
-      const { sender, clientId } = drag;
-      const mine = clients.get(clientId) ?? { sender, objects: new Map() };
+    take: (place, bytes) => {
+      const { sender, clientId: client, drag } = place;
+      const mine = clients.get(client) ?? { client, sender, objects: new Map(), newestAnswer: 0 };
 
-      if (isEnd(drag)) {
-        end(clientId, mine, drag.drag.objectId);
+      if (drag.fields.length === 0) {
+        end(mine, drag);
       } else if (bytes <= dragBytes) {
-        show(mine, drag);
+        show(mine, place);
       }
 
-      if (mine.objects.size > 0) {
-        clients.set(clientId, mine);
-        void run(isEnd(drag) ? "after a round" : "at once");
-      } else {
-        clients.delete(clientId);
-      }
+      goOn(mine);
     },
-    passedBy: ({ clientId, changes }) => {
+    passedBy: ({ clientId, number, changes }) => {
       const objects = clients.get(clientId)?.objects;
 
       for (const { kind } of changes) {
         const objectId = kind.case === "unknown" ? "" : kind.value.objectId;
         const dragged = objects?.get(objectId);
 
-        if (objects !== undefined && dragged !== undefined) {
-          dragged.isDropped = true;
-
-          if (dragged.waits !== undefined && !isEnd(dragged.waits)) {
-            forget(objects, objectId, dragged);
-          }
+        if (objects !== undefined && dragged !== undefined && number >= dragged.nextEdit) {
+          dragged.drop = number;
+          forgetPlace(objects, objectId, dragged);
         }
       }
+    },
+    willAnswer: ({ clientId, number }) => {
+      undecided.add(nameOf(clientId, number));
+    },
+    answered: (edit, isSaved) => {
+      const { clientId, number } = edit;
+      const mine = clients.get(clientId);
+
+      undecided.delete(nameOf(clientId, number));
+
+      if (mine === undefined) {
+        return;
+      }
+
+      mine.newestAnswer = Math.max(mine.newestAnswer, number);
+
+      for (const [objectId, dragged] of [...mine.objects]) {
+        if (dragged.drop === number && isSaved && touches(edit, objectId)) {
+          mine.objects.delete(objectId);
+        } else if (dragged.drop === number) {
+          dragged.drop = undefined;
+        }
+      }
+
+      goOn(mine);
     },
     leaves: (client) => {
       const mine = clients.get(client);
@@ -224,15 +282,16 @@ export function relayDrags(
         return;
       }
 
-      for (const objectId of [...mine.objects.keys()]) {
-        end(client, mine, objectId);
+      for (const [objectId, dragged] of [...mine.objects]) {
+        if (dragged.drop !== undefined && !undecided.has(nameOf(client, dragged.drop))) {
+          dragged.drop = undefined;
+        }
+
+        dragged.isOver = true;
+        forgetPlace(mine.objects, objectId, dragged);
       }
 
-      if (mine.objects.size > 0) {
-        void run("after a round");
-      } else {
-        clients.delete(client);
-      }
+      goOn(mine);
     },
   };
 }
