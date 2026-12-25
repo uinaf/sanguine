@@ -21,7 +21,7 @@ import {
 } from "./list.ts";
 import { buildGood, runGood, tryBreak } from "./plant.ts";
 import { promises } from "./promises.ts";
-import { stopEverything } from "./run.ts";
+import { stopEverything } from "../../tools/run.ts";
 import { exitCode, type Verdict } from "./verdict.ts";
 
 const source = join(import.meta.dirname, "../..");

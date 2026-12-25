@@ -5,7 +5,7 @@ import { array, literal, object, parse, string } from "valibot";
 
 import { programs } from "../../blood/vite.config.ts";
 import type { Copy } from "./check.ts";
-import { run } from "./run.ts";
+import { run } from "../../tools/run.ts";
 
 const limitMs = 60_000;
 

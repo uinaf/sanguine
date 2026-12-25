@@ -16,7 +16,7 @@ import {
 import { exit } from "../../tools/exit.ts";
 import { onePath } from "./one-path.ts";
 import { Result } from "./result.ts";
-import { type Finished, run } from "./run.ts";
+import { type Finished, run } from "../../tools/run.ts";
 import { onlyDifferent, type Values } from "./values.ts";
 
 const Failure = object({
@@ -224,7 +224,7 @@ export async function runCheck(
     });
 
     if (finished.tooSlow) {
-      return { tag: "too slow", why: `the check ran longer than ${limitMs / 1000} s` };
+      return { tag: "too slow", why: finished.output };
     }
 
     const written = await readFile(file, "utf8").catch(() => "");

@@ -62,10 +62,13 @@ export async function run(
   killGroup(pid);
   running.delete(pid);
 
+  const said = `${out}${problems}`.trim();
+  const why = `it ran longer than its limit of ${Math.ceil(limitMs / 1000)} s and was stopped`;
+
   return {
-    ok: child.exitCode === 0,
+    ok: child.exitCode === 0 && !tooSlow,
     code: child.exitCode,
     tooSlow,
-    output: `${out}${problems}`.trim(),
+    output: tooSlow ? [why, said].join("\n").trim() : said,
   };
 }

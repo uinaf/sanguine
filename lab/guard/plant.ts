@@ -11,7 +11,7 @@ import { onePath } from "./one-path.ts";
 import { notPlain, placeAll, readPatch } from "./place.ts";
 import { findPrograms } from "./programs.ts";
 import { mayBreak } from "./promises.ts";
-import { type Finished, run } from "./run.ts";
+import { type Finished, run } from "../../tools/run.ts";
 import { judge, type Verdict } from "./verdict.ts";
 
 const limitMs = 180_000;
@@ -93,7 +93,7 @@ async function buildAll(copied: Copy): Promise<Array<string>> {
     const built = await buildCold(copied, build);
 
     if (!built.ok) {
-      throw new CouldNotRun(`the unbroken code does not build: ${built.output}`);
+      throw new CouldNotRun(`${build.task} fails without a break: ${built.output}`);
     }
 
     prints.push(await fingerprint(join(copied.root, build.output)));
@@ -164,12 +164,8 @@ async function rebuild(
 ): Promise<Verdict | undefined> {
   const { ok, tooSlow, output } = await buildCold(copied, build, only);
 
-  if (tooSlow) {
-    return { tag: "too slow", why: `the build ran longer than ${limitMs / 1000} s` };
-  }
-
   if (!ok) {
-    return { tag: "does not build", why: output };
+    return { tag: tooSlow ? "too slow" : "does not build", why: output };
   }
 
   const [broken, good] = await Promise.all(

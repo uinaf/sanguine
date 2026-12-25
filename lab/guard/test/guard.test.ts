@@ -32,7 +32,7 @@ import { chooseJobs } from "../jobs.ts";
 import { onePath } from "../one-path.ts";
 import { mayBreak, promises } from "../promises.ts";
 import { findPrograms } from "../programs.ts";
-import { run } from "../run.ts";
+import { run } from "../../../tools/run.ts";
 import { makeStep, orderOfAll, type Step } from "../order.ts";
 import { onlyDifferent } from "../values.ts";
 import { exitCode, judge } from "../verdict.ts";
@@ -468,16 +468,20 @@ test("a command that never ends is stopped with everything that it started", asy
     const { spawn } = require("node:child_process");
     const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30_000)"]);
     require("node:fs").writeFileSync(${JSON.stringify(file)}, String(child.pid));
+    require("node:fs").writeSync(1, "started");
     while (true) {}
   `;
 
   try {
-    const { ok, tooSlow } = await run(process.execPath, ["-e", program], {
+    const { ok, tooSlow, output } = await run(process.execPath, ["-e", program], {
       cwd: folder,
       limitMs: 2000,
     });
 
-    expect({ ok, tooSlow }).toEqual({ ok: false, tooSlow: true });
+    expect({ ok, tooSlow, output }).toEqual({
+      ...{ ok: false, tooSlow: true },
+      output: "it ran longer than its limit of 2 s and was stopped\nstarted",
+    });
     expect(existsSync(file)).toBe(true);
 
     const child = Number(await readFile(file, "utf8"));
