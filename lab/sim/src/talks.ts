@@ -171,7 +171,7 @@ export function watchTalks(stage: Stage, { who }: Books, devices: Devices, peopl
 
     const sameEdit = `${clientId} ${number}`;
 
-    if (speaker.trapped.get(sameEdit)?.line !== line) {
+    if (speaker.trapped.get(sameEdit)?.line !== line && isOpen({ tab, client }, clientId, number)) {
       speaker.trapped.delete(sameEdit);
     }
 

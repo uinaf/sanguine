@@ -1368,6 +1368,49 @@ test.each([
   expect(whats(now)).toEqual(found);
 });
 
+test("a page that took the answer to a trap may not send that edit again on a new connection", () => {
+  const now = court();
+
+  const changes = changesOf("trap", 1, 1);
+  const edit = { clientId: "id", number: 1, digest: digestOf(changes), changes };
+
+  now.asks(1, "trap");
+  now.sends(1);
+  now.judge.coreStops("server", [edit.digest]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.ends(1, refused(RefusalReason.trapped));
+  now.goesTo("server");
+  now.judge.leavesPage({
+    ...{ tab: 1, client: 1, line: "line to server" },
+    bytes: must(
+      encodeClientMessage({
+        oldestOpenEdit: 9,
+        kind: { case: "edit", value: edit },
+      }),
+    ),
+  });
+
+  expect(whats(now)).toEqual(["sent before the device had it", "sent too soon after a trap"]);
+});
+
+test("a page that sends one trapped edit again still waits for another one", () => {
+  const now = court();
+
+  now.asks(1, "trap");
+  now.asks(2, "trap", 2);
+  now.sends(1);
+  now.sends(2);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 2, 2))]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.answers(2, refusedFor(RefusalReason.trapped));
+  now.ends(1, refused(RefusalReason.trapped));
+  now.goesTo("server");
+  now.leaves(2);
+
+  expect(whats(now)).toEqual(["sent too soon after a trap"]);
+});
+
 test("a number that trapped counts also when a new client id has the same number open", () => {
   const now = court();
   const changes = changesOf("create", 2, 2);
