@@ -16,7 +16,7 @@ export async function arrives(here: World, author: string, kept?: Kept): Promise
       ...{ openCore: newCore, device, clock: here.clock },
       connect: ({ opened, received, closed }) => {
         const seat = here.rooms.join("canvas", {
-          author: { id: author },
+          sender: { id: author },
           send: (bytes) => {
             queueMicrotask(() => {
               received(bytes);

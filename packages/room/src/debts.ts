@@ -1,4 +1,4 @@
-import type { Author } from "@sanguine.build/proto/v1";
+import type { Sender } from "@sanguine.build/proto/v1";
 
 import { backlog, rate } from "./budget.ts";
 import type { Clock } from "./clock.ts";
@@ -24,7 +24,7 @@ export type Debtor = {
 
 export type Debts = {
   readonly open: (
-    author: Author,
+    sender: Sender,
     client: () => string,
     tellLater: (number: number) => void,
   ) => Debtor;
@@ -45,7 +45,7 @@ type Account = {
   over: AbortController;
 };
 
-const payerOf = ({ id, agent }: Author): string =>
+const payerOf = ({ id, agent }: Sender): string =>
   agent === undefined ? `person ${id}` : `agents of ${agent.personId}`;
 
 /** Lets an author save only so many bytes in a second, because every entry goes to every reader. */
@@ -149,8 +149,8 @@ export function newDebts(clock: Clock, shares: Shares, fail: (cause: unknown) =>
   }
 
   return {
-    open: (author, client, tellLater) => {
-      const payer = payerOf(author);
+    open: (sender, client, tellLater) => {
+      const payer = payerOf(sender);
       const line: Line = { edits: [], tellLater };
 
       return {

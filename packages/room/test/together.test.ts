@@ -29,7 +29,7 @@ async function afterTrap(): Promise<{ here: World; ann: Person; bob: Person }> {
       trappingCore(
         (kind) =>
           kind.case === "decide" &&
-          kind.value.proposals.some(({ author, edit }) => author.id === "ann" && edit.number === 2),
+          kind.value.proposals.some(({ sender, edit }) => sender.id === "ann" && edit.number === 2),
       ),
   });
 
@@ -111,8 +111,8 @@ test.each(["another text", "unreadable"] as const)(
 
     const here = openWorld({
       openCore: () =>
-        damagedCore(({ author, edit }) =>
-          author.id === "ann" && edit.number === 2 ? damage : undefined,
+        damagedCore(({ sender, edit }) =>
+          sender.id === "ann" && edit.number === 2 ? damage : undefined,
         ),
     });
 

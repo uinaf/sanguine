@@ -6,7 +6,7 @@
  
 +const heard: Array<Uint8Array> = [];
 +
- const nobody: Peer = { author: { id: "" }, send: () => {}, close: () => {} };
+ const nobody: Peer = { sender: { id: "" }, send: () => {}, close: () => {} };
  
  const nothing: Decision = { released: undefined, isOwner: false };
 @@ -802,6 +804,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {

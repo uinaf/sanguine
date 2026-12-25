@@ -2,7 +2,16 @@ import type { Proposal } from "@sanguine.build/core";
 import type { Author } from "@sanguine.build/proto/v1";
 import { expect, test } from "vite-plus/test";
 
-import { create, edit, readEntries, set } from "../../core/test/words.ts";
+import {
+  asks,
+  create,
+  edit,
+  endRun,
+  readEntries,
+  set,
+  startRun,
+  undoRun,
+} from "../../core/test/words.ts";
 import { becomes, hears, joined, openWorld, settle, type Tab, type World } from "./harness.ts";
 import { arrives, passes } from "./people.ts";
 
@@ -99,20 +108,48 @@ test("a new edit never passes one that waits, also when the debt is just paid", 
 
 test("all agents of a person have one count, and their person another one", async () => {
   const here = openWorld();
-
-  const first = await joined(here, "A", { author: "planner 1/ann" });
-  const second = await joined(here, "B", { author: "planner 2/ann" });
+  const first = await joined(here, "A", { author: "planner for ann" });
+  const second = await joined(here, "B", { author: "writer for ann" });
   const ann = await joined(here, "C");
 
-  first.edit(largeOf("A", 1, "planner 1/ann"));
+  first.edit(asks("A1/x", "planner 0/ann", startRun()));
   await hears(first, "A1 saved");
-  second.edit(edit("B1/x", "planner 2/ann", [create("small")]));
+  second.edit(asks("B1/x", "writer 0/ann", startRun()));
+  await hears(second, "B1 saved");
+  first.edit(largeOf("A", 2, "planner 1/ann"));
+  await hears(first, "A2 saved");
+  second.edit(edit("B2/x", "writer 2/ann", [create("small")]));
   ann.edit(edit("C1/x", "ann", [create("hers")]));
   await hears(ann, "C1 saved");
   await settle();
-  expect(answersIn(second)).toEqual([]);
-  await passes(here, 30_000);
   expect(answersIn(second)).toEqual(["B1 saved"]);
+  await passes(here, 30_000);
+  expect(answersIn(second)).toEqual(["B1 saved", "B2 saved"]);
+});
+
+test("a person stops and undoes an agent at once, also while more of their own edits wait than fit", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  const agent = await joined(here, "B", { author: "planner for ann" });
+
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 0 })]));
+  await hears(ann, "A1 saved");
+  agent.edit(asks("B1/x", "planner 0/ann", startRun()));
+  await hears(agent, "B1 saved");
+  agent.edit(edit("B2/x", "planner 2/ann", [set("card", "x", 5)]));
+  await hears(agent, "B2 saved");
+  ann.edit(largeOf("A", 2));
+  await hears(ann, "A2 saved");
+
+  for (const number of [3, 4, 5, 6]) {
+    ann.edit(largeOf("A", number));
+  }
+
+  ann.edit(asks("A7/x", "ann", endRun(2, "stopped")));
+  await hears(ann, "A7 saved");
+  ann.edit(asks("A8/x", "ann", undoRun(2)));
+  await hears(ann, "A8 saved");
+  expect(answersIn(ann)).toEqual(["A1 saved", "A2 saved", "A7 saved", "A8 saved"]);
 });
 
 test("a refused edit costs nothing", async () => {

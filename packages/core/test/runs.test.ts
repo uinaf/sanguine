@@ -1,0 +1,647 @@
+import { type Entry, KeptReason, maxSize } from "@sanguine.build/proto/v1";
+import { is, string } from "valibot";
+import { expect, test } from "vite-plus/test";
+
+import type { Proposal } from "../gen/core.ts";
+import { ask, type Core } from "../src/core.ts";
+import {
+  asks,
+  brief,
+  bytesOf,
+  changes,
+  create,
+  created,
+  decide,
+  deleted,
+  dropped,
+  edit,
+  ended,
+  endRun,
+  entry,
+  entryOf,
+  fieldSet,
+  goneLine,
+  line,
+  load,
+  type NamedChange,
+  type NamedLine,
+  newCore,
+  object,
+  plain,
+  preview,
+  remove,
+  say,
+  set,
+  shown,
+  started,
+  startRun,
+  stored,
+  tell,
+  undone,
+  undoRun,
+  view,
+} from "./words.ts";
+
+function save(core: Core, head: number, asked: Proposal): Entry | string {
+  const said = tell(core, decide(asked));
+
+  if (is(string(), said)) {
+    throw new Error(said);
+  }
+
+  if ("answers" in said) {
+    return said.answers.join();
+  }
+
+  if (!("toStore" in said)) {
+    throw new Error("the core gave no entry");
+  }
+
+  tell(core, stored(head + 1));
+
+  return said.toStore[0] ?? "no entry";
+}
+
+async function newLog(...entries: ReadonlyArray<Entry>) {
+  const core = await newCore();
+  const log: Array<Entry> = [...entries];
+
+  expect(tell(core, load(0, ...log.map(bytesOf)))).toBe("nothing");
+
+  return {
+    core,
+    log,
+    save: (asked: Proposal): Entry | string => {
+      const made = save(core, log.length, asked);
+
+      if (!is(string(), made)) {
+        log.push(made);
+      }
+
+      return made;
+    },
+  };
+}
+
+const objectsOf = (core: Core) => view(core, "confirmed").whole.objects;
+
+const cardOf = (core: Core): Record<string, string> =>
+  Object.fromEntries(
+    objectsOf(core)
+      .filter(({ id }) => id === "card")
+      .flatMap(({ fields }) =>
+        fields.map(({ name, value, writer }) => [name, `${String(plain(value))} by ${writer}`]),
+      ),
+  );
+
+const weeks = (names: ReadonlyArray<string>, week: number) =>
+  names.map((name) => set(name, "week", week));
+
+const setWeeks = (ids: ReadonlyArray<string>, week: number, old: number, writer: string) =>
+  ids.map((id): NamedChange => fieldSet(id, "week", week, old, writer));
+
+const cards = ["card 1", "card 2", "card 3"];
+
+test("one click puts a run back, as in the specification", async () => {
+  const { core, log, save } = await newLog(
+    ...cards.map((card, at) => entry(`S${at + 1}/s`, "ann", [created(card, { week: 10 })])),
+  );
+
+  expect(save(asks("A1/a", "planner for ann", startRun("Move by a week", 3)))).toEqual(
+    started("A1/a", "planner 4/ann", "Move by a week", 3),
+  );
+  expect(save(edit("A2/b", "planner 4/ann", weeks(cards, 11)))).toEqual(
+    entry("A2/b", "planner 4/ann", setWeeks(cards, 11, 10, "ann")),
+  );
+  expect(save(edit("B1/a", "ann", [set("card 3", "week", 20)]))).toEqual(
+    entry("B1/a", "ann", [fieldSet("card 3", "week", 20, 11, "planner 4/ann")]),
+  );
+  expect(save(asks("C1/a", "ben", undoRun(4)))).toEqual(
+    undone(
+      "C1/a",
+      "ben",
+      4,
+      line("card 1", { week: [11, 10, "ann"] }),
+      line("card 2", { week: [11, 10, "ann"] }),
+      line("card 3", {}, { week: "ann" }),
+    ),
+  );
+  expect(answerOf(save(asks("B2/b", "ann", undoRun(4))))).toBe("B2 undone at 7");
+  expect(answerOf(save(edit("A3/c", "planner 4/ann", [set("card 1", "week", 12)])))).toBe(
+    "A3 refused runEnded",
+  );
+  expect(answerOf(save(asks("A4/d", "planner 4/ann", undoRun(4))))).toBe("A4 undone at 7");
+
+  const next = await newLog(...log);
+
+  expect(next.save(asks("C1/a", "ben", undoRun(4)))).toBe("C1 saved at 7");
+  expect(next.save(asks("B2/b", "ann", undoRun(4)))).toBe("B2 undone at 7");
+  expect(objectsOf(next.core)).toEqual(objectsOf(core));
+});
+
+test("what comes back, as in the specification", async () => {
+  const { core, save } = await newLog();
+
+  const steps: ReadonlyArray<[asked: Proposal, x: string]> = [
+    [edit("S1/a", "ann", [create("card", { x: 0 })]), "0 by ann"],
+    [asks("R1/a", "red for ann", startRun()), "0 by ann"],
+    [asks("B1/a", "blue for ann", startRun()), "0 by ann"],
+    [edit("R2/b", "red 2/ann", [set("card", "x", 1)]), "1 by red 2/ann"],
+    [edit("B2/b", "blue 3/ann", [set("card", "x", 2)]), "2 by blue 3/ann"],
+    [asks("S2/b", "ann", undoRun(3)), "1 by red 2/ann"],
+    [edit("R3/c", "red 2/ann", [set("card", "x", 3)]), "3 by red 2/ann"],
+    [asks("S3/c", "ann", undoRun(2)), "0 by ann"],
+  ];
+
+  for (const [asked, x] of steps) {
+    expect(save(asked)).toBeTypeOf("object");
+    expect(cardOf(core)["x"]).toBe(x);
+  }
+});
+
+const begun: ReadonlyArray<Entry> = [
+  entry("S1/s", "ann", [created("card", { x: 1, y: 1 })]),
+  started("A1/a", "bot 2/ann"),
+];
+
+const answerOf = (saved: Entry | string): string => (is(string(), saved) ? saved : "saved");
+
+const inRun = (asked: Proposal, run: number): Proposal => ({
+  ...asked,
+  edit: { ...asked.edit, run },
+});
+
+const setX = (author: string) => edit("B1/b", author, [set("card", "x", 2)]);
+
+test.each<[what: string, asked: Proposal, reason: string]>([
+  ["a person who acts in a run", inRun(setX("ann"), 2), "runEnded"],
+  ["an agent that names no run", setX("bot for ann"), "runEnded"],
+  ["an agent in an entry that is no start", setX("bot 1/ann"), "runEnded"],
+  ["an agent in a run from later", setX("bot 3/ann"), "runEnded"],
+  ["another agent in this run", setX("cat 2/ann"), "runEnded"],
+  ["the agent for another person", setX("bot 2/ben"), "runEnded"],
+  ["an end by an agent without a run", asks("B1/b", "bot for ann", endRun(2)), "runEnded"],
+  ["an undo by an agent without a run", asks("B1/b", "bot for ann", undoRun(2)), "runEnded"],
+  ["the end of a run that is not there", asks("B1/b", "ann", endRun(1)), "runEnded"],
+  ["the undo of an entry that is no start", asks("B1/b", "ann", undoRun(1)), "runMissing"],
+  ["the undo of a run from later", asks("B1/b", "ann", undoRun(3)), "runMissing"],
+  ["a start by a person", asks("B1/b", "ann", startRun()), "unknownKind"],
+  ["a start by a person in a run", inRun(asks("B1/b", "ann", startRun()), 2), "unknownKind"],
+  ["a start in a run", asks("B1/b", "bot 2/ann", startRun()), "unknownKind"],
+])("%s is refused, and the run goes on", async (_, asked, reason) => {
+  const { core, save } = await newLog(...begun);
+
+  expect(answerOf(save(asked))).toBe(`B1 refused ${reason}`);
+  expect(cardOf(core)).toEqual({ x: "1 by ann", y: "1 by ann" });
+  expect(save(edit("A2/b", "bot 2/ann", [set("card", "x", 3)]))).toEqual(
+    entry("A2/b", "bot 2/ann", [fieldSet("card", "x", 3, 1, "ann")]),
+  );
+});
+
+test("an ended run takes no edit and no second end, and one click still puts it back", async () => {
+  const { core, save } = await newLog(...begun);
+
+  save(edit("A2/b", "bot 2/ann", [set("card", "x", 2)]));
+
+  expect(save(asks("A3/c", "bot 2/ann", endRun(2)))).toEqual(ended("A3/c", "bot 2/ann", 2));
+  expect(answerOf(save(edit("A4/d", "bot 2/ann", [set("card", "y", 2)])))).toBe(
+    "A4 refused runEnded",
+  );
+  expect(answerOf(save(asks("A5/e", "bot 2/ann", undoRun(2))))).toBe("A5 refused runEnded");
+  expect(answerOf(save(asks("B1/a", "ann", endRun(2, "stopped"))))).toBe("B1 refused runEnded");
+  expect(save(asks("B2/b", "ann", undoRun(2)))).toEqual(
+    undone("B2/b", "ann", 2, line("card", { x: [2, 1, "ann"] })),
+  );
+  expect(cardOf(core)).toEqual({ x: "1 by ann", y: "1 by ann" });
+  expect(answerOf(save(asks("B3/c", "ann", endRun(2))))).toBe("B3 refused runEnded");
+});
+
+test("an agent undoes its own open run, and that ends it", async () => {
+  const { core, save } = await newLog(...begun);
+
+  save(edit("A2/b", "bot 2/ann", [set("card", "x", 2)]));
+
+  expect(save(asks("A3/c", "bot 2/ann", undoRun(2)))).toEqual(
+    undone("A3/c", "bot 2/ann", 2, line("card", { x: [2, 1, "ann"] })),
+  );
+  expect(answerOf(save(edit("A4/d", "bot 2/ann", [set("card", "x", 2)])))).toBe(
+    "A4 refused runEnded",
+  );
+  expect(save(asks("C1/a", "cat for ben", undoRun(2))), "whoever asks").toBe("C1 undone at 4");
+  expect(cardOf(core)).toEqual({ x: "1 by ann", y: "1 by ann" });
+});
+
+test("a run that wrote nothing is undone without an object", async () => {
+  const { save } = await newLog(...begun);
+
+  expect(save(asks("B1/a", "ann", undoRun(2)))).toEqual(undone("B1/a", "ann", 2));
+  expect(answerOf(save(asks("B2/b", "ann", undoRun(2))))).toBe("B2 undone at 3");
+});
+
+test("an end stops only the run that it names", async () => {
+  const { save } = await newLog(...begun, started("C1/a", "cat 3/ben"));
+
+  expect(save(asks("A2/b", "bot 2/ann", endRun(3, "stopped")))).toEqual(
+    ended("A2/b", "bot 2/ann", 3, "stopped"),
+  );
+  expect(answerOf(save(edit("C2/b", "cat 3/ben", [set("card", "x", 2)])))).toBe(
+    "C2 refused runEnded",
+  );
+  expect(save(edit("A3/c", "bot 2/ann", [set("card", "x", 2)]))).toBeTypeOf("object");
+});
+
+const cardWith = (x: number, writer: string) => object("card", { x: [x, writer], y: [1, "ann"] });
+
+test.each<[what: string, changes: ReadonlyArray<NamedChange>]>([
+  ["made an object", [created("new")]],
+  ["wrote a field and made an object", [fieldSet("card", "x", 2, 1, "ann"), created("new")]],
+  ["made an object and wrote a field", [created("new"), fieldSet("card", "x", 2, 1, "ann")]],
+  ["deleted an object", [deleted(cardWith(1, "ann"))]],
+  [
+    "wrote a field and deleted its object",
+    [fieldSet("card", "x", 2, 1, "ann"), deleted(cardWith(2, "bot 2/ann"))],
+  ],
+])("nobody undoes a run that %s", async (_, made) => {
+  const { core, save } = await newLog(...begun, entry("A2/b", "bot 2/ann", made));
+  const before = objectsOf(core);
+
+  expect(answerOf(save(asks("B1/a", "ann", undoRun(2))))).toBe("B1 refused fieldsOnly");
+  expect(objectsOf(core)).toEqual(before);
+  expect(save(asks("B2/b", "ann", endRun(2))), "it was still open").toBeTypeOf("object");
+  expect(answerOf(save(asks("B3/c", "ann", undoRun(2))))).toBe("B3 refused fieldsOnly");
+});
+
+const all = (to: number) => ["c", "b", "a"].map((name) => set("card", name, to));
+
+test("an undo gives back what was there, also nothing, and takes a new field away", async () => {
+  const { core, log, save } = await newLog(
+    entry("S1/s", "ann", [created("card", { a: null, c: "old", d: 1 })]),
+    started("A1/a", "bot 2/ann"),
+  );
+
+  const start = objectsOf(core);
+
+  save(edit("A2/b", "bot 2/ann", all(5)));
+  save(edit("A3/c", "bot 2/ann", all(6)));
+
+  expect(save(asks("B1/a", "ben", undoRun(2)))).toEqual(
+    undone("B1/a", "ben", 2, line("card", { a: [6, null, "ann"], b: [6], c: [6, "old", "ann"] })),
+  );
+  expect(objectsOf(core)).toEqual(start);
+  expect(objectsOf((await newLog(...log)).core)).toEqual(start);
+  expect(save(edit("B2/b", "ben", [set("card", "b", 7)])), "nobody wrote b").toEqual(
+    entry("B2/b", "ben", [fieldSet("card", "b", 7, null)]),
+  );
+});
+
+const both = (id: string) => [set(id, "y", 2), set(id, "x", 2)];
+
+test("an undo keeps what others wrote, and says who", async () => {
+  const ids = ["a", "b", "c"];
+
+  const { core, save } = await newLog(
+    entry(
+      "S1/s",
+      "ann",
+      ids.map((id) => created(id, { x: 1, y: 1, z: 1 })),
+    ),
+    started("A1/a", "bot 2/ann"),
+  );
+
+  save(edit("A2/b", "bot 2/ann", ids.toReversed().flatMap(both)));
+  save(edit("B1/a", "ben", [set("a", "x", 2), set("a", "z", 3), remove("b")]));
+  save(edit("C1/a", "cid", [set("c", "x", 3), set("c", "y", 3)]));
+
+  ask(core, changes(0));
+  expect(save(asks("D1/a", "dan", undoRun(2)))).toEqual(
+    undone(
+      "D1/a",
+      "dan",
+      2,
+      line("a", { y: [2, 1, "ann"] }, { x: "ben" }),
+      goneLine("b"),
+      line("c", {}, { x: "cid", y: "cid" }),
+    ),
+  );
+  expect(objectsOf(core)).toEqual([
+    object("a", { x: [2, "ben"], y: [1, "ann"], z: [3, "ben"] }),
+    object("c", { x: [3, "cid"], y: [3, "cid"], z: [1, "ann"] }),
+  ]);
+  expect(say(ask(core, changes(1))), "only the object where something went back").toMatchObject({
+    value: { whole: false, objects: [{ id: "a" }], removedIds: [] },
+  });
+});
+
+test("an undo gives back what stood under the last write of the run", async () => {
+  const { core, save } = await newLog(...begun);
+
+  save(edit("A2/b", "bot 2/ann", [set("card", "x", 2)]));
+  save(edit("B1/a", "ben", [set("card", "x", 3)]));
+  save(edit("A3/c", "bot 2/ann", [set("card", "x", 4)]));
+  save(edit("A4/d", "bot 2/ann", [set("card", "x", 5)]));
+
+  expect(save(asks("C1/a", "cid", undoRun(2)))).toEqual(
+    undone("C1/a", "cid", 2, line("card", { x: [5, 3, "ben"] })),
+  );
+  expect(cardOf(core)["x"]).toBe("3 by ben");
+});
+
+test("an undo can bring back the work of a run that is undone", async () => {
+  const { core, save } = await newLog(...begun, started("C1/a", "cat 3/ben"));
+
+  save(edit("A2/b", "bot 2/ann", [set("card", "x", 2)]));
+  save(edit("C2/b", "cat 3/ben", [set("card", "x", 3)]));
+
+  expect(save(asks("B1/a", "ann", undoRun(2)))).toEqual(
+    undone("B1/a", "ann", 2, line("card", {}, { x: "cat 3/ben" })),
+  );
+  expect(save(asks("B2/b", "ann", undoRun(3)))).toEqual(
+    undone("B2/b", "ann", 3, line("card", { x: [3, 2, "bot 2/ann"] })),
+  );
+  expect(cardOf(core)["x"]).toBe("2 by bot 2/ann");
+  expect(answerOf(save(asks("B3/c", "ann", undoRun(2))))).toBe("B3 undone at 6");
+});
+
+test("a run that is only guessed changes nothing, and its number is settled there", async () => {
+  const { core } = await newLog(
+    ...begun,
+    entry("A2/b", "bot 2/ann", [fieldSet("card", "x", 2, 1, "ann")]),
+  );
+
+  expect(
+    brief(
+      core,
+      preview(
+        asks("C1/a", "cat for ben", startRun()),
+        edit("C2/b", "cat 4/ben", [set("card", "x", 9)]),
+        asks("B1/a", "ann", undoRun(2)),
+        asks("A3/c", "bot 2/ann", endRun(2)),
+        edit("A4/d", "bot 2/ann", [set("card", "y", 2)]),
+        asks("A3/x", "bot 2/ann", endRun(2)),
+        edit("B1/x", "ann", [set("card", "y", 3)]),
+      ),
+    ),
+  ).toBe("nothing");
+  expect(shown(core)).toEqual({ card: { x: 2, y: 2 } });
+  expect(brief(core, decide(asks("B1/a", "ann", undoRun(2))))).toBe("1 to store after 3");
+});
+
+test("a guess knows the runs of the decided entries, and says what became of an undo", async () => {
+  const { core, save } = await newLog(...begun);
+  const again = asks("B2/b", "ann", undoRun(2));
+
+  save(asks("B1/a", "ann", undoRun(2)));
+
+  expect(answerOf(save(again))).toBe("B2 undone at 3");
+  expect(brief(core, preview(again, edit("A2/b", "bot 2/ann", [set("card", "x", 5)])))).toBe(
+    "B2 undone at 3",
+  );
+  expect(shown(core)).toEqual({ card: { x: 1, y: 1 } });
+});
+
+test("a group that is dropped takes its starts, ends and undos with it", async () => {
+  const { core, save } = await newLog(...begun);
+
+  const lost = [
+    asks("C1/a", "cat for ben", startRun()),
+    edit("C2/b", "cat 3/ben", [set("card", "x", 3)]),
+    edit("A2/b", "bot 2/ann", [set("card", "x", 4)]),
+    asks("B1/a", "ann", undoRun(2)),
+    asks("B2/b", "ann", undoRun(3)),
+  ];
+
+  expect(brief(core, decide(...lost))).toBe("5 to store after 2");
+  expect(brief(core, dropped(7, "tooLarge"))).toBe(
+    ["C1", "C2", "A2", "B1", "B2"].map((who) => `${who} refused tooLarge`).join(", "),
+  );
+  expect(save(edit("A3/c", "bot 2/ann", [set("card", "x", 5)]))).toEqual(
+    entry("A3/c", "bot 2/ann", [fieldSet("card", "x", 5, 1, "ann")]),
+  );
+  expect(answerOf(save(asks("B3/c", "ann", undoRun(3))))).toBe("B3 refused runMissing");
+  expect(save(asks("B4/d", "ann", undoRun(2)))).toEqual(
+    undone("B4/d", "ann", 2, line("card", { x: [5, 1, "ann"] })),
+  );
+});
+
+const unknown = new Uint8Array([0xf8, 0x07, 0x01]);
+const nothing = asks("B1/a", "bot 2/ann", undoRun(2));
+
+test.each<[what: string, asked: Proposal, reason: string]>([
+  ["neither changes nor a request", edit("B1/a", "ann", []), "noChanges"],
+  [
+    "only an unknown field",
+    { ...nothing, edit: { ...edit("B1/a", "ann", []).edit, unknown } },
+    "unknownKind",
+  ],
+  ["only an unknown request", asks("B1/a", "bot 2/ann", { case: "unknown" }), "unknownKind"],
+  [
+    "changes and a request",
+    { ...nothing, edit: { ...nothing.edit, changes: [set("card", "x", 2)] } },
+    "unknownKind",
+  ],
+  [
+    "an unknown reason for an end",
+    asks("B1/a", "bot 2/ann", { case: "endRun", value: { run: 2, reason: 9 } }),
+    "unknownKind",
+  ],
+  [
+    "an unknown field in its request",
+    asks("B1/a", "bot 2/ann", { case: "undoRun", value: { run: 2, unknown } }),
+    "unknownKind",
+  ],
+])("an edit with %s is refused", async (_, asked, reason) => {
+  const { save } = await newLog(...begun);
+
+  expect(answerOf(save(asked))).toBe(`B1 refused ${reason}`);
+});
+
+const worked: ReadonlyArray<Entry> = [
+  entry("S1/s", "ann", [
+    created("card", { v: 1, w: 1, x: 1, y: 1 }),
+    created("gone", { x: 1 }),
+    created("pin", { x: 1 }),
+  ]),
+  started("A1/a", "bot 2/ann"),
+  entry("A2/b", "bot 2/ann", [
+    fieldSet("card", "v", 2, 1, "ann"),
+    fieldSet("card", "x", 2, 1, "ann"),
+    fieldSet("card", "y", 2, 1, "ann"),
+    fieldSet("card", "z", 2, null),
+    fieldSet("gone", "x", 2, 1, "ann"),
+    fieldSet("pin", "x", 2, 1, "ann"),
+  ]),
+  started("D1/a", "dog 4/dan"),
+  entry("B1/a", "ben", [
+    fieldSet("card", "x", 3, 2, "bot 2/ann"),
+    deleted(object("gone", { x: [2, "bot 2/ann"] })),
+  ]),
+];
+
+const [v, y, z] = [[2, 1, "ann"], [2, 1, "ann"], [2]] as const;
+const card = line("card", { v, y, z }, { x: "ben" });
+const pin = line("pin", { x: [2, 1, "ann"] });
+const rightLines = [card, goneLine("gone"), pin];
+const wrong = (...lines: Array<Parameters<typeof undone>[3]>) => undone("C1/a", "cid", 2, ...lines);
+
+const goneWith = (part: Partial<ReturnType<ReturnType<typeof goneLine>>["keptParts"][number]>) =>
+  wrong(
+    card,
+    () => ({
+      objectId: "gone",
+      back: [],
+      keptParts: [{ field: "", reason: KeptReason.deleted, writer: 0, ...part }],
+    }),
+    pin,
+  );
+
+const cardAs = (made: NamedLine) => wrong(made, goneLine("gone"), pin);
+
+test.each<[what: string, entry: Entry]>([
+  ["a start by a person", started("C1/a", "cid")],
+  ["a start with the number of an older run", started("C1/a", "cat 2/cid")],
+  ["a start with a number from later", started("C1/a", "cat 7/cid")],
+  ["an edit in an entry that is no start", entry("C1/a", "bot 3/ann", [created("new")])],
+  ["an edit by another agent", entry("C1/a", "cat 2/ann", [created("new")])],
+  ["an edit for another person", entry("C1/a", "bot 2/ben", [created("new")])],
+  ["an end by an agent without this run", ended("C1/a", "cat 2/ann", 2)],
+  ["an end of a run that is not there", ended("C1/a", "cid", 3)],
+  [
+    "an end with an unknown reason",
+    entryOf("C1/a", "cid", (asked) => ({
+      case: "runEnded",
+      value: { ...asked, run: 2, reason: 9 },
+    })),
+  ],
+  ["an undo of an entry that is no start", undone("C1/a", "cid", 3)],
+  ["an undo of a run from later", undone("C1/a", "cid", 6)],
+  ["an undo by an agent without this run", undone("C1/a", "cat 2/ann", 2, ...rightLines)],
+  ["its number settled", undone("B1/a", "ben", 2, ...rightLines)],
+  ["lines in another order", wrong(goneLine("gone"), card, pin)],
+  ["a line twice", wrong(card, goneLine("gone"), goneLine("gone"), pin)],
+  ["a line that says nothing", cardAs(line("card", {}))],
+  [
+    "an object that is not there",
+    wrong(card, goneLine("gone"), line("none", { x: [2, 1, "ann"] })),
+  ],
+  [
+    "a deleted object where something went back",
+    wrong(card, line("gone", { x: [2, 1, "ann"] }), pin),
+  ],
+  ["a deleted object without a kept part", wrong(card, line("gone", {}), pin)],
+  ["a deleted object with a name", goneWith({ field: "x" })],
+  ["a deleted object with another reason", goneWith({ reason: KeptReason.changed })],
+  ["a deleted object with a writer", goneWith({ writer: 1 })],
+  ["an object that is there as deleted", cardAs(goneLine("card"))],
+  ["fields that went back in another order", cardAs(line("card", { y, v, z }, { x: "ben" }))],
+  ["a field that went back and was not there", cardAs(line("card", { none: [null], v, y, z }))],
+  [
+    "a field that went back and is by somebody else",
+    cardAs(line("card", { v, x: [3, 1, "ann"], y, z })),
+  ],
+  ["another replaced value", cardAs(line("card", { v: [3, 1, "ann"], y, z }, { x: "ben" }))],
+  [
+    "another replaced value of a field that goes away",
+    cardAs(line("card", { v, y, z: [3] }, { x: "ben" })),
+  ],
+  [
+    "the run as the earlier writer",
+    cardAs(line("card", { v: [2, 1, "bot 2/ann"], y, z }, { x: "ben" })),
+  ],
+  [
+    "a field that went back and was kept",
+    cardAs(line("card", { v, y, z }, { x: "ben", y: "ann" })),
+  ],
+  ["kept fields in another order", cardAs(line("card", { v, y, z }, { x: "ben", w: "ann" }))],
+  ["a kept field that is not there", cardAs(line("card", { v, y, z }, { none: "ann", x: "ben" }))],
+  ["a kept field with another writer", cardAs(line("card", { v, y, z }, { x: "ann" }))],
+  ["a kept field of the run itself", cardAs(line("card", { v, z }, { x: "ben", y: "bot 2/ann" }))],
+])("an entry with %s does not fit, and nothing of it stays", async (_, bad) => {
+  const { core } = await newLog(...worked);
+  const before = objectsOf(core);
+  const right = undone("C1/a", "cid", 2, ...rightLines);
+
+  expect(brief(core, load(worked.length, bytesOf(bad)))).toBe("fault badEntry");
+  expect(objectsOf(core)).toEqual(before);
+  expect(brief(core, load(worked.length, bytesOf(right)))).toBe("nothing");
+  expect(brief(core, load(worked.length + 1, bytesOf(undone("C2/b", "cid", 2))))).toBe(
+    "fault badEntry",
+  );
+  expect(brief(core, load(worked.length + 1, bytesOf(ended("C2/b", "cid", 2))))).toBe(
+    "fault badEntry",
+  );
+});
+
+test("an entry says whom an undo names, in the order of its lines", async () => {
+  const { save } = await newLog(...worked);
+  const made = save(asks("C1/a", "cid", undoRun(2)));
+
+  expect(made).toEqual(undone("C1/a", "cid", 2, ...rightLines));
+  expect(made).toMatchObject({ writers: [{ id: "cid" }, { id: "ann" }, { id: "ben" }] });
+});
+
+const long = "t".repeat(65_536);
+const free = maxSize.canvasObject - 256 - 8 - 5 * 257 - 3 * long.length;
+
+test("an undo that makes an object too large is refused, and the smallest that fits is saved", async () => {
+  const { core, save } = await newLog(
+    entry("S1/s", "ann", [created("card", { a: long, b: long, c: long, d: "", e: "" })]),
+    started("A1/a", "bot 2/ann"),
+  );
+
+  save(edit("A2/b", "bot 2/ann", [set("card", "a", "")]));
+  save(edit("B1/a", "ben", [set("card", "e", "t".repeat(free + 1))]));
+
+  const before = objectsOf(core);
+
+  expect(answerOf(save(asks("C1/a", "cid", undoRun(2))))).toBe("C1 refused objectTooLarge");
+  expect(objectsOf(core)).toEqual(before);
+  save(edit("B2/b", "ben", [set("card", "e", "t".repeat(free))]));
+  expect(save(asks("C2/b", "cid", undoRun(2)))).toBeTypeOf("object");
+});
+
+const names = (count: number) =>
+  Array.from({ length: count }, (_, at) => `c${String(at).padStart(4, "0")}`);
+
+const most = Math.floor((maxSize.entry - 1024) / (256 + 5 + 256 + 1));
+
+test.each([most, most + 1])("an undo of %d objects", async (count) => {
+  const ids = names(count);
+  const { core, log, save } = await newLog();
+  const parts = [ids.slice(0, 1000), ids.slice(1000, 2000), ids.slice(2000)];
+
+  for (const [at, part] of parts.entries()) {
+    save(
+      edit(
+        `S${at + 1}/s`,
+        "ann",
+        part.map((id) => create(id, { x: false })),
+      ),
+    );
+  }
+
+  save(asks("A1/a", "bot for ann", startRun()));
+
+  for (const [at, part] of parts.entries()) {
+    save(
+      edit(
+        `A${at + 2}/a`,
+        "bot 4/ann",
+        part.map((id) => set(id, "x", true)),
+      ),
+    );
+  }
+
+  const before = objectsOf(core);
+  const answer = save(asks("B1/a", "ann", undoRun(4)));
+
+  if (count === most) {
+    expect(answer).toEqual(
+      undone("B1/a", "ann", 4, ...ids.map((id) => line(id, { x: [true, false, "ann"] }))),
+    );
+    expect(objectsOf((await newLog(...log)).core)).toEqual(objectsOf(core));
+  } else {
+    expect(answer).toBe("B1 refused editTooLarge");
+    expect(objectsOf(core)).toEqual(before);
+    expect(save(edit("A5/e", "bot 4/ann", [set("c0000", "x", null)]))).toBeTypeOf("object");
+  }
+});

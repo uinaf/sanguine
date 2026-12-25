@@ -1,0 +1,33 @@
+{
+  "name": "sanguine-main-demo",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "node server.ts",
+    "check": "tsc"
+  },
+  "dependencies": {
+    "@sanguine.build/client": "0.0.0",
+    "@sanguine.build/core": "0.0.0",
+    "@sanguine.build/react": "0.0.0",
+    "@sanguine.build/server": "0.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@sanguine.build/proto": "0.0.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "playwright": "catalog:",
+    "typescript": "^7.1.2",
+    "valibot": "catalog:",
+    "vite": "^8.0.0",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": "^24.15.0 || >=25.8.0"
+  }
+}

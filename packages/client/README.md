@@ -56,7 +56,8 @@ const key = await client.add({ kind: "changes", changes });
 const item = client.picture().list.find((each) => each.key === key);
 ```
 
-- **Look at `work.kind`.** It is always `changes` now. An undo and a stop come with [#44](https://github.com/uinaf/sanguine/issues/44).
+- **Look at `work.kind`.** It is `changes`, `start` or `end`. The undo of a run comes with [#46](https://github.com/uinaf/sanguine/issues/46).
+- **An agent starts a run first.** It adds `{ kind: "start", name, plannedObjects }` and waits until that is `saved`. Its `position` is the number of the run, and the agent names it as `run` in each later work. It ends the run with `{ kind: "end", target, reason, run }`.
 - **`add` rejects** before the first welcome, when a change is not allowed, and when the device did not keep the work. The list then has the work as `refused` with the reason `not kept`.
 - **`isFromBefore`** says that the canvas was restored after the click. It is `false` when the page did not know the history at the click.
 - **`picture().tooOld` is `page`** when the server has a newer protocol. The page stops trying and never reloads by itself, so ask the person to reload it. Its open work stays on the device and goes out after that. Do not offer the reload while an item is at the step `keeping` or `refused` as `not kept`, because only the page has it. With `openOn` this is `saveState().why`, which is `page_too_old`.

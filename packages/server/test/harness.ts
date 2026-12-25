@@ -1,20 +1,28 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { DatabaseSync } from "node:sqlite";
+import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
 import { type Kept, openClient, type Tab } from "@sanguine.build/client";
 import { openCore } from "@sanguine.build/core";
+import { decodeEntry, RunEnd, type Sender } from "@sanguine.build/proto/v1";
+import { openRooms } from "@sanguine.build/room";
 import { is, instance, number, object, parse } from "valibot";
 import { expect, onTestFinished } from "vite-plus/test";
 import { WebSocket } from "ws";
 
 import { readBuilt } from "../../../tools/built.ts";
 import { openLocalServer, type Options } from "../src/server.ts";
+import { openStorage } from "../src/storage.ts";
+import { openInnerTab } from "../src/tab.ts";
 import { Plan } from "./plan.ts";
+
+const Row = object({ position: number(), entry: instance(Uint8Array) });
 
 const module = await WebAssembly.compile(await readBuilt("core"));
 
@@ -199,8 +207,7 @@ export async function comeIn(asking: Asking): Promise<string> {
   return promise;
 }
 
-/** What a page brings to the client that we ship, on a real WebSocket. */
-export function newTab(port: number, canvas: string): Tab {
+function newTab(port: number, canvas: string): Tab {
   let kept: Kept | undefined;
 
   return {
@@ -254,4 +261,80 @@ export async function openTab(port: number, canvas = "plan") {
   onTestFinished(() => client.close());
 
   return client;
+}
+
+/** Gives tabs of agents on a new file, without a server around it. A silent one hears nothing more. */
+export function newAgentTabs() {
+  const parts = new AsyncDisposableStack();
+  const { journal, clients } = parts.use(openStorage(join(newFolder(), "canvas.db")));
+  let isSilent = false;
+
+  onTestFinished(() => parts.disposeAsync());
+
+  const clock = {
+    now: Date.now,
+    sleep: (ms: number, stopped: AbortSignal) =>
+      sleep(ms, undefined, { signal: stopped }).catch(() => {}),
+  };
+
+  const rooms = openRooms({
+    ...{ journal, clients, clock, newId: randomUUID, nextTurn },
+    openCore: () => openCore(module),
+    report: ({ error }) => {
+      throw error;
+    },
+  });
+
+  parts.defer(rooms.close);
+
+  return {
+    silence: () => {
+      isSilent = true;
+    },
+    openTab: (canvas: string, sender: Sender) =>
+      openInnerTab({
+        ...{ clock, openCore: () => openCore(module) },
+        report: (error) => {
+          throw error;
+        },
+        join: ({ send, close }) =>
+          rooms.join(canvas, {
+            ...{ sender, close },
+            send: (message) => {
+              if (!isSilent) {
+                send(message);
+              }
+            },
+          }),
+      }),
+  };
+}
+
+/** What the log of a canvas has, one line for each entry. The server must have ended. */
+export function readLog(file: string): Array<string> {
+  using database = new DatabaseSync(file, { readOnly: true });
+
+  return database
+    .prepare("SELECT position, entry FROM entry ORDER BY position")
+    .all()
+    .map((row) => {
+      const { position, entry: bytes } = parse(Row, row);
+      const entry = decodeEntry(bytes);
+
+      if (!entry.ok) {
+        throw new Error(`nobody can read entry ${position}`);
+      }
+
+      const { kind, writers } = entry.value;
+      const by = `${writers[0]?.id} ${writers[0]?.agent?.run} for ${writers[0]?.agent?.personId}`;
+
+      switch (kind.case) {
+        case "runStarted":
+          return `${position}: ${by} starts "${kind.value.name}"`;
+        case "runEnded":
+          return `${position}: ${by} ends ${kind.value.run}, ${kind.value.reason === RunEnd.finished ? "finished" : "stopped"}`;
+        default:
+          return `${position}: ${by}, ${kind.case}`;
+      }
+    });
 }
