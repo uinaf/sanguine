@@ -295,7 +295,7 @@ test("another canvas with the same id does not open beside the first, and the pa
   expect(page.events).toEqual(["open 0", "closed 0", "open 1"]);
 });
 
-test("a new definition opens the canvas again, and the same one does not", async () => {
+test("a new definition or core address opens the canvas again, and the same ones do not", async () => {
   const window = new Window();
   const problems: Array<string> = [];
 
@@ -313,11 +313,12 @@ test("a new definition opens the canvas again, and the same one does not", async
     vi.unstubAllGlobals();
   });
 
-  const show = async (canvas: typeof Other) => {
+  const show = async (canvas: typeof Other, coreUrl?: string) => {
     await act(async () => {
       root.render(
         createElement(LiveCanvas<typeof Other>, {
           ...{ canvas, views: { note: () => null } },
+          ...(coreUrl === undefined ? null : { coreUrl }),
           report: ({ name }) => void problems.push(name),
         }),
       );
@@ -333,8 +334,13 @@ test("a new definition opens the canvas again, and the same one does not", async
   expect(problems).toEqual(["DeviceUnavailable"]);
   await show(Other);
   expect(problems).toHaveLength(1);
-  await show(defineCanvas("other", { nodes: [Note] }));
+
+  const again = defineCanvas("other", { nodes: [Note] });
+
+  await show(again);
   expect(problems).toHaveLength(2);
+  await show(again, "/core.wasm");
+  expect(problems).toHaveLength(3);
 });
 
 test("a hook without a canvas around it says what is missing", () => {

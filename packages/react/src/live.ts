@@ -56,7 +56,7 @@ export function LiveCanvas<C extends AnyCanvas>(props: LiveCanvasProps<C>): Reac
     return openOn(canvas, id, tab);
   };
 
-  const key = JSON.stringify([numberOf(canvas), id, url]);
+  const key = JSON.stringify([numberOf(canvas), id, url, String(coreUrl ?? "")]);
 
   return createElement(
     Shown,
