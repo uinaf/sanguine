@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setImmediate as nextTurn, setTimeout as sleep } from "node:timers/promises";
 
 import { openCore } from "@sanguine.build/core";
 import { maxBytes } from "@sanguine.build/proto/v1";
@@ -20,7 +20,7 @@ const host = "127.0.0.1";
 const board = "board";
 
 const places = new Map([
-  ["/canvas", { canvas: "lab", sender: { id: "visitor" } }],
+  ["/canvas", { canvas: "lab", sender: { id: process.env["SANGUINE_VISITOR"] ?? "visitor" } }],
   ["/board/canvas", { canvas: board, sender: person }],
 ]);
 
@@ -49,7 +49,7 @@ const clock: Clock = {
 };
 
 const rooms = openRooms({
-  ...{ journal: storage.journal, clients: storage.clients, newId },
+  ...{ journal: storage.journal, clients: storage.clients, newId, nextTurn },
   openCore: () => openCore(module),
   clock,
   report: (problem) => {

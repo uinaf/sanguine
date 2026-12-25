@@ -250,10 +250,10 @@
           "messages to the tabs": 27,
           "bytes to the tabs": 2334161,
           "writes to the devices": 36,
-          "disk syncs": 2,
-          "database rows written": 13,
-          "allocations in the server's core": 488,
-          "allocations in the tabs' cores": 5364
+          "disk syncs": 9,
+          "database rows written": 27,
+          "allocations in the server's core": 692,
+          "allocations in the tabs' cores": 6424
         }
       },
       "refuse 32 edits that each add 900 fields to a new card": {
@@ -266,8 +266,8 @@
           "writes to the devices": 132,
           "disk syncs": 1,
           "database rows written": 3,
-          "allocations in the server's core": 1509,
-          "allocations in the tabs' cores": 39738
+          "allocations in the server's core": 2030,
+          "allocations in the tabs' cores": 71410
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
@@ -275,13 +275,13 @@
         "counts": {
           "messages to the server": 33,
           "bytes to the server": 41269,
-          "messages to the tabs": 37,
-          "bytes to the tabs": 106341,
-          "writes to the devices": 70,
-          "disk syncs": 2,
-          "database rows written": 37,
-          "allocations in the server's core": 1190,
-          "allocations in the tabs' cores": 32624
+          "messages to the tabs": 45,
+          "bytes to the tabs": 106391,
+          "writes to the devices": 78,
+          "disk syncs": 6,
+          "database rows written": 45,
+          "allocations in the server's core": 2330,
+          "allocations in the tabs' cores": 49658
         }
       },
       "the server stops at the end": {
@@ -301,8 +301,8 @@
       "the whole workload": {
         "why": "Each change of an agent says what it has seen, and each field keeps its position (#45).",
         "counts": {
-          "peak KiB of the server's core": 17344,
-          "peak KiB of the largest tab's core": 12992
+          "peak KiB of the server's core": 9408,
+          "peak KiB of the largest tab's core": 15296
         }
       }
     },

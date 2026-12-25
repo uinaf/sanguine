@@ -555,13 +555,10 @@ test(
       await ann.sees({ card: "80 80", status: "Needs your answer", question });
       allow();
       expect(await ann.answering(), "a page that has read the canvas").toBe("can answer");
+      await ann.reloads(hearNothing);
+      await ann.sees({ card: "nowhere", status: "Needs your answer. Loading the canvas" });
+      expect(await ann.answering(), "a page that has read nothing").toBe("waits");
       await ann.closes();
-
-      const bob = await opensTab("bob", hearNothing);
-
-      await bob.sees({ card: "nowhere", status: "Needs your answer. Loading the canvas" });
-      expect(await bob.answering(), "a page that has read nothing").toBe("waits");
-      await bob.closes();
 
       const cat = await opensTab("cat");
 
