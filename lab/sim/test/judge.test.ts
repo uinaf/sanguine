@@ -1305,6 +1305,52 @@ test("a minute counts from the answer that the client takes, on its next connect
   expect(whats(now)).toEqual(["sent too soon after a trap"]);
 });
 
+test.each([
+  {
+    name: "may send soon when it never took the answer and sent that edit again on a new connection",
+    act: "create" as const,
+    found: [],
+    does: (now: Court) => {
+      now.goesTo("server");
+      now.leaves(1);
+      now.stores(entryOf(1, "create"));
+      now.gives();
+      now.answers(1, savedAt(1));
+      now.ends(1, saved(1), card("card 1", "edit 1"));
+    },
+  },
+  {
+    name: "may not send soon when it sent that edit again on the same connection",
+    act: "trap" as const,
+    found: ["sent too soon after a trap"],
+    does: (now: Court) => {
+      now.leaves(1);
+      now.ends(1, refused(RefusalReason.trapped));
+    },
+  },
+  {
+    name: "may not send another edit soon on a new connection",
+    act: "trap" as const,
+    found: ["sent too soon after a trap"],
+    does: (now: Court) => {
+      now.ends(1, refused(RefusalReason.trapped));
+      now.goesTo("server");
+    },
+  },
+])("a page that was told of a trap $name", ({ act, does, found }) => {
+  const now = court();
+
+  now.asks(1, act);
+  now.sends(1);
+  now.judge.coreStops("server", [digestOf(changesOf(act, 1, 1))]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  does(now);
+  now.asks(2, "create", 2);
+  now.sends(2);
+
+  expect(whats(now)).toEqual(found);
+});
+
 test("a number that trapped counts also when a new client id has the same number open", () => {
   const now = court();
   const changes = changesOf("create", 2, 2);

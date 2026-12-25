@@ -447,6 +447,29 @@ export const fixed: ReadonlyArray<Fixed> = [
     },
   },
   {
+    name: "a page that lost its connection before it took an answer need not wait for a minute",
+    rule: "R3",
+    story: {
+      ...calm(1, 1, [
+        { do: "trap", at: 500, server: 1, how: "any" },
+        edit(1000, "Ann", 1, "create", 1),
+        edit(1120, "Ann", 2, "create", 2),
+        { do: "device", at: 1120, tab: 1, ms: 700, lasts: 1000 },
+        {
+          do: "kill",
+          at: 1500,
+          server: 1,
+          when: "now",
+          down: 2500,
+          vanishes: false,
+          gently: false,
+        },
+        edit(9000, "Ann", 3, "create", 3),
+      ]),
+      ...{ seed: 75, tabs: 1 },
+    },
+  },
+  {
     name: "a room that stops leaves the room of another canvas alone",
     rule: "E9",
     story: {
