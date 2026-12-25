@@ -8,6 +8,7 @@ import { readProtocols } from "../../../tools/schema/src/protocol.ts";
 import { encodeCoreOutput, maxItems, type Proposal, type SettledNumber } from "../gen/core.ts";
 import { ask, type Core } from "../src/core.ts";
 import {
+  asks,
   brief,
   bytesOf,
   create,
@@ -29,7 +30,10 @@ import {
   remove,
   set,
   shownObjects,
+  started,
   stored,
+  undone,
+  undoRun,
   view,
   type Whole,
 } from "./words.ts";
@@ -270,6 +274,52 @@ test("the newest 10,000 refusals stay, and a client goes with its last one", asy
   expect(clients).toEqual(
     ids.slice(300).map((clientId) => ({ clientId, floor: 1, settled: [refusedAt(1)] })),
   );
+});
+
+function settledOf(core: Core, clientId: string): ReadonlyArray<SettledNumber> | undefined {
+  return view(core, "confirmed").whole.clients.find((each) => each.clientId === clientId)?.settled;
+}
+
+const refuseOnce = (core: Core, from: number, count: number): void =>
+  inGroups(
+    numbers(from, count).map((at) => editOf(wide(5, at), 1)),
+    (group) => ask(core, decide(...group)),
+  );
+
+test("refusals below a new floor make room for others, and the saved answers stay", async () => {
+  const core = await newCore();
+
+  inGroups(
+    numbers(1, 300).map((at) => editOf("A", at)),
+    (group) => ask(core, decide(...group)),
+  );
+  refuseOnce(core, 0, 9700);
+  expect(settledOf(core, "A")).toHaveLength(300);
+
+  ask(core, decide(edit("A301/x", "ann", [create("card")], 301)));
+  ask(core, stored(1));
+  refuseOnce(core, 9700, 300);
+  expect(settledOf(core, wide(5, 0)), "10,000 are left, so the oldest one stays").toEqual([
+    refusedAt(1),
+  ]);
+
+  refuseOnce(core, 10_000, 1);
+  expect(settledOf(core, wide(5, 0)), "one more pushes it out").toBeUndefined();
+  expect(settledOf(core, wide(5, 1))).toEqual([refusedAt(1)]);
+  expect(settledOf(core, "A")).toEqual([savedAt(301, 1)]);
+});
+
+test("the answer undone counts among the 10,000", async () => {
+  const core = await newCore();
+
+  ask(core, load(0, ...[started("R1/x", "bot 1/ann"), undone("R2/x", "ann", 1)].map(bytesOf)));
+  expect(brief(core, decide(asks("B1/x", "ben", undoRun(1))))).toBe("B1 undone at 2");
+
+  refuseOnce(core, 0, 9999);
+  expect(settledOf(core, "B")).toHaveLength(1);
+  refuseOnce(core, 9999, 1);
+  expect(settledOf(core, "B")).toBeUndefined();
+  expect(settledOf(core, wide(5, 0))).toEqual([refusedAt(1)]);
 });
 
 function countNumbers(
