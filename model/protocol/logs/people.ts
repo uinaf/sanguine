@@ -66,7 +66,7 @@ const savesWithOldPass = (
     ? answers(next, person, "not saved", step)
     : savesFrom(rules, next, person, name, server, history).map((each) => ({
         ...each,
-        name: step,
+        name: each.name.replace(`the save of ${person} reaches ${name}`, step),
       }));
 };
 
