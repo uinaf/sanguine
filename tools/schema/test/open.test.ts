@@ -63,7 +63,7 @@ const cases: ReadonlyArray<readonly [string, Uint8Array, string]> = [
     "reconnect",
   ],
   ["the largest one", packed(largest), "entries"],
-  ["a kind that is not known", packed(Uint8Array.of(0x7a, 0)), "unknown"],
+  ["a kind that is not known", packed(Uint8Array.of(0xc2, 0x3e, 0)), "unknown"],
   ["one byte more than it says", packed(plain, plain.length - 1), "wrong_size"],
   ["one byte less than it says", packed(plain, plain.length + 1), "wrong_size"],
   ["16 GiB in 16 MB", bomb, "wrong_size"],

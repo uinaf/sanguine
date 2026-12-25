@@ -402,7 +402,7 @@ export interface ForgottenJson {
 }
 
 export interface RefusedJson {
-  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 held. */
+  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly, 17 changed, 18 held, 19 notAllowed, 20 startNeedsNewPass. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -436,6 +436,14 @@ export interface HelloJson {
   readonly historyId: string;
   /** Last entry that the client has. */
   readonly position: number;
+  /** The signed pass (S10). Empty only where the host of the server signs for its people itself. */
+  readonly pass: string;
+  readonly unknown?: string;
+}
+
+/** A pass for the same person and agent, on the connection that is open (S10). It takes the place of the old one, also when it allows less. One that is not good ends the connection with PASS_NEEDED. */
+export interface NewPassJson {
+  readonly pass: string;
   readonly unknown?: string;
 }
 
@@ -478,6 +486,7 @@ export type ClientMessageKindJson =
   | { readonly case: "ping"; readonly value: PingJson }
   | { readonly case: "mark"; readonly value: MarkJson }
   | { readonly case: "hold"; readonly value: HoldJson }
+  | { readonly case: "newPass"; readonly value: NewPassJson }
   | { readonly case: "unknown" };
 
 export interface ClientMessageJson {
@@ -520,7 +529,7 @@ export interface EntryPartJson {
 }
 
 export interface ReconnectJson {
-  /** 1 steppedDown, 2 tooSlow, 3 pageTooOld, 4 serverTooOld, 5 full. */
+  /** 1 steppedDown, 2 tooSlow, 3 pageTooOld, 4 serverTooOld, 5 full, 6 passNeeded. */
   readonly reason: number;
   readonly unknown?: string;
 }
@@ -529,6 +538,23 @@ export interface HoldGrantedJson {
   readonly grab: number;
   /** Counted from when the client asked, and not from when this arrives. */
   readonly lifeMs: number;
+  readonly unknown?: string;
+}
+
+/** The pass ends soon: one minute before its end, or after half of a shorter one. The page asks its app for a new one and sends it as NewPass. The server says it once for each pass. */
+export interface PassWantedJson {
+  readonly unknown?: string;
+}
+
+/** What the pass of this connection allows. It comes after Welcome, and after each NewPass that the server took. The page shows its buttons by it. What is not there is not allowed. */
+export interface RightsJson {
+  readonly canView: boolean;
+  readonly canComment: boolean;
+  readonly canSuggest: boolean;
+  readonly canEdit: boolean;
+  readonly canApprove: boolean;
+  readonly canExport: boolean;
+  readonly canAdmin: boolean;
   readonly unknown?: string;
 }
 
@@ -583,6 +609,8 @@ export type ServerMessageKindJson =
   | { readonly case: "mark"; readonly value: MarkJson }
   | { readonly case: "holdGranted"; readonly value: HoldGrantedJson }
   | { readonly case: "refusedHeld"; readonly value: RefusedHeldJson }
+  | { readonly case: "passWanted"; readonly value: PassWantedJson }
+  | { readonly case: "rights"; readonly value: RightsJson }
   | { readonly case: "unknown" };
 
 export interface ServerMessageJson {
@@ -1313,13 +1341,25 @@ const readAnswer = (r: JsonReader, json: Json): v1.Answer => {
 const readHello = (r: JsonReader, json: Json): v1.Hello => {
   const from = r.fields(json);
 
-  r.only(from, "protocol", "clientId", "historyId", "position", "unknown");
+  r.only(from, "protocol", "clientId", "historyId", "position", "pass", "unknown");
 
   return {
     protocol: r.inside(from, "protocol", (r, json) => r.whole(json, 1, 4294967295)),
     clientId: r.inside(from, "clientId", (r, json) => r.text(json, 0, 64)),
     historyId: r.inside(from, "historyId", (r, json) => r.text(json, 0, 64)),
     position: r.inside(from, "position", (r, json) => r.whole(json, 0, 9007199254740991)),
+    pass: r.inside(from, "pass", (r, json) => r.text(json, 0, 4096)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readNewPass = (r: JsonReader, json: Json): v1.NewPass => {
+  const from = r.fields(json);
+
+  r.only(from, "pass", "unknown");
+
+  return {
+    pass: r.inside(from, "pass", (r, json) => r.text(json, 1, 4096)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1399,6 +1439,10 @@ const readClientMessageKind = (r: JsonReader, json: Json): v1.ClientMessageKind 
       r.only(from, "case", "value");
 
       return { case: "hold", value: r.inside(from, "value", readHold) };
+    case "newPass":
+      r.only(from, "case", "value");
+
+      return { case: "newPass", value: r.inside(from, "value", readNewPass) };
     case "unknown":
       r.only(from, "case");
 
@@ -1490,6 +1534,33 @@ const readHoldGranted = (r: JsonReader, json: Json): v1.HoldGranted => {
   return {
     grab: r.inside(from, "grab", (r, json) => r.whole(json, 1, 9007199254740991)),
     lifeMs: r.inside(from, "lifeMs", (r, json) => r.whole(json, 1, 4294967295)),
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readPassWanted = (r: JsonReader, json: Json): v1.PassWanted => {
+  const from = r.fields(json);
+
+  r.only(from, "unknown");
+
+  return {
+    unknown: r.maybe(from, "unknown", readAnyBytes),
+  };
+};
+
+const readRights = (r: JsonReader, json: Json): v1.Rights => {
+  const from = r.fields(json);
+
+  r.only(from, "canView", "canComment", "canSuggest", "canEdit", "canApprove", "canExport", "canAdmin", "unknown");
+
+  return {
+    canView: r.inside(from, "canView", (r, json) => r.flag(json)),
+    canComment: r.inside(from, "canComment", (r, json) => r.flag(json)),
+    canSuggest: r.inside(from, "canSuggest", (r, json) => r.flag(json)),
+    canEdit: r.inside(from, "canEdit", (r, json) => r.flag(json)),
+    canApprove: r.inside(from, "canApprove", (r, json) => r.flag(json)),
+    canExport: r.inside(from, "canExport", (r, json) => r.flag(json)),
+    canAdmin: r.inside(from, "canAdmin", (r, json) => r.flag(json)),
     unknown: r.maybe(from, "unknown", readAnyBytes),
   };
 };
@@ -1609,6 +1680,14 @@ const readServerMessageKind = (r: JsonReader, json: Json): v1.ServerMessageKind 
       r.only(from, "case", "value");
 
       return { case: "refusedHeld", value: r.inside(from, "value", readRefusedHeld) };
+    case "passWanted":
+      r.only(from, "case", "value");
+
+      return { case: "passWanted", value: r.inside(from, "value", readPassWanted) };
+    case "rights":
+      r.only(from, "case", "value");
+
+      return { case: "rights", value: r.inside(from, "value", readRights) };
     case "unknown":
       r.only(from, "case");
 
@@ -2016,6 +2095,12 @@ const writeHello = (value: v1.Hello): HelloJson => ({
   clientId: value.clientId,
   historyId: value.historyId,
   position: value.position,
+  pass: value.pass,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeNewPass = (value: v1.NewPass): NewPassJson => ({
+  pass: value.pass,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2056,6 +2141,8 @@ const writeClientMessageKind = (kind: v1.ClientMessageKind): ClientMessageKindJs
       return { case: "mark", value: writeMark(kind.value) };
     case "hold":
       return { case: "hold", value: writeHold(kind.value) };
+    case "newPass":
+      return { case: "newPass", value: writeNewPass(kind.value) };
     case "unknown":
       return { case: "unknown" };
   }
@@ -2102,6 +2189,21 @@ const writeReconnect = (value: v1.Reconnect): ReconnectJson => ({
 const writeHoldGranted = (value: v1.HoldGranted): HoldGrantedJson => ({
   grab: value.grab,
   lifeMs: value.lifeMs,
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writePassWanted = (value: v1.PassWanted): PassWantedJson => ({
+  ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
+});
+
+const writeRights = (value: v1.Rights): RightsJson => ({
+  canView: value.canView,
+  canComment: value.canComment,
+  canSuggest: value.canSuggest,
+  canEdit: value.canEdit,
+  canApprove: value.canApprove,
+  canExport: value.canExport,
+  canAdmin: value.canAdmin,
   ...(value.unknown === undefined ? null : { unknown: base64(value.unknown) }),
 });
 
@@ -2162,6 +2264,10 @@ const writeServerMessageKind = (kind: v1.ServerMessageKind): ServerMessageKindJs
       return { case: "holdGranted", value: writeHoldGranted(kind.value) };
     case "refusedHeld":
       return { case: "refusedHeld", value: writeRefusedHeld(kind.value) };
+    case "passWanted":
+      return { case: "passWanted", value: writePassWanted(kind.value) };
+    case "rights":
+      return { case: "rights", value: writeRights(kind.value) };
     case "unknown":
       return { case: "unknown" };
   }

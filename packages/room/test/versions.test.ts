@@ -32,7 +32,10 @@ test.for([
 
   const hello = encodeClientMessage({
     oldestOpenEdit: 1,
-    kind: { case: "hello", value: { protocol, clientId: "", historyId: "", position: 0 } },
+    kind: {
+      case: "hello",
+      value: { protocol, clientId: "", historyId: "", position: 0, pass: "" },
+    },
   });
 
   if (!hello.ok) {

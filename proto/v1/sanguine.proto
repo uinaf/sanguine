@@ -434,6 +434,11 @@ enum RefusalReason {
   // Somebody holds an object of the edit. The client waits, reads all objects of the edit again and
   // makes a new edit with a new number. Only an agent gets it.
   REFUSAL_REASON_HELD = 18;
+  // The pass of the sender does not allow this. It is final. A pass that has ended never gives it.
+  REFUSAL_REASON_NOT_ALLOWED = 19;
+  // Somebody stopped this agent of this person after its pass was signed. A new start needs a pass that
+  // was signed later (S13).
+  REFUSAL_REASON_START_NEEDS_NEW_PASS = 20;
 }
 
 message Refused {
@@ -467,6 +472,14 @@ message Hello {
   string history_id = 3 [(sanguine.limits.field) = {max_bytes: 64}];
   // Last entry that the client has.
   uint64 position = 4;
+  // The signed pass (S10). Empty only where the host of the server signs for its people itself.
+  string pass = 5 [(sanguine.limits.field) = {max_bytes: 4096}];
+}
+
+// A pass for the same person and agent, on the connection that is open (S10). It takes the place of the
+// old one, also when it allows less. One that is not good ends the connection with PASS_NEEDED.
+message NewPass {
+  string pass = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 4096}];
 }
 
 // What a drag shows before it is an edit. It is never stored.
@@ -514,6 +527,7 @@ message ClientMessage {
     Ping ping = 5;
     Mark mark = 6;
     Hold hold = 7;
+    NewPass new_pass = 8;
   }
 }
 
@@ -555,6 +569,9 @@ enum ReconnectReason {
   RECONNECT_REASON_SERVER_TOO_OLD = 4;
   // The room has as many connections as it can take.
   RECONNECT_REASON_FULL = 5;
+  // The pass has ended, or it is not good, or a removal or a Stop came after it. The edits stay open. The
+  // page asks its app for a new pass and connects again. The operator hears the exact reason.
+  RECONNECT_REASON_PASS_NEEDED = 6;
 }
 
 message Reconnect {
@@ -565,6 +582,22 @@ message HoldGranted {
   uint64 grab = 1 [(sanguine.limits.field) = {min: 1}];
   // Counted from when the client asked, and not from when this arrives.
   uint32 life_ms = 2 [(sanguine.limits.field) = {min: 1}];
+}
+
+// The pass ends soon: one minute before its end, or after half of a shorter one. The page asks its app for
+// a new one and sends it as NewPass. The server says it once for each pass.
+message PassWanted {}
+
+// What the pass of this connection allows. It comes after Welcome, and after each NewPass that the server
+// took. The page shows its buttons by it. What is not there is not allowed.
+message Rights {
+  bool can_view = 1;
+  bool can_comment = 2;
+  bool can_suggest = 3;
+  bool can_edit = 4;
+  bool can_approve = 5;
+  bool can_export = 6;
+  bool can_admin = 7;
 }
 
 // Somebody holds objects of an agent's edit, so the edit is refused (H9). It is the whole refusal: the
@@ -625,5 +658,7 @@ message ServerMessage {
     Mark mark = 11;
     HoldGranted hold_granted = 12;
     RefusedHeld refused_held = 13;
+    PassWanted pass_wanted = 14;
+    Rights rights = 15;
   }
 }

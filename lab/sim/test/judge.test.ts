@@ -271,7 +271,15 @@ function court(authors?: Array<number>) {
   };
 
   const greets = (hello: Partial<Hello> = {}, oldestOpenEdit = edits[0]?.edit.number ?? 9) => {
-    const value = { protocol: 4, clientId: "id", historyId: "history", position: 0, ...hello };
+    const value = {
+      protocol: 4,
+      clientId: "id",
+      historyId: "history",
+      position: 0,
+      pass: "",
+      ...hello,
+    };
+
     const bytes = must(encodeClientMessage({ oldestOpenEdit, kind: { case: "hello", value } }));
 
     judge.leavesPage({ tab: 1, client: 1, line, bytes });
@@ -726,7 +734,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
           oldestOpenEdit: 2,
           kind: {
             case: "hello",
-            value: { protocol: 4, clientId: "id", historyId: "history", position: 0 },
+            value: { protocol: 4, clientId: "id", historyId: "history", position: 0, pass: "" },
           },
         }),
       ),

@@ -60,6 +60,7 @@ import type {
   UndoneJson,
   AnswerJson,
   HelloJson,
+  NewPassJson,
   DragPreviewJson,
   MarkJson,
   PingJson,
@@ -71,6 +72,8 @@ import type {
   EntryPartJson,
   ReconnectJson,
   HoldGrantedJson,
+  PassWantedJson,
+  RightsJson,
   RefusedHeldJson,
   HeldJson,
   PongJson,
@@ -130,6 +133,7 @@ export type {
   AnswerOutcomeJson,
   AnswerJson,
   HelloJson,
+  NewPassJson,
   DragPreviewJson,
   MarkJson,
   PingJson,
@@ -142,6 +146,8 @@ export type {
   EntryPartJson,
   ReconnectJson,
   HoldGrantedJson,
+  PassWantedJson,
+  RightsJson,
   RefusedHeldJson,
   HeldJson,
   PongJson,
@@ -565,6 +571,15 @@ export const Hello: Schema.Codec<v1.Hello, HelloJson> = message("Hello", {
   clientId: text(0, 64),
   historyId: text(0, 64),
   position: whole(0, 9007199254740991),
+  pass: text(0, 4096),
+});
+
+/** A pass for the same person and agent, on the connection that is open (S10). It takes the place of the old one, also when it allows less. One that is not good ends the connection with PASS_NEEDED. */
+export type NewPass = v1.NewPass;
+
+/** A pass for the same person and agent, on the connection that is open (S10). It takes the place of the old one, also when it allows less. One that is not good ends the connection with PASS_NEEDED. */
+export const NewPass: Schema.Codec<v1.NewPass, NewPassJson> = message("NewPass", {
+  pass: text(1, 4096),
 });
 
 /** What a drag shows before it is an edit. It is never stored. */
@@ -612,6 +627,7 @@ export const ClientMessage: Schema.Codec<v1.ClientMessage, ClientMessageJson> = 
     option("ping", Ping),
     option("mark", Mark),
     option("hold", Hold),
+    option("newPass", NewPass),
     noOption,
   ]),
 }).check(fits(v1.encodeClientMessage));
@@ -661,6 +677,26 @@ export type HoldGranted = v1.HoldGranted;
 export const HoldGranted: Schema.Codec<v1.HoldGranted, HoldGrantedJson> = message("HoldGranted", {
   grab: whole(1, 9007199254740991),
   lifeMs: whole(1, 4294967295),
+});
+
+/** The pass ends soon: one minute before its end, or after half of a shorter one. The page asks its app for a new one and sends it as NewPass. The server says it once for each pass. */
+export type PassWanted = v1.PassWanted;
+
+/** The pass ends soon: one minute before its end, or after half of a shorter one. The page asks its app for a new one and sends it as NewPass. The server says it once for each pass. */
+export const PassWanted: Schema.Codec<v1.PassWanted, PassWantedJson> = message("PassWanted", {});
+
+/** What the pass of this connection allows. It comes after Welcome, and after each NewPass that the server took. The page shows its buttons by it. What is not there is not allowed. */
+export type Rights = v1.Rights;
+
+/** What the pass of this connection allows. It comes after Welcome, and after each NewPass that the server took. The page shows its buttons by it. What is not there is not allowed. */
+export const Rights: Schema.Codec<v1.Rights, RightsJson> = message("Rights", {
+  canView: flag,
+  canComment: flag,
+  canSuggest: flag,
+  canEdit: flag,
+  canApprove: flag,
+  canExport: flag,
+  canAdmin: flag,
 });
 
 export type Held = v1.Held;
@@ -721,6 +757,8 @@ export const ServerMessage: Schema.Codec<v1.ServerMessage, ServerMessageJson> = 
     option("mark", Mark),
     option("holdGranted", HoldGranted),
     option("refusedHeld", RefusedHeld),
+    option("passWanted", PassWanted),
+    option("rights", Rights),
     noOption,
   ]),
 }).check(fits(v1.encodeServerMessage));

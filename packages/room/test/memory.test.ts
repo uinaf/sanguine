@@ -57,7 +57,7 @@ test.each<[string, Step]>([
       await setImmediate();
       tab.say({
         case: "hello",
-        value: { protocol: 4, clientId: "A", historyId: "", position: 0 },
+        value: { protocol: 4, clientId: "A", historyId: "", position: 0, pass: "" },
       });
       tab.leaves();
     },
@@ -116,7 +116,7 @@ test.each<[string, Step]>([
       tab.isDeaf(true);
       tab.say({
         case: "hello",
-        value: { protocol: 4, clientId: `P${time}`, historyId: "", position: 0 },
+        value: { protocol: 4, clientId: `P${time}`, historyId: "", position: 0, pass: "" },
       });
       await reacts(tab);
       tab.say({ case: "ping", value: {} });
@@ -147,7 +147,7 @@ test.each<[string, Step]>([
       tab.breaks();
       tab.say({
         case: "hello",
-        value: { protocol: 4, clientId: "", historyId: "", position: 0 },
+        value: { protocol: 4, clientId: "", historyId: "", position: 0, pass: "" },
       });
       await reacts(tab);
     },
@@ -212,7 +212,7 @@ test("while the journal says nothing, an open room forgets the connection of eac
     here.clients.set(client, "ann");
     say({
       case: "hello",
-      value: { protocol: 4, clientId: client, historyId: "history", position: 0 },
+      value: { protocol: 4, clientId: client, historyId: "history", position: 0, pass: "" },
     });
     await settle();
     say({ case: "edit", value: proposal.edit });

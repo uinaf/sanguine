@@ -38,7 +38,7 @@ test("a log of an older format does not open, says why, and keeps every byte", a
   here.clients.set("A", "ann");
   ann.say({
     case: "hello",
-    value: { protocol: 4, clientId: "A", historyId: "history", position: 0 },
+    value: { protocol: 4, clientId: "A", historyId: "history", position: 0, pass: "" },
   });
 
   await reacts(ann);
