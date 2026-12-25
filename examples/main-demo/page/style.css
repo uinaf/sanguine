@@ -124,6 +124,7 @@ select {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .kept {
