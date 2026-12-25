@@ -5,7 +5,7 @@ import { CoreTrapped } from "@sanguine.build/core";
 import { memoryBrowser, shippedBrowser } from "./browser.ts";
 import { chainOf, sayError } from "./errors.ts";
 import { type Judge, newJudge } from "./judge.ts";
-import { openNetwork, type PageState } from "./network.ts";
+import { openNetwork } from "./network.ts";
 import { newServer, Planted, type Server } from "./server.ts";
 import { newRun } from "./stage.ts";
 import { openMemory, openSqlite } from "./storage.ts";
@@ -222,15 +222,8 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     }
   }
 
-  const stateOf = (number: number): PageState => {
-    const picture = tabs.get(number)?.page()?.picture();
-
-    return {
-      isLive: picture?.connection === "live",
-      waitsForAnswer:
-        picture?.list.some((item) => item.state === "waiting" && item.step === "sent") === true,
-    };
-  };
+  const isLiveOn = (number: number): boolean =>
+    tabs.get(number)?.page()?.picture().connection === "live";
 
   let isOver = false;
   const waiting = new Set(tabs.keys());
@@ -257,7 +250,7 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
     }
 
     network.heal();
-    network.notice(stateOf);
+    network.notice();
 
     if (story.servers > 1) {
       for (const number of tabs.keys()) {
@@ -302,10 +295,10 @@ export async function runStory(story: Story, options: Options): Promise<Result> 
       }
 
       if (isOver) {
-        network.notice(stateOf);
+        network.notice();
 
         for (const number of waiting) {
-          const { isLive } = stateOf(number);
+          const isLive = isLiveOn(number);
           const isLate = stage.now() > story.lasts + liveMs;
 
           if (isLate && !isLive) {

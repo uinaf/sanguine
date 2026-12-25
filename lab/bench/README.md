@@ -25,7 +25,7 @@ Run `accept` in the change that causes the new number. The reason goes next to e
 
 The seed is 27. Each step is counted alone, and what comes before the first step is not counted.
 
-- **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on, from one timer to the next, until no timer waits. A timer that repeats never ends, so there it stops after ten minutes, and the step holds that work too.
+- **Work that is put off** belongs to the step that caused it. After each step the simulated time runs on, from one timer to the next, until no timer waits, or for 7 seconds. A page asks a quiet server after 15 seconds, again and again, so a longer rest would count these questions in other steps. What comes later than that shows in the idle hour only.
 - **People who come back** stay offline until the step in which they come back. The clock of the tabs stands still until then. The start of the server is in the same step, because the room loads when the first person joins, so a start alone costs nothing.
 - **Edits that share a batch** wait in front of the server until all of them are there. Then it gets them in one go: the first one is a batch, and the others wait for it and are the next batch. The bench counts them and knows no pause, so no timing decides this.
 - **The ids of the server** count up from 1. The order of random ids changed the allocations of a large batch.
@@ -40,7 +40,7 @@ The seed is 27. Each step is counted alone, and what comes before the first step
 | `edit`    | Two tabs, 100 objects: create 50, move 100, write 50 texts, delete 20, change 40 at once                                                                                                                   |
 | `batch`   | Four tabs, 400 objects: edits that share a batch: 8, 64, 2, and 6 around 3 refusals. 10 refusals alone                                                                                                     |
 | `crowded` | Two tabs, 40 objects, each with 1,000 fields by 1,000 people: 8 edits of 3,800 changes on one object, 32 refused edits that add 900 fields each, 32 edits on all 40. One small edit goes before each group |
-| `idle`    | Two tabs, 100 objects: nobody does anything for an hour.                                                                                                                                                   |
+| `idle`    | Two tabs, 100 objects: nobody does anything for an hour. Each page asks four times a minute whether the server is there                                                                                    |
 | `restart` | Two tabs, 100 objects: stop, start, come back, move one object                                                                                                                                             |
 | `small`   | 400 objects: create them, move 10. A tab must do the same work for a move as in `largest`                                                                                                                  |
 | `largest` | 10,000 objects: create them, move 10, a new person opens them, restart, refuse 10 edits                                                                                                                    |

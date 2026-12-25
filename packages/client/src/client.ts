@@ -225,6 +225,7 @@ type Connection = {
   isAsking: boolean;
   later: number;
   told: number;
+  quiet: AbortController;
   over: AbortController;
 };
 
@@ -683,17 +684,47 @@ export async function openClient(
       ({ edit: { number }, state }) => state === "sent" && number > asked && number <= late,
     );
 
-    if (connection !== now || now.isAsking || !isLate) {
-      return;
+    if (connection === now && !now.isAsking && isLate) {
+      now.asked = late;
+      askServer(now);
     }
+  }
 
-    now.asked = late;
+  function askServer(now: Connection): void {
     now.isAsking = true;
 
     try {
       send({ case: "ping", value: {} });
     } catch (error) {
       report(new Broken("the tab cannot ask for an answer", { cause: error }));
+      now.socket?.close();
+      hangUp(now);
+    }
+  }
+
+  async function askWhenQuiet(now: Connection): Promise<void> {
+    now.quiet.abort();
+
+    if (connection !== now) {
+      return;
+    }
+
+    const quiet = new AbortController();
+
+    now.quiet = quiet;
+    await clock.sleep(patience.quietMs, quiet.signal);
+
+    if (quiet.signal.aborted) {
+      return;
+    }
+
+    if (!now.isAsking) {
+      askServer(now);
+    }
+
+    await clock.sleep(patience.answerMs, quiet.signal);
+
+    if (!quiet.signal.aborted) {
       now.socket?.close();
       hangUp(now);
     }
@@ -1118,9 +1149,14 @@ export async function openClient(
     }
   }
 
+  function leave({ over, quiet }: Connection): void {
+    over.abort();
+    quiet.abort();
+  }
+
   function dialAgain(last: Connection): void {
     connection = undefined;
-    last.over.abort();
+    leave(last);
     announce();
     void inTurn(dial);
   }
@@ -1131,7 +1167,7 @@ export async function openClient(
     }
 
     connection = undefined;
-    now.over.abort();
+    leave(now);
     announce();
     void dialLater(pauseMs);
   }
@@ -1191,7 +1227,7 @@ export async function openClient(
       newest: 0,
       loaded: Promise.withResolvers(),
       ...{ late: 0, asked: 0, isAsking: false, later: 0, told: 0 },
-      over: new AbortController(),
+      ...{ quiet: new AbortController(), over: new AbortController() },
     };
 
     connection = now;
@@ -1204,6 +1240,7 @@ export async function openClient(
           });
         },
         received: (bytes) => {
+          void askWhenQuiet(now);
           void inTurn(() => receive(now, bytes));
         },
         closed: () => {
@@ -1479,7 +1516,11 @@ export async function openClient(
       const last = connection;
 
       connection = undefined;
-      last?.over.abort();
+
+      if (last !== undefined) {
+        leave(last);
+      }
+
       last?.socket?.close();
       await turns;
 

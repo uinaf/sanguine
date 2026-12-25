@@ -204,6 +204,9 @@ test("an edit of an older client is saved as soon as its entry loads", async () 
   expect(statesOf(tab)[0], "before the last entry").toBe("saved");
 });
 
+const editsTo = (server: Line): Array<string> =>
+  wordsOf(server).filter((word) => word.startsWith("edit"));
+
 test("a ping follows an edit without an answer, and only one is under way", async () => {
   const tab = await liveTab();
   const { client, clock, server } = tab;
@@ -246,6 +249,35 @@ test("a ping waits for the device, and then names the oldest open edit", async (
   expect(server.said.at(-1)?.oldestOpenEdit).toBe(2);
 });
 
+test("a page that only looks notices a dead connection, and is live again on the next one", async () => {
+  const tab = await liveTab();
+  const { client, clock, lines, server } = tab;
+
+  const passes = async (ms: number): Promise<string> => {
+    clock.pass(ms);
+    await settle();
+
+    return `${client.picture().connection} after ${wordsOf(server).slice(1).join(" ")}`;
+  };
+
+  expect(await passes(patience.quietMs - 1), "just before").toBe("live after ");
+  server.tell({ case: "later", value: { editNumber: 1 } });
+  expect(await passes(patience.quietMs - 1), "a message starts the time again").toBe("live after ");
+  expect(await passes(1), "after 15 s").toBe("live after ping");
+  server.tell({ case: "pong", value: {} });
+  expect(await passes(patience.answerMs), "with a pong").toBe("live after ping");
+  expect(await passes(patience.quietMs - patience.answerMs)).toBe("live after ping ping");
+  expect(await passes(patience.answerMs - 1), "no word yet").toBe("live after ping ping");
+  expect(await passes(1), "no word within 10 s").toBe("offline after ping ping");
+  expect(server.state).toBe("closed");
+
+  const again = await reconnected(tab);
+
+  again.tell(welcome(1));
+  await sees(() => client.picture().connection, "live");
+  expect(lines).toHaveLength(2);
+});
+
 test("a connection that does not take a ping is left", async () => {
   const tab = await liveTab();
   const { client, clock, server } = tab;
@@ -284,17 +316,18 @@ test("a client whose edit trapped sends nothing for a minute, also after a recon
   clock.pass(patience.answerMs);
   await settle();
   expect(server.state, "after the time for an answer").toBe("open");
-  expect(wordsOf(server).filter((word) => word !== "ping")).toEqual(["hello", "edit 1", "edit 2"]);
+  expect(editsTo(server)).toEqual(["edit 1", "edit 2"]);
 
   const again = await reconnected(tab);
 
   again.tell(welcome(1));
   clock.pass(patience.trappedMs - patience.answerMs - patience.longestPauseMs - 1);
   await settle();
-  expect(wordsOf(again), "just before the minute is over").toEqual(["hello"]);
+  again.tell({ case: "pong", value: {} });
+  expect(editsTo(again), "just before the minute is over").toEqual([]);
   clock.pass(1);
   await settle();
-  expect(wordsOf(again), "after a minute").toEqual(["hello", "edit 2", "edit 3"]);
+  expect(editsTo(again), "after a minute").toEqual(["edit 2", "edit 3"]);
   expect(pauseOf(client), "after a minute").toBe("sends");
   expect(statesOf(tab)).toEqual(["refused", "sent", "sent"]);
 });
