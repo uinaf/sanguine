@@ -58,6 +58,10 @@ export type Page = {
   readonly saveState: () => Promise<ReturnType<PromiseCanvas["saveState"]>>;
   readonly drop: (id: string) => Promise<void>;
   readonly sendAgain: PromiseCanvas["sendAgain"];
+  readonly runs: () => Promise<ReturnType<PromiseCanvas["runs"]>>;
+  readonly you: () => Promise<ReturnType<PromiseCanvas["you"]>>;
+  readonly stop: PromiseCanvas["stop"];
+  readonly undo: PromiseCanvas["undo"];
   readonly close: () => Promise<void>;
 };
 
@@ -133,6 +137,9 @@ const promise: Sdk = {
       unsaved: async () => canvas.unsaved(),
       saveState: async () => canvas.saveState(),
       ...{ drop: canvas.drop, sendAgain: canvas.sendAgain },
+      ...{ stop: canvas.stop, undo: canvas.undo },
+      runs: async () => canvas.runs(),
+      you: async () => canvas.you(),
       close: async () => {
         await canvas[Symbol.asyncDispose]();
       },
@@ -182,6 +189,10 @@ const effect: Sdk = {
       saveState: () => runPromise(canvas.watch((now) => now.saveState()).pipe(newest)),
       drop: (id) => runPromise(canvas.drop(id)),
       sendAgain: (id) => runPromise(canvas.sendAgain(id)),
+      runs: () => runPromise(canvas.watch((now) => now.runs()).pipe(newest)),
+      you: () => runPromise(canvas.watch((now) => now.you()).pipe(newest)),
+      stop: (run) => runPromise(canvas.stop(run)),
+      undo: (run) => runPromise(canvas.undo(run)),
       close,
     };
   },

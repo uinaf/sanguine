@@ -82,6 +82,41 @@ Effect.runFork(page.pipe(Effect.provide(CanvasClient.browser())));
 - **`openCanvas` takes a time limit,** such as `Effect.timeout`. A new try waits until the one before it is gone, because a page can have a canvas open only once. So give the new try enough time.
 - **What goes wrong later** goes to the log of Effect.
 
+## Stopping and undoing the work of an agent
+
+```ts
+const undoNewest = Effect.gen(function* () {
+  const plan = yield* openCanvas(Plan);
+
+  yield* plan.loaded;
+
+  const [runs = []] = yield* plan
+    .watch((now) => now.runs())
+    .pipe(Stream.take(1), Stream.runCollect);
+
+  const newest = runs.find(({ canUndo }) => canUndo);
+
+  if (newest !== undefined) {
+    const answer = yield* plan.undo(newest.number);
+
+    yield* Effect.log(answer.status === "saved" ? "Undone" : `${answer.message} ${answer.next}`);
+  }
+}).pipe(Effect.scoped);
+```
+
+- **`watch((now) => now.runs())` has every run of an agent, newest first,** and gives the list again when one of them changes. `now.you()` is who this page is.
+- **`stop(number)` ends a run for good,** and `undo(number)` puts back what nobody changed later. `state.kept` of the run says what stayed. An undo is final, so tell people before they click.
+- **`canStop` and `canUndo` say what works now.** That can change before the click. Then the answer is `refused` with a `message` and what to do `next`.
+- **Running the same `undo` twice undoes once,** unlike `edit`. Interrupting it ends only the wait.
+
+An agent of the local server begins with a request from its page. The answer is 202, or 409 while it still works:
+
+```ts
+const start = Effect.promise(() => fetch("/sanguine/agents/Planner", { method: "POST" }));
+```
+
+Let the person do that only while `saveState().waiting` is 0. Otherwise the agent does not see the newest edits of this page.
+
 ## Saving
 
 - **Running the same `edit` twice saves twice,** also when `Effect.retry` or `Effect.repeat` runs it. An edit does not need a retry: the client sends it again by itself until the server has answered.
