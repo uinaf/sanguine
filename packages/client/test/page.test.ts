@@ -21,6 +21,8 @@ import {
   welcome,
   wordsOf,
   work,
+  clientOn,
+  lineOf,
 } from "./harness.ts";
 
 const move = (clientId: string, number: number, x: number): Edit => ({
@@ -52,24 +54,6 @@ function greet(line: Line, clientId: string, ...more: ReadonlyArray<Uint8Array>)
   line.tell(welcome(1 + more.length, clientId));
   line.tell(entries(0, card, ...more));
 }
-
-const clientOn = ({ said }: Line): string | undefined =>
-  said[0]?.kind.case === "hello" ? said[0].kind.value.clientId : undefined;
-
-const lineOf = (
-  { lines }: { lines: ReadonlyArray<Line> },
-  clientId: string,
-  after = 0,
-): Promise<Line> =>
-  vi.waitFor(() => {
-    const line = lines.slice(after).findLast((each) => clientOn(each) === clientId);
-
-    if (line === undefined) {
-      throw new Error(`${clientId} did not say hello`);
-    }
-
-    return line;
-  });
 
 async function livePage(store: Store, device = newDevice(undefined, store)) {
   const page = await newPage(store, device);

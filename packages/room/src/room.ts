@@ -144,8 +144,11 @@ const nothing: Decision = { released: undefined, isOwner: false };
 const nameForOperator = ({ clientId, number }: Pick<Edit, "clientId" | "number">): string =>
   `edit ${number} of client "${clientId}"`;
 
-const asksByHand = ({ sender }: Peer, { request }: Edit, what: RunRequestKind["case"]): boolean =>
-  sender.agent === undefined && request?.kind.case === what;
+const asksByHand = (
+  { sender }: Peer,
+  { request, changes }: Edit,
+  what: RunRequestKind["case"],
+): boolean => sender.agent === undefined && request?.kind.case === what && changes.length === 0;
 
 const areFor = (answers: ReadonlyArray<Answer>, group: ReadonlyArray<Submission>): boolean =>
   answers.length === group.length &&
@@ -774,7 +777,6 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       const same = waitingByName.get(name);
       const isRefused = refusals.has(name) || refusalsInQuestion.has(name);
       const isStop = asksByHand(connection.peer, kind.value, "endRun");
-      const mayPass = isStop || asksByHand(connection.peer, kind.value, "undoRun");
 
       if (!hasWaited) {
         drags.passedBy(kind.value);
@@ -794,10 +796,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
         connection.hasDropped = true;
       } else if (outcome === undefined && connection.hasDropped) {
         drop(connection);
-      } else if (!connection.isFull || hasWaited || mayPass) {
-        if (outcome === undefined && !hasWaited && !mayPass) {
+      } else if (!connection.isFull || hasWaited || isStop) {
+        if (outcome === undefined && !hasWaited && !isStop) {
           const held = connection.debtor?.hold({
             ...{ number, bytes },
+            isUrgent: asksByHand(connection.peer, kind.value, "undoRun"),
             goOn: () => {
               take(connection, message, bytes, true);
             },

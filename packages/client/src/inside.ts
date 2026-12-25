@@ -67,7 +67,8 @@ type FromClosedTabs =
   | "hasMore"
   | "isClosedTabPaused"
   | "isClosedTabTooLarge"
-  | "isClosedTabUnreadable";
+  | "isClosedTabUnreadable"
+  | "mayUndo";
 
 type Shown = Pick<Client, "add" | "seen"> & {
   readonly picture: () => Omit<PagePicture, FromClosedTabs> &

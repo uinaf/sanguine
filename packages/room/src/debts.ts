@@ -14,6 +14,8 @@ export type Cost = (bytes: number) => void;
 export type Held = {
   readonly number: number;
   readonly bytes: number;
+  /** It waits only behind the edits of its own client, and never for the debt. */
+  readonly isUrgent: boolean;
   /** The room takes the edit now. Its place in the backlog is free again just before. */
   readonly goOn: () => void;
 };
@@ -43,6 +45,7 @@ type Account = {
   saved: number;
   countedAt: number;
   waitingBytes: number;
+  openCosts: number;
   readonly lines: Set<Line>;
   isServed: boolean;
   wake: AbortController;
@@ -77,7 +80,9 @@ export function newDebts(clock: Clock, shares: Shares, fail: (cause: unknown) =>
     sweptAt = clock.now();
 
     for (const [payer, account] of accounts) {
-      if (account.lines.size === 0 && count(account) === rate.saved) {
+      const isIdle = account.lines.size === 0 && account.openCosts === 0;
+
+      if (isIdle && count(account) === rate.saved) {
         accounts.delete(payer);
       }
     }
@@ -91,7 +96,8 @@ export function newDebts(clock: Clock, shares: Shares, fail: (cause: unknown) =>
     }
 
     const account = {
-      ...{ saved: rate.saved, countedAt: clock.now(), waitingBytes: 0, isServed: false },
+      ...{ saved: rate.saved, countedAt: clock.now(), waitingBytes: 0, openCosts: 0 },
+      isServed: false,
       ...{ lines: new Set<Line>(), wake: new AbortController(), over: new AbortController() },
     };
 
@@ -110,14 +116,19 @@ export function newDebts(clock: Clock, shares: Shares, fail: (cause: unknown) =>
       }
 
       account.lines.delete(line);
-      account.waitingBytes -= next.bytes;
+
+      const urgent = line.edits.findIndex(({ isUrgent }) => !isUrgent);
+      const after = line.edits.splice(0, urgent === -1 ? line.edits.length : urgent);
 
       if (line.edits.length > 0) {
         account.lines.add(line);
       }
 
-      next.free();
-      next.goOn();
+      for (const edit of [next, ...after]) {
+        account.waitingBytes -= edit.bytes;
+        edit.free();
+        edit.goOn();
+      }
     }
   }
 
@@ -161,7 +172,9 @@ export function newDebts(clock: Clock, shares: Shares, fail: (cause: unknown) =>
         hold: (edit) => {
           const account = accountOf(payer);
 
-          if (line.edits.length === 0 && count(account) >= 0) {
+          const isFirst = (edit.isUrgent ? line.edits : [...account.lines]).length === 0;
+
+          if (isFirst && (edit.isUrgent || count(account) >= 0)) {
             return "goes on";
           }
 
@@ -193,6 +206,7 @@ export function newDebts(clock: Clock, shares: Shares, fail: (cause: unknown) =>
 
           count(account);
           account.saved -= bytes;
+          account.openCosts += 1;
 
           return (really) => {
             if (isOver) {
@@ -200,6 +214,7 @@ export function newDebts(clock: Clock, shares: Shares, fail: (cause: unknown) =>
             }
 
             isOver = true;
+            account.openCosts -= 1;
             account.saved += bytes - really;
 
             if (account.saved >= 0) {

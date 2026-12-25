@@ -8,6 +8,7 @@ import {
   edit,
   endRun,
   readEntries,
+  remove,
   set,
   startRun,
   undoRun,
@@ -127,7 +128,7 @@ test("all agents of a person have one count, and their person another one", asyn
   expect(answersIn(second)).toEqual(["B1 saved", "B2 saved"]);
 });
 
-test("a person stops and undoes an agent at once, also while more of their own edits wait than fit", async () => {
+test("a person stops an agent at once, also while more of their own edits wait than fit", async () => {
   const here = openWorld();
   const ann = await joined(here, "A");
   const agent = await joined(here, "B", { author: "planner for ann" });
@@ -148,8 +149,44 @@ test("a person stops and undoes an agent at once, also while more of their own e
   ann.edit(asks("A7/x", "ann", endRun(2, "stopped")));
   await hears(ann, "A7 saved");
   ann.edit(asks("A8/x", "ann", undoRun(2)));
-  await hears(ann, "A8 saved");
-  expect(answersIn(ann)).toEqual(["A1 saved", "A2 saved", "A7 saved", "A8 saved"]);
+  await passes(here, 200);
+  expect(answersIn(ann), "no undo without the edits that did not fit").toEqual([
+    "A1 saved",
+    "A2 saved",
+    "A7 saved",
+  ]);
+});
+
+const keptIn = ({ batches }: World): ReadonlyArray<string> =>
+  readEntries(batches.flatMap(({ entries }) => entries)).flatMap(({ kind }) =>
+    kind.case === "undo"
+      ? kind.value.objects.flatMap(({ keptParts }) => keptParts.map(({ field }) => field))
+      : [],
+  );
+
+test("an undo does not wait for the debt, but sees the person's own edits that wait", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  const second = await joined(here, "C");
+  const agent = await joined(here, "B", { author: "planner for ann" });
+
+  ann.edit(edit("A1/x", "ann", [create("card", { x: 0, y: 0 })]));
+  await hears(ann, "A1 saved");
+  agent.edit(asks("B1/x", "planner 0/ann", startRun()));
+  agent.edit(edit("B2/x", "planner 2/ann", [set("card", "x", 5), set("card", "y", 5)]));
+  agent.edit(asks("B3/x", "planner 0/ann", startRun()));
+  await hears(agent, "B3 saved");
+  ann.edit(largeOf("A", 2));
+  await hears(ann, "A2 saved");
+  ann.edit(edit("A3/x", "ann", [set("card", "x", 7), create("large", { text })]));
+  ann.edit(asks("A4/x", "ann", undoRun(2)));
+  second.edit(asks("C1/x", "ann", undoRun(4)));
+  await hears(second, "C1 saved");
+  expect(answersIn(ann), "in debt").toEqual(["A1 saved", "A2 saved"]);
+  await passes(here, 30_000);
+  await settle();
+  expect(answersIn(ann)).toEqual(["A1 saved", "A2 saved", "A3 saved", "A4 saved"]);
+  expect(keptIn(here), "what stays").toEqual(["x"]);
 });
 
 test("a refused edit costs the bytes of its message", async () => {
@@ -253,4 +290,59 @@ test("only 2 MiB of one person wait, and the large edit of another one still fit
   await hears(bob, "B1 saved");
   await passes(here, 5100);
   expect(ann.heard.filter((line) => line.startsWith("later"))).toEqual(["later 3"]);
+});
+
+test("what an edit costs still counts when the journal has not answered yet", async () => {
+  const here = openWorld();
+  const ann = await joined(here, "A");
+  const stored = Promise.withResolvers<undefined>();
+
+  for (let index = 0; index < 4; index += 1) {
+    ann.edit(
+      edit(`A${index + 1}/x`, "ann", [create(`card-${index}`, { a: text, b: text, c: text })]),
+    );
+    await hears(ann, `A${index + 1} saved`);
+    await passes(here, index < 3 ? 10_000 : 7900);
+  }
+
+  here.answer(async (batch, really) => {
+    await stored.promise;
+
+    return really(batch);
+  });
+  ann.edit(
+    edit(
+      "A5/x",
+      "ann",
+      [0, 1, 2, 3].map((index) => remove(`card-${index}`)),
+    ),
+  );
+  await settle();
+  await passes(here, 500);
+  ann.edit(edit("A6/x", "ann", [create("small")]));
+  await settle();
+  stored.resolve(undefined);
+  await hears(ann, "A6 saved");
+  ann.edit(edit("A7/x", "ann", [create("next")]));
+  await passes(here, 5000);
+  expect(answersIn(ann).at(-1)).toBe("A6 saved");
+  await passes(here, 15_000);
+  expect(answersIn(ann).at(-1)).toBe("A7 saved");
+});
+
+test("another tab never passes what waits, also when the clock jumps", async () => {
+  const here = openWorld();
+  const first = await joined(here, "A");
+  const second = await joined(here, "B");
+  const ends: Array<string> = [];
+
+  first.edit(largeOf("A", 1));
+  await hears(first, "A1 saved");
+  first.edit(edit("A2/x", "ann", [create("card", { x: 1 })]));
+  await settle();
+  here.clock.pass(60_000);
+  second.edit(edit("B1/x", "ann", [create("other")]));
+  await hears(second, "B1 saved");
+  ends.push(...second.heard.filter((line) => /^entry \d+ is/u.test(line)));
+  expect(ends.map((line) => line.split(" ").at(-1))).toEqual(["A1", "A2", "B1"]);
 });
