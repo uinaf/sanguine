@@ -228,7 +228,7 @@ type Answer =
 - U8. An undo needs every entry from the run's first change to now. If some of them are gone, refuse all of it and say that the run is too old. Today nothing is cut from the log of a canvas, so nothing checks this yet. #41 and #46 add it.
 - U9. Two undos of different runs are decided one after the other. This is not modelled yet. [#43](https://github.com/uinaf/sanguine/issues/43) models it before it ships.
 
-**Today only runs that changed fields can be undone.** For any other run the server refuses the whole undo and says so. U5, U6 and `in_use`, `held` and `blocked` begin with [#46](https://github.com/uinaf/sanguine/issues/46).
+**Today only runs that changed fields can be undone.** For any other run the server refuses the whole undo and says so. It also refuses an undo that does not fit into one entry. At most 2,034 objects with one short field each fit, so the 10,000 changes of U7 do not work yet. U5, U6 and `in_use`, `held` and `blocked` begin with [#46](https://github.com/uinaf/sanguine/issues/46).
 
 | Reason for a skip | Meaning |
 |---|---|

@@ -538,9 +538,9 @@ These follow from the sections above. A test can check them without the model.
 - An edit is saved at most once.
 - An object id is created at most once.
 - An edit that only deletes one existing object is never refused for its size.
-- Directly after an undo, no field of the canvas has that run as its writer. The undo of another run can bring its work back later, because U4 does not skip undone runs.
+- Directly after an undo that a core decided, no field of the canvas has that run as its writer. A loaded undo can leave one, because the core does not check that its lines are complete (section 6). The undo of another run can bring its work back later, because U4 does not skip undone runs.
 - An undo changes only fields whose writer was that run. All other fields, their values and writers stay.
-- If no other entry changed an object between the start and the undo of a run, the objects are the same as before the start, with all their writers.
+- If no other entry changed an object between the start and the undo of a run, and a core decided that undo, the objects are the same as before the start, with all their writers. In a loaded undo, the core takes the earlier values as they are stored (section 6).
 - In the log, a run has one start before its first edit, at most one end, and at most one undo. No edit of a run comes after its end or its undo.
 - Load all entries into a new core. It gives the same answers about every run as the confirmed copy.
 
