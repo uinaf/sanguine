@@ -22,7 +22,7 @@ Each rule needs that test before the first release. `pnpm guard --list` lists th
 | Group | Edits that the core decides together |
 | Batch | The entries that the journal stores in one transaction, such as those of one group |
 | Log | All entries of a canvas, or of one artifact, in order. The newest part is the **hot log**, and the older part is the **history** (P4). Where a rule names the log and history, log means the hot log |
-| History id | Names one version of the whole log. Restoring a backup creates a new one (E11) |
+| History id | Names one version of a canvas with all its logs. Restoring a backup creates a new one (E11). It is no part of a log, as the history is |
 | Journal | The code that stores and reads the log in a database, with the calls of section 1 |
 | Trap | The core stops in the middle of an input. That core is lost (R3) |
 | Hold | Temporarily blocks agent edits to an object, its parents and its children. In text it covers only the lines being typed in (H7) |
@@ -55,7 +55,8 @@ type Held = { tag: "held"; address: string; leftMs: number }
 // The reasons of O9 to claim while another claim lives.
 type Why = { tag: "again"; owner: Owner } | { tag: "no_owner_there" } | { tag: "stop" }
 
-// `log` is empty for the canvas, or the id of an artifact. Only an owner gives a fence.
+// `log` is empty for the canvas, or the id of an artifact.
+// Only an owner gives a fence. Without one, `read` does not check the fence.
 type Place = { canvas: string; log: string; history: string; fence?: number }
 
 type Reading =
@@ -71,6 +72,7 @@ type Batch = Owner & {
   entries: Uint8Array[]
 }
 
+// Each `head` is the head of the log in the batch.
 type Answer =
   | { tag: "stored"; head: number }
   | { tag: "fenced"; fence: number }
@@ -81,10 +83,10 @@ type Answer =
 
 `commit` does this in one transaction, in this order:
 
-1. Lock the canvas row, also for the log of an artifact.
+1. Lock the canvas row, also for the log of an artifact. SQLite has no lock for a row, so there it is the write lock of the file.
 2. If the history id is not the current one, or the fence is not the newest, answer `fenced`.
 3. If the last stored batch of this log is this one, answer `stored`.
-4. If the head of this log is not `expectedHead`, answer `conflict`.
+4. If the head of this log is not `expectedHead`, answer `conflict`. A log that does not exist has head 0, and its first batch creates it.
 5. Store all entries, the new head and the batch id. Extend the claim. Flush to disk. Answer `stored`.
 
 | Answer | What the server does |
@@ -98,14 +100,17 @@ type Answer =
 - J1. One open batch per log. Decide the next one only after an answer.
 - J2. A batch id is new for each decision and the same for each resend.
 - J3. Checking first and writing later is not allowed.
-- J4. `read` returns every entry in order, without gaps, from the primary database. It reads history and the hot log as one. When the first position it was asked for no longer exists, it answers `starts_at`. On Cloudflare, an old instance can still read old data without an error, so only an instance that has just passed the check in O6 may read for someone else. History, fence, head and entries come from one snapshot. **`read` checks the history first and the fence second.** A fence counts only within one history, and a restore can bring back a lower one. **It always names the head, also when it gives no entries because the position is at the head or beyond it.** `read` may give only the first part of the entries. While the last position is below the head, the caller reads on from there, and each part checks history and fence again. If the log was cut between two parts, the next one answers `starts_at`. No entries below the head is an error, never the end. A log that does not exist is empty with head 0, but only after the history and the fence were checked. A canvas that nobody has claimed is an error, never an empty canvas.
+- J4. `read` returns every entry in order, without gaps, from the primary database. It reads history and the hot log as one. When the first position it was asked for no longer exists, it answers `starts_at`. On Cloudflare, an old instance can still read old data without an error, so only an instance that has just passed the check in O6 may read for someone else. The history id, the fence, the head and the entries come from one snapshot. **`read` checks the history id first and the fence second.** A fence counts only within one history id, and a restore can bring back a lower one. `entries` always names the head, also when the list is empty because the position is at the head or beyond it. `starts_at` names the first position that still exists.
+  - **`read` may give only the first part of the entries.** While the last position is below the head, the caller reads on from there. Each part is a `read` of its own with all its checks. Cutting (P4) between two parts changes nothing, because history is read too.
+  - A log that does not exist is empty with head 0, but only after the history id and the fence were checked.
+  - `read` throws an error when nobody has claimed the canvas. It also throws when the position is below the head, but no entry comes after it. So neither ever looks like an empty log or like the end.
 - J5. Not finding a batch in the log proves nothing. It can still land.
 - J6. An adapter refuses to start when the database may confirm before the disk has the data. Postgres with `synchronous_commit = off` lost 5,082 saved batches in the test. SQLite below `synchronous = FULL` is refused too.
-- J7. The journal has no access version. Stop, removal and undo are log entries, so the head check covers them in the log of the canvas. In every other log S9 covers them. **The permission race and all fault runs must pass with this contract.**
+- J7. The journal has no access version. Stop, removal and undo are log entries, so the head check covers them in the log of the canvas. In the log of an artifact, S9 covers a Stop and a removal, and undo changes only the canvas. **The permission race and all fault runs must pass with this contract.**
 - J8. **A server refuses an edit only after the journal has said that its claim still holds.** An older owner cannot know that the newer one stored this edit. The server asks after it has decided to refuse, and an earlier answer does not count, because a newer owner can have claimed since then. `held` from `renew` says that the claim holds, and so does `stored` for other edits of the same decision. After `lost` the server steps down and refuses nothing. This check comes before each refusal, also before one that the server repeats.
 - J9. A refusal goes only to a connection that was open when the server asked. A client that connected later may come from a newer owner, which stored the edit. It hears nothing of this refusal. It has sent its open edits again when it connected (E6), so the server asks the journal again and then answers.
-- J10. **An owner reads with its fence.** If the fence in the database is another one, the answer is `other_fence`. A lower one means an older copy of the database: the owner reads again. A higher one means that its claim is lost: it steps down. After `restored` it steps down too and claims again, and that claim names the current history. So an older copy that names an older history costs one more claim and nothing else. The head alone does not show this, because `claim` names the head of the canvas and not the heads of its artifacts.
-- J11. A reader that is not the owner can get a lower head than its own position. That is an older copy too. It keeps its position and reads again, because going back would give it the same entries twice. It believes `restored` only from the primary database, because an older copy names an older history.
+- J10. **An owner reads with its fence.** If the fence in the database is another one, the answer is `other_fence`. A lower one means an older copy of the database: the owner reads again. A higher one means that its claim is lost: it steps down. After `restored` it steps down too and claims again, and that claim names the current history id. The head alone does not show this, because `claim` names the head of the canvas and not the heads of its artifacts.
+- J11. A reader that is not the owner can get a lower head than its own position. That is an older copy too. It keeps its position and reads again, because going back would give it the same entries twice. **An adapter never answers `restored` from anything but the primary database,** because an older copy names an older history id, and the reader cannot see the difference.
 
 ## 2. Ownership
 
@@ -136,7 +141,7 @@ type Answer =
 
 - E1. Each open editor has its own client id from the server. Two tabs never share one. A new tab may take over the id and the unsent edits of a closed one, under an exclusive lock on the device.
 - E2. A client numbers its edits. The entry stores the client id, the number and a digest of the request. The device marks an edit as sent before it sends it.
-- E3. The same number with the same digest gets the first answer again. The same number with another digest is refused. This check comes before every other check, also in text. A room tries the edits of a canvas in the order in which they reached it, also after it split a group. When a room stops, each client sends its open edits as E6 says, in their own order, and nothing promises an order between clients. A save of an artifact has a save id in place of the client id and the number. The server looks for it in the log of the artifact before it decides the save.
+- E3. The same number with the same digest gets the first answer again. The same number with another digest is refused. This check comes before every other check, also in text. A room tries the edits of a canvas in the order in which they reached it, also after it split a group. When a room stops, each client sends its open edits as E6 says, in their own order, and nothing promises an order between clients. A save of an artifact has a save id in place of the client id and the number. The id counts for one author and one artifact, and the digest covers everything that the caller chose. The server looks for it in the log of the artifact before it decides the save.
 - E4. The server remembers exact numbers and their answers, never only the highest. They are part of every snapshot. Each message from a client names its oldest open edit, and the server forgets the answers below it. It never forgets an answer because the client has heard it, because the same edit can still be on its way. A refusal is not an entry, so a crash can forget it. The new server then decides that edit again. A client that heard "refused" does not send it again, but a device that was set back to an older copy does, and then the edit can be stored. **A stored entry outranks a refusal that the device remembers.** When a page finds its own edit in what the server sends, with the same client id, number and digest, the edit is saved.
 - E5. A client keeps an edit on the device until it hears "saved" or "refused" for that exact edit. **Until then the person sees "not saved" and can keep working.** If the journal does not answer, neither to the batch nor to `renew`, the edit stays open and the person still sees "not saved". The server asks again, goes quiet when its claim runs out (O3), and after 30 seconds sends its clients to another server (O7). That server decides the edit again, so it can still be saved or refused. A slow reader that is reset to the current canvas keeps its id and its unsent edits.
 - E6. When a client reconnects, it names the history id, its last position and its oldest open edit. When the server knows its id and has the same history, the client then sends every open edit, also the ones that it has sent before. For the other cases see E12.
@@ -145,7 +150,7 @@ type Answer =
 - E9. A client applies entries in order. Within one history id, a client that is ahead of its server never goes back. The server signs each position that it sends. Only a signed position counts here, so nobody can lock a canvas with a false one. The server steps down and reads again. If it is still behind after a fresh read, the canvas opens read-only and raises an alert, because someone restored a database by hand.
 - E10. **Forgetting a client is an entry.** The server stores when it last saw each client, at most once an hour while the client is connected. The owner writes the entry when 24 hours have passed since then, plus one hour. So a client can be forgotten late but never early, and a new owner does not start counting again. The server's clock decides, never the device's. The same entry forgets old deleted ids.
 - E11. Each canvas has a history id. Restoring a backup creates a new one. `claim`, `commit`, `renew`, the client's first message and every pass carry it. So do `read` and the stored position of every follower, which starts again after a restore. A client with an old history id is disconnected when it reaches the restored canvas, or when its old server learns that it lost its claim. It then follows E12. The server that signs passes for the team's app also gives it the current history id. A late write from before the restore is refused, even when its fence and head match.
-- E12. A server that does not know a client id answers `expired`, and never saves under it again. The client gets a new id and loads the canvas. Edits that it never sent, it shows to the person, who sends or drops them. For each edit that it sent without an answer, the server looks up the old id and number in the log and history. Found means saved. Not found means not saved, but only if the history still reaches back to when the edit was sent. After a restore, or when that history is gone, the answer is `unknown`, and the person is told that it may already be saved. A save of an artifact names the history in which it was started. If that is an older one, the server looks for it in the same way: found means saved, and not found means `unknown`. It never decides it again by itself.
+- E12. A server that does not know a client id answers `expired`, and never saves under it again. The client gets a new id and loads the canvas. Edits that it never sent, it shows to the person, who sends or drops them. For each edit that it sent without an answer, the server looks up the old id and number in the log and history. Found means saved. Not found means not saved, but only if the history still reaches back to when the edit was sent. After a restore, or when that history is gone, the answer is `unknown`, and the person is told that it may already be saved. A save of an artifact names the history id that its author had when it started. If that is an older one, the server never decides the save, also when it arrives for the first time. It looks only in the log as it is now: found means saved, and not found means `unknown`.
 - E13. **Each entry stores the value that it replaced, and who wrote that value.** A delete stores the whole object. Undo then never needs an entry from before the run.
 
 ## 5. Stop, removal and passes
@@ -158,7 +163,7 @@ type Answer =
 - S6. Every operation is checked against the current permission and the pass's end time, not only the connection. A pass has a version.
 - S7. An agent is checked together with its person.
 - S8. A stopped run id never starts again.
-- S9. **A removal closes the door first.** From then on the server decides nothing more from this person, and keeps what waits without an answer. Then it waits for the final answer to each batch with their work that it has already sent, in every log. Only then does it decide the removal. If an answer does not come within one claim lifetime, the server steps down, and the caller sends the removal again with the same id (S2). The same counts for a Stop and its run.
+- S9. **A removal closes the door first.** From then on the server decides and sends nothing more from this person. If it has decided something and not sent it yet, it drops that decision. All this work waits without an answer. Then it waits for the final answer to each batch with their work that it has already sent, in every log. Only then does it decide the removal. If an answer does not come within one claim lifetime, the server steps down, and the caller sends the removal again with the same id (S2). The same counts for a Stop and its run.
 
 ## 6. Holds
 
@@ -224,7 +229,7 @@ type Answer =
 - Undoing an undo, two undos, undo inside shared text.
 - Snapshots, history, cutting, forgetting and restore: P1 to P9, E10 to E13 and J4. [#35](https://github.com/uinaf/sanguine/issues/35) models them before they are written.
 - `held` in O2, O9 and O10. The model has them. Today every `claim` succeeds. [#36](https://github.com/uinaf/sanguine/issues/36) builds `claim` in the journal, and [#38](https://github.com/uinaf/sanguine/issues/38) builds the reasons to claim early and measures the 2 seconds. The model lets each person reach each server, and [#76](https://github.com/uinaf/sanguine/issues/76) has to make that true.
-- J10, J11, O8, S9 and logs of artifacts. The model has them. [#36](https://github.com/uinaf/sanguine/issues/36) adds `log`, the head and the fence to the journal, [#37](https://github.com/uinaf/sanguine/issues/37) builds the door in the room, and [#38](https://github.com/uinaf/sanguine/issues/38) builds the takeover. The model has a removal, but no Stop beside an artifact, no removal that the database turns down, and no log that is cut.
+- J10, J11, O8, S9 and logs of artifacts. The model has them. [#36](https://github.com/uinaf/sanguine/issues/36) adds `log`, the head and the fence to the journal, [#37](https://github.com/uinaf/sanguine/issues/37) builds the door in the room, and [#38](https://github.com/uinaf/sanguine/issues/38) builds the takeover. The model has a removal, but no Stop beside an artifact, no wait of one claim lifetime, no removal that the database turns down, and no log that is cut.
 - J8, J9, and the answers to `failed`. The model has them. Today a server has no `renew` and also refuses after `unavailable`. [#36](https://github.com/uinaf/sanguine/issues/36) adds `renew` to the journal, and [#37](https://github.com/uinaf/sanguine/issues/37) uses it in the room.
 - Going quiet after a lost claim (O3) while clients stay connected, and O7. [#38](https://github.com/uinaf/sanguine/issues/38) tests both.
 - The 4-second hold and H4, in [#45](https://github.com/uinaf/sanguine/issues/45). T5 above 2,000 entries and T8, in [#60](https://github.com/uinaf/sanguine/issues/60).

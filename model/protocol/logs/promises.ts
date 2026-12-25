@@ -11,6 +11,10 @@ const promises = {
     people.some((person) => state.saves[person].result === "saved" && !isStored(state, person)),
   "a save is stored, and its author hears that it is not": (state) =>
     people.some((person) => state.saves[person].result === "not saved" && isStored(state, person)),
+  'a save is in the log, and its author hears "unknown"': ({ journal, saves }) =>
+    people.some(
+      (person) => saves[person].result === "unknown" && journal.logs.page.includes(person),
+    ),
   "a removal is lost": ({ journal, story: { removal } }) =>
     removal.tag === "returned" &&
     removal.history === journal.history &&

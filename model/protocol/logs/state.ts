@@ -22,6 +22,7 @@ export const guards = [
   "every log checks the history of the canvas",
   "the fence is checked under the lock",
   "a new fence never goes on an old decision",
+  "a new fence never goes on an old removal",
   "a removal closes the door first",
   "a removal waits for the open batch of every log",
   "a server looks for a save before it decides",

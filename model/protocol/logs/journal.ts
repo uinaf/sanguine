@@ -54,7 +54,7 @@ const runs = (rules: Rules, state: State, request: Request): Steps => {
   const isOwned =
     (request.history === journal.history ||
       !rules.has("every log checks the history of the canvas")) &&
-    (request.fence >= journal.fence || !rules.has("every log checks the fence of the canvas"));
+    (request.fence === journal.fence || !rules.has("every log checks the fence of the canvas"));
 
   if (!isOwned && !request.isChecked) {
     return lost(rules, arrived, request, `${name} and answers fenced`, true);
@@ -107,9 +107,12 @@ const lost = (rules: Rules, state: State, batch: Batch, step: string, isFenced: 
     return [{ name: step, next: state }];
   }
 
-  const isKept = isFenced && !rules.has("a new fence never goes on an old decision");
   const server = state.servers[waiter];
-  const kept = isKept && server.phase !== "down" ? server.open.page : null;
+  const open = isFenced && server.phase !== "down" ? server.open : null;
+
+  const kept =
+    (rules.has("a new fence never goes on an old decision") ? null : (open?.page ?? null)) ??
+    (rules.has("a new fence never goes on an old removal") ? null : (open?.canvas ?? null));
 
   return [{ name: step, next: stepDown(state, waiter, kept) }, ...answerIsLost(state, step)];
 };

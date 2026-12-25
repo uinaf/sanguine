@@ -30,8 +30,25 @@ const saveArrives = (
     return [];
   }
 
-  const step = `the save of ${person} reaches ${name}`;
-  const started = result === "none" ? server.history : history;
+  if (result === "open") {
+    return savesFrom(rules, state, person, name, server, history);
+  }
+
+  return Array.from({ length: server.history }, (_, before) => before + 1).flatMap((started) =>
+    savesFrom(rules, state, person, name, server, started),
+  );
+};
+
+const savesFrom = (
+  rules: Rules,
+  state: State,
+  person: Person,
+  name: ServerName,
+  server: UpServer,
+  started: number,
+): Steps => {
+  const isOld = state.saves[person].result === "none" && started < server.history;
+  const step = `the save of ${person}${isOld ? " from before the restore" : ""} reaches ${name}`;
   const next = withSave(state, person, { result: "open", history: started });
 
   if (started > server.history) {
