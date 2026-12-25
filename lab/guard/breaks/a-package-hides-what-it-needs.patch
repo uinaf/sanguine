@@ -1,9 +1,9 @@
 Break: The packed room does not name the packages that it needs
 Promise: packages-work-alone
 Rule: #56
-Test: tools/pack/test/packed.test.ts > every entry of every package loads, and needs only what its package names
-Expected: assertion 1, "output": "[]
-Got: "output": "[\"@sanguine.build/room: Cannot find package '@sanguine.build/core'\"]
+Test: tools/pack/test/packed.test.ts > every entry of a package loads when the project has no other package of ours
+Expected: assertion 1, []
+Got: [ "@sanguine.build/room: Cannot find package '@sanguine.build/core'", ]
 
 diff --git a/tools/pack/src/pack.ts b/tools/pack/src/pack.ts
 index 2686b40f..5af413fc 100644

@@ -1,7 +1,8 @@
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
+import { array, parse, string } from "valibot";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 
 import { root } from "../../built.ts";
@@ -190,37 +191,42 @@ for (const entry of process.argv.slice(1)) {
 console.log(JSON.stringify(problems));
 `;
 
-const entries = (): Array<string> =>
-  packed.flatMap(({ manifest: { name, exports } }) =>
-    Object.keys(exports).map((entry) => `${name}${entry.slice(1)}`),
-  );
+const entriesOf = ({ manifest: { name, exports } }: Packed): Array<string> =>
+  Object.keys(exports).map((entry) => `${name}${entry.slice(1)}`);
 
-async function installStrictly(project: string): Promise<void> {
-  const installed = await runPnpm(project, "add", "--config.hoist=false", ...names());
+async function installStrictly(project: string, wanted: Array<string>): Promise<void> {
+  const installed = await runPnpm(project, "add", "--config.hoist=false", ...wanted);
 
   if (installed.code !== 0) {
     throw new Error(`pnpm did not install: ${installed.output}${installed.problems}`);
   }
 }
 
-test("every entry of every package loads, and needs only what its package names", async () => {
-  const project = await newProject("strict");
+async function loadAlone(each: Packed): Promise<Array<string>> {
+  const { name } = each.manifest;
+  const project = await newProject(`alone-${basename(name)}`);
 
-  await installStrictly(project);
+  await installStrictly(project, [name]);
 
-  const loaded = await run(
+  const { output, problems } = await run(
     process.execPath,
-    ["--no-warnings", "--input-type=module", "--eval", load, ...entries()],
+    ["--no-warnings", "--input-type=module", "--eval", load, ...entriesOf(each)],
     project,
   );
 
-  expect(loaded).toEqual({ code: 0, output: "[]\n", problems: "" });
+  return problems === "" ? parse(array(string()), JSON.parse(output)) : [problems];
+}
+
+test("every entry of a package loads when the project has no other package of ours", async () => {
+  const problems = await Promise.all(packed.map(loadAlone));
+
+  expect(problems.flat()).toEqual([]);
 });
 
 test("the types of every entry fit a strict project, and a wrong use is found", async () => {
   const project = await newProject("types");
 
-  await installStrictly(project);
+  await installStrictly(project, names());
   await writeFile(
     join(project, "tsconfig.json"),
     JSON.stringify({
@@ -234,7 +240,8 @@ test("the types of every entry fit a strict project, and a wrong use is found", 
   );
   await writeFile(
     join(project, "every.ts"),
-    entries()
+    packed
+      .flatMap(entriesOf)
       .filter((entry) => !/\.(?:json|wasm)$/u.test(entry))
       .map((entry, at) => `export * as entry${at} from "${entry}";\n`)
       .join(""),
