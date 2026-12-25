@@ -36,11 +36,16 @@ test("nobody hears saved before the disk has the edit", async () => {
     await client.change([change]);
     await sees(() => client.picture().list.filter(({ state }) => state === "waiting"), []);
 
-    if (performance.now() - start < slowerMs) {
-      return "before the disk has it";
+
+    const isEarly = performance.now() - start < slowerMs;
+
+    await sleep(slowerMs);
+
+    if (read() === before) {
+      return "without a sync";
     }
 
-    return read() === before ? "without a sync" : "after the disk has it";
+    return isEarly ? "before the disk has it" : "after the disk has it";
   }
 
   const edits = [create("card", { x: 0 }), ...[1, 2, 3, 4].map((x) => set("card", "x", x))];
@@ -48,7 +53,6 @@ test("nobody hears saved before the disk has the edit", async () => {
 
   for (const edit of edits) {
     answers.push(await whenIsItSaved(edit));
-    await sleep(slowerMs);
   }
 
   const expected = "after the disk has it";

@@ -3,7 +3,7 @@ Promise: saved-stays-saved
 Rule: J6
 Test: lab/test/slow-disk.test.ts > nobody hears saved before the disk has the edit
 Expected: assertion 8, after the disk has it
-Got: before the disk has it
+Got: without a sync
 
 --- a/lab/storage.ts
 +++ b/lab/storage.ts
