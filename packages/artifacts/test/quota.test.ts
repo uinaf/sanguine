@@ -473,6 +473,7 @@ test("a file whose put starts and ends while a canvas opens counts once", async 
 
   fake.listing = async () => {
     fake.listing = async () => {};
+
     await save.put("a/1", new Uint8Array(30 * mebibyte));
   };
 
