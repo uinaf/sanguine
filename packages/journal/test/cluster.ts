@@ -1,6 +1,5 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { chown, mkdtemp, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -28,9 +27,12 @@ export type Cluster = {
 
 const asUser = process.getuid?.() === 0 ? { uid: nobody, gid: nobody } : undefined;
 
-/** Starts a Postgres server for the tests. It has a Unix socket and no port. */
+/**
+ * Starts a Postgres server for the tests. It has a Unix socket and no port. The path of a socket may
+ * have 103 bytes, and `TMPDIR` can be longer.
+ */
 export async function startCluster(tool: Tool): Promise<Cluster> {
-  const folder = await mkdtemp(join(tmpdir(), "sanguine-pg-"));
+  const folder = await mkdtemp("/tmp/sanguine-pg-");
   const data = join(folder, "data");
   const programs = join(await realpath(toolFolder(thisCheckout().root, tool)), "bin");
   const at = (database: string) => ({ host: folder, user, database });
