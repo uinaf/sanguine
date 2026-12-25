@@ -202,6 +202,17 @@ test("a save without new files needs no space, and an unknown disk refuses nothi
   );
 });
 
+test("a canvas over its limit still takes a save without new files, and no other", async () => {
+  const fake = newFake(0, "unknown");
+
+  fake.stored.push(store("a", gibibyte + 4096));
+
+  const space = await (await quotaOf(fake.files))("a");
+
+  expect(await ask(space)).toBe("reserved");
+  expect(await space.reserve([1])).toEqual({ tag: "full", what: "canvas", needs: 4096, left: 0 });
+});
+
 test("a file that lands while another save measures the disk is still counted", async () => {
   const fake = newFake(gibibyte + 40 * mebibyte);
   const open = await quotaOf(fake.files);
@@ -415,6 +426,24 @@ test("a canvas has one count at a time, also when another file fails during it",
   expect(lists).toBe(1);
   expect(await ask(space, 40 * mebibyte)).toBe("reserved");
   expect(lists).toBe(2);
+});
+
+test("an opening that is over counts nothing, also after a failed file", async () => {
+  const fake = newFake(0, "unknown");
+  const open = await quotaOf(fake.files);
+  const first = await open("a");
+  const save = await reserved(await open("a"), 1);
+  let lists = 0;
+
+  fake.next.push("fails");
+  await expect(save.put("a/1", new Uint8Array(1))).rejects.toThrow("no answer");
+
+  fake.listing = async () => {
+    lists += 1;
+  };
+
+  await expect(first.reserve([gibibyte])).rejects.toThrow("this opening of the canvas is over");
+  expect(lists).toBe(0);
 });
 
 test("an older count that ends first takes no names from the newer one", async () => {

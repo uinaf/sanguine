@@ -212,7 +212,7 @@ export async function openQuota(
 
         const left = limits.canvasBytes - canvas.used;
 
-        if (left < bytes) {
+        if (bytes > 0 && left < bytes) {
           return { tag: "full", what: "canvas", needs: bytes, left: Math.max(0, left) };
         }
 
