@@ -34,5 +34,6 @@ Task.move(task, { x: 80 }); // `task` is a node that you read. Also y, width and
 - **A default is also what an older saved node shows** for a field that it does not have. Without a default, such a node does not fit and is left out.
 - **A node that is left out stays saved as it is.** Nobody changes or deletes it, and it comes back when the definition fits again.
 - **`readNode`, `writeChanges` and `readChange` are internal.** Our own packages turn saved objects and changes into yours with them. Do not call them.
+- **`/inside` is for our own packages,** for example for a core in another thread.
 
 What each input does is in [the specification](https://github.com/uinaf/sanguine/blob/main/model/SPEC.md).
