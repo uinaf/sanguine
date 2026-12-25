@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { recipes } from "../../../tools/built.ts";
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
+import { type Change, notPlain, place, readPatch } from "../../guard/place.ts";
 
 const root = join(import.meta.dirname, "../../..");
 const notSource = new Set(["dist", ".blood", "node_modules"]);
@@ -25,6 +26,20 @@ function must(command: string, args: Array<string>, cwd: string): string {
   return stdout;
 }
 
+async function readChanges(patch: string): Promise<Array<Change>> {
+  const text = await readFile(resolve(patch), "utf8").catch((cause: unknown) => {
+    throw new CouldNotRun(`there is no patch at ${patch}`, { cause });
+  });
+
+  const changes = readPatch(text);
+
+  if (changes === undefined) {
+    throw new CouldNotRun(`${patch} does not fit: ${notPlain}`);
+  }
+
+  return changes;
+}
+
 /**
  * Runs the shipped files with a patch, without changing them. A patched TypeScript file takes the
  * place of the shipped one when Node loads it. A patched core is built in a copy.
@@ -34,17 +49,9 @@ export async function plant(patches: ReadonlyArray<string>): Promise<Planted> {
     return { remove: async () => {} };
   }
 
+  const changes = (await Promise.all(patches.map(readChanges))).flat();
   const copy = await mkdtemp(join(tmpdir(), "sanguine-planted-"));
-  const files = patches.map((patch) => resolve(patch));
-
-  const touched = new Set(
-    files.flatMap((file) =>
-      must("git", ["apply", "--numstat", file], copy)
-        .split("\n")
-        .flatMap((line) => line.split("\t")[2] ?? []),
-    ),
-  );
-
+  const touched = new Set(changes.map(({ path }) => path));
   const isCore = [...touched].some((path) => path.startsWith("blood/"));
 
   if (isCore) {
@@ -69,8 +76,15 @@ export async function plant(patches: ReadonlyArray<string>): Promise<Planted> {
     await cp(join(root, path), join(copy, path));
   }
 
-  for (const file of files) {
-    must("git", ["apply", file], copy);
+  for (const change of changes) {
+    const path = join(copy, change.path);
+    const placed = place(change, await readFile(path, "utf8"));
+
+    if (placed.tag === "refused") {
+      throw new CouldNotRun(`the patch does not fit: ${placed.why}`);
+    }
+
+    await writeFile(path, placed.source);
   }
 
   for (const path of touched) {

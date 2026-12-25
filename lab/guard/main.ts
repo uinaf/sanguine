@@ -8,7 +8,6 @@ import { parseArgs } from "node:util";
 import { CouldNotRun, exit, runMain } from "../../tools/exit.ts";
 import { type Break, type Reading, readBreak, readFolder } from "./break.ts";
 import { makeBase, requireUntouched } from "./copy.ts";
-import { moveBreaks } from "./fit.ts";
 import { chooseJobs } from "./jobs.ts";
 import {
   checkNames,
@@ -120,19 +119,10 @@ await runMain(async () => {
     allowPositionals: true,
     options: {
       list: { type: "boolean", default: false },
-      move: { type: "boolean", default: false },
       part: { type: "string", default: "0/1" },
       jobs: { type: "string" },
     },
   });
-
-  if (values.move) {
-    const { code, text } = await moveBreaks(source, positionals);
-
-    console.log(text);
-
-    return code;
-  }
 
   const jobs = chooseJobs(values.jobs, availableParallelism(), process.getuid?.() === 0);
 

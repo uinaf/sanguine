@@ -325,8 +325,8 @@ export const promises: Array<Promised> = [
   },
   {
     id: "a-break-keeps-its-place",
-    promise: "The guard moves a break only to the one place that is its own",
-    alsoIn: ["lab/guard/fit.ts"],
+    promise: "A break is planted only in the one place that is its own",
+    alsoIn: ["lab/guard/place.ts"],
     planned: [],
   },
   {

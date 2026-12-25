@@ -82,7 +82,7 @@ test.each([
     name: "a patch does not fit",
     code: 2,
     args: ["--break", import.meta.filename],
-    says: "could not run: git apply",
+    says: "it is not a plain change of files",
   },
   {
     name: "there is no server",
