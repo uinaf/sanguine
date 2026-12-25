@@ -1,12 +1,21 @@
-import { describe, openLocalServer, say, tell, tellTime } from "@sanguine.build/server/inside";
+import { complain, describe, openLocalServer, say, tell, tellTime } from "@sanguine.build/server/inside";
 import pg from "pg";
 
 import { page } from "./page.ts";
 import { Plan } from "./plan.ts";
 import { planner } from "./planner.ts";
 
+const connectionString = process.env["DATABASE_URL"];
+
+if (!connectionString) {
+  complain(
+    "DATABASE_URL is not set. Name your database, for example: DATABASE_URL=postgres://localhost/plan npm run postgres",
+  );
+  process.exit(1);
+}
+
 const pool = new pg.Pool({
-  connectionString: process.env["DATABASE_URL"],
+  connectionString,
   connectionTimeoutMillis: 5000,
   statement_timeout: 8000,
 });
