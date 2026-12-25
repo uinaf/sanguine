@@ -27,15 +27,23 @@ export const guards = [
   "conflict is unknown",
   "an owner looks for its batch in the log",
   "every attempt must fail before a refusal",
+  "a refusal waits for the journal",
+  "a repeated refusal waits for the journal",
+  "a refusal goes only to a connection that is older than the check",
+  "unavailable refuses nothing",
+  "too large waits for the journal",
+  "an unsure batch that is too large ends the claim",
   "the server knows an edit that comes again",
   "the server remembers exact numbers",
   "the server remembers its refusals",
+  "the server keeps a refusal that the client has heard",
   "edits are taken in order",
   "the server ignores old connections",
   "the client ignores old connections",
   "entries are applied in order",
   "a client never goes back",
   "a client names its oldest open edit",
+  "a client sends its open edits again",
   "a cutoff returns only when stored",
   "a cutoff is an entry",
   "a removed person hears the truth",
@@ -59,6 +67,8 @@ export interface Budget {
   readonly copy: number;
   /** The journal stores nothing and says so. */
   readonly failure: number;
+  /** The journal says that a batch is too large. `Infinity` is a journal that always says so. */
+  readonly tooLarge: number;
   readonly drop: number;
   readonly refusal: number;
 }
@@ -84,6 +94,7 @@ export interface Request {
   readonly expectedHead: number;
   /** What the server knew of the door in the journal. */
   readonly isClosed: boolean;
+  /** A request without entries is a `renew`: it only asks whether the claim still holds. */
   readonly entries: ReadonlyArray<Entry>;
   readonly copies: number;
 }
@@ -96,8 +107,20 @@ export interface Journal {
   readonly requests: ReadonlyArray<Request>;
 }
 
+export type Answer = "stored" | "held" | "sameBatch" | "fenced" | "closed" | "conflict";
+
+export interface Refusal {
+  readonly entry: Entry;
+  /** The connection of the author when the server asked the journal. */
+  readonly connection: number;
+}
+
+/** What the server decided together. With no entries it only waits for the answer to a `renew`. */
 export interface OpenBatch {
   readonly entries: ReadonlyArray<Entry>;
+  readonly refusals: ReadonlyArray<Refusal>;
+  /** On its way from the journal. Only a batch with refusals can tell this from hearing at once. */
+  readonly answer: Answer | null;
   readonly isSentAgain: boolean;
   /** Attempts without the answer `failed`. Counted only when the journal can fail. */
   readonly attempts: number;
@@ -192,6 +215,30 @@ export const numbersOf = (entries: ReadonlyArray<Entry>, person: Person): Readon
 
 export const highestOf = (entries: ReadonlyArray<Entry>, person: Person): number =>
   Math.max(0, ...numbersOf(entries, person));
+
+/** The number of this person's edit that the server takes next. */
+export const nextOf = (rules: Rules, server: UpServer, person: Person): number => {
+  let number = server.nextNumber[person];
+
+  while (decidesAgain(rules) && server.known.includes(editOf(person, number))) {
+    number += 1;
+  }
+
+  return number;
+};
+
+/**
+ * E4: a server decides an edit again when it is not in the log and the server does not remember a
+ * refusal. The oldest model took a gap in the stored numbers as a refusal.
+ */
+export const decidesAgain = (rules: Rules): boolean =>
+  rules.has("a refusal waits for the journal") &&
+  rules.has("the server remembers exact numbers") &&
+  rules.has("the server knows an edit that comes again");
+
+/** Without `renew`, a server repeats a refusal before it takes the next edit. */
+export const repeatsAtOnce = (rules: Rules): boolean =>
+  rules.has("the server remembers its refusals") && !rules.has("a refusal waits for the journal");
 
 export const eachPerson = <T>(valueOf: (person: Person) => T): ByPerson<T> => ({
   Ann: valueOf("Ann"),
