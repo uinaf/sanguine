@@ -10,7 +10,6 @@ import { patience, poolTimes } from "./budget.ts";
 import type { Cluster } from "./cluster.ts";
 import { startProcess } from "./second-process.ts";
 import type { SnapshotAdapter, SnapshotJournal } from "./snapshot-suite.ts";
-import type { Answer } from "../src/journal.ts";
 import type { Step } from "../../testing/src/steps.ts";
 import type { Adapter, Store, Writer } from "../../testing/src/suite.ts";
 
