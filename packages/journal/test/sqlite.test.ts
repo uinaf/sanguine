@@ -11,6 +11,7 @@ import "../../core/test/whole.ts";
 import { openSqliteJournal } from "../src/sqlite.ts";
 import { sqliteFile } from "./sqlite-file.ts";
 import { digestOf } from "./digest.ts";
+import { testSnapshots } from "./snapshot-suite.ts";
 import { bytes, type Claimed, claimed, isTaken, testJournal, whatItReads } from "./suite.ts";
 
 const files: Array<{ folder: string; databases: Array<DatabaseSync> }> = [];
@@ -51,6 +52,27 @@ async function opened(): Promise<Claimed & { database: DatabaseSync }> {
 }
 
 testJournal(sqliteFile);
+
+testSnapshots(sqliteFile);
+
+test("a step of a snapshot whose commit fails at the end is unknown, and can be sent again", async () => {
+  const database = newFile()();
+  const journal = openSqliteJournal(database, () => "history");
+  const { batch } = await claimed(journal);
+
+  await journal.commit(batch);
+  await journal.beginSnapshot(batch, "a", 2);
+  await journal.writePart({ canvas: "canvas", name: "a", number: 0, bytes: bytes(1) });
+  database.exec(`
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE late (canvas TEXT REFERENCES canvas (id) DEFERRABLE INITIALLY DEFERRED) STRICT;
+    CREATE TRIGGER late AFTER UPDATE ON snapshot BEGIN INSERT INTO late VALUES ('nobody'); END
+  `);
+  expect(await journal.publishSnapshot(batch, "a", 1)).toEqual({ tag: "unknown" });
+  database.exec("DROP TRIGGER late");
+  expect(await journal.listSnapshots(batch)).toMatchObject({ snapshots: [] });
+  expect(await journal.publishSnapshot(batch, "a", 1)).toEqual({ tag: "done" });
+});
 
 test("a batch that fails leaves nothing behind and can be sent again", async () => {
   const { journal, batch, database } = await opened();
@@ -325,7 +347,7 @@ test("a change of the tables gives them a new version", () => {
     database.prepare("SELECT * FROM journal").get(),
   );
 
-  expect(`${version}: ${digestOf(JSON.stringify(tablesOf(database)))}`).toBe("3: cda7e3e2a93a2370");
+  expect(`${version}: ${digestOf(JSON.stringify(tablesOf(database)))}`).toBe("4: DIGEST");
 });
 
 function startWith(database: DatabaseSync, platform?: string): string {
