@@ -90,7 +90,7 @@ Run it on a quiet Linux machine with 4 cores, with nothing else beside it. A sma
 1. It builds each revision in a new folder, with its own install and without a cache. Each one runs its own bench, because the bench of today often needs a function that the product of yesterday does not have. A workload whose steps differ between the two is left out, and the report names it.
 2. Each round runs one workload in a new process. A round with a wrong canvas has no numbers, and a wrong canvas in the new build ends the run with 20. After each step it waits only 12 simulated seconds, not ten minutes as the counts do: a page looks for closed tabs every second, and ten minutes of that would hide a slow step. Work that starts later can run in a later step and count there, or miss the timed run.
 3. The builds take turns in 16 blocks: old, new, new, old, and then new, old, old, new. So a machine that gets slower and slower favours neither.
-4. It takes the workloads and steps from [`budget.json`](budget.json) of both revisions. When one of them, a block or a reading is missing, there is no answer.
+4. It takes the workloads and steps from [`budget.json`](budget.json) of both revisions. When a block or a reading is missing, there is no answer.
 
 ### How it answers
 

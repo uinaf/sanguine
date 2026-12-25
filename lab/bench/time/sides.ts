@@ -3,12 +3,11 @@ import { constants } from "node:fs";
 import { access, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-import { object, parse, string } from "valibot";
+import { object, parse, record, string, unknown } from "valibot";
 
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
 import { run } from "../../guard/run.ts";
-import { Budget } from "../budget.ts";
 import { type Expected, wholeWorkload } from "./judge.ts";
 import { Round } from "./reading.ts";
 
@@ -17,6 +16,8 @@ const bench = "lab/bench";
 const buildLimitMs = 300_000;
 const roundLimitMs = 120_000;
 const Built = object({ core: string() });
+
+const StepNames = object({ workloads: record(string(), record(string(), unknown())) });
 
 /** A change of the new build only, to see that the bench finds it. */
 export type Plant = { name: string; content: string; digest: string };
@@ -61,7 +62,7 @@ export async function readExpectedSteps(revision: string): Promise<Expected["ste
   const content = await must("git", ["show", `${revision}:${bench}/budget.json`], root);
 
   return new Map(
-    Object.entries(parse(Budget, JSON.parse(content)).workloads).map(([name, steps]) => [
+    Object.entries(parse(StepNames, JSON.parse(content)).workloads).map(([name, steps]) => [
       name,
       new Set(Object.keys(steps).filter((step) => step !== wholeWorkload)),
     ]),
