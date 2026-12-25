@@ -506,6 +506,10 @@ export const roomStories: SavedStories = {
       "Bo connects to B",
     ],
   },
+  "a client does not send its open edits again": {
+    promise: "somebody waits for ever",
+    story: ["Ann makes a1", "Ann loses the connection", "Ann connects to A"],
+  },
   "a removal refuses every open edit": {
     promise: "a refused edit is saved",
     story: [
