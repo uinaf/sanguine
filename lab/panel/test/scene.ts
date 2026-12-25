@@ -6,10 +6,11 @@ import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
 import { decodeClientMessage, decodeServerMessage } from "@sanguine.build/proto/v1";
-import { type Browser, chromium, type Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import { number, object, parse } from "valibot";
 import { expect, vi } from "vite-plus/test";
 
+import { launchBrowser } from "../../../tools/launch.ts";
 import { thisCheckout } from "../../../tools/checkout.ts";
 import { reservePort } from "../../bench/port.ts";
 import { type Command, commands } from "../src/commands.ts";
@@ -114,7 +115,7 @@ export async function withPanel(
   const file = join(storage, "lab.db");
   const checkout = thisCheckout().id;
   const panel = await openPanel({ checkout, port, storage, commands: table });
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
 
   try {
     const page = await browser.newPage();

@@ -1,9 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { startApp } from "@sanguine.build/testing";
-import { chromium, type Page, type WebSocketRoute } from "playwright";
+import type { Page, WebSocketRoute } from "playwright";
 import { onTestFinished } from "vite-plus/test";
 
+import { launchBrowser } from "../../../tools/launch.ts";
 import type { Log, Weeks } from "./log.ts";
 import type { Way } from "./places.ts";
 
@@ -131,7 +132,7 @@ export async function setStage({ sdk, openPlace }: Way): Promise<Stage> {
 
   onTestFinished(() => app[Symbol.asyncDispose]());
 
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
 
   onTestFinished(() => browser.close());
 

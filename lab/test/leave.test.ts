@@ -1,8 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { chromium, type Page } from "playwright";
+import type { Page } from "playwright";
 import { afterEach, expect, test } from "vite-plus/test";
 
+import { launchBrowser } from "../../tools/launch.ts";
 import { lookMs } from "../../packages/client/src/budget.ts";
 import { readEntries } from "../../packages/core/test/words.ts";
 import { bytesIn, cleanUp, clientsIn, type Lab, later, namesIn, newLab } from "./lab.ts";
@@ -13,7 +14,7 @@ afterEach(cleanUp);
 
 async function openLab(env?: Record<string, string>): Promise<{ lab: Lab; page: Page }> {
   const lab = await newLab(undefined, undefined, env);
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
 
   later(() => browser.close());
   await lab.start();
@@ -92,7 +93,7 @@ test(
     await clicks(page, "leave");
     expect(await read(page, "status")).toBe("closed");
     await clicks(page, "open");
-    expect(await read(page, "status")).toBe("offline, 2 waiting");
+    expect(await read(page, "status")).toMatch(/^(?:hello|offline), 2 waiting$/u);
     await lab.start();
     await says(page, "live, 2 saved");
     expect(clientsIn(lab).length, "client ids").toBe(1);

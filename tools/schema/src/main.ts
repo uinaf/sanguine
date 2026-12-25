@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { blood } from "./blood.ts";
 import { bloodCheck } from "./blood-check.ts";
 import { effect } from "./effect.ts";
+import { json } from "./json.ts";
 import { jsonSchema } from "./json-schema.ts";
 import { checkSigns, readProtocols } from "./protocol.ts";
 import { strict } from "./strict.ts";
@@ -40,6 +41,7 @@ const outputs = async (): Promise<ReadonlyMap<string, string>> => {
     files.set(`proto/gen/${version}.messages.ts`, whole);
     files.set(`tools/schema/strict/${version}.ts`, strict(schema, source));
     files.set(`blood/schema/${version}.blood`, blood(schema, source, version));
+    files.set(`proto/gen/${version}.json.ts`, json(schema, source, version));
     files.set(`proto/gen/${version}.schema.json`, jsonSchema(schema, source));
     files.set(`proto/effect/gen/${version}.ts`, effect(schema, source, version));
     const checked = internal?.version === version ? internal : protocol;
