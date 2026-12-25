@@ -921,7 +921,7 @@ test("a failure keeps what the tabs saw, sent and stored", { timeout: limitMs },
   expect(await read("seen.txt")).toContain('ann sees the card at 280 180, "Saved"');
   expect(await read("wire.txt")).toMatch(/ann -> edit \S+2\n[^]+ann <- entry 2 is \S+2\n/u);
   expect(await read("server.txt")).toMatch(
-    /^ +\d+ ms {2}until now, the server stood still for \d{4} ms\n[^]*after the failure, the server answered within \d+ ms\n$/u,
+    /^ +\d+ ms {2}until now, the server stood still for \d{4} ms\n[^]*after the failure, the server answered after \d+ ms\n$/u,
   );
   expect(await read("stored.txt")).toMatch(/^2 {2}\S+2 {2}\{"x":280,"y":180\}$/mu);
   await rm(folder, { recursive: true });

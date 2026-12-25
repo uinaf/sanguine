@@ -926,7 +926,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
 
     const answer = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(answerLimitMs) })
       .then(() => "answered")
-      .catch((error: unknown) => `did not answer (${String(error)})`);
+      .catch((error: unknown) => `gave no answer (${String(error)})`);
 
     const lines: Array<string> = [];
     const slow = await readFile(join(lab.storage, watchFile), "utf8").catch(() => "");
@@ -937,7 +937,7 @@ export async function withPeople(name: string, play: (scene: Scene) => Promise<v
 
     note(
       lines,
-      `after the failure, the server ${answer} within ${Math.round(performance.now() - asked)} ms`,
+      `after the failure, the server ${answer} after ${Math.round(performance.now() - asked)} ms`,
     );
 
     return `${lines.join("\n")}\n`;
