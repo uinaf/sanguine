@@ -378,7 +378,7 @@ test("a reading after a left one is checked again", () => {
     answers += 1;
 
     return answers === 3
-      ? write({ kind: { case: "changes", value: { ...kind.value, objects: [] } } })
+      ? write({ kind: { case: "changes", value: { ...kind.value, objects: [], writers: [] } } })
       : bytes;
   });
 
