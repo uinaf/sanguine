@@ -1,0 +1,18 @@
+Break: A page hears the answer of another page when the core got an edit twice
+Promise: only-the-sent-edit-is-stored
+Rule: R5
+Test: packages/room/test/held.test.ts > nobody hears the answer of another edit when the group arrives wrong at the core: doubled
+Expected: assertion 1, 1
+Got: 0
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -265,7 +265,7 @@
+   }
+ 
+   function release({ answers, toSend }: Released, group: ReadonlyArray<Submission>): void {
+-    const areTheirs = areFor(answers, group);
++    const areTheirs = answers.length > 0;
+     const before = log.length;
+ 
+     log.push(...(toSend?.entries ?? []));

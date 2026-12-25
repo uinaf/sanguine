@@ -232,6 +232,7 @@ test("three people with a held edit close the canvas until the server starts aga
     'canvas: 3 people have edits that this server does not store as they are, so it closes the canvas "canvas" until it starts again: edit 1 of client "A", edit 1 of client "B", edit 1 of client "C"',
   ]);
   server.damage = undefined;
+  expect(here.clock.sleeping(), "what still runs").toEqual([]);
   here.clock.pass(10 * heldMs);
   await settle();
 
@@ -289,6 +290,7 @@ test("a held edit that comes again counts for a minute from then on", async () =
 
   bob.edit(writes("B1", "Мы вместе", "bob"));
   await settle();
+  expect(here.clock.sleeping(), "one timer for each person").toEqual([60_000, 60_000]);
   here.clock.pass(59_999);
   await settle();
 
@@ -356,3 +358,27 @@ test("the operator hears of a held edit once, also when the room opens again", a
   await settle();
   expect(here.problems).toHaveLength(1);
 });
+
+test.each(["missing", "doubled", "swapped"] as const)(
+  "nobody hears the answer of another edit when the group arrives wrong at the core: %s",
+  async (damage) => {
+    const { here } = await brokenWorld(damage);
+    const ann = await joined(here, "A");
+    const bob = await joined(here, "B", { author: "bob" });
+    const cy = await joined(here, "C", { author: "cy" });
+
+    await together(
+      here,
+      () => bob.edit(writes("B1", "one", "bob")),
+      () => ann.edit(writes("A1", "Мы вместе")),
+      () => cy.edit(edit("C1/x", "cy", [set("no such card", "text", "three")])),
+      () => bob.edit(writes("B2", "two", "bob")),
+    );
+    await hears(bob, "B2 saved");
+    await hears(cy, "C1 refused objectMissing");
+    expect(answersOf(bob)).toEqual(["B1 saved", "B2 saved"]);
+    expect(answersOf(cy)).toHaveLength(1);
+    expect(answersOf(ann)).toEqual(damage === "missing" ? [] : ["A1 saved"]);
+    expect(new Set(storedIn(here)).size, "each once").toBe(storedIn(here).length);
+  },
+);

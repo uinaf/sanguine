@@ -89,7 +89,14 @@ export async function trappingCore(isPoison: (input: CoreInputKind) => boolean):
   };
 }
 
-export type Damage = "another text" | "the number before" | "unreadable" | undefined;
+export type Damage =
+  | "another text"
+  | "doubled"
+  | "missing"
+  | "swapped"
+  | "the number before"
+  | "unreadable"
+  | undefined;
 
 /** A real core that gets some edits damaged, as a broken encoder of the server would send them. */
 export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Promise<Core> {
@@ -113,7 +120,9 @@ export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Pro
         kind: {
           case: "decide",
           value: {
-            proposals: proposals.map((each) => damaged(each, damageOf(each))),
+            proposals: swapped(proposals, damageOf).flatMap((each) =>
+              damaged(each, damageOf(each)),
+            ),
           },
         },
       });
@@ -127,16 +136,29 @@ export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Pro
   };
 }
 
-function damaged(proposal: Proposal, damage: Damage): Proposal {
+function swapped(
+  proposals: ReadonlyArray<Proposal>,
+  damageOf: (proposal: Proposal) => Damage,
+): ReadonlyArray<Proposal> {
+  return proposals.some((each) => damageOf(each) === "swapped")
+    ? proposals.toReversed()
+    : proposals;
+}
+
+function damaged(proposal: Proposal, damage: Damage): Array<Proposal> {
   const { edit } = proposal;
 
   switch (damage) {
     case "another text":
-      return { ...proposal, edit: { ...edit, changes: edit.changes.map(withoutEnd) } };
+      return [{ ...proposal, edit: { ...edit, changes: edit.changes.map(withoutEnd) } }];
     case "the number before":
-      return { ...proposal, edit: { ...edit, number: edit.number - 1 } };
+      return [{ ...proposal, edit: { ...edit, number: edit.number - 1 } }];
+    case "doubled":
+      return [proposal, proposal];
+    case "missing":
+      return [];
     default:
-      return proposal;
+      return [proposal];
   }
 }
 

@@ -7,12 +7,12 @@ Got: 0
 
 --- a/packages/room/src/rooms.ts
 +++ b/packages/room/src/rooms.ts
-@@ -71,7 +71,7 @@
-       let seat: Seat | "left" | undefined;
+@@ -23,7 +23,7 @@
+     clock.sleep(ms, AbortSignal.any([closed.signal, stopped]));
  
-       const enter = async () => {
--        if (closed.signal.aborted || traps.get(canvas)?.isClosed === true) {
-+        if (closed.signal.aborted) {
-           peer.close();
+   const isShut = (canvas: string): boolean =>
+-    closed.signal.aborted || traps.get(canvas)?.closed.signal.aborted === true;
++    closed.signal.aborted;
  
-           return;
+   function roomOf(canvas: string): Promise<Room> {
+     const known = opening.get(canvas);

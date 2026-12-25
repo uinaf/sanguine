@@ -115,3 +115,11 @@ test("another type is found, and bytes that are no entry are never one", async (
   expect(areOf([other], [right])).toBe(false);
   expect(areOf([new Uint8Array([255])], [right])).toBe(false);
 });
+
+test("an entry of another format is not the one of the edit", async () => {
+  const right = edit("A1/x", "ann", [create("card")]);
+  const [entry] = await entriesOf([right]);
+
+  expect(areOf([changed(entry, (each) => ({ ...each }))], [right])).toBe(true);
+  expect(areOf([changed(entry, (each) => ({ ...each, format: 2 }))], [right])).toBe(false);
+});

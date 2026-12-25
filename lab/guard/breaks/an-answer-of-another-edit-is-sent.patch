@@ -1,0 +1,18 @@
+Break: A page hears the answer of an edit that it did not send now
+Promise: only-the-sent-edit-is-stored
+Rule: R5
+Test: packages/room/test/held.test.ts > an edit whose number arrives wrong at the core hears no answer of another edit
+Expected: assertion 1, 1
+Got: 0
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -354,7 +354,7 @@
+   }
+ 
+   function decided(released: Released, group: ReadonlyArray<Submission>): Decision {
+-    return areFor(released.answers, group)
++    return released.answers.length === group.length
+       ? { released, isOwner: false }
+       : setAside(group, otherAnswer);
+   }

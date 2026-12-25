@@ -99,6 +99,8 @@ const areFor = (answers: ReadonlyArray<Answer>, group: ReadonlyArray<Submission>
     return answer?.clientId === edit.clientId && answer.editNumber === edit.number;
   });
 
+const otherAnswer = "the core answered another edit";
+
 const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
 
 function releasedFrom(output: CoreOutputKind): Released {
@@ -263,22 +265,25 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   function release({ answers, toSend }: Released, group: ReadonlyArray<Submission>): void {
-    if (!areFor(answers, group)) {
-      throw new Broken(`the core gave ${answers.length} answers to ${group.length} other edits`);
-    }
-
-    for (const { proposal } of group) {
-      letGo(traps, proposal.edit);
-    }
-
+    const areTheirs = areFor(answers, group);
     const before = log.length;
 
     log.push(...(toSend?.entries ?? []));
 
     for (const connection of connections) {
       if (connection.state === "live") {
-        tell(connection, answers, group, before);
+        tell(connection, areTheirs ? answers : [], group, before);
       }
+    }
+
+    if (!areTheirs) {
+      setAside(group, otherAnswer);
+
+      return;
+    }
+
+    for (const { proposal } of group) {
+      letGo(traps, proposal.edit);
     }
   }
 
@@ -296,7 +301,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   function closeCanvas(): void {
     const edits = [...traps.heldBy.values()].map(nameForOperator);
 
-    traps.isClosed = true;
+    traps.closed.abort();
     report(
       new Broken(
         `${edits.length} people have edits that this server does not store as they are, so it closes the canvas "${canvas}" until it starts again: ${edits.join(", ")}`,
@@ -348,6 +353,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     return nothing;
   }
 
+  function decided(released: Released, group: ReadonlyArray<Submission>): Decision {
+    return areFor(released.answers, group)
+      ? { released, isOwner: false }
+      : setAside(group, otherAnswer);
+  }
+
   function decideAlone(group: ReadonlyArray<Submission>): void {
     waiting.unshift(...group.map((each) => ({ ...each, bytes: Infinity })));
   }
@@ -378,11 +389,9 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
 
     if (output.case !== "toStore") {
-      const released = releasedFrom(output);
-
-      return areFor(released.answers, group)
-        ? { released, isOwner: false }
-        : setAside(group, "the core answered another edit");
+      return output.case === "done"
+        ? setAside(group, "the core did not answer it")
+        : decided(releasedFrom(output), group);
     }
 
     const { expectedHead, entries } = output.value;
@@ -428,7 +437,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     const dropped = ask(core, { case: "dropped", value: { head, reason: DropReason.tooLarge } });
 
-    return { released: releasedFrom(dropped), isOwner: false };
+    return decided(releasedFrom(dropped), group);
   }
 
   async function confirmClaim(): Promise<void> {

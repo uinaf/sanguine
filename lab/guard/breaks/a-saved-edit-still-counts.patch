@@ -7,11 +7,12 @@ Got: 0
 
 --- a/packages/room/src/traps.ts
 +++ b/packages/room/src/traps.ts
-@@ -88,9 +88,6 @@
+@@ -98,10 +98,6 @@
    }
  
    for (const [person, newest] of heldBy) {
 -    if (newest.name === name) {
+-      newest.over.abort();
 -      heldBy.delete(person);
 -    }
    }

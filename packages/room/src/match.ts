@@ -56,8 +56,11 @@ function isResultOf({ kind: stored }: StoredChange, { kind: asked }: Change): bo
   );
 }
 
+const format = 1;
+
 function isEntryOf(entry: Entry, { author, edit }: Proposal): boolean {
   return (
+    entry.format === format &&
     entry.clientId === edit.clientId &&
     entry.editNumber === edit.number &&
     entry.author.id === author.id &&

@@ -1,0 +1,18 @@
+Break: The timers of held edits go on after the canvas is closed
+Promise: only-the-sent-edit-is-stored
+Rule: R5
+Test: packages/room/test/held.test.ts > three people with a held edit close the canvas until the server starts again
+Expected: assertion 1, 1
+Got: 0
+
+--- a/packages/room/src/traps.ts
++++ b/packages/room/src/traps.ts
+@@ -69,7 +69,7 @@
+ async function count({ heldBy, closed, sleep }: Traps, person: string, newest: Held) {
+   heldBy.get(person)?.over.abort();
+   heldBy.set(person, newest);
+-  await sleep(heldMs, AbortSignal.any([closed.signal, newest.over.signal]));
++  await sleep(heldMs, newest.over.signal);
+ 
+   if (heldBy.get(person) === newest) {
+     heldBy.delete(person);
