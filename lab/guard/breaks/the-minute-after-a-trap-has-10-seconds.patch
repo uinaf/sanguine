@@ -7,12 +7,9 @@ Got: 10000,
 
 --- a/packages/room/src/budget.ts
 +++ b/packages/room/src/budget.ts
-@@ -1,7 +1,7 @@
- export const patience = { answerMs: 5000, betweenMs: 100, longestBetweenMs: 5000, attempts: 5 };
+@@ -21,4 +21,4 @@ export const loadedCoreBytes = 16 * 1024 * 1024;
+ export const proposalBytes = 256;
  
  /** How long the room answers no new edit of a client whose edit stopped a core (R3). */
 -export const blockedMs = 60_000;
 +export const blockedMs = 10_000;
- 
- /**
-  * One group for the core. Each edit fits alone. To read a group, the core needs up to three times
