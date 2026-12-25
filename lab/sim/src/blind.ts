@@ -150,6 +150,18 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "no other program locks the file of a story"],
   ),
   ...all(
+    [
+      ...["each-reader-gets-a-copy-of-a-drag", "every-drag-goes-out", "an-older-drag-wins"],
+      ...["one-client-fills-a-round", "a-room-without-a-drag-wakes-up"],
+    ],
+    ["not seen", "no input", "no page sends a drag yet (#89)"],
+  ),
+  "each-reader-has-its-own-encoding": [
+    "not seen",
+    "no check",
+    "every reader gets the same entries, and the judge does not count how often they are encoded",
+  ],
+  ...all(
     ["a-paused-client-hangs-up"],
     ["not seen", "no check", "the page connects again without need, and still sends nothing"],
   ),
