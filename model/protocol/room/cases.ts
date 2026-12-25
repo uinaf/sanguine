@@ -396,6 +396,10 @@ const withoutGuards: ReadonlyArray<Case> = [
     ["a client names its oldest open edit"],
     twoEdits,
   ),
+  breaks("a client does not send its open edits again", ["a client sends its open edits again"], {
+    ...onlyAnn,
+    budget: { ...quiet, drop: 1 },
+  }),
   breaks("a removal refuses every open edit", ["a removed person hears the truth"], removal),
   breaks("entries in any order", ["entries are applied in order"]),
   breaks("a client goes back", ["a client never goes back"]),

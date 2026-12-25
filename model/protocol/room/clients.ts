@@ -111,10 +111,9 @@ const connect = (
     at: name,
     connection,
     entries: isAhead ? server.known : client.entries,
-    sent: open.reduce(
-      (sent, number) => withMessage(sent, messageOf(connection, number)),
-      client.sent,
-    ),
+    sent: rules.has("a client sends its open edits again")
+      ? open.reduce((sent, number) => withMessage(sent, messageOf(connection, number)), client.sent)
+      : client.sent,
   });
 
   return isAhead ? slip(joined, "a client goes back") : joined;
