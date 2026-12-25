@@ -1,0 +1,18 @@
+Break: The room stores an entry that has another text than the edit
+Promise: only-the-sent-edit-is-stored
+Rule: R2
+Test: packages/room/test/held.test.ts > an edit that reaches the core damaged is not stored: another text
+Expected: assertion 5, [3]: (nothing)
+Got: "A1",
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -385,7 +385,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     const head = expectedHead + entries.length;
+     const proposals = group.map(({ proposal }) => proposal);
+ 
+-    if (!areOf(entries, proposals, savedAt)) {
++    if (entries.length > proposals.length) {
+       ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
+ 
+       return setAside(group, "the core made an entry with other content");

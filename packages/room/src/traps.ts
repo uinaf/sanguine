@@ -1,7 +1,7 @@
 import { savedEditIn } from "@sanguine.build/core";
 import { type AnswerOutcome, type Edit, RefusalReason } from "@sanguine.build/proto/v1";
 
-import { maxTraps } from "./budget.ts";
+import { blockedMs, heldMs, maxTraps } from "./budget.ts";
 
 /** The newest edits that stopped a core, for the next rooms of the canvas (R3). */
 export type Traps = {
@@ -11,12 +11,22 @@ export type Traps = {
   readonly taken: Map<string, string>;
   /** The clients whose edit trapped alone less than a minute ago. Each has a number in `taken`. */
   readonly blocked: Map<string, symbol>;
-  readonly minute: () => Promise<void>;
+  /** The edits that the core gave back wrongly. The operator knows them, and none is stored. */
+  readonly held: Set<string>;
+  /** The newest of them for each person, from the last minute. */
+  readonly heldBy: Map<string, Edit>;
+  /** Too many people have one, so no room of this canvas opens until the server starts again. */
+  isClosed: boolean;
+  readonly sleep: (ms: number) => Promise<void>;
 };
 
-export const newTraps = (minute: () => Promise<void>): Traps => ({
-  ...{ alone: new Set(), taken: new Map(), blocked: new Map(), minute },
+export const newTraps = (sleep: (ms: number) => Promise<void>): Traps => ({
+  ...{ alone: new Set(), taken: new Map(), blocked: new Map() },
+  ...{ held: new Set(), heldBy: new Map(), isClosed: false, sleep },
 });
+
+export const mustStay = ({ alone, taken, held, isClosed }: Traps): boolean =>
+  alone.size + taken.size + held.size > 0 || isClosed;
 
 export const nameOf = ({ clientId, number, digest }: Edit): string =>
   `${number} ${digest.join()} ${clientId}`;
@@ -33,16 +43,33 @@ function forgetOldest(names: Set<string> | Map<string, unknown>): void {
   }
 }
 
-async function block({ blocked, minute }: Traps, clientId: string): Promise<void> {
+async function block({ blocked, sleep }: Traps, clientId: string): Promise<void> {
   const pause = Symbol("pause");
 
   blocked.set(clientId, pause);
   forgetOldest(blocked);
-  await minute();
+  await sleep(blockedMs);
 
   if (blocked.get(clientId) === pause) {
     blocked.delete(clientId);
   }
+}
+
+/** Says whether the operator hears of this edit for the first time. */
+export function hold(traps: Traps, person: string, edit: Edit): boolean {
+  const { held, heldBy, sleep } = traps;
+  const isNew = !held.has(nameOf(edit));
+
+  held.add(nameOf(edit));
+  forgetOldest(held);
+  heldBy.set(person, edit);
+  void sleep(heldMs).then(() => {
+    if (heldBy.get(person) === edit) {
+      heldBy.delete(person);
+    }
+  });
+
+  return isNew;
 }
 
 export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {
@@ -62,6 +89,24 @@ export function blame(traps: Traps, edits: ReadonlyArray<Edit>): void {
   }
 }
 
+const reused = { case: "refused", value: { reason: RefusalReason.numberReused } } as const;
+
+export function findInLog(edit: Edit, log: ReadonlyArray<Uint8Array>): AnswerOutcome | undefined {
+  const digest = edit.digest.join();
+
+  for (const [index, bytes] of log.entries()) {
+    const saved = savedEditIn(bytes);
+
+    if (saved?.clientId === edit.clientId && saved.number === edit.number) {
+      return saved.digest.join() === digest
+        ? { case: "saved", value: { position: index + 1 } }
+        : reused;
+    }
+  }
+
+  return undefined;
+}
+
 /** The answer to an edit whose number trapped, without a core. What the log has always wins. */
 export function answerFromLog(
   { taken }: Traps,
@@ -74,20 +119,13 @@ export function answerFromLog(
     return undefined;
   }
 
-  const digest = edit.digest.join();
-  const reused = { case: "refused", value: { reason: RefusalReason.numberReused } } as const;
+  const found = findInLog(edit, log);
 
-  for (const [index, bytes] of log.entries()) {
-    const saved = savedEditIn(bytes);
-
-    if (saved?.clientId === edit.clientId && saved.number === edit.number) {
-      return saved.digest.join() === digest
-        ? { case: "saved", value: { position: index + 1 } }
-        : reused;
-    }
+  if (found !== undefined) {
+    return found;
   }
 
-  return trapped === digest
+  return trapped === edit.digest.join()
     ? { case: "refused", value: { reason: RefusalReason.trapped } }
     : reused;
 }

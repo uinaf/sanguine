@@ -9,6 +9,7 @@ import type { Answer as Stored, Batch, Journal, Place, Reading } from "@sanguine
 import { openSqliteJournal } from "@sanguine.build/journal/sqlite";
 import { type Core, type CoreInputKind, CoreTrapped, type Proposal } from "@sanguine.build/core";
 import {
+  type Change,
   type ClientMessageKind,
   decodeServerMessage,
   encodeClientMessage,
@@ -17,7 +18,7 @@ import {
 } from "@sanguine.build/proto/v1";
 import { expect, onTestFinished } from "vite-plus/test";
 
-import { decodeCoreInput } from "../../core/gen/core.ts";
+import { decodeCoreInput, encodeCoreInput } from "../../core/gen/core.ts";
 import "../../core/test/whole.ts";
 import { authorOf, nameOfAuthor, newCore, readEdits } from "../../core/test/words.ts";
 import { patience } from "../src/budget.ts";
@@ -91,6 +92,65 @@ export async function trappingCore(isPoison: (input: CoreInputKind) => boolean):
       }
 
       return core.step(bytes);
+    },
+  };
+}
+
+export type Damage = "another text" | "unreadable" | undefined;
+
+/** A real core that gets some edits damaged, as a broken encoder of the server would send them. */
+export async function damagedCore(damageOf: (proposal: Proposal) => Damage): Promise<Core> {
+  const core = await newCore();
+
+  return {
+    step: (bytes) => {
+      const input = decodeCoreInput(bytes);
+
+      if (!input.ok || input.value.kind.case !== "decide") {
+        return core.step(bytes);
+      }
+
+      const { proposals, savedAt } = input.value.kind.value;
+
+      if (proposals.some((each) => damageOf(each) === "unreadable")) {
+        return core.step(new Uint8Array([255]));
+      }
+
+      const damaged = encodeCoreInput({
+        kind: {
+          case: "decide",
+          value: {
+            savedAt,
+            proposals: proposals.map((each) =>
+              damageOf(each) === undefined
+                ? each
+                : { ...each, edit: { ...each.edit, changes: each.edit.changes.map(withoutEnd) } },
+            ),
+          },
+        },
+      });
+
+      if (!damaged.ok) {
+        throw new Error(`the test made a wrong input: ${damaged.refusal.field}`);
+      }
+
+      return core.step(damaged.bytes);
+    },
+  };
+}
+
+function withoutEnd({ kind }: Change): Change {
+  if (kind.case !== "setField" || kind.value.field.value.kind.case !== "text") {
+    return { kind };
+  }
+
+  const { objectId, field } = kind.value;
+  const text = `${field.value.kind.case === "text" ? field.value.kind.value.slice(0, -1) : ""}\u0000`;
+
+  return {
+    kind: {
+      case: "setField",
+      value: { objectId, field: { ...field, value: { kind: { case: "text", value: text } } } },
     },
   };
 }

@@ -3,26 +3,31 @@ import {
   type Core,
   type CoreOutputKind,
   DropReason,
+  Fault,
   type Released,
 } from "@sanguine.build/core";
 import type { Claim, Journal } from "@sanguine.build/journal";
 import {
   type Answer,
   type Author,
+  type AnswerOutcome,
   type ClientMessage,
   decodeClientMessage,
+  type Edit,
   encodeServerMessage,
   type Hello,
   ReconnectReason,
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
+import { heldPeople } from "./budget.ts";
 import { type Clock, withOwnSignals } from "./clock.ts";
 import { type BatchState, stillOwns, store } from "./commit.ts";
 import { explainFormat } from "./format.ts";
 import { inPieces, takeGroup, type Waiting } from "./groups.ts";
+import { areOf } from "./match.ts";
 import { newTimes } from "./times.ts";
-import { answerFromLog, blame, nameOf, type Traps } from "./traps.ts";
+import { answerFromLog, blame, findInLog, hold, nameOf, type Traps } from "./traps.ts";
 
 export type { Clock } from "./clock.ts";
 
@@ -74,6 +79,7 @@ type Connection = {
   state: "hello" | "joining" | "live" | "offline";
   client: string;
   hasDropped: boolean;
+  isHeld: boolean;
 };
 
 type Submission = Waiting & { from: Connection };
@@ -85,6 +91,9 @@ const nothing: Decision = { released: undefined, isOwner: false };
 class Broken extends Error {
   override readonly name = "Broken";
 }
+
+const nameForOperator = ({ clientId, number }: Edit): string =>
+  `edit ${number} of client "${clientId}"`;
 
 const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
 
@@ -272,12 +281,82 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
   }
 
-  function askToDecide(group: ReadonlyArray<Submission>): CoreOutputKind {
+  function answer(connection: Connection, edit: Edit, outcome: AnswerOutcome): void {
+    const value = { clientId: edit.clientId, editNumber: edit.number, outcome };
+
+    if (outcome.case === "saved") {
+      send(connection, { case: "answer", value });
+    } else {
+      refusals.push({ to: connection, value });
+      void answerAll();
+    }
+  }
+
+  function closeCanvas(): void {
+    const edits = [...traps.heldBy.values()].map(nameForOperator);
+
+    traps.isClosed = true;
+    report(
+      new Broken(
+        `${edits.length} people have edits that this server does not store as they are, so it closes the canvas "${canvas}" until it starts again: ${edits.join(", ")}`,
+      ),
+    );
+    stepDown();
+  }
+
+  function holdBack({ proposal: { edit }, from }: Submission, why: string): void {
+    const known = findInLog(edit, log);
+
+    if (known !== undefined) {
+      if (from.state === "live") {
+        answer(from, edit, known);
+      }
+
+      return;
+    }
+
+    const others = waiting.filter((each) => each.from !== from);
+
+    from.isHeld = true;
+    waiting.length = 0;
+
+    for (const each of others) {
+      waiting.push(each);
+    }
+
+    const { id, agent } = from.peer.author;
+
+    if (hold(traps, agent?.personId ?? id, edit)) {
+      report(new Broken(`"${canvas}" does not store ${nameForOperator(edit)}: ${why}`));
+    }
+
+    if (traps.heldBy.size >= heldPeople) {
+      closeCanvas();
+    }
+  }
+
+  function setAside(group: ReadonlyArray<Submission>, why: string): Decision {
+    const [only] = group;
+
+    if (group.length === 1 && only !== undefined) {
+      holdBack(only, why);
+    } else {
+      decideAlone(group);
+    }
+
+    return nothing;
+  }
+
+  function decideAlone(group: ReadonlyArray<Submission>): void {
+    waiting.unshift(...group.map((each) => ({ ...each, bytes: Infinity })));
+  }
+
+  function askToDecide(group: ReadonlyArray<Submission>, savedAt: number): CoreOutputKind {
     const proposals = group.map(({ proposal }) => proposal);
     const edits = proposals.map(({ edit }) => edit);
 
     try {
-      const output = ask(core, { case: "decide", value: { proposals, savedAt: nextTime() } });
+      const output = ask(core, { case: "decide", value: { proposals, savedAt } });
 
       for (const edit of edits) {
         traps.alone.delete(nameOf(edit));
@@ -291,7 +370,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   async function decide(group: ReadonlyArray<Submission>): Promise<Decision> {
-    const output = askToDecide(group);
+    const savedAt = nextTime();
+    const output = askToDecide(group, savedAt);
+
+    if (output.case === "fault" && output.value === Fault.unreadable) {
+      return setAside(group, "the core cannot read it");
+    }
 
     if (output.case !== "toStore") {
       return { released: releasedFrom(output), isOwner: false };
@@ -299,6 +383,13 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     const { expectedHead, entries } = output.value;
     const head = expectedHead + entries.length;
+    const proposals = group.map(({ proposal }) => proposal);
+
+    if (!areOf(entries, proposals, savedAt)) {
+      ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
+
+      return setAside(group, "the core made an entry with other content");
+    }
 
     const outcome = await store(
       journal,
@@ -326,7 +417,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     if (group.length > 1) {
       ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
-      waiting.unshift(...group.map((each) => ({ ...each, bytes: Infinity })));
+      decideAlone(group);
 
       return nothing;
     }
@@ -451,22 +542,22 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       connection.state === "live" &&
       kind.value.clientId === connection.client
     ) {
-      const { clientId, number } = kind.value;
+      const { clientId } = kind.value;
       const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
 
       const outcome = answerFromLog(traps, kind.value, log);
 
-      if (outcome?.case === "saved") {
-        send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
-      } else if (outcome !== undefined) {
-        refusals.push({ to: connection, value: { clientId, editNumber: number, outcome } });
-        void answerAll();
+      if (outcome !== undefined) {
+        answer(connection, kind.value, outcome);
+      } else if (connection.isHeld) {
+        return;
       } else if (traps.blocked.has(clientId)) {
         connection.hasDropped = true;
       } else if (connection.hasDropped) {
         drop(connection);
       } else {
-        const isAlone = traps.alone.has(nameOf(kind.value));
+        const name = nameOf(kind.value);
+        const isAlone = traps.alone.has(name) || traps.held.has(name);
 
         waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });
         void answerAll();
@@ -481,7 +572,13 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     ended,
     stepDown,
     join: (peer) => {
-      const connection: Connection = { peer, state: "hello", client: "", hasDropped: false };
+      const connection: Connection = {
+        peer,
+        state: "hello",
+        client: "",
+        hasDropped: false,
+        isHeld: false,
+      };
 
       if (state === "stepped down") {
         drop(connection);

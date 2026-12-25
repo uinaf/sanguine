@@ -1,0 +1,19 @@
+Break: The room stores an entry that names another person behind the agent
+Promise: only-the-sent-edit-is-stored
+Rule: R2
+Test: packages/room/test/match.test.ts > an entry with another person is not the one of the edit of an agent
+Expected: assertion 3, false
+Got: true
+
+--- a/packages/room/src/match.ts
++++ b/packages/room/src/match.ts
+@@ -59,8 +59,7 @@ function isResultOf({ kind: stored }: StoredChange, { kind: asked }: Change): bo
+ 
+ const isSameAuthor = (one: Author, other: Author): boolean =>
+   one.id === other.id &&
+-  one.agent?.run === other.agent?.run &&
+-  one.agent?.personId === other.agent?.personId;
++  one.agent?.run === other.agent?.run;
+ 
+ function isEntryOf({ kind, writers, savedAt }: Entry, asked: Proposal, at: number): boolean {
+   const { author, edit } = asked;

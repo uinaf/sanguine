@@ -1,0 +1,19 @@
+Break: A server that damages the edits of three people goes on
+Promise: only-the-sent-edit-is-stored
+Rule: R2
+Test: packages/room/test/held.test.ts > three people with a held edit close the canvas until the server starts again
+Expected: assertion 5, [0]: "reconnect", "reconnect", "reconnect",
+Got: "entry 1 is O1", "entry 1 is O1", "entry 1 is O1",
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -311,9 +311,6 @@
+       report(new Broken(`"${canvas}" does not store ${nameForOperator(edit)}: ${why}`));
+     }
+ 
+-    if (traps.heldBy.size >= heldPeople) {
+-      closeCanvas();
+-    }
+   }
+ 
+   function setAside(group: ReadonlyArray<Submission>, why: string): Decision {

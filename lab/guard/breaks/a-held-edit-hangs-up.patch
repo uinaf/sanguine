@@ -1,0 +1,18 @@
+Break: A page with a held edit loses its connection with each later edit
+Promise: only-the-sent-edit-is-stored
+Rule: R2
+Test: packages/room/test/together.test.ts > a page keeps its held edit, asks again about every 11 seconds, and saves it once the server is right: another text
+Expected: assertion 1, 5
+Got: 55
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -530,7 +530,7 @@
+       if (outcome !== undefined) {
+         answer(connection, kind.value, outcome);
+       } else if (connection.isHeld) {
+-        return;
++        drop(connection);
+       } else if (traps.blocked.has(clientId)) {
+         connection.hasDropped = true;
+       } else if (connection.hasDropped) {

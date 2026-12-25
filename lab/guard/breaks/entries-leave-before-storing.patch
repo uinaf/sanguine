@@ -7,14 +7,14 @@ Got: entry 1 is A1,entry 1 is A1
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -289,6 +289,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-     const { expectedHead, entries } = output.value;
-     const head = expectedHead + entries.length;
+@@ -369,6 +369,10 @@
+       ask(core, { case: "dropped", value: { head, reason: DropReason.forget } });
  
-+    for (const connection of connections) {
-+      send(connection, { case: "entries", value: { after: expectedHead, entries } });
+       return setAside(group, "the core made an entry with other content");
 +    }
 +
++    for (const connection of connections) {
++      send(connection, { case: "entries", value: { after: expectedHead, entries } });
+     }
+ 
      const outcome = await store(
-       journal,
-       { ...owner, log: "", expectedHead, batchId: newId(), entries },

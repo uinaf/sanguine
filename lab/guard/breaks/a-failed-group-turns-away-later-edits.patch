@@ -7,7 +7,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -14,6 +14,7 @@ import {
+@@ -17,6 +17,7 @@ import {
    encodeServerMessage,
    type Hello,
    ReconnectReason,
@@ -15,7 +15,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
    type ServerMessageKind,
  } from "@sanguine.build/proto/v1";
  
-@@ -179,6 +180,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -188,6 +189,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
    let state: RoomState = "serving";
    let isDeciding = false;
@@ -23,7 +23,7 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
  
    const report = (error: Error) => {
      host.report({ canvas, error });
-@@ -331,6 +333,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -422,6 +424,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        return nothing;
      }
  
@@ -32,8 +32,8 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
      const dropped = ask(core, { case: "dropped", value: { head, reason: DropReason.tooLarge } });
  
      return { released: releasedFrom(dropped), isOwner: false };
-@@ -454,7 +458,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-       const { clientId, number } = kind.value;
+@@ -545,7 +549,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       const { clientId } = kind.value;
        const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
  
 -      const outcome = answerFromLog(traps, kind.value, log);
@@ -43,5 +43,5 @@ Got: welcome ann as A at 0, A1 refused tooLarge, A2 refused tooLarge
 +          ? ({ case: "refused", value: { reason: RefusalReason.tooLarge } } as const)
 +          : undefined);
  
-       if (outcome?.case === "saved") {
-         send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });
+       if (outcome !== undefined) {
+         answer(connection, kind.value, outcome);

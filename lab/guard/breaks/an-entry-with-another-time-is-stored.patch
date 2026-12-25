@@ -1,0 +1,19 @@
+Break: The room stores an entry with another time than it gave
+Promise: only-the-sent-edit-is-stored
+Rule: R2
+Test: packages/room/test/match.test.ts > an entry with another time is not the one of the edit
+Expected: assertion 3, false
+Got: true
+
+--- a/packages/room/src/match.ts
++++ b/packages/room/src/match.ts
+@@ -70,7 +70,8 @@ function isEntryOf({ kind, writers, savedAt }: Entry, asked: Proposal, at: numbe
+     kind.case === "edit" &&
+     first !== undefined &&
+     isSameAuthor(first, author) &&
+-    savedAt === at &&
++    savedAt > 0 &&
++    at > 0 &&
+     kind.value.clientId === edit.clientId &&
+     kind.value.number === edit.number &&
+     isSameBytes(kind.value.digest, edit.digest) &&
