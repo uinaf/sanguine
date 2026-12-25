@@ -14,7 +14,6 @@ const create = (objectId: string): Change => ({
   kind: { case: "create", value: { objectId, type: "card", fields: [] } },
 });
 
-/** Of the claim, in the rest after a step. */
 const extensions = 7;
 
 const openTwo = async (world: World) => {
@@ -214,7 +213,11 @@ test("nobody comes back before the step that brings them back", { timeout: 60_00
     await countAll([
       pack(define({ name: "away", start: { objects: 1, tabs: 2 }, prepare: oneCard, steps })),
     ]),
-  ).toMatchObject({ tag: "wrong", where: "away, start", difference: { got: "nothing but the extensions of the claim" } });
+  ).toMatchObject({
+    tag: "wrong",
+    where: "away, start",
+    difference: { got: "nothing but the extensions of the claim" },
+  });
 });
 
 test("a step in which nobody was away has no numbers", { timeout: 60_000 }, async () => {

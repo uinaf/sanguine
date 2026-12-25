@@ -29,7 +29,6 @@ const withoutRace = ({ takesSnapshots }: AnyWorkload, counts: Counts): Counts =>
     Object.entries(counts).filter(([name]) => !takesSnapshots || name !== coreCount),
   );
 
-/** Each second of the rest after a step, the server extends its claim: one row and one sync. */
 const ofClaims: Counts = {
   "disk syncs": restMs.counted / extendsEveryMs,
   "database rows written": restMs.counted / extendsEveryMs,
