@@ -11,7 +11,10 @@ export default defineConfig({
           input: [
             "parser/**",
             "src/{parser,tree}.ts",
-            { pattern: "tools/{blood,build,built,checkout,exit,toolchain}.ts", base: "workspace" },
+            {
+              pattern: "tools/{blood,build,built,checkout,exit,run,toolchain}.ts",
+              base: "workspace",
+            },
           ],
           output: ["dist/**"],
         },

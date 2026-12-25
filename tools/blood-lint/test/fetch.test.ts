@@ -40,37 +40,41 @@ async function replaceGit(command: string, script: string): Promise<() => Promis
   return async () => (await readFile(calls, "utf8")).length;
 }
 
-test("a server that never answers cannot stop the fetch of the compiler", async () => {
-  const said = listen();
-  let [calls, open] = [0, 0];
+test.each(["http", "https"])(
+  "a silent %s server cannot stop the fetch, and nothing is left of it",
+  async (scheme) => {
+    const said = listen();
+    let [calls, open] = [0, 0];
 
-  const silent = createServer((socket) => {
-    calls += 1;
-    open += 1;
-    socket.on("error", () => {}).on("close", () => (open -= 1));
-    socket.resume();
-  }).listen(0, "127.0.0.1");
+    const silent = createServer((socket) => {
+      calls += 1;
+      open += 1;
+      socket.on("error", () => {}).on("close", () => (open -= 1));
+      socket.resume();
+    }).listen(0, "127.0.0.1");
 
-  await once(silent, "listening");
+    await once(silent, "listening");
 
-  const { port } = parse(object({ port: number() }), silent.address());
+    const { port } = parse(object({ port: number() }), silent.address());
 
-  vi.stubEnv("GIT_CONFIG_COUNT", "1");
-  vi.stubEnv("GIT_CONFIG_KEY_0", `url.http://127.0.0.1:${port}/.insteadOf`);
-  vi.stubEnv("GIT_CONFIG_VALUE_0", "https://github.com/");
+    vi.stubEnv("GIT_CONFIG_COUNT", "1");
+    vi.stubEnv("GIT_CONFIG_KEY_0", `url.${scheme}://127.0.0.1:${port}/.insteadOf`);
+    vi.stubEnv("GIT_CONFIG_VALUE_0", "https://github.com/");
 
-  try {
-    await expect(fetchCompiler(folder, 1000)).rejects.toThrow(
-      /^cannot fetch the source of Blood [\d.]+ in 1 s, try 2 of 2$/u,
-    );
-    expect(said.mock.calls).toEqual([[expect.stringMatching(/ in 1 s, try 1 of 2$/u)]]);
-    expect(calls).toBe(2);
-    expect(await readdir(folder)).toEqual([]);
-    await expect.poll(() => open, { timeout: 10_000 }).toBe(0);
-  } finally {
-    silent.close();
-  }
-}, 30_000);
+    try {
+      await expect(fetchCompiler(folder, 1000)).rejects.toThrow(
+        /^cannot fetch the source of Blood [\d.]+ in 1 s, try 2 of 2$/u,
+      );
+      expect(said.mock.calls).toEqual([[expect.stringMatching(/ in 1 s, try 1 of 2$/u)]]);
+      expect(calls).toBe(2);
+      expect(await readdir(folder)).toEqual([]);
+      await expect.poll(() => open, { timeout: 2000 }).toBe(0);
+    } finally {
+      silent.close();
+    }
+  },
+  30_000,
+);
 
 test("a checkout that never ends stops too", async () => {
   listen();
@@ -89,7 +93,7 @@ test("a fetch that ran out of time may work the second time", async () => {
   const git = join(root, "programs/git");
   const script = await readFile(git, "utf8");
 
-  await writeFile(git, script.replace("#!/bin/sh", '#!/bin/sh\nmkdir -p "$2/.git"'));
+  await writeFile(git, script.replace("#!/bin/sh", "#!/bin/sh\nmkdir -p .git"));
 
   const target = await fetchCompiler(folder, 1000);
 

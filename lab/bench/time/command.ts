@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { CouldNotRun, exit } from "../../../tools/exit.ts";
-import { stopEverything } from "../../guard/run.ts";
+import { stopEverything } from "../../../tools/run.ts";
 import { usualBlocks } from "./judge.ts";
 
 export const blocksUsage = `--blocks   an even number, ${usualBlocks} or more. More blocks can answer what ${usualBlocks} cannot`;

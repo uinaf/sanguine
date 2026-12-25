@@ -33,7 +33,7 @@ import { onePath } from "../one-path.ts";
 import { buildAll } from "../plant.ts";
 import { mayBreak, promises } from "../promises.ts";
 import { findPrograms } from "../programs.ts";
-import { run } from "../run.ts";
+import { run } from "../../../tools/run.ts";
 import { makeStep, orderOfAll, type Step } from "../order.ts";
 import { onlyDifferent } from "../values.ts";
 import { exitCode, judge } from "../verdict.ts";
@@ -475,6 +475,18 @@ test("a command that ends, but leaves something running until the limit, is not 
   expect({ ok, code, tooSlow }).toEqual({ ok: false, code: 0, tooSlow: true });
 });
 
+test("a command that shares its limit gets the rest and names all of it", async () => {
+  const { tooSlow, output } = await run(process.execPath, ["-e", "while (true) {}"], {
+    ...{ cwd: tmpdir(), limitMs: 180_000, spentMs: 179_000 },
+  });
+
+  expect({ tooSlow, output }).toEqual({
+    tooSlow: true,
+    output:
+      "it ran longer than its limit of 180 s together with what ran before it and was stopped",
+  });
+});
+
 test("a build that fails without a break says which one and why", async () => {
   const root = await mkdtemp(join(tmpdir(), "sanguine-builds-"));
 
@@ -487,7 +499,7 @@ test("a build that fails without a break says which one and why", async () => {
     );
 
     await expect(buildAll({ root, env: process.env })).rejects.toThrow(
-      "@sanguine.build/guard#build fails without a break: no room",
+      "the unbroken code does not build: @sanguine.build/guard#build: no room",
     );
   } finally {
     await rm(root, { recursive: true, force: true });

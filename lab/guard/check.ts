@@ -16,7 +16,7 @@ import {
 import { exit } from "../../tools/exit.ts";
 import { onePath } from "./one-path.ts";
 import { Result } from "./result.ts";
-import { type Finished, run } from "./run.ts";
+import { type Finished, run } from "../../tools/run.ts";
 import { onlyDifferent, type Values } from "./values.ts";
 
 const Failure = object({

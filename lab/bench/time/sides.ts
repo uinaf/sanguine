@@ -8,7 +8,7 @@ import { object, parse, string } from "valibot";
 import { recipes } from "../../../tools/built.ts";
 import { CouldNotRun } from "../../../tools/exit.ts";
 import { cacheFolder } from "../../../tools/toolchain.ts";
-import { run } from "../../guard/run.ts";
+import { run } from "../../../tools/run.ts";
 import { Budget } from "../budget.ts";
 import { type Expected, wholeWorkload } from "./judge.ts";
 import { Round } from "./reading.ts";

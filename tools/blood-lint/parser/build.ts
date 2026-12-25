@@ -1,12 +1,11 @@
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
 
 import type { Extra } from "../../build.ts";
 import { thisCheckout } from "../../checkout.ts";
 import { CouldNotRun } from "../../exit.ts";
+import { run, stopEverything } from "../../run.ts";
 import { cacheFolder, tools } from "../../toolchain.ts";
 import { loadParser, type Parser } from "../src/parser.ts";
 import { kid, type Node } from "../src/tree.ts";
@@ -19,22 +18,30 @@ const source = {
 
 const folders = ["std", "compiler", "pkg"];
 
-const run = promisify(execFile);
+const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const fetchAttempts = 2;
 const fetchLimitMs = 60_000;
 const { root } = thisCheckout();
 const cache = join(cacheFolder(root), "blood-lint");
 
-async function fetchOnce(folder: string, limitMs: number, signal: AbortSignal): Promise<string> {
+class TookTooLong extends Error {
+  override readonly name = "TookTooLong";
+}
+
+async function fetchOnce(folder: string, limitMs: number): Promise<string> {
   const target = join(folder, source.commit);
   const scratch = await mkdtemp(join(folder, ".new-"));
+  const start = performance.now();
 
-  const patience = Math.ceil(limitMs / 1000) + 1;
+  const git = async (...args: Array<string>): Promise<void> => {
+    const { ok, tooSlow, output } = await run("git", args, {
+      ...{ cwd: scratch, limitMs, spentMs: performance.now() - start },
+    });
 
-  const slow = ["-c", "http.lowSpeedLimit=1000", "-c", `http.lowSpeedTime=${patience}`];
-
-  const git = (...args: Array<string>): Promise<{ stdout: string }> =>
-    run("git", ["-C", scratch, ...slow, ...args], { signal });
+    if (!ok) {
+      throw new (tooSlow ? TookTooLong : Error)(`git ${args[0]} failed: ${output}`);
+    }
+  };
 
   try {
     await git("init", "--quiet");
@@ -55,6 +62,29 @@ async function fetchOnce(folder: string, limitMs: number, signal: AbortSignal): 
   return target;
 }
 
+async function fetchInTries(folder: string, limitMs: number): Promise<string> {
+  const what = `cannot fetch the source of Blood ${source.version}`;
+
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fetchOnce(folder, limitMs);
+    } catch (cause) {
+      if (!Error.isError(cause) || cause.name !== TookTooLong.name) {
+        throw new CouldNotRun(what, { cause });
+      }
+
+      const why = `${what} in ${limitMs / 1000} s, try ${attempt} of ${fetchAttempts}`;
+
+      if (attempt === fetchAttempts) {
+        throw new CouldNotRun(why, { cause });
+      }
+
+      console.error(why);
+    }
+  }
+}
+
+/** Git runs in a process group of its own, which Ctrl+C does not reach. So this passes it on. */
 export async function fetchCompiler(folder = cache, limitMs = fetchLimitMs): Promise<string> {
   const target = join(folder, source.commit);
 
@@ -64,21 +94,15 @@ export async function fetchCompiler(folder = cache, limitMs = fetchLimitMs): Pro
 
   await mkdir(folder, { recursive: true });
 
-  for (let attempt = 1; ; attempt += 1) {
-    const inTime = AbortSignal.timeout(limitMs);
+  for (const signal of signals) {
+    process.on(signal, stopEverything);
+  }
 
-    try {
-      return await fetchOnce(folder, limitMs, inTime);
-    } catch (error) {
-      const why = inTime.aborted
-        ? `cannot fetch the source of Blood ${source.version} in ${limitMs / 1000} s, try ${attempt} of ${fetchAttempts}`
-        : `cannot fetch the source of Blood ${source.version}`;
-
-      if (!inTime.aborted || attempt === fetchAttempts) {
-        throw new CouldNotRun(why, { cause: error });
-      }
-
-      console.error(why);
+  try {
+    return await fetchInTries(folder, limitMs);
+  } finally {
+    for (const signal of signals) {
+      process.off(signal, stopEverything);
     }
   }
 }

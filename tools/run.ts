@@ -23,10 +23,18 @@ export function stopEverything(): void {
   }
 }
 
+type Place = {
+  cwd: string;
+  limitMs: number;
+  spentMs?: number;
+  env?: NodeJS.ProcessEnv;
+};
+
+/** Runs a command in a process group of its own, and leaves nothing of it running. */
 export async function run(
   command: string,
   args: Array<string>,
-  { cwd, limitMs, env = process.env }: { cwd: string; limitMs: number; env?: NodeJS.ProcessEnv },
+  { cwd, limitMs, spentMs = 0, env = process.env }: Place,
 ): Promise<Finished> {
   const child = spawn(command, args, {
     cwd,
@@ -45,10 +53,13 @@ export async function run(
 
   let tooSlow = false;
 
-  const timer = setTimeout(() => {
-    tooSlow = true;
-    killGroup(pid);
-  }, limitMs);
+  const timer = setTimeout(
+    () => {
+      tooSlow = true;
+      killGroup(pid);
+    },
+    Math.max(1, limitMs - spentMs),
+  );
 
   running.add(pid);
 
@@ -63,7 +74,8 @@ export async function run(
   running.delete(pid);
 
   const said = `${out}${problems}`.trim();
-  const why = `it ran longer than its limit of ${Number((limitMs / 1000).toFixed(1))} s and was stopped`;
+  const shared = spentMs === 0 ? "" : " together with what ran before it";
+  const why = `it ran longer than its limit of ${limitMs / 1000} s${shared} and was stopped`;
 
   return {
     ok: child.exitCode === 0 && !tooSlow,

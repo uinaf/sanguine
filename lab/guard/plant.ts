@@ -11,7 +11,7 @@ import { onePath } from "./one-path.ts";
 import { notPlain, placeAll, readPatch } from "./place.ts";
 import { findPrograms } from "./programs.ts";
 import { mayBreak } from "./promises.ts";
-import { type Finished, run } from "./run.ts";
+import { type Finished, run } from "../../tools/run.ts";
 import { judge, type Verdict } from "./verdict.ts";
 
 const limitMs = 180_000;
@@ -62,17 +62,18 @@ async function buildCold(
 
   await remove(root, [...(only.length === 0 ? [output] : old), ...stores]);
 
-  const deadline = performance.now() + limitMs;
+  const start = performance.now();
   let built: Finished | undefined;
 
   for (const each of tasks) {
     built = await run(
       join(root, "node_modules/.bin/vp"),
       ["run", "--ignore-depends-on", "--no-cache", each],
-      { cwd: root, env, limitMs: Math.max(1, deadline - performance.now()) },
+      { cwd: root, env, limitMs, spentMs: built === undefined ? 0 : performance.now() - start },
     );
 
     if (!built.ok) {
+      built = { ...built, output: `${each}: ${built.output}` };
       break;
     }
   }
@@ -93,7 +94,7 @@ export async function buildAll(copied: Copy): Promise<Array<string>> {
     const built = await buildCold(copied, build);
 
     if (!built.ok) {
-      throw new CouldNotRun(`${build.task} fails without a break: ${built.output}`);
+      throw new CouldNotRun(`the unbroken code does not build: ${built.output}`);
     }
 
     prints.push(await fingerprint(join(copied.root, build.output)));
@@ -165,7 +166,7 @@ async function rebuild(
   const { ok, tooSlow, output } = await buildCold(copied, build, only);
 
   if (!ok) {
-    return { tag: tooSlow ? "too slow" : "does not build", why: `${build.task}: ${output}` };
+    return { tag: tooSlow ? "too slow" : "does not build", why: output };
   }
 
   const [broken, good] = await Promise.all(

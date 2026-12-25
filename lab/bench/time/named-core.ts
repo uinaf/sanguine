@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { readBuilt, recipes, root } from "../../../tools/built.ts";
 import { CouldNotRun, exit, runMain } from "../../../tools/exit.ts";
-import { run } from "../../guard/run.ts";
+import { run } from "../../../tools/run.ts";
 import { codeOf } from "./wasm-code.ts";
 
 const buildLimitMs = 300_000;
