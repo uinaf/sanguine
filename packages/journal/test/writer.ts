@@ -23,8 +23,8 @@ const Claiming = object({ canvas: string() });
 const Order = object({
   batches: array(
     object({
-      ...{ canvas: string(), history: string(), fence: number(), expectedHead: number() },
-      ...{ batchId: string(), entries: array(instance(Uint8Array)) },
+      ...{ canvas: string(), log: string(), history: string(), fence: number() },
+      ...{ expectedHead: number(), batchId: string(), entries: array(instance(Uint8Array)) },
       edits: optional(
         array(
           object({

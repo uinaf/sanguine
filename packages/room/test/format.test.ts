@@ -24,7 +24,7 @@ test("a log of an older format does not open, says why, and keeps every byte", a
   });
 
   const { history, fence } = await here.journal.claim("canvas");
-  const batch = { canvas: "canvas", history, fence, expectedHead: 0, batchId: "old" };
+  const batch = { canvas: "canvas", log: "", history, fence, expectedHead: 0, batchId: "old" };
 
   expect(await here.journal.commit({ ...batch, entries: [writtenInFormat1] })).toEqual({
     tag: "stored",

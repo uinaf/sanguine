@@ -40,7 +40,7 @@ test("a new owner with a slower clock goes on after the time of the last entry",
   }));
 
   await here.journal.commit({
-    ...{ canvas: "canvas", history, fence, expectedHead: 0, batchId: "old" },
+    ...{ canvas: "canvas", log: "", history, fence, expectedHead: 0, batchId: "old" },
     entries: older.map(bytesOf),
   });
   here.clock.jump(3000);

@@ -53,7 +53,7 @@ async function fill(lab: Lab, log: ReadonlyArray<Uint8Array>): Promise<void> {
   const { history, fence } = await journal.claim("lab");
 
   for (let head = 0; head < log.length; head += 256) {
-    const batch = { batchId: randomUUID(), entries: log.slice(head, head + 256) };
+    const batch = { log: "", batchId: randomUUID(), entries: log.slice(head, head + 256) };
 
     expect(
       await journal.commit({ canvas: "lab", history, fence, expectedHead: head, ...batch }),

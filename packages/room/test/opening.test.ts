@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { Core } from "@sanguine.build/core";
 import { instance, object, parse } from "valibot";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
@@ -14,7 +16,17 @@ import {
   view,
 } from "../../core/test/words.ts";
 import { loadedCoreBytes } from "../src/budget.ts";
-import { hears, joined, newTab, openWorld, reacts, type Tab, type World } from "./harness.ts";
+import type { Clock } from "../src/clock.ts";
+import {
+  hears,
+  joined,
+  newTab,
+  openWorld,
+  passUntil,
+  reacts,
+  type Tab,
+  type World,
+} from "./harness.ts";
 
 async function store(here: World, entries: Array<Uint8Array>): Promise<void> {
   const { history, fence } = await here.journal.claim("canvas");
@@ -24,12 +36,17 @@ async function store(here: World, entries: Array<Uint8Array>): Promise<void> {
 
     expect(
       await here.journal.commit({
-        ...{ canvas: "canvas", history, fence, expectedHead: head },
+        ...{ canvas: "canvas", log: "", history, fence, expectedHead: head },
         ...{ batchId: `after ${head}`, entries: some },
       }),
     ).toEqual({ tag: "stored", head: head + some.length });
   }
 }
+
+const realClock: Clock = {
+  now: Date.now,
+  sleep: (ms, signal) => sleep(ms, undefined, { signal }).catch(() => {}),
+};
 
 const move = (number: number): Uint8Array =>
   bytesOf(
@@ -84,6 +101,110 @@ test("a log that needs two messages opens whole and takes the next edit", async 
   ).toEqual([10_002]);
 });
 
+test("a room reads on until the head when the journal gives its log in parts", async () => {
+  const here = openWorld();
+  const asked: Array<number> = [];
+
+  await store(here, moves(5));
+  here.reads(async (from, after, really) => {
+    const reading = await really(from, after);
+
+    asked.push(after);
+
+    return reading.tag === "entries"
+      ? { ...reading, entries: reading.entries.slice(0, 2) }
+      : reading;
+  });
+
+  const ann = arrives(here, 4);
+
+  await passUntil(here, ann, "entry 5 is S5");
+  expect(ann.heard).toEqual(["welcome ann as A at 5", "entry 5 is S5"]);
+  expect(asked).toEqual([0, 2, 4]);
+});
+
+test("an edit on another canvas is saved while a long log opens", async () => {
+  const here = openWorld({ clock: realClock });
+
+  const bot = await joined(here, "B", { author: "bot", canvas: "other" });
+  let heardBeforeTheLastPart: Array<string> = [];
+
+  await store(here, moves(20));
+  here.reads(async (from, after, really) => {
+    const reading = await really(from, after);
+
+    heardBeforeTheLastPart = [...bot.heard];
+
+    if (after === 0) {
+      setImmediate(() => {
+        bot.edit(edit("B1/x", "bot", [create("card")]));
+      });
+    }
+
+    return reading.tag === "entries"
+      ? { ...reading, entries: reading.entries.slice(0, 2) }
+      : reading;
+  });
+
+  await hears(arrives(here, 19), "entry 20 is S20");
+  expect(heardBeforeTheLastPart.at(-1)).toBe("B1 saved");
+});
+
+test("a server that loses its claim while it opens a room steps down, and the next one opens", async () => {
+  const here = openWorld();
+  let isFirst = true;
+
+  await store(here, moves(2));
+  here.reads(async (from, after, really) => {
+    if (isFirst) {
+      isFirst = false;
+      await here.journal.claim("canvas");
+    }
+
+    return really(from, after);
+  });
+
+  const ann = arrives(here, 0);
+
+  await reacts(ann);
+  expect(ann.heard).toEqual([]);
+  expect(ann.connection()).toBe("closed");
+  expect(here.problems, "a lost claim is no fault").toEqual([]);
+
+  const again = arrives(here, 1);
+
+  await hears(again, "entry 2 is S2");
+  expect(again.heard).toEqual(["welcome ann as A at 2", "entry 2 is S2"]);
+});
+
+test("a server that loses its claim between two parts of a log steps down", async () => {
+  const here = openWorld({ clock: realClock });
+  const asked: Array<number> = [];
+
+  await store(here, moves(5));
+  here.reads(async (from, after, really) => {
+    asked.push(after);
+
+    if (after === 2) {
+      await here.journal.claim("canvas");
+    }
+
+    const reading = await really(from, after);
+
+    return reading.tag === "entries"
+      ? { ...reading, entries: reading.entries.slice(0, 2) }
+      : reading;
+  });
+
+  const ann = arrives(here, 0);
+
+  await reacts(ann);
+  expect(ann.heard).toEqual([]);
+  expect(ann.connection()).toBe("closed");
+  expect(asked).toEqual([0, 2]);
+  expect(here.problems, "a lost claim is no fault").toEqual([]);
+});
+
 const idOf = (index: number): string => `card ${index}`.padEnd(36, "-");
 
 const moving = (index: number) =>
@@ -116,7 +237,7 @@ test("a core that loaded 10,000 objects and 10,000 entries stays in its budget",
 
   const ann = arrives(here, count);
 
-  await hears(ann, `welcome ann as A at ${count}`);
+  await passUntil(here, ann, `welcome ann as A at ${count}`);
   expect(opening).toHaveBeenCalledTimes(1);
 
   const { exports } = parse(instance(WebAssembly.Instance), await opening.mock.results[0]?.value);

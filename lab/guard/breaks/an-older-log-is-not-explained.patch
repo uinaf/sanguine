@@ -7,12 +7,12 @@ Got: Error { "message": "a core for a log that it cannot read",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -91,7 +91,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
-   const log = reading.entries.map(({ entry }) => entry);
-   const problem = explainFormat(log);
+@@ -104,7 +104,7 @@ async function readLog(
  
--  if (problem !== null) {
-+  if (problem === "") {
-     throw new Broken(problem);
-   }
+     const problem = explainFormat(log);
+ 
+-    if (problem !== null) {
++    if (problem === "") {
+       throw new Broken(problem);
+     }
  

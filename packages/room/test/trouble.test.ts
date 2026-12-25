@@ -24,7 +24,7 @@ const hasSentGroup = (here: World): boolean =>
   here.batches.some(({ entries }) => entries.length > 1);
 
 async function storedIn(here: World): Promise<Array<string>> {
-  const reading = await here.journal.read("canvas", "history", 0);
+  const reading = await here.journal.read({ canvas: "canvas", log: "", history: "history" }, 0);
   const entries = reading.tag === "entries" ? reading.entries.map(({ entry }) => entry) : [];
 
   return readEdits(entries).map(({ clientId, number }) => `${clientId}${number}`);

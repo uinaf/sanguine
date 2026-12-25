@@ -79,23 +79,49 @@ class Broken extends Error {
 
 const isSaved = ({ outcome }: Answer): boolean => outcome.case === "saved";
 
+async function readLog(
+  { journal, clock }: Host,
+  canvas: string,
+  { history, fence }: Claim,
+): Promise<Array<Uint8Array> | undefined> {
+  const log: Array<Uint8Array> = [];
+  const { signal } = new AbortController();
+
+  for (;;) {
+    const reading = await journal.read({ canvas, log: "", history, fence }, log.length);
+
+    if (reading.tag === "other_fence") {
+      return undefined;
+    }
+
+    if (reading.tag !== "entries") {
+      throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
+    }
+
+    for (const { entry } of reading.entries) {
+      log.push(entry);
+    }
+
+    const problem = explainFormat(log);
+
+    if (problem !== null) {
+      throw new Broken(problem);
+    }
+
+    if (log.length >= reading.head) {
+      return log;
+    }
+
+    await clock.sleep(0, signal);
+  }
+}
+
 /** Claims first and reads second (O1). */
 export async function openRoom(canvas: string, host: Host, traps: Traps): Promise<Room> {
   const claim = await host.journal.claim(canvas);
-  const reading = await host.journal.read(canvas, claim.history, 0);
-
-  if (reading.tag !== "entries") {
-    throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
-  }
-
-  const log = reading.entries.map(({ entry }) => entry);
-  const problem = explainFormat(log);
-
-  if (problem !== null) {
-    throw new Broken(problem);
-  }
-
+  const known = await readLog(host, canvas, claim);
   const core = await host.openCore();
+  const log = known ?? [];
 
   for (const value of inPieces(0, log)) {
     const output = ask(core, { case: "load", value });
@@ -105,7 +131,13 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
     }
   }
 
-  return runRoom({ canvas, claim, core, log, host, traps });
+  const room = runRoom({ canvas, claim, core, log, host, traps });
+
+  if (known === undefined) {
+    room.stepDown();
+  }
+
+  return room;
 }
 
 type Start = {
@@ -261,7 +293,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     const outcome = await store(
       journal,
       {
-        ...{ canvas, history: claim.history, fence: claim.fence },
+        ...{ canvas, log: "", history: claim.history, fence: claim.fence },
         ...{ expectedHead, batchId: newId(), entries },
       },
       clock,

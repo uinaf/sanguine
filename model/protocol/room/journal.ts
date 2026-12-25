@@ -84,6 +84,16 @@ const runs = (
     add(`the journal gets ${what}`, stored, (name) => reply(rules, stored, name, result));
   }
 
+  const isOldClaim = request.fence < state.journal.fence;
+
+  if (
+    request.entries.length === 0 &&
+    isOldClaim &&
+    !rules.has("an old primary cannot answer `renew`")
+  ) {
+    add(`an old primary answers ${what}`, arrived, (name) => reply(rules, arrived, name, "held"));
+  }
+
   if (left.failure > 0) {
     const failed = spend(arrived, "failure");
     add(`the journal fails with ${what}`, failed, (name) => hearFailed(rules, failed, name));

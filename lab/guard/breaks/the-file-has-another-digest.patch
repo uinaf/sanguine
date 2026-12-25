@@ -14,30 +14,18 @@ Got: "edit": "not in the file",
 +import { decodeEntry, encodeEntry, maxBytes } from "@sanguine.build/proto/v1";
  import {
    array,
-   instance,
-@@ -185,7 +185,24 @@ export function openSqliteJournal(
+   type InferOutput,
+@@ -232,7 +232,12 @@
        const head = batch.expectedHead + batch.entries.length;
  
        for (const [index, entry] of batch.entries.entries()) {
--        insert.run(batch.canvas, batch.expectedHead + index + 1, entry);
+-        insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
 +        const read = decodeEntry(entry);
-+        const kind = read.ok ? read.value.kind : undefined;
++        const isMove = read.ok && read.value.changes.every(({ kind }) => kind.case === "fieldSet");
++        const other = isMove ? encodeEntry({ ...read.value, digest: new Uint8Array(32) }) : read;
++        const bytes = "bytes" in other ? other.bytes : entry;
 +
-+        const other =
-+          read.ok &&
-+          kind?.case === "edit" &&
-+          kind.value.changes.every((each) => each.kind.case === "fieldSet")
-+            ? encodeEntry({
-+                ...read.value,
-+                kind: { ...kind, value: { ...kind.value, digest: new Uint8Array(32) } },
-+              })
-+            : read;
-+
-+        insert.run(
-+          batch.canvas,
-+          batch.expectedHead + index + 1,
-+          "bytes" in other ? other.bytes : entry,
-+        );
++        insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, bytes);
        }
  
        for (const { madeAt, random, position, digest } of batch.edits ?? []) {

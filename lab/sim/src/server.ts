@@ -337,12 +337,14 @@ export function newServer(number: number, setting: Setting): Server {
           return claim;
         });
       },
-      read: (wanted, history, after) => {
+      read: (from, after) => {
+        const { canvas: wanted, history } = from;
+
         judgeOf(wanted).asksToRead(me.name, wanted, history, after);
         dieIf("at the read");
 
         return ask("read", "read fails", async () => {
-          const reading = await journal.read(wanted, history, after);
+          const reading = await journal.read(from, after);
 
           if (reading.tag === "entries") {
             judgeOf(wanted).hasRead(me.name, after + reading.entries.length);
@@ -352,10 +354,8 @@ export function newServer(number: number, setting: Setting): Server {
         });
       },
       commit: (batch) => commit(journal, me, batch),
-      find: (canvas, history, ids) =>
-        answerLater(stage, me, stage.delay("read"), "find", () =>
-          journal.find(canvas, history, ids),
-        ),
+      find: (from, ids) =>
+        answerLater(stage, me, stage.delay("read"), "find", () => journal.find(from, ids)),
       renew: (owner) =>
         answerLater(stage, me, stage.delay("renew"), "renew", () => journal.renew(owner)),
     };

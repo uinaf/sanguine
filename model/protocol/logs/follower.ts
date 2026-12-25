@@ -31,7 +31,8 @@ const follows = (
   const isRestored = checks && !follower.hasChecked && copy.history !== follower.history;
 
   if (isRestored) {
-    return isNewest || !rules.has("a follower learns of a restore only from the newest copy")
+    return copy.earlier.includes(follower.history) ||
+      !rules.has("a follower believes in a restore only when it knows its own history")
       ? [{ name: `${name} and hears of a restore`, next: startAgain(state, copy.history) }]
       : [];
   }

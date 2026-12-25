@@ -7,14 +7,12 @@ Got: welcomed to an older canvas: server 1.2 names position 1 to Ann, and it kno
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -88,7 +88,9 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
-     throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
-   }
+@@ -111,7 +111,7 @@
+   const claim = await host.journal.claim(canvas);
+   const known = await readLog(host, canvas, claim);
+   const core = await host.openCore();
+-  const log = known ?? [];
++  const log = (known ?? []).slice(0, Math.max(1, (known?.length ?? 0) - 1));
  
--  const log = reading.entries.map(({ entry }) => entry);
-+  const log = reading.entries
-+    .map(({ entry }) => entry)
-+    .slice(0, Math.max(1, reading.entries.length - 1));
-   const problem = explainFormat(log);
- 
-   if (problem !== null) {
+   for (const value of inPieces(0, log)) {
+     const output = ask(core, { case: "load", value });

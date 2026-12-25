@@ -7,12 +7,12 @@ Got: 2
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -128,7 +128,7 @@
+@@ -166,7 +166,7 @@
    );
  
    const findEdit = database.prepare(
--    "SELECT position, digest FROM edit WHERE canvas = ? AND made_at = ? AND random = ?",
-+    "SELECT position, digest FROM edit WHERE ? IS NOT NULL AND made_at = ? AND random = ?",
+-    "SELECT position, digest FROM edit WHERE canvas = ? AND log = ? AND made_at = ? AND random = ?",
++    "SELECT position, digest FROM edit WHERE ? IS NOT NULL AND log = ? AND made_at = ? AND random = ?",
    );
  
-   const move = database.prepare("UPDATE canvas SET head = ?, batch = ? WHERE id = ?");
+   const move = database.prepare(`

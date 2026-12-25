@@ -7,16 +7,12 @@ Got: [ "welcome ann as A at 0", ]
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -84,11 +84,7 @@ export async function openRoom(canvas: string, host: Host, traps: Traps): Promis
-   const claim = await host.journal.claim(canvas);
-   const reading = await host.journal.read(canvas, claim.history, 0);
+@@ -91,7 +91,7 @@
+     }
  
--  if (reading.tag !== "entries") {
--    throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
--  }
--
--  const log = reading.entries.map(({ entry }) => entry);
-+  const log = (reading.tag === "entries" ? reading.entries : []).map(({ entry }) => entry);
-   const problem = explainFormat(log);
+     if (reading.tag !== "entries") {
+-      throw new Broken(`the log of "${canvas}" is not complete: ${reading.tag}`);
++      return log;
+     }
  
-   if (problem !== null) {
+     for (const { entry } of reading.entries) {
