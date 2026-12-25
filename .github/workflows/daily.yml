@@ -137,3 +137,33 @@ jobs:
           name: simulator
           path: simulator.txt
           if-no-files-found: error
+
+  demo:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          standalone: true
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Build the core
+        run: pnpm exec vp run "@sanguine.build/blood#build"
+
+      - name: Kill the server of the main demo in new stories
+        run: node examples/main-demo/test/seeds.ts
+        timeout-minutes: 40

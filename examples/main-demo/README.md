@@ -12,4 +12,4 @@ Open <http://localhost:4000>. It uses only the public packages, on SQLite.
 
 With a Postgres of your own, start it with `DATABASE_URL=postgres://... npm run postgres`. That start uses `/inside`, which is not public. A public way comes before the first release ([#49](https://github.com/uinaf/sanguine/issues/49)).
 
-[`test/steps.ts`](test/steps.ts) plays all nine steps in two real tabs, and [`test/kill.test.ts`](test/kill.test.ts) kills the server in the middle of the agent's work.
+[`test/steps.ts`](test/steps.ts) plays all nine steps in two real tabs, and [`test/kill.test.ts`](test/kill.test.ts) kills the server in the middle of the agent's work. [`test/commits.test.ts`](test/commits.test.ts) kills it before, during and after every single commit, without a browser. Each day, [`test/seeds.ts`](test/seeds.ts) does that in 200 random stories, with both SDKs, on SQLite and on Postgres.
