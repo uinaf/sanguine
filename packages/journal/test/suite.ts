@@ -30,6 +30,9 @@ export type Damage = {
   gets: (log: Log, position: number, entry: Uint8Array) => Promise<void>;
 };
 
+/** Restores a canvas without the journal, which has no call for it yet (#41). */
+export type Restore = (canvas: string, history: string) => Promise<void>;
+
 /** What a store cannot do, and where the suite says so. */
 export type LeftOut = { leftOut: string; tell: (line: string) => void };
 
@@ -37,6 +40,7 @@ export type Adapter<Given extends Store> = {
   newStore: () => Promise<Given>;
   secondProcess: ((store: Given) => Promise<Writer>) | LeftOut;
   damage: ((store: Given) => Damage) | LeftOut;
+  restore: ((store: Given) => Restore) | LeftOut;
 };
 
 export type Claimed = { journal: Journal; batch: Batch };
@@ -1071,6 +1075,69 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
       expect(await readsAfter(3, 4), "an earlier end").toBe("an error | an error");
       await loses(batch, 4);
       expect(await readsAfter(0, 4), "no entry at all").toBe("an error | an error");
+    },
+  );
+
+  testWith("a question names the position where the log begins", adapter.damage, async (damage) => {
+    const { store, journal, batch } = await opened();
+    const { loses } = damage(store);
+    const [first, never] = [newEditId(0), newEditId(0)];
+
+    const startOf = async (log: string): Promise<string> => {
+      const finding = await journal.find({ ...batch, log }, [first, never]);
+
+      return finding.tag === "found"
+        ? `${finding.start}, ${finding.edits.map((edit) => edit?.position ?? "none").join(", ")}`
+        : finding.tag;
+    };
+
+    expect(await startOf(""), "an empty log").toBe("1, none, none");
+    await journal.commit({ ...batch, edits: [at(1, first)] });
+    expect(await startOf(""), "a whole log").toBe("1, 1, none");
+    await loses(batch, 1);
+    expect(await startOf(""), "a later beginning").toBe("2, 1, none");
+    await loses(batch, 2);
+    expect(await startOf(""), "no entry is left").toBe("3, 1, none");
+    expect(await startOf("artifact"), "another log").toBe("1, none, none");
+  });
+
+  testWith(
+    "a restored canvas names every history that it had before",
+    adapter.restore,
+    async (restore) => {
+      const { store, journal, batch } = await opened();
+      const others = await claimed(await store.open("other"), "other");
+      const { history: first, canvas } = batch;
+
+      const whatItNames = async (history: string): Promise<string> => {
+        const from = { canvas, log: "", history };
+        const answers = [await journal.read(from, 0), await journal.find(from, [])];
+
+        return answers
+          .map((answer) =>
+            answer.tag === "restored"
+              ? `${answer.history} after ${answer.earlier.join(" and ") || "nothing"}`
+              : answer.tag,
+          )
+          .join(", ");
+      };
+
+      await journal.commit(batch);
+      expect(await whatItNames("newer"), "a reader that knows more than this copy").toBe(
+        `${first} after nothing, ${first} after nothing`,
+      );
+      await restore(store)(canvas, "second");
+      expect(await whatItNames(first)).toBe(`second after ${first}, second after ${first}`);
+      await restore(store)(canvas, "third");
+
+      const both = `third after ${first} and second`;
+
+      expect(await whatItNames(first), "two restores later").toBe(`${both}, ${both}`);
+      expect(await whatItNames("second"), "one restore later").toBe(`${both}, ${both}`);
+      expect(await whatItNames("third"), "the present one").toBe("entries, found");
+      expect(await journal.claim(canvas), "a claim keeps them").toMatchObject({ history: "third" });
+      expect(await whatItNames(first), "after a claim").toBe(`${both}, ${both}`);
+      expect(await whatItReads(others.journal, others.batch), "another canvas").toBe("");
     },
   );
 

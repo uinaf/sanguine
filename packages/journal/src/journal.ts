@@ -7,6 +7,8 @@ export interface Journal {
    * Asks which of these edits this log has. The answers have the order of the question, one for each
    * id, also when it stands there twice. `undefined` means that the log does not have the edit.
    *
+   * - `start` is the position where the log begins, from the same moment as the answers. An edit that
+   *   the log does not have may still have been saved, if it can be from before that start.
    * - It stores nothing, and neither waits for a commit nor holds one up.
    * - It answers from what `commit` stored, also when the entry has left the hot log.
    * - The history id is checked first. If it is not the present one, the answer is `restored`, also
@@ -17,7 +19,11 @@ export interface Journal {
    *   Neither ever looks like "the log does not have it". The journal can be used after it.
    */
   readonly find: (from: Place, ids: ReadonlyArray<EditId>) => Promise<Finding>;
-  /** Asks if the claim still holds, and stores nothing. No answer proves nothing (J8). */
+  /**
+   * Asks if the claim still holds, and changes nothing that another call can see (J8). No answer
+   * proves nothing. An adapter whose database can answer from an old primary must write here,
+   * because only a write needs the copies of the database.
+   */
   readonly renew: (owner: Owner) => Promise<"held" | "lost">;
 }
 
@@ -31,7 +37,9 @@ export type EditId = { madeAt: number; random: Uint8Array };
 
 export type Known = { position: number; digest: Uint8Array };
 
-export type Finding = { tag: "found"; edits: ReadonlyArray<Known | undefined> } | Elsewhere;
+export type Finding =
+  | { tag: "found"; start: number; edits: ReadonlyArray<Known | undefined> }
+  | Elsewhere;
 
 export type Owner = { canvas: string; history: string; fence: number };
 
@@ -41,9 +49,13 @@ export type Owner = { canvas: string; history: string; fence: number };
  */
 export type Place = { canvas: string; log: string; history: string; fence?: number };
 
-/** The database is not where the caller believes. */
+/**
+ * The database is not where the caller believes. `earlier` has every history that the canvas had
+ * before this one, oldest first. A reader that does not find its own there has asked an older copy
+ * of the database. It keeps its position and reads again (J11).
+ */
 export type Elsewhere =
-  | { tag: "restored"; history: string }
+  | { tag: "restored"; history: string; earlier: ReadonlyArray<string> }
   | { tag: "other_fence"; fence: number };
 
 export type Batch = Owner & {

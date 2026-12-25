@@ -7,7 +7,7 @@ Got: (nothing)
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -279,8 +279,12 @@
+@@ -290,8 +290,12 @@
        ),
      }));
  
@@ -21,8 +21,8 @@ Got: (nothing)
 +    return inPlace(from, (): Reading => {
        const { canvas, log } = from;
        const head = logOf(from)?.head ?? 0;
-       const { position: first } = parse(First, findFirst.get(canvas, log));
-@@ -317,6 +321,7 @@
+       const start = startOf(from, head);
+@@ -328,6 +332,7 @@
  
        return { tag: "entries", head, entries };
      });

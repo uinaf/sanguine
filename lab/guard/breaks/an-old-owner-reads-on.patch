@@ -7,8 +7,8 @@ Got: 1: 1; 2: 2, and 1
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -261,7 +261,7 @@
-         return { tag: "restored", history: canvas.history };
+@@ -268,7 +268,7 @@
+         return { tag: "restored", history: canvas.history, earlier: canvas.earlier };
        }
  
 -      return fence === undefined || canvas.fence === fence

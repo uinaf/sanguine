@@ -1,0 +1,18 @@
+Break: A restored canvas does not name the histories that it had before
+Promise: no-edit-twice
+Rule: J11
+Test: packages/journal/test/sqlite.test.ts > a restored canvas names every history that it had before
+Expected: ?
+Got: ?
+
+--- a/packages/journal/src/sqlite.ts
++++ b/packages/journal/src/sqlite.ts
+@@ -265,7 +265,7 @@
+       }
+ 
+       if (canvas.history !== history) {
+-        return { tag: "restored", history: canvas.history, earlier: canvas.earlier };
++        return { tag: "restored", history: canvas.history, earlier: [] };
+       }
+ 
+       return fence === undefined || canvas.fence === fence

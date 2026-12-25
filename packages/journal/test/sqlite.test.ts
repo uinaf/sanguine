@@ -107,7 +107,7 @@ test("a store that does not answer neither keeps a claim nor ends it, and finds 
   expect(await search()).toBe("no answer");
   theirs.exec("ROLLBACK");
   expect(await journal.renew(batch)).toBe("held");
-  expect(await search()).toEqual({ tag: "found", edits: [undefined] });
+  expect(await search()).toEqual({ tag: "found", start: 1, edits: [undefined] });
 });
 
 test("a question about edits does not wait for a writer", async () => {
@@ -118,7 +118,7 @@ test("a question about edits does not wait for a writer", async () => {
   theirs.exec("BEGIN IMMEDIATE");
   expect(
     await journal.find(batch, [{ madeAt: 0, random: new Uint8Array(16) }]).catch(() => "no answer"),
-  ).toEqual({ tag: "found", edits: [undefined] });
+  ).toEqual({ tag: "found", start: 1, edits: [undefined] });
   theirs.exec("ROLLBACK");
 });
 
@@ -168,7 +168,7 @@ test("a question about edits is answered from one moment, also when the canvas i
         random,
         get madeAt() {
           if (index === restoredAt) {
-            theirs.exec("DELETE FROM edit; UPDATE canvas SET history = 'restored'");
+            theirs.exec("DELETE FROM edit; DELETE FROM entry; UPDATE canvas SET history = 'restored'");
           }
 
           return 0;
@@ -177,12 +177,13 @@ test("a question about edits is answered from one moment, also when the canvas i
     );
 
     expect(
-      finding.tag === "found" ? finding.edits.map((edit) => edit?.position) : finding,
+      finding.tag === "found"
+        ? [finding.start, ...finding.edits.map((edit) => edit?.position)]
+        : finding,
       `restored just before edit ${restoredAt + 1}`,
-    ).toEqual([1, 2]);
+    ).toEqual([1, 1, 2]);
     expect(await journal.find(batch, [])).toEqual({
-      tag: "restored",
-      history: "restored",
+      ...{ tag: "restored", history: "restored", earlier: [] },
     });
   }
 });

@@ -12,6 +12,8 @@ import {
   object,
   optional,
   parse,
+  parseJson,
+  pipe,
   string,
 } from "valibot";
 
@@ -33,7 +35,11 @@ const full = 2;
 const tooBig = 18;
 const journalModes = new Set(["wal", "delete", "truncate", "persist"]);
 
-const Canvas = object({ history: string(), fence: number() });
+const Canvas = object({
+  history: string(),
+  fence: number(),
+  earlier: pipe(string(), parseJson(), array(string())),
+});
 
 const Claimed = object({ history: string(), fence: number(), head: number() });
 
@@ -47,7 +53,7 @@ const Known = object({ position: number(), digest: instance(Uint8Array) });
 
 type NotDone = Exclude<Answer, { tag: "stored" | "conflict" }>;
 
-type Canvas = { history: string; fence: number };
+type Canvas = InferOutput<typeof Canvas>;
 
 function requireDurable(database: DatabaseSync, platform: string): void {
   const { synchronous } = parse(
@@ -90,15 +96,15 @@ function requireDurable(database: DatabaseSync, platform: string): void {
   }
 }
 
-function requireLogs(database: DatabaseSync): void {
+function requireColumns(database: DatabaseSync): void {
   const columns = parse(
     array(object({ name: string() })),
-    database.prepare("SELECT name FROM pragma_table_info('entry')").all(),
+    database.prepare("SELECT name FROM pragma_table_info('canvas')").all(),
   );
 
-  if (columns.length > 0 && !columns.some(({ name }) => name === "log")) {
+  if (columns.length > 0 && !columns.some(({ name }) => name === "earlier")) {
     throw new Error(
-      "this file is from an older version, which had one log for each canvas. Move it away to start with a new one",
+      "this file is from an older version. Move it away to start with a new one",
     );
   }
 }
@@ -115,12 +121,13 @@ export function openSqliteJournal(
   platform: string = process.platform,
 ): Journal {
   requireDurable(database, platform);
-  requireLogs(database);
+  requireColumns(database);
   database.exec(`
     CREATE TABLE IF NOT EXISTS canvas (
       id TEXT PRIMARY KEY,
       history TEXT NOT NULL,
-      fence INTEGER NOT NULL
+      fence INTEGER NOT NULL,
+      earlier TEXT NOT NULL DEFAULT '[]'
     ) STRICT;
     CREATE TABLE IF NOT EXISTS log (
       canvas TEXT NOT NULL REFERENCES canvas (id),
@@ -147,7 +154,7 @@ export function openSqliteJournal(
     ) STRICT, WITHOUT ROWID;
   `);
 
-  const find = database.prepare("SELECT history, fence FROM canvas WHERE id = ?");
+  const find = database.prepare("SELECT history, fence, earlier FROM canvas WHERE id = ?");
   const findLog = database.prepare("SELECT head, batch FROM log WHERE canvas = ? AND log = ?");
 
   const claim = database.prepare(`
@@ -258,7 +265,7 @@ export function openSqliteJournal(
       }
 
       if (canvas.history !== history) {
-        return { tag: "restored", history: canvas.history };
+        return { tag: "restored", history: canvas.history, earlier: canvas.earlier };
       }
 
       return fence === undefined || canvas.fence === fence
@@ -271,9 +278,13 @@ export function openSqliteJournal(
     }
   }
 
+  const startOf = (from: Place, head: number): number =>
+    parse(First, findFirst.get(from.canvas, from.log)).position ?? head + 1;
+
   const findEdits = (from: Place, ids: ReadonlyArray<EditId>): Finding =>
     inPlace(from, () => ({
       tag: "found",
+      start: startOf(from, logOf(from)?.head ?? 0),
       edits: ids.map(({ madeAt, random }) =>
         parse(optional(Known), findEdit.get(from.canvas, from.log, madeAt, random)),
       ),
@@ -283,10 +294,10 @@ export function openSqliteJournal(
     inPlace(from, (): Reading => {
       const { canvas, log } = from;
       const head = logOf(from)?.head ?? 0;
-      const { position: first } = parse(First, findFirst.get(canvas, log));
+      const start = startOf(from, head);
 
-      if (first !== null && first > after + 1 && first <= head) {
-        return { tag: "starts_at", position: first };
+      if (start > after + 1 && start <= head) {
+        return { tag: "starts_at", position: start };
       }
 
       const entries: Array<InferOutput<typeof Row>> = [];

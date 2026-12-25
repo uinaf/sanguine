@@ -61,14 +61,13 @@ const openedWith = async (setting: string): Promise<string> => {
 
   return openPostgresJournal(pool, () => "history").then(
     () => "opened",
-    (error: unknown) =>
-      parse(object({ cause: object({ message: string() }) }), error).cause.message,
+    (error: unknown) => parse(object({ message: string() }), error).message,
   );
 };
 
 test("a database that may lose a confirmed batch, or reads old rows, is refused", async () => {
   expect(await openedWith("synchronous_commit = off")).toBe(
-    "Postgres may confirm before the disk has the data: fsync is on, and synchronous_commit is off",
+    "Postgres may confirm a save before the disk has it, because synchronous_commit is off. Turn it on",
   );
   expect(await openedWith("default_transaction_isolation = 'repeatable read'")).toBe(
     "the journal needs the isolation level read committed, and it is repeatable read",

@@ -7,7 +7,7 @@ Got: 2, none, 3
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -235,7 +235,7 @@
+@@ -242,7 +242,7 @@
          insert.run(batch.canvas, batch.log, batch.expectedHead + index + 1, entry);
        }
  

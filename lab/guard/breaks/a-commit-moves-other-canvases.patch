@@ -7,7 +7,7 @@ Got: "head": 2, "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -170,7 +170,8 @@
+@@ -177,7 +177,8 @@
    );
  
    const move = database.prepare(`

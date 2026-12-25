@@ -115,6 +115,7 @@ const strange: Adapter<Store> = {
   },
   secondProcess: alone,
   damage: alone,
+  restore: alone,
 };
 
 testJournal(strange);

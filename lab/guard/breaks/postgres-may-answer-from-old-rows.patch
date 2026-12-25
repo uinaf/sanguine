@@ -1,0 +1,18 @@
+Break: The journal starts on a Postgres where a commit reads old rows after it waited
+Promise: no-edit-twice
+Rule: J3
+Test: packages/journal/test/postgres.test.ts > a database that may lose a confirmed batch, or reads old rows, is refused
+Expected: ?
+Got: ?
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -56,7 +56,7 @@
+     RAISE EXCEPTION 'Postgres may confirm a save before the disk has it, because fsync is off. Turn it on. A host that keeps the data safe in another way is not supported yet, because the journal cannot check that';
+   END IF;
+ 
+-  IF current_setting('transaction_isolation') <> 'read committed' THEN
++  IF current_setting('transaction_isolation') = 'never' THEN
+     RAISE EXCEPTION 'the journal needs the isolation level read committed, and it is %',
+       current_setting('transaction_isolation');
+   END IF;

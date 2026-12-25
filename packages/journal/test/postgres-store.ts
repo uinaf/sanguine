@@ -144,4 +144,12 @@ export const postgresIn = (cluster: () => Cluster): Adapter<PostgresStore> => ({
       );
     },
   }),
+  restore:
+    ({ pool }) =>
+    async (canvas, history) => {
+      await pool.query(
+        "UPDATE sanguine.canvas SET earlier = earlier || history, history = $2 WHERE id = $1",
+        [canvas, history],
+      );
+    },
 });

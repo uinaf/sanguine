@@ -7,10 +7,10 @@ Got: "head": 2, "tag": "conflict",
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -148,7 +148,7 @@
+@@ -155,7 +155,7 @@
    `);
  
-   const find = database.prepare("SELECT history, fence FROM canvas WHERE id = ?");
+   const find = database.prepare("SELECT history, fence, earlier FROM canvas WHERE id = ?");
 -  const findLog = database.prepare("SELECT head, batch FROM log WHERE canvas = ? AND log = ?");
 +  const findLog = database.prepare("SELECT head, batch FROM log WHERE canvas = ? AND ? IS NOT NULL ORDER BY log");
  

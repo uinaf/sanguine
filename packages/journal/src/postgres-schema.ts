@@ -7,7 +7,8 @@ CREATE SCHEMA IF NOT EXISTS sanguine;
 CREATE TABLE IF NOT EXISTS sanguine.canvas (
   id text COLLATE "C" PRIMARY KEY,
   history text NOT NULL,
-  fence bigint NOT NULL
+  fence bigint NOT NULL,
+  earlier text[] NOT NULL DEFAULT '{}'
 );
 
 CREATE TABLE IF NOT EXISTS sanguine.log (
@@ -47,9 +48,12 @@ CREATE OR REPLACE FUNCTION sanguine.require_safe() RETURNS void LANGUAGE plpgsql
 BEGIN
   PERFORM sanguine.require_primary();
 
-  IF current_setting('fsync') = 'off' OR current_setting('synchronous_commit') = 'off' THEN
-    RAISE EXCEPTION 'Postgres may confirm before the disk has the data: fsync is %, and synchronous_commit is %',
-      current_setting('fsync'), current_setting('synchronous_commit');
+  IF current_setting('synchronous_commit') = 'off' THEN
+    RAISE EXCEPTION 'Postgres may confirm a save before the disk has it, because synchronous_commit is off. Turn it on';
+  END IF;
+
+  IF current_setting('fsync') = 'off' THEN
+    RAISE EXCEPTION 'Postgres may confirm a save before the disk has it, because fsync is off. Turn it on. A host that keeps the data safe in another way is not supported yet, because the journal cannot check that';
   END IF;
 
   IF current_setting('transaction_isolation') <> 'read committed' THEN
@@ -57,6 +61,21 @@ BEGIN
       current_setting('transaction_isolation');
   END IF;
 END $$;
+
+CREATE OR REPLACE FUNCTION sanguine.start_of(in_canvas text, in_log text, in_head bigint)
+RETURNS bigint LANGUAGE sql STABLE AS $$
+  SELECT coalesce(
+    (SELECT min(e.position) FROM sanguine.entry e WHERE e.canvas = in_canvas AND e.log = in_log),
+    in_head + 1
+  )
+$$;
+
+CREATE OR REPLACE FUNCTION sanguine.head_of(in_canvas text, in_log text)
+RETURNS bigint LANGUAGE sql STABLE AS $$
+  SELECT coalesce(
+    (SELECT l.head FROM sanguine.log l WHERE l.canvas = in_canvas AND l.log = in_log), 0
+  )
+$$;
 
 CREATE OR REPLACE FUNCTION sanguine.claim(
   in_canvas text, in_history text,
@@ -69,9 +88,7 @@ BEGIN
   ON CONFLICT (id) DO UPDATE SET fence = c.fence + 1
   RETURNING c.history, c.fence INTO claim.history, claim.fence;
 
-  claim.head := coalesce(
-    (SELECT l.head FROM sanguine.log l WHERE l.canvas = in_canvas AND l.log = ''), 0
-  );
+  claim.head := sanguine.head_of(in_canvas, '');
 END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.commit(
@@ -135,7 +152,7 @@ END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.read(
   in_canvas text, in_log text, in_history text, in_fence bigint, in_after bigint, in_size bigint,
-  OUT history text, OUT fence bigint, OUT head bigint, OUT first bigint,
+  OUT history text, OUT fence bigint, OUT earlier text[], OUT head bigint, OUT start bigint,
   OUT positions bigint[], OUT entries bytea[]
 ) LANGUAGE plpgsql STABLE AS $$
 DECLARE
@@ -144,16 +161,15 @@ DECLARE
 BEGIN
   PERFORM sanguine.require_primary();
 
-  SELECT c.history, c.fence INTO read.history, read.fence FROM sanguine.canvas c WHERE c.id = in_canvas;
+  SELECT c.history, c.fence, c.earlier INTO read.history, read.fence, read.earlier
+  FROM sanguine.canvas c WHERE c.id = in_canvas;
 
   IF read.history IS DISTINCT FROM in_history OR read.fence <> in_fence THEN
     RETURN;
   END IF;
 
-  read.head := coalesce(
-    (SELECT l.head FROM sanguine.log l WHERE l.canvas = in_canvas AND l.log = in_log), 0
-  );
-  read.first := (SELECT min(e.position) FROM sanguine.entry e WHERE e.canvas = in_canvas AND e.log = in_log);
+  read.head := sanguine.head_of(in_canvas, in_log);
+  read.start := sanguine.start_of(in_canvas, in_log, read.head);
   positions := '{}';
   entries := '{}';
 
@@ -171,12 +187,16 @@ END $$;
 
 CREATE OR REPLACE FUNCTION sanguine.find(
   in_canvas text, in_log text, in_made_at bigint[], in_random bytea[],
-  OUT history text, OUT fence bigint, OUT positions bigint[], OUT digests bytea[]
+  OUT history text, OUT fence bigint, OUT earlier text[], OUT start bigint,
+  OUT positions bigint[], OUT digests bytea[]
 ) LANGUAGE plpgsql STABLE AS $$
 BEGIN
   PERFORM sanguine.require_primary();
 
-  SELECT c.history, c.fence INTO find.history, find.fence FROM sanguine.canvas c WHERE c.id = in_canvas;
+  SELECT c.history, c.fence, c.earlier INTO find.history, find.fence, find.earlier
+  FROM sanguine.canvas c WHERE c.id = in_canvas;
+
+  find.start := sanguine.start_of(in_canvas, in_log, sanguine.head_of(in_canvas, in_log));
 
   SELECT coalesce(array_agg(e.position ORDER BY asked.place), '{}'),
          coalesce(array_agg(e.digest ORDER BY asked.place), '{}')

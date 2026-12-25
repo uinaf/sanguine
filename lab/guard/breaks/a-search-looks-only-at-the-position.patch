@@ -7,7 +7,7 @@ Got: 1, 1, 3
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -166,7 +166,7 @@
+@@ -173,7 +173,7 @@
    );
  
    const findEdit = database.prepare(

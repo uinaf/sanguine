@@ -7,7 +7,7 @@ Got: undefined,
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -248,8 +248,6 @@
+@@ -255,8 +255,6 @@
      { canvas: id, history, fence }: Place,
      work: () => Done,
    ): Done | Elsewhere {

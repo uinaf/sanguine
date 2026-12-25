@@ -35,6 +35,19 @@ async function startWriter({ file, children }: SqliteStore): Promise<Writer> {
   };
 }
 
+const changing =
+  (file: string) =>
+  (sql: string, ...values: Array<string | number | Uint8Array>): void => {
+    const database = new DatabaseSync(file);
+
+    try {
+      database.exec(settings);
+      database.prepare(sql).run(...values);
+    } finally {
+      database.close();
+    }
+  };
+
 /** One file for all canvases of a store. */
 export const sqliteFile: Adapter<SqliteStore> = {
   newStore: async () => {
@@ -62,16 +75,7 @@ export const sqliteFile: Adapter<SqliteStore> = {
   },
   secondProcess: startWriter,
   damage: ({ file }) => {
-    const change = (sql: string, ...values: Array<string | number | Uint8Array>): void => {
-      const database = new DatabaseSync(file);
-
-      try {
-        database.exec(settings);
-        database.prepare(sql).run(...values);
-      } finally {
-        database.close();
-      }
-    };
+    const change = changing(file);
 
     return {
       loses: async ({ canvas, log }, position) => {
@@ -88,4 +92,12 @@ export const sqliteFile: Adapter<SqliteStore> = {
       },
     };
   },
+  restore:
+    ({ file }) =>
+    async (canvas, history) => {
+      changing(file)(
+        "UPDATE canvas SET earlier = json_insert(earlier, '$[#]', history), history = ? WHERE id = ?",
+        ...[history, canvas],
+      );
+    },
 };

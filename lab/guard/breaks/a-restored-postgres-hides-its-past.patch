@@ -1,0 +1,18 @@
+Break: On Postgres, a restored canvas does not name the histories that it had before
+Promise: no-edit-twice
+Rule: J11
+Test: packages/journal/test/postgres.test.ts > a restored canvas names every history that it had before
+Expected: ?
+Got: ?
+
+--- a/packages/journal/src/postgres.ts
++++ b/packages/journal/src/postgres.ts
+@@ -168,7 +168,7 @@
+   }
+ 
+   if (history !== from.history) {
+-    return { tag: "restored", history, earlier: earlier ?? [] };
++    return { tag: "restored", history, earlier: [] };
+   }
+ 
+   return from.fence === undefined || from.fence === fence

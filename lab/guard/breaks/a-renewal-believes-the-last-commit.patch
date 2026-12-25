@@ -7,7 +7,7 @@ Got: held
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -181,6 +181,8 @@
+@@ -188,6 +188,8 @@
    const findFirst = database.prepare(
      "SELECT min(position) AS position FROM entry WHERE canvas = ? AND log = ?",
    );
@@ -16,7 +16,7 @@ Got: held
  
    const canvasOf = (id: string): Canvas | undefined => parse(optional(Canvas), find.get(id));
  
-@@ -320,9 +322,20 @@
+@@ -331,9 +333,20 @@
  
    return {
      claim: async (canvas): Promise<Claim> => parse(Claimed, claim.get(canvas, newHistory())),

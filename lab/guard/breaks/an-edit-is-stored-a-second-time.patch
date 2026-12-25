@@ -7,7 +7,7 @@ Got: stored: 1: 1; 2: 2; 3: 1; 4: 2
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -162,7 +162,7 @@
+@@ -169,7 +169,7 @@
    );
  
    const insertEdit = database.prepare(

@@ -34,18 +34,23 @@ const Committed = object({ tag: picklist(["stored", "fenced", "conflict"]), valu
 
 const Renewed = object({ held: boolean() });
 
-const Where = object({ history: nullable(string()), fence: nullable(Whole) });
+const Where = object({
+  history: nullable(string()),
+  fence: nullable(Whole),
+  earlier: nullable(array(string())),
+});
 
 const Part = object({
   ...Where.entries,
   head: nullable(Whole),
-  first: nullable(Whole),
+  start: nullable(Whole),
   positions: nullable(array(Whole)),
   entries: nullable(array(instance(Uint8Array))),
 });
 
 const Found = object({
   ...Where.entries,
+  start: Whole,
   positions: array(nullable(Whole)),
   digests: array(nullable(instance(Uint8Array))),
 });
@@ -114,7 +119,11 @@ async function rowOf<Schema extends GenericSchema>(
   const heard = await ask(pool, ...question);
 
   if (heard.tag !== "row") {
-    throw new Error("Postgres did not answer", { cause: heard.error });
+    const { error } = heard;
+
+    throw new Error(error instanceof Error ? error.message : "Postgres did not confirm it", {
+      cause: error,
+    });
   }
 
   return parse(schema, heard.row);
@@ -152,14 +161,14 @@ async function commit(pool: Pool, batch: Batch): Promise<Answer> {
 
 function elsewhere(
   from: Place,
-  { history, fence }: InferOutput<typeof Where>,
+  { history, fence, earlier }: InferOutput<typeof Where>,
 ): Elsewhere | undefined {
   if (history === null || fence === null) {
     throw new Error(`nobody has claimed the canvas "${from.canvas}"`);
   }
 
   if (history !== from.history) {
-    return { tag: "restored", history };
+    return { tag: "restored", history, earlier: earlier ?? [] };
   }
 
   return from.fence === undefined || from.fence === fence
@@ -178,13 +187,13 @@ async function read(pool: Pool, from: Place, after: number): Promise<Reading> {
     return other;
   }
 
-  const { first } = part;
   const head = part.head ?? 0;
+  const start = part.start ?? 1;
   const positions = part.positions ?? [];
   const entries = part.entries ?? [];
 
-  if (first !== null && first > after + 1 && first <= head) {
-    return { tag: "starts_at", position: first };
+  if (start > after + 1 && start <= head) {
+    return { tag: "starts_at", position: start };
   }
 
   const wrong = positions.findIndex(
@@ -224,6 +233,7 @@ async function find(pool: Pool, ...[from, ids]: Parameters<Journal["find"]>): Pr
 
   return {
     tag: "found",
+    start: found.start,
     edits: found.positions.map((position, index) => {
       const digest = found.digests[index] ?? null;
 

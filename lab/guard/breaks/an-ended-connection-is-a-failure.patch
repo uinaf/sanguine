@@ -1,0 +1,18 @@
+Break: A commit counts as failed when the server ended its connection
+Promise: every-edit-ends
+Rule: rules 1
+Test: packages/journal/test/postgres.test.ts > a connection that the server ends during a commit leaves the answer unknown
+Expected: ?
+Got: ?
+
+--- a/packages/journal/src/postgres.ts
++++ b/packages/journal/src/postgres.ts
+@@ -103,7 +103,7 @@
+ 
+     return warnings.length === 0 ? { tag: "row", row } : { tag: "unheard", error: warnings[0] };
+   } catch (error) {
+-    const isRefused = is(FromServer, error) && (await stillAnswers(client));
++    const isRefused = is(FromServer, error);
+ 
+     giveBack(!isRefused);
+ 

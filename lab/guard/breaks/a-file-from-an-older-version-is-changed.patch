@@ -7,11 +7,11 @@ Got: Error: no such column: fence
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -115,7 +115,6 @@
+@@ -121,7 +121,6 @@
    platform: string = process.platform,
  ): Journal {
    requireDurable(database, platform);
--  requireLogs(database);
+-  requireColumns(database);
    database.exec(`
      CREATE TABLE IF NOT EXISTS canvas (
        id TEXT PRIMARY KEY,

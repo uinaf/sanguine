@@ -1,0 +1,18 @@
+Break: On Postgres, a read takes its head and its entries from two moments
+Promise: saved-stays-saved
+Rule: J4
+Test: packages/journal/test/postgres.test.ts > a log that another process writes is whole at each moment
+Expected: ?
+Got: ?
+
+--- a/packages/journal/src/postgres-schema.ts
++++ b/packages/journal/src/postgres-schema.ts
+@@ -154,7 +154,7 @@
+   in_canvas text, in_log text, in_history text, in_fence bigint, in_after bigint, in_size bigint,
+   OUT history text, OUT fence bigint, OUT earlier text[], OUT head bigint, OUT start bigint,
+   OUT positions bigint[], OUT entries bytea[]
+-) LANGUAGE plpgsql STABLE AS $$
++) LANGUAGE plpgsql AS $$
+ DECLARE
+   next record;
+   size bigint := 0;
