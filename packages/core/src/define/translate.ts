@@ -8,7 +8,7 @@ import {
 import { boolean, instance, is, null_, number, pipe, safeInteger, string, union } from "valibot";
 
 import type { AnyCanvas, AnyNodeOf, ChangeFor, NodesIn } from "./canvas.ts";
-import type { Change, Place } from "./change.ts";
+import type { At, Change } from "./change.ts";
 import { findProblem, type StoredValue } from "./field.ts";
 import { type AnyNode, type NodeOf, placeNames } from "./node.ts";
 
@@ -134,7 +134,7 @@ function writeFields({ name: type, "~definition": { fields } }: AnyNode, given: 
   );
 }
 
-function writePlace({ name: type, "~definition": { size } }: AnyNode, at: Place | undefined) {
+function writePlace({ name: type, "~definition": { size } }: AnyNode, at: At | undefined) {
   const place = { x: 0, y: 0, ...size, ...at };
 
   return placeNames.map((name): Field => {
@@ -153,7 +153,7 @@ function writePlace({ name: type, "~definition": { size } }: AnyNode, at: Place 
   });
 }
 
-function writeCreate(type: AnyNode, given: object, at: Place | undefined): Array<Field> {
+function writeCreate(type: AnyNode, given: object, at: At | undefined): Array<Field> {
   const { fields, defaults } = type["~definition"];
   const named = Object.entries(given).filter(([, value]) => value !== undefined);
   const all = { ...Object.fromEntries(defaults), ...Object.fromEntries(named) };

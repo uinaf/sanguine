@@ -1,4 +1,4 @@
-import type { Change, Place } from "./change.ts";
+import type { At, Change } from "./change.ts";
 import {
   type FieldSchema,
   findProblem,
@@ -60,7 +60,7 @@ export interface NodeType<
 > extends AnyNode<Name> {
   readonly "~fields"?: Fields;
   /** Without a place, the node gets the size of its type and stands at 0, 0. */
-  readonly create: (fields: Create, at?: Place) => Change<Name, NodeValue<Name, Fields>>;
+  readonly create: (fields: Create, at?: At) => Change<Name, NodeValue<Name, Fields>>;
   readonly update: (
     node: NodeValue<Name, Fields>,
     fields: Partial<Fields>,

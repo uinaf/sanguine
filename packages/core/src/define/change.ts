@@ -1,5 +1,5 @@
 /** Pixels on the canvas. The size of the type counts when none is given. */
-export type Place = {
+export type At = {
   readonly x: number;
   readonly y: number;
   readonly width?: number;
@@ -7,7 +7,7 @@ export type Place = {
 };
 
 type What =
-  | { readonly kind: "create"; readonly fields: object; readonly at: Place | undefined }
+  | { readonly kind: "create"; readonly fields: object; readonly at: At | undefined }
   | { readonly kind: "update"; readonly node: string; readonly fields: object }
   | { readonly kind: "remove"; readonly node: string };
 
