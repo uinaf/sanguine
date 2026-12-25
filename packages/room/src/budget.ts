@@ -161,3 +161,19 @@ export const maxConnections = 512;
 
 /** Encoded pieces that the room keeps for the readers that are behind. */
 export const keptPieceBytes = 8 * 1024 * 1024;
+
+/**
+ * Snapshots of the canvas (P1, P2). Nobody has measured another number yet.
+ *
+ * - `leastBytes`: how much the log must grow before the first one, and between two.
+ * - `partBytes`: the most that one part has. The journal knows only how many there are.
+ * - `groups`: so many groups of edits pass before one step has its turn between two of them.
+ * - `takeMs`: a journal needs less for all parts. Meanwhile the core keeps the old form of what changes.
+ * - `checkMs`: how long a check has the place of all other canvases of the server.
+ * - `pauseMs`: the wait after a failure. It doubles each time, up to `longestPauseMs`.
+ */
+export const snapshots = {
+  ...{ leastBytes: 1024 * 1024, partBytes: 256 * 1024, groups: 2 },
+  ...{ takeMs: 60_000, checkMs: 600_000 },
+  ...{ pauseMs: 60_000, longestPauseMs: 3_600_000 },
+};

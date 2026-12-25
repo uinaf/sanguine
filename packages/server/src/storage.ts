@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import type { Journal } from "@sanguine.build/journal";
+import type { Journal, Snapshots } from "@sanguine.build/journal";
 import {
   openPostgresClients,
   openPostgresJournal,
@@ -29,7 +29,10 @@ const NoAddress = object({
  */
 export type Place = { readonly file: string } | { readonly postgres: PostgresPool };
 
-export type Storage = Disposable & { readonly journal: Journal; readonly clients: Clients };
+export type Storage = Disposable & {
+  readonly journal: Journal & Snapshots;
+  readonly clients: Clients;
+};
 
 function prepare(database: DatabaseSync): Pick<Storage, "journal" | "clients"> {
   database.exec(`
