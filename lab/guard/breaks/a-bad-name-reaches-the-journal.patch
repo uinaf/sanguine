@@ -1,7 +1,7 @@
 Break: A save for an artifact whose id no journal takes reaches the journal
 Promise: wrong-edits-change-nothing
 Rule: #80
-Test: packages/artifacts/test/saves.test.ts > a name that is empty is refused before anything is stored
+Test: packages/artifacts/test/saves.test.ts > a name that has a zero character is refused before anything is stored
 Expected: assertion 2, [0]: "renew",
 Got: "find", "put", "put", "send",
 
