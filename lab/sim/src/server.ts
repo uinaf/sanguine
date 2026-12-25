@@ -297,6 +297,7 @@ export function newServer(number: number, setting: Setting): Server {
     let stopped: CoreTrapped | undefined;
 
     return {
+      ...core,
       step: (input) => {
         if (stopped === undefined && mustStop(input)) {
           stopped = new CoreTrapped("planted");

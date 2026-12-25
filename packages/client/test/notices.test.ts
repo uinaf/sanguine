@@ -62,6 +62,7 @@ test("the list keeps its order when an edit ends before the picture can change",
     const core = await newCore();
 
     return {
+      ...core,
       step: (input) => {
         if (isLost) {
           throw new Error("the core is lost");

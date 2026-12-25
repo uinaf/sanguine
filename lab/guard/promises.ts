@@ -343,6 +343,11 @@ export const promises: Array<Promised> = [
     ],
   },
   {
+    id: "two-versions-do-not-mix",
+    promise: "A canvas does not open with packages of two versions",
+    planned: [],
+  },
+  {
     id: "the-core-keeps-its-messages",
     promise: "No release and no other package gets the messages between the core and its host",
     alsoIn: [

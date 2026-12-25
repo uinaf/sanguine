@@ -148,6 +148,7 @@ function cut(core: Core, plan: { stop: Stop | undefined }): Core {
   }
 
   return {
+    ...core,
     step: (bytes) => {
       const input = decodeCoreInput(bytes);
 

@@ -24,13 +24,37 @@ let registry: Registry = { url: "", close: () => {} };
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), "sanguine-packed-"));
   packed = await packAll(join(folder, "tarballs"));
-  registry = await openRegistry(packed);
+  registry = await openRegistry([...packed, await packNextCore()]);
 });
 
 afterAll(async () => {
   registry.close();
   await rm(folder, { recursive: true, force: true });
 });
+
+const core = "@sanguine.build/core";
+const nextVersion = "0.0.1";
+
+async function packNextCore(): Promise<Packed> {
+  const now = packed.find(({ manifest }) => manifest.name === core);
+
+  if (now === undefined) {
+    throw new Error("there is no packed core");
+  }
+
+  const stage = join(folder, "next-core");
+  const tarball = join(folder, "next-core.tgz");
+  const manifest = { ...now.manifest, version: nextVersion };
+  const code = join(stage, "package/src/version.js");
+
+  await mkdir(stage);
+  await run("tar", ["-xzf", now.tarball], stage);
+  await writeFile(join(stage, "package/package.json"), JSON.stringify(manifest));
+  await writeFile(code, (await readFile(code, "utf8")).replace(now.manifest.version, nextVersion));
+  await run("tar", ["-czf", tarball, "package"], stage);
+
+  return { ...now, manifest, tarball };
+}
 
 const names = (): Array<string> => packed.map(({ manifest }) => manifest.name);
 
@@ -150,6 +174,7 @@ const lists = [
       ...["canvas", "change", "define", "field", "node", "translate"].flatMap((name) =>
         module(`src/define/${name}`),
       ),
+      ...module("src/version"),
     ],
   },
 ];
@@ -229,6 +254,42 @@ test("Bun installs all packages in an empty folder, and an edit is still there a
   expect(installed.code, installed.problems).toBe(0);
   expect(await startTwice(project, bun, ["app.ts"])).toEqual(bothStarts);
 });
+
+test.each([
+  {
+    tool: "npm",
+    add: (project: string, ...all: Array<string>) => runNpm(project, "install", ...all),
+  },
+  {
+    tool: "pnpm",
+    add: (project: string, ...all: Array<string>) => runPnpm(project, "add", ...all),
+  },
+])(
+  "$tool installs two versions of our packages, the app stops at the start, and the advice repairs it",
+  async ({ tool, add }) => {
+    const project = await newProject(`mixed-${tool}`);
+    const others = names().filter((name) => name !== core);
+    const start = () => run(join(oldNode, "bin/node"), ["--no-warnings", "app.ts"], project);
+
+    await copyFile(join(import.meta.dirname, "app.ts"), join(project, "app.ts"));
+    expect(await add(project, ...others, `${core}@${nextVersion}`)).toMatchObject({ code: 0 });
+
+    const refused = await start();
+
+    expect(refused).toMatchObject({ code: 1, output: "" });
+    expect(refused.problems).toContain(
+      `${core} ${nextVersion} opened this canvas, but the client or the room needs 0.0.0. Install the same version of all @sanguine.build packages. If a lock file holds an old one, run "npm install" or "pnpm add" with NAME@VERSION for each.`,
+    );
+    expect(await add(project, ...names().map((name) => `${name}@0.0.0`))).toMatchObject({
+      code: 0,
+    });
+    expect(await start()).toEqual({
+      code: 0,
+      output: '{"before":[],"states":["saved"]}\n',
+      problems: "",
+    });
+  },
+);
 
 const load = `
 const problems = [];
