@@ -1,0 +1,18 @@
+Break: A page goes on with the answer after another number
+Promise: same-canvas
+Rule: SPEC 3, #132
+Test: packages/core/test/changes.test.ts > a reading goes on only with its own next page
+Expected: assertion 5, fault readInterrupted
+Got: changes
+
+--- a/blood/core/core.blood
++++ b/blood/core/core.blood
+@@ -170,7 +170,7 @@ priv fn Core.take_layer(mut c: Core, layered: bool) -> core.state.State {
+ 
+ priv fn Core.changes(mut c: Core, move before: Going, asked: schema.v1.ReadChanges) -> schema.v1.CoreOutputKind fails { Failed } {
+     let follows = match before {
+-        .Changes(going) => going.after == asked.after && going.page == asked.page
++        .Changes(going) => going.page == asked.page
+         _ => false
+     }
+     if asked.page > 0 && !follows { fail Failed { fault: .ReadInterrupted } }

@@ -6,7 +6,8 @@ export type Sized = { name: string; size: number };
 export interface Files {
   /**
    * Resolves only when the file survives a power cut. It fails when the name exists. After an error
-   * the file can be there, whole or cut off, and it can still arrive later.
+   * the file can be there, whole or cut off. It can also arrive later, but only in a place whose
+   * space is `unknown`: on a disk, nothing is on its way any more when `put` ends.
    */
   readonly put: (name: string, content: Uint8Array) => Promise<void>;
   readonly get: (name: string) => Promise<Uint8Array | "missing">;

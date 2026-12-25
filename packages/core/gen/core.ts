@@ -21,6 +21,7 @@ export const maxBytes = {
   coreInput: 33555456,
   view: 4194304,
   shown: 4194304,
+  changes: 4194304,
   coreOutput: 301989888,
 } as const;
 
@@ -66,7 +67,7 @@ export const Fault = {
   wrongHead: 5,
   /** The bytes are not a CoreInput, or something in it is unknown outside of an edit and an entry. */
   unreadable: 6,
-  /** The page does not follow the last one. See Read. */
+  /** The page does not follow the last one. See Read and ReadChanges. */
   readInterrupted: 7,
 } as const;
 
@@ -108,9 +109,17 @@ export interface ShowOpenEdits {
   readonly unknown?: Uint8Array | undefined;
 }
 
-/** Asks for one page of a copy. Page 0 starts a reading, also while another one goes on. While a page says more, the host asks for the next number of the same copy. Any other page number or copy is the fault READ_INTERRUPTED. Every input other than read ends the reading, also one that gives a fault, and so does a read that gives a fault.  All pages of one reading, put together in order, are the copy. Where the core cuts it is free, but a page that says more always goes on: it has an object, a deleted id, a client that was not there yet, or the next settled number of one. An object is never cut. An empty copy has one empty page. */
+/** Asks for one page of a copy. While a page says more, the host asks for the next number of the same copy. Any other page number or copy is the fault READ_INTERRUPTED.  Read and ReadChanges share one reading at a time. Page 0 of either starts a new one, also while another one goes on. Everything other than its next page ends it, also an input that gives a fault.  All pages of one reading, put together in order, are the copy. Where the core cuts it is free, but a page that says more always goes on: it has an object, a deleted id, a client that was not there yet, or the next settled number of one. An object is never cut. An empty copy has one empty page. */
 export interface Read {
   readonly copy: StateCopy;
+  readonly page: number;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** Asks for one page of what changed in the shown copy, as Read does for a copy. While a page says more, the host asks for the next number with the same after. */
+export interface ReadChanges {
+  /** The number of the last answer that the host applied completely, or 0. */
+  readonly after: number;
   readonly page: number;
   readonly unknown?: Uint8Array | undefined;
 }
@@ -122,6 +131,7 @@ export type CoreInputKind =
   | { readonly case: "dropped"; readonly value: Dropped }
   | { readonly case: "preview"; readonly value: ShowOpenEdits }
   | { readonly case: "read"; readonly value: Read }
+  | { readonly case: "changes"; readonly value: ReadChanges }
   | { readonly case: "unknown" };
 
 /** The core answers UNREADABLE if has_unknown finds anything in it. That leaves out each Edit, which is refused alone, and the encoded entries.  Its items are the proposals and everything that counts for the edits in them, or the entries to load. Any edit fits alone. The host splits a group with more items and never refuses an edit for this.  Reading an input takes at most three times its bytes and 1 KiB for each item, so any input takes less than 196 MiB. That does not count what the core reads from the entries of a load.  A whole load takes less than 130 MiB, but only if the core frees each entry before it reads the next one. All entries at once can need more than 4 GiB. */
@@ -148,6 +158,12 @@ export interface Released {
   readonly answers: readonly v1.Answer[];
   /** Absent when nothing new was confirmed. */
   readonly toSend?: v1.Entries | undefined;
+  readonly unknown?: Uint8Array | undefined;
+}
+
+/** What the confirmed copy already knows about the open edits of a preview. Always has at least one answer: a preview with none gives Done. */
+export interface Known {
+  readonly answers: readonly v1.Answer[];
   readonly unknown?: Uint8Array | undefined;
 }
 
@@ -187,6 +203,18 @@ export interface Shown {
   readonly unknown?: Uint8Array | undefined;
 }
 
+/** One page of what changed in the shown copy: the objects, then the ids of objects that are not there any more, each in the order of model/SPEC.md. Every page has the same number and the same whole. Where the core cuts it is free, but it never cuts an object. A page that says more always goes on: the next one starts where it ended. No page is empty except the only page of an answer without changes. An object of the largest size always fits. */
+export interface Changes {
+  readonly number: number;
+  /** The answer has every object, and replaces what the host has. */
+  readonly whole: boolean;
+  readonly objects: readonly v1.CanvasObject[];
+  /** The core keeps at most this many listed ids. Above that it forgets them, and the next answer is whole. */
+  readonly removedIds: readonly string[];
+  readonly more: boolean;
+  readonly unknown?: Uint8Array | undefined;
+}
+
 export type CoreOutputKind =
   | { readonly case: "done"; readonly value: Done }
   | { readonly case: "toStore"; readonly value: Batch }
@@ -194,6 +222,8 @@ export type CoreOutputKind =
   | { readonly case: "view"; readonly value: View }
   | { readonly case: "shown"; readonly value: Shown }
   | { readonly case: "fault"; readonly value: Fault }
+  | { readonly case: "known"; readonly value: Known }
+  | { readonly case: "changes"; readonly value: Changes }
   | { readonly case: "unknown" };
 
 export interface CoreOutput {
@@ -443,6 +473,44 @@ export const writeRead = (writer: Writer, value: Read): void => {
   }
 };
 
+export const readReadChanges = (reader: Reader, end: number): ReadChanges => {
+  let after: number = 0;
+  let page: number = 0;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        after = reader.unsigned(end, 0, 9007199254740991);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        page = reader.unsigned(end, 0, 4294967295);
+        break;
+      default:
+        reader.skip(key, 6, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  return { after, page, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeReadChanges = (writer: Writer, value: ReadChanges): void => {
+  writer.unknown(value.unknown, 6, "ReadChanges.unknown");
+  if (value.page !== 0) {
+    writer.unsigned(16, value.page, 0, 4294967295, "ReadChanges.page");
+  }
+  if (value.after !== 0) {
+    writer.unsigned(8, value.after, 0, 9007199254740991, "ReadChanges.after");
+  }
+};
+
 export const readCoreInput = (reader: Reader, end: number): CoreInput => {
   const kept = reader.hold(100000);
   let kind: CoreInputKind = UNKNOWN_CASE;
@@ -455,31 +523,35 @@ export const readCoreInput = (reader: Reader, end: number): CoreInput => {
 
     switch (key) {
       case 10:
-        seen = reader.once(seen, 126, 2, start);
+        seen = reader.once(seen, 254, 2, start);
         kind = { case: "load", value: v1.readEntries(reader, reader.message(end, 9007199254740991)) };
         break;
       case 18:
-        seen = reader.once(seen, 126, 4, start);
+        seen = reader.once(seen, 254, 4, start);
         kind = { case: "decide", value: readDecide(reader, reader.message(end, 9007199254740991)) };
         break;
       case 26:
-        seen = reader.once(seen, 126, 8, start);
+        seen = reader.once(seen, 254, 8, start);
         kind = { case: "stored", value: readStored(reader, reader.message(end, 9007199254740991)) };
         break;
       case 34:
-        seen = reader.once(seen, 126, 16, start);
+        seen = reader.once(seen, 254, 16, start);
         kind = { case: "dropped", value: readDropped(reader, reader.message(end, 9007199254740991)) };
         break;
       case 42:
-        seen = reader.once(seen, 126, 32, start);
+        seen = reader.once(seen, 254, 32, start);
         kind = { case: "preview", value: readShowOpenEdits(reader, reader.message(end, 33554432)) };
         break;
       case 50:
-        seen = reader.once(seen, 126, 64, start);
+        seen = reader.once(seen, 254, 64, start);
         kind = { case: "read", value: readRead(reader, reader.message(end, 9007199254740991)) };
         break;
+      case 58:
+        seen = reader.once(seen, 254, 128, start);
+        kind = { case: "changes", value: readReadChanges(reader, reader.message(end, 9007199254740991)) };
+        break;
       default:
-        reader.skip(key, 126, start, end);
+        reader.skip(key, 254, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -491,7 +563,7 @@ export const readCoreInput = (reader: Reader, end: number): CoreInput => {
 
 export const writeCoreInput = (writer: Writer, value: CoreInput): void => {
   const kept = writer.hold(100000, "CoreInput");
-  writer.unknown(value.unknown, 126, "CoreInput.unknown");
+  writer.unknown(value.unknown, 254, "CoreInput.unknown");
   switch (value.kind.case) {
     case "load": {
       const before = writer.used;
@@ -529,6 +601,12 @@ export const writeCoreInput = (writer: Writer, value: CoreInput): void => {
       const before = writer.used;
       writeRead(writer, value.kind.value);
       writer.message(50, before);
+      break;
+    }
+    case "changes": {
+      const before = writer.used;
+      writeReadChanges(writer, value.kind.value);
+      writer.message(58, before);
       break;
     }
     case "unknown":
@@ -641,6 +719,43 @@ export const writeReleased = (writer: Writer, value: Released): void => {
     writer.message(18, before);
   }
   writer.count(value.answers.length, 256, "Released.answers");
+
+  for (let index = value.answers.length - 1; index >= 0; index -= 1) {
+    const item = value.answers[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      v1.writeAnswer(writer, item);
+      writer.message(10, before);
+    }
+  }
+};
+
+export const readKnown = (reader: Reader, end: number): Known => {
+  const answers: v1.Answer[] = [];
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 10:
+        reader.room(answers.length, 100000, start);
+        answers.push(v1.readAnswer(reader, reader.message(end, 9007199254740991)));
+        break;
+      default:
+        reader.skip(key, 2, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  return { answers, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeKnown = (writer: Writer, value: Known): void => {
+  writer.unknown(value.unknown, 2, "Known.unknown");
+  writer.count(value.answers.length, 100000, "Known.answers");
 
   for (let index = value.answers.length - 1; index >= 0; index -= 1) {
     const item = value.answers[index];
@@ -904,6 +1019,84 @@ export const writeShown = (writer: Writer, value: Shown): void => {
   }
 };
 
+export const readChanges = (reader: Reader, end: number): Changes => {
+  let number: number = 0;
+  let whole: boolean = false;
+  const objects: v1.CanvasObject[] = [];
+  const removedIds: string[] = [];
+  let more: boolean = false;
+  let seen = 0;
+  let ranges: Ranges | undefined;
+
+  while (reader.at < end) {
+    const start = reader.at;
+    const key = reader.key(end);
+
+    switch (key) {
+      case 8:
+        seen = reader.once(seen, 2, 2, start);
+        number = reader.unsigned(end, 1, 9007199254740991);
+        break;
+      case 16:
+        seen = reader.once(seen, 4, 4, start);
+        whole = reader.unsigned(end, 0, 1) === 1;
+        break;
+      case 26:
+        reader.room(objects.length, 1000000, start);
+        objects.push(v1.readCanvasObject(reader, reader.message(end, 9007199254740991)));
+        break;
+      case 34:
+        reader.room(removedIds.length, 65536, start);
+        removedIds.push(reader.text(end, 1, 64));
+        break;
+      case 40:
+        seen = reader.once(seen, 32, 32, start);
+        more = reader.unsigned(end, 0, 1) === 1;
+        break;
+      default:
+        reader.skip(key, 62, start, end);
+        ranges = reader.keep(ranges, start);
+    }
+  }
+
+  if ((seen & 2) !== 2) return reader.stop("missing", end);
+
+  return { number, whole, objects, removedIds, more, unknown: ranges === undefined ? undefined : reader.joined(ranges) };
+};
+
+export const writeChanges = (writer: Writer, value: Changes): void => {
+  writer.unknown(value.unknown, 62, "Changes.unknown");
+  if (value.more) {
+    writer.flag(40, value.more);
+  }
+  writer.count(value.removedIds.length, 65536, "Changes.removedIds");
+
+  for (let index = value.removedIds.length - 1; index >= 0; index -= 1) {
+    const item = value.removedIds[index];
+
+    if (item !== undefined) {
+      writer.text(34, item, 1, 64, "Changes.removedIds");
+    }
+  }
+  writer.count(value.objects.length, 1000000, "Changes.objects");
+
+  for (let index = value.objects.length - 1; index >= 0; index -= 1) {
+    const item = value.objects[index];
+
+    if (item !== undefined) {
+      const before = writer.used;
+      v1.writeCanvasObject(writer, item);
+      writer.message(26, before);
+    }
+  }
+  if (value.whole) {
+    writer.flag(16, value.whole);
+  }
+  {
+    writer.unsigned(8, value.number, 1, 9007199254740991, "Changes.number");
+  }
+};
+
 export const readCoreOutput = (reader: Reader, end: number): CoreOutput => {
   let kind: CoreOutputKind = UNKNOWN_CASE;
   let seen = 0;
@@ -915,31 +1108,39 @@ export const readCoreOutput = (reader: Reader, end: number): CoreOutput => {
 
     switch (key) {
       case 10:
-        seen = reader.once(seen, 126, 2, start);
+        seen = reader.once(seen, 510, 2, start);
         kind = { case: "done", value: readDone(reader, reader.message(end, 9007199254740991)) };
         break;
       case 18:
-        seen = reader.once(seen, 126, 4, start);
+        seen = reader.once(seen, 510, 4, start);
         kind = { case: "toStore", value: readBatch(reader, reader.message(end, 9007199254740991)) };
         break;
       case 26:
-        seen = reader.once(seen, 126, 8, start);
+        seen = reader.once(seen, 510, 8, start);
         kind = { case: "released", value: readReleased(reader, reader.message(end, 9007199254740991)) };
         break;
       case 34:
-        seen = reader.once(seen, 126, 16, start);
+        seen = reader.once(seen, 510, 16, start);
         kind = { case: "view", value: readView(reader, reader.message(end, 4194304)) };
         break;
       case 42:
-        seen = reader.once(seen, 126, 32, start);
+        seen = reader.once(seen, 510, 32, start);
         kind = { case: "shown", value: readShown(reader, reader.message(end, 4194304)) };
         break;
       case 48:
-        seen = reader.once(seen, 126, 64, start);
+        seen = reader.once(seen, 510, 64, start);
         kind = { case: "fault", value: reader.unsigned(end, 1, 2147483647) };
         break;
+      case 58:
+        seen = reader.once(seen, 510, 128, start);
+        kind = { case: "known", value: readKnown(reader, reader.message(end, 9007199254740991)) };
+        break;
+      case 66:
+        seen = reader.once(seen, 510, 256, start);
+        kind = { case: "changes", value: readChanges(reader, reader.message(end, 4194304)) };
+        break;
       default:
-        reader.skip(key, 126, start, end);
+        reader.skip(key, 510, start, end);
         ranges = reader.keep(ranges, start);
     }
   }
@@ -948,7 +1149,7 @@ export const readCoreOutput = (reader: Reader, end: number): CoreOutput => {
 };
 
 export const writeCoreOutput = (writer: Writer, value: CoreOutput): void => {
-  writer.unknown(value.unknown, 126, "CoreOutput.unknown");
+  writer.unknown(value.unknown, 510, "CoreOutput.unknown");
   switch (value.kind.case) {
     case "done": {
       const before = writer.used;
@@ -988,6 +1189,20 @@ export const writeCoreOutput = (writer: Writer, value: CoreOutput): void => {
       writer.unsigned(48, value.kind.value, 1, 2147483647, "CoreOutput.fault");
       break;
     }
+    case "known": {
+      const before = writer.used;
+      writeKnown(writer, value.kind.value);
+      writer.message(58, before);
+      break;
+    }
+    case "changes": {
+      const before = writer.used;
+      const outer = writer.narrow(4194304, "too_long", "CoreOutput.changes");
+      writeChanges(writer, value.kind.value);
+      writer.widen(outer);
+      writer.message(66, before);
+      break;
+    }
     case "unknown":
       break;
   }
@@ -1022,6 +1237,9 @@ export const hasUnknownRead = (value: Read): boolean =>
 export const hasUnknownKindRead = (value: Read): boolean =>
   !isKnownStateCopy(value.copy);
 
+export const hasUnknownReadChanges = (value: ReadChanges): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0);
+
 /** Whether anything in here is not in this schema: a field, a kind or a number of an enum. It does not look into Edit. */
 export const hasUnknownCoreInput = (value: CoreInput): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
@@ -1031,7 +1249,8 @@ export const hasUnknownCoreInput = (value: CoreInput): boolean =>
   (value.kind.case === "stored" && hasUnknownStored(value.kind.value)) ||
   (value.kind.case === "dropped" && hasUnknownDropped(value.kind.value)) ||
   (value.kind.case === "preview" && hasUnknownShowOpenEdits(value.kind.value)) ||
-  (value.kind.case === "read" && hasUnknownRead(value.kind.value));
+  (value.kind.case === "read" && hasUnknownRead(value.kind.value)) ||
+  (value.kind.case === "changes" && hasUnknownReadChanges(value.kind.value));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. It does not look into Edit. */
 export const hasUnknownKindCoreInput = (value: CoreInput): boolean =>
@@ -1051,6 +1270,13 @@ export const hasUnknownReleased = (value: Released): boolean =>
   (value.toSend !== undefined && v1.hasUnknownEntries(value.toSend));
 
 export const hasUnknownKindReleased = (value: Released): boolean =>
+  value.answers.some(v1.hasUnknownKindAnswer);
+
+export const hasUnknownKnown = (value: Known): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.answers.some(v1.hasUnknownAnswer);
+
+export const hasUnknownKindKnown = (value: Known): boolean =>
   value.answers.some(v1.hasUnknownKindAnswer);
 
 export const hasUnknownSettledNumber = (value: SettledNumber): boolean =>
@@ -1086,6 +1312,13 @@ export const hasUnknownShown = (value: Shown): boolean =>
 export const hasUnknownKindShown = (value: Shown): boolean =>
   value.objects.some(v1.hasUnknownKindCanvasObject);
 
+export const hasUnknownChanges = (value: Changes): boolean =>
+  (value.unknown !== undefined && value.unknown.length > 0) ||
+  value.objects.some(v1.hasUnknownCanvasObject);
+
+export const hasUnknownKindChanges = (value: Changes): boolean =>
+  value.objects.some(v1.hasUnknownKindCanvasObject);
+
 /** Whether anything in here is not in this schema: a field, a kind or a number of an enum. */
 export const hasUnknownCoreOutput = (value: CoreOutput): boolean =>
   (value.unknown !== undefined && value.unknown.length > 0) ||
@@ -1095,7 +1328,9 @@ export const hasUnknownCoreOutput = (value: CoreOutput): boolean =>
   (value.kind.case === "released" && hasUnknownReleased(value.kind.value)) ||
   (value.kind.case === "view" && hasUnknownView(value.kind.value)) ||
   (value.kind.case === "shown" && hasUnknownShown(value.kind.value)) ||
-  (value.kind.case === "fault" && !isKnownFault(value.kind.value));
+  (value.kind.case === "fault" && !isKnownFault(value.kind.value)) ||
+  (value.kind.case === "known" && hasUnknownKnown(value.kind.value)) ||
+  (value.kind.case === "changes" && hasUnknownChanges(value.kind.value));
 
 /** Whether a oneof or an enum in here has a value that this schema does not have. */
 export const hasUnknownKindCoreOutput = (value: CoreOutput): boolean =>
@@ -1103,7 +1338,9 @@ export const hasUnknownKindCoreOutput = (value: CoreOutput): boolean =>
   (value.kind.case === "released" && hasUnknownKindReleased(value.kind.value)) ||
   (value.kind.case === "view" && hasUnknownKindView(value.kind.value)) ||
   (value.kind.case === "shown" && hasUnknownKindShown(value.kind.value)) ||
-  (value.kind.case === "fault" && !isKnownFault(value.kind.value));
+  (value.kind.case === "fault" && !isKnownFault(value.kind.value)) ||
+  (value.kind.case === "known" && hasUnknownKindKnown(value.kind.value)) ||
+  (value.kind.case === "changes" && hasUnknownKindChanges(value.kind.value));
 
 export const itemsInProposal = (value: Proposal): number =>
   v1.itemsInEdit(value.edit);
@@ -1127,6 +1364,9 @@ export const itemsInReleased = (value: Released): number =>
   value.answers.length +
   (value.toSend === undefined ? 0 : v1.itemsInEntries(value.toSend));
 
+export const itemsInKnown = (value: Known): number =>
+  value.answers.length;
+
 export const itemsInClientRecord = (value: ClientRecord): number =>
   value.settled.length;
 
@@ -1138,11 +1378,17 @@ export const itemsInView = (value: View): number =>
 export const itemsInShown = (value: Shown): number =>
   total(value.objects, v1.itemsInCanvasObject);
 
+export const itemsInChanges = (value: Changes): number =>
+  total(value.objects, v1.itemsInCanvasObject) +
+  value.removedIds.length;
+
 export const itemsInCoreOutput = (value: CoreOutput): number =>
   (value.kind.case === "toStore" ? itemsInBatch(value.kind.value) : 0) +
   (value.kind.case === "released" ? itemsInReleased(value.kind.value) : 0) +
   (value.kind.case === "view" ? itemsInView(value.kind.value) : 0) +
-  (value.kind.case === "shown" ? itemsInShown(value.kind.value) : 0);
+  (value.kind.case === "shown" ? itemsInShown(value.kind.value) : 0) +
+  (value.kind.case === "known" ? itemsInKnown(value.kind.value) : 0) +
+  (value.kind.case === "changes" ? itemsInChanges(value.kind.value) : 0);
 
 export const encodeCoreInput = (value: CoreInput): Encoded =>
   encode(value, 33555456, "CoreInput", writeCoreInput);

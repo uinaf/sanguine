@@ -13,7 +13,7 @@ export const limits = {
  *
  * What stays free is the largest of `freeBytes`, `freeShare` of the disk, and `editBytes` and
  * `runningBytes` for each server. In the worst order every other server lands its `runningBytes`
- * below that, so at least `editBytes` and one `runningBytes` are left for edits. Up to 8 servers fit
+ * below that, so about `editBytes` and one `runningBytes` are left for edits. Up to 8 servers fit
  * in `freeBytes`. A host with more on one disk has to say so, and has to keep more space free.
  */
 export const quota = {

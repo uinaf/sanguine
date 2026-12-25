@@ -11,8 +11,8 @@ Got: [ "the core stopped on it", ]
  namespace core.view
  
  /// A page of the schema holds 4 MiB. The rest is room for the parts around the items.
--const PAGE_SIZE: u64 = 4_000_000
-+const PAGE_SIZE: u64 = 40_000_000
+-pub const PAGE_SIZE: u64 = 4_000_000
++pub const PAGE_SIZE: u64 = 40_000_000
  /// More than one settled number takes: a number, a digest and an answer.
  const SETTLED_SIZE: u64 = 80
  /// More than a client takes without its settled numbers.

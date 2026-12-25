@@ -15,11 +15,14 @@ type Fake = {
   next: Array<"fails" | "lands and fails" | Promise<void>>;
   measured: () => Promise<void>;
   isGone: boolean;
+  listing: () => Promise<void>;
+  listed: () => Promise<void>;
 };
 
 function newFake(free: number, size: number | "unknown" = 10 * gibibyte): Fake {
   const fake: Fake = {
     ...{ free, stored: [], next: [], measured: async () => {}, isGone: false },
+    ...{ listing: async () => {}, listed: async () => {} },
     files: {
       put: async (name, content) => {
         const how = fake.next.shift();
@@ -42,9 +45,13 @@ function newFake(free: number, size: number | "unknown" = 10 * gibibyte): Fake {
           throw new Error("the disk is gone");
         }
 
-        for (const file of fake.stored) {
+        await fake.listing();
+
+        for (const file of [...fake.stored]) {
           yield file.name.startsWith(`${canvas}/`) ? [file] : [];
         }
+
+        await fake.listed();
       },
       space: async () => {
         const seen = fake.free;
@@ -286,25 +293,129 @@ test("servers that do not see each other leave at least 1 GiB less 64 MiB for ea
 test.for([
   ["did not land", "fails", 40],
   ["landed", "lands and fails", 10],
-] as const)(
-  "bytes of a put without an answer stay reserved until the canvas opens again: it %s",
-  async ([, how, left]) => {
-    const fake = newFake(gibibyte + 40 * mebibyte);
-    const open = await quotaOf(fake.files);
-    const [a, b] = [await open("a"), await open("b")];
-    const save = await reserved(a, 30 * mebibyte);
+] as const)("a disk itself says what a failed file took: it %s", async ([, how, left]) => {
+  const fake = newFake(gibibyte + 40 * mebibyte);
+  const open = await quotaOf(fake.files);
+  const [a, b] = [await open("a"), await open("b")];
+  const save = await reserved(a, 30 * mebibyte);
 
-    fake.next.push(how);
-    await expect(save.put("a/1", new Uint8Array(30 * mebibyte))).rejects.toThrow("no answer");
-    save.release();
-    expect(await ask(b, 11 * mebibyte)).toBe("the disk is full");
-    a.close();
-    expect(await ask(b, 11 * mebibyte)).toBe("the disk is full");
-    await open("a");
-    expect(await ask(b, left * mebibyte + 1)).toBe("the disk is full");
-    expect(await ask(b, left * mebibyte)).toBe("reserved");
-  },
-);
+  fake.next.push(how);
+  await expect(save.put("a/1", new Uint8Array(30 * mebibyte))).rejects.toThrow("no answer");
+  expect(await ask(b, left * mebibyte + 1)).toBe("the disk is full");
+  expect(await ask(b, left * mebibyte)).toBe("reserved");
+});
+
+test.for([
+  ["did not land", "fails", 40],
+  ["landed", "lands and fails", 10],
+] as const)("a full canvas counts again after a failed file: it %s", async ([, how, left]) => {
+  const fake = newFake(0, "unknown");
+  let lists = 0;
+
+  fake.stored.push(store("a", gibibyte - 40 * mebibyte));
+
+  const space = await (await quotaOf(fake.files))("a");
+  const save = await reserved(space, 30 * mebibyte);
+
+  fake.listing = async () => {
+    lists += 1;
+  };
+
+  fake.next.push(how);
+  await expect(save.put("a/1", new Uint8Array(30 * mebibyte))).rejects.toThrow("no answer");
+  save.release();
+  expect(await ask(space, 1)).toBe("reserved");
+  expect(lists).toBe(0);
+  expect(await ask(space, left * mebibyte)).toBe("the canvas is full");
+  expect(await ask(space, left * mebibyte - 4096)).toBe("reserved");
+  expect(await ask(space, 1)).toBe("the canvas is full");
+  expect(lists).toBe(1);
+});
+
+test("a canvas that counts again counts what is saved meanwhile once", async () => {
+  const fake = newFake(0, "unknown");
+
+  fake.stored.push(store("a", gibibyte - 60 * mebibyte));
+
+  const space = await (await quotaOf(fake.files))("a");
+  const failing = await reserved(space, 20 * mebibyte);
+  const landing = await reserved(space, 10 * mebibyte, 5 * mebibyte);
+
+  fake.next.push("fails");
+  await expect(failing.put("a/1", new Uint8Array(20 * mebibyte))).rejects.toThrow("no answer");
+
+  fake.listing = async () => {
+    await landing.put("a/2", new Uint8Array(10 * mebibyte));
+    landing.release();
+    expect(await ask(space, 4 * mebibyte)).toBe("reserved");
+  };
+
+  const answers = await Promise.all([ask(space, 46 * mebibyte), ask(space, 46 * mebibyte)]);
+
+  fake.listing = async () => {};
+
+  expect(answers.toSorted()).toEqual(["reserved", "the canvas is full"]);
+  expect(await ask(space, 1)).toBe("the canvas is full");
+});
+
+test("a full canvas counts again after each failure, also when a count failed", async () => {
+  const fake = newFake(0, "unknown");
+
+  fake.stored.push(store("a", gibibyte - 40 * mebibyte));
+
+  const space = await (await quotaOf(fake.files))("a");
+
+  const failOnce = async (): Promise<void> => {
+    const save = await reserved(space, 40 * mebibyte);
+
+    fake.next.push("fails");
+    await expect(save.put("a/1", new Uint8Array(40 * mebibyte))).rejects.toThrow("no answer");
+  };
+
+  await failOnce();
+  fake.isGone = true;
+  await expect(space.reserve([1])).rejects.toThrow("the disk is gone");
+  fake.isGone = false;
+  await failOnce();
+  await failOnce();
+  expect(await ask(space, 40 * mebibyte)).toBe("reserved");
+});
+
+test("a canvas has one count at a time, also when another file fails during it", async () => {
+  const fake = newFake(0, "unknown");
+
+  fake.stored.push(store("a", gibibyte - 40 * mebibyte));
+
+  const space = await (await quotaOf(fake.files))("a");
+  const saves = [await reserved(space, 20 * mebibyte), await reserved(space, 20 * mebibyte)];
+  let lists = 0;
+  let during: Promise<string> | undefined;
+
+  const fail = async (): Promise<void> => {
+    fake.next.push("fails");
+
+    await expect(saves.pop()?.put("a/1", new Uint8Array(20 * mebibyte))).rejects.toThrow(
+      "no answer",
+    );
+  };
+
+  await fail();
+
+  fake.listing = async () => {
+    lists += 1;
+
+    if (lists === 1) {
+      await fail();
+      during = ask(space, 40 * mebibyte);
+    }
+  };
+
+  expect(await ask(space, 40 * mebibyte)).toBe("the canvas is full");
+  expect(await during).toBe("the canvas is full");
+  expect(lists).toBe(1);
+  expect(await ask(space, 40 * mebibyte)).toBe("reserved");
+  expect(lists).toBe(2);
+});
 
 test("an opening ends when the canvas is closed or opened again", async () => {
   const fake = newFake(gibibyte + 40 * mebibyte);
@@ -349,21 +460,16 @@ test("a canvas counts what an earlier opening still puts, and gives back what it
   expect(await ask(again, 20 * mebibyte)).toBe("reserved");
 });
 
-test("a canvas whose files cannot be listed does not open, and forgets nothing", async () => {
-  const fake = newFake(gibibyte + 40 * mebibyte);
+test("a canvas whose files cannot be listed does not open, and can open later", async () => {
+  const fake = newFake(0, "unknown");
   const open = await quotaOf(fake.files);
-  const [a, b] = [await open("a"), await open("b")];
-  const save = await reserved(a, 30 * mebibyte);
+  const first = await open("a");
 
-  fake.next.push("fails");
-  await expect(save.put("a/1", new Uint8Array(30 * mebibyte))).rejects.toThrow("no answer");
   fake.isGone = true;
   await expect(open("a")).rejects.toThrow("the disk is gone");
-  await expect(a.reserve([1])).rejects.toThrow("this opening of the canvas is over");
-  expect(await ask(b, 11 * mebibyte)).toBe("the disk is full");
+  await expect(first.reserve([1])).rejects.toThrow("this opening of the canvas is over");
   fake.isGone = false;
-  await open("a");
-  expect(await ask(b, 40 * mebibyte)).toBe("reserved");
+  expect(await ask(await open("a"), gibibyte)).toBe("reserved");
 });
 
 test("a file that landed is not given back when the canvas opens again", async () => {
@@ -377,37 +483,6 @@ test("a file that landed is not given back when the canvas opens again", async (
 
   expect(await ask(again, 10 * mebibyte + 1)).toBe("the disk is full");
   expect(await ask(again, 10 * mebibyte)).toBe("reserved");
-});
-
-test("a canvas that opens while another save measures the disk still counts what failed", async () => {
-  const fake = newFake(gibibyte + 40 * mebibyte);
-  const open = await quotaOf(fake.files);
-  const [a, b] = [await open("a"), await open("b")];
-  const save = await reserved(a, 30 * mebibyte);
-
-  fake.next.push("fails");
-  await expect(save.put("a/1", new Uint8Array(30 * mebibyte))).rejects.toThrow("no answer");
-
-  fake.measured = async () => {
-    await open("a");
-  };
-
-  expect(await ask(b, 11 * mebibyte)).toBe("the disk is full");
-});
-
-test("what failed is given back once, also when the canvas opens twice", async () => {
-  const fake = newFake(gibibyte + 40 * mebibyte);
-  const open = await quotaOf(fake.files);
-  const save = await reserved(await open("a"), 30 * mebibyte);
-
-  fake.next.push("fails");
-  await expect(save.put("a/1", new Uint8Array(30 * mebibyte))).rejects.toThrow("no answer");
-  await open("a");
-
-  const again = await open("a");
-
-  expect(await ask(again, 40 * mebibyte + 1)).toBe("the disk is full");
-  expect(await ask(again, 40 * mebibyte)).toBe("reserved");
 });
 
 test("a canvas that closed and opened again counts a file that is still on its way", async () => {
@@ -433,6 +508,92 @@ test("a canvas that closed and opened again counts a file that is still on its w
   expect(await ask(second, 10 * mebibyte)).toBe("reserved");
   goOn();
   await late;
+});
+
+test("the end of an old save does not make a canvas forget its new opening", async () => {
+  const fake = newFake(0, "unknown");
+  const open = await quotaOf(fake.files);
+  const first = await open("a");
+  const save = await reserved(first, 1);
+
+  await save.put("a/1", new Uint8Array(1));
+  first.close();
+
+  const second = await open("a");
+
+  save.release();
+  await open("a");
+  await expect(second.reserve([1])).rejects.toThrow("this opening of the canvas is over");
+});
+
+test("a file that lands while a canvas opens counts once", async () => {
+  const fake = newFake(0, "unknown");
+
+  fake.stored.push(store("a", gibibyte - 40 * mebibyte));
+
+  const open = await quotaOf(fake.files);
+  const save = await reserved(await open("a"), 30 * mebibyte);
+  const { promise: held, resolve: goOn } = Promise.withResolvers<void>();
+
+  fake.next.push(held);
+
+  const late = save.put("a/1", new Uint8Array(30 * mebibyte));
+
+  fake.listing = async () => {
+    fake.listing = async () => {};
+
+    goOn();
+    await late;
+  };
+
+  const again = await open("a");
+
+  expect(await ask(again, 10 * mebibyte + 1)).toBe("the canvas is full");
+  expect(await ask(again, 10 * mebibyte)).toBe("reserved");
+});
+
+test("a file whose put starts and ends while a canvas opens counts once", async () => {
+  const fake = newFake(0, "unknown");
+
+  fake.stored.push(store("a", gibibyte - 40 * mebibyte));
+
+  const open = await quotaOf(fake.files);
+  const save = await reserved(await open("a"), 30 * mebibyte);
+
+  fake.listing = async () => {
+    fake.listing = async () => {};
+
+    await save.put("a/1", new Uint8Array(30 * mebibyte));
+  };
+
+  const again = await open("a");
+
+  expect(await ask(again, 10 * mebibyte + 1)).toBe("the canvas is full");
+  expect(await ask(again, 10 * mebibyte)).toBe("reserved");
+});
+
+test("an opening that ends late takes nothing from the newer one", async () => {
+  const fake = newFake(0, "unknown");
+  const { promise: held, resolve: goOn } = Promise.withResolvers<void>();
+
+  fake.stored.push(store("a", gibibyte - 40 * mebibyte));
+
+  const open = await quotaOf(fake.files);
+
+  fake.listed = async () => {
+    fake.listed = async () => {};
+
+    await held;
+  };
+
+  const older = open("a");
+  const newer = await open("a");
+  const save = await reserved(newer, 40 * mebibyte);
+
+  await save.put("a/1", new Uint8Array(40 * mebibyte));
+  goOn();
+  await expect(older).rejects.toThrow("this opening of the canvas is over");
+  expect(await ask(newer, 1)).toBe("the canvas is full");
 });
 
 test("a canvas that is closed stays in no memory", async () => {

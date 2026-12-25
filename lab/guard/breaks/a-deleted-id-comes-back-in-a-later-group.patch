@@ -1,9 +1,9 @@
 Break: A new object can take an id that was deleted before the open group
 Promise: deleted-stays-deleted
 Rule: SPEC 5
-Script: model/src/guard.ts deleted-stays-deleted 3172
-Expected: output.toStore.entries.length 1
-Got: output.toStore.entries.length 2
+Script: model/src/guard.ts deleted-stays-deleted 3370
+Expected: output.answers[0].outcome.value.reason 4
+Got: output.answers[0].outcome.value.reason 6
 
 diff --git a/blood/core/document.blood b/blood/core/document.blood
 --- a/blood/core/document.blood

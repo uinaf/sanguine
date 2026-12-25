@@ -5,14 +5,13 @@ Test: packages/core/test/limits.test.ts > a preview with as many open edits of 1
 Expected: assertion 2, []
 Got: [ "wrong t49999 0", ]
 
-diff --git a/blood/core/view.blood b/blood/core/view.blood
 --- a/blood/core/view.blood
 +++ b/blood/core/view.blood
-@@ -155,6 +155,7 @@ pub fn Reading.next(mut r: Reading, base: core.state.State, top: core.state.Stat
+@@ -160,6 +160,7 @@ pub fn take_objects(ids: Vec<str>, mut next: u64, base: core.state.State, top: c
      let objects: Vec<schema.v1.CanvasObject> = []
-     while r.next_object < r.objects.len() {
-         let object = object_of(base, top, r.objects[r.next_object])
-+        if r.next_object == 49998 { object.id = "wrong" }
+     while next < ids.len() {
+         let object = object_of(base, top, ids[next])
++        if next == 49998 { object.id = "wrong" }
          if object.size > left { break }
          left -= object.size
          objects.push(object.to_schema())

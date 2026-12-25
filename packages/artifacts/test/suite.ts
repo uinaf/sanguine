@@ -144,6 +144,8 @@ export function testFiles(newStore: () => Promise<Store>): void {
     ["a path in front", `../${"a".repeat(64)}/${"b".repeat(64)}/${"c".repeat(32)}`],
     ["a path behind", `${"a".repeat(64)}/${"b".repeat(64)}/${"c".repeat(32)}/d`],
     ["capital letters", `${"A".repeat(64)}/${"b".repeat(64)}/${"c".repeat(32)}`],
+    ["a short file", `${"a".repeat(64)}/${"b".repeat(64)}/${"c".repeat(31)}`],
+    ["a short canvas", `${"a".repeat(63)}/${"b".repeat(64)}/${"c".repeat(32)}`],
     ["a line break", `${"a".repeat(64)}/${"b".repeat(64)}/${"c".repeat(32)}\n`],
   ])("%s is not the name of a stored file", async ([, name = ""]) => {
     const files = await newFiles();

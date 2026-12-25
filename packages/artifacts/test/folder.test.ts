@@ -7,9 +7,15 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { hexOf } from "../src/files.ts";
-import { type Disk, openFolder } from "../src/folder.ts";
+import { type Disk, openFolder as open } from "../src/folder.ts";
 import { type Event, eventOf, lostByPowerCut, watchedDisk } from "./disk.ts";
 import { allIn, bytes, nameIn, testFiles, whatItHas } from "./suite.ts";
+
+const failTest = (problem: string): never => {
+  throw new Error(problem);
+};
+
+const openFolder = (path: string, disk: Disk = node) => open(path, { tell: failTest, disk });
 
 const newRoot = async (): Promise<string> =>
   node.realpath(await node.mkdtemp(join(tmpdir(), "sanguine-files-")));
@@ -99,16 +105,16 @@ test("a place whose folders cannot be flushed does not open", async () => {
   const asked: Array<string> = [];
 
   const openWith = (broken: string): Promise<string> =>
-    openFolder(
-      root,
-      watchedDisk((step, path) => {
+    open(root, {
+      tell: () => {},
+      disk: watchedDisk((step, path) => {
         asked.push(path);
 
         if (step === "before the flush of a folder" && path === broken) {
           throw new Error("the disk is gone");
         }
       }),
-    ).then(() => "it opened", String);
+    }).then(() => "it opened", String);
 
   for (let folder = root; folder !== dirname(folder); folder = dirname(folder)) {
     expect(await openWith(folder)).toBe("Error: the disk is gone");
@@ -118,6 +124,53 @@ test("a place whose folders cannot be flushed does not open", async () => {
   expect(await openWith("nowhere")).toBe("it opened");
   expect(asked).toContain("/");
   await expect(openFolder(join(root, "not there"))).rejects.toThrow("ENOENT");
+});
+
+const failWith = (code: string): never => {
+  throw Object.assign(new Error(`the disk said ${code}`), { code });
+};
+
+test("a folder above that cannot be opened or flushed is skipped, and the host hears it once", async () => {
+  const root = await rootOfTest();
+  const told: Array<string> = [];
+  const [above, higher] = [dirname(root), dirname(dirname(root))];
+
+  const disk: Disk = {
+    ...node,
+    open: async (path, flags) => {
+      if (path === above) {
+        failWith("EACCES");
+      }
+
+      const handle = await node.open(path, flags);
+
+      return {
+        writeFile: (content) => handle.writeFile(content),
+        close: () => handle.close(),
+        sync: async () => (path === higher ? failWith("EINVAL") : handle.sync()),
+      };
+    },
+  };
+
+  const files = await open(root, { tell: (problem) => told.push(problem), disk });
+  const name = await nameIn("a");
+
+  await files.put(name, bytes(1));
+  expect(await whatItHas(files, name)).toBe("1");
+  expect(told).toEqual([
+    `this server cannot flush ${above} and ${higher}. If a folder in there is new, a power cut can take it with all files of artifacts`,
+  ]);
+});
+
+test.for(["EACCES", "EINVAL"])("the place itself must be flushed: %s", async (code) => {
+  const root = await rootOfTest();
+
+  const disk: Disk = {
+    ...node,
+    open: async (path, flags) => (path === root ? failWith(code) : node.open(path, flags)),
+  };
+
+  await expect(openFolder(root, disk)).rejects.toThrow(code);
 });
 
 test("a file that could not be flushed is an error", async () => {
@@ -172,7 +225,7 @@ test("files that are not ours are not in a list", async () => {
 
   await files.put(name, bytes(1));
 
-  for (const file of [".DS_Store", "0", "g".repeat(32), "0".repeat(64)]) {
+  for (const file of [".DS_Store", "0", "g".repeat(32), "A".repeat(32), "0".repeat(64)]) {
     await node.writeFile(join(artifact, file), "x");
   }
 
@@ -181,7 +234,22 @@ test("files that are not ours are not in a list", async () => {
     await node.writeFile(join(canvas, folder, "0".repeat(32)), "x");
   }
 
+  await node.writeFile(join(canvas, "0".repeat(64)), "x");
+  await node.mkdir(join(artifact, "d".repeat(32)));
+  await node.symlink(join(artifact, ".DS_Store"), join(artifact, "e".repeat(32)));
+
   expect(await allIn(files, "a")).toEqual({ [name]: 1 });
+});
+
+test("a folder that cannot be read is an error, and never looks empty", async () => {
+  const files = await openFolder(await rootOfTest(), {
+    ...node,
+    readdir: async () => {
+      throw Object.assign(new Error("the disk is broken"), { code: "EIO" });
+    },
+  });
+
+  await expect(allIn(files, "a")).rejects.toThrow("the disk is broken");
 });
 
 test("only the folder of a canvas can be listed", async () => {
@@ -189,6 +257,9 @@ test("only the folder of a canvas can be listed", async () => {
 
   await expect(files.list("..")[Symbol.asyncIterator]().next()).rejects.toThrow(
     '".." is not the folder of a canvas',
+  );
+  await expect(files.list("a".repeat(63))[Symbol.asyncIterator]().next()).rejects.toThrow(
+    "is not the folder of a canvas",
   );
 });
 
@@ -271,11 +342,17 @@ const runUntil = (
   step: number,
   names: ReadonlyArray<string>,
 ): Promise<Array<string>> =>
-  new Promise((resolve) => {
+  new Promise((resolve, reject) => {
     const script = join(import.meta.dirname, "dying.ts");
 
-    execFile(process.execPath, [script, root, `${step}`, ...names], (_, output) => {
-      resolve(output.trim().split("\n"));
+    execFile(process.execPath, [script, root, `${step}`, ...names], (_, output, problem) => {
+      const lines = output.trim().split("\n");
+
+      if (/^(?:died|ended)/u.test(lines.at(-1) ?? "")) {
+        resolve(lines);
+      } else {
+        reject(new Error(`the process ended by itself: ${problem}`));
+      }
     });
   });
 
