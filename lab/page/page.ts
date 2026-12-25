@@ -1,9 +1,9 @@
 import type { Item, WrittenObject } from "@sanguine.build/client";
-import type { Page, PagePicture } from "@sanguine.build/client/page";
+import type { PagePicture } from "@sanguine.build/client/page";
 import type { Change, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
-import { openCanvas } from "./connect.ts";
+import { openCanvas, type Opened } from "./connect.ts";
 import { openDevice } from "./device.ts";
 import { pauseIn } from "./pause.ts";
 
@@ -173,7 +173,7 @@ function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): 
   return list.every(isCreation) ? "Nothing to save" : "Saved";
 }
 
-function withConnection(said: string, picture: PagePicture, wasLive: boolean): string {
+function withConnection(said: string, picture: PagePicture, isLoading: boolean): string {
   const { connection, isStuck } = picture;
   const text = isStuck ? said : `${said}${pauseIn(picture)}`;
 
@@ -181,14 +181,14 @@ function withConnection(said: string, picture: PagePicture, wasLive: boolean): s
     return text;
   }
 
-  if (connection === "hello" && !wasLive) {
+  if (connection === "hello" && isLoading) {
     return said === loading ? text : `${text}. ${loading}`;
   }
 
   return `${text}. No connection`;
 }
 
-function run(client: Page): () => void {
+function run({ client, isSilent }: Opened): () => void {
   let drag: Place | undefined;
   let askedKey: string | undefined;
   let wasLive = false;
@@ -281,7 +281,7 @@ function run(client: Page): () => void {
     });
 
     answers.inert = !wasLive;
-    status.textContent = withConnection(text, picture, wasLive);
+    status.textContent = withConnection(text, picture, !wasLive && !isSilent());
     restart.hidden = !picture.isStuck;
     question.hidden = asked === undefined;
     questionText.textContent = asked === undefined ? "" : ask(asked, place);
@@ -368,9 +368,7 @@ try {
   problem = "This page cannot start";
   draw = run(
     await openCanvas("/canvas", kept, report, () => {
-      requestAnimationFrame(() => {
-        draw();
-      });
+      draw();
     }),
   );
   draw();

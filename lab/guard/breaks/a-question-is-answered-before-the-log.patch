@@ -15,6 +15,6 @@ index ff92755..d4d9ac0 100644
  
 -    answers.inert = !wasLive;
 +    answers.inert = false;
-     status.textContent = withConnection(text, picture, wasLive);
+     status.textContent = withConnection(text, picture, !wasLive && !isSilent());
      restart.hidden = !picture.isStuck;
      question.hidden = asked === undefined;

@@ -1,20 +1,40 @@
-import { openPage } from "@sanguine.build/client/page";
+import { openPage, type Page } from "@sanguine.build/client/page";
 import { openCore } from "@sanguine.build/core";
 import { instance, parse } from "valibot";
 
 import type { openDevice } from "./device.ts";
+import { newSilence } from "./silence.ts";
 
 const { protocol, host } = globalThis.location;
+
+export type Opened = {
+  client: Page;
+  /** Since the page opened, an attempt to connect has failed, and no server has answered. */
+  isSilent: () => boolean;
+};
 
 export async function openCanvas(
   path: string,
   kept: Awaited<ReturnType<typeof openDevice>>,
   report: (problem: Error) => void,
-  onChange: () => void,
-) {
+  draw: () => void,
+): Promise<Opened> {
   const module = await WebAssembly.compileStreaming(fetch("/core.wasm"));
 
-  return openPage(
+  const listen = newSilence();
+
+  const now: { client: Page | undefined; isSilent: boolean } = {
+    client: undefined,
+    isSilent: false,
+  };
+
+  const hear = () => {
+    if (now.client !== undefined) {
+      now.isSilent = listen(now.client.picture());
+    }
+  };
+
+  const client = await openPage(
     {
       openCore: () => openCore(module),
       ...kept,
@@ -57,6 +77,14 @@ export async function openCanvas(
       random: Math.random,
       report,
     },
-    onChange,
+    () => {
+      hear();
+      requestAnimationFrame(draw);
+    },
   );
+
+  now.client = client;
+  hear();
+
+  return { client, isSilent: () => now.isSilent };
 }
