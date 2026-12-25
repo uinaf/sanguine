@@ -6,7 +6,7 @@ import { lookFor, setStage } from "./stage.ts";
 
 const offline = "Kept on this device. No connection";
 
-test.each(ways)("with $name, a kill loses nothing of Ann and doubles nothing", async (way) => {
+test.each(ways)("$name: a kill loses nothing of Ann and doubles nothing", async (way) => {
   const { log, ann, other, kill, start } = await setStage(way);
 
   const byAnn = async () =>

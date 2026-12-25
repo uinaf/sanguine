@@ -1,6 +1,6 @@
 export type { Code, EditResult } from "@sanguine.build/client/canvas";
 
-export type { SaveState, Unsaved } from "@sanguine.build/client/inside";
+export type { Kept, Run, SaveState, Unsaved, WriteResult } from "@sanguine.build/client/inside";
 
 export type {
   AnyCanvas,

@@ -3,7 +3,7 @@ import type { Answer, Batch, Claim } from "@sanguine.build/journal";
 import { decodeClientMessage, decodeServerMessage, RefusalReason } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, hex, isEqual, keyOf } from "./books.ts";
-import { type Canvas, decide, empty, type Reason } from "./canvas.ts";
+import { type Canvas, decide, empty, type Reason, sayTask } from "./canvas.ts";
 import type { Mail } from "./network.ts";
 import type { People } from "./people.ts";
 import type { Stage } from "./stage.ts";
@@ -82,7 +82,7 @@ const passedOver = "an edit that came to this server earlier was not tried first
 
 const canvasReasons: ReadonlySet<string> = new Set<Reason>([
   ...(["noChanges", "objectDeleted", "objectExists", "objectMissing", "fieldTwice"] as const),
-  ...(["runEnded", "changed"] as const),
+  ...(["runEnded", "changed", "runMissing", "fieldsOnly"] as const),
 ]);
 
 const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
@@ -564,6 +564,23 @@ export function watchOwners(
             fail(
               "saved before its entry",
               `${nameOf(tab)} is told that number ${editNumber} is saved at ${position}, and ${line} only has the entries up to ${reachOf.get(line) ?? 0}`,
+              { tab, about: `number ${editNumber}` },
+            );
+          }
+        } else if (outcome.case === "undone") {
+          const { position } = outcome.value;
+          const asked = edit && sayTask({ ...edit.task, run: 0 });
+
+          saw("answer undone");
+
+          if (
+            position > knows ||
+            asked === undefined ||
+            entries[position - 1]?.entry.about !== asked
+          ) {
+            fail(
+              "saved for another edit",
+              `${nameOf(tab)} is told that number ${editNumber} is undone at ${position}, and that entry is no undo of its run`,
               { tab, about: `number ${editNumber}` },
             );
           }

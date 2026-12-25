@@ -13,6 +13,8 @@ import {
   undone,
 } from "../../core/test/words.ts";
 import { settle } from "../../room/test/harness.ts";
+import { lookMs } from "../src/budget.ts";
+import type { Kept } from "../src/client.ts";
 import { startRun } from "../src/inside.ts";
 import {
   answer,
@@ -265,39 +267,44 @@ test("a refused stop on the list says after a restore that nobody can send it ag
   expect(plan.canvas.unsaved()[0]?.next).toContain("The canvas was restored since then.");
 });
 
-test("a page hears when it may undo, also when nothing else changes", async () => {
-  const plan = await openPlan(newDevice(), { records: new Map(), locks: new Set() });
-  const heard: Array<string> = [];
+const closedTab: Kept = {
+  ...{ clientId: "C", historyId: "history", person: "ann", nextNumber: 2, unseen: [] },
+  edits: [
+    {
+      state: "sent",
+      edit: {
+        ...{ clientId: "C", number: 1, digest: new Uint8Array(32).fill(1), run: 0, countsIn: "" },
+        changes: [],
+      },
+    },
+  ],
+};
+
+test("a page hears that it cannot undo now, when it finds the work of a closed tab", async () => {
+  const store: Store = { records: new Map(), locks: new Set() };
+  const plan = await planWithRun(store);
+  const canUndo = () => plan.canvas.runs()[0]?.canUndo;
+
+  await sees(canUndo, true);
+
+  const heard: Array<boolean | undefined> = [];
 
   plan.canvas.subscribe(() => {
-    heard.push(plan.canvas.mayUndo());
+    heard.push(canUndo());
   });
-  (await plan.line(0)).tell(welcome(0));
-  await sees(plan.canvas.mayUndo, "yes");
-  await settle();
-  expect(heard).toContain("saving first");
-  expect(heard.at(-1)).toBe("yes");
+  store.records.set("closed", closedTab);
+  plan.clock.pass(lookMs);
+  await sees(() => heard.at(-1), false);
 });
 
 test("an undo waits for what a closed tab sent, and a stop does not", async () => {
   const store: Store = { records: new Map(), locks: new Set() };
 
-  store.records.set("closed", {
-    ...{ clientId: "C", historyId: "history", person: "ann", nextNumber: 2, unseen: [] },
-    edits: [
-      {
-        state: "sent",
-        edit: {
-          ...{ clientId: "C", number: 1, digest: new Uint8Array(32).fill(1), run: 0, countsIn: "" },
-          changes: [],
-        },
-      },
-    ],
-  });
+  store.records.set("closed", closedTab);
 
   const plan = await planWithRun(store);
 
-  expect(plan.canvas.mayUndo()).toBe("saving first");
+  expect(plan.canvas.runs()).toMatchObject([{ canStop: true, canUndo: false }]);
   expect(await plan.canvas.undo(2)).toMatchObject({ code: "unavailable", id: null });
   expect(asked(plan.server)).toEqual([]);
   void plan.canvas.stop(2);

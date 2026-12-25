@@ -614,6 +614,23 @@ export const fixed: ReadonlyArray<Fixed> = [
       { do: "decide", at: 5000, tab: 1, how: "drop", item: 0, id: 0 },
     ]),
   },
+  {
+    name: "a page whose device stays full is live after a refusal",
+    rule: "E9",
+    story: calm(1, 1, [
+      edit(1000, "Ann", 1, "move", 1),
+      { do: "full", at: 1016, tab: 1, times: 1, stays: true },
+    ]),
+  },
+  {
+    name: "a page whose device stays full is live with an edit that it has not sent",
+    rule: "E9",
+    story: calm(1, 1, [
+      { do: "cut", at: 900, tab: 1, how: "clean" },
+      edit(1000, "Ann", 1, "create", 1),
+      { do: "full", at: 1008, tab: 1, times: 1, stays: true },
+    ]),
+  },
 ];
 
 export type Known = Fixed & {
@@ -623,26 +640,4 @@ export type Known = Fixed & {
 };
 
 /** These break a rule that is not built yet, or show a bug that is not fixed yet. */
-export const known: ReadonlyArray<Known> = [
-  {
-    name: "a page whose device stays full is never live after a refusal",
-    rule: "E9",
-    issues: "#53",
-    story: calm(1, 1, [
-      edit(1000, "Ann", 1, "move", 1),
-      { do: "full", at: 1016, tab: 1, times: 1, stays: true },
-    ]),
-    seen: ["never live again: Ann is offline"],
-  },
-  {
-    name: "a page whose device stays full is never live with an edit that it has not sent",
-    rule: "E9",
-    issues: "#53",
-    story: calm(1, 1, [
-      { do: "cut", at: 900, tab: 1, how: "clean" },
-      edit(1000, "Ann", 1, "create", 1),
-      { do: "full", at: 1008, tab: 1, times: 1, stays: true },
-    ]),
-    seen: ["never live again: Ann is offline"],
-  },
-];
+export const known: ReadonlyArray<Known> = [];
