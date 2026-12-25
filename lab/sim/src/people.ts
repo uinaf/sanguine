@@ -9,6 +9,7 @@ import { about, type Devices, lineOf, nameOfReason, sayEnd } from "./devices.ts"
 import type { Stage } from "./stage.ts";
 import { nameOf } from "./story.ts";
 import { idIn } from "./texts.ts";
+import { changesOf } from "../../work.ts";
 
 export type Watched = {
   readonly page: () => Pick<Client, "picture"> | undefined;
@@ -306,7 +307,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
     for (const item of list) {
       const same = all.filter(
-        (edit) => edit.state !== "gone" && say(edit.changes) === say(item.work.changes),
+        (edit) => edit.state !== "gone" && say(edit.changes) === say(changesOf(item.work)),
       );
 
       const free = same.filter((edit) => !items.has(edit));
@@ -332,7 +333,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
 
         fail(
           "two answers for one edit",
-          `the list of ${nameOf(tab)} has "${say(item.work.changes)}" as ${sayEnd(said)}, and ${known === undefined ? "nobody made it" : sayOther(known, items)}`,
+          `the list of ${nameOf(tab)} has "${say(changesOf(item.work))}" as ${sayEnd(said)}, and ${known === undefined ? "nobody made it" : sayOther(known, items)}`,
           { tab, about: known === undefined ? item.key : `edit ${known.id}` },
         );
       } else {
@@ -794,7 +795,7 @@ export function watchPeople(stage: Stage, books: Books, devices: Devices): Peopl
         `${picture.isPaused} ${picture.isClosedTabPaused}`,
         sayCanvas(shown([...picture.objects.values()])),
         ...picture.list.map(
-          (item) => `${item.key} is ${sayEnd(saidIn(item))}: ${say(item.work.changes)}`,
+          (item) => `${item.key} is ${sayEnd(saidIn(item))}: ${say(changesOf(item.work))}`,
         ),
       ].join("\n");
 

@@ -26,6 +26,7 @@ import {
 const move = (clientId: string, number: number, x: number): Edit => ({
   ...{ clientId, number, digest: new Uint8Array(32).fill(x) },
   changes: [set("card", "x", x)],
+  run: 0,
 });
 
 const recordOf = (clientId: string, rest: Partial<Kept>): Kept => ({
@@ -240,18 +241,18 @@ describe("two people at one computer", () => {
   });
 });
 
+const large = (clientId: string): Kept =>
+  recordOf(clientId, {
+    edits: Array.from({ length: 300 }, (_, at) => ({
+      ...{ edit: move(clientId, at + 1, 1), state: "open" as const },
+    })),
+  });
+
 const cannotRead = ({ client }: Awaited<ReturnType<typeof livePage>>): boolean =>
   client.picture().isClosedTabUnreadable;
 
 describe("work that this version cannot read", () => {
   test("is told also while another closed tab waits for room", async () => {
-    const large = (clientId: string) =>
-      recordOf(clientId, {
-        edits: Array.from({ length: 300 }, (_, at) => ({
-          ...{ edit: move(clientId, at + 1, 1), state: "open" as const },
-        })),
-      });
-
     const store = storeOf({ one: large("A"), two: large("B") });
     const page = await livePage(store);
 

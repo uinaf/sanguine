@@ -22,12 +22,13 @@ import {
   DropReason,
   encodeEntry,
   Fault,
+  format,
   maxBytes,
   StateCopy,
   usualTime,
 } from "./messages.ts";
 import type { ClientRecord, CoreInputKind, Entry, Proposal, StoredChange } from "./messages.ts";
-import { aboveCounts, badFrames, inputAbove, inputWithFrame, isBadFrame } from "./raw.ts";
+import { aboveCounts, badInputs, inputAbove, inputWithFrame, isBadInput } from "./raw.ts";
 import { findDifference, same, valueOf } from "./values.ts";
 import type { NamedObject } from "./writers.ts";
 
@@ -46,14 +47,14 @@ export const strangeInputs = [
   "unknown_in_read",
   "unknown_in_changes",
   "unknown_in_proposal",
-  "unknown_in_author",
+  "unknown_in_sender",
   "unknown_in_shown_proposal",
-  "unknown_in_shown_author",
+  "unknown_in_shown_sender",
   "unknown_in_shown_agent",
   "entry_of_no_bytes",
   "entry_of_too_many_bytes",
   "unknown_in_agent",
-  ...badFrames,
+  ...badInputs,
   ...aboveCounts,
 ] as const;
 
@@ -110,7 +111,7 @@ interface Long {
   readonly isLong?: boolean;
 }
 
-export type DropAnswer = "forget" | "unavailable" | "tooLarge";
+export type DropAnswer = "forget" | "tooLarge";
 
 export type Op =
   | InputOp
@@ -491,7 +492,7 @@ export class Run<C extends Core> {
     const head = this.#head(0);
     const unknown = strangeField;
 
-    if (isBadFrame(what)) {
+    if (isBadInput(what)) {
       return { bytes: inputWithFrame(what), kind: null, isDamaged: true };
     }
 
@@ -500,7 +501,7 @@ export class Run<C extends Core> {
         encodeInput({ case: "dropped", value: { head, reason: DropReason.forget } }).slice(0, -1),
       empty: () => new Uint8Array(),
       kind: () => strangeField,
-      drop_reason: () => encodeInput({ case: "dropped", value: { head, reason: 99 } }),
+      drop_reason: () => encodeInput({ case: "dropped", value: { head, reason: 3 } }),
       copy: () => encodeInput({ case: "read", value: { copy: 99, page: 0 } }),
       unknown_in_input: () => Buffer.concat([encodeInput(groupOf({ proposals: [] })), unknown]),
       unknown_in_load: () =>
@@ -516,20 +517,20 @@ export class Run<C extends Core> {
       unknown_in_changes: () =>
         encodeInput({ case: "changes", value: { after: this.host.after(), page: 1, unknown } }),
       unknown_in_proposal: () => withProposal("decide", { ...emptyProposal, unknown }),
-      unknown_in_author: () =>
-        withProposal("decide", { ...emptyProposal, author: { id: "ann", unknown } }),
+      unknown_in_sender: () =>
+        withProposal("decide", { ...emptyProposal, sender: { id: "ann", unknown } }),
       unknown_in_agent: () => {
-        const agent = { run: 1, personId: "ann", unknown };
+        const agent = { personId: "ann", unknown };
 
-        return withProposal("decide", { ...emptyProposal, author: { id: "bot", agent } });
+        return withProposal("decide", { ...emptyProposal, sender: { id: "bot", agent } });
       },
       unknown_in_shown_proposal: () => withProposal("preview", { ...emptyProposal, unknown }),
-      unknown_in_shown_author: () =>
-        withProposal("preview", { ...emptyProposal, author: { id: "ann", unknown } }),
+      unknown_in_shown_sender: () =>
+        withProposal("preview", { ...emptyProposal, sender: { id: "ann", unknown } }),
       unknown_in_shown_agent: () => {
-        const agent = { run: 1, personId: "ann", unknown };
+        const agent = { personId: "ann", unknown };
 
-        return withProposal("preview", { ...emptyProposal, author: { id: "bot", agent } });
+        return withProposal("preview", { ...emptyProposal, sender: { id: "bot", agent } });
       },
       entry_of_no_bytes: () => loadOf(0),
       entry_of_too_many_bytes: () => loadOf(maxBytes.entry + 1),
@@ -593,9 +594,9 @@ const groupOf = ({ proposals, savedAt = usualTime }: Group): CoreInputKind => ({
 });
 
 const emptyProposal: Proposal = {
-  author: { id: "ann" },
+  sender: { id: "ann" },
   oldestOpenEdit: 1,
-  edit: { clientId: "A", number: 1, digest: new Uint8Array(32), changes: [] },
+  edit: { clientId: "A", number: 1, digest: new Uint8Array(32), changes: [], run: 0 },
 };
 
 const withProposal = (kind: "decide" | "preview", proposal: Proposal): Uint8Array =>
@@ -635,7 +636,7 @@ const sameAgain = (editNumber: number, isFirst: boolean): Uint8Array => {
   const digest = new Uint8Array(32).fill(1);
 
   const entry = encodeEntry({
-    format: 2,
+    format,
     writers: [{ id: "ann" }],
     savedAt: usualTime,
     kind: { case: "edit", value: { clientId: "A", number: editNumber, digest, changes: [change] } },

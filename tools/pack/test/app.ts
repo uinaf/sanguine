@@ -50,7 +50,7 @@ const client = await openClient(
     },
     connect: ({ opened, received, closed }) => {
       const { receive, leave } = rooms.join("plan", {
-        ...{ author: { id: "ann" }, send: received, close: closed },
+        ...{ sender: { id: "ann" }, send: received, close: closed },
       });
 
       queueMicrotask(opened);

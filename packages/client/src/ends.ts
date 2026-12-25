@@ -70,6 +70,12 @@ function readRefusal(reason: RefusalReason): End {
         "Remove something from it. Then send this one again.",
         true,
       );
+    case RefusalReason.runEnded:
+      return refused(
+        "other",
+        "This belongs to a run that has ended, and nothing more of it is saved.",
+        "Drop this change.",
+      );
     case RefusalReason.unavailable:
       return refused(
         "unavailable",

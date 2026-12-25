@@ -148,6 +148,9 @@ test("the paths reach every message, and every root and list of bytes is here", 
     "Value.data: not a message",
     "Edit.digest: not a message",
     "SavedEdit.digest: not a message",
+    "RunStarted.digest: not a message",
+    "RunEnded.digest: not a message",
+    "Undo.digest: not a message",
     "Entries.entries: Entry",
     "Compressed.deflate: ServerMessage",
     "Batch.entries: Entry",
@@ -167,7 +170,7 @@ const store = (bytes: Uint8Array): Uint8Array => {
 
 test("a field that a core adds to a new entry is seen, though decodeEntry drops it", () => {
   const entry = encodeEntry({
-    format: 2,
+    format: 3,
     writers: [{ id: "a" }],
     savedAt: 1,
     kind: {
@@ -185,11 +188,11 @@ test("a field that a core adds to a new entry is seen, though decodeEntry drops 
 
   assert.deepEqual(findUnknown("CoreOutput", store(entry.bytes)), []);
 
-  const added = joined(entry.bytes, Uint8Array.of(0x38, 1));
+  const added = joined(entry.bytes, Uint8Array.of(0x40, 1));
   assert.deepEqual(rootOf("Entry").recode(added), rootOf("Entry").recode(entry.bytes));
 
   assert.deepEqual(findUnknown("CoreOutput", store(added)), [
-    { path: "CoreOutput.toStore.entries[0]", what: "field", number: 7 },
+    { path: "CoreOutput.toStore.entries[0]", what: "field", number: 8 },
   ]);
 });
 

@@ -47,6 +47,7 @@ const editWith = (change: Change, unknown?: Uint8Array): Edit => ({
   number: 1,
   digest,
   changes: [change],
+  run: 0,
   unknown,
 });
 
@@ -64,7 +65,7 @@ const read = (input: CoreInput): CoreInput => {
 const decide = (edit: Edit, more: Partial<Proposal> = {}): CoreInput => ({
   kind: {
     case: "decide",
-    value: { proposals: [{ author, oldestOpenEdit: 1, edit, ...more }], savedAt: 1 },
+    value: { proposals: [{ sender: author, oldestOpenEdit: 1, edit, ...more }], savedAt: 1 },
   },
 });
 
@@ -94,6 +95,14 @@ const unknownEdits: ReadonlyArray<readonly [string, Edit]> = [
       },
     }),
   ],
+  ["a kind of request", { ...editWith(plainChange), request: { kind: { case: "unknown" } } }],
+  [
+    "a reason to end a run",
+    {
+      ...editWith(plainChange),
+      request: { kind: { case: "endRun", value: { run: 1, reason: 9 } } },
+    },
+  ],
 ];
 
 test("an edit without unknown parts has none", () => {
@@ -119,8 +128,8 @@ const unknownInputs: ReadonlyArray<readonly [string, CoreInput]> = [
   ["a field of the input", { ...decide(editWith(plainChange)), unknown: newField }],
   ["a field of a proposal", decide(editWith(plainChange), { unknown: newField })],
   [
-    "a field of an author",
-    decide(editWith(plainChange), { author: { id: "a", unknown: newField } }),
+    "a field of a sender",
+    decide(editWith(plainChange), { sender: { id: "a", unknown: newField } }),
   ],
   ["a copy", { kind: { case: "read", value: { copy: 9, page: 0 } } }],
   ["a drop reason", { kind: { case: "dropped", value: { head: 1, reason: 9 } } }],
@@ -147,7 +156,7 @@ const storedChange = (value: Value, unknown?: Uint8Array): StoredChange => ({
 
 const throughLoad = (stored: StoredChange): Entry => {
   const written = encodeEntry({
-    format: 2,
+    format: 3,
     writers: [author],
     savedAt: 1,
     kind: { case: "edit", value: { clientId: "c", number: 1, digest, changes: [stored] } },

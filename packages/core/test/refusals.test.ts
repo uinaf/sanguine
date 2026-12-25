@@ -105,7 +105,7 @@ test.for<[string, ReadonlyArray<Change>, string]>([
   expect(brief(core, decide(asked))).toBe(`A1 refused ${reason}`);
 });
 
-test("an unknown field of the edit itself is refused, but no change comes first", async () => {
+test("an unknown field of the edit itself is refused, also without a change", async () => {
   const core = await newCore();
   const good = edit("A1/x", "ann", [create("card")]);
   const empty = edit("A2/x", "ann", []);
@@ -116,7 +116,7 @@ test("an unknown field of the edit itself is refused, but no change comes first"
       { ...good, edit: { ...good.edit, unknown: strange } },
       { ...empty, edit: { ...empty.edit, unknown: strange } },
     ),
-  ).toEqual({ answers: ["A1 refused unknownKind", "A2 refused noChanges"] });
+  ).toEqual({ answers: ["A1 refused unknownKind", "A2 refused unknownKind"] });
 });
 
 test("only the same number and digest get the first answer again", async () => {

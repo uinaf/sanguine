@@ -183,6 +183,7 @@ test.for([
   ["objectExists", "other"],
   ["objectTooLarge", "too_large"],
   ["editTooLarge", "too_large"],
+  ["runEnded", "other"],
 ] as const)("nobody can send an edit again that ended with %s", async ([reason, code]) => {
   const plan = await livePlan(task("one"));
   const answered = plan.canvas.edit(Task.update(first(plan), { week: 4 }));
@@ -309,7 +310,7 @@ const endedEdits = (count: number, texts = 1, text = "x", clientId = "A"): Kept 
   ...{ person: "ann", clientId, historyId: "history", nextNumber: count + 1, edits: [] },
   unseen: Array.from({ length: count }, (_, index) => ({
     edit: {
-      ...{ clientId, number: index + 1, digest: new Uint8Array(32) },
+      ...{ clientId, number: index + 1, run: 0, digest: new Uint8Array(32) },
       changes: Array.from({ length: texts }, (_each, at) => set("one", `text${at}`, text)),
     },
     how: { state: "unknown" },
@@ -452,7 +453,7 @@ test("what a closed tab never sent waits for the person", async () => {
     edits: [
       {
         edit: {
-          ...{ clientId: "O", number: 1, digest: new Uint8Array(32) },
+          ...{ clientId: "O", number: 1, digest: new Uint8Array(32), run: 0 },
           changes: [set("one", "week", 7)],
         },
         state: "open",
@@ -474,6 +475,19 @@ test("what a closed tab never sent waits for the person", async () => {
   void plan.canvas.sendAgain("O/1");
   await arrives(again, 1);
   expect(first(plan).week).toBe(7);
+});
+
+test("a change that is sent again stays in its run", async () => {
+  const { unseen, ...rest } = endedEdits(1);
+  const ofRun = unseen.map((each) => ({ ...each, edit: { ...each.edit, run: 7 } }));
+  const plan = await openPlan(newDevice({ ...rest, unseen: ofRun }));
+  const server = await plan.line(0);
+
+  greet(server);
+  await plan.canvas.loaded;
+  void plan.canvas.sendAgain("A/1");
+  await arrives(server, 1);
+  expect(sentTo(server)[0]?.run).toBe(7);
 });
 
 test("a closed tab that does not fit keeps its work until there is room", async () => {

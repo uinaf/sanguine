@@ -1,6 +1,7 @@
 import type { Failure } from "./failure.ts";
 import type { Question } from "./host.ts";
-import type { Author, Change, Field, Proposal, Value } from "./messages.ts";
+import { RunEnd } from "./messages.ts";
+import type { Change, Edit, Field, Proposal, Sender, Value } from "./messages.ts";
 import type { Op, Target } from "./run.ts";
 import { isBytes } from "./values.ts";
 import type { Part } from "./values.ts";
@@ -61,8 +62,11 @@ export const printOp = (op: Op): string => {
 const printTime = (savedAt: number | undefined): string =>
   savedAt === undefined ? "" : ` at ${savedAt}`;
 
-const printAuthor = ({ id, agent }: Author): string =>
-  agent ? `${short(id)} ${agent.run}/${short(agent.personId)}` : short(id);
+const printSender = ({ id, agent }: Sender, run: number): string => {
+  const person = agent ? ` for ${short(agent.personId)}` : "";
+
+  return `${short(id)}${person}${run === 0 ? "" : ` in run ${run}`}`;
+};
 
 const printNumber = (after: Question["after"]): string => {
   if (after === "own") {
@@ -89,16 +93,49 @@ const printProposals = (proposals: ReadonlyArray<Proposal>): string => {
     : [...printed, ...(left > 0 ? [`${left} more edits`] : [])].join(" | ");
 };
 
-const printProposal = ({ author, oldestOpenEdit, edit }: Proposal): string => {
+const printProposal = ({ sender, oldestOpenEdit, edit }: Proposal): string => {
   const digest = Buffer.from(edit.digest)
     .toString("hex")
     .replace(/^(00)+(?=..)/, "");
 
   const open = oldestOpenEdit === 1 ? "" : ` (oldest open ${oldestOpenEdit})`;
   const extra = edit.unknown ? " with an unknown field" : "";
-  const changes = edit.changes.length === 0 ? "no changes" : printChanges(edit.changes);
 
-  return `${edit.clientId}${edit.number}/${digest}${open} by ${printAuthor(author)}${extra}: ${changes}`;
+  return `${edit.clientId}${edit.number}/${digest}${open} by ${printSender(sender, edit.run)}${extra}: ${printWork(edit)}`;
+};
+
+const printWork = ({ changes, request }: Edit): string => {
+  const parts = [
+    ...(changes.length > 0 ? [printChanges(changes)] : []),
+    ...(request ? [printRequest(request)] : []),
+  ];
+
+  return parts.length === 0 ? "no changes" : parts.join(", and ");
+};
+
+const printRequest = ({ kind, unknown }: NonNullable<Edit["request"]>): string => {
+  const extra = unknown ? " with an unknown field" : "";
+
+  switch (kind.case) {
+    case "startRun": {
+      const { name, plannedObjects } = kind.value;
+      const planned = plannedObjects === 0 ? "" : `, planned ${plannedObjects}`;
+
+      return `start ${short(name)}${planned}${extra}`;
+    }
+
+    case "endRun": {
+      const { run, reason } = kind.value;
+      const known = Object.entries(RunEnd).find(([, number]) => number === reason)?.[0];
+
+      return `end run ${run}, ${known ?? `reason ${reason}`}${extra}`;
+    }
+
+    case "undoRun":
+      return `undo run ${kind.value.run}${extra}`;
+    case "unknown":
+      return "an unknown request";
+  }
 };
 
 const printChanges = (changes: ReadonlyArray<Change>): string => {

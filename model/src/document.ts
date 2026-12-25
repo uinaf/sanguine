@@ -1,15 +1,25 @@
 import { maxSize, RefusalReason } from "./messages.ts";
-import type { Author, Change, Create, Field, SavedEdit, StoredChange, Value } from "./messages.ts";
+import type {
+  Author,
+  Change,
+  Create,
+  Entry,
+  Field,
+  SavedEdit,
+  StoredChange,
+  UndoneObject,
+  Value,
+} from "./messages.ts";
 import { byBytes, nothing, textSize, valueOf } from "./values.ts";
 import { packObject, plainAuthor, Writers } from "./writers.ts";
 import type { NamedObject } from "./writers.ts";
 
-interface Held {
+export interface Held {
   readonly value: Value;
   readonly writer: Author;
 }
 
-interface HeldObject {
+export interface HeldObject {
   readonly type: string;
   readonly fields: ReadonlyMap<string, Held>;
 }
@@ -222,7 +232,8 @@ const plainStored = ({ kind }: StoredChange): StoredChange => {
 
 const plainField = ({ name, value }: Field): Field => ({ name, value: plainValue(value) });
 
-const plainValue = ({ kind }: Value): Value => (kind.case === "nothing" ? nothing : valueOf(kind));
+export const plainValue = ({ kind }: Value): Value =>
+  kind.case === "nothing" ? nothing : valueOf(kind);
 
 export interface Sized {
   readonly id: string;
@@ -236,8 +247,39 @@ export const objectSize = ({ id, type, fields }: Sized): number =>
     256 + textSize(id) + textSize(type),
   );
 
-export const entrySize = (changes: ReadonlyArray<StoredChange>): number =>
+export const changesSize = (changes: ReadonlyArray<StoredChange>): number =>
   changes.reduce((size, change) => size + storedSize(change), 1024);
+
+export const undoSize = (objects: ReadonlyArray<UndoneObject>): number =>
+  objects.reduce((size, object) => size + undoneSize(object), 1024);
+
+export const entrySize = ({ kind }: Pick<Entry, "kind">): number => {
+  switch (kind.case) {
+    case "edit":
+      return changesSize(kind.value.changes);
+    case "runStarted":
+      return 1024 + textSize(kind.value.name);
+    case "undo":
+      return undoSize(kind.value.objects);
+    case "runEnded":
+    case "unknown":
+      return 1024;
+  }
+};
+
+const undoneSize = ({ objectId, back, keptParts }: UndoneObject): number => {
+  const named = keptParts.filter(({ field }) => field !== "");
+
+  const fields = [
+    ...back.map(
+      ({ name, value, replaced }) =>
+        textSize(name) + (value ? valueSize(value) : 0) + valueSize(replaced),
+    ),
+    ...named.map(({ field }) => textSize(field)),
+  ];
+
+  return fields.reduce((size, field) => size + 256 + field, 256 + textSize(objectId));
+};
 
 const storedSize = ({ kind }: StoredChange): number => {
   switch (kind.case) {
@@ -265,7 +307,7 @@ export const valueSize = ({ kind }: Value): number => {
   return kind.case === "data" ? kind.value.length : 0;
 };
 
-const isTooLarge = (object: Sized): boolean => objectSize(object) > maxSize.canvasObject;
+export const isTooLarge = (object: Sized): boolean => objectSize(object) > maxSize.canvasObject;
 
 export const viewObjects = (document: Document): ReadonlyArray<NamedObject> =>
   [...document.objects]
@@ -278,7 +320,7 @@ export const findObject = (document: Document, id: string): NamedObject | null =
   return object ? viewObject(id, object) : null;
 };
 
-const viewObject = (id: string, { type, fields }: HeldObject): NamedObject => ({
+export const viewObject = (id: string, { type, fields }: HeldObject): NamedObject => ({
   id,
   type,
   fields: [...fields]
@@ -286,4 +328,4 @@ const viewObject = (id: string, { type, fields }: HeldObject): NamedObject => ({
     .map(([name, { value, writer }]) => ({ name, value, writer })),
 });
 
-const refused = (reason: RefusalReason): RefusedChange => ({ tag: "refused", reason });
+export const refused = (reason: RefusalReason): RefusedChange => ({ tag: "refused", reason });

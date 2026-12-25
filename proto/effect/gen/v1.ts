@@ -35,7 +35,7 @@ export interface ValueJson {
   readonly unknown?: string;
 }
 
-/** Who acted. The server sets it. A client only repeats what its welcome says, for its own guess. Two are the same only if every part is equal. */
+/** Who acted. The core makes it from the sender and the run of an edit. Two are the same only if every part is equal. */
 export interface AuthorJson {
   /** The person, or the agent itself. */
   readonly id: string;
@@ -45,8 +45,22 @@ export interface AuthorJson {
 }
 
 export interface AgentJson {
-  /** The host never uses one twice on a canvas. The core does not check that. */
+  /** The position of the entry that started it. */
   readonly run: number;
+  /** The person who is responsible for the agent. */
+  readonly personId: string;
+  readonly unknown?: string;
+}
+
+/** Who is connected. The server sets it. The run of an agent is not here, because an edit names it. */
+export interface SenderJson {
+  readonly id: string;
+  /** Absent for a person who works by hand. */
+  readonly agent?: SenderAgentJson;
+  readonly unknown?: string;
+}
+
+export interface SenderAgentJson {
   /** The person who is responsible for the agent. */
   readonly personId: string;
   readonly unknown?: string;
@@ -103,7 +117,40 @@ export interface ChangeJson {
   readonly unknown?: string;
 }
 
-/** Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
+/** It begins a piece of work of an agent. The position of its entry is the number of the run. */
+export interface StartRunJson {
+  /** People choose by it which run to undo. */
+  readonly name: string;
+  /** How many objects the agent plans to change. 0 when it does not know. */
+  readonly plannedObjects: number;
+  readonly unknown?: string;
+}
+
+export interface EndRunJson {
+  readonly run: number;
+  /** 1 finished, 2 stopped. */
+  readonly reason: number;
+  readonly unknown?: string;
+}
+
+export interface UndoRunJson {
+  readonly run: number;
+  readonly unknown?: string;
+}
+
+export type RunRequestKindJson =
+  | { readonly case: "startRun"; readonly value: StartRunJson }
+  | { readonly case: "endRun"; readonly value: EndRunJson }
+  | { readonly case: "undoRun"; readonly value: UndoRunJson }
+  | { readonly case: "unknown" };
+
+export interface RunRequestJson {
+  /** No case means a request that this peer does not know. The edit is refused with unknown_kind. */
+  readonly kind: RunRequestKindJson;
+  readonly unknown?: string;
+}
+
+/** It has changes, or one request about a run, and never both. Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
 export interface EditJson {
   readonly clientId: string;
   /** Each client counts from 1. */
@@ -111,12 +158,20 @@ export interface EditJson {
   /** SHA-256 of the bytes that the client's encoder wrote for EditContent. The client computes it once, stores it with the edit and sends the same 32 bytes on every resend. The server never computes it again. It only compares. */
   readonly digest: string;
   readonly changes: readonly ChangeJson[];
+  /** The run in which the sender acts. 0 for a person, and for a start. */
+  readonly run: number;
+  /** Absent in an edit with changes. */
+  readonly request?: RunRequestJson;
   readonly unknown?: string;
 }
 
 /** What the client hashes for the digest of an edit. It is never sent. */
 export interface EditContentJson {
   readonly changes: readonly ChangeJson[];
+  /** 2 to 4 are for the history id, the position and the random bytes of the edit. The run in which the sender acts. 0 for a person, and for a start. */
+  readonly run: number;
+  /** Absent in an edit with changes. */
+  readonly request?: RunRequestJson;
   readonly unknown?: string;
 }
 
@@ -148,13 +203,16 @@ export interface StoredChangeJson {
 
 export type EntryKindJson =
   | { readonly case: "edit"; readonly value: SavedEditJson }
+  | { readonly case: "runStarted"; readonly value: RunStartedJson }
+  | { readonly case: "runEnded"; readonly value: RunEndedJson }
+  | { readonly case: "undo"; readonly value: UndoJson }
   | { readonly case: "unknown" };
 
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
 export interface EntryJson {
-  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 2. */
+  /** Version of the meaning of an entry. Always field 1. Every change that an older reader would misunderstand raises it. This file is 3. */
   readonly format: number;
-  /** Everybody whom this entry names, each once, in the order of the first use. In an edit, the first one made it. */
+  /** Everybody whom this entry names, each once, in the order of the first use. The first one made it. */
   readonly writers: readonly AuthorJson[];
   /** Milliseconds since 1970 in UTC. The host never gives an older time than in the entry before. The core does not check that and takes an older one. Only the position gives the order. */
   readonly savedAt: number;
@@ -163,11 +221,71 @@ export interface EntryJson {
   readonly unknown?: string;
 }
 
+/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
 export interface SavedEditJson {
   readonly clientId: string;
   readonly number: number;
   readonly digest: string;
   readonly changes: readonly StoredChangeJson[];
+  readonly unknown?: string;
+}
+
+/** Its position is the number of the run, also in its first writer. */
+export interface RunStartedJson {
+  readonly clientId: string;
+  readonly number: number;
+  readonly digest: string;
+  readonly name: string;
+  readonly plannedObjects: number;
+  readonly unknown?: string;
+}
+
+export interface RunEndedJson {
+  readonly clientId: string;
+  readonly number: number;
+  readonly digest: string;
+  readonly run: number;
+  /** 1 finished, 2 stopped. */
+  readonly reason: number;
+  readonly unknown?: string;
+}
+
+export interface FieldBackJson {
+  readonly name: string;
+  /** Absent when the field was not there before the run. Then it goes away. */
+  readonly value?: ValueJson;
+  /** 0 without an earlier value. */
+  readonly writer: number;
+  /** Its writer was the run. */
+  readonly replaced: ValueJson;
+  readonly unknown?: string;
+}
+
+export interface KeptJson {
+  /** Empty for the whole object. */
+  readonly field: string;
+  /** 1 changed, 2 deleted. */
+  readonly reason: number;
+  /** Who wrote what stays. 0 for a deleted object. */
+  readonly writer: number;
+  readonly unknown?: string;
+}
+
+export interface UndoneObjectJson {
+  readonly objectId: string;
+  readonly back: readonly FieldBackJson[];
+  readonly keptParts: readonly KeptJson[];
+  readonly unknown?: string;
+}
+
+/** It puts back the fields of one run and ends the run. */
+export interface UndoJson {
+  readonly clientId: string;
+  readonly number: number;
+  readonly digest: string;
+  readonly run: number;
+  /** Every object of which the run wrote a field, sorted by the bytes of the ids. */
+  readonly objects: readonly UndoneObjectJson[];
   readonly unknown?: string;
 }
 
@@ -190,8 +308,14 @@ export interface ForgottenJson {
 }
 
 export interface RefusedJson {
-  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind. */
+  /** 1 numberReused, 2 noChanges, 3 canvasFull, 4 objectDeleted, 5 objectExists, 6 objectMissing, 7 fieldTwice, 8 objectTooLarge, 9 editTooLarge, 10 unavailable, 11 tooLarge, 12 trapped, 13 unknownKind, 14 runEnded, 15 runMissing, 16 fieldsOnly. */
   readonly reason: number;
+  readonly unknown?: string;
+}
+
+/** The run was undone before, by the entry at this position. */
+export interface UndoneJson {
+  readonly position: number;
   readonly unknown?: string;
 }
 
@@ -199,6 +323,7 @@ export type AnswerOutcomeJson =
   | { readonly case: "saved"; readonly value: SavedJson }
   | { readonly case: "refused"; readonly value: RefusedJson }
   | { readonly case: "forgotten"; readonly value: ForgottenJson }
+  | { readonly case: "undone"; readonly value: UndoneJson }
   | { readonly case: "unknown" };
 
 export interface AnswerJson {
@@ -209,7 +334,7 @@ export interface AnswerJson {
 }
 
 export interface HelloJson {
-  /** The protocol that the client speaks. This file is 2. */
+  /** The protocol that the client speaks. This file is 3. */
   readonly protocol: number;
   /** Empty on a first visit. The server then gives one out. */
   readonly clientId: string;
@@ -248,7 +373,7 @@ export interface ClientMessageJson {
 }
 
 export interface WelcomeJson {
-  readonly you: AuthorJson;
+  readonly you: SenderJson;
   readonly clientId: string;
   readonly historyId: string;
   /** Newest confirmed entry. The client is live once it has it. */
@@ -257,7 +382,7 @@ export interface WelcomeJson {
 }
 
 export interface PeerDragJson {
-  readonly author: AuthorJson;
+  readonly sender: SenderJson;
   readonly clientId: string;
   readonly drag: DragPreviewJson;
   readonly unknown?: string;
@@ -324,13 +449,28 @@ export const Agent: Schema.Codec<v1.Agent, AgentJson> = message("Agent", {
   personId: text(1, 64),
 });
 
-/** Who acted. The server sets it. A client only repeats what its welcome says, for its own guess. Two are the same only if every part is equal. */
+/** Who acted. The core makes it from the sender and the run of an edit. Two are the same only if every part is equal. */
 export type Author = v1.Author;
 
-/** Who acted. The server sets it. A client only repeats what its welcome says, for its own guess. Two are the same only if every part is equal. */
+/** Who acted. The core makes it from the sender and the run of an edit. Two are the same only if every part is equal. */
 export const Author: Schema.Codec<v1.Author, AuthorJson> = message("Author", {
   id: text(1, 64),
   agent: maybe(Agent),
+});
+
+export type SenderAgent = v1.SenderAgent;
+
+export const SenderAgent: Schema.Codec<v1.SenderAgent, SenderAgentJson> = message("SenderAgent", {
+  personId: text(1, 64),
+});
+
+/** Who is connected. The server sets it. The run of an agent is not here, because an edit names it. */
+export type Sender = v1.Sender;
+
+/** Who is connected. The server sets it. The run of an agent is not here, because an edit names it. */
+export const Sender: Schema.Codec<v1.Sender, SenderJson> = message("Sender", {
+  id: text(1, 64),
+  agent: maybe(SenderAgent),
 });
 
 export type Field = v1.Field;
@@ -390,15 +530,50 @@ export const Change: Schema.Codec<v1.Change, ChangeJson> = message("Change", {
   ]),
 });
 
-/** Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
+/** It begins a piece of work of an agent. The position of its entry is the number of the run. */
+export type StartRun = v1.StartRun;
+
+/** It begins a piece of work of an agent. The position of its entry is the number of the run. */
+export const StartRun: Schema.Codec<v1.StartRun, StartRunJson> = message("StartRun", {
+  name: text(1, 128),
+  plannedObjects: whole(0, 4294967295),
+});
+
+export type EndRun = v1.EndRun;
+
+export const EndRun: Schema.Codec<v1.EndRun, EndRunJson> = message("EndRun", {
+  run: whole(1, 9007199254740991),
+  reason: whole(1, 2147483647),
+});
+
+export type UndoRun = v1.UndoRun;
+
+export const UndoRun: Schema.Codec<v1.UndoRun, UndoRunJson> = message("UndoRun", {
+  run: whole(1, 9007199254740991),
+});
+
+export type RunRequest = v1.RunRequest;
+
+export const RunRequest: Schema.Codec<v1.RunRequest, RunRequestJson> = message("RunRequest", {
+  kind: Schema.Union([
+    option("startRun", StartRun),
+    option("endRun", EndRun),
+    option("undoRun", UndoRun),
+    noOption,
+  ]),
+});
+
+/** It has changes, or one request about a run, and never both. Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
 export type Edit = v1.Edit;
 
-/** Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
+/** It has changes, or one request about a run, and never both. Saved as a whole or refused as a whole. The core refuses it with unknown_kind if has_unknown finds anything in it.  Its items are its changes and the fields of the objects that it creates. By the size formula in model/SPEC.md, an edit with more changes, fields or items than the limits here has an entry above max_size, so it could never be saved. The client's own codec refuses to write it. The client then tells the person that the change is too large and never adds it to the open edits. */
 export const Edit: Schema.Codec<v1.Edit, EditJson> = message("Edit", {
   clientId: text(1, 64),
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   changes: list(Change, 4060),
+  run: whole(0, 9007199254740991),
+  request: maybe(RunRequest),
 }).check(fits(v1.encodeEdit));
 
 /** What the client hashes for the digest of an edit. It is never sent. */
@@ -407,6 +582,8 @@ export type EditContent = v1.EditContent;
 /** What the client hashes for the digest of an edit. It is never sent. */
 export const EditContent: Schema.Codec<v1.EditContent, EditContentJson> = message("EditContent", {
   changes: list(Change, 4060),
+  run: whole(0, 9007199254740991),
+  request: maybe(RunRequest),
 }).check(fits(v1.encodeEditContent));
 
 export type FieldSet = v1.FieldSet;
@@ -435,13 +612,74 @@ export const StoredChange: Schema.Codec<v1.StoredChange, StoredChangeJson> = mes
   ]),
 });
 
+/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
 export type SavedEdit = v1.SavedEdit;
 
+/** In all four kinds, 5 is kept for the oldest open edit (#181), and 6 for random bytes (#39). */
 export const SavedEdit: Schema.Codec<v1.SavedEdit, SavedEditJson> = message("SavedEdit", {
   clientId: text(1, 64),
   number: whole(1, 9007199254740991),
   digest: bytes(32, 32),
   changes: list(StoredChange, 4060),
+});
+
+/** Its position is the number of the run, also in its first writer. */
+export type RunStarted = v1.RunStarted;
+
+/** Its position is the number of the run, also in its first writer. */
+export const RunStarted: Schema.Codec<v1.RunStarted, RunStartedJson> = message("RunStarted", {
+  clientId: text(1, 64),
+  number: whole(1, 9007199254740991),
+  digest: bytes(32, 32),
+  name: text(1, 128),
+  plannedObjects: whole(0, 4294967295),
+});
+
+export type RunEnded = v1.RunEnded;
+
+export const RunEnded: Schema.Codec<v1.RunEnded, RunEndedJson> = message("RunEnded", {
+  clientId: text(1, 64),
+  number: whole(1, 9007199254740991),
+  digest: bytes(32, 32),
+  run: whole(1, 9007199254740991),
+  reason: whole(1, 2147483647),
+});
+
+export type FieldBack = v1.FieldBack;
+
+export const FieldBack: Schema.Codec<v1.FieldBack, FieldBackJson> = message("FieldBack", {
+  name: text(1, 64),
+  value: maybe(Value),
+  writer: whole(0, 4294967295),
+  replaced: Value,
+});
+
+export type Kept = v1.Kept;
+
+export const Kept: Schema.Codec<v1.Kept, KeptJson> = message("Kept", {
+  field: text(0, 64),
+  reason: whole(1, 2147483647),
+  writer: whole(0, 4294967295),
+});
+
+export type UndoneObject = v1.UndoneObject;
+
+export const UndoneObject: Schema.Codec<v1.UndoneObject, UndoneObjectJson> = message("UndoneObject", {
+  objectId: text(1, 64),
+  back: list(FieldBack, 1015),
+  keptParts: list(Kept, 1015),
+});
+
+/** It puts back the fields of one run and ends the run. */
+export type Undo = v1.Undo;
+
+/** It puts back the fields of one run and ends the run. */
+export const Undo: Schema.Codec<v1.Undo, UndoJson> = message("Undo", {
+  clientId: text(1, 64),
+  number: whole(1, 9007199254740991),
+  digest: bytes(32, 32),
+  run: whole(1, 9007199254740991),
+  objects: list(UndoneObject, 4053),
 });
 
 /** One line of the log. Entries carries its position. An unknown field in it has no meaning for this format, so the reader does not keep it. An unknown kind of entry, change or value is BAD_ENTRY, and has_unknown_kind finds it.  Reading an entry takes at most three times its bytes and 1.5 KiB for each item, so any entry takes less than 32 MiB. */
@@ -454,6 +692,9 @@ export const Entry: Schema.Codec<v1.Entry, EntryJson> = message("Entry", {
   savedAt: whole(1, 9007199254740991),
   kind: Schema.Union([
     option("edit", SavedEdit),
+    option("runStarted", RunStarted),
+    option("runEnded", RunEnded),
+    option("undo", Undo),
     noOption,
   ]),
 }).check(fits(v1.encodeEntry));
@@ -485,6 +726,14 @@ export const Refused: Schema.Codec<v1.Refused, RefusedJson> = message("Refused",
   reason: whole(1, 2147483647),
 });
 
+/** The run was undone before, by the entry at this position. */
+export type Undone = v1.Undone;
+
+/** The run was undone before, by the entry at this position. */
+export const Undone: Schema.Codec<v1.Undone, UndoneJson> = message("Undone", {
+  position: whole(1, 9007199254740991),
+});
+
 export type Answer = v1.Answer;
 
 export const Answer: Schema.Codec<v1.Answer, AnswerJson> = message("Answer", {
@@ -494,6 +743,7 @@ export const Answer: Schema.Codec<v1.Answer, AnswerJson> = message("Answer", {
     option("saved", Saved),
     option("refused", Refused),
     option("forgotten", Forgotten),
+    option("undone", Undone),
     noOption,
   ]),
 });
@@ -538,7 +788,7 @@ export const ClientMessage: Schema.Codec<v1.ClientMessage, ClientMessageJson> = 
 export type Welcome = v1.Welcome;
 
 export const Welcome: Schema.Codec<v1.Welcome, WelcomeJson> = message("Welcome", {
-  you: Author,
+  you: Sender,
   clientId: text(1, 64),
   historyId: text(1, 64),
   position: whole(0, 9007199254740991),
@@ -547,7 +797,7 @@ export const Welcome: Schema.Codec<v1.Welcome, WelcomeJson> = message("Welcome",
 export type PeerDrag = v1.PeerDrag;
 
 export const PeerDrag: Schema.Codec<v1.PeerDrag, PeerDragJson> = message("PeerDrag", {
-  author: Author,
+  sender: Sender,
   clientId: text(1, 64),
   drag: DragPreview,
 });
