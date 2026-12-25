@@ -326,7 +326,6 @@ export function watchOwners(
 
     return (
       isReused(server, edit) ||
-      trapped.has(`${server} ${edit.digest}`) ||
       lieAboutJournal(owner, arrival, edit) === undefined ||
       canvases.slice(arrival.entries).some((each) => breaks(each, edit))
     );
