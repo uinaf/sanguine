@@ -9,6 +9,12 @@ export class NodeMissing extends Data.TaggedError("NodeMissing")<{
   readonly message: string;
 }> {}
 
+/** The list of unsaved work has no such edit any more, for example after a second click. */
+export class UnsavedMissing extends Data.TaggedError("UnsavedMissing")<{
+  readonly id: string;
+  readonly message: string;
+}> {}
+
 /** The canvas did not open. `cause` is what the client said. */
 export class CanvasNotOpened extends Data.TaggedError("CanvasNotOpened")<{
   readonly message: string;

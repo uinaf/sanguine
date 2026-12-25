@@ -113,6 +113,12 @@ test("the unsaved work can be sent again and dropped", async () => {
   const [first, second] = unsaved;
   const again = runPromise(canvas.sendAgain(first?.id ?? "none").pipe(mustSave));
 
+  await sees(() => unsaved.length, 1);
+  expect(await runPromise(canvas.sendAgain(first?.id ?? "none").pipe(Effect.flip))).toMatchObject({
+    ...{ _tag: "UnsavedMissing", id: first?.id },
+    message: `There is no unsaved edit ${first?.id}.`,
+  });
+
   await arrives(server, 3);
   saves(server, 3);
   expect((await again).nodes).toMatchObject([{ type: "task", title: "1" }]);
@@ -222,6 +228,17 @@ test("a stream starts with the present, skips what did not change, and gives a s
   server.tell(entries(5, stored(fieldSet("one", "week", 10, 9, "ann"))));
   await sees(() => runSync(canvas.list(Task, ({ week }) => week === 10)).length, 1);
   expect(seen).toEqual([7, 9]);
+});
+
+test("a stream ends when its canvas closes, and says the last value first", async () => {
+  const { canvas, close } = await livePlan(task("one", { week: 7 }));
+  const weeks = canvas.watch((now) => now.list(Task)[0]?.week);
+  const watched = runPromise(Stream.runCollect(weeks));
+
+  await runPromise(weeks.pipe(Stream.take(1), Stream.runDrain));
+  await close();
+  expect(await watched).toEqual([7]);
+  expect(await runPromise(Stream.runCollect(weeks))).toEqual([7]);
 });
 
 test("a canvas that nobody waits for any more closes when it comes", async () => {

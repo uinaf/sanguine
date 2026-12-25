@@ -7,15 +7,16 @@ Got: "head": 0,
 
 --- a/packages/journal/src/postgres-schema.ts
 +++ b/packages/journal/src/postgres-schema.ts
-@@ -93,9 +93,8 @@
+@@ -125,10 +125,8 @@
  
    INSERT INTO sanguine.canvas AS c (id, history, fence) VALUES (in_canvas, in_history, 1)
    ON CONFLICT (id) DO UPDATE SET fence = c.fence + 1
--  RETURNING c.history, c.fence INTO claim.history, claim.fence;
+-  RETURNING c.history, c.fence, c.earlier, c.back_to
+-  INTO claim.history, claim.fence, claim.earlier, claim.back_to;
 -
 -  claim.head := sanguine.head_of(in_canvas, '');
-+  RETURNING c.history, c.fence, sanguine.head_of(in_canvas, '')
-+  INTO claim.history, claim.fence, claim.head;
++  RETURNING c.history, c.fence, c.earlier, c.back_to, sanguine.head_of(in_canvas, '')
++  INTO claim.history, claim.fence, claim.earlier, claim.back_to, claim.head;
  END $$;
  
  CREATE OR REPLACE FUNCTION sanguine.commit(

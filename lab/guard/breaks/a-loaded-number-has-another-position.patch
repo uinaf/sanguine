@@ -7,8 +7,8 @@ Got: decided.clients[1].settled[0].outcome.value.position 1
 
 --- a/blood/core/load.blood
 +++ b/blood/core/load.blood
-@@ -54,6 +54,6 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
-     top.document.absorb(move d.layer)
+@@ -51,6 +51,6 @@ pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>)
+     fits(!d.is_too_large() && writers.is_equal(entry.writers))?
      top.head += 1
      let digest = core.state.digest_from(edit.digest)
 -    let saved = core.state.Settled { digest, outcome: .Saved(top.head) }

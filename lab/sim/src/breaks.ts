@@ -45,7 +45,7 @@ type Tried = {
 const inStories = /^\+\+\+ b\/(?:blood|packages|proto)\//mu;
 
 const inRealStories =
-  /^\+\+\+ b\/(?:packages\/journal\/|lab\/(?:budget|page\/device|storage)\.ts$)/mu;
+  /^\+\+\+ b\/(?:packages\/(?:journal|client\/src\/browser)\/|lab\/(?:budget|storage)\.ts$)/mu;
 
 function findLeftOut(text: string, promise: string): string | undefined {
   if (promise === "work-is-counted") {

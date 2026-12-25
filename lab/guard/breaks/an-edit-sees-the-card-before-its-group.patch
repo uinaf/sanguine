@@ -7,13 +7,11 @@ Got: "unknown": undefined, "value": { "kind": { "case": "whole", "value": 3, }, 
 
 --- a/blood/core/document.blood
 +++ b/blood/core/document.blood
-@@ -191,8 +191,8 @@ pub fn Layer.keep_open(mut top: Layer, base: Document, refused: Draft) {
- priv fn Draft.take(mut d: Draft, base: Document, top: Layer, id: str) -> Object fails { Refusal } {
-     if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
-     if d.layer.objects.remove(id) is .Some(object) { return move object }
--    if top.objects.get_cloned(id) is .Some(object) { return move object }
-     if top.opened.get_cloned(id) is .Some(object) { return move object }
-+    if top.objects.get_cloned(id) is .Some(object) { return move object }
-     if base.objects.get_view(id) is .Some(packed) {
-         d.opened.push(id.clone())
-         return packed.open(id)
+@@ -190,6 +190,7 @@ pub fn Document.absorb(mut below: Document, move above: Layer) {
+ /// Takes an object out of the layer, or opens it from below. The caller puts it back, also for a refusal.
+ priv fn Draft.take(mut d: Draft, base: Document, mut top: Layer, id: str) -> Object fails { Refusal } {
+     if is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
++    if top.opened.get_cloned(id) is .Some(object) { return move object }
+     if top.objects.remove(id) is .Some(object) { return move object }
+     let object = match top.opened.remove(id) {
+         .Some(known) => move known

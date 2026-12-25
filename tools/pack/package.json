@@ -17,7 +17,9 @@
     "@sanguine.build/room": "workspace:*",
     "@sanguine.build/server": "workspace:*",
     "effect": "catalog:",
+    "playwright": "catalog:",
     "typescript": "catalog:",
+    "vite": "catalog:",
     "vite-plus": "catalog:"
   }
 }

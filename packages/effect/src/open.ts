@@ -1,6 +1,6 @@
 import type { LiveCanvas as PromiseLiveCanvas } from "@sanguine.build/client/inside";
 import type { AnyCanvas } from "@sanguine.build/core/define";
-import { Context, Effect, type Scope } from "effect";
+import { Context, Deferred, Effect, type Scope } from "effect";
 
 import { type LiveCanvas, toLiveCanvas } from "./canvas.ts";
 import { CanvasNotOpened } from "./errors.ts";
@@ -68,9 +68,12 @@ export const openCanvas = <C extends AnyCanvas>(
       log(Effect.logError(problem));
     };
 
+    const closed = yield* Deferred.make<void>();
+
     const opening = yield* Effect.acquireRelease(
       Effect.sync(() => begin(() => client.open(canvas, id, report), report)),
-      ({ close }) => Effect.promise(close),
+      ({ close }) =>
+        Effect.promise(close).pipe(Effect.ensuring(Deferred.succeed(closed, undefined))),
     );
 
     const live = yield* Effect.tryPromise({
@@ -82,5 +85,5 @@ export const openCanvas = <C extends AnyCanvas>(
         }),
     }).pipe(Effect.onInterrupt(() => Effect.promise(opening.close)));
 
-    return toLiveCanvas(live);
+    return toLiveCanvas(live, Deferred.await(closed));
   });

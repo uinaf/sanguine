@@ -50,12 +50,13 @@ const planner = defineAgent(Plan, {
 - **Running the same `edit` twice saves twice,** also when `Effect.retry` or `Effect.repeat` runs it. An edit does not need a retry: the client sends it again by itself until the server has answered.
 - **A refused edit is an answer.** `mustSave` turns it into the failure `EditRefused` or `EditUndecided`. Do not retry `EditUndecided`: the first edit can be saved already.
 - **Interrupting `edit` ends only the wait,** also with `Effect.timeout`. The edit is still sent, and `unsaved()` has it when it is refused.
+- **`sendAgain` fails with `UnsavedMissing`** when the edit is not on the list any more, for example after a second click.
 - **When the scope closes,** the canvas closes. What was not sent stays on the device. An `edit` after that is a defect.
 
 ## Reading
 
 - **`list` and `get` say nothing before `loaded`.** `get` fails with `NodeMissing`.
-- **`watch` starts with the present** and gives a slow reader only the newest value. A `list` with a condition is a new value each time.
+- **`watch` starts with the present** and gives a slow reader only the newest value. It ends when the canvas closes. A `list` with a condition is a new value each time.
 
 ## Fields
 

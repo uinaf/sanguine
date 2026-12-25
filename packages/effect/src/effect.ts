@@ -21,6 +21,12 @@ export { type LiveCanvas, mustSave, type Now, type OpenCanvas, type Saved } from
 
 export { defineNode } from "./define.ts";
 
-export { CanvasNotOpened, EditRefused, EditUndecided, NodeMissing } from "./errors.ts";
+export {
+  CanvasNotOpened,
+  EditRefused,
+  EditUndecided,
+  NodeMissing,
+  UnsavedMissing,
+} from "./errors.ts";
 
 export { CanvasClient, openCanvas } from "./open.ts";

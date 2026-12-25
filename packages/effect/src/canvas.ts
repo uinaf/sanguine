@@ -12,7 +12,7 @@ import type {
 } from "@sanguine.build/core/define";
 import { Effect, Queue, Stream } from "effect";
 
-import { EditRefused, EditUndecided, NodeMissing } from "./errors.ts";
+import { EditRefused, EditUndecided, NodeMissing, UnsavedMissing } from "./errors.ts";
 
 /** One open canvas, in the words of its definition. */
 export interface OpenCanvas<C extends AnyCanvas> {
@@ -53,7 +53,7 @@ export interface LiveCanvas<C extends AnyCanvas> extends OpenCanvas<C> {
   readonly loaded: Effect.Effect<void>;
   /**
    * What `read` gives now, and again each time that it gives another value. A slow reader gets only
-   * the newest one.
+   * the newest one. It ends when the canvas closes.
    */
   watch<Value>(read: (now: Now<C>) => Value): Stream.Stream<Value>;
   /** Forgets one edit of the list of unsaved work. */
@@ -62,7 +62,8 @@ export interface LiveCanvas<C extends AnyCanvas> extends OpenCanvas<C> {
   sendAgain(
     id: string,
   ): Effect.Effect<
-    EditResult<ReadonlyArray<{ readonly id: string; readonly type: string } | null>>
+    EditResult<ReadonlyArray<{ readonly id: string; readonly type: string } | null>>,
+    UnsavedMissing
   >;
 }
 
@@ -87,7 +88,11 @@ export const toOpenCanvas = <C extends AnyCanvas>(open: PromiseCanvas<C>): OpenC
     Effect.promise(() => open.edit<Changes>(changes)),
 });
 
-export const toLiveCanvas = <C extends AnyCanvas>(live: PromiseLiveCanvas<C>): LiveCanvas<C> => ({
+/** `closed` ends when the canvas closes. */
+export const toLiveCanvas = <C extends AnyCanvas>(
+  live: PromiseLiveCanvas<C>,
+  closed: Effect.Effect<void>,
+): LiveCanvas<C> => ({
   ...toOpenCanvas(live),
   loaded: Effect.promise(() => live.loaded),
   watch: (read) =>
@@ -102,14 +107,23 @@ export const toLiveCanvas = <C extends AnyCanvas>(live: PromiseLiveCanvas<C>): L
             });
           }),
           (unsubscribe) => Effect.sync(unsubscribe),
-        ),
+        ).pipe(Effect.andThen(closed), Effect.andThen(Queue.end(news))),
       { bufferSize: 1, strategy: "sliding" },
     ).pipe(
       Stream.map(() => read(live)),
       Stream.changesWith(Object.is),
     ),
   drop: (id) => Effect.promise(() => live.drop(id)),
-  sendAgain: (id) => Effect.promise(() => live.sendAgain(id)),
+  sendAgain: (id) =>
+    Effect.promise(async () =>
+      live.unsaved().some((each) => each.id === id) ? live.sendAgain(id) : null,
+    ).pipe(
+      Effect.flatMap((result) =>
+        result === null
+          ? Effect.fail(new UnsavedMissing({ id, message: `There is no unsaved edit ${id}.` }))
+          : Effect.succeed(result),
+      ),
+    ),
 });
 
 export type Saved<Nodes> = Extract<EditResult<Nodes>, { readonly status: "saved" }>;

@@ -7,9 +7,9 @@ Got: it reads ""
 
 --- a/packages/journal/src/sqlite.ts
 +++ b/packages/journal/src/sqlite.ts
-@@ -284,8 +284,12 @@
-       ),
-     }));
+@@ -344,8 +344,12 @@
+       return { tag: "found", head, start: startOf(from, head), edits: placesOf(from, ids) };
+     });
  
 -  const read = (from: Place, after: number): Reading =>
 -    inPlace(from, (): Reading => {
@@ -22,7 +22,7 @@ Got: it reads ""
        const { canvas, log } = from;
        const head = logOf(from)?.head ?? 0;
        const start = startOf(from, head);
-@@ -322,6 +326,7 @@
+@@ -382,6 +386,7 @@
  
        return { tag: "entries", head, entries };
      });

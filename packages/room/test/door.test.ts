@@ -48,7 +48,7 @@ test("a save goes into the log of its artifact, and the journal knows it by its 
   const { random, digest } = saveOf(2).edit;
   const found = await here.journal.find(from("page"), [{ madeAt: 0, random }]);
 
-  expect(found).toEqual({ tag: "found", start: 1, edits: [{ position: 2, digest }] });
+  expect(found).toEqual({ tag: "found", head: 2, start: 1, edits: [{ position: 2, digest }] });
 });
 
 test("a save is on its way as soon as it is sent, so that nothing closes the door in between", async () => {
