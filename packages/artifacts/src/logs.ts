@@ -49,8 +49,6 @@ export function openLogs({ journal, owner, renew }: LogsOf): Logs {
       return finding.tag === "found" ? finding.edits[0] : giveUp(finding);
     },
     head: async (log) => (await readAfter(log, Number.MAX_SAFE_INTEGER)).head,
-    read: async (log, position) =>
-      (await readAfter(log, position - 1)).entries.find((each) => each.position === position)
-        ?.entry,
+    read: async (log, position) => (await readAfter(log, position - 1)).entries[0]?.entry,
   };
 }

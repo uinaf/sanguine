@@ -50,6 +50,25 @@ test("a server that lost its canvas saves, refuses and finds nothing more", asyn
   expect(await next.room.head("page")).toBe(0);
 });
 
+test("a server that lost its canvas reads nothing from a log, and its room ends", async () => {
+  const root = await newRoot();
+
+  for (const call of ["find", "head", "read"] as const) {
+    const old = await open(root);
+
+    await open(root);
+
+    const asked = {
+      find: () => old.room.find("page", new Uint8Array(16)),
+      head: () => old.room.head("page"),
+      read: () => old.room.read("page", 1),
+    }[call]();
+
+    await expect(asked, call).rejects.toThrow("other_fence");
+    expect(old.room.ended.aborted, call).toBe(true);
+  }
+});
+
 test("a canvas that is taken while a save sends its entry has no entry of the old server", async () => {
   const root = await newRoot();
 

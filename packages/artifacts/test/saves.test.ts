@@ -105,7 +105,12 @@ test("the same save again gets the same revision, and stores nothing", async () 
   const world = await newWorld();
   const first = await world.saves.save(await saveOf(page));
 
-  expect(await world.saves.save(await saveOf(page))).toEqual(first);
+  world.steps.length = 0;
+
+  const again = await world.saves.save(await saveOf(page));
+
+  expect(world.steps).toEqual(["find"]);
+  expect(again).toEqual(first);
   expect(world.stored.size).toBe(2);
   expect(entriesIn(world)).toHaveLength(1);
 });
@@ -269,9 +274,11 @@ test("a file that lands after the claim was lost is named by no entry", async ()
     }
   };
 
-  expect(await world.saves.save(await saveOf(page))).toEqual({ tag: "open" });
+  const answer = await world.saves.save(await saveOf(page));
+
+  expect(world.steps).toEqual(["find", "put", "put"]);
+  expect(answer).toEqual({ tag: "open" });
   expect(world.stored.size).toBe(2);
-  expect(world.steps).not.toContain("send");
 });
 
 test("a save from another history is only looked up", async () => {

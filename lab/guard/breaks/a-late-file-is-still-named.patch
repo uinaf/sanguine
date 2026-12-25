@@ -2,12 +2,12 @@ Break: A file that lands after the claim was lost still gets its entry
 Promise: old-server-writes-nothing
 Rule: O8
 Test: packages/artifacts/test/saves.test.ts > a file that lands after the claim was lost is named by no entry
-Expected: assertion 1, "tag": "open",
-Got: "tag": "saved",
+Expected: assertion 2, [3]: (nothing)
+Got: "send",
 
 --- a/packages/artifacts/src/saves.ts
 +++ b/packages/artifacts/src/saves.ts
-@@ -335,7 +335,6 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
+@@ -330,7 +330,6 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
        const position = head + 1;
        const revision = await nameRevision(position, written.entry);
  
