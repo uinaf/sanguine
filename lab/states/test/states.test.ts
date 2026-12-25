@@ -92,6 +92,22 @@ test("two tabs of one browser can show the same state", async () => {
   }
 });
 
+test("a reload leaves nothing of the visit before it in the browser", async () => {
+  const context = await (browser ?? expect.fail("no browser runs")).newContext();
+
+  onTestFinished(() => context.close());
+
+  const page = await context.newPage();
+  const kept = () => page.evaluate(async () => (await indexedDB.databases()).length);
+
+  for (const _ of ["first", "second"]) {
+    await page.goto(`${url}/?state=canvas-with_cards`);
+    await expect.poll(() => wordsOf(page), { timeout: 15_000 }).toEqual(["Saved"]);
+  }
+
+  await expect.poll(kept).toBe(1);
+});
+
 test.for(states.filter(({ buttons = [] }) => buttons.length > 0))(
   "in $name, each button can be pressed without a mouse, and the focus stays",
   async (state) => {

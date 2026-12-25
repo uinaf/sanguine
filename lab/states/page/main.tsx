@@ -57,7 +57,7 @@ const One = ({ name, setup, visit }: One & { visit: string }) => (
     canvas={Plan}
     views={views}
     id={visit}
-    url={`${wirePath}${name}/${visit}`}
+    url={`${wirePath}${name}/${encodeURIComponent(visit)}`}
     {...(setup.isWithoutCore === "yes" && { coreUrl: "/states/no-core.wasm" })}
   >
     <Unsaved />
@@ -91,13 +91,15 @@ const list = parse(List, await (await fetch(listPath)).json());
 const chosen = new URLSearchParams(location.search).get("state");
 const one = list.find(({ name }) => name === chosen);
 
-const visit = crypto.randomUUID();
+const visit = `${chosen} ${crypto.randomUUID()}`;
 
-if (one === undefined) {
-  await forgetVisits();
-} else if (one.setup.device === "refuses") {
+if (one !== undefined) {
+  await forgetVisits(one.name);
+}
+
+if (one?.setup.device === "refuses") {
   refuseDevice();
-} else if (one.setup.device === "unreadable") {
+} else if (one?.setup.device === "unreadable") {
   await leaveUnreadable(visit);
 }
 
