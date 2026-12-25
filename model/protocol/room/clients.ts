@@ -3,6 +3,7 @@ import { sendAway, slip, spend, stepDown, withClient, withMessage, withServer } 
 import {
   authorOf,
   cutoffEntry,
+  decidesAgain,
   editOf,
   highestOf,
   knowsCutoff,
@@ -92,12 +93,16 @@ const connect = (
   const connection = client.connection + 1;
   const open = client.results.flatMap((result, before) => (result === "open" ? [before + 1] : []));
 
+  const oldest = decidesAgain(rules)
+    ? open.find((number) => !server.known.includes(editOf(person, number)))
+    : open[0];
+
   const next = withServer(state, name, {
     ...server,
     connections: { ...server.connections, [person]: connection },
     nextNumber: {
       ...server.nextNumber,
-      [person]: firstNumber(rules, server, person, open[0] ?? client.results.length + 1),
+      [person]: firstNumber(rules, server, person, oldest ?? client.results.length + 1),
     },
   });
 
@@ -122,7 +127,10 @@ const firstNumber = (
 ): number => {
   const afterStored = highestOf(known, person) + 1;
 
-  if (rules.has("a client names its oldest open edit") && oldestOpen > afterStored) {
+  if (
+    rules.has("a client names its oldest open edit") &&
+    (decidesAgain(rules) || oldestOpen > afterStored)
+  ) {
     return oldestOpen;
   }
 

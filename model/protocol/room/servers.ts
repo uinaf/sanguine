@@ -1,6 +1,7 @@
 import type { Step } from "../search.ts";
 import {
   answer,
+  refuse,
   sendAway,
   sendRequest,
   slip,
@@ -14,6 +15,7 @@ import {
   authorOf,
   batchOf,
   cutoffEntry,
+  decidesAgain,
   eachPerson,
   editOf,
   highestOf,
@@ -21,13 +23,14 @@ import {
   knowsCutoff,
   messageOf,
   newServer,
+  nextOf,
   numberOf,
   numbersOf,
   people,
   rivalOf,
   serverNames,
 } from "./state.ts";
-import type { Entry, Person, Rules, ServerName, State, UpServer } from "./state.ts";
+import type { Entry, Person, Refusal, Rules, ServerName, State, UpServer } from "./state.ts";
 
 type Steps = ReadonlyArray<Step<State>>;
 
@@ -157,25 +160,31 @@ export const takeBack = (server: UpServer, entries: ReadonlyArray<Entry>): UpSer
   ),
 });
 
+const countsAttempts = ({ budget }: Rules): boolean => budget.failure > 0 || budget.tooLarge > 0;
+
+/** What the journal hears, as a story names it. */
+export const nameOf = (batch: string, entries: ReadonlyArray<Entry>): string =>
+  `${entries.length === 0 ? "renew" : "batch"} ${batch}`;
+
 const sendsAgain = (rules: Rules, state: State, name: ServerName, server: UpServer): Steps => {
   const { open } = server;
 
-  if (!open) {
+  if (!open || open.answer) {
     return [];
   }
 
   const steps: Array<Step<State>> = [];
-  const canFail = rules.budget.failure > 0;
+  const isCounted = countsAttempts(rules) && open.entries.length > 0;
   const isOnItsWay = state.journal.requests.some(({ batch }) => batch === batchOf(server));
 
-  if ((!isOnItsWay || state.story.left.copy > 0) && !(canFail && open.attempts >= 3)) {
+  if ((!isOnItsWay || state.story.left.copy > 0) && !(isCounted && open.attempts >= 3)) {
     const again = withServer(isOnItsWay ? spend(state, "copy") : state, name, {
       ...server,
-      open: { ...open, isSentAgain: true, attempts: canFail ? open.attempts + 1 : 0 },
+      open: { ...open, isSentAgain: true, attempts: isCounted ? open.attempts + 1 : 0 },
     });
 
     steps.push({
-      name: `${name} sends batch ${batchOf(server)} again`,
+      name: `${name} sends ${nameOf(batchOf(server), open.entries)} again`,
       next: sendRequest(again, requestOf(server, open.entries)),
     });
   }
@@ -282,9 +291,12 @@ const answersAgain = (rules: Rules, state: State, name: ServerName, server: UpSe
     const waiting = unanswered(rules, state, server, person);
     const stored = waiting.filter((entry) => server.known.includes(entry));
 
-    const passed = waiting.filter(
-      (entry) => !server.known.includes(entry) && numberOf(entry) < highestOf(server.known, person),
-    );
+    const passed = decidesAgain(rules)
+      ? []
+      : waiting.filter(
+          (entry) =>
+            !server.known.includes(entry) && numberOf(entry) < highestOf(server.known, person),
+        );
 
     if (stored.length + passed.length === 0) {
       return [];
@@ -310,7 +322,8 @@ const decides = (rules: Rules, state: State, name: ServerName, server: UpServer)
     return [];
   }
 
-  const mayDecide = (entry: Entry) => isWaiting(rules, state, server, entry);
+  const mayDecide = (entry: Entry) =>
+    !server.refused.includes(entry) && isWaiting(rules, state, server, entry);
 
   const byAuthor = [
     ...people.map((person) =>
@@ -337,12 +350,12 @@ const decides = (rules: Rules, state: State, name: ServerName, server: UpServer)
       name: `${name} decides ${entries.join(" and ")}`,
       next: decide(rules, state, name, server, entries),
     })),
-    ...refuses(rules, state, name, server),
+    ...refuses(rules, state, name, server, byAuthor.flat()),
   ];
 };
 
 const isWaiting = (rules: Rules, state: State, server: UpServer, entry: Entry): boolean => {
-  const { known, connections, nextNumber } = server;
+  const { known, connections } = server;
   const person = authorOf(entry);
 
   if (person === null) {
@@ -373,8 +386,8 @@ const isWaiting = (rules: Rules, state: State, server: UpServer, entry: Entry): 
     connections[person] !== 0 &&
     sent.includes(messageOf(connections[person], number)) &&
     (rules.has("edits are taken in order")
-      ? number === nextNumber[person]
-      : number > highestOf(known, person))
+      ? number === nextOf(rules, server, person)
+      : decidesAgain(rules) || number > highestOf(known, person))
   );
 };
 
@@ -384,18 +397,26 @@ const decide = (
   name: ServerName,
   server: UpServer,
   entries: ReadonlyArray<Entry>,
+  refusals: ReadonlyArray<Refusal> = [],
 ): State => {
   const { journal } = state;
+  const settled = [...entries, ...refusals.map(({ entry }) => entry)];
 
   const decided = withServer(state, name, {
     ...server,
     nextNumber: eachPerson((person) =>
       Math.max(
         server.nextNumber[person],
-        ...numbersOf(entries, person).map((number) => number + 1),
+        ...numbersOf(settled, person).map((number) => number + 1),
       ),
     ),
-    open: { entries, isSentAgain: false, attempts: rules.budget.failure > 0 ? 1 : 0 },
+    open: {
+      entries,
+      refusals,
+      answer: null,
+      isSentAgain: false,
+      attempts: countsAttempts(rules) && entries.length > 0 ? 1 : 0,
+    },
   });
 
   let next = sendRequest(decided, requestOf(server, entries));
@@ -413,13 +434,20 @@ const decide = (
     : next;
 };
 
-const refuses = (rules: Rules, state: State, name: ServerName, server: UpServer): Steps =>
+const refuses = (
+  rules: Rules,
+  state: State,
+  name: ServerName,
+  server: UpServer,
+  waiting: ReadonlyArray<Entry>,
+): Steps =>
   people.flatMap((person) => {
-    const number = server.nextNumber[person];
+    const number = nextOf(rules, server, person);
     const entry = editOf(person, number);
+    const isRepeated = server.refused.includes(entry);
 
     if (
-      state.story.left.refusal === 0 ||
+      (state.story.left.refusal === 0 && !isRepeated) ||
       number < 1 ||
       number > rules.edits[person] ||
       !isWaiting(rules, state, server, entry)
@@ -427,10 +455,37 @@ const refuses = (rules: Rules, state: State, name: ServerName, server: UpServer)
       return [];
     }
 
-    const next = withServer(spend(state, "refusal"), name, {
-      ...server,
-      nextNumber: { ...server.nextNumber, [person]: number + 1 },
-    });
+    const paid = isRepeated ? state : spend(state, "refusal");
+    const refusal = { entry, connection: server.connections[person] };
+    const step = `${name} refuses ${entry}${isRepeated ? " again" : ""}`;
 
-    return [{ name: `${name} refuses ${entry}`, next: answer(next, server, [entry], "refused") }];
+    if (!rules.has("a refusal waits for the journal")) {
+      const next = withServer(paid, name, passOver(server, person, number));
+
+      return [{ name: step, next: answer(next, server, [entry], "refused") }];
+    }
+
+    if (isRepeated && !rules.has("a repeated refusal waits for the journal")) {
+      return [
+        {
+          name: step,
+          next: refuse(paid, name, passOver(server, person, number), [refusal], rules),
+        },
+      ];
+    }
+
+    const others = waiting.filter((other) => authorOf(other) !== person);
+
+    return [
+      { name: step, next: decide(rules, paid, name, server, [], [refusal]) },
+      ...others.map((other) => ({
+        name: `${step} and decides ${other}`,
+        next: decide(rules, paid, name, server, [other], [refusal]),
+      })),
+    ];
   });
+
+const passOver = (server: UpServer, person: Person, number: number): UpServer => ({
+  ...server,
+  nextNumber: { ...server.nextNumber, [person]: number + 1 },
+});

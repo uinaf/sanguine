@@ -24,6 +24,13 @@ node --max-old-space-size=11000 model/protocol/main.ts --wide  # every case
 
 A **cutoff** is a Stop or a removal. Both hit Bo, as a run of an agent or as a person. A batch has the name `fence.head.decision`, so `2.1.0` is the first decision of the server with fence 2 on a log with one entry.
 
+**`renew`** asks the journal if a server still owns the canvas, and stores nothing. In a story it is a request without entries. A server that wants to refuse an edit asks first, because an older owner can not know that the newer one stored this edit. The case "a refusal, there and back" has the stories: Ann reaches the new owner, loses the connection and comes back to the old one ([#120](https://github.com/uinaf/sanguine/issues/120)). What the cases show:
+
+- A refusal leaves only after the journal has said that the claim holds. It goes only to a connection that was there when the server asked.
+- A refusal that the server remembers waits again when it is repeated.
+- `unavailable` refuses nothing. The edit stays open, and the same batch goes out again.
+- `too_large` refuses after `renew`, but only when no attempt is without an answer. With one, the batch can be stored, so the server steps down.
+
 Two designs are here that the rules do not use, because they show the reason: a door in the journal that `commit` checks (J7), and holds that the journal stores.
 
 ## What it does not show
@@ -31,10 +38,10 @@ Two designs are here that the rules do not use, because they show the reason: a 
 - **Larger cases.** It is a search of small ones and no proof. The journal takes a batch only from the newest owner, on the head that it was decided on, so more servers or edits add more refused batches. That is an argument, and the model does not check it.
 - **The real code.** [The simulator](../../lab/sim/README.md) plays random stories on that.
 - **What an entry does to the document.** That is in [the other model](../README.md).
-- `renew`, more than one log, snapshots, history, forgetting a client and restoring a backup. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.
+- `renew` on a timer (O2), more than one log, snapshots, history, forgetting a client and restoring a backup. [#35](https://github.com/uinaf/sanguine/issues/35) adds them.
 
 ## When you change it
 
 - **A new rule** needs a guard, a case that breaks without it, and its saved story. A test fails when a guard has no case.
 - **A number of states changes** when you add a step or a field. Say in the pull request why. A smaller number can mean that the search does not reach something any more.
-- `forget` in [`room/change.ts`](room/change.ts) drops what can not matter any more, so that equal states become one. A mistake there can hide a broken promise. The numbers of states come from an older program in Blood. Another one in TypeScript, which stored states in another way, agreed on every case that both had.
+- `forget` in [`room/change.ts`](room/change.ts) drops what can not matter any more, so that equal states become one. A mistake there can hide a broken promise. The numbers of most cases come from an older program in Blood. It took a gap in the stored numbers for a refusal, so the cases with a refusal, and "edits are taken in any order", have new numbers. Another one in TypeScript, which stored states in another way, agreed on every case that both had. The new numbers come only from this program.

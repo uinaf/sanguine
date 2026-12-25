@@ -1,13 +1,32 @@
 import type { Step } from "../search.ts";
-import { answer, slip, spend, stepDown, withJournal, withServer, withStory } from "./change.ts";
-import { giveUpBatch, takeBack } from "./servers.ts";
-import { authorOf, batchOf, waiterOf } from "./state.ts";
-import type { Journal, Request, Rules, ServerName, State, UpServer } from "./state.ts";
-
-type Answer = "stored" | "sameBatch" | "fenced" | "closed" | "conflict";
+import {
+  answer,
+  refuse,
+  sendRequest,
+  slip,
+  spend,
+  stepDown,
+  withJournal,
+  withServer,
+  withStory,
+} from "./change.ts";
+import { giveUpBatch, nameOf, requestOf, takeBack } from "./servers.ts";
+import { authorOf, batchOf, serverNames, waiterOf } from "./state.ts";
+import type {
+  Answer,
+  Entry,
+  Journal,
+  Refusal,
+  Request,
+  Rules,
+  ServerName,
+  State,
+  UpServer,
+} from "./state.ts";
 
 export const journalSteps = (rules: Rules, state: State): ReadonlyArray<Step<State>> => [
   ...state.journal.requests.flatMap((request, at) => runs(rules, state, request, at)),
+  ...hears(rules, state),
   ...cutoffSteps(rules, state),
 ];
 
@@ -50,41 +69,83 @@ const runs = (
 
   const result = check(rules, state.journal, request);
   const stored = result === "stored" ? store(arrived, request) : arrived;
-  const { batch } = request;
+  const what = nameOf(request.batch, request.entries);
   const steps: Array<Step<State>> = [];
 
-  steps.push({
-    name: `the journal gets batch ${batch}`,
-    next: waiter ? hear(rules, stored, waiter, result) : stored,
-  });
+  const add = (name: string, next: State, heard: (waiter: ServerName) => State) => {
+    steps.push({ name, next: waiter ? heard(waiter) : next });
 
-  if (waiter && left.lostAnswer > 0) {
-    steps.push({
-      name: `the journal gets batch ${batch}, but the answer is lost`,
-      next: spend(stored, "lostAnswer"),
-    });
+    if (waiter && left.lostAnswer > 0) {
+      steps.push({ name: `${name}, but the answer is lost`, next: spend(next, "lostAnswer") });
+    }
+  };
+
+  if (result !== "stored" || left.tooLarge !== Infinity) {
+    add(`the journal gets ${what}`, stored, (name) => reply(rules, stored, name, result));
   }
 
   if (left.failure > 0) {
     const failed = spend(arrived, "failure");
+    add(`the journal fails with ${what}`, failed, (name) => hearFailed(rules, failed, name));
+  }
 
-    steps.push({
-      name: `the journal fails with batch ${batch}`,
-      next: waiter ? hearFailed(rules, failed, waiter) : failed,
-    });
+  if (left.tooLarge > 0 && request.entries.length > 0) {
+    const refused = spend(arrived, "tooLarge");
 
-    if (waiter && left.lostAnswer > 0) {
-      steps.push({
-        name: `the journal fails with batch ${batch}, but the answer is lost`,
-        next: spend(failed, "lostAnswer"),
-      });
-    }
+    add(`the journal finds ${what} too large`, refused, (name) =>
+      hearTooLarge(rules, refused, name),
+    );
   }
 
   return steps;
 };
 
+const reply = (rules: Rules, state: State, name: ServerName, result: Answer): State => {
+  const { server, open } = waiting(state, name);
+
+  return open.refusals.length === 0
+    ? hear(rules, state, name, result)
+    : withServer(state, name, { ...server, open: { ...open, answer: open.answer ?? result } });
+};
+
+const hears = (rules: Rules, state: State): ReadonlyArray<Step<State>> =>
+  serverNames.flatMap((name) => {
+    const server = state.servers[name];
+
+    return server.phase === "serving" && server.open?.answer
+      ? [
+          {
+            name: `${name} hears the answer to ${nameOf(batchOf(server), server.open.entries)}`,
+            next: hearWithRefusals(rules, state, name, server.open.answer),
+          },
+        ]
+      : [];
+  });
+
+const hearWithRefusals = (rules: Rules, state: State, name: ServerName, result: Answer): State => {
+  const { server, open } = waiting(state, name);
+
+  if (result === "held") {
+    return refuse(state, name, giveUpBatch(server), open.refusals, rules);
+  }
+
+  if (result === "stored" || result === "sameBatch") {
+    const next = confirm(state, name);
+    const confirmed = next.servers[name];
+
+    return confirmed.phase === "serving"
+      ? refuse(next, name, confirmed, open.refusals, rules)
+      : next;
+  }
+
+  return stepDown(state, name);
+};
+
 const check = (rules: Rules, journal: Journal, request: Request): Answer => {
+  if (request.entries.length === 0) {
+    return request.fence < journal.fence ? "fenced" : "held";
+  }
+
   for (const step of rules.checks) {
     if (
       step === "fence" &&
@@ -161,6 +222,8 @@ const hear = (rules: Rules, state: State, name: ServerName, result: Answer): Sta
     case "stored":
     case "sameBatch":
       return confirm(state, name);
+    case "held":
+      return withServer(state, name, giveUpBatch(server));
     case "fenced":
       return stepDown(
         rules.has("fenced is unknown") ? state : answer(state, server, open.entries, "refused"),
@@ -201,9 +264,48 @@ const hearConflict = (rules: Rules, state: State, name: ServerName): State => {
 
 const hearFailed = (rules: Rules, state: State, name: ServerName): State => {
   const { server, open } = waiting(state, name);
-  const attempts = open.attempts - 1;
+  const attempts = Math.max(0, open.attempts - 1);
+
+  if (rules.has("unavailable refuses nothing")) {
+    return withServer(state, name, { ...server, open: { ...open, attempts } });
+  }
 
   return attempts === 0 || !rules.has("every attempt must fail before a refusal")
-    ? withServer(answer(state, server, open.entries, "refused"), name, giveUpBatch(server))
+    ? refuse(state, name, giveUpBatch(server), refusalsOf(server, open.entries), rules)
     : withServer(state, name, { ...server, open: { ...open, attempts } });
+};
+
+const refusalsOf = (
+  { connections }: UpServer,
+  entries: ReadonlyArray<Entry>,
+): ReadonlyArray<Refusal> =>
+  entries.flatMap((entry) => {
+    const person = authorOf(entry);
+
+    return person === null ? [] : [{ entry, connection: connections[person] }];
+  });
+
+const hearTooLarge = (rules: Rules, state: State, name: ServerName): State => {
+  const { server, open } = waiting(state, name);
+  const attempts = open.attempts - 1;
+
+  if (attempts > 0 && rules.has("every attempt must fail before a refusal")) {
+    return rules.has("an unsure batch that is too large ends the claim")
+      ? stepDown(state, name)
+      : withServer(state, name, { ...server, open: { ...open, attempts } });
+  }
+
+  const next = giveUpBatch(server);
+  const refusals = [...open.refusals, ...refusalsOf(server, open.entries)];
+
+  if (!rules.has("too large waits for the journal")) {
+    return refuse(state, name, next, refusals, rules);
+  }
+
+  const asking: UpServer = {
+    ...next,
+    open: { entries: [], refusals, answer: null, isSentAgain: false, attempts: 0 },
+  };
+
+  return sendRequest(withServer(state, name, asking), requestOf(asking, []));
 };

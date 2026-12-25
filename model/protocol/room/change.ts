@@ -6,6 +6,7 @@ import type {
   Journal,
   Message,
   Person,
+  Refusal,
   Request,
   Rules,
   Server,
@@ -84,6 +85,33 @@ export const answer = (
   return next;
 };
 
+/** The server refuses these edits, and remembers it. */
+export const refuse = (
+  state: State,
+  name: ServerName,
+  server: UpServer,
+  refusals: ReadonlyArray<Refusal>,
+  rules: Rules,
+): State => {
+  let next = withServer(state, name, {
+    ...server,
+    refused: [...new Set([...server.refused, ...refusals.map(({ entry }) => entry)])].toSorted(),
+  });
+
+  for (const { entry, connection } of refusals) {
+    const person = authorOf(entry);
+
+    if (person !== null) {
+      const isOld = rules.has("a refusal goes only to a connection that is older than the check");
+      const to = isOld ? connection : server.connections[person];
+      const connections = { ...server.connections, [person]: to };
+      next = answer(next, { ...server, connections }, [entry], "refused");
+    }
+  }
+
+  return next;
+};
+
 /** The server is gone, or knows that it lost the canvas. Its clients look for another one. */
 export const stepDown = (state: State, name: ServerName): State => {
   let next = withServer(state, name, { phase: "down" });
@@ -143,6 +171,7 @@ export const forget = (state: State, rules: Rules): State => {
   const canStillCount = (request: Request): boolean =>
     waiterOf(state, request) !== null ||
     !(
+      request.entries.length === 0 ||
       (rules.has("the journal checks the fence") && request.fence < journal.fence) ||
       (rules.has("the journal checks the head") && request.expectedHead < journal.log.length) ||
       (rules.cutoffIn === "journal" &&
