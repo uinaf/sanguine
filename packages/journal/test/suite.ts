@@ -209,6 +209,15 @@ export function testJournal<Given extends Store>(adapter: Adapter<Given>): void 
     ).toBe("lost");
   });
 
+  test("an owner that has just stored a batch loses its claim as well", async () => {
+    const { journal, batch } = await opened();
+
+    await journal.commit(batch);
+    expect(await journal.renew(batch), "after its batch").toBe("held");
+    await journal.claim("canvas");
+    expect(await journal.renew(batch), "after the next claim").toBe("lost");
+  });
+
   test("a question about a claim stores nothing", async () => {
     const { store, journal, batch } = await opened();
     const next = { ...batch, batchId: newDecision(), expectedHead: 2 };
