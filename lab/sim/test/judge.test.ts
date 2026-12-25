@@ -141,7 +141,10 @@ function requestOf(number: number, work: Parameters<typeof taskOf>[0]) {
   const { changes, run, countsIn, request } = taskOf(work, "history");
   const content = must(encodeEditContent({ changes: [...changes], run, countsIn, request }));
 
-  return { clientId: "id", number, digest: createHash("sha256").update(content).digest() };
+  return {
+    ...{ clientId: "id", number, oldestOpenEdit: 1 },
+    digest: createHash("sha256").update(content).digest(),
+  };
 }
 
 const mailOf = (kind: ServerMessageKind) => ({

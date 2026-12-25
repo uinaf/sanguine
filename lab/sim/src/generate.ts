@@ -401,7 +401,9 @@ export function newStory(seed: number, servers: number): Story {
   const agent = newAgent(seed, { tabs, authors, lengthMs, firstId: editCount + steps.length + 1 });
 
   const closing = new Set(
-    steps.flatMap((step) => (step.do === "close" && step.forGood ? [step.tab] : [])),
+    [...steps, ...(agent?.steps ?? [])].flatMap((step) =>
+      step.do === "close" && step.forGood ? [step.tab] : [],
+    ),
   );
 
   const full = new Set(
