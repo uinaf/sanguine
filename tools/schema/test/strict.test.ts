@@ -16,6 +16,7 @@ const roots = [
   "Edit",
   "EditContent",
   "Entry",
+  "SnapshotPart",
   "CoreInput",
   "CoreOutput",
   "ClientMessage",
@@ -152,11 +153,15 @@ test("the paths reach every message, and every root and list of bytes is here", 
     "RunEnded.digest: not a message",
     "Undo.digest: not a message",
     "Entries.entries: Entry",
+    "SavedNumber.digest: not a message",
     "Mark.bytes: not a message",
     "EntryPart.bytes: not a message",
     "Compressed.deflate: ServerMessage",
+    "LoadPart.part: SnapshotPart",
+    "ComparePart.part: SnapshotPart",
     "Batch.entries: Entry",
     "SettledNumber.digest: not a message",
+    "Part.part: SnapshotPart",
   ]);
 });
 

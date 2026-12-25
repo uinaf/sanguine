@@ -14,6 +14,6 @@ diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
 -      return;
 -    }
 -
-     try {
-       if (next !== undefined && next.core === undefined) {
-         next = { ...next, core: await openNextCore() };
+     if (connection !== undefined) {
+       return;
+     }

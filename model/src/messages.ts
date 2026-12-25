@@ -27,11 +27,14 @@ export type {
 
 export {
   decodeEntry,
+  decodeSnapshotPart,
   encodeEntry,
+  encodeSnapshotPart,
   KeptReason,
   maxSize,
   RefusalReason,
   RunEnd,
+  RunStage,
 } from "@sanguine.build/proto/v1";
 
 export type {
@@ -48,6 +51,7 @@ export type {
   RunRequest,
   SavedEdit,
   Sender,
+  SnapshotPart,
   StoredChange,
   StoredField,
   Undo,

@@ -49,21 +49,22 @@ const Count = object({ count: number() });
 
 const Part = object({ bytes: instance(Uint8Array), digest: instance(Uint8Array) });
 
-const done: Done = { tag: "done" };
-const notNow: Done = { tag: "not_now" };
+const done = { tag: "done" } as const;
+const notNow = { tag: "not_now" } as const;
 
 type NotStored = Extract<Done, { tag: "failed" | "unknown" }>;
 
 type File = {
   inOneWrite: <Result>(work: () => Result) => Result | NotStored;
   asOwner: (owner: Owner, work: () => Done) => Done;
+  isPresent: (place: Pick<Owner, "canvas" | "history">) => boolean;
   inPlace: <Result>(from: SnapshotPlace, work: () => Result) => Result | Elsewhere;
   rangeOf: (canvas: string) => { head: number; start: number };
 };
 
 export function openSnapshots(
   database: DatabaseSync,
-  { inOneWrite, asOwner, inPlace, rangeOf }: File,
+  { inOneWrite, asOwner, isPresent, inPlace, rangeOf }: File,
 ): Snapshots {
   const list = database.prepare(
     "SELECT name, position, state, parts FROM snapshot WHERE canvas = ? ORDER BY position DESC",
@@ -223,6 +224,20 @@ export function openSnapshots(
         }
 
         remove.run(owner.canvas, name);
+
+        return done;
+      }),
+    allowSnapshots: async (place, wrong) =>
+      inOneWrite(() => {
+        const rows = rowsOf(place.canvas).filter(({ name }) => wrong.includes(name));
+
+        if (!isPresent(place) || rows.some(({ state }) => state !== "wrong")) {
+          return notNow;
+        }
+
+        for (const { name } of rows) {
+          remove.run(place.canvas, name);
+        }
 
         return done;
       }),

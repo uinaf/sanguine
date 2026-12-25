@@ -27,6 +27,8 @@ export type Browser = {
 
 const nameOfTab = (count: number): string => `tab-${String(count).padStart(4, "0")}`;
 
+const hasWork = ({ edits, unseen }: Kept): boolean => edits.length + unseen.length > 0;
+
 export function memoryBrowser(): Browser {
   const held = new Set<string>();
   let records = new Map<string, Kept>();
@@ -58,12 +60,17 @@ export function memoryBrowser(): Browser {
       return {
         ...{ name, device: deviceOf(name) },
         closedTabs: {
-          areWaiting: async () =>
+          areWaiting: async (person) =>
             [...records].some(
-              ([each, { edits, unseen }]) => isFree(each) && edits.length + unseen.length > 0,
+              ([each, kept]) =>
+                isFree(each) && hasWork(kept) && (person === undefined || kept.person === person),
             ),
-          take: async () => {
-            const next = [...records.keys()].toSorted().find(isFree);
+          take: async (person) => {
+            const next = [...records]
+              .toSorted(([one], [other]) => (one < other ? -1 : 1))
+              .find(
+                ([each, kept]) => isFree(each) && (kept.person === person || !hasWork(kept)),
+              )?.[0];
 
             if (next === undefined) {
               return undefined;
@@ -71,7 +78,13 @@ export function memoryBrowser(): Browser {
 
             held.add(next);
 
-            return { name: next, device: deviceOf(next) };
+            return {
+              name: next,
+              device: deviceOf(next),
+              free: async () => {
+                held.delete(next);
+              },
+            };
           },
           free: async (written) => {
             await written;
@@ -193,7 +206,13 @@ export function shippedBrowser(): Browser {
         take: async (person) => {
           const closed = await run(() => closedTabs.take(person));
 
-          return closed && { name: closed.name, device: inside(closed.device) };
+          return (
+            closed && {
+              name: closed.name,
+              device: inside(closed.device),
+              free: () => run(closed.free),
+            }
+          );
         },
       },
     };

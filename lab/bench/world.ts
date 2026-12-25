@@ -250,7 +250,7 @@ export async function openWorld(): Promise<Watched> {
         clientId: "before",
         number,
         run: 0,
-        seenIn: "",
+        countsIn: "",
         digest: new Uint8Array(32),
         changes,
       };

@@ -156,9 +156,10 @@ message Edit {
   uint64 run = 5;
   // Absent in an edit with changes.
   RunRequest request = 6;
-  // The history in which the agent read, for every seen_up_to of the edit. An edit of an agent with
-  // changes always names it. The server takes an empty one for an unknown history.
-  string seen_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
+  // The history of every position in the edit: each seen_up_to, the run in which it acts, and the run
+  // that it ends or undoes (E11, E15). Empty when it has none of them. The server takes an empty one
+  // for an unknown history.
+  string counts_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
 }
 
 // What the client hashes for the digest of an edit. It is never sent.
@@ -171,7 +172,7 @@ message EditContent {
   // Absent in an edit with changes.
   RunRequest request = 6;
   // As in Edit. It is not the history in which the edit was made.
-  string seen_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
+  string counts_in = 7 [(sanguine.limits.field) = {max_bytes: 64}];
 }
 
 // ---- Log ----
@@ -301,6 +302,94 @@ message Entries {
   uint64 after = 1;
   // Each item is an encoded Entry, so that a host can store and send it without reading it.
   repeated bytes entries = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 4194304, max_count: 10000, counts_from: "after", encodes: "Entry"}];
+}
+
+// ---- Snapshots ----
+
+message SnapshotField {
+  string name = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  Value value = 2 [(sanguine.limits.field) = {required: true}];
+  // As in StoredField.
+  uint32 writer = 3 [(sanguine.limits.field) = {min: 1}];
+  // The entry that last wrote it.
+  uint64 position = 4 [(sanguine.limits.field) = {min: 1}];
+}
+
+message SnapshotObject {
+  string id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  string type = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  repeated SnapshotField fields = 3 [(sanguine.limits.field) = {max_count: 1015}];
+  // The last undo that took a field of this object away, or 0.
+  uint64 gone_position = 4;
+}
+
+message SavedNumber {
+  uint64 number = 1 [(sanguine.limits.field) = {min: 1}];
+  bytes digest = 2 [(sanguine.limits.field) = {min_bytes: 32, max_bytes: 32}];
+  uint64 position = 3 [(sanguine.limits.field) = {min: 1}];
+}
+
+// Only a client with a saved edit. A refusal is in no entry, so it is not here either.
+message SnapshotClient {
+  string client_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  uint64 floor = 2 [(sanguine.limits.field) = {min: 1}];
+  repeated SavedNumber saved = 3 [(sanguine.limits.field) = {max_count: 1000000}];
+}
+
+// What an undo puts back.
+message EarlierField {
+  string object_id = 1 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  string name = 2 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64}];
+  // Absent when the field was not there before the run.
+  Value value = 3;
+  // As in StoredField. 0 without an earlier value.
+  uint32 writer = 4;
+}
+
+enum RunStage {
+  RUN_STAGE_UNSPECIFIED = 0;
+  RUN_STAGE_OPEN = 1;
+  RUN_STAGE_ENDED = 2;
+  RUN_STAGE_UNDONE = 3;
+}
+
+// The number of the run is in its author.
+message SnapshotRun {
+  // As in StoredField.
+  uint32 author = 1 [(sanguine.limits.field) = {min: 1}];
+  RunStage stage = 2 [(sanguine.limits.field) = {min: 1}];
+  // The entry of the undo. 0 in every other stage.
+  uint64 undone_at = 3;
+  // It created or deleted an object, so its undo is refused.
+  bool has_objects = 4;
+  // Sorted by the object id and then by the name. None when no undo needs them.
+  repeated EarlierField earlier = 5 [(sanguine.limits.field) = {max_count: 1000000}];
+}
+
+// One part of a snapshot. It is stored as it is, and the host never reads it. The objects come first,
+// then the deleted ids, the clients and the runs, each in the order of model/SPEC.md. An object is
+// never cut. A client or a run that does not fit comes again as the first of its kind in the next part,
+// with what follows.
+//
+// Any object fits alone with its writers. An item takes at least 3 bytes, so max_bytes is reached
+// before any max_count of 1000000.
+message SnapshotPart {
+  option (sanguine.limits.message) = {root: true, max_bytes: 262144, max_depth: 8};
+  // Version of the meaning of a snapshot. Always field 1. This file is 1. It has nothing to do with
+  // the format of an entry.
+  uint32 format = 1 [(sanguine.limits.field) = {min: 1}];
+  // The head of the copy. The same in all parts.
+  uint64 position = 2;
+  // The first part is 0.
+  uint32 number = 3;
+  // Another part follows.
+  bool more = 4;
+  // Everybody whom this part names, each once, in the order of the first use.
+  repeated Author writers = 5 [(sanguine.limits.field) = {max_count: 1000000}];
+  repeated SnapshotObject objects = 6 [(sanguine.limits.field) = {max_count: 1000000}];
+  repeated string deleted_ids = 7 [(sanguine.limits.field) = {min_bytes: 1, max_bytes: 64, max_count: 1000000}];
+  repeated SnapshotClient clients = 8 [(sanguine.limits.field) = {max_count: 1000000}];
+  repeated SnapshotRun runs = 9 [(sanguine.limits.field) = {max_count: 1000000}];
 }
 
 // ---- Answers ----

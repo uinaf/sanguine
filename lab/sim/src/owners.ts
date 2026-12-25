@@ -37,12 +37,17 @@ type Refusal = {
   readonly on: ReadonlyArray<Canvas>;
 };
 
+type Trusted = Pick<Refusal, "tab" | "edit" | "reason"> & {
+  readonly refusedBefore: ReadonlyArray<Edit>;
+};
+
 type Owner = {
   readonly claim: Claim;
   readonly tries: Array<Open>;
   readonly arrivals: Map<string, Arrival>;
   readonly questions: Array<Question>;
   refusals: ReadonlyArray<Refusal>;
+  trusted: ReadonlyArray<Trusted>;
   arrived: number;
   open: Open | undefined;
   knows: number;
@@ -86,6 +91,13 @@ const breaks = (now: Canvas, edit: Edit, reason?: string): boolean => {
     (reason === undefined || [...decision.reasons].some((known) => known === reason))
   );
 };
+
+const playedOn = (start: Canvas, edits: ReadonlyArray<Edit>): Canvas =>
+  edits.reduce((now, edit) => {
+    const decision = decide(now, edit);
+
+    return decision.ok ? decision.canvas : now;
+  }, start);
 
 export function watchOwners(
   { fail, object, saw, now: time }: Stage,
@@ -218,6 +230,13 @@ export function watchOwners(
   }
 
   function checkOrder(owner: Owner, open: Open): void {
+    for (const trust of owner.trusted) {
+      if (trust.refusedBefore.some((each) => holds(open, each))) {
+        owner.trusted = owner.trusted.filter((other) => other !== trust);
+        failRefusal("refused a good edit", trust.tab, trust.edit, trust.reason, passedOver);
+      }
+    }
+
     for (const refusal of owner.refusals) {
       const { tab, edit, reason, first, on } = refusal;
 
@@ -225,15 +244,7 @@ export function watchOwners(
         each !== undefined && holds(open, each) ? [each] : [],
       );
 
-      const isTrue = on.some((each) => {
-        const now = waited.reduce((canvasNow, next) => {
-          const decision = decide(canvasNow, next);
-
-          return decision.ok ? decision.canvas : canvasNow;
-        }, each);
-
-        return breaks(now, edit, reason);
-      });
+      const isTrue = on.some((each) => breaks(playedOn(each, waited), edit, reason));
 
       if (!isTrue) {
         owner.refusals = owner.refusals.filter((other) => other !== refusal);
@@ -289,29 +300,60 @@ export function watchOwners(
     }
   }
 
-  function isPassedOver({ line, tab, server }: Mail, edit: Edit, reason: string): boolean {
+  function olderOf({ line, tab, server }: Mail, edit: Edit): Array<Edit> {
     const since = (each: Edit) => owners.get(server)?.arrivals.get(each.digest)?.waitsSince ?? 0;
-    const newest = canvases.at(-1) ?? empty;
-    let now = newest;
-
     const came = cameOn.get(line) ?? [];
 
-    for (const number of came.slice(0, came.indexOf(edit.number ?? 0))) {
+    return came.slice(0, came.indexOf(edit.number ?? 0)).flatMap((number) => {
       const older = people.editAt(tab, edit.client, number);
 
-      if (
-        !answered.has(`${line} ${number}`) &&
+      return !answered.has(`${line} ${number}`) &&
         older !== undefined &&
         since(older) < since(edit) &&
         placeOf(older) === undefined
-      ) {
-        const decision = decide(now, older);
+        ? [older]
+        : [];
+    });
+  }
 
-        now = decision.ok ? decision.canvas : now;
-      }
+  function canHaveRefused(server: string, owner: Owner, edit: Edit): boolean {
+    const arrival = owner.arrivals.get(edit.digest);
+
+    if (
+      arrival === undefined ||
+      owner.tries.some((open) => holds(open, edit) && !isTurnedDown(open))
+    ) {
+      return false;
     }
 
-    return breaks(newest, edit, reason) && !breaks(now, edit, reason);
+    return (
+      isReused(server, edit) ||
+      lieAboutJournal(owner, arrival, edit) === undefined ||
+      canvases.slice(arrival.entries).some((each) => breaks(each, edit))
+    );
+  }
+
+  function isPassedOver(mail: Mail, edit: Edit, reason: string): boolean {
+    const newest = canvases.at(-1) ?? empty;
+    const owner = owners.get(mail.server);
+    const older = olderOf(mail, edit);
+
+    const isGoodAfter = (tried: ReadonlyArray<Edit>) =>
+      breaks(newest, edit, reason) && !breaks(playedOn(newest, tried), edit, reason);
+
+    if (owner === undefined || !isGoodAfter(older)) {
+      return false;
+    }
+
+    const refusedBefore = older.filter((each) => canHaveRefused(mail.server, owner, each));
+
+    if (isGoodAfter(older.filter((each) => !refusedBefore.includes(each)))) {
+      return true;
+    }
+
+    owner.trusted = [...owner.trusted, { ...{ tab: mail.tab, edit, reason }, refusedBefore }];
+
+    return false;
   }
 
   function refuse(mail: Mail, edit: Edit, value: number): void {
@@ -570,8 +612,8 @@ export function watchOwners(
 
       refusedBy.set(server, new Map(known.filter(([, { hasTrapped }]) => hasTrapped)));
       owners.set(server, {
-        ...{ claim, tries: [], arrivals: new Map(), questions: [], refusals: [], arrived: 0 },
-        ...{ open: undefined, knows: read, surely: read },
+        ...{ claim, tries: [], arrivals: new Map(), questions: [], arrived: 0 },
+        ...{ refusals: [], trusted: [], open: undefined, knows: read, surely: read },
       });
     },
     asksToRead: (server, wanted, history, after) => {
