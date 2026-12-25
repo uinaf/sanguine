@@ -1,7 +1,7 @@
-import { digestOf } from "../src/digest.ts";
+import { type Bytes, digestOf } from "../src/digest.ts";
 import type { Save, SaveAnswer } from "../src/saves.ts";
 
-const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+const bytes = (text: string): Bytes => new TextEncoder().encode(text);
 
 export type Tree = Readonly<Record<string, string>>;
 

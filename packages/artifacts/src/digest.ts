@@ -4,7 +4,10 @@ export const toHex = (bytes: Uint8Array): string =>
 export const fromHex = (hex: string): Uint8Array =>
   Uint8Array.from(hex.match(/../gu) ?? [], (byte) => Number.parseInt(byte, 16));
 
+/** Bytes that no other thread can change, so they are hashed without a copy. */
+export type Bytes = Uint8Array<ArrayBuffer>;
+
 /** SHA-256 in lower-case hex. */
-export async function digestOf(content: Uint8Array): Promise<string> {
-  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(content))));
+export async function digestOf(content: Bytes): Promise<string> {
+  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", content)));
 }

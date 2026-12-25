@@ -1,9 +1,10 @@
 import type { EditId, Known } from "@sanguine.build/journal";
 
-import { digestOf, fromHex, toHex } from "./digest.ts";
+import { type Bytes, digestOf, fromHex, toHex } from "./digest.ts";
 import type { Files } from "./files.ts";
 import type { Logs } from "./logs.ts";
 import type { Memory, Slot } from "./memory.ts";
+import { isName } from "./names.ts";
 import { type CanvasSpace, type NoSpace, type Space, weigh } from "./quota.ts";
 import { digestRequest, nameRevision, type Revision, writeRevision } from "./revision.ts";
 import { openShelf, type Stored } from "./stored.ts";
@@ -39,7 +40,7 @@ export type SentFile = {
    * Without it, the file is one of `base`. It never gives more than `size` bytes, and it fails when
    * `stopped` ends or the caller is too slow, because the save holds its memory until then.
    */
-  readonly content?: (stopped: AbortSignal) => Promise<Uint8Array>;
+  readonly content?: (stopped: AbortSignal) => Promise<Bytes>;
 };
 
 export type Save = Who & {
@@ -55,6 +56,7 @@ export type Save = Who & {
 
 export type Refusal =
   | BadTree
+  | { readonly tag: "bad_name"; readonly what: "artifact" | "saveId" | "runtime" }
   | { readonly tag: "other_request" }
   | { readonly tag: "unknown_base" }
   | { readonly tag: "wrong_content"; readonly path: string }
@@ -116,6 +118,12 @@ function changedBetween(one: Map<string, string>, other: Map<string, string>): A
   const paths = new Set([...one.keys(), ...other.keys()]);
 
   return [...paths].filter((path) => one.get(path) !== other.get(path)).toSorted();
+}
+
+function findBadName(save: Save): Refusal | undefined {
+  const what = (["saveId", "runtime"] as const).find((word) => !isName(save[word]));
+
+  return what === undefined ? undefined : { tag: "bad_name", what };
 }
 
 /** One for each room. It ends with the room, and never gets a newer claim (O8). */
@@ -209,14 +217,18 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
 
     goOn();
 
+    if (!isName(save.artifact)) {
+      return refuse({ tag: "bad_name", what: "artifact" });
+    }
+
     const request = await digestRequest(save);
     const random = await randomOf(save);
-    const badTree = checkTree(save);
+    const bad = findBadName(save) ?? checkTree(save);
     const named = save.files.map(({ path, digest, size }) => ({ name: "", path, digest, size }));
     const contents = new Map<string, Uint8Array>();
     let wrong: string | undefined;
 
-    if (badTree === undefined) {
+    if (bad === undefined) {
       const sent = save.files.filter(({ content }) => content !== undefined);
       const largest = Math.max(...save.files.map(({ size }) => weigh(size)));
       const bytes = sent.reduce((sum, { size }) => sum + weigh(size), 0);
@@ -263,8 +275,8 @@ export function openSaves({ canvas, room, files, space, memory, now }: Parts): S
         return answerKnown(known);
       }
 
-      if (badTree !== undefined) {
-        return refuse(badTree);
+      if (bad !== undefined) {
+        return refuse(bad);
       }
 
       if (wrong !== undefined) {

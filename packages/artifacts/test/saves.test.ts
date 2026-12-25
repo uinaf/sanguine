@@ -5,7 +5,7 @@ import { expect, test } from "vite-plus/test";
 
 import "../../core/test/whole.ts";
 import { keptEachTime } from "../../room/test/kept.ts";
-import { toHex } from "../src/digest.ts";
+import { type Bytes, toHex } from "../src/digest.ts";
 import type { Files } from "../src/files.ts";
 import { openMemory } from "../src/memory.ts";
 import { openQuota } from "../src/quota.ts";
@@ -14,14 +14,14 @@ import { openSaves, type Room, type Sending } from "../src/saves.ts";
 import { findWhole } from "../src/stored.ts";
 import { revisionIn, saveOf } from "./save.ts";
 
-const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+const bytes = (text: string): Bytes => new TextEncoder().encode(text);
 
 type World = Awaited<ReturnType<typeof newWorld>>;
 
 async function* listNothing(): AsyncGenerator<[]> {}
 
 async function newWorld() {
-  const stored = new Map<string, Uint8Array>();
+  const stored = new Map<string, Bytes>();
   const logs = new Map<string, Array<Sending>>();
   const steps: Array<string> = [];
   const ended = new AbortController();
@@ -38,7 +38,7 @@ async function newWorld() {
     put: async (name, content) => {
       steps.push("put");
       await hooks.put();
-      stored.set(name, content);
+      stored.set(name, new Uint8Array(content));
     },
     get: async (name) => stored.get(name) ?? "missing",
     list: listNothing,
@@ -253,6 +253,28 @@ test("a save that lost its claim before the refusal hears nothing final", async 
   });
 });
 
+test.for<[string, string]>([
+  ["is empty", ""],
+  ["has a zero character", "a\0b"],
+  ["has half of a character", "a\ud800"],
+  ["has more than 512 bytes", "é".repeat(257)],
+])("a name that %s is refused before anything is stored", async ([, name]) => {
+  for (const what of ["artifact", "saveId", "runtime"] as const) {
+    const world = await newWorld();
+    const answer = await world.saves.save(await saveOf(page, { [what]: name }));
+
+    expect(world.steps).toEqual(what === "artifact" ? ["renew"] : ["find", "renew"]);
+    expect(answer).toEqual({ tag: "refused", why: { tag: "bad_name", what } });
+  }
+});
+
+test("a name of 512 bytes is accepted", async () => {
+  const world = await newWorld();
+  const save = await saveOf(page, { artifact: "é".repeat(256) });
+
+  expect(await world.saves.save(save)).toMatchObject({ tag: "saved" });
+});
+
 test("a content with another digest is refused, and nothing is stored", async () => {
   const world = await newWorld();
   const save = await saveOf(page);
@@ -312,7 +334,7 @@ async function hangingSave() {
   const { promise: started, resolve: isStarted } = Promise.withResolvers<void>();
 
   const content = (stopped: AbortSignal) => {
-    const { promise, reject } = Promise.withResolvers<Uint8Array>();
+    const { promise, reject } = Promise.withResolvers<Bytes>();
 
     stopped.addEventListener("abort", () => reject(new Error("the upload was cut")));
     isStarted();

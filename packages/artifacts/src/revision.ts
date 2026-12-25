@@ -18,7 +18,7 @@ import {
 } from "valibot";
 
 import { limits } from "./budget.ts";
-import { digestOf } from "./digest.ts";
+import { type Bytes, digestOf } from "./digest.ts";
 import { isPath } from "./tree.ts";
 
 const format = 1;
@@ -64,7 +64,7 @@ export type Request = Pick<Revision, "base" | "runtime" | "start"> & {
   readonly files: ReadonlyArray<Pick<Revision["files"][number], "path" | "digest" | "size">>;
 };
 
-const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+const encode = (text: string): Bytes => new TextEncoder().encode(text);
 
 /** The same for each resend of a save, in whatever order it lists its files (E3). */
 export const digestRequest = ({
@@ -113,4 +113,4 @@ export function readRevision(entry: Uint8Array): Revision {
 
 /** After a restore a position can hold another entry, so its name has the digest too. */
 export const nameRevision = async (position: number, entry: Uint8Array): Promise<string> =>
-  `${position}-${await digestOf(entry)}`;
+  `${position}-${await digestOf(new Uint8Array(entry))}`;
