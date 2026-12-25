@@ -172,17 +172,17 @@ export const undoOf = (objects: number, fields: number, deleted: number): Entry 
 
 export const largestUndo = (): Entry => undoOf(3, 1014, 1017);
 
+const created = (count: number): StoredChange => {
+  const fields = Array.from({ length: count }, () => ({ name: "n", value: nothing }));
+
+  return { kind: { case: "created", value: { objectId: "o", type: "t", fields, ...atTop } } };
+};
+
 /**
  * An entry with the most items that the codec takes, and one writer. No entry of the core has so many,
  * because it would be too large.
  */
 export const mostItemsInEntry = (): Entry => {
-  const created = (count: number): StoredChange => {
-    const fields = Array.from({ length: count }, () => ({ name: "n", value: nothing }));
-
-    return { kind: { case: "created", value: { objectId: "o", type: "t", fields, ...atTop } } };
-  };
-
   const full = Array.from({ length: 8 }, () => created(1014));
 
   return entryOf(1, [...full, created(maxItems.entry - 2 - 8 * 1015)]);
