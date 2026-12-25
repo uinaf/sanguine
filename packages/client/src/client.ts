@@ -1204,8 +1204,15 @@ export async function openClient(
 
     if (unseen.every(isOther)) {
       showStates();
-    } else {
+
+      return;
+    }
+
+    try {
       await putAside(unseen.filter(isOther));
+    } catch (error) {
+      showStates();
+      throw error;
     }
   }
 
