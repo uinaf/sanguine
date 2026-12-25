@@ -21,6 +21,12 @@ export class CanvasNotOpened extends Data.TaggedError("CanvasNotOpened")<{
   readonly cause: unknown;
 }> {}
 
+/** The server did not start, and a person can put it right. `message` says how. */
+export class ServerProblem extends Data.TaggedError("ServerProblem")<{
+  readonly message: string;
+  readonly cause: unknown;
+}> {}
+
 /**
  * Nothing of the edit was saved. `next` says what a person can do now. `id` finds the edit in the
  * list of unsaved work. It is null when that list is full.
