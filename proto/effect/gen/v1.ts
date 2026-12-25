@@ -399,6 +399,12 @@ export interface PongJson {
   readonly unknown?: string;
 }
 
+/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+export interface LaterJson {
+  readonly editNumber: number;
+  readonly unknown?: string;
+}
+
 /** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here. */
 export interface CompressedJson {
   /** Exact size after decompression. */
@@ -416,6 +422,7 @@ export type ServerMessageKindJson =
   | { readonly case: "drag"; readonly value: PeerDragJson }
   | { readonly case: "compressed"; readonly value: CompressedJson }
   | { readonly case: "pong"; readonly value: PongJson }
+  | { readonly case: "later"; readonly value: LaterJson }
   | { readonly case: "unknown" };
 
 export interface ServerMessageJson {
@@ -814,6 +821,14 @@ export type Pong = v1.Pong;
 /** The answer to Ping. It says nothing about any edit. */
 export const Pong: Schema.Codec<v1.Pong, PongJson> = message("Pong", {});
 
+/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+export type Later = v1.Later;
+
+/** The server has the edits of this client up to this number, and they wait, because their author saves more than the canvas can send to everybody. It says so again while they wait. So the client neither hangs up nor sends them again. */
+export const Later: Schema.Codec<v1.Later, LaterJson> = message("Later", {
+  editNumber: whole(1, 9007199254740991),
+});
+
 /** Whoever unpacks it stops as soon as more than size bytes come out. It refuses fewer bytes, a broken stream and a message that is compressed twice. openServerMessage does all of this. Feed the stream in small parts: Chromium unpacks a whole part before anyone can stop it. Opening one holds less than 113 MiB of data: seven times the largest size, if no copy is collected before the end, and less than 1 MiB of objects. The seven are the input, its copy, the parts of that, what comes out, that joined, and the texts, which can take two bytes for each byte here. */
 export type Compressed = v1.Compressed;
 
@@ -834,6 +849,7 @@ export const ServerMessage: Schema.Codec<v1.ServerMessage, ServerMessageJson> = 
     option("drag", PeerDrag),
     option("compressed", Compressed),
     option("pong", Pong),
+    option("later", Later),
     noOption,
   ]),
 }).check(fits(v1.encodeServerMessage));

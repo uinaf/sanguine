@@ -404,6 +404,8 @@ export function wordsOf({ kind }: ServerMessage): Array<string> {
       ];
     }
 
+    case "later":
+      return [`later ${kind.value.editNumber}`];
     default:
       return [kind.case];
   }

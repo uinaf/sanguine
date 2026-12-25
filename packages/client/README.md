@@ -4,14 +4,14 @@ Keeps one open page in step with its server, and keeps each edit on the device u
 
 **Not on npm yet, and no name here is frozen.** Any of them can still change ([#49](https://github.com/uinaf/sanguine/issues/49)).
 
-| Entry      | What it has                                                                                                                                               |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.`        | `openClient`, the client of one page. The app brings the network, the clock and the storage                                                               |
-| `/page`    | `openPage`, the same with the work that closed pages left on this device                                                                                  |
-| `/browser` | `openTab`, all that `openPage` needs of a browser. Only for pages, no other entry loads it                                                                |
-| `/canvas`  | The type `OpenCanvas`: `get`, `list`, `leftOut` and `edit`, in the words of a definition from `@sanguine.build/core/define`                               |
-| `/agent`   | `defineAgent`, an agent with the canvas that it works on                                                                                                  |
-| `/inside`  | `openOn`, the client of one canvas as an `OpenCanvas`, with `loaded`, `subscribe`, `saveState` and the list of unsaved work. For our own hooks and server |
+| Entry      | What it has                                                                                                                                                                                                                                                 |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.`        | `openClient`, the client of one page. The app brings the network, the clock and the storage                                                                                                                                                                 |
+| `/page`    | `openPage`, the same with the work that closed pages left on this device                                                                                                                                                                                    |
+| `/browser` | `openTab`, all that `openPage` needs of a browser. Only for pages, no other entry loads it                                                                                                                                                                  |
+| `/canvas`  | The type `OpenCanvas`: `get`, `list`, `leftOut` and `edit`, in the words of a definition from `@sanguine.build/core/define`                                                                                                                                 |
+| `/agent`   | `defineAgent`, an agent with the canvas that it works on                                                                                                                                                                                                    |
+| `/inside`  | `openOn`, the client of one canvas as an `OpenCanvas`, with `loaded`, `subscribe`, `saveState`, the list of unsaved work, `you`, and `runs`, `stop` and `undo` of the runs of agents. `startRun` is for whoever runs an agent. For our own hooks and server |
 
 - **An empty list says nothing before `loaded`.** Wait for it before an agent starts, or the agent takes a full canvas for an empty one. When the network never comes, close the canvas: `loaded` then rejects.
 - **After that, look at `leftOut()` too.** It counts the saved nodes that do not fit the definition. `list` and `get` do not show them.
@@ -67,6 +67,7 @@ const item = client.picture().list.find((each) => each.key === key);
 - **`isFromBefore`** says that the canvas was restored after the click. It is `false` when the page did not know the history at the click.
 - **`picture().tooOld` is `page`** when the server has a newer protocol. The page stops trying and never reloads by itself, so ask the person to reload it. Its open work stays on the device and goes out after that. Do not offer the reload while an item is at the step `keeping` or `refused` as `not kept`, because only the page has it. With `openOn` this is `saveState().why`, which is `page_too_old`.
 - **It is `server`** when the server has the older protocol. The page goes on trying.
+- **`picture().isSlowed`** says that the server has edits of this page and saves them later. One person can save 32 KiB a second, after 256 KiB at once. All their agents together get the same again: that is about six busy agents that save 5 KiB a second each. So a large paste takes its time: 1 MiB needs about 24 seconds. Nothing is lost, and the page need not do anything. With `openOn` this is `saveState().why`, which is `too_fast`.
 
 ### Stop and undo a run
 
