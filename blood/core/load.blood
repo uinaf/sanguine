@@ -30,30 +30,118 @@ priv fn change(mut d: core.document.Draft, base: core.state.State, top: core.sta
     }
 }
 
+/// Whoever the entry names by this number comes on the list that is made again.
+priv fn named(authors: Vec<schema.v1.Author>, place: u32, mut writers: core.writers.Listing) -> core.writers.Writer fails { BadEntry } {
+    fits(place > 0 && place.to_u64() <= authors.len())?
+    let writer = core.writers.Writer.from_schema(authors[place.to_u64() - 1])
+    fits(writers.place_of(writer) == place)?
+    writer
+}
+
+/// Makes one line of an undo again. It checks what the log says, and not what else could go back.
+priv fn put_back(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, run: u64, line: schema.v1.UndoneObject, authors: Vec<schema.v1.Author>, mut writers: core.writers.Listing) fails { core.document.Refusal, BadEntry } {
+    let id = line.object_id
+    d.size += core.runs.LINE_BASE + id.len()
+    if d.is_deleted(base.document, top.document, id) {
+        fits(line.back.len() == 0 && line.kept_parts.len() == 1)?
+        let whole = line.kept_parts[0]
+        return fits(whole.field == "" && whole.reason == .Deleted && whole.writer == 0)?
+    }
+    fits(line.back.len() + line.kept_parts.len() > 0)?
+    let object = d.take(base.document, top.document, id)?
+    let last = ""
+    for part in line.back {
+        fits(last.cmp(part.name) == .Less)?
+        last = part.name.clone()
+        let (found, at) = object.find(part.name)
+        fits(found && object.writer_at(at).run == run)?
+        let old = match part.value {
+            .Some(value) => {
+                let writer = named(authors, part.writer, mut writers)?
+                fits(writer.run != run)?
+                let new = core.document.value_from(value)
+                d.size += new.size()
+                object.write(writer, part.name, move new).value
+            }
+            .None => {
+                fits(part.writer == 0)?
+                object.take_out(at)
+            }
+        }
+        fits(old == core.document.value_from(part.replaced))?
+        d.size += core.runs.PART_BASE + part.name.len() + old.size()
+    }
+    last = ""
+    let next: u64 = 0
+    for part in line.kept_parts {
+        fits(part.reason == .Changed && last.cmp(part.field) == .Less)?
+        last = part.field.clone()
+        while next < line.back.len() && line.back[next].name.cmp(part.field) == .Less { next += 1 }
+        fits(next == line.back.len() || line.back[next].name != part.field)?
+        let (found, at) = object.find(part.field)
+        fits(found)?
+        let writer = named(authors, part.writer, mut writers)?
+        fits(writer.run != run && object.writer_at(at) == writer)?
+        d.size += core.runs.PART_BASE + part.field.len()
+    }
+    core.document.within(object.size)?
+    if line.back.len() > 0 { d.layer.objects.insert(id.clone(), move object) }
+}
+
 /// Makes the list of writers again, too. The entry fits only if it has the same list.
 pub fn apply(base: core.state.State, mut top: core.state.Layer, bytes: Vec<u8>) fails { BadEntry } {
     let entry = try { schema.v1.Entry.decode(bytes)? } catch {
         schema.wire.ReadRefused { .. } => fail BadEntry {}
     }
     fits(entry.format == core.FORMAT && !entry.has_unknown_kind() && entry.writers.len() > 0)?
-    let .Edit(edit) = entry.kind else { fail BadEntry {} }
-    fits(edit.changes.len() > 0)?
-    fits(edit.number >= core.state.floor_of(base, top, edit.client_id))?
-    fits(core.state.settled_of(base, top, edit.client_id, edit.number) is .None)?
     let author = core.writers.Writer.from_schema(entry.writers[0])
     let writers = core.writers.Listing.new()
     let _ = writers.place_of(author)
     let d = core.document.Draft.new()
-    for each in edit.changes {
-        try { change(mut d, base, top, author, each, mut writers)? } catch {
-            core.document.Refusal { .. } => fail BadEntry {}
-            BadEntry {} => fail BadEntry {}
+    let is_start = false
+    let (id, number, digest) = match entry.kind {
+        .Edit(edit) => {
+            fits(edit.changes.len() > 0)?
+            for each in edit.changes {
+                try { change(mut d, base, top, author, each, mut writers)? } catch {
+                    core.document.Refusal { .. } => fail BadEntry {}
+                    BadEntry {} => fail BadEntry {}
+                }
+            }
+            (edit.client_id.clone(), edit.number, core.state.digest_from(edit.digest))
         }
+        .RunStarted(start) => {
+            is_start = true
+            fits(author.run == top.head + 1)?
+            (start.client_id.clone(), start.number, core.state.digest_from(start.digest))
+        }
+        .RunEnded(end) => {
+            fits(core.runs.stage_of(base, top, end.run) == .Some(core.runs.Stage.Open))?
+            fits(end.reason == .Finished || end.reason == .Stopped)?
+            (end.client_id.clone(), end.number, core.state.digest_from(end.digest))
+        }
+        .Undo(undo) => {
+            let .Some(stage) = core.runs.stage_of(base, top, undo.run) else { fail BadEntry {} }
+            fits(stage == .Open || stage == .Ended)?
+            let last = ""
+            for line in undo.objects {
+                fits(last.cmp(line.object_id) == .Less)?
+                last = line.object_id.clone()
+                try { put_back(mut d, base, top, undo.run, line, entry.writers, mut writers)? } catch {
+                    core.document.Refusal { .. } => fail BadEntry {}
+                    BadEntry {} => fail BadEntry {}
+                }
+            }
+            (undo.client_id.clone(), undo.number, core.state.digest_from(undo.digest))
+        }
+        .Unknown => fail BadEntry {}
     }
+    fits(is_start || author.run == 0 || core.runs.is_open(base, top, author))?
+    fits(number >= core.state.floor_of(base, top, id))?
+    fits(core.state.settled_of(base, top, id, number) is .None)?
     fits(!d.is_too_large() && writers.is_equal(entry.writers))?
     top.document.absorb(move d.layer)
     top.head += 1
-    let digest = core.state.digest_from(edit.digest)
-    let saved = core.state.Settled { digest, outcome: .Saved(top.head) }
-    top.settle(base, edit.client_id, edit.number, saved)
+    core.runs.follow(base, mut top, entry.kind, writers)
+    top.settle(base, id, number, core.state.Settled { digest, outcome: .Saved(top.head) })
 }

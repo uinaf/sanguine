@@ -40,7 +40,7 @@ priv fn ids_behind(ids: std.BTreeSet<str>, last: Option<str>, most: u64) -> Vec<
 }
 
 /// Both lists in order. An id that both have comes once.
-priv fn merged(move below: Vec<str>, above: Vec<str>) -> Vec<str> {
+pub fn merged(move below: Vec<str>, above: Vec<str>) -> Vec<str> {
     if above.len() == 0 { return move below }
     let ids: std.BTreeSet<str> = std.BTreeSet.new()
     for id in below { let _ = ids.insert(id.clone()) }
@@ -91,6 +91,7 @@ priv fn outcome_of(outcome: core.state.Outcome) -> schema.v1.SettledNumberOutcom
     match outcome {
         .Saved(position) => .Saved(schema.v1.Saved { position })
         .Refused(reason) => .Refused(schema.v1.Refused { reason })
+        .Undone(position) => .Undone(schema.v1.Undone { position })
         .Forgotten => {
             assert false
             .Unknown

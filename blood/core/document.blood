@@ -2,7 +2,7 @@
 namespace core.document
 
 const OBJECT_BASE: u64 = 256
-const FIELD_BASE: u64 = 256
+pub const FIELD_BASE: u64 = 256
 const SET_BASE: u64 = 256
 const ENTRY_BASE: u64 = 1024
 
@@ -104,7 +104,7 @@ priv fn WrittenField.size(field: WrittenField) -> u64 {
 }
 
 /// Where the field is, or where it would have to be.
-priv fn Object.find(object: Object, name: str) -> (bool, u64) {
+pub fn Object.find(object: Object, name: str) -> (bool, u64) {
     let low: u64 = 0
     let high = object.fields.len()
     while low < high {
@@ -127,6 +127,41 @@ priv fn Object.place_of(mut object: Object, writer: core.writers.Writer) -> u64 
     }
     object.writers.push(writer.clone())
     object.writers.len() - 1
+}
+
+pub fn Object.writer_at(object: Object, field: u64) -> view core.writers.Writer { object.writers[object.fields[field].writer] }
+
+/// Writes a field without a look at any limit.
+pub fn Object.write(mut object: Object, author: core.writers.Writer, name: str, move value: Value) -> Replaced {
+    let after = value.size()
+    let (found, at) = object.find(name)
+    let by = object.place_of(author)
+    let replaced = if found {
+        let old = std.mem.replace(mut object.fields[at].value, move value)
+        let writer = std.mem.replace(mut object.fields[at].writer, by)
+        Replaced { value: move old, writer: .Some(object.writers[writer].clone()) }
+    } else {
+        let field = WrittenField { name: name.clone(), value: move value, writer: by }
+        let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
+        assert placed
+        object.size += FIELD_BASE + name.len()
+        Replaced { value: .Nothing, writer: .None }
+    }
+    let before = replaced.value.size()
+    object.size = object.size + after - before
+    replaced
+}
+
+/// Takes a field away, as if nobody had written it.
+pub fn Object.take_out(mut object: Object, at: u64) -> Value {
+    let .Some(field) = object.fields.try_remove(at) else {
+        assert false
+        return .Nothing
+    }
+    let size = field.size()
+    object.size -= size
+    let WrittenField { value, .. } = move field
+    value
 }
 
 pub fn Object.to_schema(object: Object, mut listing: core.writers.Listing) -> schema.v1.CanvasObject {
@@ -188,7 +223,7 @@ pub fn Layer.keep_open(mut top: Layer, base: Document, refused: Draft) {
 }
 
 /// Takes an object out of the draft, or a copy of it out of what is below the draft.
-priv fn Draft.take(mut d: Draft, base: Document, top: Layer, id: str) -> Object fails { Refusal } {
+pub fn Draft.take(mut d: Draft, base: Document, top: Layer, id: str) -> Object fails { Refusal } {
     if d.is_deleted(base, top, id) { fail refusal(.ObjectDeleted) }
     if d.layer.objects.remove(id) is .Some(object) { return move object }
     if top.objects.get_cloned(id) is .Some(object) { return move object }
@@ -200,7 +235,7 @@ priv fn Draft.take(mut d: Draft, base: Document, top: Layer, id: str) -> Object 
     fail refusal(.ObjectMissing)
 }
 
-priv fn Draft.is_deleted(d: Draft, base: Document, top: Layer, id: str) -> bool {
+pub fn Draft.is_deleted(d: Draft, base: Document, top: Layer, id: str) -> bool {
     d.layer.deleted.contains(id) || top.deleted.contains(id) || base.deleted.contains(id)
 }
 
@@ -208,7 +243,7 @@ priv fn Draft.has(d: Draft, base: Document, top: Layer, id: str) -> bool {
     d.layer.objects.contains(id) || top.objects.contains(id) || base.objects.contains(id)
 }
 
-priv fn within(size: u64) fails { Refusal } {
+pub fn within(size: u64) fails { Refusal } {
     if size > schema.v1.MAX_CANVAS_OBJECT_SIZE { fail refusal(.ObjectTooLarge) }
 }
 
@@ -240,21 +275,8 @@ pub fn Draft.create(mut d: Draft, base: Document, top: Layer, author: core.write
 pub fn Draft.set(mut d: Draft, base: Document, top: Layer, author: core.writers.Writer, id: str, name: str, move value: Value) -> Replaced fails { Refusal } {
     let object = d.take(base, top, id)?
     let after = value.size()
-    let (found, at) = object.find(name)
-    let by = object.place_of(author)
-    let replaced = if found {
-        let old = std.mem.replace(mut object.fields[at].value, move value)
-        let writer = std.mem.replace(mut object.fields[at].writer, by)
-        Replaced { value: move old, writer: .Some(object.writers[writer].clone()) }
-    } else {
-        let field = WrittenField { name: name.clone(), value: move value, writer: by }
-        let placed = try { object.fields.insert(at, move field)?; true } catch { std.NotFound {} => false }
-        assert placed
-        object.size += FIELD_BASE + name.len()
-        Replaced { value: .Nothing, writer: .None }
-    }
+    let replaced = object.write(author, name, move value)
     let before = replaced.value.size()
-    object.size = object.size + after - before
     within(object.size)?
     d.size += SET_BASE + id.len() + name.len() + after + before
     d.layer.objects.insert(id.clone(), move object)

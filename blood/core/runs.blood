@@ -1,0 +1,242 @@
+/// Runs of agents, and how one is undone: sections 2, 5a and 6 of the specification.
+namespace core.runs
+
+pub const LINE_BASE: u64 = 256
+pub const PART_BASE: u64 = 256
+
+@derive(Copy, Eq)
+pub enum Stage {
+    Open
+    Ended
+    Undone(u64)
+}
+
+/// The number of the run is in its author.
+pub struct Run {
+    pub author: core.writers.Writer
+    pub stage: Stage
+    /// It created or deleted an object, so nobody can undo it, and it keeps nothing for that.
+    priv is_final: bool
+    /// Each field that the run wrote, with what its undo gives back. A field that was not there has
+    /// nobody as its writer.
+    priv before: std.BTreeMap<str, core.pack.Packed>
+}
+
+/// A run with only what changed on top of the confirmed copy.
+pub struct Changed {
+    author: core.writers.Writer
+    stage: Stage
+    is_final: bool
+    before: std.BTreeMap<str, core.document.Object>
+}
+
+/// Nobody has an empty id in a message.
+priv fn nobody() -> core.writers.Writer { core.writers.Writer { id: "", run: 0, person: "" } }
+
+/// Where the run is, or where it would have to be. The numbers are positions, so they only grow.
+priv fn place_of(runs: Vec<Run>, number: u64) -> (bool, u64) {
+    let low: u64 = 0
+    let high = runs.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        let found = runs[middle].author.run
+        if found == number { return (true, middle) }
+        if found < number { low = middle + 1 } else { high = middle }
+    }
+    (false, low)
+}
+
+priv fn changed_at(runs: Vec<Changed>, number: u64) -> Option<u64> {
+    let at = runs.len()
+    while at > 0 {
+        at -= 1
+        if runs[at].author.run == number { return .Some(at) }
+    }
+    .None
+}
+
+/// Nothing means that the log has no such run.
+pub fn stage_of(base: core.state.State, top: core.state.Layer, number: u64) -> Option<Stage> {
+    if changed_at(top.runs, number) is .Some(at) { return .Some(top.runs[at].stage) }
+    let (found, at) = place_of(base.runs, number)
+    if found { .Some(base.runs[at].stage) } else { .None }
+}
+
+/// Whether an open run has exactly this author.
+pub fn is_open(base: core.state.State, top: core.state.Layer, author: core.writers.Writer) -> bool {
+    if changed_at(top.runs, author.run) is .Some(at) { return top.runs[at].stage == .Open && top.runs[at].author == author }
+    let (found, at) = place_of(base.runs, author.run)
+    found && base.runs[at].stage == .Open && base.runs[at].author == author
+}
+
+pub fn is_final(base: core.state.State, top: core.state.Layer, number: u64) -> bool {
+    if changed_at(top.runs, number) is .Some(at) { return top.runs[at].is_final }
+    let (found, at) = place_of(base.runs, number)
+    found && base.runs[at].is_final
+}
+
+/// The run in the layer, which starts as the confirmed copy has it.
+priv fn change(base: core.state.State, mut top: core.state.Layer, number: u64) -> u64 {
+    if changed_at(top.runs, number) is .Some(at) { return at }
+    let (found, at) = place_of(base.runs, number)
+    assert found
+    let run = base.runs[at]
+    top.runs.push(Changed { author: run.author.clone(), stage: run.stage, is_final: run.is_final, before: std.BTreeMap.new() })
+    top.runs.len() - 1
+}
+
+/// What the undo of the run gives back in this object.
+priv fn before_of(base: core.state.State, top: core.state.Layer, number: u64, id: str) -> core.document.Object {
+    if changed_at(top.runs, number) is .Some(at) {
+        if top.runs[at].before.get_cloned(id) is .Some(object) { return move object }
+    }
+    let (found, at) = place_of(base.runs, number)
+    if found {
+        if base.runs[at].before.get_view(id) is .Some(packed) { return packed.open(id) }
+    }
+    core.document.Object { id: id.clone(), type: "", writers: [], fields: [], size: 0 }
+}
+
+/// Follows an entry that is in the document of the layer already. Its first writer made it.
+pub fn follow(base: core.state.State, mut top: core.state.Layer, kind: schema.v1.EntryKind, writers: core.writers.Listing) {
+    let author = writers.at(1)
+    match kind {
+        .Edit(edit) => {
+            if author.run == 0 { return }
+            let at = change(base, mut top, author.run)
+            for each in edit.changes {
+                match each.kind {
+                    .FieldSet(set) => {
+                        if set.replaced_writer == 1 || top.runs[at].is_final { continue }
+                        let object = before_of(base, top, author.run, set.object_id)
+                        let value = core.document.value_from(set.replaced)
+                        let _ = if set.replaced_writer == 0 { object.write(nobody(), set.field.name, move value) } else {
+                            object.write(writers.at(set.replaced_writer), set.field.name, move value)
+                        }
+                        top.runs[at].before.insert(set.object_id.clone(), move object)
+                    }
+                    _ => {
+                        top.runs[at].is_final = true
+                        top.runs[at].before = std.BTreeMap.new()
+                    }
+                }
+            }
+        }
+        .RunStarted(_) => top.runs.push(Changed { author: author.to_owned(), stage: .Open, is_final: false, before: std.BTreeMap.new() })
+        .RunEnded(end) => {
+            let at = change(base, mut top, end.run)
+            top.runs[at].stage = .Ended
+        }
+        .Undo(undo) => {
+            let at = change(base, mut top, undo.run)
+            top.runs[at].stage = .Undone(top.head)
+            top.runs[at].before = std.BTreeMap.new()
+        }
+        .Unknown => assert false
+    }
+}
+
+/// Makes the runs of a layer confirmed. An undone run needs nothing any more.
+pub fn absorb(mut below: Vec<Run>, move above: Vec<Changed>) {
+    above.reverse()
+    while above.try_pop() is .Some(changed) {
+        let Changed { author, stage, is_final, before } = move changed
+        let (found, at) = place_of(below, author.run)
+        if !found { below.push(Run { author: move author, stage, is_final, before: std.BTreeMap.new() }) }
+        below[at].stage = stage
+        below[at].is_final = is_final
+        if is_final || stage is .Undone(_) { below[at].before = std.BTreeMap.new() }
+        while before.pop_first() is .Some(entry) {
+            let (id, object) = move entry
+            below[at].before.insert(move id, core.pack.pack(object))
+        }
+    }
+}
+
+/// The ids of all objects of which the run wrote a field, in order.
+priv fn ids_of(base: core.state.State, top: core.state.Layer, number: u64) -> Vec<str> {
+    let (found, at) = place_of(base.runs, number)
+    let below = if found { base.runs[at].before.keys_cloned() } else { [] }
+    let .Some(place) = changed_at(top.runs, number) else { return move below }
+    let above = top.runs[place].before.keys_cloned()
+    core.view.merged(move below, above)
+}
+
+/// The sizes after an undo. The entry grows, and an object can grow above its limit.
+priv fn sizes_after(object: core.document.Object, before: core.document.Object, number: u64) -> (u64, u64) {
+    let size = object.size
+    let line = LINE_BASE + object.id.len()
+    for field in before.fields {
+        let (found, at) = object.find(field.name)
+        if !found { continue }
+        line += PART_BASE + field.name.len()
+        if object.writer_at(at).run != number { continue }
+        let old = object.fields[at].value.size()
+        let new = field.value.size()
+        line += old + new
+        size = size + new - old
+        if before.writers[field.writer].id == "" { size -= core.document.FIELD_BASE + field.name.len() }
+    }
+    (size, line)
+}
+
+/// Gives the fields back that still have this run as their writer.
+priv fn put_back(mut object: core.document.Object, before: core.document.Object, number: u64, mut writers: core.writers.Listing) -> schema.v1.UndoneObject {
+    let back: Vec<schema.v1.FieldBack> = []
+    let kept: Vec<schema.v1.Kept> = []
+    let stays: Vec<u64> = []
+    for index in 0..before.fields.len() {
+        let field = before.fields[index]
+        let (found, at) = object.find(field.name)
+        if !found { continue }
+        if object.writer_at(at).run != number {
+            stays.push(index)
+            continue
+        }
+        let writer = before.writers[field.writer]
+        let name = field.name.clone()
+        if writer.id == "" {
+            let replaced = object.take_out(at).to_schema()
+            back.push(schema.v1.FieldBack { name: move name, value: .None, writer: 0, replaced: move replaced })
+        } else {
+            let old = object.write(writer, name, field.value.clone())
+            let replaced = old.value.to_schema()
+            let value = field.value.to_schema()
+            back.push(schema.v1.FieldBack { name: move name, value: .Some(move value), writer: writers.place_of(writer), replaced: move replaced })
+        }
+    }
+    for index in stays {
+        let name = before.fields[index].name.clone()
+        let (_, at) = object.find(name)
+        let writer = writers.place_of(object.writer_at(at))
+        kept.push(schema.v1.Kept { field: move name, reason: .Changed, writer })
+    }
+    schema.v1.UndoneObject { object_id: object.id.clone(), back: move back, kept_parts: move kept }
+}
+
+/// Puts everything back that only this run changed, and says what the log stores about it.
+pub fn undo(mut d: core.document.Draft, base: core.state.State, top: core.state.Layer, number: u64, mut writers: core.writers.Listing) -> Vec<schema.v1.UndoneObject> fails { core.document.Refusal } {
+    let lines: Vec<schema.v1.UndoneObject> = []
+    for id in ids_of(base, top, number) {
+        if d.is_deleted(base.document, top.document, id) {
+            d.size += LINE_BASE + id.len()
+            let whole = schema.v1.Kept { field: "", reason: .Deleted, writer: 0 }
+            let kept: Vec<schema.v1.Kept> = [move whole]
+            lines.push(schema.v1.UndoneObject { object_id: id.clone(), back: [], kept_parts: move kept })
+        } else {
+            let object = d.take(base.document, top.document, id)?
+            let before = before_of(base, top, number, id)
+            let (size, line_size) = sizes_after(object, before, number)
+            core.document.within(size)?
+            d.size += line_size
+            if d.is_too_large() { lines.clear(); continue }
+            let line = put_back(mut object, before, number, mut writers)
+            assert object.size == size
+            if line.back.len() > 0 { d.layer.objects.insert(id.clone(), move object) }
+            lines.push(move line)
+        }
+        if d.is_too_large() { lines.clear() }
+    }
+    if d.is_too_large() { fail core.document.Refusal { reason: .EditTooLarge } }
+    lines
+}

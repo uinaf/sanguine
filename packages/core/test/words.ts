@@ -20,6 +20,12 @@ import {
   decodeEntry,
   encodeEntry,
   type Entry,
+  type EntryKind,
+  KeptReason,
+  RunEnd,
+  type RunRequestKind,
+  type Sender,
+  type UndoneObject,
   type Field,
   RefusalReason,
   type SavedEdit,
@@ -82,6 +88,21 @@ export function authorOf(name: string): Author {
   const [, id = "", run, personId = ""] = /^(\S+)(?: (\d+)\/(.+))?$/u.exec(name) ?? [];
 
   return { id, ...(run === undefined ? null : { agent: { run: Number(run), personId } }) };
+}
+
+function senderOf(name: string): { sender: Sender; run: number } {
+  const [, bot = "", person = ""] = /^(\S+) for (.+)$/u.exec(name) ?? [];
+
+  if (bot !== "") {
+    return { sender: { id: bot, agent: { personId: person } }, run: 0 };
+  }
+
+  const { id, agent } = authorOf(name);
+
+  return {
+    sender: { id, ...(agent && { agent: { personId: agent.personId } }) },
+    run: agent?.run ?? 0,
+  };
 }
 
 export const nameOfAuthor = ({ id, agent }: Author): string =>
@@ -196,12 +217,33 @@ export function edit(
 ): Proposal {
   const [, clientId = "", number = "", digest = ""] = /^(\D+)(\d+)\/(.)$/u.exec(name) ?? [];
 
+  const { sender, run } = senderOf(author);
+
   return {
-    author: authorOf(author),
+    sender,
     oldestOpenEdit,
-    edit: { clientId, number: Number(number), digest: digestOf(digest), changes },
+    edit: { clientId, number: Number(number), digest: digestOf(digest), changes, run },
   };
 }
+
+/** An edit with a request about a run in place of changes. */
+export function asks(name: string, author: string, kind: RunRequestKind, oldestOpenEdit = 1) {
+  const { edit: empty, ...rest } = edit(name, author, [], oldestOpenEdit);
+
+  return { ...rest, edit: { ...empty, request: { kind } } } satisfies Proposal;
+}
+
+export const startRun = (name = "work", plannedObjects = 0): RunRequestKind => ({
+  case: "startRun",
+  value: { name, plannedObjects },
+});
+
+export const endRun = (run: number, reason: keyof typeof RunEnd = "finished"): RunRequestKind => ({
+  case: "endRun",
+  value: { run, reason: RunEnd[reason] },
+});
+
+export const undoRun = (run: number): RunRequestKind => ({ case: "undoRun", value: { run } });
 
 /** The time of each group, unless a test says another one. */
 export const usualTime = 1000;
@@ -280,11 +322,92 @@ export const deleted =
   (whole: NamedObject): NamedChange =>
   (place) => ({ kind: { case: "deleted", value: { object: numbered(whole, place) } } });
 
+/** An entry about a run, in place of a saved edit. */
+export function entryOf(
+  name: string,
+  author: string,
+  kind: (
+    asked: { clientId: string; number: number; digest: Uint8Array },
+    place: (writer: string) => number,
+  ) => EntryKind,
+): Entry {
+  const { clientId, number, digest } = edit(name, author, []).edit;
+  const list = newList();
+
+  list.place(author);
+
+  const made = kind({ clientId, number, digest }, list.place);
+
+  return { format: 3, writers: list.writers(), savedAt: usualTime, kind: made };
+}
+
+export const started = (name: string, author: string, called = "work", plannedObjects = 0): Entry =>
+  entryOf(name, author, (asked) => ({
+    case: "runStarted",
+    value: { ...asked, name: called, plannedObjects },
+  }));
+
+export const ended = (
+  name: string,
+  author: string,
+  run: number,
+  reason: keyof typeof RunEnd = "finished",
+): Entry =>
+  entryOf(name, author, (asked) => ({
+    case: "runEnded",
+    value: { ...asked, run, reason: RunEnd[reason] },
+  }));
+
+/** What an undo says about one object, with the names of the writers. */
+export type NamedLine = (place: (writer: string) => number) => UndoneObject;
+
+/** `back` has the earlier value with its writer, or nothing when the field goes away. */
+export const line =
+  (
+    objectId: string,
+    back: Readonly<Record<string, readonly [replaced: Plain, ...([] | [Plain, string])]>>,
+    kept: Readonly<Record<string, string>> = {},
+  ): NamedLine =>
+  (place) => ({
+    objectId,
+    back: Object.entries(back).map(([name, [replaced, earlier, writer]]) => ({
+      name,
+      replaced: value(replaced),
+      ...(earlier === undefined || writer === undefined
+        ? { writer: 0 }
+        : { value: value(earlier), writer: place(writer) }),
+    })),
+    keptParts: Object.entries(kept).map(([field, writer]) => ({
+      field,
+      reason: KeptReason.changed,
+      writer: place(writer),
+    })),
+  });
+
+export const goneLine =
+  (objectId: string): NamedLine =>
+  () => ({
+    objectId,
+    back: [],
+    keptParts: [{ field: "", reason: KeptReason.deleted, writer: 0 }],
+  });
+
+export const undone = (
+  name: string,
+  author: string,
+  run: number,
+  ...lines: ReadonlyArray<NamedLine>
+): Entry =>
+  entryOf(name, author, (asked, place) => ({
+    case: "undo",
+    value: { ...asked, run, objects: lines.map((each) => each(place)) },
+  }));
+
 export function entry(
   name: string,
   author: string,
   changes: ReadonlyArray<NamedChange>,
-  format = 2,
+  format = 3,
 ): Entry {
   const { clientId, number, digest } = edit(name, author, []).edit;
   const list = newList();
@@ -331,6 +454,8 @@ function sayAnswer({ clientId, editNumber, outcome }: Answer): string {
       return `${who} saved at ${outcome.value.position}`;
     case "refused":
       return `${who} refused ${nameOf(RefusalReason, outcome.value.reason)}`;
+    case "undone":
+      return `${who} undone at ${outcome.value.position}`;
     default:
       return `${who} ${outcome.case}`;
   }

@@ -2,7 +2,7 @@
 namespace core
 
 /// The meaning of an entry. No older one is read.
-pub const FORMAT: u32 = 2
+pub const FORMAT: u32 = 3
 
 /// Edits that wait for `stored` or `dropped`.
 struct Group {
@@ -45,9 +45,7 @@ struct Failed { fault: schema.v1.Fault }
 
 priv fn done() -> schema.v1.CoreOutputKind { .Done(schema.v1.Done {}) }
 
-priv fn encoded(move saved: core.decide.Saved, saved_at: u64, mut space: schema.wire.Space) -> Vec<u8> {
-    let writers = saved.writers.to_schema()
-    let entry = schema.v1.Entry { format: FORMAT, writers: move writers, saved_at, kind: .Edit(move saved.edit) }
+priv fn encoded(entry: schema.v1.Entry, mut space: schema.wire.Space) -> Vec<u8> {
     try { schema.v1.Entry.encode_into(entry, mut space)? } catch {
         schema.wire.WriteRefused { .. } => assert false
     }
@@ -58,6 +56,7 @@ priv fn answer_to(asked: schema.v1.Proposal, outcome: core.state.Outcome) -> sch
     let said: schema.v1.AnswerOutcome = match outcome {
         .Saved(position) => .Saved(schema.v1.Saved { position })
         .Refused(reason) => .Refused(schema.v1.Refused { reason })
+        .Undone(position) => .Undone(schema.v1.Undone { position })
         .Forgotten => .Forgotten(schema.v1.Forgotten {})
     }
     schema.v1.Answer { client_id: asked.edit.client_id.clone(), edit_number: asked.edit.number, outcome: move said }
@@ -112,7 +111,11 @@ priv fn Core.decide(mut c: Core, move asked: schema.v1.Decide) -> schema.v1.Core
         let decided = core.decide.decide(c.confirmed, mut layer, proposal, .None)
         answers.push(answer_to(proposal, decided.outcome))
         let core.decide.Decided { saved, .. } = move decided
-        if move saved is .Some(new) { entries.push(encoded(move new, asked.saved_at, mut c.space)) }
+        let .Some(new) = move saved else { continue }
+        let core.decide.Saved { kind, writers } = move new
+        let entry = schema.v1.Entry { format: FORMAT, writers: writers.to_schema(), saved_at: asked.saved_at, kind: move kind }
+        entries.push(encoded(entry, mut c.space))
+        core.runs.follow(c.confirmed, mut layer, entry.kind, writers)
     }
     c.listed.add(c.layer.document)
     c.listed.keep_limit()
@@ -151,6 +154,7 @@ priv fn Core.dropped(mut c: Core, head: u64, always: Option<schema.v1.RefusalRea
     released(move answers)
 }
 
+/// A request about a run does nothing in a guess, but its number is settled there too.
 priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.CoreOutputKind fails { Failed } {
     c.no_group()?
     let nothing = core.state.Layer.new(c.confirmed.head)
@@ -158,7 +162,8 @@ priv fn Core.preview(mut c: Core, asked: schema.v1.ShowOpenEdits) -> schema.v1.C
     let answers: Vec<schema.v1.Answer> = []
     for proposal in asked.proposals {
         if core.decide.known(c.confirmed, nothing, proposal.edit) is .Some(before) { answers.push(answer_to(proposal, before.outcome)) }
-        let _ = core.decide.decide(c.confirmed, mut layer, proposal, .None)
+        let always: Option<schema.v1.RefusalReason> = if proposal.edit.request is .Some(_) { .Some(.NoChanges) } else { .None }
+        let _ = core.decide.decide(c.confirmed, mut layer, proposal, always)
     }
     c.listed.add(c.layer.document)
     c.listed.add(layer.document)

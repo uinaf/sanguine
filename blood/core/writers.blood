@@ -38,6 +38,15 @@ priv fn Writer.cmp(writer: Writer, other: Writer) -> Ordering {
     writer.person.cmp(other.person)
 }
 
+/// The core makes the author of an edit from its sender. A person has no run.
+pub fn Writer.from_sender(sender: schema.v1.Sender, run: u64) -> Writer {
+    let id = sender.id.clone()
+    match sender.agent {
+        .Some(agent) => Writer { id: move id, run, person: agent.person_id.clone() }
+        .None => Writer { id: move id, run: 0, person: "" }
+    }
+}
+
 pub fn Listing.new() -> Listing { Listing { writers: [], sorted: [], known: [] } }
 
 /// The place of a writer, who comes on the list with the first use.
@@ -59,6 +68,9 @@ pub fn Listing.place_of(mut listing: Listing, writer: Writer) -> u32 {
     assert placed
     at + 1
 }
+
+/// The first place is 1.
+pub fn Listing.at(listing: Listing, place: u32) -> view Writer { listing.writers[place.to_u64() - 1] }
 
 /// Forgets the object before. The next one has so many writers.
 pub fn Listing.next_object(mut listing: Listing, writers: u64) {
