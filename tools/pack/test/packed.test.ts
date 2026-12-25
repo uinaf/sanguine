@@ -28,7 +28,10 @@ beforeAll(async () => {
   packed = await packAll(join(folder, "tarballs"));
   registry = await openRegistry(
     [...packed, await packNextCore()],
-    [{ folder: "packages/effect", name: "effect-oldest" }],
+    [
+      { folder: "packages/effect", name: "effect-oldest" },
+      { folder: "packages/testing", name: "vite", servedAs: "vite" },
+    ],
   );
 });
 
@@ -382,7 +385,7 @@ async function loadAlone(each: Packed): Promise<Array<string>> {
   const { name } = each.manifest;
   const project = await newProject(`alone-${basename(name)}`);
 
-  await installStrictly(project, [name]);
+  await installStrictly(project, [name, ...Object.keys(each.manifest.peerDependenciesMeta)]);
 
   const { output, problems } = await run(
     process.execPath,

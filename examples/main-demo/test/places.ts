@@ -9,18 +9,21 @@ import { startCluster } from "../../../packages/journal/test/cluster.ts";
 import { tools } from "../../../tools/toolchain.ts";
 import type { Log } from "./log.ts";
 
-/** What starts the demo with one kind of storage, and how to read its log without the server. */
+/**
+ * What starts the demo with one kind of storage, and how to read its log without the server. The folder
+ * is the one in which the server runs.
+ */
 export type Place = {
   readonly program: string;
   readonly settings: Readonly<Record<string, string>>;
-  readonly log: () => Promise<Log>;
+  readonly readLog: (folder: string) => Promise<Log>;
 };
 
 const Rows = array(object({ entry: instance(Uint8Array) }));
 
-export const onSqlite = async (folder: string): Promise<Place> => ({
+export const onSqlite = async (): Promise<Place> => ({
   ...{ program: "server.ts", settings: {} },
-  log: async () => {
+  readLog: async (folder) => {
     const database = new DatabaseSync(join(folder, ".sanguine/canvas.db"), { readOnly: true });
 
     try {
@@ -45,7 +48,7 @@ export async function onPostgres(): Promise<Place> {
     settings: {
       DATABASE_URL: `postgres://${user}@/${database}?host=${encodeURIComponent(host)}`,
     },
-    log: async () => {
+    readLog: async () => {
       const client = new pg.Client({ host, user, database });
 
       await client.connect();

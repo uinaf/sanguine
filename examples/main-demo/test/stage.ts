@@ -1,9 +1,6 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { startApp } from "@sanguine.build/testing";
 import { chromium, type Page, type WebSocketRoute } from "playwright";
 import { onTestFinished } from "vite-plus/test";
 
@@ -122,52 +119,13 @@ async function tabOf(page: Page): Promise<Tab> {
   };
 }
 
-async function startServer(folder: string, { program, settings }: Place, port: string) {
-  const child = spawn(process.execPath, [join(import.meta.dirname, "..", program)], {
-    ...{ cwd: folder, env: { ...process.env, ...settings, PORT: port } },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-
-  const ready = Promise.withResolvers<string>();
-  const ended = Promise.withResolvers<void>();
-  let printed = "";
-
-  const read = (text: string) => {
-    printed += text;
-
-    const url = /http:\/\/localhost:\d+/u.exec(printed)?.[0];
-
-    if (url !== undefined) {
-      ready.resolve(url);
-    }
-  };
-
-  child.stdout.setEncoding("utf8").on("data", read);
-  child.stderr.setEncoding("utf8").on("data", read);
-  child.once("close", () => {
-    ready.reject(new Error(`the server ended: ${printed}`));
-    ended.resolve();
-  });
-
-  const kill = async () => {
-    child.kill("SIGKILL");
-    await ended.promise;
-  };
-
-  onTestFinished(kill);
-
-  return { url: await ready.promise, kill, printed: () => printed };
-}
-
 /** The demo in two real tabs of one browser, with a real server and a real database. */
-export async function setStage(openPlace: (folder: string) => Promise<Place>): Promise<Stage> {
-  const folder = await mkdtemp(join(tmpdir(), "sanguine-demo-"));
+export async function setStage(openPlace: () => Promise<Place>): Promise<Stage> {
+  const { program, settings, readLog } = await openPlace();
+  const app = await startApp(new URL(`../${program}`, import.meta.url), { env: settings });
 
-  onTestFinished(() => rm(folder, { recursive: true, force: true }));
+  onTestFinished(() => app[Symbol.asyncDispose]());
 
-  const place = await openPlace(folder);
-  let server = await startServer(folder, place, "0");
-  const { url } = server;
   const browser = await chromium.launch();
 
   onTestFinished(() => browser.close());
@@ -178,20 +136,17 @@ export async function setStage(openPlace: (folder: string) => Promise<Place>): P
     const page = await context.newPage();
     const tab = await tabOf(page);
 
-    await page.goto(url);
+    await page.goto(app.url);
     await page.locator("header").waitFor();
 
     return tab;
   };
 
   return {
-    log: place.log,
-    printed: () => server.printed(),
+    log: () => readLog(app.folder),
+    printed: app.output,
     ann: await open(),
     other: await open(),
-    kill: () => server.kill(),
-    start: async () => {
-      server = await startServer(folder, place, new URL(url).port);
-    },
+    ...{ kill: app.kill, start: app.start },
   };
 }

@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "@sanguine.build/proto": "0.0.0",
+    "@sanguine.build/testing": "0.0.0",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
