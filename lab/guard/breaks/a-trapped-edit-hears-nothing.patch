@@ -7,12 +7,12 @@ Got: welcome ann as A at 0
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -645,7 +645,7 @@
+@@ -652,7 +652,7 @@
+   function takeEdit(connection: Connection, { edit, oldestOpenEdit, bytes }: Held): void {
+     const outcome = answerFromLog(traps, edit, log);
  
-       drags.passedBy(kind.value);
- 
--      if (outcome !== undefined) {
-+      if (outcome?.case === "saved" || (outcome !== undefined && !traps.blocked.has(clientId))) {
-         answer(connection, kind.value, outcome);
-       } else if (connection.isHeld) {
-         return;
+-    if (outcome !== undefined) {
++    if (outcome?.case === "saved" || (outcome !== undefined && !traps.blocked.has(edit.clientId))) {
+       connection.reader?.expectAnswer();
+       answer(connection, edit, outcome);
+     } else if (connection.isHeld) {

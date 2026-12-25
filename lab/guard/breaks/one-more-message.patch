@@ -7,11 +7,11 @@ Got: edit, create 50 objects, one by one: messages to the tabs 200
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -205,6 +205,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
- 
-     for (const value of mine.filter(isSaved)) {
-       send(connection, { case: "answer", value });
-+      send(connection, { case: "answer", value });
+@@ -307,6 +307,7 @@
+     for (const [index, value] of answers.entries()) {
+       if (isSaved(value) && isMine(index)) {
+         reader?.answer(value);
++        reader?.answer(value);
+       }
      }
    }
- 

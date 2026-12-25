@@ -4,7 +4,7 @@ import type { Answer } from "@sanguine.build/journal";
 import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
-import { dragsMs, patience } from "../src/budget.ts";
+import { dragsMs, patience, silenceMs } from "../src/budget.ts";
 import {
   becomes,
   hears,
@@ -95,6 +95,32 @@ test.each<[string, Step]>([
       here.clock.pass(dragsMs);
       await setImmediate();
       here.clock.pass(dragsMs);
+    },
+  ],
+  [
+    "read nothing of what it missed",
+    async (here, time) => {
+      const tab = newTab(here);
+
+      here.clients.add(`P${time}`);
+      tab.isDeaf(true);
+      tab.say({
+        case: "hello",
+        value: { protocol: 2, clientId: `P${time}`, historyId: "", position: 0 },
+      });
+      await reacts(tab);
+      tab.say({ case: "ping", value: {} });
+      tab.leaves();
+    },
+  ],
+  [
+    "never said hello",
+    async (here) => {
+      const tab = newTab(here);
+
+      await setImmediate();
+      here.clock.pass(silenceMs);
+      await reacts(tab);
     },
   ],
   [

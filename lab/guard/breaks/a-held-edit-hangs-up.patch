@@ -7,12 +7,12 @@ Got: 55
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -530,7 +530,7 @@
-       if (outcome !== undefined) {
-         answer(connection, kind.value, outcome);
-       } else if (connection.isHeld) {
--        return;
-+        drop(connection);
-       } else if (traps.blocked.has(clientId)) {
-         connection.hasDropped = true;
-       } else if (connection.hasDropped) {
+@@ -656,7 +656,7 @@
+       connection.reader?.expectAnswer();
+       answer(connection, edit, outcome);
+     } else if (connection.isHeld) {
+-      return;
++      drop(connection);
+     } else if (traps.blocked.has(edit.clientId)) {
+       connection.hasDropped = true;
+     } else if (connection.hasDropped) {

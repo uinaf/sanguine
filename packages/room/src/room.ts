@@ -4,6 +4,7 @@ import {
   type CoreOutputKind,
   DropReason,
   Fault,
+  type Proposal,
   type Released,
 } from "@sanguine.build/core";
 import type { Claim, EditId, Journal, Known, Owner } from "@sanguine.build/journal";
@@ -19,8 +20,8 @@ import {
   type ServerMessageKind,
 } from "@sanguine.build/proto/v1";
 
-import { heldPeople } from "./budget.ts";
-import { type Clock, withOwnSignals } from "./clock.ts";
+import { heldPeople, maxConnections, silenceMs } from "./budget.ts";
+import { type Clock, later, withOwnSignals } from "./clock.ts";
 import { type BatchState, stillOwns, store } from "./commit.ts";
 import { relayDrags } from "./drags.ts";
 import { explainFormat } from "./format.ts";
@@ -29,6 +30,7 @@ import { areOf } from "./match.ts";
 import { Broken, encode, sharePieces } from "./sending.ts";
 import { newTimes } from "./times.ts";
 import { answerFromLog, blame, findInLog, hold, letGo, nameOf, type Traps } from "./traps.ts";
+import { openReader, type Reader } from "./window.ts";
 
 export type { Clock } from "./clock.ts";
 
@@ -50,6 +52,8 @@ export type Host = {
   readonly clients: Clients;
   readonly openCore: () => Promise<Core>;
   readonly newId: () => string;
+  /** Eight random bytes that no page can guess, for `Mark`. */
+  readonly newMark: () => Uint8Array;
   readonly clock: Clock;
   readonly report: (problem: Problem) => void;
 };
@@ -100,12 +104,17 @@ export type Door = {
   readonly send: (sending: Sending) => Promise<"stored" | "too large" | "stepped down">;
 };
 
+type Held = Pick<Proposal, "edit" | "oldestOpenEdit"> & { bytes: number };
+
 type Connection = {
   peer: Peer;
   state: "hello" | "joining" | "live" | "offline";
   client: string;
   hasDropped: boolean;
   isHeld: boolean;
+  reader: Reader | undefined;
+  held: Array<Held>;
+  stopWaiting: () => void;
 };
 
 type Submission = Waiting & { from: Connection };
@@ -231,7 +240,10 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
 
     connection.state = "offline";
+    connection.stopWaiting();
+    connection.held.length = 0;
     connections.delete(connection);
+    connection.reader?.close();
     connection.peer.close();
   }
 
@@ -259,45 +271,43 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     refusals.length = 0;
 
     for (const connection of connections) {
-      send(connection, { case: "reconnect", value: { reason: ReconnectReason.steppedDown } });
-      drop(connection);
+      turnAway(connection, ReconnectReason.steppedDown);
     }
 
     end(undefined);
   }
 
-  const piecesOf = sharePieces(log);
-
-  function sendEntries(connection: Connection, after: number, upTo: number): void {
-    for (const piece of piecesOf(after, upTo)) {
-      sendBytes(connection, piece);
-    }
+  function turnAway(connection: Connection, reason: ReconnectReason): void {
+    send(connection, { case: "reconnect", value: { reason } });
+    drop(connection);
   }
 
+  const pieces = sharePieces(log, () =>
+    connections.values().some(({ reader }) => reader?.isBehind() === true),
+  );
+
   function tell(
-    connection: Connection,
+    { reader }: Connection,
     answers: ReadonlyArray<Answer>,
-    group: ReadonlyArray<Submission>,
+    isMine: (index: number) => boolean,
     before: number,
   ): void {
-    const mine = answers.filter((_, index) => group[index]?.from === connection);
-    let sent = before;
     let decided = before;
 
-    for (const value of answers) {
+    for (const [index, value] of answers.entries()) {
       if (value.outcome.case === "saved") {
         decided = Math.max(decided, value.outcome.value.position);
-      } else if (mine.includes(value)) {
-        sendEntries(connection, sent, decided);
-        sent = decided;
-        send(connection, { case: "answer", value });
+      } else if (isMine(index)) {
+        reader?.answerAfter(decided, value);
       }
     }
 
-    sendEntries(connection, sent, log.length);
+    reader?.more();
 
-    for (const value of mine.filter(isSaved)) {
-      send(connection, { case: "answer", value });
+    for (const [index, value] of answers.entries()) {
+      if (isSaved(value) && isMine(index)) {
+        reader?.answer(value);
+      }
     }
   }
 
@@ -309,7 +319,12 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
     for (const connection of connections) {
       if (connection.state === "live") {
-        tell(connection, areTheirs ? answers : [], group, before);
+        tell(
+          connection,
+          areTheirs ? answers : [],
+          (index) => group[index]?.from === connection,
+          before,
+        );
       }
     }
 
@@ -334,7 +349,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
 
     if (outcome.case === "saved") {
-      send(connection, { case: "answer", value });
+      connection.reader?.answer(value);
     } else {
       refusals.push({ to: connection, value });
       void answerAll();
@@ -539,9 +554,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     }
 
     for (const { to, value } of repeated) {
-      if (to.state === "live") {
-        send(to, { case: "answer", value });
-      }
+      to.reader?.answerAfter(log.length, value);
+      to.reader?.more();
     }
   }
 
@@ -565,17 +579,17 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
   }
 
   const drags = relayDrags(clock, stopped.signal, report, (client) => {
-    const readers = [...connections].filter(
-      (each) => each.state === "live" && each.client !== client,
+    const readers = [...connections].flatMap((each) =>
+      each.state === "live" && each.client !== client && each.reader !== undefined
+        ? [each.reader.openRound()]
+        : [],
     );
 
     return {
       count: readers.length,
       send: (message) => {
-        for (const reader of readers) {
-          if (reader.state === "live") {
-            sendBytes(reader, message);
-          }
+        for (const send of readers) {
+          send(message);
         }
       },
     };
@@ -607,22 +621,73 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
       }
     }
 
+    const live = connections.values().filter((each) => each.state === "live");
+
+    if (Array.from(live).length >= maxConnections) {
+      turnAway(connection, ReconnectReason.full);
+
+      return;
+    }
+
     connection.client = client;
     connection.state = "live";
-    send(connection, {
+    connection.reader = openReader(after, {
+      ...{ pieces, clock, newMark: host.newMark },
+      write: (message) => {
+        sendBytes(connection, message);
+      },
+      isSilent: () => {
+        turnAway(connection, ReconnectReason.tooSlow);
+      },
+    });
+    connection.reader.begin({
       case: "welcome",
       value: {
         ...{ you: connection.peer.author, clientId: client },
         ...{ historyId: claim.history, position: log.length },
       },
     });
+  }
 
-    sendEntries(connection, after, log.length);
+  function takeEdit(connection: Connection, { edit, oldestOpenEdit, bytes }: Held): void {
+    const outcome = answerFromLog(traps, edit, log);
+
+    if (outcome !== undefined) {
+      connection.reader?.expectAnswer();
+      answer(connection, edit, outcome);
+    } else if (connection.isHeld) {
+      return;
+    } else if (traps.blocked.has(edit.clientId)) {
+      connection.hasDropped = true;
+    } else if (connection.hasDropped) {
+      drop(connection);
+    } else {
+      const proposal = { author: connection.peer.author, oldestOpenEdit, edit };
+      const name = nameOf(edit);
+      const isAlone = traps.alone.has(name) || traps.held.has(name);
+
+      connection.reader?.expectAnswer();
+      waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });
+      void answerAll();
+    }
+  }
+
+  function takeHeld(connection: Connection): void {
+    while (connection.reader?.takesEdit() === true) {
+      const next = connection.held.shift();
+
+      if (next === undefined) {
+        return;
+      }
+
+      takeEdit(connection, next);
+    }
   }
 
   function take(connection: Connection, { kind, oldestOpenEdit }: ClientMessage, bytes: number) {
     if (kind.case === "hello" && connection.state === "hello" && kind.value.protocol === protocol) {
       connection.state = "joining";
+      connection.stopWaiting();
       admit(connection, kind.value).catch((error: unknown) => {
         report(new Broken("a client could not join", { cause: error }));
         drop(connection);
@@ -632,34 +697,17 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
 
       drags.take({ author, clientId, drag: kind.value }, bytes);
     } else if (kind.case === "ping" && connection.state === "live") {
-      send(connection, { case: "pong", value: {} });
+      connection.reader?.pong();
+    } else if (kind.case === "mark" && connection.reader?.confirm(kind.value.bytes) === true) {
+      takeHeld(connection);
     } else if (
       kind.case === "edit" &&
       connection.state === "live" &&
       kind.value.clientId === connection.client
     ) {
-      const { clientId } = kind.value;
-      const proposal = { author: connection.peer.author, oldestOpenEdit, edit: kind.value };
-
-      const outcome = answerFromLog(traps, kind.value, log);
-
       drags.passedBy(kind.value);
-
-      if (outcome !== undefined) {
-        answer(connection, kind.value, outcome);
-      } else if (connection.isHeld) {
-        return;
-      } else if (traps.blocked.has(clientId)) {
-        connection.hasDropped = true;
-      } else if (connection.hasDropped) {
-        drop(connection);
-      } else {
-        const name = nameOf(kind.value);
-        const isAlone = traps.alone.has(name) || traps.held.has(name);
-
-        waiting.push({ proposal, bytes: isAlone ? Infinity : bytes, from: connection });
-        void answerAll();
-      }
+      connection.held.push({ edit: kind.value, oldestOpenEdit, bytes });
+      takeHeld(connection);
     } else if (kind.case !== "drag") {
       drop(connection);
     }
@@ -675,16 +723,28 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
     },
     join: (peer) => {
       const connection: Connection = {
-        peer,
-        state: "hello",
-        client: "",
-        hasDropped: false,
-        isHeld: false,
+        ...{
+          peer,
+          state: "hello",
+          client: "",
+          hasDropped: false,
+          isHeld: false,
+          reader: undefined,
+          held: [],
+        },
+        stopWaiting: () => {},
       };
+
+      const early = connections.values().filter((each) => each.state !== "live");
 
       if (state === "stepped down") {
         drop(connection);
+      } else if (Array.from(early).length >= maxConnections) {
+        turnAway(connection, ReconnectReason.full);
       } else {
+        connection.stopWaiting = later(clock, silenceMs, () => {
+          drop(connection);
+        });
         connections.add(connection);
       }
 

@@ -1,0 +1,18 @@
+Break: The page sends a mark back as soon as it arrives
+Promise: same-canvas
+Rule: #40
+Test: packages/client/test/client.test.ts > a mark goes back when everything before it is loaded, and not before
+Expected: assertion 1, [1]: (nothing)
+Got: "mark",
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -810,7 +810,7 @@
+           });
+         },
+         received: (bytes) => {
+-          void inTurn(() => receive(now, bytes));
++          void receive(now, bytes);
+         },
+         closed: () => {
+           hangUp(now);

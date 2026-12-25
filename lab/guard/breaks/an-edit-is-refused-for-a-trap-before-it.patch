@@ -7,17 +7,14 @@ Got: "3 refused", "2 refused",
 
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
-@@ -532,7 +532,12 @@
-       } else if (connection.isHeld) {
-         return;
-       } else if (traps.blocked.has(clientId)) {
--        connection.hasDropped = true;
-+        const refused = { case: "refused", value: { reason: 10 } } as const;
+@@ -658,7 +658,9 @@
+     } else if (connection.isHeld) {
+       return;
+     } else if (traps.blocked.has(edit.clientId)) {
+-      connection.hasDropped = true;
++      const refused = { case: "refused", value: { reason: 10 } } as const;
 +
-+        send(connection, {
-+          case: "answer",
-+          value: { clientId, editNumber: kind.value.number, outcome: refused },
-+        });
-       } else if (connection.hasDropped) {
-         drop(connection);
-       } else {
++      connection.reader?.answer({ clientId: edit.clientId, editNumber: edit.number, outcome: refused });
+     } else if (connection.hasDropped) {
+       drop(connection);
+     } else {

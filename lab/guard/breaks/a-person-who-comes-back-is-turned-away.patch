@@ -1,0 +1,22 @@
+Break: A full canvas turns away a person whose old connection still counts
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > the 513th person hears that the canvas is full, and one of the others can come back
+Expected: assertion 2, as P7 at
+Got: reconnect
+
+--- a/packages/room/src/room.ts
++++ b/packages/room/src/room.ts
+@@ -611,6 +611,12 @@
+ 
+     if (after > log.length) {
+       drop(connection);
++
++      return;
++    }
++
++    if (connections.size > maxConnections) {
++      turnAway(connection, ReconnectReason.full);
+ 
+       return;
+     }

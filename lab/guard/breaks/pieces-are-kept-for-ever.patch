@@ -1,0 +1,18 @@
+Break: The room keeps the encoded pieces when nobody needs them any more
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/sending.test.ts > a piece is encoded once while somebody is behind, and forgotten after that
+Expected: assertion 3, false
+Got: true
+
+--- a/packages/room/src/sending.ts
++++ b/packages/room/src/sending.ts
+@@ -106,7 +106,7 @@
+     queueMicrotask(() => {
+       isTidying = false;
+ 
+-      if (!isBehind()) {
++      if (isBehind()) {
+         known.clear();
+         kept = 0;
+       }

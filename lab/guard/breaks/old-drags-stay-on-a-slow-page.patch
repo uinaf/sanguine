@@ -1,0 +1,17 @@
+Break: A reader that missed drags never hears that they are over
+Promise: a-slow-reader-costs-one-window
+Rule: #40
+Test: packages/room/test/window.test.ts > a reader that is behind gets no drags, and first hears that the old ones are over
+Expected: assertion 3, dragsOver
+Got: welcome ann as A at 0, B drags card to 1, entry 1, 0 to 8192 of 200136, entry 1, 8192 to 16384 of 200136, entry 1, 16384 to 24576 of 200136, entry 1, 24576 to 32768 of 200136, entry 1, 32768 to 40960 … sha256:20a6b85e0c16646e
+
+--- a/packages/room/src/window.ts
++++ b/packages/room/src/window.ts
+@@ -141,7 +141,6 @@
+ 
+     if (hasMissedDrags && takesRound()) {
+       hasMissedDrags = false;
+-      post(encode({ case: "dragsOver", value: {} }));
+     }
+   }
+ 

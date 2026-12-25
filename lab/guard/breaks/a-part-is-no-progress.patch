@@ -1,0 +1,19 @@
+Break: The page leaves a connection while the parts of a large entry arrive
+Promise: same-canvas
+Rule: E6
+Test: packages/client/test/client.test.ts > a large entry loads when its last part is there, and each part is progress
+Expected: assertion 8, open
+Got: closed
+
+--- a/packages/client/src/client.ts
++++ b/packages/client/src/client.ts
+@@ -459,8 +459,7 @@
+         now,
+         () =>
+           isBehind() &&
+-          (next ?? shown).position === position &&
+-          now.unfinished?.received === unfinished?.received,
++          (next ?? shown).position === position,
+       );
+     }
+   }
