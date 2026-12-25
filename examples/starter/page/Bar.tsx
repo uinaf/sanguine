@@ -22,7 +22,7 @@ export function Bar() {
   const plan = useCanvas(Plan);
   const hasTasks = useNodes(Task).length > 0;
   const leftOut = useLeftOut();
-  const { state, why } = useSaveState();
+  const { state, why, hasUnreadable } = useSaveState();
   const agents = useAgents();
   const [answer, setAnswer] = useState<string | null>(null);
 
@@ -56,6 +56,11 @@ export function Bar() {
           ))}
       </div>
       {answer !== null && <p role="alert">{answer}</p>}
+      {hasUnreadable && (
+        <p role="alert">
+          A closed tab has changes that this page cannot read. They stay on this device.
+        </p>
+      )}
       {leftOut > 0 && <p>Saved cards that do not fit plan.ts, so they are not shown: {leftOut}</p>}
       {!hasTasks && leftOut === 0 && (
         <div className="empty">
