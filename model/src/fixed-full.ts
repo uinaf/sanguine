@@ -1,7 +1,14 @@
-import { encodeCoreOutput, encodeSnapshotPart, maxBytes, maxSize } from "./messages.ts";
+import {
+  encodeCoreOutput,
+  encodeSnapshotPart,
+  idLimit,
+  maxBytes,
+  maxSize,
+  nameLimit,
+} from "./messages.ts";
 import type { CanvasObject, Change, CoreOutput, SnapshotPart } from "./messages.ts";
 import type { Op } from "./run.ts";
-import { ann, bot, each, filled, make, set, shortNames, Story, textOf } from "./story.ts";
+import { ann, bot, each, filled, make, set, Story, textOf } from "./story.ts";
 
 const last = "z";
 const author = { id: ann.id };
@@ -97,17 +104,15 @@ const fullPage = (): ReadonlyArray<Op> => {
 
 const emptyValues = (): ReadonlyArray<Op> => {
   const { edit, start: begin } = new Story();
-  const names = shortNames(1001).slice(1);
-  const ids = Array.from({ length: 22 }, (_, at) => String.fromCodePoint(97 + at));
+  const empty = textOf("");
+  const names = Array.from({ length: 650 }, (_, at) => String(at).padStart(nameLimit, "n"));
+  const ids = ["a", "b", "c", "d"].map((id) => id.repeat(idLimit));
+  const agent = bot(ids.length + 1);
 
   return [
-    ...each(...ids.map((id) => edit(ann, make(id, names, textOf(""))))),
-    ...each(begin(bot(ids.length + 1))),
-    ...each(
-      ...ids.map((id) =>
-        edit(bot(ids.length + 1), ...names.map((name) => set(id, name, textOf("")))),
-      ),
-    ),
+    ...each(...ids.map((id) => edit(ann, make(id, names, empty)))),
+    ...each(begin(agent)),
+    ...each(...ids.map((id) => edit(agent, ...names.map((name) => set(id, name, empty))))),
     start,
     rest,
   ];
