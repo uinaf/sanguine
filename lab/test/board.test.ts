@@ -202,6 +202,7 @@ test(
       expect(one, "the number of cards that it moved").toBe("200 39");
       expect(await ask(), "while the cards have its week").toBe("200 0");
       expect(movesIn(lab).filter(({ writer }) => writer !== "ann")).toHaveLength(39);
+      expect(await lab.ends(5000), "no timer is left after the work").toBe("ended");
     }),
 );
 
