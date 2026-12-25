@@ -154,6 +154,10 @@ export const promises: Array<Promised> = [
     promise: "A problem that the operator hears of names the canvas that has it",
   },
   {
+    id: "an-agent-stays-below-its-person",
+    promise: "An agent never has more permissions than its person",
+  },
+  {
     id: "licenses-fit",
     promise: "We ship nothing with a license that we cannot ship",
     alsoIn: ["tools/license-policy.ts"],
