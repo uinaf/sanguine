@@ -732,6 +732,73 @@ async function unconfirmed(
   return answer;
 }
 
+test("after a restart a save is there without a standby, and no call that writes confirms it", async () => {
+  const other = await startCluster(tools.postgres);
+
+  onTestFinished(() => other.stop());
+
+  const pool = new pg.Pool({
+    ...{ ...other.at(await other.newDatabase()), ...poolTimes },
+    application_name: "waits",
+  });
+
+  const newClient = async (): Promise<pg.Client> => {
+    const client = new pg.Client(other.at("postgres"));
+
+    client.on("error", () => {});
+    await client.connect();
+    onTestFinished(() => client.end());
+
+    return client;
+  };
+
+  onTestFinished(() => pool.end());
+
+  const { journal, batch: first } = await claimed(
+    await openPostgresJournal(pool, () => "history", fail),
+  );
+
+  const edit = { madeAt: 0, random: new Uint8Array(16), position: 1, digest: new Uint8Array(32) };
+  const batch = { ...first, edits: [edit] };
+  const next = { ...batch, batchId: "the next", expectedHead: 2 };
+
+  await (await newClient()).query("ALTER SYSTEM SET synchronous_standby_names = 'nobody'");
+  await other.restart();
+
+  const before = await newClient();
+  const answer = journal.commit(batch);
+
+  await expect
+    .poll(async () => {
+      const { rowCount } = await before.query(
+        "SELECT FROM pg_stat_activity WHERE application_name = 'waits' AND wait_event = 'SyncRep'",
+      );
+
+      return rowCount;
+    })
+    .toBe(1);
+  expect(`it reads "${await whatItReads(journal, batch)}"`, "while it waits").toBe('it reads ""');
+  await other.restart();
+  expect(await answer, "the save").toEqual({ tag: "unknown" });
+  expect(await whatItReads(journal, batch), "after the restart").toBe("1: 1; 2: 2");
+
+  const client = await newClient();
+
+  const without = (ask: () => Promise<Answer | string>) => unconfirmed(client, "waits", ask);
+
+  const said = {
+    again: await without(() => journal.commit(batch)),
+    known: await without(() => journal.commit(next)),
+    renewal: await without(() => journal.renew(batch)),
+    claim: await without(() => journal.claim("canvas").then(() => "claimed")),
+  };
+
+  expect(said, "without a standby").toEqual({
+    ...{ again: { tag: "unknown" }, known: { tag: "unknown" } },
+    ...{ renewal: "no answer", claim: "no answer" },
+  });
+});
+
 test("writes that wait for a standby stop the others and no read, until it confirms", async () => {
   const { store, client } = await opened();
 
