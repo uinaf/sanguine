@@ -15,7 +15,6 @@ const create = (objectId: string): Change => ({
   kind: { case: "create", value: { objectId, type: "card", fields: [] } },
 });
 
-/** So long do the timers of one edit run on after it, and each second the server extends its claim. */
 const seconds = 10;
 
 const openTwo = async (world: World) => {

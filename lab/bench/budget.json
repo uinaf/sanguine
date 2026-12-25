@@ -6,43 +6,43 @@
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
-        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 84,
           "messages to the tabs": 1,
           "bytes to the tabs": 91,
           "writes to the devices": 1,
-          "disk syncs": 3,
-          "database rows written": 1,
+          "disk syncs": 12,
+          "database rows written": 10,
           "allocations in the server's core": 2056,
           "allocations in the tabs' cores": 5
         }
       },
       "a new person opens 200 objects": {
-        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 34,
           "messages to the tabs": 7,
           "bytes to the tabs": 29018,
           "writes to the devices": 2,
-          "disk syncs": 1,
-          "database rows written": 1,
+          "disk syncs": 11,
+          "database rows written": 11,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 3238
         }
       },
       "the server stops at the end": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 2,
           "bytes to the tabs": 8,
           "writes to the devices": 0,
-          "disk syncs": 2,
-          "database rows written": 0,
+          "disk syncs": 3,
+          "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
@@ -57,85 +57,85 @@
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 53,
           "bytes to the server": 11146,
           "messages to the tabs": 153,
           "bytes to the tabs": 27344,
           "writes to the devices": 200,
-          "disk syncs": 50,
-          "database rows written": 150,
+          "disk syncs": 60,
+          "database rows written": 160,
           "allocations in the server's core": 2605,
           "allocations in the tabs' cores": 10271
         }
       },
       "move 100 objects, one by one": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 106,
           "bytes to the server": 13465,
           "messages to the tabs": 306,
           "bytes to the tabs": 40388,
           "writes to the devices": 400,
-          "disk syncs": 100,
-          "database rows written": 300,
+          "disk syncs": 110,
+          "database rows written": 310,
           "allocations in the server's core": 4700,
           "allocations in the tabs' cores": 19200
         }
       },
       "write 50 texts, one by one": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 53,
           "bytes to the server": 16844,
           "messages to the tabs": 153,
           "bytes to the tabs": 42784,
           "writes to the devices": 200,
-          "disk syncs": 50,
-          "database rows written": 150,
+          "disk syncs": 60,
+          "database rows written": 160,
           "allocations in the server's core": 2550,
           "allocations in the tabs' cores": 10304
         }
       },
       "delete 20 objects, one by one": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 22,
           "bytes to the server": 1909,
           "messages to the tabs": 62,
           "bytes to the tabs": 19360,
           "writes to the devices": 80,
-          "disk syncs": 20,
-          "database rows written": 60,
+          "disk syncs": 30,
+          "database rows written": 70,
           "allocations in the server's core": 932,
           "allocations in the tabs' cores": 3432
         }
       },
       "change 40 objects in one edit": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 1185,
           "messages to the tabs": 4,
           "bytes to the tabs": 3120,
           "writes to the devices": 4,
-          "disk syncs": 1,
-          "database rows written": 3,
+          "disk syncs": 11,
+          "database rows written": 13,
           "allocations in the server's core": 353,
           "allocations in the tabs' cores": 1744
         }
       },
       "the server stops at the end": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 2,
           "bytes to the tabs": 8,
           "writes to the devices": 0,
-          "disk syncs": 2,
-          "database rows written": 0,
+          "disk syncs": 3,
+          "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
@@ -150,85 +150,85 @@
     },
     "batch": {
       "move 1 object, and 8 in the batch after it": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 1199,
           "messages to the tabs": 17,
           "bytes to the tabs": 6654,
           "writes to the devices": 26,
-          "disk syncs": 2,
-          "database rows written": 13,
+          "disk syncs": 12,
+          "database rows written": 23,
           "allocations in the server's core": 292,
           "allocations in the tabs' cores": 2428
         }
       },
       "move 1 object, and 64 in the batch after it": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 69,
           "bytes to the server": 8720,
           "messages to the tabs": 81,
           "bytes to the tabs": 47994,
           "writes to the devices": 142,
-          "disk syncs": 2,
-          "database rows written": 69,
+          "disk syncs": 12,
+          "database rows written": 79,
           "allocations in the server's core": 1752,
           "allocations in the tabs' cores": 34295
         }
       },
       "refuse 10 edits on 400 objects": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1772,
           "messages to the tabs": 10,
           "bytes to the tabs": 460,
           "writes to the devices": 40,
-          "disk syncs": 0,
-          "database rows written": 0,
+          "disk syncs": 10,
+          "database rows written": 10,
           "allocations in the server's core": 227,
           "allocations in the tabs' cores": 410
         }
       },
       "move 1 object, and 2 in the batch after it": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 403,
           "messages to the tabs": 11,
           "bytes to the tabs": 2262,
           "writes to the devices": 14,
-          "disk syncs": 2,
-          "database rows written": 7,
+          "disk syncs": 12,
+          "database rows written": 17,
           "allocations in the server's core": 124,
           "allocations in the tabs' cores": 909
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 11,
           "bytes to the server": 1348,
           "messages to the tabs": 19,
           "bytes to the tabs": 5356,
           "writes to the devices": 34,
-          "disk syncs": 2,
-          "database rows written": 11,
+          "disk syncs": 12,
+          "database rows written": 21,
           "allocations in the server's core": 269,
           "allocations in the tabs' cores": 2282
         }
       },
       "the server stops at the end": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 4,
           "bytes to the tabs": 16,
           "writes to the devices": 0,
-          "disk syncs": 2,
-          "database rows written": 0,
+          "disk syncs": 3,
+          "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
@@ -243,57 +243,57 @@
     },
     "crowded": {
       "change one card in 2 edits of 3,800 changes, as the first of its 1,000 writers": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 39,
           "bytes to the server": 230113,
           "messages to the tabs": 113,
           "bytes to the tabs": 585427,
           "writes to the devices": 14,
-          "disk syncs": 3,
-          "database rows written": 9,
+          "disk syncs": 13,
+          "database rows written": 19,
           "allocations in the server's core": 215,
           "allocations in the tabs' cores": 1385
         }
       },
       "refuse 8 edits that each add 900 fields to a new card": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 202956,
           "messages to the tabs": 11,
           "bytes to the tabs": 701,
           "writes to the devices": 36,
-          "disk syncs": 1,
-          "database rows written": 3,
+          "disk syncs": 11,
+          "database rows written": 13,
           "allocations in the server's core": 568,
           "allocations in the tabs' cores": 5104
         }
       },
       "change 40 cards of 1,000 writers in each of 32 edits": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 40,
           "bytes to the server": 41366,
           "messages to the tabs": 58,
           "bytes to the tabs": 106627,
           "writes to the devices": 102,
-          "disk syncs": 6,
-          "database rows written": 45,
+          "disk syncs": 16,
+          "database rows written": 55,
           "allocations in the server's core": 2408,
           "allocations in the tabs' cores": 67655
         }
       },
       "the server stops at the end": {
-        "why": "Open objects are changed in place, and a canvas by 1,000 people is new here (#248).",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 2,
           "bytes to the tabs": 8,
           "writes to the devices": 0,
-          "disk syncs": 2,
-          "database rows written": 0,
+          "disk syncs": 3,
+          "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
@@ -308,29 +308,29 @@
     },
     "idle": {
       "nobody does anything for an hour": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 0,
           "bytes to the tabs": 0,
           "writes to the devices": 0,
-          "disk syncs": 0,
-          "database rows written": 0,
+          "disk syncs": 3609,
+          "database rows written": 3600,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "the server stops at the end": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 2,
           "bytes to the tabs": 8,
           "writes to the devices": 0,
-          "disk syncs": 2,
-          "database rows written": 0,
+          "disk syncs": 3,
+          "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
@@ -345,57 +345,57 @@
     },
     "restart": {
       "stop the server": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 2,
           "bytes to the tabs": 8,
           "writes to the devices": 0,
-          "disk syncs": 2,
-          "database rows written": 0,
+          "disk syncs": 3,
+          "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
       },
       "it starts again, and two people come back": {
-        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 168,
           "messages to the tabs": 2,
           "bytes to the tabs": 182,
           "writes to the devices": 2,
-          "disk syncs": 3,
-          "database rows written": 1,
+          "disk syncs": 12,
+          "database rows written": 10,
           "allocations in the server's core": 2257,
           "allocations in the tabs' cores": 8
         }
       },
       "move one object": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 133,
           "messages to the tabs": 3,
           "bytes to the tabs": 400,
           "writes to the devices": 4,
-          "disk syncs": 1,
-          "database rows written": 3,
+          "disk syncs": 11,
+          "database rows written": 13,
           "allocations in the server's core": 48,
           "allocations in the tabs' cores": 192
         }
       },
       "the server stops at the end": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 2,
           "bytes to the tabs": 8,
           "writes to the devices": 0,
-          "disk syncs": 2,
-          "database rows written": 0,
+          "disk syncs": 3,
+          "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
@@ -410,43 +410,43 @@
     },
     "small": {
       "create 400 objects in one edit": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 7,
           "bytes to the server": 57368,
           "messages to the tabs": 21,
           "bytes to the tabs": 114940,
           "writes to the devices": 5,
-          "disk syncs": 1,
-          "database rows written": 3,
+          "disk syncs": 11,
+          "database rows written": 13,
           "allocations in the server's core": 4980,
           "allocations in the tabs' cores": 27255
         }
       },
       "move 10 objects, one by one": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 11,
           "bytes to the server": 1346,
           "messages to the tabs": 31,
           "bytes to the tabs": 4020,
           "writes to the devices": 40,
-          "disk syncs": 10,
-          "database rows written": 30,
+          "disk syncs": 20,
+          "database rows written": 40,
           "allocations in the server's core": 472,
           "allocations in the tabs' cores": 1923
         }
       },
       "the server stops at the end": {
-        "why": "a tab asks its core only for the objects that changed",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 2,
           "bytes to the tabs": 8,
           "writes to the devices": 0,
-          "disk syncs": 2,
-          "database rows written": 0,
+          "disk syncs": 3,
+          "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }
@@ -461,85 +461,85 @@
     },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 199,
           "bytes to the server": 1433836,
           "messages to the tabs": 555,
           "bytes to the tabs": 2872472,
           "writes to the devices": 125,
-          "disk syncs": 25,
-          "database rows written": 75,
+          "disk syncs": 131,
+          "database rows written": 181,
           "allocations in the server's core": 132342,
           "allocations in the tabs' cores": 700550
         }
       },
       "move 10 objects, one by one": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 11,
           "bytes to the server": 1350,
           "messages to the tabs": 31,
           "bytes to the tabs": 4028,
           "writes to the devices": 40,
-          "disk syncs": 10,
-          "database rows written": 30,
+          "disk syncs": 20,
+          "database rows written": 40,
           "allocations in the server's core": 472,
           "allocations in the tabs' cores": 1924
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "a page confirms what it got with marks, a large entry goes in parts, and saved comes before a large entry",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 88,
           "bytes to the server": 1224,
           "messages to the tabs": 267,
           "bytes to the tabs": 1437485,
           "writes to the devices": 2,
-          "disk syncs": 1,
-          "database rows written": 1,
+          "disk syncs": 11,
+          "database rows written": 11,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 157151
         }
       },
       "restart the server, and three people come back": {
-        "why": "Each entry has the oldest open edit of its client, so that a new server knows it too (#181).",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 252,
           "messages to the tabs": 6,
           "bytes to the tabs": 285,
           "writes to the devices": 3,
-          "disk syncs": 5,
-          "database rows written": 1,
+          "disk syncs": 15,
+          "database rows written": 11,
           "allocations in the server's core": 107121,
           "allocations in the tabs' cores": 13
         }
       },
       "refuse 10 edits on 10,000 objects": {
-        "why": "the core names each edit of a group, and copies its client id for it",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1779,
           "messages to the tabs": 10,
           "bytes to the tabs": 460,
           "writes to the devices": 40,
-          "disk syncs": 0,
-          "database rows written": 0,
+          "disk syncs": 10,
+          "database rows written": 10,
           "allocations in the server's core": 231,
           "allocations in the tabs' cores": 410
         }
       },
       "the server stops at the end": {
-        "why": "the bench plays openPage and counts its device writes, and a batch of two and a mixed one",
+        "why": "each second a server extends the claims of its canvases (O2), and a planned stop gives them back (O9)",
         "counts": {
           "messages to the server": 0,
           "bytes to the server": 0,
           "messages to the tabs": 3,
           "bytes to the tabs": 12,
           "writes to the devices": 0,
-          "disk syncs": 2,
-          "database rows written": 0,
+          "disk syncs": 3,
+          "database rows written": 1,
           "allocations in the server's core": 0,
           "allocations in the tabs' cores": 0
         }

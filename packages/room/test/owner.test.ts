@@ -2,7 +2,16 @@ import { expect, test } from "vite-plus/test";
 
 import { create, edit } from "../../core/test/words.ts";
 import { claims, patience } from "../src/budget.ts";
-import { becomes, hears, joined, newTab, openWorld, passesMs, settle, type World } from "./harness.ts";
+import {
+  becomes,
+  hears,
+  joined,
+  newTab,
+  openWorld,
+  passesMs,
+  settle,
+  type World,
+} from "./harness.ts";
 
 const card = edit("A1/x", "ann", [create("card", { x: 0 })]);
 const later = edit("A2/x", "ann", [create("other")]);

@@ -28,7 +28,6 @@ let rowsOfClosed = 0;
 const { prototype } = DatabaseSync;
 const real = Object.getOwnPropertyDescriptors(prototype);
 
-/** The journal reads the time of SQLite, so that has to be the simulated one too. */
 function watch(database: DatabaseSync): void {
   if (!open.has(database)) {
     open.add(database);
