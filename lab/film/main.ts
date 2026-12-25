@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -116,7 +116,11 @@ await screencast.start({
     const file = join(folder, `${frames.length}.jpg`);
 
     frames.push({ file, at: timestamp });
-    writes.push(writeFile(file, data));
+
+    const writing = writeFile(file, data);
+
+    writing.catch(() => {});
+    writes.push(writing);
   },
 });
 
@@ -244,6 +248,8 @@ await writeFile(join(folder, "list.txt"), [...list, `file '${last.file}'`, ""].j
 
 await mkdir(dirname(target), { recursive: true });
 
+const unfinished = `${target}.unfinished.mp4`;
+
 await run("ffmpeg", [
   ...["-y", "-loglevel", "error", "-f", "concat", "-safe", "0"],
   ...[
@@ -253,7 +259,9 @@ await run("ffmpeg", [
     "fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2:out_range=tv,format=yuv420p",
   ],
   ...["-c:v", "libx264", "-crf", "20", "-preset", "slow", "-color_range", "tv"],
-  ...["-movflags", "+faststart", target],
+  ...["-movflags", "+faststart", unfinished],
 ]);
+
+await rename(unfinished, target);
 
 console.log(target);
