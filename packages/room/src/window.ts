@@ -5,6 +5,7 @@ import {
   markEach,
   openEdits,
   roundBytes,
+  stopPlaces,
   silenceMs,
   leastWindowBytes,
   usualWindows,
@@ -35,6 +36,8 @@ export type Reader = {
   readonly openRound: () => (message: Uint8Array) => void;
   /** False while too many answers are not confirmed. */
   readonly takesEdit: () => boolean;
+  /** A stop has places of its own above those of the other edits. */
+  readonly takesStop: () => boolean;
   /** An edit was taken, and its answer will come. */
   readonly expectAnswer: () => void;
   /** An edit that was taken gets no answer after all. */
@@ -213,6 +216,7 @@ export function openReader(
       };
     },
     takesEdit: () => isOpen && edits < openEdits,
+    takesStop: () => isOpen && edits < openEdits + stopPlaces,
     expectAnswer: () => {
       edits += 1;
     },
