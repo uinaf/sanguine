@@ -5,7 +5,6 @@ Script: lab/sim/main.ts --promise every-edit-ends --replay sim1_dVDLbsMgEPyVaM8c
 Expected: a refusal is true
 Got: refused a good edit: Ann is told "unavailable" for edit 1 of Ann, and it was in no batch
 
-diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 --- a/packages/room/src/room.ts
 +++ b/packages/room/src/room.ts
 @@ -13,6 +13,7 @@ import {
@@ -16,7 +15,7 @@ diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
    type ServerMessageKind,
  } from "@sanguine.build/proto/v1";
  
-@@ -117,6 +118,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+@@ -131,6 +132,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
  
    let state: RoomState = "serving";
    let isDeciding = false;
@@ -24,15 +23,16 @@ diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
  
    const report = (error: Error) => {
      host.report({ canvas, error });
-@@ -281,6 +283,7 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
-             outcome.reason === "too_large" ? DropReason.tooLarge : DropReason.unavailable;
+@@ -283,6 +285,8 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+       return nothing;
+     }
  
-           releaseFrom(ask(core, { case: "dropped", value: { head, reason } }), group);
-+          hasFailed = true;
-         }
++    hasFailed = true;
++
+     const dropped = ask(core, { case: "dropped", value: { head, reason: DropReason.tooLarge } });
  
-         state = "serving";
-@@ -363,7 +366,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
+     return { released: releasedFrom(dropped), isOwner: false };
+@@ -394,7 +398,11 @@ function runRoom({ canvas, claim, core, log, host, traps }: Start): Room {
        const { clientId, number } = kind.value;
        const proposal = { author: { id: connection.peer.author }, oldestOpenEdit, edit: kind.value };
  
@@ -40,8 +40,8 @@ diff --git a/packages/room/src/room.ts b/packages/room/src/room.ts
 +      const outcome =
 +        answerFromLog(traps, kind.value, log) ??
 +        (hasFailed
-+          ? ({ case: "refused", value: { reason: RefusalReason.unavailable } } as const)
++          ? ({ case: "refused", value: { reason: RefusalReason.tooLarge } } as const)
 +          : undefined);
  
-       if (outcome !== undefined) {
+       if (outcome?.case === "saved") {
          send(connection, { case: "answer", value: { clientId, editNumber: number, outcome } });

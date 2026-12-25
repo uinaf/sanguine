@@ -264,7 +264,7 @@ export const blind: Readonly<Record<string, Blind>> = {
   ),
 
   ...all(
-    ["a-conflict-is-refused", "a-conflict-is-tried-for-ever", "a-lost-answer-ends-as-refused"],
+    ["a-conflict-is-refused", "a-conflict-is-tried-for-ever"],
     ["not seen", "no input", "a room hears this only when a second server lives (#38)"],
   ),
   ...all(
@@ -278,13 +278,6 @@ export const blind: Readonly<Record<string, Blind>> = {
   ...all(
     ["the-room-stops-after-ten-timeouts", "the-room-stops-after-25-unknown-answers"],
     ["not seen", "no input", "the journal is silent for six attempts at most"],
-  ),
-  ...all(
-    ["a-group-that-was-too-large-is-refused-whole"],
-    [
-      ...(["not seen", "no input"] as const),
-      "it needs a batch that is too large once and then fails for another reason",
-    ],
   ),
   ...all(
     ["only-the-newest-entry-is-asked"],
