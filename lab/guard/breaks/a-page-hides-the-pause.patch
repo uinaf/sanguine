@@ -5,16 +5,16 @@ Test: lab/test/browser.test.ts > a page whose edit stopped the server says that 
 Expected: assertion 2, "status": "Needs your answer. Your changes wait for a minute",
 Got: "status": "Needs your answer",
 
-diff --git a/lab/page/page.ts b/lab/page/page.ts
-index 8b41d91..7be6d9f 100644
---- a/lab/page/page.ts
-+++ b/lab/page/page.ts
-@@ -113,7 +113,7 @@ type Seen = { isAsked: boolean; isDragged: boolean; wasLive: boolean };
- 
- function pauseIn({ isPaused, isClosedTabPaused }: PagePicture): string {
+diff --git a/lab/page/pause.ts b/lab/page/pause.ts
+index ca58ce3f..d403a8fa 100644
+--- a/lab/page/pause.ts
++++ b/lab/page/pause.ts
+@@ -6,7 +6,7 @@ export function pauseIn({ isPaused, isClosedTabPaused }: Paused): string {
    if (isPaused) {
--    return ". Your changes wait for a minute";
-+    return "";
+     return isClosedTabPaused
+       ? ". Your changes and those of a closed tab wait for a minute"
+-      : ". Your changes wait for a minute";
++      : "";
    }
  
    return isClosedTabPaused ? ". The changes of a closed tab wait for a minute" : "";

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import type { Item, Kept, Problem } from "@sanguine.build/client";
+import type { Difference, Item, Kept, Problem } from "@sanguine.build/client";
 import type { PagePicture } from "@sanguine.build/client/page";
 import {
   type AnswerOutcome,
@@ -123,6 +123,9 @@ const welcomeTo = (position: number): ServerMessageKind => ({
   value: { clientId: "id", historyId: "history", position, you: Ann },
 });
 
+const mapOf = (objects: ReadonlyArray<CanvasObject>): PagePicture["objects"] =>
+  new Map(objects.map((object) => [object.id, object]));
+
 function court() {
   const run = newRun(
     { seed: 1, calm: true, tabs: 1, servers: 1, last: 1, lasts: 1, steps: [] },
@@ -137,7 +140,7 @@ function court() {
   let picture: PagePicture = {
     ...{ connection: "live", isStuck: false, isPaused: false, hasMore: false },
     isClosedTabPaused: false,
-    ...{ objects: [], list: [] },
+    ...{ objects: new Map(), list: [] },
   };
 
   let isWithoutCore = false;
@@ -145,7 +148,7 @@ function court() {
   let failedCores = 0;
   const cards = new Map<string, CanvasObject>();
 
-  const judge = newJudge({
+  const made = newJudge({
     ...{ stage: run.stage, canvas: "canvas", isPlanted: () => false },
     read: (after) => log.slice(after),
     tabs: new Map([
@@ -161,6 +164,16 @@ function court() {
     ]),
   });
 
+  let told: PagePicture["objects"] = new Map();
+
+  const judge: typeof made = {
+    ...made,
+    opens: (tab) => {
+      told = new Map();
+      made.opens(tab);
+    },
+  };
+
   const recordOf = (more: Partial<Kept>): Kept => ({
     ...{ clientId: "id", historyId: "history", nextNumber: 9, edits, unseen },
     ...more,
@@ -172,9 +185,23 @@ function court() {
     judge.keeps(1, new Map([["own", recordOf({})]]));
   };
 
-  const draws = (change: Partial<PagePicture>) => {
+  const draws = (change: Partial<PagePicture>, wrong: Partial<Difference> = {}) => {
+    const before = told;
+
     picture = { ...picture, ...change };
-    judge.announces(1);
+    told = picture.objects;
+
+    const { objects: after } = picture;
+    const stayed = [...after.keys()].filter((id) => before.has(id));
+
+    const news = {
+      changed: new Set(stayed.filter((id) => before.get(id) !== after.get(id))),
+      appeared: new Set([...after.keys()].filter((id) => !before.has(id))),
+      went: new Set([...before.keys()].filter((id) => !after.has(id))),
+      ...wrong,
+    };
+
+    judge.announces(1, news, picture);
     judge.look();
   };
 
@@ -231,7 +258,7 @@ function court() {
       }
 
       draws({
-        objects: [...cards.values()],
+        objects: new Map(cards),
         list: [
           ...picture.list,
           { key: `id/${number}`, changes, state: "waiting", step: "kept" } as const,
@@ -292,7 +319,7 @@ function court() {
         edits.filter(({ edit }) => edit.number !== number),
         [...unseen, ...ended],
       );
-      draws({ objects, list: listed(number, state) });
+      draws({ objects: mapOf(objects), list: listed(number, state) });
     },
     changesEnd: (number: number, state: State | undefined) => {
       draws({ list: listed(number, state) });
@@ -553,7 +580,7 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
     now.stores(entryOf(1, "create"));
     now.judge.finds(1, "a new tab", new Map([["own", now.recordOf({})]]));
     now.gives();
-    now.draws({ objects: [card("card 1", "edit 1")], list: [] });
+    now.draws({ objects: mapOf([card("card 1", "edit 1")]), list: [] });
     now.judge.finish();
 
     return ["never ended", "the page forgot an edit"];
@@ -658,19 +685,43 @@ const cases: Readonly<Record<What, (now: Court) => ReadonlyArray<What> | void>> 
   "went back": (now) => {
     savesOne(now);
     now.getsFromBo(2, "move", card("card 1", "edit 1"));
-    now.draws({ objects: [card("card 1", "edit 2", Bo)] });
-    now.draws({ objects: [card("card 1", "edit 1")] });
+    now.draws({ objects: mapOf([card("card 1", "edit 2", Bo)]) });
+    now.draws({ objects: mapOf([card("card 1", "edit 1")]) });
 
     return ["went back"];
   },
   "shows a wrong canvas": (now) => {
     savesOne(now);
     now.draws({
-      objects: [{ ...card("card 1", "edit 1"), fields: card("card 1", "edit 1").fields.slice(1) }],
+      objects: mapOf([
+        { ...card("card 1", "edit 1"), fields: card("card 1", "edit 1").fields.slice(1) },
+      ]),
     });
   },
   "shows what is not stored": (now) => {
-    now.draws({ objects: [card("card 1", "edit 9")] });
+    now.draws({ objects: mapOf([card("card 1", "edit 9")]) });
+  },
+  "hears of other changes": (now) => {
+    now.draws({ objects: mapOf([card("card 1", "edit 1")]) }, { appeared: new Set() });
+
+    return ["shows what is not stored"];
+  },
+  "changed in place": (now) => {
+    savesOne(now);
+
+    const mine = card("card 1", "edit 1");
+    const objects = mapOf([mine]);
+
+    now.draws({ objects });
+    Object.assign(mine, { fields: card("card 1", "edit 1", Bo).fields });
+    now.draws({ objects });
+
+    return ["shows a wrong canvas"];
+  },
+  "reads everything again": (now) => {
+    now.judge.readsNews(1, { isFirst: true, isWhole: true });
+    now.judge.readsNews(1, { isFirst: false, isWhole: false });
+    now.judge.readsNews(1, { isFirst: false, isWhole: true });
   },
   "a change was not announced": (now) => {
     now.draws({});
@@ -695,7 +746,7 @@ const closer: Readonly<Record<string, { found: What; play: (now: Court) => void 
     found: "refused but stored",
     play: (now) => {
       goesBackToARefusal(now);
-      now.draws({ connection: "live", objects: [card("card 1", "edit 1")] });
+      now.draws({ connection: "live", objects: mapOf([card("card 1", "edit 1")]) });
     },
   },
   "an edit is refused before one that came earlier": {
@@ -993,7 +1044,7 @@ test("a drop that worked counts, also when sending the same edit again failed", 
   judge.opens(1);
   judge.finds(1, "new", old);
   keepsUnseen([left]);
-  now.draws({ connection: "hello", objects: [], list: [item] });
+  now.draws({ connection: "hello", objects: new Map(), list: [item] });
 
   const settle = judge.drops(1, "id/1");
 
@@ -1038,7 +1089,7 @@ test.for([
   now.keeps([{ edit, state: "sent" }]);
   now.judge.takes(1, 1);
   now.draws({
-    objects: isDrawn ? [card("card 1", "edit 1")] : [],
+    objects: mapOf(isDrawn ? [card("card 1", "edit 1")] : []),
     list: [{ ...item, state: "waiting", step: "sent" }],
   });
   now.leaves(1);
@@ -1046,7 +1097,7 @@ test.for([
   now.gives();
   now.answers(1, savedAt(1));
   now.keeps([{ edit, state: "saved" }]);
-  now.draws({ objects: [], list: [{ ...item, state: "saved", position: undefined }] });
+  now.draws({ objects: new Map(), list: [{ ...item, state: "saved", position: undefined }] });
 
   expect(whats(now)).toEqual(found);
 });

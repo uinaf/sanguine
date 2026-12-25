@@ -1,6 +1,6 @@
-import type { Item, Kept, Problem } from "@sanguine.build/client";
+import type { Difference, Item, Kept, Problem } from "@sanguine.build/client";
 import type { Page as Client, PagePicture } from "@sanguine.build/client/page";
-import { type Edit as Asked, RefusalReason } from "@sanguine.build/proto/v1";
+import { type CanvasObject, type Edit as Asked, RefusalReason } from "@sanguine.build/proto/v1";
 
 import { type Books, type Edit, hex, keyOf, type Said } from "./books.ts";
 import type { Records } from "./browser.ts";
@@ -34,6 +34,8 @@ type Page = {
   wasLive: boolean;
   isBlank: boolean;
   isAnnounced: boolean;
+  readonly copy: Map<string, { object: CanvasObject; said: string }>;
+  unread: ReadonlyArray<Difference>;
   drawn: string | undefined;
   judged: string;
   seen: string;
@@ -56,7 +58,10 @@ export type People = {
   readonly goesBack: (tab: number, records: Records) => void;
   /** The person takes an item off the list. */
   readonly drops: (tab: number, key: string) => (isDone: boolean) => void;
-  readonly announces: (tab: number) => void;
+  /** The page hears which objects differ since it heard so last. */
+  readonly announces: (tab: number, news: Difference, picture: PagePicture | undefined) => void;
+  /** The core of a page, or of a closed tab in it, says what changed since the last time. */
+  readonly readsNews: (tab: number, news: { isFirst: boolean; isWhole: boolean }) => void;
   /** The page is told how many entries it needs to be live. */
   readonly isWelcome: (tab: number, position: number) => void;
   /** What the device has: the record of this page, and those of closed tabs. */
@@ -151,6 +156,7 @@ export function watchPeople(stage: Stage, books: Books): People {
     const next: Page = {
       ...{ own: "", records: new Map(), held: new Map(), mine: new Map(), listed: new Map() },
       ...{ position: 0, goal: 0, isBlank: true, wasLive: false, isAnnounced: false },
+      ...{ copy: new Map(), unread: [] },
       ...{
         drawn: undefined,
         judged: "",
@@ -613,13 +619,13 @@ export function watchPeople(stage: Stage, books: Books): People {
   ): void {
     const isEarly = connection !== "live" || !isDrawn;
 
-    if (page.isBlank && objects.length === 0 && isEarly) {
+    if (page.isBlank && objects.size === 0 && isEarly) {
       return;
     }
 
     page.isBlank = false;
 
-    const seen = shown(objects);
+    const seen = shown([...objects.values()]);
     const text = sayCanvas(seen);
     const layers = layersOf(tab, page, items, isWithoutCore);
 
@@ -703,8 +709,77 @@ export function watchPeople(stage: Stage, books: Books): People {
     }
   }
 
+  function followNews(tab: number, page: Page, { objects }: PagePicture): void {
+    const { copy, unread } = page;
+    const has = (id: string) => copy.get(id)?.object;
+    const wrong = new Set<string>();
+
+    const put = (id: string, object: CanvasObject | undefined) => {
+      if (object === undefined) {
+        copy.delete(id);
+      } else {
+        copy.set(id, { object, said: sayCanvas(shown([object])) });
+      }
+    };
+
+    for (const [id, { object, said }] of copy) {
+      if (sayCanvas(shown([object])) !== said) {
+        fail("changed in place", `${nameOf(tab)}'s page wrote over ${said}`, { tab });
+        put(id, object);
+      }
+    }
+
+    page.unread = [];
+
+    for (const { changed, appeared, went } of unread) {
+      if (unread.length === 1) {
+        const lies = [
+          ...[...changed].filter((id) => !copy.has(id) || has(id) === objects.get(id)),
+          ...[...appeared].filter((id) => copy.has(id) || !objects.has(id)),
+          ...[...went].filter((id) => !copy.has(id)),
+        ];
+
+        for (const id of lies) {
+          wrong.add(id);
+        }
+      }
+
+      for (const id of [...changed, ...appeared]) {
+        put(id, objects.get(id));
+      }
+
+      for (const id of went) {
+        put(id, undefined);
+      }
+    }
+
+    for (const id of new Set([...copy.keys(), ...objects.keys()])) {
+      if (has(id) !== objects.get(id)) {
+        wrong.add(id);
+        put(id, objects.get(id));
+      }
+    }
+
+    if (wrong.size > 0) {
+      fail(
+        "hears of other changes",
+        `${nameOf(tab)}'s page hears something wrong about ${[...wrong].toSorted().join(", ")}`,
+        { tab },
+      );
+    }
+  }
+
   return {
     ...{ keeps, own },
+    readsNews: (tab, { isFirst, isWhole }) => {
+      saw(isWhole ? "a page reads everything" : "a page reads what changed");
+
+      if (isWhole && !isFirst) {
+        fail("reads everything again", `${nameOf(tab)}'s core gives its whole canvas again`, {
+          tab,
+        });
+      }
+    },
     recordsOf: (tab) => {
       const { own: name, records } = pageOf(tab);
 
@@ -722,6 +797,8 @@ export function watchPeople(stage: Stage, books: Books): People {
       page.wasLive = false;
       page.isBlank = true;
       page.isAnnounced = false;
+      page.copy.clear();
+      page.unread = [];
       page.drawn = undefined;
       page.judged = "";
       page.shown.clear();
@@ -873,8 +950,15 @@ export function watchPeople(stage: Stage, books: Books): People {
         }
       };
     },
-    announces: (tab) => {
-      pageOf(tab).isAnnounced = true;
+    announces: (tab, news, picture) => {
+      const page = pageOf(tab);
+
+      page.isAnnounced = true;
+      page.unread = [...page.unread, news];
+
+      if (picture !== undefined) {
+        followNews(tab, page, picture);
+      }
     },
     isWelcome: (tab, position) => {
       const page = pageOf(tab);
@@ -903,7 +987,7 @@ export function watchPeople(stage: Stage, books: Books): People {
       const text = [
         `${picture.connection} ${picture.isStuck} ${picture.hasMore}`,
         `${picture.isPaused} ${picture.isClosedTabPaused}`,
-        sayCanvas(shown(picture.objects)),
+        sayCanvas(shown([...picture.objects.values()])),
         ...picture.list.map(
           (item) => `${item.key} is ${sayEnd(saidIn(item))}: ${say(item.changes)}`,
         ),
@@ -1016,7 +1100,7 @@ export function watchPeople(stage: Stage, books: Books): People {
           tab,
         });
       } else if (last !== undefined) {
-        const seen = shown(picture.objects);
+        const seen = shown([...picture.objects.values()]);
         const [first, ...more] = compare(seen, last);
 
         if (first !== undefined) {

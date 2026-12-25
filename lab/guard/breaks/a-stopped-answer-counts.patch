@@ -1,0 +1,40 @@
+Break: The client counts an answer before its last page
+Promise: same-canvas
+Rule: #132
+Test: packages/client/test/objects.test.ts > after an answer that stopped, the next one still has what the first had
+Expected: x
+Got: y
+
+diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
+index 471bf40d..e50e97f1 100644
+--- a/packages/client/src/objects.ts
++++ b/packages/client/src/objects.ts
+@@ -69,7 +69,7 @@ export const isEqual = (one: CanvasObject, other: CanvasObject): boolean =>
+   }) &&
+   isUnknownEqual(one, other);
+ 
+-function readNews(core: Core, after: number): News {
++function readNews(core: Core, after: number, count: (number: number) => void): News {
+   const objects: Array<ReadonlyArray<CanvasObject>> = [];
+   const removed: Array<ReadonlyArray<string>> = [];
+ 
+@@ -82,6 +82,8 @@ function readNews(core: Core, after: number): News {
+ 
+     const { number, whole: isWhole, more } = output.value;
+ 
++    count(number);
++
+     objects.push(output.value.objects);
+     removed.push(output.value.removedIds);
+ 
+@@ -127,7 +129,9 @@ export function newObjects(): Objects {
+   return {
+     all,
+     follow: (core) => {
+-      const news = readNews(core, number);
++      const news = readNews(core, number, (next) => {
++        number = next;
++      });
+ 
+       if (news.isWhole) {
+         const present = new Set(news.objects.map(({ id }) => id));

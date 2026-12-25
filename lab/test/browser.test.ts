@@ -447,6 +447,29 @@ test(
     }),
 );
 
+test(
+  "a card under the hand stays there, and a cancelled drag shows what came meanwhile",
+  { timeout: limitMs },
+  ({ task }) =>
+    withPeople(task.name, async ({ lab, opensTab }) => {
+      const ann = await opensTab("ann");
+
+      await ann.sees({ card: "80 80", status: "Nothing to save" });
+
+      const bob = await opensTab("bob");
+
+      await bob.sees({ card: "80 80", status: "Nothing to save" });
+      await ann.grabs(200, 100);
+      await ann.sees({ card: "280 180", status: "Moving" });
+      await bob.drags(10, 20);
+      await bob.sees({ card: "90 100", status: "Saved" });
+      await ann.sees({ card: "280 180", status: "Moving" });
+      await ann.cancels();
+      await ann.sees({ card: "90 100", status: "Nothing to save" });
+      expect(placesIn(lab), "the places in the file").toEqual(["80 80", "90 100"]);
+    }),
+);
+
 test("a move that a closed tab sent keeps its end", { timeout: limitMs }, ({ task }) =>
   withPeople(task.name, async ({ lab, opensTab }) => {
     const question = "The server refused a move to 280 180. The card is at 80 80";

@@ -2,7 +2,7 @@
   "workloads": {
     "open": {
       "the server starts, and the first person comes back to 200 objects": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 84,
@@ -12,11 +12,11 @@
           "disk syncs": 3,
           "database rows written": 1,
           "allocations in the server's core": 1109,
-          "allocations in the tabs' cores": 1028
+          "allocations in the tabs' cores": 5
         }
       },
       "a new person opens 200 objects": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
@@ -26,7 +26,7 @@
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 2098
+          "allocations in the tabs' cores": 2143
         }
       },
       "the server stops at the end": {
@@ -44,16 +44,16 @@
         }
       },
       "the whole workload": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "peak KiB of the server's core": 1664,
-          "peak KiB of the largest tab's core": 1920
+          "peak KiB of the largest tab's core": 1792
         }
       }
     },
     "edit": {
       "create 50 objects, one by one": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 11104,
@@ -63,11 +63,11 @@
           "disk syncs": 50,
           "database rows written": 100,
           "allocations in the server's core": 2355,
-          "allocations in the tabs' cores": 103497
+          "allocations in the tabs' cores": 9413
         }
       },
       "move 100 objects, one by one": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 100,
           "bytes to the server": 13380,
@@ -77,11 +77,11 @@
           "disk syncs": 100,
           "database rows written": 200,
           "allocations in the server's core": 4100,
-          "allocations in the tabs' cores": 238522
+          "allocations in the tabs' cores": 16767
         }
       },
       "write 50 texts, one by one": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 50,
           "bytes to the server": 16801,
@@ -91,11 +91,11 @@
           "disk syncs": 50,
           "database rows written": 100,
           "allocations in the server's core": 2251,
-          "allocations in the tabs' cores": 115392
+          "allocations in the tabs' cores": 9190
         }
       },
       "delete 20 objects, one by one": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 20,
           "bytes to the server": 1880,
@@ -105,11 +105,11 @@
           "disk syncs": 20,
           "database rows written": 40,
           "allocations in the server's core": 892,
-          "allocations in the tabs' cores": 44456
+          "allocations in the tabs' cores": 3361
         }
       },
       "change 40 objects in one edit": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 1171,
@@ -119,7 +119,7 @@
           "disk syncs": 1,
           "database rows written": 2,
           "allocations in the server's core": 157,
-          "allocations in the tabs' cores": 2627
+          "allocations in the tabs' cores": 1294
         }
       },
       "the server stops at the end": {
@@ -137,16 +137,16 @@
         }
       },
       "the whole workload": {
-        "why": "The first budget, measured on the first room and tab",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "peak KiB of the server's core": 1536,
-          "peak KiB of the largest tab's core": 1728
+          "peak KiB of the largest tab's core": 1600
         }
       }
     },
     "batch": {
       "move 1 object, and 8 in the batch after it": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 9,
           "bytes to the server": 1199,
@@ -156,11 +156,11 @@
           "disk syncs": 2,
           "database rows written": 11,
           "allocations in the server's core": 244,
-          "allocations in the tabs' cores": 34557
+          "allocations in the tabs' cores": 2161
         }
       },
       "move 1 object, and 64 in the batch after it": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 65,
           "bytes to the server": 8664,
@@ -170,11 +170,11 @@
           "disk syncs": 2,
           "database rows written": 67,
           "allocations in the server's core": 1419,
-          "allocations in the tabs' cores": 171328
+          "allocations in the tabs' cores": 32802
         }
       },
       "refuse 10 edits on 400 objects": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1772,
@@ -184,11 +184,11 @@
           "disk syncs": 0,
           "database rows written": 0,
           "allocations in the server's core": 196,
-          "allocations in the tabs' cores": 40950
+          "allocations in the tabs' cores": 411
         }
       },
       "move 1 object, and 2 in the batch after it": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 403,
@@ -198,11 +198,11 @@
           "disk syncs": 2,
           "database rows written": 5,
           "allocations in the server's core": 107,
-          "allocations in the tabs' cores": 22859
+          "allocations in the tabs' cores": 801
         }
       },
       "move 1 object, and 6 around 3 refusals in the batch after it": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1334,
@@ -212,7 +212,7 @@
           "disk syncs": 2,
           "database rows written": 9,
           "allocations in the server's core": 224,
-          "allocations in the tabs' cores": 50337
+          "allocations in the tabs' cores": 2273
         }
       },
       "the server stops at the end": {
@@ -230,10 +230,10 @@
         }
       },
       "the whole workload": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "peak KiB of the server's core": 1856,
-          "peak KiB of the largest tab's core": 2624
+          "peak KiB of the largest tab's core": 2496
         }
       }
     },
@@ -290,7 +290,7 @@
         }
       },
       "it starts again, and two people come back": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 2,
           "bytes to the server": 168,
@@ -300,11 +300,11 @@
           "disk syncs": 3,
           "database rows written": 1,
           "allocations in the server's core": 1847,
-          "allocations in the tabs' cores": 976
+          "allocations in the tabs' cores": 8
         }
       },
       "move one object": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 133,
@@ -314,7 +314,7 @@
           "disk syncs": 1,
           "database rows written": 2,
           "allocations in the server's core": 42,
-          "allocations in the tabs' cores": 1648
+          "allocations in the tabs' cores": 168
         }
       },
       "the server stops at the end": {
@@ -339,9 +339,60 @@
         }
       }
     },
+    "small": {
+      "create 400 objects in one edit": {
+        "why": "a tab asks its core only for the objects that changed",
+        "counts": {
+          "messages to the server": 1,
+          "bytes to the server": 57284,
+          "messages to the tabs": 3,
+          "bytes to the tabs": 114644,
+          "writes to the devices": 4,
+          "disk syncs": 1,
+          "database rows written": 2,
+          "allocations in the server's core": 2674,
+          "allocations in the tabs' cores": 16005
+        }
+      },
+      "move 10 objects, one by one": {
+        "why": "a tab asks its core only for the objects that changed",
+        "counts": {
+          "messages to the server": 10,
+          "bytes to the server": 1332,
+          "messages to the tabs": 30,
+          "bytes to the tabs": 4128,
+          "writes to the devices": 40,
+          "disk syncs": 10,
+          "database rows written": 20,
+          "allocations in the server's core": 412,
+          "allocations in the tabs' cores": 1695
+        }
+      },
+      "the server stops at the end": {
+        "why": "a tab asks its core only for the objects that changed",
+        "counts": {
+          "messages to the server": 0,
+          "bytes to the server": 0,
+          "messages to the tabs": 2,
+          "bytes to the tabs": 8,
+          "writes to the devices": 0,
+          "disk syncs": 2,
+          "database rows written": 0,
+          "allocations in the server's core": 0,
+          "allocations in the tabs' cores": 0
+        }
+      },
+      "the whole workload": {
+        "why": "a tab asks its core only for the objects that changed",
+        "counts": {
+          "peak KiB of the server's core": 2880,
+          "peak KiB of the largest tab's core": 3072
+        }
+      }
+    },
     "largest": {
       "create 10,000 objects in 25 edits": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 25,
           "bytes to the server": 1431400,
@@ -351,11 +402,11 @@
           "disk syncs": 25,
           "database rows written": 50,
           "allocations in the server's core": 80404,
-          "allocations in the tabs' cores": 2129084
+          "allocations in the tabs' cores": 437734
         }
       },
       "move 10 objects, one by one": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1336,
@@ -365,11 +416,11 @@
           "disk syncs": 10,
           "database rows written": 20,
           "allocations in the server's core": 412,
-          "allocations in the tabs' cores": 1344403
+          "allocations in the tabs' cores": 1696
         }
       },
       "a new person opens 10,000 objects": {
-        "why": "a log goes out and loads in messages of at most 64 KiB, and a tab keeps and shows only the whole (#185)",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 1,
           "bytes to the server": 6,
@@ -379,11 +430,11 @@
           "disk syncs": 1,
           "database rows written": 1,
           "allocations in the server's core": 0,
-          "allocations in the tabs' cores": 91854
+          "allocations in the tabs' cores": 96995
         }
       },
       "restart the server, and three people come back": {
-        "why": "a log goes out and loads in messages of at most 64 KiB, and a tab keeps and shows only the whole (#185)",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 3,
           "bytes to the server": 252,
@@ -393,11 +444,11 @@
           "disk syncs": 5,
           "database rows written": 1,
           "allocations in the server's core": 49062,
-          "allocations in the tabs' cores": 134362
+          "allocations in the tabs' cores": 13
         }
       },
       "refuse 10 edits on 10,000 objects": {
-        "why": "a client keeps its settled numbers in one sorted list in place of a map",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "messages to the server": 10,
           "bytes to the server": 1779,
@@ -407,7 +458,7 @@
           "disk syncs": 0,
           "database rows written": 0,
           "allocations in the server's core": 195,
-          "allocations in the tabs' cores": 1002470
+          "allocations in the tabs' cores": 410
         }
       },
       "the server stops at the end": {
@@ -425,10 +476,10 @@
         }
       },
       "the whole workload": {
-        "why": "a log goes out and loads in messages of at most 64 KiB, and a tab keeps and shows only the whole (#185)",
+        "why": "a tab asks its core only for the objects that changed",
         "counts": {
           "peak KiB of the server's core": 13632,
-          "peak KiB of the largest tab's core": 17344
+          "peak KiB of the largest tab's core": 17536
         }
       }
     }

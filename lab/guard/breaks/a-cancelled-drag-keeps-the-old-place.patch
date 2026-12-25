@@ -1,0 +1,20 @@
+Break: A card stays where it was when a drag began, after the browser takes the drag away
+Promise: same-canvas
+Rule: #132
+Test: lab/test/browser.test.ts > a card under the hand stays there, and a cancelled drag shows what came meanwhile
+Expected: x
+Got: y
+
+diff --git a/lab/page/page.ts b/lab/page/page.ts
+index 5f4ea980..3e2ccb43 100644
+--- a/lab/page/page.ts
++++ b/lab/page/page.ts
+@@ -334,7 +334,7 @@ function run(client: Awaited<ReturnType<typeof open>>): () => void {
+       "pointercancel",
+       () => {
+         over.abort();
+-        drag = undefined;
++        drag = from;
+         draw();
+       },
+       { signal },

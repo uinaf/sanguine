@@ -1,0 +1,20 @@
+Break: The client asks for the whole canvas after each change
+Promise: work-is-counted
+Rule: #132
+Test: packages/client/test/work.test.ts > the work of a tab for a move by someone else does not grow with the canvas
+Expected: x
+Got: y
+
+diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
+index 471bf40d..5db699c0 100644
+--- a/packages/client/src/objects.ts
++++ b/packages/client/src/objects.ts
+@@ -127,7 +127,7 @@ export function newObjects(): Objects {
+   return {
+     all,
+     follow: (core) => {
+-      const news = readNews(core, number);
++      const news = readNews(core, 0);
+ 
+       if (news.isWhole) {
+         const present = new Set(news.objects.map(({ id }) => id));

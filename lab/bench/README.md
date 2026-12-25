@@ -39,6 +39,7 @@ The seed is 27. Each step is counted alone, and what comes before the first step
 | `batch`   | Four tabs, 400 objects: edits that share a batch: 8, 64, 2, and 6 around 3 refusals. 10 refusals alone |
 | `idle`    | Two tabs, 100 objects: nobody does anything for an hour.                                               |
 | `restart` | Two tabs, 100 objects: stop, start, come back, move one object                                         |
+| `small`   | 400 objects: create them, move 10. A tab must do the same work for a move as in `largest`              |
 | `largest` | 10,000 objects: create them, move 10, a new person opens them, restart, refuse 10 edits                |
 
 Two parts are smaller than the finished product will be:

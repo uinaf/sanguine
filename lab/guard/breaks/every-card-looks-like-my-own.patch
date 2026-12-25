@@ -6,17 +6,49 @@ Expected: a page shows stored work with its own open edits on top
 Got: shows a wrong canvas: Bo sees that place of card 1 is changed, with edit 1. No entry from 0 on gives that
 
 diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
+index a5221fc1..cd866301 100644
 --- a/packages/client/src/client.ts
 +++ b/packages/client/src/client.ts
-@@ -323,7 +323,10 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+@@ -322,7 +322,7 @@ export async function openClient(
          preview(shown.core, recorded.edits);
        }
  
--      objects = readShown(shown.core);
-+      objects = readShown(shown.core).map((object) => ({
-+        ...object,
-+        fields: object.fields.map((field) => ({ ...field, writer: { id: author } })),
-+      }));
+-      objects.follow(shown.core);
++      objects.follow(shown.core, author);
      } catch (error) {
        showStates();
  
+diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
+index 471bf40d..3e2d7707 100644
+--- a/packages/client/src/objects.ts
++++ b/packages/client/src/objects.ts
+@@ -12,7 +12,7 @@ export type Objects = {
+   /** Live. It is always one whole answer of the core. */
+   readonly all: ReadonlyMap<string, CanvasObject>;
+   /** Takes over what changed in the core. When this throws, everything is as before. */
+-  readonly follow: (core: Core) => void;
++  readonly follow: (core: Core, author: string) => void;
+   readonly takeDifference: () => Difference;
+ };
+ 
+@@ -126,7 +126,7 @@ export function newObjects(): Objects {
+ 
+   return {
+     all,
+-    follow: (core) => {
++    follow: (core, author) => {
+       const news = readNews(core, number);
+ 
+       if (news.isWhole) {
+@@ -138,7 +138,10 @@ export function newObjects(): Objects {
+       }
+ 
+       for (const object of news.objects) {
+-        put(object);
++        put({
++          ...object,
++          fields: object.fields.map((field) => ({ ...field, writer: { id: author } })),
++        });
+       }
+ 
+       for (const id of news.removed) {

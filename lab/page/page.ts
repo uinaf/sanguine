@@ -5,6 +5,7 @@ import type { CanvasObject, Change, Field } from "@sanguine.build/proto/v1";
 import { instance, parse } from "valibot";
 
 import { openDevice } from "./device.ts";
+import { pauseIn } from "./pause.ts";
 
 const unit = 64;
 const start = { x: 80 * unit, y: 80 * unit };
@@ -31,8 +32,8 @@ function numberIn(fields: ReadonlyArray<Field>, name: string): number | undefine
   return kind?.case === "whole" ? kind.value : undefined;
 }
 
-const placeOf = (objects: ReadonlyArray<CanvasObject>): Place | undefined => {
-  const found = objects.find(({ id }) => id === "card");
+const placeOf = (objects: ReadonlyMap<string, CanvasObject>): Place | undefined => {
+  const found = objects.get("card");
 
   return found && { x: numberIn(found.fields, "x") ?? 0, y: numberIn(found.fields, "y") ?? 0 };
 };
@@ -110,14 +111,6 @@ const questionIn = ({ list }: PagePicture, place: Place | undefined): Item | und
 const loading = "Loading the canvas";
 
 type Seen = { isAsked: boolean; isDragged: boolean; wasLive: boolean };
-
-function pauseIn({ isPaused, isClosedTabPaused }: PagePicture): string {
-  if (isPaused) {
-    return ". Your changes wait for a minute";
-  }
-
-  return isClosedTabPaused ? ". The changes of a closed tab wait for a minute" : "";
-}
 
 function describe(picture: PagePicture, { isAsked, isDragged, wasLive }: Seen): string {
   const { isStuck, list, hasMore } = picture;

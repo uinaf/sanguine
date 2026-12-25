@@ -18,6 +18,7 @@ import { type ClosedTabs, openPage } from "../src/page.ts";
 import {
   type Client,
   type Device,
+  type Difference,
   type Item,
   type Kept,
   type Listener,
@@ -131,7 +132,7 @@ export const closedTabsOf = (store: Store): ClosedTabs => ({
 });
 
 async function newShown<S extends Shown>(
-  open: (tab: Tab, onChange: () => void) => Promise<S>,
+  open: (tab: Tab, onChange: (difference: Difference) => void) => Promise<S>,
   device: TestDevice,
   openCore: Tab["openCore"],
   random = () => 0.5,
@@ -201,11 +202,11 @@ async function newShown<S extends Shown>(
     },
   };
 
-  const watchers: Array<() => void> = [];
+  const watchers: Array<(difference: Difference) => void> = [];
 
-  const client = await open(tab, () => {
+  const client = await open(tab, (difference) => {
     for (const watcher of watchers) {
-      watcher();
+      watcher(difference);
     }
   });
 
@@ -229,7 +230,7 @@ async function newShown<S extends Shown>(
 
   return {
     ...{ client, clock, device, lines, line, network, problems, watchers },
-    shows: () => Object.fromEntries(client.picture().objects.map(plainFields)),
+    shows: () => Object.fromEntries([...client.picture().objects.values()].map(plainFields)),
   };
 }
 
@@ -349,7 +350,10 @@ export const listOf = ({ client }: { client: Pick<Shown, "picture"> }): Array<st
   client.picture().list.map(({ key, state }) => `${key} ${state}`);
 
 /** The list as the page saw it each time that it heard of a change. */
-export function sightsOf(tab: { client: Shown; watchers: Array<() => void> }): Array<string> {
+export function sightsOf(tab: {
+  client: Shown;
+  watchers: Array<(difference: Difference) => void>;
+}): Array<string> {
   const sights: Array<string> = [];
 
   tab.watchers.push(() => {

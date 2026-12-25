@@ -1,0 +1,19 @@
+Break: An object that only has another writer counts as unchanged
+Promise: same-canvas
+Rule: #132
+Test: packages/client/test/objects.test.ts > two objects that differ in writer.id are not equal
+Expected: x
+Got: y
+
+diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
+index 471bf40d..f2d55937 100644
+--- a/packages/client/src/objects.ts
++++ b/packages/client/src/objects.ts
+@@ -54,7 +54,6 @@ const isValueEqual = (one: Value, other: Value): boolean =>
+ const isFieldEqual = (one: StoredField, other: StoredField): boolean =>
+   one.name === other.name &&
+   isValueEqual(one.value, other.value) &&
+-  one.writer.id === other.writer.id &&
+   isUnknownEqual(one.writer, other.writer) &&
+   isUnknownEqual(one, other);
+ 

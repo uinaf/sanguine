@@ -73,13 +73,7 @@ test("pages on two canvases share a server, and never see the other canvas", asy
     ...{ module, counts },
     onLook: ({ tabs }) => {
       for (const [number, tab] of tabs) {
-        seen.set(
-          number,
-          tab
-            .page()
-            ?.picture()
-            .objects.map(({ id }) => id) ?? [],
-        );
+        seen.set(number, [...(tab.page()?.picture().objects.keys() ?? [])]);
       }
     },
   });
@@ -177,10 +171,9 @@ test("an author has two devices, and each one shows the work of the other", asyn
       for (const [number, tab] of tabs) {
         writers.set(
           number,
-          tab
-            .page()
-            ?.picture()
-            .objects.flatMap(({ fields }) => fields.map(({ writer }) => writer?.id)) ?? [],
+          [...(tab.page()?.picture().objects.values() ?? [])].flatMap(({ fields }) =>
+            fields.map(({ writer }) => writer?.id),
+          ),
         );
       }
     },

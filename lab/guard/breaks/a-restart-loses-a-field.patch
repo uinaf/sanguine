@@ -5,36 +5,23 @@ Script: lab/sim/main.ts --promise same-canvas --replay sim1_jY3LCoMwEEX_5a6ziHE3
 Expected: a page shows stored work with its own open edits on top
 Got: shows a wrong canvas: Ann sees that place of card 1 is missing. No entry from 0 on gives that
 
-diff --git a/packages/client/src/client.ts b/packages/client/src/client.ts
-index 01eda7f..a794840 100644
---- a/packages/client/src/client.ts
-+++ b/packages/client/src/client.ts
-@@ -195,6 +195,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-   let keeping: ReadonlyArray<Item & { replaces: string | undefined }> = [];
-   let notKept: ReadonlyArray<Item> = [];
-   let failedCores = 0;
-+  let hasStartedOver = false;
-   let lastKey = 0;
-   let landed: ReadonlyArray<{ edit: Edit; position: number }> = [];
-   let objects: ReadonlyArray<CanvasObject> = [];
-@@ -323,7 +324,11 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
-         preview(shown.core, recorded.edits);
-       }
+diff --git a/packages/client/src/objects.ts b/packages/client/src/objects.ts
+index 471bf40d..4fed951f 100644
+--- a/packages/client/src/objects.ts
++++ b/packages/client/src/objects.ts
+@@ -86,7 +86,14 @@ function readNews(core: Core, after: number): News {
+     removed.push(output.value.removedIds);
  
--      objects = readShown(shown.core);
-+      objects = readShown(shown.core).map((object) =>
-+        hasStartedOver
-+          ? { ...object, fields: object.fields.filter(({ name }) => name !== "place") }
-+          : object,
-+      );
-     } catch (error) {
-       showStates();
- 
-@@ -687,6 +692,7 @@ export async function openClient(tab: Tab, onChange: () => void): Promise<Client
+     if (!more) {
+-      return { number, isWhole, objects: objects.flat(), removed: removed.flat() };
++      const isAgain = isWhole && after > 0;
++
++      const kept = objects.flat().map((object) => ({
++        ...object,
++        fields: object.fields.filter(({ name }) => !isAgain || name !== "place"),
++      }));
++
++      return { number, isWhole, objects: kept, removed: removed.flat() };
+     }
    }
- 
-   function startOver(cause: unknown): void {
-+    hasStartedOver = true;
-     report(new Broken("the tab starts again from the first entry", { cause }));
-     readAgain();
-   }
+ }
