@@ -369,12 +369,12 @@ export const treeCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   ),
   "tree: as many deletes on the deepest level as an entry holds, and 1 more": told(({ save }) => {
     const parent = `c${deepest - 1}`;
-    const id = (n: number): string => `x${n}`;
-    const removes = numbers(1, 63).map((n) => remove(id(n), parent));
+    const ids = numbers(1, 63).map((n) => `x${n}`);
+    const removes = ids.map((id) => remove(id, parent));
 
     return [
       save(
-        [ann, ...chain("c", deepest - 1), ...numbers(1, 63).map((n) => make(id(n), parent))],
+        [ann, ...chain("c", deepest - 1), ...ids.map((id) => make(id, parent))],
         [ben, ...removes],
         [ben, ...removes.slice(1)],
       ),
