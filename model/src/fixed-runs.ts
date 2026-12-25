@@ -604,8 +604,13 @@ const entriesOfAStory = 8;
 
 type Last = (story: Story, first: number) => ReadonlyArray<Proposal>;
 
+const withoutEffect: ReadonlySet<Damage> = new Set([
+  "undo_value_longer",
+  "undo_kept_held_as_changed",
+]);
+
 const named = (start: RegExp): ReadonlyArray<Damage> =>
-  runDamages.filter((name) => start.test(name) && name !== "undo_value_longer");
+  runDamages.filter((name) => start.test(name) && !withoutEffect.has(name));
 
 const lastEntries: ReadonlyArray<readonly [ReadonlyArray<Damage>, Last]> = [
   [

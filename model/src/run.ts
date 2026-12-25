@@ -312,7 +312,7 @@ export class Run<C extends Core> {
 
       case "load": {
         const good = this.#elsewhere(op, another);
-        const entries = damage(good, op.damage);
+        const entries = damage(good, op.damage, this.log);
         const isDamaged = !same(entries, damage(good, "none"));
         const after = Math.max(0, this.log.length + op.afterOff);
 

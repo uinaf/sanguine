@@ -1,9 +1,11 @@
 import { runDamages, runsAsStored } from "./damage.ts";
 import { maxCount, maxSize } from "./messages.ts";
 import type { Author, Change, Proposal } from "./messages.ts";
+import { openModel } from "./model.ts";
+import { Run } from "./run.ts";
 import type { InputOp, Op } from "./run.ts";
 import { repeatedWrites } from "./generate.ts";
-import { upTo } from "./seen.ts";
+import { seeing, upTo } from "./seen.ts";
 import {
   ann,
   ask,
@@ -249,24 +251,26 @@ const undoWhile = (ids: ReadonlyArray<string>, by: Author): ReadonlyArray<Op> =>
   });
 
 const everyDamage = told((story) => {
+  const before = seeing(worked(story));
   const click = story.undo(ben, 1);
-  const kinds = [...runDamages, ...runsAsStored, "none"] as const;
+  const run = new Run(openModel());
+
+  const damaged = [["both"], ["all", "both", "lost", "free", "gone"], ["free"]].flatMap((ids) =>
+    runDamages.map((damage): Op => {
+      const edit = { ...click.edit, clientId: `L${damage}${ids.length}${ids[0]}` };
+      const heldIds = sortedIds(ids);
+
+      return { tag: "load", proposals: [{ ...click, edit }], damage, afterOff: 0, heldIds };
+    }),
+  );
+
+  for (const op of before) {
+    run.plan(op, openModel()).inputs.forEach((sent) => run.send(sent));
+  }
 
   return [
-    worked(story),
-    kinds.flatMap((damage) =>
-      [["all"], ["both"], ["all", "both", "lost", "free", "gone"], ["free"]].flatMap(
-        (ids): ReadonlyArray<Op> => [
-          {
-            tag: "load",
-            proposals: [{ ...click, edit: { ...click.edit, clientId: `L${damage}${ids.length}` } }],
-            damage,
-            afterOff: 0,
-            heldIds: sortedIds(ids),
-          },
-        ],
-      ),
-    ),
+    before,
+    damaged.filter((op) => run.plan(op, openModel()).inputs.some(({ isDamaged }) => isDamaged)),
   ];
 });
 
@@ -441,8 +445,9 @@ export const holdCases: Readonly<Record<string, ReadonlyArray<Op>>> = {
   "held: an undo that is refused": twoCreators,
   "held: a value of a run whose undo kept it": undoneKeeper,
   "held: a stored undo with a mistake": everyDamage,
-  "held: a stored undo that keeps more": oneDamage("undo_back_as_held"),
-  "held: a stored undo that keeps less": oneDamage("undo_kept_missing"),
+  ...Object.fromEntries(
+    runsAsStored.map((damage) => [`held: stored as it is, ${damage}`, oneDamage(damage)]),
+  ),
   "held: a dropped group": dropped,
   "held: ids by their bytes": byTheirBytes,
   "held: a hundred fields": twoWithEveryField,
