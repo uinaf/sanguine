@@ -1,5 +1,5 @@
 import { patience } from "./budget.ts";
-import type { PostgresPool } from "./postgres.ts";
+import type { PostgresPool } from "./postgres-ask.ts";
 
 /** Waits for a turn, and answers with the call that ends it. */
 export type Turns = () => Promise<() => void>;

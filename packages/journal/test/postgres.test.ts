@@ -17,6 +17,7 @@ import { openPostgresJournal } from "../src/postgres.ts";
 import { patience, poolTimes } from "./budget.ts";
 import { type Cluster, startCluster } from "./cluster.ts";
 import { fail, holdAt, pidOf, postgresIn, unconfirmed } from "./postgres-store.ts";
+import { testSnapshots } from "./snapshot-suite.ts";
 import { startNetwork } from "./silent.ts";
 import { digestOf } from "./digest.ts";
 import {
@@ -39,6 +40,8 @@ afterAll(() => cluster.stop());
 const adapter = postgresIn(() => cluster);
 
 testJournal(adapter);
+
+testSnapshots(adapter);
 
 async function opened() {
   const store = await adapter.newStore();
@@ -450,7 +453,7 @@ test("a database with tables of another version is refused, and stays as it was"
 
   for (const [change, version] of [
     ["UPDATE sanguine.journal SET version = 0; DROP TABLE sanguine.edit", "0"],
-    ["UPDATE sanguine.journal SET version = 5", "5"],
+    ["UPDATE sanguine.journal SET version = 6", "6"],
     ["DELETE FROM sanguine.journal", "none"],
     ["DROP TABLE sanguine.journal", "none"],
   ] as const) {
@@ -459,7 +462,7 @@ test("a database with tables of another version is refused, and stays as it was"
     const before = await whatIsThere();
 
     expect(await start()).toBe(
-      `the tables of the journal in this database have the version ${version}, and this server needs 4. Nothing was changed`,
+      `the tables of the journal in this database have the version ${version}, and this server needs 5. Nothing was changed`,
     );
     expect(await whatIsThere(), change).toEqual(before);
   }
@@ -485,7 +488,7 @@ test("a change of the schema gives it a new version", async () => {
   const { rows } = await client.query("SELECT version FROM sanguine.journal");
   const [row] = parse(array(object({ version: number() })), rows);
 
-  expect(`${row?.version}: ${digestOf(schema)}`).toBe("4: 8d3456085ce0e83b");
+  expect(`${row?.version}: ${digestOf(schema)}`).toBe("5: 5a833bbe1e3168ba");
 });
 
 test("a journal says once when the settings alone do not stop an old primary", async () => {
@@ -986,6 +989,60 @@ test("a server that is not there makes a commit fail, and it can be sent again",
   expect(await journal.renew(batch).catch(() => "no answer")).toBe("no answer");
   await outside.query(`ALTER DATABASE ${store.database} ALLOW_CONNECTIONS true`);
   expect(await journal.commit(batch)).toEqual({ tag: "stored", head: 2 });
+});
+
+test("two servers that delete leftovers at once each find another one", async () => {
+  const { store, client, journal, batch } = await opened();
+  const snapshots = await store.open("canvas");
+
+  await journal.commit(batch);
+  await snapshots.beginSnapshot(batch, "a", 2);
+
+  for (const number of [0, 1, 2]) {
+    await snapshots.writePart({ canvas: "canvas", name: "a", number, bytes: bytes(1) });
+  }
+
+  await snapshots.removeSnapshot(batch, "a", "damaged");
+  await client.query("BEGIN");
+  await client.query("SELECT sanguine.delete_leftover('canvas')");
+  expect(await snapshots.deleteLeftover("canvas")).toEqual({ tag: "deleted" });
+  await client.query("COMMIT");
+  expect(await snapshots.deleteLeftover("canvas")).toEqual({ tag: "deleted" });
+  expect(await snapshots.deleteLeftover("canvas")).toEqual({ tag: "nothing_left" });
+});
+
+test("a part that comes while its snapshot is published changes nothing in it", async () => {
+  const { store, client } = await opened();
+  const name = "a late part";
+  const pool = new pg.Pool({ ...poolTimes, ...cluster.at(store.database), application_name: name });
+
+  onTestFinished(() => pool.end());
+
+  const journal = await openPostgresJournal(pool, () => "history", fail);
+  const { batch } = await claimed(journal);
+  const part = { canvas: "canvas", name: "a", number: 0, bytes: bytes(1) };
+
+  await journal.commit(batch);
+  await journal.beginSnapshot(batch, "a", 2);
+  await journal.writePart(part);
+  await client.query("BEGIN");
+  await client.query("SELECT sanguine.publish_snapshot('canvas', $1, $2, 'a', 1)", [
+    ...[batch.history, batch.fence],
+  ]);
+
+  const late = journal.writePart({ ...part, bytes: bytes(2) });
+
+  try {
+    await pidOf(client, name, true);
+  } finally {
+    await client.query("COMMIT");
+  }
+
+  expect(await late).toEqual({ tag: "not_now" });
+  expect(await journal.readPart(batch, "a", 0)).toEqual({
+    tag: "part",
+    bytes: Buffer.from(bytes(1)),
+  });
 });
 
 test("a commit that the database takes back at its end is a failure, and can be sent again", async () => {

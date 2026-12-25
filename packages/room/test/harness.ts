@@ -279,6 +279,8 @@ export function newWorld(changed: Partial<Host> = {}): World {
 
   const journal = openSqliteJournal(database, () => "history");
 
+  database.exec("PRAGMA synchronous = OFF");
+
   const rooms = openRooms({
     journal: {
       ...journal,

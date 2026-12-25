@@ -1,4 +1,4 @@
-import { type Change, changesIn, undosIn, type Weeks, weeksIn } from "./file.ts";
+import { type Change, changesIn, undosIn, type Weeks, weeksIn } from "./log.ts";
 import { lookFor, type Stage, type Tab } from "./stage.ts";
 
 export type Fact = { readonly what: string; readonly wanted: string; readonly got: string };
@@ -53,7 +53,7 @@ async function hasStatus(what: string, tab: Tab, wanted: string): Promise<Fact> 
   return { what, wanted, got: await lookFor(tab.status, wanted) };
 }
 
-async function* sameAsFile({ ann, other }: Stage, weeks: Weeks): AsyncGenerator<Fact> {
+async function* sameAsLog({ ann, other }: Stage, weeks: Weeks): AsyncGenerator<Fact> {
   const wanted = inWords(weeks);
 
   yield { what: "the canvas that Ann sees", wanted, got: inWords(await ann.weeks()) };
@@ -96,24 +96,25 @@ export const steps: ReadonlyArray<Step<Stage>> = [
   {
     name: "the server is killed and comes back",
     async *play(stage) {
-      const { file, ann, other, kill, start } = stage;
+      const { ann, other, kill, start } = stage;
 
       await kill();
       yield await hasStatus("what her page says without a server", ann, "No connection");
       yield await hasStatus("what her second tab says without a server", other, "No connection");
 
-      const weeks = weeksIn(file);
+      const log = await stage.log();
+      const weeks = weeksIn(log);
 
-      yield { what: "the weeks in the file", wanted: movedLater, got: countWeeks(weeks) };
+      yield { what: "the weeks in the log", wanted: movedLater, got: countWeeks(weeks) };
       yield {
-        what: "who made the changes in the file",
+        what: "who made the changes in the log",
         wanted: "40 by Planner in one run for you, 5 by you",
-        got: countWriters(changesIn(file)),
+        got: countWriters(changesIn(log)),
       };
       await start();
       yield await hasStatus("what her page says", ann, "Saved");
       yield await hasStatus("what her second tab says", other, "Saved");
-      yield* sameAsFile(stage, weeks);
+      yield* sameAsLog(stage, weeks);
       yield {
         what: "how often each page was loaded",
         wanted: "1 and 1",
@@ -128,7 +129,7 @@ export const steps: ReadonlyArray<Step<Stage>> = [
   },
   {
     name: "one click",
-    async *play({ file, ann, other, kill, start }) {
+    async *play({ log, ann, other, kill, start }) {
       await other.disconnects();
       yield await hasStatus(
         "what her second tab says without a connection",
@@ -139,11 +140,15 @@ export const steps: ReadonlyArray<Step<Stage>> = [
       yield await onScreen("the weeks that Ann sees", ann, "35 on week 10, 5 on week 20");
       yield await hasStatus("what her page says", ann, "Saved");
       await kill();
-      yield { what: "the undo in the file", wanted: "1 undo, then nothing", got: undosIn(file) };
       yield {
-        what: "the weeks in the file",
+        what: "the undo in the log",
+        wanted: "1 undo, then nothing",
+        got: undosIn(await log()),
+      };
+      yield {
+        what: "the weeks in the log",
         wanted: "35 on week 10, 5 on week 20",
-        got: countWeeks(weeksIn(file)),
+        got: countWeeks(weeksIn(await log())),
       };
       await start();
     },
@@ -158,7 +163,7 @@ export const steps: ReadonlyArray<Step<Stage>> = [
   },
   {
     name: "a click in the other tab after a second kill",
-    async *play({ file, other, kill, start }) {
+    async *play({ log, other, kill, start }) {
       await other.clicks("Undo");
       yield {
         what: "the click without a connection",
@@ -176,15 +181,17 @@ export const steps: ReadonlyArray<Step<Stage>> = [
       yield await hasStatus("what the second tab says", other, "Saved");
       yield { what: "the list in the second tab", wanted: fiveStay, got: await other.kept() };
       await kill();
-      yield { what: "the undo in the file", wanted: "1 undo, then nothing", got: undosIn(file) };
+      yield {
+        what: "the undo in the log",
+        wanted: "1 undo, then nothing",
+        got: undosIn(await log()),
+      };
       await start();
     },
   },
   {
     name: "a late change of the run arrives",
-    async *play({ file, ann, other, kill, printed }) {
-      const late = /^Planner could not go on: (?<why>.*)$/mu;
-
+    async *play({ log, ann, other, kill, printed, cutOff }) {
       yield await hasStatus("what her page says after a new start", ann, "Saved");
       await ann.clicks(askPlanner);
       yield {
@@ -194,24 +201,21 @@ export const steps: ReadonlyArray<Step<Stage>> = [
       };
       await ann.clicks("Undo");
       yield {
-        what: "what the agent hears about its next change",
-        wanted: "Error: the agent was stopped",
-        got: await lookFor(
-          async () => late.exec(printed())?.groups?.["why"] ?? printed(),
-          "Error: the agent was stopped",
-        ),
+        what: "what the agent says when it is cut off",
+        wanted: cutOff,
+        got: await lookFor(async () => (printed().includes(cutOff) ? cutOff : printed()), cutOff),
       };
       yield await onScreen("the weeks that Ann sees", ann, "35 on week 10, 5 on week 20");
       yield await onScreen("the weeks in her second tab", other, "35 on week 10, 5 on week 20");
       await kill();
-      yield { what: "the late change", wanted: "2 undo, then nothing", got: undosIn(file) };
+      yield { what: "the late change", wanted: "2 undo, then nothing", got: undosIn(await log()) };
     },
   },
   {
     name: "the model reads the log alone",
     async *play(stage) {
       await stage.kill();
-      yield* sameAsFile(stage, weeksIn(stage.file));
+      yield* sameAsLog(stage, weeksIn(await stage.log()));
     },
   },
 ];
