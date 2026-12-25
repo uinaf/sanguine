@@ -560,6 +560,26 @@ test("a card that a restore took away does not stay on the screen", async () => 
   expect(tab.shows()).toEqual({ card: { x: 0 } });
 });
 
+test("a restored canvas shows no older edit when the device is full", async () => {
+  const tab = await liveTab();
+
+  await tab.client.add(work([create("one")]));
+  expect(tab.shows()).toEqual({ card: { x: 0 }, one: {} });
+  tab.device.isFull = true;
+
+  const restored = await reconnected(tab);
+
+  restored.tell(welcome(1, "A", "restored"));
+  restored.tell(entries(0, card));
+  await taken(tab);
+  expect(sightOf(tab)).toBe("live with card");
+  expect(tab.shows(), "while the device is full").toEqual({ card: { x: 0 } });
+  tab.device.isFull = false;
+  tab.clock.pass(patience.fullMs);
+  await sees(() => statesOf(tab)[0], "unknown");
+  expect(tab.shows(), "once it has room").toEqual({ card: { x: 0 } });
+});
+
 test("a tab under a new client id that the device did not take reads, and sends nothing", async () => {
   const tab = await liveTab();
 
