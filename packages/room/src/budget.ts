@@ -161,10 +161,10 @@ export const usualWindows: Windows = {
 };
 
 /**
- * For one canvas in a process with 128 MB, which are 122 MiB. The 320 connections are the 270 of the
- * finish line (#1) and places for pages that come back while their old connection still counts. `test/small-host.test.ts` has the sum. The
- * core is measured after each step, so one group can still take more (#128). The log is not in the sum:
- * the room keeps all of it until #41.
+ * For one canvas in a process with 128 MB, which are 122 MiB. `test/small-host.test.ts` has the sum. The
+ * 320 connections are the 270 of the finish line (#1), and places for pages that come back while their
+ * old connection still counts. The core is measured after each step, so one group can still take more
+ * (#128). The log is not in the sum: the room keeps all of it until #41.
  */
 export const smallHost = {
   windows: { bytes: 32 * 1024, openingBytes: 1024 * 1024, openingPlaces: 4 },
