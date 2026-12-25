@@ -22,13 +22,15 @@ type From = Pick<Caller, "tab" | "client">;
 
 const pauseMs = 60_000;
 
+type Trapped = { clientId: string; number: number; line: string; at: number };
+
 type Speaker = {
   readonly reached: Set<number>;
   clientId: string;
   history: string;
   position: number;
   sent: ReadonlyArray<number>;
-  readonly trapped: Map<number, number>;
+  readonly trapped: Map<string, Trapped>;
   isLost: boolean;
   complaint: string | undefined;
 };
@@ -67,8 +69,11 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
     return client === 1 ? own : closed.find(({ clientId }) => clientId === user);
   }
 
-  const isOpen = (from: From, user: string, number: number): boolean =>
-    recordOf(from, user)?.edits.some(({ edit }) => edit.number === number) === true;
+  const isOpen = (from: From, user: string, number: number): boolean => {
+    const record = recordOf(from, user);
+
+    return record?.clientId === user && record.edits.some(({ edit }) => edit.number === number);
+  };
 
   function checkOldest(from: From, user: string | undefined, named: number): void {
     const { tab } = from;
@@ -163,13 +168,13 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
 
     speaker.sent = [...speaker.sent, number];
 
-    for (const [trapped, at] of speaker.trapped) {
-      const since = now() - at;
+    for (const trapped of speaker.trapped.values()) {
+      const since = now() - trapped.at;
 
-      if (since < pauseMs && !isOpen({ tab, client }, clientId, trapped)) {
+      if (since < pauseMs && !isOpen({ tab, client }, trapped.clientId, trapped.number)) {
         fail(
           "sent too soon after a trap",
-          `${nameOf(tab)} sends number ${number} ${since} ms after it heard that number ${trapped} trapped`,
+          `${nameOf(tab)} sends number ${number} ${since} ms after it heard that number ${trapped.number} trapped`,
           about,
         );
       }
@@ -197,13 +202,15 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
     }
   }
 
-  function hearsAnswer(from: From, { clientId, editNumber, outcome }: Answer): void {
+  function hearsAnswer(from: From, line: string, { clientId, editNumber, outcome }: Answer): void {
+    const { trapped } = speakerOf(from);
+    const key = `${clientId} ${editNumber}`;
     const edit = people.editAt(from.tab, clientId, editNumber);
 
     const isTrap = outcome.case === "refused" && outcome.value.reason === RefusalReason.trapped;
 
-    if (isTrap && isOpen(from, clientId, editNumber)) {
-      speakerOf(from).trapped.set(editNumber, now());
+    if (isTrap && trapped.get(key)?.line !== line && isOpen(from, clientId, editNumber)) {
+      trapped.set(key, { ...{ clientId, number: editNumber }, line, at: now() });
     }
 
     if (edit !== undefined && outcome.case === "saved") {
@@ -240,7 +247,7 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
         sendsEdit({ tab, client }, kind.value);
       }
     },
-    hears: ({ tab, client, bytes }) => {
+    hears: ({ tab, client, line, bytes }) => {
       const message = decodeServerMessage(bytes);
       const speaker = speakerOf({ tab, client });
 
@@ -260,7 +267,7 @@ export function watchTalks(stage: Stage, { who }: Books, people: People): Talks 
       } else if (kind.case === "entries") {
         hearsEntries({ tab, client }, speaker, kind.value);
       } else if (kind.case === "answer") {
-        hearsAnswer({ tab, client }, kind.value);
+        hearsAnswer({ tab, client }, line, kind.value);
       }
     },
     explains: (from, error) => {

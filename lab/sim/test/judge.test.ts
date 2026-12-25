@@ -1248,6 +1248,63 @@ test.each([
   expect(whats(now)).toEqual([]);
 });
 
+test.each([
+  { name: "59,990 ms after the first answer is too soon", waits: 59_985, isTooSoon: true },
+  { name: "59,996 ms after the second answer is right", waits: 59_996, isTooSoon: false },
+])("when a page hears of one trap twice, 5 ms apart, a send $name", ({ waits, isTooSoon }) => {
+  const now = court();
+
+  now.asks(1, "trap");
+  now.sends(1);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.passes(5);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.ends(1, refused(RefusalReason.trapped));
+  now.asks(2, "create");
+  now.passes(waits);
+  now.sends(2);
+
+  expect(whats(now)).toEqual(isTooSoon ? ["sent too soon after a trap"] : []);
+});
+
+test("a minute counts from the answer that the client takes, on its next connection", () => {
+  const now = court();
+
+  now.asks(1, "trap");
+  now.sends(1);
+  now.judge.coreStops("server", [digestOf(changesOf("trap", 1, 1))]);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.passes(2000);
+  now.goesTo("server");
+  now.leaves(1);
+  now.answers(1, refusedFor(RefusalReason.trapped));
+  now.ends(1, refused(RefusalReason.trapped));
+  now.asks(2, "create");
+  now.passes(59_000);
+  now.sends(2);
+
+  expect(whats(now)).toEqual(["sent too soon after a trap"]);
+});
+
+test("a number that trapped counts also when a new client id has the same number open", () => {
+  const now = court();
+  const changes = changesOf("create", 2, 2);
+  const edit = { clientId: "new", number: 1, digest: digestOf(changes), changes };
+
+  trapsOne(now);
+  now.judge.keeps(
+    1,
+    new Map([["own", now.recordOf({ clientId: "new", edits: [{ edit, state: "sent" }] })]]),
+  );
+  now.judge.leavesPage({
+    ...{ tab: 1, client: 1, line: "line" },
+    bytes: must(encodeClientMessage({ oldestOpenEdit: 1, kind: { case: "edit", value: edit } })),
+  });
+
+  expect(whats(now)).toContain("sent too soon after a trap");
+});
+
 test("a second refusal needs its own reason when it comes from the next server", () => {
   const now = court();
 

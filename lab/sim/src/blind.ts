@@ -379,6 +379,10 @@ export const blind: Readonly<Record<string, Blind>> = {
     ["not seen", "no input", "no story has 1,000 edits that trap"],
   ),
   ...all(
+    ["a-second-trap-does-not-count"],
+    ["not seen", "no input", "in that minute, the room decides no other edit of the client"],
+  ),
+  ...all(
     ["the-minute-after-a-trap-outlives-the-server"],
     ["not seen", "no check", "a server that closed only keeps a timer, and answers nobody"],
   ),
