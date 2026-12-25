@@ -131,7 +131,7 @@ class World {
   readonly #random: Random;
   readonly #frames: Random;
   readonly #kind: Kind;
-  readonly #run = new Run<Model>(openModel);
+  readonly #run = new Run<Model>(openModel());
   readonly #clients: ReadonlyArray<Client>;
   readonly #people: readonly [Sender, ...Array<Sender>];
   readonly #agents: readonly [Sender, ...Array<Sender>];
@@ -178,14 +178,14 @@ class World {
 
   nextOp(): Op {
     const op = this.#kind === "pages" ? this.#opOverPages() : this.#chooseOp();
-    const work = this.#run.plan(op);
+    const work = this.#run.plan(op, openModel());
 
     if (op.tag === "read" && (op.copy === "changes" || op.turn === "changes_started")) {
       this.#run.readOutOfTurn(op.copy, op.turn);
     }
 
     if (work.fresh) {
-      this.#run.restart();
+      this.#run.restart(openModel());
     }
 
     for (const sent of work.inputs) {

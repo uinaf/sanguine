@@ -12,9 +12,9 @@ const Settings = object({ core: string(), steps: number() });
 const job: Job = parse(Settings, workerData);
 const open = await loadCore(job.core);
 
-const answer = (source: Source): Reply => {
+const answer = async (source: Source): Promise<Reply> => {
   try {
-    const { coverage, found } = checkSources(open, [source], job.steps);
+    const { coverage, found } = await checkSources(open, [source], job.steps);
 
     return { source, broken: null, totals: coverage.totals(), found };
   } catch (error) {
@@ -31,7 +31,7 @@ const send = (message: Message): void => {
 parentPort?.on("message", (source: Source | null) => {
   if (source) {
     send({ started: source });
-    send(answer(source));
+    void answer(source).then(send);
   } else {
     parentPort?.close();
   }

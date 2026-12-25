@@ -16,7 +16,12 @@ await runMain(async () => {
     );
   }
 
-  const { found, coverage } = check(openCore, { seed, sequences: 1, steps: 60, fixed: false });
+  const { found, coverage } = await check(openCore, {
+    seed,
+    sequences: 1,
+    steps: 60,
+    fixed: false,
+  });
 
   if (found === null) {
     if (coverage.inputs === 0) {

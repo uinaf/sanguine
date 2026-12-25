@@ -12,7 +12,7 @@ import {
   mustSave,
   openCanvas,
 } from "@sanguine.build/effect";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Option, Schema, Stream } from "effect";
 
 const Task = defineNode("task", {
   fields: { title: Schema.String, week: Schema.Int },
@@ -36,12 +36,18 @@ const planner = defineAgent(Plan, {
   name: "Planner",
   task: "Move every task one week later",
   run: Effect.fn(function* (plan) {
-    for (const task of yield* plan.list(Task)) {
-      yield* plan.edit(Task.update(task, { week: task.week + 1 }));
+    for (const { id } of yield* plan.list(Task)) {
+      const task = yield* Effect.option(plan.get(Task, id));
+
+      if (Option.isSome(task)) {
+        yield* plan.edit(Task.update(task.value, { week: task.value.week + 1 }));
+      }
     }
   }),
 });
 ```
+
+The agent reads each task again before its edit, because a person edits too. A task that is gone is then normal and no failure, so `Effect.option` fits.
 
 ## On your own computer
 
